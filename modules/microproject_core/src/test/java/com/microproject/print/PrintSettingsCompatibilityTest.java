@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
@@ -42,13 +43,22 @@ class PrintSettingsCompatibilityTest {
     /** Expected SHA-256 of the legacy fixture. */
     private static final String FIXTURE_SHA256 = "6a854c24c58158fe773e1f2d5ed7ddb92c076fb3ccbe303d02a9ad074efa0bf5";
 
-    private static final Path FIXTURE_PATH = Path.of("modules/microproject_core/src/test/resources/com/microproject/print/legacy-print-settings.bin");
-
     /** Preferences node used for print settings persistence. */
     private static final Preferences PREFS = Preferences.userNodeForPackage(PrintSettings.class);
 
     /** Backed-up preferences byte array. */
     private byte[] originalPrefsBytes;
+
+    /** Loads the legacy fixture from the classpath. */
+    private static byte[] loadFixture() throws IOException {
+        try (InputStream in = PrintSettingsCompatibilityTest.class
+                .getResourceAsStream("/com/microproject/print/legacy-print-settings.bin")) {
+            if (in == null) {
+                throw new IllegalStateException("Fixture not found on classpath: /com/microproject/print/legacy-print-settings.bin");
+            }
+            return in.readAllBytes();
+        }
+    }
 
     @BeforeEach
     void backupState() {
@@ -68,7 +78,7 @@ class PrintSettingsCompatibilityTest {
 
     @Test
     void legacyFixtureHasExpectedHash() throws Exception {
-        byte[] fixtureBytes = Files.readAllBytes(FIXTURE_PATH);
+        byte[] fixtureBytes = loadFixture();
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] hash = digest.digest(fixtureBytes);
         StringBuilder hexString = new StringBuilder();
@@ -82,7 +92,7 @@ class PrintSettingsCompatibilityTest {
 
     @Test
     void legacyFixtureDeserializesWithCorrectTypesAndValues() throws Exception {
-        byte[] fixtureBytes = Files.readAllBytes(FIXTURE_PATH);
+        byte[] fixtureBytes = loadFixture();
         PrintSettings settings;
         try (var in = SafeObjectInput.create(new ByteArrayInputStream(fixtureBytes))) {
             settings = (PrintSettings) in.readObject();
@@ -129,7 +139,7 @@ class PrintSettingsCompatibilityTest {
     @Test
     void saveAndReloadViaPreferencesPreservesValuesAndSubtypes() throws Exception {
         // Load legacy fixture
-        byte[] fixtureBytes = Files.readAllBytes(FIXTURE_PATH);
+        byte[] fixtureBytes = loadFixture();
         PrintSettings originalSettings;
         try (var in = SafeObjectInput.create(new ByteArrayInputStream(fixtureBytes))) {
             originalSettings = (PrintSettings) in.readObject();
