@@ -23,20 +23,61 @@
  *******************************************************************************/
 package com.microproject.print;
 
-public class GanttSettings extends ViewSettings{
-	static final long serialVersionUID = 6266268219362L;
-	protected boolean spreadSheetVisible=true;
-	protected boolean ganttVisible=true;
-	public boolean isGanttVisible() {
-		return ganttVisible;
-	}
-	public void setGanttVisible(boolean ganttVisible) {
-		this.ganttVisible = ganttVisible;
-	}
-	public boolean isSpreadSheetVisible() {
-		return spreadSheetVisible;
-	}
-	public void setSpreadSheetVisible(boolean spreadSheetVisible) {
-		this.spreadSheetVisible = spreadSheetVisible;
-	}
+/**
+ * View settings specific to the Gantt chart pane.
+ * <p>
+ * This class is serialized as part of {@link PrintSettings} via Java serialization
+ * into the user preferences node. The {@code serialVersionUID} and field layout
+ * must remain stable to preserve compatibility with previously saved settings.
+ * </p>
+ *
+ * @see PrintSettings
+ * @see ViewSettings
+ */
+public class GanttSettings extends ViewSettings {
+
+    /** Serialization identifier; must not change. */
+    static final long serialVersionUID = 6266268219362L;
+
+    /** Whether the spreadsheet pane is visible in the print layout. */
+    protected boolean spreadSheetVisible = true;
+
+    /** Whether the Gantt chart pane is visible in the print layout. */
+    protected boolean ganttVisible = true;
+
+    /**
+     * Returns whether the Gantt chart pane is visible.
+     *
+     * @return {@code true} if the Gantt chart pane is visible, {@code false} otherwise
+     */
+    public boolean isGanttVisible() {
+        return ganttVisible;
+    }
+
+    /**
+     * Sets whether the Gantt chart pane is visible.
+     *
+     * @param ganttVisible {@code true} to show the Gantt chart pane, {@code false} to hide it
+     */
+    public void setGanttVisible(boolean ganttVisible) {
+        this.ganttVisible = ganttVisible;
+    }
+
+    /**
+     * Returns whether the spreadsheet pane is visible.
+     *
+     * @return {@code true} if the spreadsheet pane is visible, {@code false} otherwise
+     */
+    public boolean isSpreadSheetVisible() {
+        return spreadSheetVisible;
+    }
+
+    /**
+     * Sets whether the spreadsheet pane is visible.
+     *
+     * @param spreadSheetVisible {@code true} to show the spreadsheet pane, {@code false} to hide it
+     */
+    public void setSpreadSheetVisible(boolean spreadSheetVisible) {
+        this.spreadSheetVisible = spreadSheetVisible;
+    }
 }
