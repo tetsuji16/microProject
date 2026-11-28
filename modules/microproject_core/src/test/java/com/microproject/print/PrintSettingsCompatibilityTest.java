@@ -17,10 +17,13 @@ import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
@@ -112,7 +115,7 @@ class PrintSettingsCompatibilityTest {
         assertEquals(true, gantt.isSpreadSheetVisible(), "GanttSettings.spreadSheetVisible must match fixture value");
 
         ViewSettings secondView = viewSettings.get(1);
-        assertInstanceOf(ViewSettings.class, secondView, "Second viewSettings entry must be base ViewSettings");
+        assertEquals(ViewSettings.class, secondView.getClass(), "Second viewSettings entry must be the base ViewSettings type");
         // Note: secondView is base ViewSettings, no additional fields to check
 
         // Verify scalingSettings list contains ScaleToSettings (subtype) and base ScalingSettings
@@ -137,7 +140,7 @@ class PrintSettingsCompatibilityTest {
     }
 
     @Test
-    void saveAndReloadViaPreferencesPreservesValuesAndSubtypes() throws Exception {
+    void serializedFixtureRoundTripPreservesValuesAndSubtypes() throws Exception {
         // Load legacy fixture
         byte[] fixtureBytes = loadFixture();
         PrintSettings originalSettings;
@@ -145,7 +148,7 @@ class PrintSettingsCompatibilityTest {
             originalSettings = (PrintSettings) in.readObject();
         }
 
-        // Save via Preferences (simulating PrintSettingsManager.saveSettings)
+        // Save the deserialized fixture through Java serialization.
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream();
                 ObjectOutputStream out = new ObjectOutputStream(buf)) {
             out.writeObject(originalSettings);
@@ -153,7 +156,7 @@ class PrintSettingsCompatibilityTest {
             PREFS.putByteArray("printSettings", buf.toByteArray());
         }
 
-        // Reload via Preferences (simulating PrintSettingsManager.getSettings)
+        // Reload the serialized bytes to verify the stream round-trip.
         byte[] savedBytes = PREFS.getByteArray("printSettings", null);
         assertNotNull(savedBytes, "Saved preferences byte array must not be null");
         PrintSettings reloadedSettings;
@@ -176,7 +179,7 @@ class PrintSettingsCompatibilityTest {
         assertEquals(true, gantt.isSpreadSheetVisible(), "GanttSettings.spreadSheetVisible must be preserved after reload");
 
         ViewSettings secondView = viewSettings.get(1);
-        assertInstanceOf(ViewSettings.class, secondView, "Second viewSettings entry must remain base ViewSettings after reload");
+        assertEquals(ViewSettings.class, secondView.getClass(), "Second viewSettings entry must remain the base ViewSettings type after reload");
 
         // Verify scalingSettings
         List<ScalingSettings> scalingSettings = reloadedSettings.getScalingSettings();
@@ -207,24 +210,20 @@ class PrintSettingsCompatibilityTest {
     }
 
     @Test
-    void fieldLayoutIsStable() throws Exception {
-        // GanttSettings fields
-        Field ganttVisibleField = GanttSettings.class.getDeclaredField("ganttVisible");
-        Field spreadSheetVisibleField = GanttSettings.class.getDeclaredField("spreadSheetVisible");
-        assertEquals(boolean.class, ganttVisibleField.getType());
-        assertEquals(boolean.class, spreadSheetVisibleField.getType());
+    void fieldLayoutIsStable() {
+        assertEquals(Set.of("ganttVisible:boolean", "spreadSheetVisible:boolean"), serializedFields(GanttSettings.class));
+        assertEquals(Set.of("constrainProportions:boolean", "width:double", "height:double"), serializedFields(ScaleToSettings.class));
+        assertEquals(Set.of(), serializedFields(ScalingSettings.class));
+        assertEquals(Set.of(), serializedFields(ViewSettings.class));
 
-        // ScaleToSettings fields
-        Field constrainProportionsField = ScaleToSettings.class.getDeclaredField("constrainProportions");
-        Field widthField = ScaleToSettings.class.getDeclaredField("width");
-        Field heightField = ScaleToSettings.class.getDeclaredField("height");
-        assertEquals(boolean.class, constrainProportionsField.getType());
-        assertEquals(double.class, widthField.getType());
-        assertEquals(double.class, heightField.getType());
+        assertEquals(ViewSettings.class, GanttSettings.class.getSuperclass());
+        assertEquals(ScalingSettings.class, ScaleToSettings.class.getSuperclass());
+    }
 
-        // ScalingSettings and ViewSettings have no instance fields (only serialVersionUID)
-        // Verify inheritance
-        assertTrue(ViewSettings.class.isAssignableFrom(GanttSettings.class), "GanttSettings must extend ViewSettings");
-        assertTrue(ScalingSettings.class.isAssignableFrom(ScaleToSettings.class), "ScaleToSettings must extend ScalingSettings");
+    private static Set<String> serializedFields(Class<?> type) {
+        return java.util.Arrays.stream(type.getDeclaredFields())
+                .filter(field -> !Modifier.isStatic(field.getModifiers()) && !Modifier.isTransient(field.getModifiers()))
+                .map(field -> field.getName() + ":" + field.getType().getName())
+                .collect(Collectors.toSet());
     }
 }
