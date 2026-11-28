@@ -78,7 +78,7 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 | `select` | `{"tasks": [names]}` or `{"rows": [1-based rows]}`; the second and later entries are Ctrl-clicked |
 | `command` | ribbon command id; the button is found on the current tab, then on every tab |
 | `key` | a `KeyStroke` string such as `"ctrl Z"`, sent to the task table (a leftover ribbon popup is closed first) |
-| `edit` | `{"task": name or "row": n, "field": "Field.duration", "value": "3d"}`; click the cell, F2, type, Enter |
+| `edit` | `{"task": name or "row": n, "field": "Field.duration", "text": "3d"}`; click the cell, F2, type, Enter |
 | `scrollGantt` | `{"date": "2027-06-01T08:00"}`; the scroll is clamped to the chart's range |
 | `dialog` | `{"title": "text", "press": "escape" or "enter"}` for a modal dialog |
 | `expect` | map of path to expected value (below) |
