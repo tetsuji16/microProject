@@ -24,11 +24,13 @@
 package com.microproject.script;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +44,8 @@ class ScriptRunnerApiContractTest {
 
 		assertEquals(100, ScriptRunner.PROJECT_DESCRIPTOR);
 		assertEquals(101, ScriptRunner.PROJECT_DESCRIPTOR_AS_TASK);
+		assertEquals(102, ScriptRunner.RESOURCE_AS_TASK);
+		assertEquals(103, ScriptRunner.RESOURCE_USAGE);
 	}
 
 	@Test
@@ -73,18 +77,56 @@ class ScriptRunnerApiContractTest {
 	}
 
 	@Test
-	void allPublicMethodSignaturesAndThrowsClauseAreUnchanged() throws Exception {
-		// This test verifies that the public API surface (method names, parameter types,
-		// return types, and throws clauses) has not changed. If a signature changes,
-		// this test will fail and the change must be intentional and documented.
+	void allPublicMethodSignaturesAndThrowsClauseAreUnchanged() {
+		Set<String> expectedSignatures = Set.of(
+			"close()->void throws java.lang.Exception",
+			"closeProject(java.lang.Long[])->void throws java.lang.Exception",
+			"closeProject(long)->void throws java.lang.Exception",
+			"createProject(java.lang.String)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"getCharts(int)->java.lang.Object[] throws java.lang.Exception",
+			"getChildrenResource(long,long)->java.util.List<com.microproject.script.object.LiteResource> throws java.lang.Exception",
+			"getChildrenTasks(long,long)->java.util.List<com.microproject.script.object.LiteTask> throws java.lang.Exception",
+			"getContexts(int)->java.util.List throws java.lang.Exception",
+			"getDefaultFieldArray(long)->java.util.List<com.microproject.script.object.LiteField> throws java.lang.Exception",
+			"getFieldArray(com.microproject.script.ConverterContext)->java.util.List<com.microproject.script.object.LiteField> throws java.lang.Exception",
+			"getFieldArrays(long,int)->java.util.List<java.lang.String> throws java.lang.Exception",
+			"getProject(long,com.microproject.script.ConverterContext)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"getProjectDescriptors()->java.util.List throws java.lang.Exception",
+			"getReport(java.lang.String,java.lang.String)->com.microproject.script.object.ReportData throws java.lang.Exception",
+			"getResource(long,long)->com.microproject.script.object.LiteResource throws java.lang.Exception",
+			"getTask(long,long)->com.microproject.script.object.LiteTask throws java.lang.Exception",
+			"getUsers()->java.util.List throws java.lang.Exception",
+			"indent(long,java.lang.Long[])->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"insertBefore(long,int,long,boolean)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"link(long,java.lang.Long[],int)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"outdent(long,java.lang.Long[])->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"ping(java.lang.String)->java.lang.String throws java.lang.Exception",
+			"remove(long,int,long,boolean)->java.util.List<java.lang.Long> throws java.lang.Exception",
+			"saveProject(long)->void throws java.lang.Exception",
+			"saveProjectAs(long,java.lang.String)->void throws java.lang.Exception",
+			"setCompleted(long,long,long,boolean)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"setFieldArray(long,int,java.lang.String)->void throws java.lang.Exception",
+			"setInterval(long,long,long,long,long,long,boolean)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"setValue(long,java.lang.String,int,long,java.lang.String,boolean)->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"translateWindow(long,int,int,float,boolean)->java.lang.Object throws java.lang.Exception",
+			"unlink(long,java.lang.Long[])->com.microproject.script.object.LiteProject throws java.lang.Exception",
+			"zoomTimeScale(long,int,int,float,boolean)->java.lang.Object throws java.lang.Exception");
 
-		Method[] methods = ScriptRunner.class.getMethods();
-		for (Method method : methods) {
-			// Only check methods declared in ScriptRunner (not Object methods)
-			if (method.getDeclaringClass() == ScriptRunner.class) {
-				// Verify the method exists with expected modifiers
-				assertSame(ScriptRunner.class, method.getDeclaringClass());
-			}
-		}
+		Set<String> actualSignatures = Arrays.stream(ScriptRunner.class.getDeclaredMethods())
+			.map(ScriptRunnerApiContractTest::signatureOf)
+			.collect(Collectors.toSet());
+		assertEquals(expectedSignatures, actualSignatures,
+			"ScriptRunner method names, generic signatures and declared exceptions are public API");
+	}
+
+	private static String signatureOf(Method method) {
+		String parameters = Arrays.stream(method.getGenericParameterTypes())
+			.map(Type::getTypeName)
+			.collect(Collectors.joining(","));
+		String exceptions = Arrays.stream(method.getGenericExceptionTypes())
+			.map(Type::getTypeName)
+			.collect(Collectors.joining(","));
+		return method.getName() + "(" + parameters + ")->" + method.getGenericReturnType().getTypeName()
+			+ " throws " + exceptions;
 	}
 }
