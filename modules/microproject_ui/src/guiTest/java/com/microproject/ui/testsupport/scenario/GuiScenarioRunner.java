@@ -37,6 +37,7 @@ import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.GuiRunRecorder;
+import com.microproject.ui.testsupport.ProjectStateSnapshot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.view.gantt.Gantt;
@@ -59,6 +60,9 @@ public final class GuiScenarioRunner {
 	private GuiProjectWindow window;
 	private Robot robot;
 	private long lastClickNanos;
+	/** Monkey mode: a step that cannot run in the current state is refused instead of failing the run. */
+	private boolean lenient;
+	private List<Map<String, Object>> initialTasks;
 
 	private GuiScenarioRunner(GuiScenario scenario, Path workDirectory) {
 		this.scenario = scenario;
@@ -81,6 +85,16 @@ public final class GuiScenarioRunner {
 	}
 
 	private void execute() throws Exception {
+		openWindow();
+		try {
+			List<JsonNode> steps = scenario.steps();
+			for (int index = 0; index < steps.size(); index++) runStep(index + 1, steps.get(index));
+		} finally {
+			window.close();
+		}
+	}
+
+	private void openWindow() throws Exception {
 		Project project;
 		try {
 			project = GuiScenarioFixtures.build(scenario.fixture(), workDirectory);
@@ -88,13 +102,119 @@ public final class GuiScenarioRunner {
 			throw new GuiScenarioFailure(scenario.name(), 0, scenario.fixture().toString(), "the fixture opens",
 				String.valueOf(failure), failure);
 		}
-		try (GuiProjectWindow opened = GuiProjectWindow.open(project)) {
-			window = opened;
-			robot = opened.robot();
-			GuiRunRecorder.attach(opened.manager());
-			List<JsonNode> steps = scenario.steps();
-			for (int index = 0; index < steps.size(); index++) runStep(index + 1, steps.get(index));
+		initialTasks = ProjectStateSnapshot.tasks(project);
+		window = GuiProjectWindow.open(project);
+		robot = window.robot();
+		GuiRunRecorder.attach(window.manager());
+	}
+
+	// ---- monkey API: one open window, steps run one at a time ----
+
+	/** What a monkey step did: why it was refused (or {@code null}), and the modal dialog it left behind. */
+	public record StepResult(String refusal, String dialog, boolean dialogStuck) {
+	}
+
+	/**
+	 * Opens the fixture of {@code scenario} in a real window for step-by-step use. In lenient mode a
+	 * step that cannot run in the current state is refused (see {@link #step}) instead of failing.
+	 */
+	public static GuiScenarioRunner open(GuiScenario scenario, boolean lenient) throws Exception {
+		Path directory = Files.createTempDirectory("microproject-gui-monkey-");
+		GuiScenarioRunner runner = new GuiScenarioRunner(scenario, directory);
+		runner.lenient = lenient;
+		try {
+			runner.openWindow();
+		} catch (Exception | Error failure) {
+			deleteTree(directory);
+			throw failure;
 		}
+		return runner;
+	}
+
+	/** Closes the window and removes the work directory. */
+	public void close() throws Exception {
+		try {
+			if (window != null) window.close();
+		} finally {
+			deleteTree(workDirectory);
+		}
+	}
+
+	/**
+	 * Runs one step in lenient mode. A step that does not hold is recorded as refused and does not
+	 * throw. A modal dialog that is left open is closed with Escape (at most twice) and recorded.
+	 * Uncaught and severe-log events are left to the caller to count.
+	 */
+	public StepResult step(int number, JsonNode step) throws Exception {
+		String kind = GuiScenario.kind(step);
+		JsonNode argument = GuiScenario.argument(step);
+		long started = System.nanoTime();
+		String refusal = null;
+		try {
+			perform(kind, argument);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "monkey step " + number);
+		} catch (Exception | AssertionError error) {
+			refusal = String.valueOf(error.getMessage());
+		}
+		if (refusal != null && onEdt(() -> sheet().isEditing())) {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+		}
+		String shown = onEdt(GuiScenarioExpectations::modalDialogTitle);
+		for (int attempt = 0; attempt < 2 && onEdt(GuiScenarioExpectations::modalDialogTitle) != null; attempt++) {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			robot.waitForIdle();
+			for (int wait = 0; wait < 10 && onEdt(GuiScenarioExpectations::modalDialogTitle) != null; wait++) robot.delay(50);
+		}
+		boolean stuck = onEdt(GuiScenarioExpectations::modalDialogTitle) != null;
+		Map<String, Object> attributes = new LinkedHashMap<>();
+		attributes.put("scenario", scenario.name());
+		attributes.put("index", number);
+		attributes.put("kind", kind);
+		attributes.put("args", MAPPER.convertValue(argument, Object.class));
+		attributes.put("durationMillis", (System.nanoTime() - started) / 1_000_000L);
+		if (refusal != null) attributes.put("refused", refusal);
+		if (shown != null) attributes.put("dialog", shown);
+		if (stuck) attributes.put("dialogStuck", true);
+		GuiRunRecorder.step(kind, attributes);
+		return new StepResult(refusal, shown, stuck);
+	}
+
+	/** The open project. */
+	public Project project() {
+		return window.project();
+	}
+
+	/** The task states before the first step. */
+	public List<Map<String, Object>> initialTasks() {
+		return initialTasks;
+	}
+
+	/** The title of the modal dialog that is showing, or {@code null}. */
+	public String modalDialogTitle() throws Exception {
+		return onEdt(GuiScenarioExpectations::modalDialogTitle);
+	}
+
+	/** Saves and reloads the project as {@code saveReload} does; the difference, or {@code null}. */
+	public String saveReloadDifference() throws Exception {
+		return GuiScenarioExpectations.saveAndReloadDifference(window.project(), workDirectory);
+	}
+
+	/** Runs {@code action} on the EDT and returns its result. */
+	public <T> T callOnEdt(java.util.concurrent.Callable<T> action) throws Exception {
+		return onEdt(action);
+	}
+
+	/** Presses {@code keyStrokeText} (for example {@code ctrl Z}) the way the {@code key} step does. */
+	public void pressKey(String keyStrokeText) throws Exception {
+		key(keyStrokeText);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "key " + keyStrokeText);
+	}
+
+	/** How many Ctrl+Z presses the {@code undo-all} check may use. */
+	public int undoLimit() {
+		return Math.max(10, scenario.steps().size() * 2);
 	}
 
 	private void runStep(int number, JsonNode step) throws Exception {
@@ -145,6 +265,7 @@ public final class GuiScenarioRunner {
 			case "expect" -> expect(argument);
 			case "saveReload" -> saveReload(argument.asText());
 			case "snapshot" -> GuiRunRecorder.snapshot(argument.asText());
+			case "invariant" -> invariant(argument.asText());
 			default -> throw new IllegalArgumentException("unknown step kind: " + kind);
 		}
 	}
@@ -171,6 +292,7 @@ public final class GuiScenarioRunner {
 		} else {
 			for (JsonNode name : argument.get("tasks")) rows.add(rowOfTask(name.asText()));
 		}
+		for (int row : rows) requireRow(row);
 		for (int index = 0; index < rows.size(); index++) {
 			clickCell(rows.get(index), 1, index > 0);
 		}
@@ -198,6 +320,7 @@ public final class GuiScenarioRunner {
 
 	private void command(String commandId) throws Exception {
 		AbstractButton button = findRibbonButton(commandId);
+		if (lenient && !onEdt(button::isEnabled)) throw new Refused("ribbon command " + commandId + " is disabled");
 		if (!onEdt(button::isEnabled)) {
 			GuiAcceptanceSupport.await(() -> {
 				try {
@@ -308,6 +431,7 @@ public final class GuiScenarioRunner {
 
 	private void edit(JsonNode argument) throws Exception {
 		int row = argument.has("row") ? argument.get("row").asInt() - 1 : rowOfTask(argument.get("task").asText());
+		if (lenient) requireRow(row);
 		int column = viewColumnOf(argument.get("field").asText());
 		// A double click on a task cell opens Task Information, so the cell is selected with one click
 		// and F2 starts the in-cell editor.
@@ -332,6 +456,22 @@ public final class GuiScenarioRunner {
 				throw new AssertionError(failure);
 			}
 		}, "the cell editor stayed open after Enter, so it did not accept \"" + argument.get("text").asText() + "\"");
+	}
+
+	/** In lenient mode a row that the table does not show (or that is blank) refuses the step. */
+	private void requireRow(int row) throws Exception {
+		if (!lenient) return;
+		List<Task> rows = onEdt(() -> GuiScenarioExpectations.tableTasks(window.manager().getCurrentFrame()));
+		if (row < 0 || row >= rows.size() || rows.get(row) == null) throw new Refused("the table has no task in row " + (row + 1));
+	}
+
+	/** A monkey step that cannot run in the current state. */
+	private static final class Refused extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		Refused(String message) {
+			super(message);
+		}
 	}
 
 	private void pressWithModifier(int modifier, int key) {
@@ -434,6 +574,11 @@ public final class GuiScenarioRunner {
 			actual.put(mismatch.path(), mismatch.actual());
 		}
 		throw new StepMismatch(MAPPER.writeValueAsString(expected), MAPPER.writeValueAsString(actual));
+	}
+
+	private void invariant(String id) throws Exception {
+		String violation = com.microproject.ui.testsupport.monkey.GuiMonkeyInvariants.checkState(this, id);
+		if (violation != null) throw new StepMismatch("invariant " + id + " holds", violation);
 	}
 
 	private void saveReload(String format) throws Exception {
