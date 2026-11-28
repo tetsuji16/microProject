@@ -33,6 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Dictionary;
 import com.microproject.i18n.Messages;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -244,22 +245,14 @@ class OptionContractsTest {
 
 	@Test
 	void timesheetOptionFieldArrayLookupUsesCorrectCategoryAndName() {
-		TimesheetOption opt = new TimesheetOption();
-		String customName = "TestFieldArray";
-		opt.setTimesheetFieldArrayName(customName);
+		TimesheetOption option = new TimesheetOption();
+		String fieldArrayName = Messages.getString("Spreadsheet.Timesheet.completion");
+		option.setTimesheetFieldArrayName(fieldArrayName);
 
-		// The lookup uses SpreadSheetCategories.timesheetSpreadsheetCategory and the current name
-		// We verify the method delegates to Dictionary.get with the correct category constant
-		// Note: Dictionary.get may return null if the field array is not registered,
-		// but the contract is that it uses the correct category and name.
-		SpreadSheetFieldArray result = opt.getTimesheetFieldArray();
-
-		// Verify the category constant used is the expected one
-		assertEquals(SpreadSheetCategories.timesheetSpreadsheetCategory, "timesheetSpreadsheet");
-		assertEquals(opt.getTimesheetFieldArrayName(), customName);
-
-		// Restore default name to avoid side effects
-		opt.setTimesheetFieldArrayName(Messages.getString("Spreadsheet.Timesheet.completion"));
+		SpreadSheetFieldArray expected = (SpreadSheetFieldArray) Dictionary.get(
+				SpreadSheetCategories.timesheetSpreadsheetCategory, fieldArrayName);
+		assertNotNull(expected, "the configured timesheet field array must exist in the dictionary");
+		assertSame(expected, option.getTimesheetFieldArray());
 	}
 
 }

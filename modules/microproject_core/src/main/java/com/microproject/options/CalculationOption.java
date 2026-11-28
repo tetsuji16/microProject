@@ -74,7 +74,7 @@ public class CalculationOption {
 	/**
 	 * Returns the earned value baseline identifier.
 	 *
-	 * @return the baseline identifier (default {@link Snapshottable#BASELINE}), never null
+	 * @return the baseline identifier (default {@link Snapshottable#BASELINE}), or {@code null} if set to null
 	 */
 	public Object getEarnedValueBaselineId() {
 		return earnedValueBaselineId;
