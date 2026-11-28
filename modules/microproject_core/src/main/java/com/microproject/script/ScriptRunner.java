@@ -32,23 +32,10 @@ import com.microproject.script.object.LiteTask;
 import com.microproject.script.object.ReportData;
 
 /**
- * Public entry point for script execution and inter-process collaboration.
+ * Public API for project, task, resource, field, view, and report operations.
  * <p>
- * Implementations of this interface provide the runtime contract between the
- * scripting engine (client-side or server-side) and the microProject core.
- * The interface is deliberately kept as a raw-type API to preserve source
- * compatibility with external implementors; {@code List} return types are
- * intentionally non-parameterized.
- * </p>
- * <p>
- * This interface is used for:
- * </p>
- * <ul>
- *   <li>Remote collaboration via AJAX or similar transport</li>
- *   <li>Macro and script execution sandbox</li>
- *   <li>Journaling and logging of project operations</li>
- *   <li>Formula and filter evaluation (wrapped by a scripting engine)</li>
- * </ul>
+ * This interface retains its declared method signatures, including the raw
+ * {@code List} return types, as part of its public API.
  *
  * @see com.microproject.script.object.LiteProject
  * @see com.microproject.script.object.LiteTask
@@ -121,12 +108,12 @@ public interface ScriptRunner {
 	 * </p>
 	 *
 	 * @return raw {@code List} of project descriptors
-	 * @throws Exception if the operation fails (transport, authentication, etc.)
+	 * @throws Exception if the descriptors cannot be retrieved
 	 */
 	public List getProjectDescriptors() throws Exception;
 
 	/**
-	 * Returns a list of users known to the collaboration backend.
+	 * Returns a list of users.
 	 * <p>
 	 * The returned {@code List} contains user objects whose exact type
 	 * is implementation-dependent. This method intentionally returns a raw
