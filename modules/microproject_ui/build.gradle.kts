@@ -109,7 +109,7 @@ configurations.named(guiTestSourceSet.runtimeOnlyConfigurationName) {
 }
 
 // Shared by guiTest and guiScenario so the two cannot drift apart.
-fun Test.configureGuiRun(scenarioOnly: Boolean) {
+fun Test.configureGuiRun(onlyClass: String?) {
     enabled = true
     dependsOn(tasks.installDist)
     testClassesDirs = guiTestSourceSet.output.classesDirs
@@ -143,9 +143,9 @@ fun Test.configureGuiRun(scenarioOnly: Boolean) {
 			"Missing: ${missingMechanisms.sorted()}; duplicate: $duplicateMechanisms; " +
 			"unknown: ${unknownMechanisms.sorted()}"
 	}
-	if (scenarioOnly) {
-		// The scenario task runs only the JSON scenario acceptance test.
-		include("com/microproject/ui/testsupport/scenario/GuiScenarioAcceptanceTest.class")
+	if (onlyClass != null) {
+		// The scenario and monkey tasks each run only their own acceptance test.
+		include(onlyClass)
 	} else if (guiTestSuite == "smoke" || guiTestSuite == "journeys") {
 		// smoke remains the workflow-compatible name for the per-input journey suite.
 		val journeyClasses = journeyJavaFiles
@@ -157,6 +157,8 @@ fun Test.configureGuiRun(scenarioOnly: Boolean) {
 	} else require(guiTestSuite == "full") {
 		"guiTestSuite must be 'full', 'smoke' or 'journeys'"
 	}
+	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
+	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
 	// This two-invocation acceptance case uses a shared temp workspace and a fresh
 	// Gradle test worker per phase. Keep it out of ordinary full-suite discovery;
 	// the dedicated driver supplies the workspace and requires phase markers.
@@ -232,13 +234,27 @@ fun Test.configureGuiRun(scenarioOnly: Boolean) {
 tasks.register<Test>("guiTest") {
     group = "verification"
     description = "Runs non-headless Swing acceptance tests after regenerating installDist."
-    configureGuiRun(false)
+    configureGuiRun(null)
 }
 
 tasks.register<Test>("guiScenario") {
     group = "verification"
     description = "Runs the JSON GUI scenarios (src/guiTest/resources/scenarios, or -PguiScenarioDir) through the real ribbon."
-    configureGuiRun(true)
+    configureGuiRun("com/microproject/ui/testsupport/scenario/GuiScenarioAcceptanceTest.class")
+}
+
+tasks.register<Test>("guiMonkey") {
+    group = "verification"
+    description = "Runs seeded random GUI operations with invariant checks (-PguiMonkeySeed=<n> or -PguiMonkeySeeds=<n>, -PguiMonkeySteps=<n>)."
+    configureGuiRun("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
+    for ((property, systemName) in mapOf(
+        "guiMonkeySeed" to "microproject.gui.monkey.seed",
+        "guiMonkeySeeds" to "microproject.gui.monkey.seeds",
+        "guiMonkeySteps" to "microproject.gui.monkey.steps")) {
+        val value = providers.gradleProperty(property).orNull
+        inputs.property(property, value ?: "default")
+        if (value != null) systemProperty(systemName, value)
+    }
 }
 
 val guiTestArtifactsDirectory = providers.gradleProperty("guiTestArtifactsDir")

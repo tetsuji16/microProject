@@ -96,10 +96,11 @@ final class GuiScenarioFixtures {
 			created.add(task);
 			levels.add(spec.path("outlineLevel").asInt(1));
 		}
-		// Indent after every task exists, in order, so each task finds its previous sibling.
+		// Indent after every task exists, in order, so each task finds its previous sibling. EVENT (not SILENT)
+		// lets the project wire the WBS parent links, as an indent from the ribbon does.
 		for (int index = 0; index < created.size(); index++) {
 			for (int step = 1; step < levels.get(index); step++) {
-				model.indent(List.of((Node) model.search(created.get(index))), 1, NodeModel.SILENT);
+				model.indent(List.of((Node) model.search(created.get(index))), 1, NodeModel.EVENT);
 			}
 		}
 		for (JsonNode link : fixture.path("links")) {

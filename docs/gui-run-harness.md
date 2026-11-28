@@ -78,14 +78,59 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 | `select` | `{"tasks": [names]}` or `{"rows": [1-based rows]}`; the second and later entries are Ctrl-clicked |
 | `command` | ribbon command id; the button is found on the current tab, then on every tab |
 | `key` | a `KeyStroke` string such as `"ctrl Z"`, sent to the task table (a leftover ribbon popup is closed first) |
-| `edit` | `{"task": name or "row": n, "field": "Field.duration", "value": "3d"}`; click the cell, F2, type, Enter |
+| `edit` | `{"task": name or "row": n, "field": "Field.duration", "text": "3d"}`; click the cell, F2, type, Enter |
 | `scrollGantt` | `{"date": "2027-06-01T08:00"}`; the scroll is clamped to the chart's range |
 | `dialog` | `{"title": "text", "press": "escape" or "enter"}` for a modal dialog |
 | `expect` | map of path to expected value (below) |
 | `saveReload` | `"mpo"`: save, reload without the GUI, and compare the task state |
 | `snapshot` | label for an extra state snapshot |
+| `invariant` | an invariant id from the random run (`summary-span`, `fs-order`, `outline-shape`, `save-reload`, `undo-all`); fails when it does not hold |
 
 `expect` paths: `task[name].<field>` or `task#<row>.<field>` with field `name`, `outlineLevel` (top level is 1),
 `summary`, `start`, `end`, `durationDays`, `parent`, `predecessors`; and `project.taskCount`, `undo.canUndo`,
 `undo.canRedo`, `gantt.leftEdge`, `view.selectedTasks`, `dialog`, `errors`. Dates are UTC ISO strings compared by
 prefix (`"2026-01-07"` matches `2026-01-07T08:00`).
+
+## Random GUI runs
+
+`.\gradlew.bat :microproject_ui:guiMonkey` generates steps from a seed, runs them in a real main window, and checks
+invariants after every step. `-PguiMonkeySeed=<n>` runs one seed, `-PguiMonkeySeeds=<n>` runs seeds 1 to n (default:
+seed 1), and `-PguiMonkeySteps=<n>` sets the number of steps (default 30). `GuiMonkeyAcceptanceTest` is not part of
+`guiTest` (smoke or full); the weekly `GUI monkey` job of `gui-acceptance.yml` (also manual dispatch) runs 10 seeds and
+is not a required check. The same seed always gives the same steps (`GuiMonkeyGenerator`, `java.util.SplittableRandom`).
+
+The fixture has eight tasks in two outline levels and two finish-to-start links. The steps are `select`, `command`,
+`key` (`ctrl Z`, `ctrl Y`), `edit` (a duration `1d` to `10d`, or a name) and `scrollGantt`. The commands come from
+`src/guiTest/resources/monkey/commands.json`: only ribbon commands that stay inside the window, never a file chooser,
+print dialog or external program. Every id must have an `<id>.action` entry in `menuInternal.properties`; an unknown id
+fails before any step is generated.
+
+A step that does not fit the current state (a disabled command, a row that does not exist, a cell that does not open
+for editing) is refused and recorded as `refused` in its `step` event; it is not a violation. A modal dialog left
+open by a step is recorded as `dialog` and closed with Escape (at most twice).
+
+| Id | Holds when |
+|---|---|
+| `no-uncaught` | no new `uncaught` event |
+| `no-severe-log` | no new `log-severe` event |
+| `no-edt-stall` | no new `edt-stall` of 2000 ms or more |
+| `no-stuck-dialog` | a modal dialog left by a step closes within two Escape presses |
+| `summary-span` | a summary task starts with its earliest child and ends with its latest child |
+| `fs-order` | with a finish-to-start link of lag 0, the later task does not start before the earlier one ends |
+| `outline-shape` | outline levels are at least 1 and never more than one deeper than the row above |
+| `save-reload` | after all steps, saving as MPO and reloading gives the same task state (as `saveReload`) |
+| `undo-all` | after all steps, Ctrl+Z until nothing can be undone (at most twice the step count) restores the first state |
+
+The run stops at the first violation. The step list is then shrunk (`GuiMonkeyShrinker`): chunks of steps are removed,
+half, a quarter, down to one step, and each candidate runs from the start in a fresh window; at most 40 runs or 10
+minutes, and only a violation of the same id counts. Files are written to `<artifacts>/monkey/`:
+
+- `summary.json`: one entry per seed: `violation` (id or `null`), `step`, `detail`, `minimalSteps`, `shrinkRuns`.
+- `seed-<n>/repro.json` and `seed-<n>/minimal.json`: scenarios in the format above. They list the steps that ran (refused
+  steps left out, closed dialogs written as `dialog` steps) and end with an `invariant` step for `summary-span`,
+  `fs-order`, `outline-shape`, `save-reload` and `undo-all`. `no-uncaught` and `no-severe-log` fail in any scenario run
+  on their own; `no-edt-stall` and `no-stuck-dialog` have no replay step.
+
+To keep a found bug as a regression test, fix it, then copy `minimal.json` into `src/guiTest/resources/scenarios/` under
+a descriptive name. To check that it still fails before the fix:
+`.\gradlew.bat :microproject_ui:guiScenario -PguiScenarioDir=<dir with minimal.json>`.

@@ -1,0 +1,18 @@
+{
+	"description": "Ribbon commands the random GUI run may press. Only commands that stay inside the window: none opens a file chooser, a print dialog or another program. Each id must have an <id>.action entry in menuInternal.properties.",
+	"commands": [
+		{ "id": "RibbonIndent", "weight": 3 },
+		{ "id": "RibbonOutdent", "weight": 3 },
+		{ "id": "RibbonInsert", "weight": 3 },
+		{ "id": "RibbonInsertSummary", "weight": 1 },
+		{ "id": "RibbonInsertMilestone", "weight": 1 },
+		{ "id": "RibbonDelete", "weight": 2 },
+		{ "id": "RibbonLink", "weight": 3 },
+		{ "id": "RibbonUnlink", "weight": 2 },
+		{ "id": "RibbonMoveTaskUp", "weight": 2 },
+		{ "id": "RibbonMoveTaskDown", "weight": 2 },
+		{ "id": "RibbonCollapse", "weight": 2 },
+		{ "id": "RibbonExpand", "weight": 2 },
+		{ "id": "RibbonScrollToTask", "weight": 1 }
+	]
+}
