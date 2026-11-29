@@ -46,9 +46,14 @@ public class FieldChangeListener implements ItemListener {
 	 * 
 	 */
 	public FieldChangeListener(Field field, ObjectRef objectRef) {
+		this(field, objectRef, null);
+	}
+
+	public FieldChangeListener(Field field, ObjectRef objectRef, FieldContext context) {
 		super();
 		this.field = field;
 		this.objectRef = objectRef;
+		this.context = context;
 	}
 
 	public void itemStateChanged(ItemEvent evt) {

@@ -103,7 +103,8 @@ final class GuiMonkeyRun {
 			return new GuiMonkeyViolation(GuiMonkeyInvariants.NO_STUCK_DIALOG, number,
 				"the dialog \"" + result.dialog() + "\" stayed open after two Escape presses");
 		}
-		for (String id : List.of(GuiMonkeyInvariants.SUMMARY_SPAN, GuiMonkeyInvariants.FS_ORDER, GuiMonkeyInvariants.OUTLINE_SHAPE)) {
+		for (String id : List.of(GuiMonkeyInvariants.SUMMARY_SPAN, GuiMonkeyInvariants.FS_ORDER, GuiMonkeyInvariants.OUTLINE_SHAPE,
+				GuiMonkeyInvariants.RIBBON_HEIGHT)) {
 			String problem = GuiMonkeyInvariants.checkState(runner, id);
 			if (problem != null) return new GuiMonkeyViolation(id, number, problem);
 		}

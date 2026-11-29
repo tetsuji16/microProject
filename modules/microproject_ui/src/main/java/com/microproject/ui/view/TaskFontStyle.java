@@ -14,6 +14,7 @@ import java.util.Map;
 
 import javax.swing.UIManager;
 
+import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.task.Task;
 
 /** Resolves optional task text formatting without changing the application defaults. */
@@ -22,14 +23,32 @@ public final class TaskFontStyle {
 	}
 
 	public static Font resolveFont(Object object, Font fallback) {
-		if (!(object instanceof Task task) || fallback == null)
-			return fallback;
-		String family = task.getFontFamily();
-		int size = task.getFontSize();
-		int style = (task.isFontBold() ? Font.BOLD : Font.PLAIN) | (task.isFontItalic() ? Font.ITALIC : Font.PLAIN);
-		boolean strikethrough = task.isFontStrikethrough() || task.isInactiveTask();
-		boolean underline = task.isFontUnderline();
-		if ((family == null || family.isBlank()) && size == 0 && style == Font.PLAIN && !strikethrough && !underline)
+		return resolveFont(object, fallback, null);
+	}
+
+	/**
+	 * Resolves a sheet font from a per-task format and an optional category format.
+	 * Per-task values win where they are set ({@code null} family, {@code 0} size); boolean
+	 * flags are combined because stored task flags cannot distinguish "unset" from false.
+	 */
+	public static Font resolveFont(Object object, Font fallback, SheetTextFormat category) {
+		Task task = object instanceof Task value ? value : null;
+		if (fallback == null && task == null && category == null)
+			return null;
+		String family = task == null ? null : task.getFontFamily();
+		int size = task == null ? 0 : task.getFontSize();
+		if ((family == null || family.isBlank()) && category != null)
+			family = category.family();
+		if (size == 0 && category != null)
+			size = category.size();
+		boolean bold = (task != null && task.isFontBold()) || (category != null && category.bold());
+		boolean italic = (task != null && task.isFontItalic()) || (category != null && category.italic());
+		int style = (bold ? Font.BOLD : Font.PLAIN) | (italic ? Font.ITALIC : Font.PLAIN);
+		boolean strikethrough = (task != null && (task.isFontStrikethrough() || task.isInactiveTask()))
+			|| (category != null && category.strikethrough());
+		boolean underline = (task != null && task.isFontUnderline()) || (category != null && category.underline());
+		if (fallback == null || ((family == null || family.isBlank()) && size == 0 && style == Font.PLAIN
+			&& !strikethrough && !underline))
 			return fallback;
 		FontKey key = new FontKey(fallback, family == null || family.isBlank() ? null : family, style, size, strikethrough, underline);
 		synchronized (FONT_CACHE) {
@@ -67,32 +86,53 @@ public final class TaskFontStyle {
 		}
 	};
 
+	/** Font for a non-task cell such as a column header or row number. */
+	public static Font resolveFont(Font fallback, SheetTextFormat category) {
+		return resolveFont(null, fallback, category);
+	}
+
 	public static Color resolveColor(Object object, Color fallback) {
-		if (!(object instanceof Task task))
-			return fallback;
+		return resolveColor(object, fallback, null);
+	}
+
+	public static Color resolveColor(Object object, Color fallback, SheetTextFormat category) {
+		Task task = object instanceof Task value ? value : null;
+		if (task == null) {
+			Integer rgb = category == null ? null : category.color();
+			return rgb == null ? fallback : new Color(rgb.intValue());
+		}
 		if (task.isInactiveTask()) {
 			Color disabled = UIManager.getColor("Label.disabledForeground");
 			return disabled == null ? fallback.darker() : disabled;
 		}
-		if (task.getFontColor() == null)
-			return fallback;
-		return new Color(task.getFontColor().intValue());
+		Integer rgb = task.getFontColor() != null ? task.getFontColor() : (category == null ? null : category.color());
+		return rgb == null ? fallback : new Color(rgb.intValue());
 	}
 
 	/** The task's cell fill color, or {@code fallback} when it has none. */
 	public static Color resolveBackground(Object object, Color fallback) {
-		if (!(object instanceof Task task) || task.getFontBackground() == null)
-			return fallback;
-		return new Color(task.getFontBackground().intValue());
+		return resolveBackground(object, fallback, null);
+	}
+
+	public static Color resolveBackground(Object object, Color fallback, SheetTextFormat category) {
+		Task task = object instanceof Task value ? value : null;
+		Integer rgb = task != null && task.getFontBackground() != null ? task.getFontBackground()
+			: (category == null ? null : category.background());
+		return rgb == null ? fallback : new Color(rgb.intValue());
 	}
 
 	public static void apply(Component component, Object object, boolean selected) {
-		if (component == null || !(object instanceof Task))
+		apply(component, object, selected, null);
+	}
+
+	/** Applies a category format only to attributes the task itself has not set. */
+	public static void apply(Component component, Object object, boolean selected, SheetTextFormat category) {
+		if (component == null)
 			return;
-		component.setFont(resolveFont(object, component.getFont()));
+		component.setFont(resolveFont(object, component.getFont(), category));
 		if (!selected) {
-			component.setForeground(resolveColor(object, component.getForeground()));
-			Color fill = resolveBackground(object, null);
+			component.setForeground(resolveColor(object, component.getForeground(), category));
+			Color fill = resolveBackground(object, null, category);
 			if (fill != null)
 				component.setBackground(fill);
 		}

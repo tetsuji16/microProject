@@ -126,6 +126,7 @@ import com.microproject.ui.dialog.ResourceSortOrderPanel;
 import com.microproject.ui.dialog.TaskSortOptionsPanel;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.RenameProjectDialog;
+import com.microproject.ui.dialog.SheetTextStylesDialog;
 import com.microproject.ui.dialog.WelcomeDialog;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.dialog.assignment.TimesheetDialog;
@@ -3087,6 +3088,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 			if (getActiveTeamPlannerDialog() != null) {
 				actionsMap.getConcreteAction(ACTION_TEAM_PLANNER_TEXT_STYLES).actionPerformed(arg0);
+				return;
+			}
+			BaseView sheetView = getActiveSheetView();
+			if (sheetView != null) {
+				if (GraphicsEnvironment.isHeadless()) return;
+				DocumentFrame frame = getCurrentFrame();
+				String viewId = frame.getTopViewId();
+				boolean resourceView = ACTION_RESOURCES.equals(viewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(viewId);
+				new SheetTextStylesDialog(getFrame(), frame.getProject(),
+					resourceView ? SheetTextStylesDialog.resourceCategories() : SheetTextStylesDialog.taskCategories(),
+					GraphicManager.this::showTextStyleChooser).doModal();
 				return;
 			}
 			showTextStyleChooser();
@@ -6254,8 +6266,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_CALENDAR_TASK_LIST, calendarView != null && calendarView.getSettings().isTaskListVisible());
 		syncTimelineTeamPlannerRibbonState();
 		syncResourceGraphRibbonState();
-		getMenuManager().setActionEnabled(ACTION_TEXT_STYLES, ganttActive || getActiveTimelineDialog() != null || getActiveTeamPlannerDialog() != null
-			|| getActiveResourceGraphView() != null);
+		getMenuManager().setActionEnabled(ACTION_TEXT_STYLES, ganttActive || sheetActive || getActiveTimelineDialog() != null
+			|| getActiveTeamPlannerDialog() != null || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
