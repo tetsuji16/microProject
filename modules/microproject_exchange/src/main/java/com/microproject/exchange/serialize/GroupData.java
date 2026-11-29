@@ -27,7 +27,10 @@ import java.io.Serializable;
 
 
 /**
+ * Group record of a persisted enterprise data stream: an identifier and a display name.
  *
+ * <p>The field names, their types and the {@code serialVersionUID} are part of the
+ * persisted stream, so they must not change.</p>
  */
 public class GroupData implements Serializable{
 	private static final long serialVersionUID = 182872728282066L;
