@@ -440,6 +440,21 @@ public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallba
 			}
 		}
 
+		/**
+		 * The count of the {@code type} events recorded on a thread whose name starts with
+		 * {@code threadNamePrefix}. Used to tell the application's UI callbacks, which the product
+		 * dispatches to the EDT, apart from Swing work a fixture accidentally left on a background thread.
+		 */
+		public int countOnThread(String type, String threadNamePrefix) {
+			int total = 0;
+			for (Map<String, Object> event : events()) {
+				if (!type.equals(event.get("type"))) continue;
+				Object thread = event.get("thread");
+				if (thread != null && String.valueOf(thread).startsWith(threadNamePrefix)) total++;
+			}
+			return total;
+		}
+
 		/** The directory of this test's files. */
 		public Path directory() {
 			return directory;

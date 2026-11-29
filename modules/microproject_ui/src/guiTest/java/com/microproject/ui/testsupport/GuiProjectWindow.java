@@ -5,6 +5,8 @@
  ******************************************************************************/
 package com.microproject.ui.testsupport;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.awt.Dialog;
 import java.awt.Frame;
 import java.awt.Rectangle;
@@ -24,7 +26,9 @@ import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.util.SwingFileChooserProvider;
+import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.util.Environment;
+import com.microproject.util.UiDispatch;
 import com.microproject.util.UiServices;
 
 /**
@@ -32,6 +36,9 @@ import com.microproject.util.UiServices;
  * closed with every process-wide setting it changed restored.
  */
 public final class GuiProjectWindow implements AutoCloseable {
+	/** The thread {@code UiDispatch} uses when no UI dispatcher is installed. */
+	private static final String BACKGROUND_DISPATCH_THREAD_PREFIX = "microproject-callback-dispatch-";
+
 	private final MainRibbonFrame window;
 	private final GraphicManager manager;
 	private final Project project;
@@ -65,6 +72,19 @@ public final class GuiProjectWindow implements AutoCloseable {
 
 	/** Opens the main window on {@code project} and waits until its task table shows. */
 	public static GuiProjectWindow open(Project project) throws Exception {
+		// The product installs this in StartupFactory before it shows a window, so the fixture must
+		// install it too: the Job callbacks that publish the title, tabs and chrome then run on the
+		// EDT, as they do in the application.
+		UiDispatch.setDispatcher(new SwingUiDispatcher());
+		try {
+			return openWindow(project);
+		} catch (Exception | Error failure) {
+			UiDispatch.setDispatcher(null);
+			throw failure;
+		}
+	}
+
+	private static GuiProjectWindow openWindow(Project project) throws Exception {
 		boolean ribbonUi = Environment.isRibbonUI();
 		boolean newLook = Environment.isNewLook();
 		RibbonDisplayMode displayMode = RibbonDisplayPreferences.load();
@@ -163,21 +183,42 @@ public final class GuiProjectWindow implements AutoCloseable {
 
 	@Override
 	public void close() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			for (Window candidate : Window.getWindows()) {
-				if (candidate != window && candidate.isShowing() && (candidate instanceof Dialog || candidate instanceof Frame)) {
-					candidate.dispose();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				for (Window candidate : Window.getWindows()) {
+					if (candidate != window && candidate.isShowing() && (candidate instanceof Dialog || candidate instanceof Frame)) {
+						candidate.dispose();
+					}
 				}
-			}
-			manager.cleanUp();
-			window.dispose();
-		});
-		SessionFactory.getInstance().setJobQueue(previousSessionJobQueue);
-		RibbonDisplayPreferences.save(previousDisplayMode);
-		Environment.setRibbonUI(previousRibbonUi);
-		Environment.setNewLook(previousNewLook);
-		UiServices.setFileChooserProvider(previousFileChooser);
-		if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
-		else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+				manager.cleanUp();
+				window.dispose();
+			});
+			SessionFactory.getInstance().setJobQueue(previousSessionJobQueue);
+			RibbonDisplayPreferences.save(previousDisplayMode);
+			Environment.setRibbonUI(previousRibbonUi);
+			Environment.setNewLook(previousNewLook);
+			UiServices.setFileChooserProvider(previousFileChooser);
+			if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
+			else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+		} finally {
+			// Restore the process-wide default even when the teardown above failed.
+			UiDispatch.setDispatcher(null);
+		}
+		assertUiCallbacksRanOnTheDispatchThread();
+	}
+
+	/**
+	 * Fails the test when a UI callback ran on {@code UiDispatch}'s background thread. The product
+	 * installs {@link com.microproject.ui.util.SwingUiDispatcher} at startup, so a fixture that leaves
+	 * the default dispatcher in place drives Swing on a thread the application never uses and its
+	 * assertions no longer describe the shipped behaviour.
+	 */
+	private static void assertUiCallbacksRanOnTheDispatchThread() {
+		GuiRunRecorder.Session recorder = GuiRunRecorder.current();
+		if (recorder.directory() == null) return; // nothing is recording this run
+		int violations = recorder.countOnThread("edt-violation", BACKGROUND_DISPATCH_THREAD_PREFIX);
+		assertEquals(0, violations, "UI callbacks ran on " + BACKGROUND_DISPATCH_THREAD_PREFIX
+			+ "* " + violations + " time(s) instead of the EDT; install SwingUiDispatcher for the test window"
+			+ " (recorded in " + recorder.directory() + ")");
 	}
 }
