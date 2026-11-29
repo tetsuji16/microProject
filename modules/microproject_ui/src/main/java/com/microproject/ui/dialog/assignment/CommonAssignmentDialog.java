@@ -26,7 +26,7 @@ package com.microproject.ui.dialog.assignment;
 import javax.swing.JRootPane;
 
 /**
- *
+ * Behaviour the assignment dialogs share so their table editing keys reach the dialog window.
  */
 public interface CommonAssignmentDialog {
 	public void setEditorButtonsVisible(boolean visible);

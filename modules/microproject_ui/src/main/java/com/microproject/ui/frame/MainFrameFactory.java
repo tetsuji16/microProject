@@ -29,15 +29,22 @@ import java.awt.HeadlessException;
 import com.microproject.util.Environment;
 
 /**
- * @author Laurent Chretienneau
- *
+ * Creates the single application main frame and remembers it for later lookups.
  */
 public class MainFrameFactory {
 	protected static Frame mainFrame;
+
+	/** @return the main frame created by {@link #createMainFrame(String, String)}, or {@code null} before then */
 	public static Frame getMainFrame(){
 		return mainFrame;
 	}
-	public static Frame creareMainFrame(String name, String projectUrl) throws HeadlessException {
+
+	/**
+	 * Creates the ribbon or classic main frame, depending on the configured UI.
+	 *
+	 * @return the created frame, which also becomes the value of {@link #getMainFrame()}
+	 */
+	public static Frame createMainFrame(String name, String projectUrl) throws HeadlessException {
 			mainFrame=Environment.isRibbonUI()? new MainRibbonFrame(name, projectUrl): new MainFrame(name, projectUrl);
 			return mainFrame;
 	}
