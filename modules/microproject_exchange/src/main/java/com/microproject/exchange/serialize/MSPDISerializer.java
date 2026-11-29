@@ -88,9 +88,15 @@ import org.mpxj.ResourceAssignment;
 import static com.microproject.exchange.MspdiProjectBoundary.isNamedElement;
 
 /**
+ * Writes a project as an MSPDI (Microsoft Project XML) document.
  *
+ * <p>This is the only project serializer in the exchange module, so it carries the
+ * {@code saveProject(Project, String)} entry point that callers used to reach through the
+ * removed {@code ProjectSerializer} interface. The method keeps the same signature and the
+ * same return contract: {@code true} when the document was written, {@code false} when the
+ * save was rejected.</p>
  */
-public class MSPDISerializer implements ProjectSerializer {
+public class MSPDISerializer {
     public static final boolean TMP_FILES=false;
     private static final Logger logger = Logger.getLogger(MSPDISerializer.class.getName());
     protected JobRunnable job=null;
