@@ -247,11 +247,14 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	/**
 	 * Scrolls the view so that {@code x} is at the left edge and makes that the
 	 * left-edge date to keep. A left-edge restore still pending from a range
-	 * change is dropped: an explicit scroll replaces the date it would restore.
+	 * change, and a saved workspace position still waiting for the view to grow
+	 * after a reopen, are dropped: an explicit scroll replaces the position they
+	 * would restore.
 	 */
 	public void scrollToViewX(int x) {
 		JViewport viewport = getViewport();
 		pendingLeftEdgeRestore = false;
+		pendingWorkspaceLeftEdge = false;
 		lastOrigin = coord.getOrigin();
 		Point position = viewport.getViewPosition();
 		position.x = Math.max(0, x);
