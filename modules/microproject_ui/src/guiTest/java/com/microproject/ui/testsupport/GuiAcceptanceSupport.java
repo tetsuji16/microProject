@@ -208,18 +208,29 @@ public final class GuiAcceptanceSupport {
 		Toolkit.getDefaultToolkit().sync();
 		FutureTask<WindowRenderSnapshot> snapshotTask = null;
 		WindowRenderSnapshot snapshot = null;
+		int inspections = 0;
+		boolean inspectionPending = false;
 		while (System.nanoTime() < deadline) {
 			if (snapshotTask == null) {
 				snapshotTask = new FutureTask<>(() -> inspectWindow(window, visibleContent, onscreenPaintCompleted));
 				EventQueue.invokeLater(snapshotTask);
 			}
-			snapshot = awaitTask(snapshotTask, deadline, description + " readiness inspection");
+			// A deadline reached while the EDT inspection is queued keeps the last
+			// completed snapshot, so the failure names the condition that never held.
+			if (!completesBy(snapshotTask, deadline, description + " readiness inspection")) {
+				inspectionPending = true;
+				break;
+			}
+			snapshot = snapshotTask.resultNow();
+			inspections++;
 			if (snapshot.ready() && System.nanoTime() < deadline) break;
 			snapshotTask = null;
 		}
 		if (snapshot == null || !snapshot.ready() || System.nanoTime() >= deadline)
 			throw new AssertionError(description + " did not become visible, rendered, and foreground-ready: paintCompleted="
-				+ paintCompleted + ", lastSnapshot=" + snapshot + ", remainingMs="
+				+ paintCompleted + ", inspections=" + inspections + ", inspectionPendingOnEdt=" + inspectionPending
+				+ ", lastSnapshot=" + snapshot + ", focus=" + focusState()
+				+ ", invalidComponents=" + invalidComponents(window) + ", edt=" + edtStack() + ", remainingMs="
 				+ TimeUnit.NANOSECONDS.toMillis(Math.max(0L, deadline - System.nanoTime())));
 		Toolkit.getDefaultToolkit().sync();
 		assertTrue(snapshot.windowBounds().contains(snapshot.contentBounds()),
@@ -244,17 +255,79 @@ public final class GuiAcceptanceSupport {
 	}
 
 	private static <T> T awaitTask(FutureTask<T> task, long deadline, String description) throws Exception {
+		if (!completesBy(task, deadline, description))
+			throw new AssertionError(description + " exceeded the existing readiness deadline");
+		return task.resultNow();
+	}
+
+	/**
+	 * Waits for {@code task} until {@code deadline} and reports whether it completed.
+	 * A task may complete with a {@code null} result, so completion is not read from
+	 * the result.
+	 */
+	private static boolean completesBy(FutureTask<?> task, long deadline, String description) throws Exception {
 		while (System.nanoTime() < deadline) {
 			long remaining = deadline - System.nanoTime();
 			try {
-				return task.get(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(25)), TimeUnit.NANOSECONDS);
+				task.get(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(25)), TimeUnit.NANOSECONDS);
+				return true;
 			} catch (TimeoutException waitingForEdt) {
 				// Keep waiting until the shared readiness deadline.
 			} catch (ExecutionException failure) {
 				throw new AssertionError(description + " failed", failure.getCause());
 			}
 		}
-		throw new AssertionError(description + " exceeded the existing readiness deadline");
+		if (!task.isDone() || task.isCancelled()) return false;
+		try {
+			task.get();
+			return true;
+		} catch (ExecutionException failure) {
+			throw new AssertionError(description + " failed", failure.getCause());
+		}
+	}
+
+	/**
+	 * The deepest invalid components under {@code root}, read off the EDT for a
+	 * failure message. A component that is invalidated without a later revalidate
+	 * keeps its window invalid; this names where that happened.
+	 */
+	private static String invalidComponents(Component root) {
+		List<String> found = new ArrayList<>();
+		collectInvalid(root, root.getClass().getSimpleName(), found);
+		return found.isEmpty() ? "none" : String.join(";", found);
+	}
+
+	private static boolean collectInvalid(Component component, String path, List<String> found) {
+		if (component.isValid()) return false;
+		boolean deeper = false;
+		if (component instanceof Container container) {
+			for (Component child : container.getComponents())
+				deeper |= collectInvalid(child, path + "/" + child.getClass().getSimpleName(), found);
+		}
+		if (!deeper && found.size() < 8) found.add(path);
+		return true;
+	}
+
+	/** The top of the EDT stack, read off the EDT for a failure message. */
+	private static String edtStack() {
+		return Thread.getAllStackTraces().entrySet().stream()
+			.filter(entry -> entry.getKey().getName().startsWith("AWT-EventQueue"))
+			.map(entry -> java.util.Arrays.stream(entry.getValue()).limit(12).map(String::valueOf)
+				.collect(java.util.stream.Collectors.joining(" <- ", entry.getKey().getState() + ": ", "")))
+			.collect(java.util.stream.Collectors.joining(" | "));
+	}
+
+	/** Java focus state read off the EDT for a failure message; the values are only diagnostic. */
+	private static String focusState() {
+		KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		java.awt.Component owner = focus.getFocusOwner();
+		return "activeWindow=" + windowIdentity(focus.getActiveWindow())
+			+ ", focusedWindow=" + windowIdentity(focus.getFocusedWindow())
+			+ ", focusOwner=" + (owner == null ? "none" : owner.getClass().getName())
+			+ ", showingWindows=" + java.util.Arrays.stream(Window.getWindows())
+				.filter(Window::isShowing)
+				.map(candidate -> windowIdentity(candidate) + (candidate.isAlwaysOnTop() ? "[onTop]" : ""))
+				.collect(java.util.stream.Collectors.joining(","));
 	}
 
 	private static WindowRenderSnapshot inspectWindow(Window window, Component visibleContent, boolean paintCompleted) {
