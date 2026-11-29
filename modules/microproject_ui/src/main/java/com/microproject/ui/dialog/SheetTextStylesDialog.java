@@ -53,8 +53,8 @@ public final class SheetTextStylesDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
 
 	private final SheetTextStylesDialogModel model;
-	private final Task prototype = new NormalTask();
-	private final FieldComponentMap fields = new FieldComponentMap(prototype);
+	private final Task prototype;
+	private final FieldComponentMap fields;
 	private final TaskTextStylePanel panel;
 	private final JComboBox<SheetTextStyleCategory> categoryBox;
 
@@ -62,6 +62,11 @@ public final class SheetTextStylesDialog extends AbstractDialog {
 			Runnable barLabelChooser) {
 		super(owner, Messages.getString("SheetTextStyles.Dialog.title"), true);
 		this.model = new SheetTextStylesDialogModel(project, categories, barLabelChooser);
+		this.prototype = new NormalTask();
+		// The field components write back into the object through their listeners; a document is
+		// required for that path. The prototype is never connected to the project's task list.
+		this.prototype.setProject(project);
+		this.fields = new FieldComponentMap(prototype);
 		this.panel = new TaskTextStylePanel(owner, fields, prototype);
 		this.categoryBox = new JComboBox<>(model.categories().toArray(SheetTextStyleCategory[]::new));
 		this.categoryBox.setName("sheet-text-styles-category");
