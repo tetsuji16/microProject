@@ -23,26 +23,22 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
-import java.awt.Color;
-import java.awt.Font;
-
-import com.microproject.view.configuration.shape.Colors;
-
 /**
- *
+ * Cell display configuration produced by the configuration XML and by scripted cell styles.
+ * <p>
+ * Only the stored values are kept here: color keys such as {@code TAN} and the font
+ * specification the AWT font decoder accepts. The Swing renderers in the UI module
+ * convert them, so this core class holds no AWT or Swing rendering types. Scripted cell styles
+ * keep assigning these properties by name, and {@link #reset()} keeps clearing them.
  */
 public class CellFormat {
-	protected Font fontObject;
-	protected Color backgroundObject;
-	protected Color foregroundObject;
-	
 	protected String font;
 	protected boolean bold;
 	protected boolean italic;
 	protected String background;
 	protected String foreground;
 	protected boolean compositeIcon;
-	
+
 	public CellFormat() {
 	}
 
@@ -51,7 +47,6 @@ public class CellFormat {
 	}
 	public void setBackground(String background) {
 		this.background = background;
-		backgroundObject=(background==null)?null:Colors.findColor(background);
 	}
 	public boolean isCompositeIcon() {
 		return compositeIcon;
@@ -64,28 +59,14 @@ public class CellFormat {
 	}
 	public void setFont(String font) {
 		this.font = font;
-		fontObject=(font==null)?null:Font.decode(font);
 	}
 	public String getForeground() {
 		return foreground;
 	}
 	public void setForeground(String foreground) {
 		this.foreground = foreground;
-		foregroundObject=(foreground==null)?null:Colors.findColor(foreground);
 	}
-	
-	
-	public Color getBackgroundObject() {
-		return backgroundObject;
-	}
-	public Font getFontObject() {
-		return fontObject;
-	}
-	public Color getForegroundObject() {
-		return foregroundObject;
-	}
-	
-	
+
 	public boolean isBold() {
 		return bold;
 	}
@@ -98,12 +79,8 @@ public class CellFormat {
 	public void setItalic(boolean italic) {
 		this.italic = italic;
 	}
-	
+
 	public void reset(){
-		fontObject=null;
-		backgroundObject=null;
-		foregroundObject=null;
-		
 		font=null;
 		bold=false;
 		italic=false;

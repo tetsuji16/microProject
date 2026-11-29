@@ -42,4 +42,20 @@ class FormulaCatalogConfigurationTest {
 		// the style classes live in microproject_ui, so only the factory binding is checked here
 		assertTrue(styles.getFactories().size() > 1);
 	}
+
+	@Test
+	void realConfigurationKeepsTheSavedCellStyleIds() {
+		CellStyles styles = CellStyles.getInstance();
+
+		assertEquals("CellStyles.default", styles.getId());
+		assertNotNull(styles.getFactory("CellStyle.default"));
+		assertNotNull(styles.getFactory("CellStyle.resources"));
+		assertNotNull(styles.getFactory("CellStyle.assignments"));
+		assertEquals("com.microproject.ui.view.style.DefaultCellStyle",
+				styles.getFactory("CellStyle.default").getFormulaClass());
+		assertEquals("com.microproject.ui.view.style.ResourceCellStyle",
+				styles.getFactory("CellStyle.resources").getFormulaClass());
+		assertEquals("com.microproject.ui.view.style.AssignmentCellStyle",
+				styles.getFactory("CellStyle.assignments").getFormulaClass());
+	}
 }

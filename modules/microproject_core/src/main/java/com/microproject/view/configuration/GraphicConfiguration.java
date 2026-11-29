@@ -28,7 +28,12 @@ import org.apache.commons.digester3.Digester;
 import com.microproject.configuration.Configuration;
 
 /**
- *
+ * Layout metrics loaded from the {@code <graphic>} element of the configuration XML.
+ * <p>
+ * This is a configuration contract, not a rendering type: it holds only numbers, the digester
+ * in core binds every XML property to a setter, and the Swing renderers in the UI module read
+ * the values. Keeping it free of AWT/Swing types is what lets core keep parsing the file while
+ * the drawing decisions stay in the UI module.
  */
 public class GraphicConfiguration {
 	protected int columnHeaderHeight;
