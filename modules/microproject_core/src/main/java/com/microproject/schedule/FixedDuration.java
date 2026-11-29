@@ -29,9 +29,22 @@ import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 
 /**
- * @stereotype strategy 
- *  * In a... If you revise units... If you revise duration... If you revise work... 
- * Fixed-duration task Work is recalculated. Work is recalculated. Units are recalculated. 
+ * Scheduling rule for a fixed-duration task.
+ *
+ * <p>For ordinary adjustments, duration is the fixed quantity and the dependent
+ * quantity moves:
+ *
+ * <table><caption>Adjustments</caption>
+ * <tr><th>Revised</th><th>Recalculated</th></tr>
+ * <tr><td>units</td><td>work</td></tr>
+ * <tr><td>duration</td><td>work</td></tr>
+ * <tr><td>work</td><td>units</td></tr>
+ * </table>
+ *
+ * <p>The degenerate case is work revised while the stored remaining work is {@code 0}:
+ * there is no ratio to apply, so the duration is set from the new work and units, and
+ * the user is warned that the duration changed. The rule is stateless and shared
+ * through {@link #getInstance()}; do not add per-task state to it.
  */
 public class FixedDuration implements SchedulingRule {
 	public String toString() {

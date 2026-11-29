@@ -23,6 +23,19 @@
  *******************************************************************************/
 package com.microproject.schedule;
 
+/**
+ * Progress half of {@link Schedule}: the values a timesheet entry can update.
+ *
+ * <p>{@code remainingDuration}, {@code percentComplete}, and {@code complete} are the
+ * timesheet-facing view of a task's progress. {@code configuration.xml} maps them to
+ * {@code Field.remainingDuration} ({@code duration="true"}),
+ * {@code Field.percentComplete} ({@code 0..1}, step {@code 0.05}, summed as
+ * {@code This}), and {@code Field.complete}.
+ *
+ * <p>These accessors record progress inputs; implementations may update related actual
+ * values. They do not run the scheduling calculation. The caller that commits the edit
+ * owns any recalculation, undo, and notification publication that follows.
+ */
 public interface TimeSheetSchedule {
 	long getRemainingDuration();
 	void setRemainingDuration(long remainingDuration);

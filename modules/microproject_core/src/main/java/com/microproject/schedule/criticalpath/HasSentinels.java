@@ -26,8 +26,22 @@ package com.microproject.schedule.criticalpath;
 import com.microproject.model.task.Task;
 
 /**
- * Treatment of boundary conditions
- *  */
+ * Contract for the boundary conditions the scheduling algorithm installs on a project.
+ *
+ * <p>A project owns start and end sentinels at the boundaries of its task graph.
+ * Boundary tasks without predecessors receive a start-sentinel dependency, and tasks
+ * without successors receive an end-sentinel dependency. These links carry the
+ * project's constraints into the forward and backward passes. The add methods install
+ * the corresponding link, and the remove methods report whether a link was present.
+ *
+ * <p>{@code setStartConstraint} and {@code setEndConstraint} set the dates those
+ * sentinels enforce. {@code setForward} selects the pass direction: forward computes
+ * early dates from the start constraint, backward computes late dates from the end
+ * constraint, and {@code isForward} reports the current direction.
+ *
+ * <p>{@code Project} skips tasks that belong to a subproject, because a subproject
+ * keeps fixed dates and does not depend on the master project's sentinels.
+ */
 public interface HasSentinels {
 	void addEndSentinelDependency(Task task);
 	boolean removeEndSentinelDependency(Task task);

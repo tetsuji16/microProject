@@ -25,6 +25,22 @@ package com.microproject.schedule;
 
 import java.io.Serializable;
 
+/**
+ * Contract for objects that carry a user delay plus a leveling delay.
+ *
+ * <p>{@code delay} is the user-entered delay, exposed as {@code Field.delay}
+ * ({@code duration="true"}); {@code levelingDelay} comes from {@link CanBeLeveled}.
+ * Both are milliseconds and both are persisted.
+ *
+ * <p>{@link #calcTotalDelay()} returns the combined millisecond delay. Callers that
+ * need both delays together should use it rather than reading either field alone.
+ *
+ * <p>The interface extends {@link Serializable} because implementations are stored in
+ * MPO and POD streams. {@code DelayableImpl} keeps its class name,
+ * {@code serialVersionUID}, and the {@code delay} / {@code levelingDelay} field names,
+ * and the old {@code com.microproject.pm.scheduling.DelayableImpl} name stays in
+ * {@code ClassRelocations} so older streams still resolve.
+ */
 public interface Delayable extends Serializable, CanBeLeveled {
     long getDelay();
     void setDelay(long delay);
