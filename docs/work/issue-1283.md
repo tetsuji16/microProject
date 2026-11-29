@@ -41,6 +41,6 @@ Blockers: none (#1282 merged).
 
 - Tests/build: `:microproject_ui:test` BUILD SUCCESSFUL (1m58s); `:microproject_core:test` BUILD SUCCESSFUL (47s); focused ribbon/dialog/renderer run BUILD SUCCESSFUL (30s).
 - Physical GUI/manual: pending.
-- CI: pending.
+- CI: first run `build` pass and all `verify` pass; `GUI acceptance` failed because `RibbonTextStyles` was disabled on the Task Sheet Format tab. Fixed the enablement condition in `GraphicManager.syncGanttViewRibbonState` (`sheetActive`); rerun pending.
 
 Keep this packet at about 100 lines; detailed history stays in the issue and PR.
