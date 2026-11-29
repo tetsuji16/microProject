@@ -212,7 +212,16 @@ public final class GuiAcceptanceSupport {
 		boolean inspectionPending = false;
 		while (System.nanoTime() < deadline) {
 			if (snapshotTask == null) {
-				snapshotTask = new FutureTask<>(() -> inspectWindow(window, visibleContent, onscreenPaintCompleted));
+				// Swing validates only up to the nearest validate root (for example a
+				// JScrollPane) on revalidate, while invalidate marks every ancestor up to
+				// the window. A revalidate after the first validate would otherwise leave
+				// the window invalid while the EDT is idle, so lay it out before each
+				// inspection, as Swing's next layout pass would. A window that keeps
+				// invalidating itself still fails at the unchanged deadline.
+				snapshotTask = new FutureTask<>(() -> {
+					window.validate();
+					return inspectWindow(window, visibleContent, onscreenPaintCompleted);
+				});
 				EventQueue.invokeLater(snapshotTask);
 			}
 			// A deadline reached while the EDT inspection is queued keeps the last
