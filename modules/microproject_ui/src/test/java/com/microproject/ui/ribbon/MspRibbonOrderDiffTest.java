@@ -86,8 +86,6 @@ class MspRibbonOrderDiffTest {
 	/** Our core tab -> Microsoft tab. */
 	private static final String ASSIGNMENT_PROPERTIES =
 		"assignments have no Assignment Information dialog and no notes of their own; Task and Resource Information are reached from the Task and Resource tabs";
-	private static final String TEXT_STYLES_SHEET =
-		"the Text Styles dialog only chooses which field labels the Gantt bars (task name or resource names); it has no per-item-type cell font to apply to sheet or usage rows";
 	private static final String NO_FREE_PLACEMENT =
 		"Network Diagram boxes are placed automatically by dependency level; there is no free box placement, so alignment of selected boxes has no engine";
 	private static final String NO_PROJECT_SUMMARY =
@@ -305,13 +303,9 @@ class MspRibbonOrderDiffTest {
 			"cells render on one line; the sheet has no multi-line cell/row-height engine (only header wrapping exists, under Field Settings)"),
 		Map.entry("TabGanttChartFormat/ProjectSummaryTaskShow",
 			"the task model has no project summary task (task 0) row to show; the project is not a task"),
-		Map.entry("TabTaskSheetViewFormat/TextStyles", TEXT_STYLES_SHEET),
 		Map.entry("TabTaskSheetViewFormat/WrapText", WRAP_TEXT),
 		Map.entry("TabTaskSheetViewFormat/ProjectSummaryTaskShow",
 			"the task model has no project summary task (task 0) row to show; the project is not a task"),
-		Map.entry("TabTaskUsageViewFormat/TextStyles", TEXT_STYLES_SHEET),
-		Map.entry("TabResourceSheetViewFormat/TextStyles", TEXT_STYLES_SHEET),
-		Map.entry("TabResourceUsageViewFormat/TextStyles", TEXT_STYLES_SHEET),
 		Map.entry("TabTaskUsageViewFormat/WrapText", WRAP_TEXT),
 		Map.entry("TabResourceSheetViewFormat/WrapText", WRAP_TEXT),
 		Map.entry("TabResourceUsageViewFormat/WrapText", WRAP_TEXT),
