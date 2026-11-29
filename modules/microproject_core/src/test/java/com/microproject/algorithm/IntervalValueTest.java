@@ -21,26 +21,36 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.ui.view.model;
+package com.microproject.algorithm;
 
-import java.util.EventObject;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.microproject.ui.view.model.cache.GraphicNode;
+import org.junit.jupiter.api.Test;
 
-/**
- *
- */
-public class NodeSelectionEvent extends EventObject {
-	private static final long serialVersionUID = 1708542899665606102L;
-	public NodeSelectionEvent(Object source) {
-		super(source);
+class IntervalValueTest {
+	private static final long DAY = 24L * 60L * 60L * 1000L;
+
+	@Test
+	void keepsTheIntervalAndTheValueItWasCreatedWith() {
+		IntervalValue value = IntervalValue.getInstance(1000L, 5000L, 2.5d);
+
+		assertEquals(1000L, value.getStart());
+		assertEquals(5000L, value.getEnd());
+		assertEquals(2.5d, value.getValue());
 	}
-    public NodeSelectionEvent() {
-		super(null);
-	}
-	private GraphicNode firstNode;
-    private GraphicNode lastNode;
-    private boolean isAdjusting;
 
+	@Test
+	void descriptionMentionsTheStartTheEndAndTheValue() {
+		IntervalValue value = IntervalValue.getInstance(0L, DAY, 7.0d);
+		String description = value.toString();
+
+		assertTrue(description.contains("value: 7"), "the value must appear: " + description);
+		// The notation is not fixed; only that both endpoints are represented.
+		assertNotEquals(description, IntervalValue.getInstance(60_000L, DAY, 7.0d).toString(),
+				"the start must appear: " + description);
+		assertNotEquals(description, IntervalValue.getInstance(0L, DAY + 60_000L, 7.0d).toString(),
+				"the end must appear: " + description);
+	}
 }
-

@@ -60,6 +60,7 @@ import javax.swing.JFileChooser;
 import javax.swing.JEditorPane;
 import javax.swing.JLabel;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -80,6 +81,7 @@ import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.dialog.ProjectInformationDialog;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.print.PrintPreviewFrame;
 import com.microproject.job.JobQueue;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.view.configuration.CellStyles;
@@ -695,6 +697,213 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Window dialog = visibleDialog(ProjectInformationDialog.class);
 		assertDialogBodyIsRendered(dialog, "RibbonBackstageProjectInformation");
 		SwingUtilities.invokeAndWait(dialog::dispose);
+	}
+
+	/** #1578: document shortcuts must not reach the hidden sheet while Backstage is open. */
+	@Test
+	void backstageBlocksDocumentShortcutsButKeepsFileWideOnes() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Backstage shortcuts acceptance");
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("backstage-shortcuts-gui", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.setName("Backstage shortcuts GUI");
+		com.microproject.model.task.NormalTask first = project.createScriptedTask();
+		first.setName("Backstage shortcut first");
+		com.microproject.model.task.NormalTask second = project.createScriptedTask();
+		second.setName("Backstage shortcut second");
+		project.recalculate();
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"Backstage shortcuts project did not become the visible document");
+		com.microproject.ui.view.spreadsheet.SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int taskCount = countTasks(project);
+		assertTrue(taskCount >= 2, "fixture must contain tasks");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+		int[] selected = new int[1];
+		Point[] target = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			com.microproject.ui.view.spreadsheet.SpreadSheetModel model =
+				(com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			int viewColumn = -1;
+			for (int modelColumn = 0; modelColumn < model.getColumnCount() && viewColumn < 0; modelColumn++) {
+				com.microproject.field.Field field = model.getFieldInColumn(modelColumn);
+				int candidate = sheet.convertColumnIndexToView(modelColumn);
+				if (field != null && !field.isNameField() && candidate >= 0 && sheet.isCellEditable(0, candidate)
+					&& sheet.getVisibleRect().contains(new Point(sheet.getCellRect(0, candidate, true).x
+						+ sheet.getCellRect(0, candidate, true).width / 2, sheet.getCellRect(0, candidate, true).y + 4)))
+					viewColumn = candidate;
+			}
+			if (viewColumn < 0) throw new AssertionError("no visible non-name column to select");
+			selected[0] = viewColumn;
+			Rectangle cell = sheet.getCellRect(0, viewColumn, true);
+			Point origin = sheet.getLocationOnScreen();
+			target[0] = new Point(origin.x + cell.x + cell.width / 2, origin.y + cell.y + cell.height / 2);
+		});
+		for (int attempt = 0; attempt < 3 && sheet.getCurrentViewColumn() != selected[0]; attempt++) {
+			robot.mouseMove(target[0].x, target[0].y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			robot.waitForIdle();
+			robot.delay(200);
+		}
+		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == 0 && sheet.getCurrentViewColumn() == selected[0],
+			"a physical click did not select the non-name cell; wanted col " + selected[0] + " at " + target[0]
+				+ " got " + sheet.getSelectedRow() + "," + sheet.getCurrentViewColumn() + " sheetOnScreen="
+				+ sheet.getLocationOnScreen() + " size=" + sheet.getSize() + " visible=" + sheet.getVisibleRect());
+		Window owner = SwingUtilities.getWindowAncestor(window.getRibbonPanel());
+		click(robot, findRibbonTab(window.getRibbonPanel(), "File", "ファイル"));
+		GuiAcceptanceSupport.await(() -> findNamedOnEdt(owner, "officeBackstageOverlay") != null,
+			"File tab did not open Backstage");
+
+		// File-wide actions stay on the root pane and are not swallowed by the Backstage view.
+		javax.swing.JRootPane rootPane = ((javax.swing.JFrame) owner).getRootPane();
+		javax.swing.InputMap rootMap = rootPane.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+		javax.swing.JComponent backstageView = (javax.swing.JComponent) ((javax.swing.JComponent) findNamedOnEdt(owner,
+			"officeBackstageOverlay")).getClientProperty("microproject.backstage.view");
+		assertNotNull(backstageView, "Backstage view is not registered on its overlay");
+		int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		java.util.Map<javax.swing.KeyStroke, String> fileWide = java.util.Map.of(
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_N, menuMask), MenuActionConstants.ACTION_NEW_PROJECT,
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_O, menuMask), MenuActionConstants.ACTION_OPEN_PROJECT,
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_S, menuMask), MenuActionConstants.ACTION_SAVE_PROJECT,
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_P, menuMask), MenuActionConstants.ACTION_PRINT,
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F1, 0), MenuActionConstants.ACTION_MICROPROJECT_DOCUMENTATION);
+		for (java.util.Map.Entry<javax.swing.KeyStroke, String> entry : fileWide.entrySet()) {
+			assertEquals(entry.getValue(), rootMap.get(entry.getKey()),
+				"file-wide action stays on the root pane while Backstage is open: " + entry.getKey());
+			assertEquals(null, backstageView.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+				.get(entry.getKey()), "Backstage must not swallow file-wide key " + entry.getKey());
+		}
+		assertEquals("closeBackstage", backstageView.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+			.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0)),
+			"Esc must keep closing Backstage");
+
+		robot.keyPress(java.awt.event.KeyEvent.VK_F2);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_F2);
+		robot.waitForIdle();
+		robot.keyPress(java.awt.event.KeyEvent.VK_INSERT);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_INSERT);
+		robot.waitForIdle();
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_I);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_I);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
+		robot.delay(300);
+		boolean[] editing = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> editing[0] = sheet.isEditing());
+		assertFalse(editing[0], "F2 under Backstage started editing a cell of the hidden table");
+		assertEquals(taskCount, countTasks(project),
+			"Insert or Ctrl+I under Backstage changed the number of tasks");
+		assertNotNull(findNamedOnEdt(owner, "officeBackstageOverlay"), "Backstage closed unexpectedly");
+
+		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> findNamedOnEdt(owner, "officeBackstageOverlay") == null,
+			"Esc did not close Backstage");
+		robot.keyPress(java.awt.event.KeyEvent.VK_F2);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> {
+			boolean[] now = new boolean[1];
+			try { SwingUtilities.invokeAndWait(() -> now[0] = sheet.isEditing()); }
+			catch (Exception e) { throw new AssertionError(e); }
+			return now[0];
+		}, "F2 after closing Backstage did not start editing the selected cell");
+		SwingUtilities.invokeAndWait(() -> {
+			if (sheet.isEditing()) sheet.getCellEditor().cancelCellEditing();
+		});
+		assertEquals(taskCount, countTasks(project), "the shortcut test changed the number of tasks");
+	}
+
+	private static int countTasks(Project project) {
+		int count = 0;
+		for (java.util.Iterator<Task> tasks = project.getTaskOutlineIterator(); tasks.hasNext(); tasks.next()) count++;
+		return count;
+	}
+
+	/** #1546: File > Print > Preview keeps the Print page behind the separate preview window. */
+	@Test
+	void robotPrintPreviewKeepsBackstagePrintPageOpenAndItsSettings() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Backstage Print Preview acceptance");
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("backstage-print-preview-gui", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.setName("Backstage Print Preview GUI");
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project,
+			"Print Preview project was not registered as the active document");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+		AbstractButton previewButton = findCommandButton(window.getRibbonPanel(), "RibbonPrintPreview", robot);
+		Component printPage = findNamedOnEdt(window, "officeBackstagePrintPage");
+		assertNotNull(printPage, "File > Print did not show the Backstage Print page");
+		JSpinner copies = (JSpinner) findNamedOnEdt(window, "officeBackstagePrintCopies");
+		assertNotNull(copies, "Backstage Print page has no copies field");
+		SwingUtilities.invokeAndWait(() -> copies.setValue(3));
+		List<String> settingsBefore = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> settingsBefore.addAll(printPageState(printPage)));
+
+		click(robot, previewButton);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PrintPreviewFrame.class) != null,
+			"File > Print > Preview did not open the separate preview window");
+		Window preview = visibleDialog(PrintPreviewFrame.class);
+		assertTrue(isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage closed while the separate preview window was open");
+		assertTrue(isShowingOnEdt(printPage),
+			"The main window did not keep the Print page behind the preview window");
+
+		SwingUtilities.invokeAndWait(() -> preview.dispatchEvent(
+			new WindowEvent(preview, WindowEvent.WINDOW_CLOSING)));
+		GuiAcceptanceSupport.await(() -> visibleDialog(PrintPreviewFrame.class) == null,
+			"The separate preview window did not close");
+		robot.waitForIdle();
+		assertTrue(isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage closed after the separate preview window closed");
+		assertTrue(isShowingOnEdt(printPage), "Closing the preview did not return to the Print page");
+		assertTrue(findNamedOnEdt(window, "officeBackstagePrintPage") == printPage,
+			"Closing the preview rebuilt the Print page instead of keeping it");
+		List<String> settingsAfter = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> settingsAfter.addAll(printPageState(printPage)));
+		assertEquals(settingsBefore, settingsAfter,
+			"Closing the preview changed the Print page's page count or print settings");
+		assertEquals(3, copies.getValue(), "Closing the preview reset the copies setting");
+	}
+
+	/** Copies, selector values and visible texts (page count included) of the Backstage Print page. */
+	private static List<String> printPageState(Component root) {
+		List<String> state = new ArrayList<>();
+		for (Component component : flatten(root)) {
+			if (!component.isShowing()) continue;
+			if (component instanceof JSpinner spinner) state.add(component.getName() + "=" + spinner.getValue());
+			else if (component instanceof JComboBox<?> combo) state.add(component.getName() + "=" + combo.getSelectedItem());
+			else if (component instanceof JLabel label) state.add("label=" + label.getText());
+			else if (component instanceof AbstractButton button) state.add("button=" + button.getText());
+		}
+		return state;
 	}
 
 	/** #398: physical File/Open Escape and Cancel both cancel the real chooser without changing documents. */

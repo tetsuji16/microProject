@@ -16,6 +16,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.Dimension;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import java.util.concurrent.TimeUnit;
 
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JScrollBar;
+import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import java.util.concurrent.Callable;
@@ -52,6 +55,9 @@ import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
@@ -188,6 +194,163 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		});
 	}
 
+	@Test
+	void physicalGanttZoomAndScrollSurviveMpoWorkspaceReload(@TempDir Path tempDirectory) throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		captureEnvironment(tempDirectory);
+		Path mpo = tempDirectory.resolve("gantt-viewport-reopen.mpo");
+		writeGanttViewportMpo(mpo);
+		createWindow("microProject — Gantt viewport restore acceptance");
+		installOpenChooser(mpo);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		openMpoThroughBackstage(robot);
+		DocumentFrame initial = awaitDocument(mpo);
+		project = initial.getProject();
+		long projectId = project.getUniqueId();
+		GanttView initialView = awaitLaidOutGantt(initial);
+		List<TaskScheduleSnapshot> taskScheduleBeforeViewport = onEdt(() -> taskSchedule(project));
+		List<DependencySnapshot> dependenciesBeforeViewport = onEdt(() -> dependencySnapshot(project));
+		UndoHistorySnapshot undoBeforeViewport = onEdt(() -> undoHistory(project));
+		onEdt(() -> {
+			initial.getCoord().extendViewBefore(3_650);
+			initial.getCoord().extendViewAfter(3_650);
+			return null;
+		});
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
+			JScrollBar bar = ganttPane(initialView).getHorizontalScrollBar();
+			return bar.getMaximum() > bar.getVisibleAmount();
+		}), "the extended fixture must have a scrollable horizontal range");
+		int initialScale = onEdt(() -> initial.getCoord().getTimescaleManager().getCurrentScaleIndex());
+		boolean canZoomIn = onEdt(() -> initial.getCoord().canZoomIn());
+		boolean canZoomOut = onEdt(() -> initial.getCoord().canZoomOut());
+		assertTrue(canZoomIn || canZoomOut, "the fixture must begin at a scale that supports physical zoom");
+		int wheelDirection = canZoomIn ? -1 : 1;
+		Point zoomPoint = viewportCenterOnScreen(initialView);
+		robot.mouseMove(zoomPoint.x, zoomPoint.y);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		for (int step = 0; step < 3; step++) robot.mouseWheel(wheelDirection);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical Ctrl+wheel Gantt zoom");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> initial.getCoord().getTimescaleManager().getCurrentScaleIndex()
+			!= initialScale), "physical Ctrl+wheel did not change the Gantt scale (index=" + initialScale
+					+ ", canZoomIn=" + canZoomIn + ", canZoomOut=" + canZoomOut + ")");
+
+		int xAfterZoom = onEdt(() -> ganttPane(initialView).getViewport().getViewPosition().x);
+		int scrollbarValueBefore = onEdt(() -> ganttPane(initialView).getHorizontalScrollBar().getValue());
+		int scrollbarMaximum = onEdt(() -> ganttPane(initialView).getHorizontalScrollBar().getMaximum());
+		int scrollbarExtent = onEdt(() -> ganttPane(initialView).getHorizontalScrollBar().getVisibleAmount());
+		Point scrollButton = horizontalIncreaseButtonOnScreen(initialView);
+		for (int step = 0; step < 4; step++) {
+			robot.mouseMove(scrollButton.x, scrollButton.y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical horizontal scrollbar increase-button scroll");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ganttPane(initialView).getViewport().getViewPosition().x
+			!= xAfterZoom), "physical horizontal scrollbar click did not move the Gantt viewport (button="
+					+ scrollButton + ", value=" + scrollbarValueBefore + ", max=" + scrollbarMaximum
+					+ ", extent=" + scrollbarExtent + ", x=" + xAfterZoom + ")");
+		int scrollbarValueAfter = onEdt(() -> ganttPane(initialView).getHorizontalScrollBar().getValue());
+
+		assertEquals(taskScheduleBeforeViewport, onEdt(() -> taskSchedule(project)),
+			"physical zoom and scrolling must not change task dates");
+		assertEquals(dependenciesBeforeViewport, onEdt(() -> dependencySnapshot(project)),
+			"physical zoom and scrolling must not change dependency endpoints, type, or lag");
+		assertEquals(undoBeforeViewport, onEdt(() -> undoHistory(project)),
+			"physical zoom and scrolling must not add, remove, or reorder Undo edits");
+		int savedScale = onEdt(() -> initial.getCoord().getTimescaleManager().getCurrentScaleIndex());
+		Point savedPosition = onEdt(() -> ganttPane(initialView).getViewport().getViewPosition());
+		int savedViewWidth = onEdt(() -> ganttPane(initialView).getViewport().getViewSize().width);
+		double savedLeftDate = onEdt(() -> initial.getCoord().toTime(savedPosition.x));
+		double onePixel = onEdt(() -> Math.abs(initial.getCoord().toTime(savedPosition.x + 1) - savedLeftDate));
+		Dimension originalWindowSize = onEdt(window::getSize);
+		var displayMode = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDisplayMode();
+		System.out.printf("#1563 physical route: screen=%dx%d window=%s zoom=%d->%d scrollbar value=%d->%d max=%d extent=%d click=%s savedX=%d%n",
+			displayMode.getWidth(), displayMode.getHeight(), originalWindowSize, initialScale, savedScale,
+			scrollbarValueBefore, scrollbarValueAfter, scrollbarMaximum, scrollbarExtent, scrollButton, savedPosition.x);
+
+		SwingUtilities.invokeAndWait(() -> manager.closeDocumentWindow(initial));
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.findFrameForProjectFile(mpo.toString()) == null),
+			"the Gantt viewport document did not close");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().findFromId(projectId) == null),
+			"the closed Gantt viewport project remained in the shared portfolio");
+		project = null;
+		CollaborationSession freshSession = new CollaborationSession(null, mpo.toString(), CollaborationUserIdentity.currentUserKey());
+		DocumentFrame.Workspace savedWorkspace;
+		try {
+			savedWorkspace = (DocumentFrame.Workspace) freshSession.loadWorkspace();
+		} finally {
+			freshSession.stop();
+		}
+		assertNotNull(savedWorkspace, "a fresh session must read the workspace written when the MPO closed");
+		var diskCoord = (com.microproject.ui.view.timescale.CoordinatesConverter.Workspace) savedWorkspace.getCoord();
+		assertEquals(savedScale, diskCoord.getCurrentScaleIndex(),
+			"the independently loaded workspace must retain the physical zoom scale");
+		String ganttName = onEdt(() -> initialView.getViewName());
+		GanttView.Workspace savedGantt = (GanttView.Workspace) savedWorkspace.getViews().get(ganttName);
+		assertNotNull(savedGantt);
+		assertEquals(savedPosition, ((com.microproject.ui.view.timescale.ScaledScrollPane.Workspace) savedGantt.getScrollPane())
+			.getViewPosition(), "the independently loaded workspace must retain the physical scroll position");
+
+		openMpoThroughBackstage(robot);
+		DocumentFrame reopened = awaitDocument(mpo);
+		project = reopened.getProject();
+		GanttView reopenedView = awaitLaidOutGantt(reopened);
+		awaitStableViewport(robot, reopenedView);
+		assertEquals(originalWindowSize, onEdt(window::getSize), "the File/Open comparison must use the same window size");
+		double reopenedLeftDate = onEdt(() -> reopened.getCoord().toTime(ganttPane(reopenedView).getViewport().getViewPosition().x));
+		double reopenedOnePixel = onEdt(() -> {
+			int x = ganttPane(reopenedView).getViewport().getViewPosition().x;
+			return Math.abs(reopened.getCoord().toTime(x + 1) - reopened.getCoord().toTime(x));
+		});
+		int reopenedX = onEdt(() -> ganttPane(reopenedView).getViewport().getViewPosition().x);
+		int reopenedViewWidth = onEdt(() -> ganttPane(reopenedView).getViewport().getViewSize().width);
+		System.out.printf("#1563 viewport evidence: savedOrigin=%d savedEnd=%d savedScale=%d savedX=%d savedLeft=%.0f viewWidth=%d; "
+			+ "reopenedOrigin=%d reopenedEnd=%d reopenedScale=%d reopenedX=%d reopenedLeft=%.0f viewWidth=%d extent=%s window=%s%n",
+			diskCoord.getOrigin(), diskCoord.getEnd(), savedScale, savedPosition.x, savedLeftDate, savedViewWidth,
+			onEdt(() -> reopened.getCoord().getOrigin()), onEdt(() -> reopened.getCoord().getEnd()),
+			onEdt(() -> reopened.getCoord().getTimescaleManager().getCurrentScaleIndex()), reopenedX, reopenedLeftDate, reopenedViewWidth,
+			onEdt(() -> ganttPane(reopenedView).getViewport().getExtentSize()), onEdt(window::getSize));
+		assertTrue(Math.abs(reopenedLeftDate - savedLeftDate) <= Math.max(onePixel, reopenedOnePixel),
+			"the MPO File/Open route must restore the saved left-edge date within one pixel: saved=" + savedLeftDate
+					+ ", reopened=" + reopenedLeftDate + ", savedX=" + savedPosition.x);
+		assertEquals(savedScale, onEdt(() -> reopened.getCoord().getTimescaleManager().getCurrentScaleIndex()),
+			"the MPO File/Open route must restore the exact Gantt scale index");
+		assertEquals(taskScheduleBeforeViewport, onEdt(() -> taskSchedule(project)),
+			"layout restoration must not change task dates");
+		assertEquals(dependenciesBeforeViewport, onEdt(() -> dependencySnapshot(project)),
+			"layout restoration must retain dependency endpoints, type, and lag");
+
+		double leftBeforeLaterResize = onEdt(() -> {
+			JViewport viewport = ganttPane(reopenedView).getViewport();
+			return reopened.getCoord().toTime(viewport.getViewPosition().x);
+		});
+		double leftPixel = onEdt(() -> Math.abs(reopened.getCoord().toTime(1) - reopened.getCoord().toTime(0)));
+		int oldWidth = onEdt(() -> window.getWidth());
+		Point windowOrigin = onEdt(window::getLocationOnScreen);
+		int resizeX = windowOrigin.x + oldWidth - 1;
+		int resizeY = windowOrigin.y + onEdt(window::getHeight) / 2;
+		robot.mouseMove(resizeX, resizeY);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		for (int step = 1; step <= 9; step++)
+			robot.mouseMove(resizeX + step * 10, resizeY);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical window-edge resize after Gantt restore");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> window.getWidth() >= oldWidth + 50),
+			"the physical window-edge drag did not widen the application window");
+		int resizedWindowWidth = onEdt(window::getWidth);
+		awaitStableViewport(robot, reopenedView);
+		double leftAfterLaterResize = onEdt(() -> {
+			JViewport viewport = ganttPane(reopenedView).getViewport();
+			return reopened.getCoord().toTime(viewport.getViewPosition().x);
+		});
+		assertTrue(Math.abs(leftAfterLaterResize - leftBeforeLaterResize) <= leftPixel,
+			"a later window resize must preserve the current Gantt left-edge date");
+		System.out.printf("#1563 later physical resize: windowWidth=%d->%d leftDate=%.0f->%.0f%n",
+			oldWidth, resizedWindowWidth, leftBeforeLaterResize, leftAfterLaterResize);
+	}
+
 	@AfterEach
 	void restoreEnvironment() throws Exception {
 		if (project != null) {
@@ -287,6 +450,102 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		click(robot, onEdt(() -> findText(window.getRibbonPanel(), "File", "ファイル")));
 		clickNamed(robot, "officeBackstageNav-" + page);
 	}
+
+	private GanttView awaitLaidOutGantt(DocumentFrame frame) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> frame.getActiveTopView() instanceof GanttView view
+			&& view.isShowing() && view.getWidth() > 0 && ganttPane(view).getViewport().getExtentSize().width > 0),
+			"Gantt view did not reach a visible viewport layout");
+		return onEdt(() -> (GanttView) frame.getActiveTopView());
+	}
+
+	private void awaitStableViewport(Robot robot, GanttView view) throws Exception {
+		robot.waitForIdle();
+		Point previousPosition = null;
+		Dimension previousExtent = null;
+		int stableSamples = 0;
+		for (int attempt = 0; attempt < 20 && stableSamples < 3; attempt++) {
+			Thread.sleep(100);
+			Point position = onEdt(() -> ganttPane(view).getViewport().getViewPosition());
+			Dimension extent = onEdt(() -> ganttPane(view).getViewport().getExtentSize());
+			if (position.equals(previousPosition) && extent.equals(previousExtent)) stableSamples++;
+			else stableSamples = 0;
+			previousPosition = position;
+			previousExtent = extent;
+		}
+		assertTrue(stableSamples >= 3, "Gantt viewport did not settle after the File/Open layout");
+	}
+
+	private Point viewportCenterOnScreen(GanttView view) throws Exception {
+		return onEdt(() -> {
+			JViewport viewport = ganttPane(view).getViewport();
+			Point origin = viewport.getLocationOnScreen();
+			return new Point(origin.x + viewport.getWidth() / 2, origin.y + viewport.getHeight() / 2);
+		});
+	}
+
+	private Point horizontalIncreaseButtonOnScreen(GanttView view) throws Exception {
+		return onEdt(() -> {
+			JScrollBar bar = ganttPane(view).getHorizontalScrollBar();
+			Point origin = bar.getLocationOnScreen();
+			return new Point(origin.x + bar.getWidth() - 7, origin.y + bar.getHeight() / 2);
+		});
+	}
+
+	private static com.microproject.ui.view.timescale.ScaledScrollPane ganttPane(Container container) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof com.microproject.ui.view.timescale.ScaledScrollPane pane) return pane;
+			if (child instanceof Container nested) {
+				var pane = ganttPaneOrNull(nested);
+				if (pane != null) return pane;
+			}
+		}
+		throw new AssertionError("Gantt scaled scroll pane is missing");
+	}
+
+	private static com.microproject.ui.view.timescale.ScaledScrollPane ganttPaneOrNull(Container container) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof com.microproject.ui.view.timescale.ScaledScrollPane pane) return pane;
+			if (child instanceof Container nested) {
+				var pane = ganttPaneOrNull(nested);
+				if (pane != null) return pane;
+			}
+		}
+		return null;
+	}
+
+	private static List<TaskScheduleSnapshot> taskSchedule(Project project) {
+		return project.getTaskList().stream()
+			.map(task -> new TaskScheduleSnapshot(task.getUniqueId(), task.getStart(), task.getEnd())).toList();
+	}
+
+	private static List<DependencySnapshot> dependencySnapshot(Project project) {
+		return project.getTaskList().stream()
+			.flatMap(task -> task.getSuccessorList().stream())
+			.map(Dependency.class::cast)
+			.map(dependency -> new DependencySnapshot(
+				((Task) dependency.getPredecessor()).getUniqueId(),
+				((Task) dependency.getSuccessor()).getUniqueId(),
+				dependency.getDependencyKind(), dependency.getLag()))
+			.sorted(java.util.Comparator.comparingLong(DependencySnapshot::predecessorId)
+				.thenComparingLong(DependencySnapshot::successorId))
+			.toList();
+	}
+
+	private static UndoHistorySnapshot undoHistory(Project project) {
+		var controller = project.getUndoController();
+		return new UndoHistorySnapshot(snapshotNames(controller.getEditNames()),
+			snapshotNames(controller.getUndoNames(50)), snapshotNames(controller.getRedoNames(50)),
+			controller.getUndoName(), controller.getRedoName(), controller.canUndo(), controller.canRedo());
+	}
+
+	private static List<String> snapshotNames(List<String> names) {
+		return names == null ? List.of() : List.copyOf(names);
+	}
+
+	private record TaskScheduleSnapshot(long taskId, long start, long end) { }
+	private record DependencySnapshot(long predecessorId, long successorId, DependencyType.Kind kind, long lag) { }
+	private record UndoHistorySnapshot(List<String> editNames, List<String> undoNames, List<String> redoNames,
+		String nextUndo, String nextRedo, boolean canUndo, boolean canRedo) { }
 
 	private void editTaskName(Robot robot, DocumentFrame frame, Task task, String value) throws Exception {
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
@@ -428,6 +687,24 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		source.setName(projectName);
 		NormalTask task = source.createScriptedTask();
 		task.setName("workspace conflict task");
+		source.recalculate();
+		MpoFileImporter exporter = new MpoFileImporter();
+		exporter.setProject(source);
+		exporter.setFileName(target.toString());
+		exporter.exportFile();
+		assertTrue(Files.isRegularFile(target), "fixed MPO fixture must be written for the GUI Open route");
+	}
+
+	private static void writeGanttViewportMpo(Path target) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project source = Project.createProject(ResourcePool.createRourcePool("gantt-viewport-pool", undo), undo);
+		source.initialize(false, false);
+		source.setName("Gantt viewport fixture");
+		NormalTask predecessor = source.createScriptedTask();
+		predecessor.setName("viewport predecessor");
+		NormalTask successor = source.createScriptedTask();
+		successor.setName("viewport successor");
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 86_400_000L, source);
 		source.recalculate();
 		MpoFileImporter exporter = new MpoFileImporter();
 		exporter.setProject(source);

@@ -23,6 +23,19 @@
  *******************************************************************************/
 package com.microproject.schedule;
 
+/**
+ * Contract for objects that resource leveling can delay.
+ *
+ * <p>{@code levelingDelay} is the delay leveling adds on top of the task's own
+ * {@code delay}. It is stored in milliseconds and is exposed as
+ * {@code Field.levelingDelay} ({@code duration="true"}) by {@code configuration.xml}.
+ * Leveling owns this value: it is written when a leveling result is applied and
+ * cleared when the result is cleared, so ordinary editing code must not treat it as a
+ * user-entered field.
+ *
+ * <p>Task scheduling applies this value directly as a work-calendar shift. Consumers
+ * that combine it with the user delay use {@link Delayable#calcTotalDelay()}.
+ */
 public interface CanBeLeveled {
     long getLevelingDelay();
     void setLevelingDelay(long levelingDelay);

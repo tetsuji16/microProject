@@ -397,6 +397,59 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return intent != null && TaskCommandGateway.canExecute(this, intent);
 	}
 
+	/**
+	 * Applies one indent/outdent to the supplied view rows through the shared
+	 * hierarchy command, so the shortcut, popup and ribbon routes share one
+	 * mutation, one Undo entry and one published outcome.
+	 */
+	public TaskCommandResult changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation operation, int[] viewRows,
+			String commandId) {
+		return changeTaskOutlineLevel(operation, viewRows, commandId, true);
+	}
+
+	public TaskCommandResult changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation operation, int[] viewRows,
+			String commandId, boolean recordResult) {
+		if (operation == null || !operation.changesOutlineLevel())
+			throw new IllegalArgumentException("outline-level operation is required");
+		finishCurrentOperations();
+		if (hasProjectSummaryRow(viewRows))
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "project-summary-row");
+		TaskHierarchyEditIntent.SelectionSnapshot selection = captureTaskSelectionForRows(viewRows);
+		if (selection == null)
+			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "selection-not-visible");
+		TaskHierarchyEditIntent intent = new TaskHierarchyEditIntent(operation, selection.tasks(),
+			selection.projectionRevision(), null, false, 0);
+		TaskCommandResult commandResult = TaskCommandGateway.execute(this, intent);
+		publishTaskCommandOutcome(commandId, commandResult, taskIdsOf(intent), taskIdsOf(intent), recordResult);
+		if (commandResult.status() == TaskCommandResult.Status.CHANGED) {
+			refreshTaskMoveViews();
+			restoreTaskRowSelectionByKeys(intent.tasks());
+		}
+		return commandResult;
+	}
+
+	private static List<Long> taskIdsOf(TaskHierarchyEditIntent intent) {
+		return intent.tasks().stream().map(taskRow -> taskRow.taskKey().taskUniqueId()).distinct().toList();
+	}
+
+	/** Resolves the supplied view rows to stable task keys in one projection revision. */
+	private TaskHierarchyEditIntent.SelectionSnapshot captureTaskSelectionForRows(int[] viewRows) {
+		if (!(getModel() instanceof SpreadSheetModel model) || model.getCache() == null || model.getRowMultiple() != 1
+				|| viewRows == null || viewRows.length == 0)
+			return null;
+		var projection = model.getCache().getVisibleNodes().getProjectionIndex();
+		List<ProjectionRowKey.TaskRow> taskRows = new ArrayList<>();
+		for (int viewRow : viewRows) {
+			int modelRow = convertRowIndexToModel(viewRow);
+			if (modelRow < 0 || modelRow >= projection.size()
+					|| !(projection.keyAt(modelRow) instanceof ProjectionRowKey.TaskRow taskRow))
+				return null;
+			taskRows.add(taskRow);
+		}
+		return taskRows.isEmpty() ? null
+			: new TaskHierarchyEditIntent.SelectionSnapshot(taskRows, projection.topologyRevision());
+	}
+
 	public boolean moveTaskRowsTo(TaskHierarchyEditIntent intent) {
 		finishCurrentOperations();
 		if (intent == null)
@@ -594,6 +647,38 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		Node inserted = ((CommonSpreadSheetModel) getModel()).getCache().newNodeBefore(anchor);
 		if (inserted != null) restoreTaskRowSelection(List.of(inserted));
 		return inserted;
+	}
+
+	/**
+	 * Select All for the ribbon, the Ctrl+Shift+Space shortcut and the table's
+	 * own select-all binding.  Only task rows are selected: the trailing blank
+	 * rows hold no task, so an empty project ends with an empty selection
+	 * instead of a full-height band of blank rows.
+	 */
+	@Override
+	public void selectAll() {
+		if (isEditing() && !getCellEditor().stopCellEditing())
+			return;
+		int rowCount = getRowSorter() == null ? getRowCount() : getRowSorter().getViewRowCount();
+		int columnCount = getColumnCount();
+		var rows = getSelectionModel();
+		rows.setValueIsAdjusting(true);
+		try {
+			rows.clearSelection();
+			for (int row = 0; row < rowCount; row++) {
+				Node node = getNodeAtViewRow(row);
+				if (node != null && !node.isVoid())
+					rows.addSelectionInterval(row, row);
+			}
+		} finally {
+			rows.setValueIsAdjusting(false);
+		}
+		if (getSelectedRowCount() == 0 || columnCount == 0) {
+			clearSelection();
+			setRowHeaderSelectionActive(false);
+			return;
+		}
+		getColumnModel().getSelectionModel().setSelectionInterval(0, columnCount - 1);
 	}
 
 	/**
@@ -1347,6 +1432,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return -1;
 	}
 
+	@Override
+	protected int lastNavigableRow() {
+		if (getModel() instanceof SpreadSheetModel model) {
+			int row = findBoundaryVisibleRow(model, true);
+			if (row >= 0)
+				return row;
+		}
+		return super.lastNavigableRow();
+	}
 	private int findBoundaryVisibleRow(SpreadSheetModel model, boolean last) {
 		if (model == null)
 			return -1;
@@ -1619,6 +1713,32 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		
 	}
 
+	/** Whether a header x coordinate is on a column's resize boundary. */
+	public boolean isColumnResizeBoundary(int x) {
+		JTableHeader header = getTableHeader();
+		return header != null && columnAtResizeBoundary(header, x) != null;
+	}
+
+	/**
+	 * Fits the column whose right header boundary is at {@code x} to its
+	 * content, the Excel double-click gesture (#1432).
+	 */
+	public boolean bestFitColumnAtHeaderBoundary(int x) {
+		JTableHeader header = getTableHeader();
+		if (header == null || !(getColumnModel() instanceof SpreadSheetColumnModel columns))
+			return false;
+		TableColumn column = columnAtResizeBoundary(header, x);
+		if (column == null)
+			return false;
+		int viewColumn = columns.getColumnIndex(column.getIdentifier());
+		if (!columns.bestFitColumn(this, viewColumn))
+			return false;
+		header.revalidate();
+		header.repaint();
+		revalidate();
+		repaint();
+		return true;
+	}
 	private TableColumn columnAtResizeBoundary(JTableHeader header, int x) {
 		for (int index = 0; index < header.getColumnModel().getColumnCount(); index++) {
 			TableColumn column = header.getColumnModel().getColumn(index);
@@ -2600,6 +2720,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			this.rows = rows;
 		}
 
+		/** Returns one explicit command selection, then lets future direct actions use the live selection. */
+		protected int[] consumeCommandRowsOrSelectedRows() {
+			int[] commandRows = rows;
+			rows = null;
+			return commandRows == null ? spreadSheet.getSelectedRows() : commandRows;
+		}
+
 		public NodeModelCache getCache() {
 			return ((SpreadSheetModel) spreadSheet.getModel()).getCache();
 		}
@@ -2612,24 +2739,27 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	protected SpreadSheetAction indentAction = new SpreadSheetAction("Spreadsheet.Action.indent",this) {
 		public void execute() {
-			finishCurrentOperations();
-			List<GraphicNode> selected = new ArrayList<>(getSelected());
-			if (selected.stream().anyMatch(SpreadSheet.this::isProjectSummaryRow)) return;
-			getCache().indentNodes(selected);
+			changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation.INDENT,
+				consumeCommandRowsOrSelectedRows(), MenuActionConstants.ACTION_INDENT);
 		}
 	};
 
 	protected SpreadSheetAction outdentAction = new SpreadSheetAction("Spreadsheet.Action.outdent",this) {
 		public void execute() {
-			finishCurrentOperations();
-			List<GraphicNode> selected = new ArrayList<>(getSelected());
-			if (selected.stream().anyMatch(SpreadSheet.this::isProjectSummaryRow)) return;
-			getCache().outdentNodes(selected);
+			changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation.OUTDENT,
+				consumeCommandRowsOrSelectedRows(), MenuActionConstants.ACTION_OUTDENT);
 		}
 	};
 
 	private boolean isProjectSummaryRow(GraphicNode graphicNode) {
 		return graphicNode != null && graphicNode.getNode() instanceof ProjectSummaryRow;
+	}
+
+	/** The project summary row is a view-only aggregate and never changes outline level. */
+	private boolean hasProjectSummaryRow(int[] viewRows) {
+		if (viewRows == null || viewRows.length == 0)
+			return false;
+		return rowsToGraphicNodes(viewRows).stream().anyMatch(this::isProjectSummaryRow);
 	}
 
 	protected SpreadSheetAction newAction=new SpreadSheetAction("Spreadsheet.Action.new",this){

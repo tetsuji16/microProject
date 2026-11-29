@@ -22,12 +22,48 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.snapshot;
-
 /**
+ * Read-only baseline accessors shared by tasks and projects.
  *
+ * <p>{@code numBaseline} is the zero-based baseline index: {@code 0} is the saved
+ * baseline and {@code 1} to {@code 10} are Baseline 1 to Baseline 10. The index range
+ * matches {@link Snapshottable#BASELINE} to {@link Snapshottable#BASELINE_10} and the
+ * {@code indexes="11" zeroBasedIndex="true"} declaration of
+ * {@code Field.baseline#Start}, {@code Field.baseline#Finish} and
+ * {@code Field.baseline#Duration} in {@code configuration.xml}.
+ *
+ * <p>Start and finish values are GMT-read milliseconds as defined by
+ * {@code docs/architecture/ADR-0003-date-time-api.md}. Duration is the stored raw
+ * duration for a task and the calendar working time between the rolled-up start and
+ * finish for a project.
+ *
+ * <p>{@code 0} means "this baseline has no value" and is never a valid date. A task
+ * with no snapshot for the requested index reports {@code 0} from all three
+ * accessors. A project reports the earliest non-zero task baseline start, the latest
+ * task baseline finish, and the working time between them.
+ *
+ * <p>{@code configuration.xml} marks the three fields {@code readOnly="true"}; keep
+ * them read-only and do not add mutators to this interface.
  */
 public interface BaselineScheduleFields {
+	/**
+	 * @param numBaseline zero-based baseline index, {@code 0} to {@code 10}
+	 * @return the baseline start in GMT-read milliseconds, or {@code 0} when the
+	 *         requested baseline has no snapshot for this task
+	 */
 	long getBaselineStart(int numBaseline);
+
+	/**
+	 * @param numBaseline zero-based baseline index, {@code 0} to {@code 10}
+	 * @return the baseline finish in GMT-read milliseconds, or {@code 0} when the
+	 *         requested baseline has no snapshot for this task
+	 */
 	long getBaselineFinish(int numBaseline);
+
+	/**
+	 * @param numBaseline zero-based baseline index, {@code 0} to {@code 10}
+	 * @return the stored baseline duration in milliseconds, or {@code 0} when the
+	 *         requested baseline has no snapshot for this task
+	 */
 	long getBaselineDuration(int numBaseline);
 }

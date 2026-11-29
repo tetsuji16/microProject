@@ -25,6 +25,17 @@ package com.microproject.script.object;
 
 import java.util.List;
 
+/**
+ * Plain view bean for one script row.
+ *
+ * <p>{@code values} is intentionally a raw {@link List}: scripts and legacy callers
+ * index it directly and may store mixed types, so it must not become a typed list, and
+ * it must not be confused with {@link ReportData#getField()}.
+ *
+ * <p>This class is not {@link java.io.Serializable}. It is built on demand for scripts
+ * and never written into a script data stream, so adding serialization here would need
+ * its own persisted-format decision.
+ */
 public class Row {
 	protected long id;
 	protected List values;

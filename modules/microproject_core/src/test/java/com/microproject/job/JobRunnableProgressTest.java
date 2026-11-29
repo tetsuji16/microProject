@@ -23,47 +23,38 @@
  *******************************************************************************/
 package com.microproject.job;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import org.junit.jupiter.api.Test;
 
-public class JobMutex extends Mutex{
-	protected Object object=null;
-	protected Exception exception=null;
-	public JobMutex(){
-		super();
-	}
-	public JobMutex(String name){
-		super(name);
-	}
-	
+class JobRunnableProgressTest {
 
-	public synchronized Object getObject() { //synchronized useless here
-		return object;
+	@Test
+	void reportingProgressWithoutAJobFails() {
+		JobRunnable runnable = runnable();
+
+		assertThrows(IllegalStateException.class, () -> runnable.setProgress(0.5f));
+		assertThrows(IllegalStateException.class, () -> runnable.setProgress(0.5f, "note"));
 	}
 
-	public synchronized void setObject(Object object) {
-		this.object = object;
-		//unlock();
+	@Test
+	void reportingProgressOfAnAttachedRunnableAdvancesTheJob() {
+		Job job = new Job(null, "progress", "progress", false);
+		JobRunnable runnable = runnable();
+		job.addRunnable(runnable, false);
+
+		runnable.setProgress(0.5f);
+
+		assertEquals(0.5f, job.getProgress(), 0.0001f);
 	}
 
-	public synchronized Exception getException() {
-		return exception;
+	private static JobRunnable runnable() {
+		return new JobRunnable("progress", 1.0f) {
+			@Override
+			public Object run() {
+				return null;
+			}
+		};
 	}
-
-	public synchronized void setException(Exception exception) {
-		this.exception = exception;
-	}
-
-	public synchronized void lock(){
-		object=null;
-		exception=null;
-		super.lock();
-	}
-	
-	public synchronized Exception waitAndGetException(){
-		super.waitUntilUnlocked();
-		return getException();
-	}
-	
-
-
 }

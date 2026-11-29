@@ -89,6 +89,10 @@ jobs:
         shell: pwsh
         run: .\.github\scripts\test-native-chooser-probe-trigger-retry.ps1
 
+      - name: Verify hosted warning watcher startup
+        shell: pwsh
+        run: .\.github\scripts\test-hosted-warning-watcher-startup.ps1
+
       - name: Run selected GUI acceptance suite and visual matrix
         shell: pwsh
         env:
@@ -177,3 +181,28 @@ jobs:
             modules/microproject_ui/build/reports/tests/guiTest
             modules/microproject_ui/build/test-results/guiTest
             modules/microproject_ui/build/reports/guiTest-artifacts
+
+  gui-monkey:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    name: GUI monkey
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run seeded random GUI operations
+        shell: pwsh
+        timeout-minutes: 100
+        run: .\gradlew.bat :microproject_ui:guiMonkey -PguiMonkeySeeds=10 --console=plain
+
+      - name: Upload GUI monkey evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-monkey-evidence-${{ github.run_id }}
+          if-no-files-found: error
+          path: modules/microproject_ui/build/reports/guiTest-artifacts

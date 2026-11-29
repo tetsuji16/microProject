@@ -50,6 +50,7 @@ import com.microproject.node.NodeBridge;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelUtil;
+import com.microproject.schedule.Schedule;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
@@ -657,8 +658,11 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
     	boolean doTransaction = model.getDocument() != null;
     	int transactionId = 0;
 	Map<Node, NodeIndentEdit.Position> beforePositions = null;
-    	if (model.getUndoableEditSupport()!=null&&isUndo(actionType))
+	Map<Schedule, Object> leafScheduleBackups = null;
+	if (model.getUndoableEditSupport()!=null&&isUndo(actionType)) {
     		beforePositions = createPositionMap();
+		leafScheduleBackups = backupFormerLeafSchedules(nodes);
+	}
 	Map<Object, Object[]> previousParentChildren = new java.util.IdentityHashMap<>();
 	if (isEvent(actionType)) {
 		for (Node node : nodes) {
@@ -674,9 +678,32 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
     		model.getDocument().fireMultipleTransaction(transactionId,false);
 		if (model.getUndoableEditSupport()!=null&isUndo(actionType)&&changedParents!=null&&changedParents.size()>0){
 			model.getUndoableEditSupport().postEdit(new NodeIndentEdit(model,changedParents,deltaLevel,
-					createPositions(changedParents, beforePositions), createPositions(changedParents, createPositionMap())));
+					createPositions(changedParents, beforePositions), createPositions(changedParents, createPositionMap()),
+					leafScheduleBackups));
 		}
     }
+
+	/**
+	 * Captures the schedules of leaf tasks that an indent can turn into summaries: the
+	 * parent and the preceding siblings of each node. A summary that becomes a leaf again
+	 * takes its rolled-up span, so undo must put the original leaf schedule back.
+	 */
+	private Map<Schedule, Object> backupFormerLeafSchedules(List<Node> nodes) {
+		Map<Schedule, Object> backups = new java.util.IdentityHashMap<>();
+		for (Node node : nodes) {
+			Node parent = node == null ? null : getParent(node);
+			if (parent == null) continue;
+			addLeafScheduleBackup(parent, backups);
+			for (int i = parent.getIndex(node) - 1; i >= 0; i--)
+				addLeafScheduleBackup((Node) parent.getChildAt(i), backups);
+		}
+		return backups;
+	}
+
+	private void addLeafScheduleBackup(Node node, Map<Schedule, Object> backups) {
+		if (node.getImpl() instanceof Task task && !task.isWbsParent() && !backups.containsKey(task))
+			backups.put(task, task.backupDetail());
+	}
 
     private Map<Node, NodeIndentEdit.Position> createPositionMap() {
 	Map<Node, NodeIndentEdit.Position> positions = new HashMap<>();

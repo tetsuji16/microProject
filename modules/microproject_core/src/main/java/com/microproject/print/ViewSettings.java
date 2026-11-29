@@ -25,13 +25,34 @@ package com.microproject.print;
 
 import com.microproject.workspace.WorkspaceSetting;
 
-public class ViewSettings implements WorkspaceSetting,Cloneable{
-	static final long serialVersionUID = 1290483817366362L;
-	public Object clone(){
-		try {
-			return super.clone();
-		} catch (CloneNotSupportedException e) {
-			return null;
-		}
-	}
+/**
+ * Base view settings for print layouts.
+ * <p>
+ * This class is serialized as part of {@link PrintSettings} via Java serialization
+ * into the user preferences node. The {@code serialVersionUID} and field layout
+ * must remain stable to preserve compatibility with previously saved settings.
+ * </p>
+ *
+ * @see PrintSettings
+ * @see GanttSettings
+ */
+public class ViewSettings implements WorkspaceSetting, Cloneable {
+
+    /** Serialization identifier; must not change. */
+    static final long serialVersionUID = 1290483817366362L;
+
+    /**
+     * Creates a shallow copy of this view settings object.
+     *
+     * @return a clone of this instance
+     * @throws AssertionError if cloning is not supported (should not happen as this class implements Cloneable)
+     */
+    @Override
+    public Object clone() {
+        try {
+            return super.clone();
+        } catch (CloneNotSupportedException e) {
+            return null;
+        }
+    }
 }

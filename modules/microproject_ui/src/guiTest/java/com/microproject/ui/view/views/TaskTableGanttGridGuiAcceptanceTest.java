@@ -150,6 +150,57 @@ class TaskTableGanttGridGuiAcceptanceTest {
 	}
 
 	@Test
+	@GuiJourney(InputMechanism.HEADER_DOUBLE_CLICK)
+	void doubleClickingTheNameColumnBoundaryFitsTheColumnToItsContent() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture();
+		showFixture(fixture);
+
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing(), "task table was not visible");
+		int nameColumn = findColumn(fixture.sheet, "Field.name");
+		int[] narrowWidth = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.table.TableColumn column = fixture.sheet.getColumnModel().getColumn(nameColumn);
+			column.setPreferredWidth(40);
+			column.setWidth(40);
+			fixture.sheet.getTableHeader().revalidate();
+			fixture.sheet.revalidate();
+			narrowWidth[0] = column.getWidth();
+		});
+		robot.delay(250);
+
+		Point[] boundary = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle header = fixture.sheet.getTableHeader().getHeaderRect(nameColumn);
+			Point origin = fixture.sheet.getTableHeader().getLocationOnScreen();
+			boundary[0] = new Point(origin.x + header.x + header.width - 1, origin.y + header.y + header.height / 2);
+		});
+		robot.mouseMove(boundary[0].x, boundary[0].y);
+		robot.setAutoDelay(0);
+		for (int click = 0; click < 2; click++) {
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			robot.delay(30);
+		}
+		robot.setAutoDelay(40);
+
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getColumnModel().getColumn(nameColumn).getWidth() > narrowWidth[0],
+			"double-clicking the name column boundary did not widen the column");
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.table.TableColumn column = fixture.sheet.getColumnModel().getColumn(nameColumn);
+			assertTrue(column.getWidth() >= 140, "best fit must keep the name column readable: " + column.getWidth());
+			assertTrue(((SpreadSheetColumnModel) fixture.sheet.getColumnModel()).isWidthManuallyAdjusted("Field.name"),
+				"best fit must persist like a manual resize");
+		});
+	}
+
+	@Test
 	void visibleTaskTableAndGanttRemainLaidOutWhenTheirSharedGridStyleChanges() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture();
@@ -289,7 +340,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			.append("wideWindowSize=").append(windowSizes.wide())
 			.append(" narrowWindowSize=").append(windowSizes.narrow()).append('\n');
 		Files.writeString(directory.resolve("issue-432-layout.txt"), evidence.toString());
-		double[] previousGanttCenterDate = { Double.NaN };
+		double[] previousGanttLeftDate = { Double.NaN };
 		for (Dimension size : List.of(windowSizes.wide(), windowSizes.narrow(), windowSizes.wide())) {
 			evidence.append("requestedWindowSize=").append(size).append(" frameBeforeResize=")
 				.append(frame.getBounds()).append('\n');
@@ -307,14 +358,14 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			robot.delay(350);
 			String layout = issue432LayoutSnapshot(view, fixture.project);
 			evidence.append(size.width).append('x').append(size.height).append('\n').append(layout).append('\n');
-			if (!Double.isNaN(previousGanttCenterDate[0])) {
-				double visibleCenterX = view.getGantt().getVisibleRect().getCenterX();
-				double preservedCenterX = view.coord.toX(previousGanttCenterDate[0]);
-				assertTrue(Math.abs(visibleCenterX - preservedCenterX) <= 1.0d,
-					"responsive resizing must keep the Gantt's visible center date; expectedX="
-						+ preservedCenterX + " actualCenterX=" + visibleCenterX);
+			if (!Double.isNaN(previousGanttLeftDate[0])) {
+				double visibleLeftX = view.getGantt().getVisibleRect().getX();
+				double preservedLeftX = view.coord.toX(previousGanttLeftDate[0]);
+				assertTrue(Math.abs(visibleLeftX - preservedLeftX) <= 1.0d,
+					"responsive resizing must keep the Gantt's visible left-edge date; expectedX="
+						+ preservedLeftX + " actualLeftX=" + visibleLeftX);
 			}
-			previousGanttCenterDate[0] = ganttVisibleCenterDate(view);
+			previousGanttLeftDate[0] = ganttVisibleLeftDate(view);
 			robot.mouseMove(0, 0);
 			robot.delay(100);
 			captureVisibleLayout(robot, "issue-432-" + size.width + "x" + size.height + "-" + evidence.length() + ".png");
@@ -466,7 +517,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 				.append(" ganttPaneChrome=")
 				.append(ganttScroll.getWidth() - ganttScroll.getViewport().getExtentSize().width)
 				.append(" ganttPosition=").append(ganttScroll.getViewport().getViewPosition())
-				.append(" ganttCenterDate=").append(ganttVisibleCenterDate(view))
+				.append(" ganttLeftDate=").append(ganttVisibleLeftDate(view))
 				.append(" split=").append(view.getWidth()).append('x').append(view.getHeight())
 				.append(" splitInsets=").append(view.getInsets())
 				.append(" divider=").append(view.getDividerLocation())
@@ -622,9 +673,9 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		return visibleCount;
 	}
 
-	private static double ganttVisibleCenterDate(GanttView view) {
+	private static double ganttVisibleLeftDate(GanttView view) {
 		Rectangle visible = view.getGantt().getVisibleRect();
-		return view.coord.toTime(visible.getCenterX());
+		return view.coord.toTime(visible.getX());
 	}
 
 	private static void assertColumnHeadersAligned(SpreadSheet sheet) throws Exception {

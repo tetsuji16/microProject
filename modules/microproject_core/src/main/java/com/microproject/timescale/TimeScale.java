@@ -23,9 +23,11 @@
  *******************************************************************************/
 package com.microproject.timescale;
 
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
@@ -50,7 +52,7 @@ public class TimeScale {
 	protected boolean upperCase1=false;
 	protected boolean upperCase2=false;
 
-	private ExtendedDateFormat recycledDateFormat;
+	private final Map<String, ExtendedDateFormat> formatters = new HashMap<>();
 	private Locale formatterLocale;
 
 	/**
@@ -58,64 +60,37 @@ public class TimeScale {
 	 */
 	public TimeScale() {
 		formatterLocale = Locale.getDefault();
-		recycledDateFormat = DateTime.extendedUtcDateFormatInstance(formatterLocale);
 	}
 	
-	private Calendar tmp=DateTime.calendarInstance();
 	public long floor1(long t){
-		tmp.setTimeInMillis(t);
-		floor(tmp,calendarField1,number1,-1);
-		return tmp.getTimeInMillis();
+		return floor(t, calendarField1, number1);
 	}
 	public long ceil1(long t){
-		tmp.setTimeInMillis(t);
-		ceil(tmp,calendarField1,number1,-1);
-		return tmp.getTimeInMillis();
+		return ceil(t, calendarField1, number1);
 	}
-	
-	public void floor1(Calendar calendar){
-		floor(calendar,calendarField1,number1,-1);
+	public long floor2(long t) {
+		return floor(t, calendarField2, number2);
 	}
-	public void floor1(Calendar calendar,long startReference){
-		
-		floor(calendar,calendarField1,number1,startReference);
+	public long ceil2(long t) {
+		return ceil(t, calendarField2, number2);
 	}
-	public void floor2(Calendar calendar){
-		floor(calendar,calendarField2,number2,-1);
+	private long floor(long epochMillis, int field, int number) {
+		return CalendarUtil.floor(Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC), field, number)
+				.toInstant().toEpochMilli();
 	}
-	public void floor2(Calendar calendar,long startReference){
-		floor(calendar,calendarField2,number2,startReference);
+	private long ceil(long epochMillis, int field, int number) {
+		long floored = floor(epochMillis, field, number);
+		if (floored == epochMillis) return epochMillis;
+		return CalendarUtil.increment(Instant.ofEpochMilli(floored).atZone(ZoneOffset.UTC), field, number)
+				.toInstant().toEpochMilli();
 	}
-	public void ceil1(Calendar calendar){
-		ceil(calendar,calendarField1,number1,-1);
+	public long increment1(long epochMillis){
+		return CalendarUtil.increment(Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC), calendarField1, number1)
+				.toInstant().toEpochMilli();
 	}
-	public void ceil1(Calendar calendar,long startReference){
-		
-		ceil(calendar,calendarField1,number1,startReference);
-	}
-	public void ceil2(Calendar calendar){
-		ceil(calendar,calendarField2,number2,-1);
-	}
-	public void ceil2(Calendar calendar,long startReference){
-		ceil(calendar,calendarField2,number2,startReference);
-	}
-	
-	protected void floor(Calendar calendar,int calendarField,int number,long startReference){
-		CalendarUtil.floor(calendar,calendarField,number);
-	}
-	protected void ceil(Calendar calendar,int calendarField,int number,long startReference){
-		Calendar ref=DateTime.calendarInstance();
-		ref.setTimeInMillis(calendar.getTimeInMillis());
-		floor(ref,calendarField,number,startReference);
-		if (ref.getTimeInMillis()==calendar.getTimeInMillis()) return;
-		floor(calendar,calendarField,number,startReference);
-		calendar.add(calendarField,number);
-	}
-	public void increment1(Calendar calendar){
-		calendar.add(calendarField1,number1);
-	}
-	public void increment2(Calendar calendar){
-		calendar.add(calendarField2,number2);
+	public long increment2(long epochMillis){
+		return CalendarUtil.increment(Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC), calendarField2, number2)
+				.toInstant().toEpochMilli();
 	}
 	public int getCalendarField1() {
 		return calendarField1;
@@ -133,10 +108,8 @@ public class TimeScale {
 	
 	
 	public String getText1(long t){
-		tmp.setTimeInMillis(t);
 		ensureFormatterLocale();
-		recycledDateFormat.applyPattern(localizedPattern(pattern1));
-		String r=recycledDateFormat.format(tmp.getTime());
+		String r=formatter(localizedPattern(pattern1)).format(t);
 		if (trunc1>=0) {
 			// patch for Chinese week display
 			if (Environment.isChinese()) {
@@ -150,10 +123,8 @@ public class TimeScale {
 		return r;
 	}
 	public String getText2(long t){
-		tmp.setTimeInMillis(t);
 		ensureFormatterLocale();
-		recycledDateFormat.applyPattern(localizedPattern(pattern2));
-		String r=recycledDateFormat.format(tmp.getTime());
+		String r=formatter(localizedPattern(pattern2)).format(t);
 		if (trunc2>=0) r=r.substring(0,trunc2);
 		if (upperCase2) r=r.toUpperCase(Locale.ROOT);
 		return r;
@@ -168,8 +139,18 @@ public class TimeScale {
 		Locale current = Locale.getDefault();
 		if (!current.equals(formatterLocale)) {
 			formatterLocale = current;
-			recycledDateFormat = DateTime.extendedUtcDateFormatInstance(current);
+			formatters.clear();
 		}
+	}
+
+	/**
+	 * Returns the formatter for a pattern, built once per pattern and locale.
+	 * A repaint formats many labels, so the pattern is not recompiled while the
+	 * pattern and the locale stay the same.
+	 */
+	private ExtendedDateFormat formatter(String pattern) {
+		return formatters.computeIfAbsent(String.valueOf(pattern),
+				p -> DateTime.extendedUtcDateFormatInstance(p, formatterLocale));
 	}
 
 	/**

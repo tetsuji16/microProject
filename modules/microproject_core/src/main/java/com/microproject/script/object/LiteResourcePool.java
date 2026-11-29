@@ -26,6 +26,15 @@ package com.microproject.script.object;
 import java.io.Serializable;
 import java.util.List;
 
+/**
+ * Script-visible projection of a resource pool and its {@link LiteResource} rows.
+ *
+ * <p>{@code resources} is a raw {@link List} of {@code LiteResource} in pool order.
+ * Scripts read it directly, so it must not be replaced by a typed list.
+ *
+ * <p>Serialized inside script data: the class name, {@code serialVersionUID}, and the
+ * field names {@code id}, {@code name}, {@code resources} are persisted contract.
+ */
 public class LiteResourcePool  implements Serializable{
 	static final long serialVersionUID = 1728302211991283L;
 	protected long id;

@@ -21,52 +21,28 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.node.model;
+package com.microproject.ui.view.model.cache;
 
-import org.apache.commons.lang3.StringUtils;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ObjectInputStream;
 
-public class NamedNodeElement {
-	String name;
-	long id;
-	long parentId;
-	int level;
-	public long getId() {
-		return id;
-	}
-	public void setId(long id) {
-		this.id = id;
-	}
-	public String getName() {
-		return name;
-	}
-	public void setName(String name) {
-		this.name = name;
-	}
-	public long getParentId() {
-		return parentId;
-	}
-	public void setParentId(long parentId) {
-		this.parentId = parentId;
-	}
-	public NamedNodeElement(String name, long id, long parentId, int level) {
-		this.name = name;
-		this.id = id;
-		this.parentId = parentId;
-		this.level = level;
-	}
-	public int getLevel() {
-		return level;
-	}
-	public void setLevel(int level) {
-		this.level = level;
-	}
-	public String getIndentedName() {
-		return StringUtils.repeat("--", level) + name;
-	}
-	
-	public String toString() {
-		return name + " / " + id;
-	}
+import org.junit.jupiter.api.Test;
 
+class CacheIntervalCompatibilityTest {
+	@Test
+	void readsFixtureWrittenByPre1526Class() throws Exception {
+		try (var fixture = getClass().getResourceAsStream("cache-interval-before-1526.ser")) {
+			assertNotNull(fixture, "pre-#1526 CacheInterval serialization fixture must be present");
+			try (var input = new ObjectInputStream(fixture)) {
+				CacheInterval interval = (CacheInterval) input.readObject();
+				assertEquals(17, interval.getStart());
+				assertEquals(42, interval.getEnd());
+				assertTrue(interval.isValid());
+				assertEquals("[17;42]", interval.toString());
+			}
+		}
+	}
 }

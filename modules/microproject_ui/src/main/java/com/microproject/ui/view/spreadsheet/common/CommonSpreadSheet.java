@@ -213,6 +213,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return copy;
 	}
 	public void cleanUp() {
+		SpreadSheetCellEditorAdapter.releaseEditingTable(this);
 		if (corner != null)
 			corner.cleanUp();
 		NodeModelCache currentCache = getCache();
@@ -591,8 +592,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	 * must use the visible active coordinate instead of that incidental lead.
 	 */
 	private boolean moveActiveCellWithArrowKey(KeyEvent event) {
-		if (headerColumnSelectionActive || event.isShiftDown() || event.isControlDown()
-				|| event.isMetaDown() || event.isAltDown() || !hasSelectionModel())
+		if (headerColumnSelectionActive || event.isMetaDown() || event.isAltDown() || !hasSelectionModel())
 			return false;
 		int row = getSelection().getActiveRow();
 		int column = getSelection().getActiveColumn();
@@ -600,11 +600,42 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return false;
 		int targetRow = row;
 		int targetColumn = column;
+		boolean shift = event.isShiftDown();
+		boolean control = event.isControlDown();
 		switch (event.getKeyCode()) {
-		case KeyEvent.VK_LEFT -> targetColumn--;
-		case KeyEvent.VK_RIGHT -> targetColumn++;
-		case KeyEvent.VK_UP -> targetRow--;
-		case KeyEvent.VK_DOWN -> targetRow++;
+		case KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
+			if (shift || control)
+				return false;
+			switch (event.getKeyCode()) {
+			case KeyEvent.VK_LEFT -> targetColumn--;
+			case KeyEvent.VK_RIGHT -> targetColumn++;
+			case KeyEvent.VK_UP -> targetRow--;
+			default -> targetRow++;
+			}
+		}
+		// Microsoft Project: Tab / Shift+Tab move one field right / left.
+		case KeyEvent.VK_TAB -> {
+			if (control)
+				return false;
+			targetColumn += shift ? -1 : 1;
+		}
+		// Microsoft Project: Home / End move to the first / last field of the
+		// row; Ctrl+Home / Ctrl+End move to the first field of the first row and
+		// the last field of the last task row.
+		case KeyEvent.VK_HOME -> {
+			if (shift)
+				return false;
+			targetColumn = 0;
+			if (control)
+				targetRow = 0;
+		}
+		case KeyEvent.VK_END -> {
+			if (shift)
+				return false;
+			targetColumn = getColumnCount() - 1;
+			if (control)
+				targetRow = Math.max(0, lastNavigableRow());
+		}
 		default -> {
 			return false;
 		}
@@ -616,6 +647,14 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return true;
 	}
 
+
+	/**
+	 * The last row Ctrl+End moves to.  Sheets with trailing blank rows override
+	 * this to stop at the last real row, as Microsoft Project does.
+	 */
+	protected int lastNavigableRow() {
+		return getRowCount() - 1;
+	}
 
 	@Override
 	protected void processInputMethodEvent(InputMethodEvent e) {
@@ -848,26 +887,22 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		}
 	}
 
-	private ArrayList<Node> collectSelectedNodes(SpreadSheetModel model) {
+	private ArrayList<Node> collectSelectedNodes() {
 		var rows = getSelectedRows();
 		var nodes = new ArrayList<Node>(rows.length);
-		for (int row : rows){
-			GraphicNode graphicNode = model.getNode(row);
-			if (graphicNode != null && graphicNode.getNode() != null) {
-				nodes.add(graphicNode.getNode());
-			}
+		for (int viewRow : rows){
+			Node node = getNodeAtViewRow(viewRow);
+			if (node != null) nodes.add(node);
 		}
 		return nodes;
 	}
 
-	private ArrayList<Object> collectSelectedNodeImpls(SpreadSheetModel model) {
+	private ArrayList<Object> collectSelectedNodeImpls() {
 		var rows = getSelectedRows();
 		var nodes = new ArrayList<Object>(rows.length);
-		for (int row : rows){
-			GraphicNode graphicNode = model.getNode(row);
-			if (graphicNode != null && graphicNode.getNode() != null) {
-				nodes.add(graphicNode.getNode().getImpl());
-			}
+		for (int viewRow : rows){
+			Node node = getNodeAtViewRow(viewRow);
+			if (node != null) nodes.add(node.getImpl());
 		}
 		return nodes;
 	}
@@ -1238,14 +1273,14 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         if (model == null) {
         	return new ArrayList<Node>();
         }
-		return collectSelectedNodes(model);
+		return collectSelectedNodes();
     }
     public ArrayList<Object> getSelectedNodesImpl(){
         var model = getSpreadSheetModel();
         if (model == null) {
         	return new ArrayList<Object>();
         }
-		return collectSelectedNodeImpls(model);
+		return collectSelectedNodeImpls();
     }
     public ArrayList<Field> getSelectedFields(){
     	if (hasRowHeaderSelection()) return null;
@@ -1274,6 +1309,15 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         if (model == null || row < 0 || row >= getRowCount()) return null;
         return model.getNodeInRow(row);
     }
+
+	/** Resolves a visible view row to its domain node, accounting for sorting and filtering. */
+	public Node getNodeAtViewRow(int viewRow) {
+		var model = getSpreadSheetModel();
+		if (model == null || viewRow < 0 || viewRow >= getRowCount()) return null;
+		int modelRow = convertRowIndexToModel(viewRow);
+		if (modelRow < 0 || modelRow >= model.getRowCount()) return null;
+		return model.getNodeForDisplayRow(modelRow);
+	}
     public int getCurrentRow() {
         int row = getSelectedRow();
         if (row == -1)

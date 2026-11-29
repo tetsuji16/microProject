@@ -149,6 +149,7 @@ import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
 import com.microproject.job.Mutex;
+import com.microproject.ui.menu.FileWideShortcuts;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
@@ -1285,7 +1286,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		opt.setResourcePool(form.getResourcePool());
 		opt.setLocal(local);
 		opt.setName(form.getName());
-		opt.setAddResources(!local);
 		Project project = projectFactory.createProject(opt);
 		if (project == null) {
 			showWaitCursor(false);
@@ -6325,14 +6325,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			getCurrentFrame().getGanttView().refreshTaskPath();
 
 		Node currentNode=e.getCurrentNode();
-		Object currentImpl=currentNode.getImpl();
+		Object currentImpl=currentNode == null ? null : currentNode.getImpl();
 		traceUi("selection changed impl=" + describeUiObject(currentImpl));
 		setButtonState(currentImpl,getCurrentFrame().getProject());
 		// if on resource view, hide task info and vice versa.  Otherwise just show it
-		if (lastNode!=null&&informationDialogCoordinator.hasTaskDialog()&&(lastNode.getImpl() instanceof Task||lastNode.getImpl() instanceof Assignment)&&currentNode.getImpl() instanceof Resource){
+		if (currentNode != null && lastNode!=null&&informationDialogCoordinator.hasTaskDialog()&&(lastNode.getImpl() instanceof Task||lastNode.getImpl() instanceof Assignment)&&currentNode.getImpl() instanceof Resource){
 			informationDialogCoordinator.hideTaskDialog();
 			doInformationDialog(false);
-		} else if (lastNode!=null&&informationDialogCoordinator.hasResourceDialog()&&lastNode.getImpl() instanceof Resource&&(currentNode.getImpl() instanceof Task||currentNode.getImpl() instanceof Assignment)){
+		} else if (currentNode != null && lastNode!=null&&informationDialogCoordinator.hasResourceDialog()&&lastNode.getImpl() instanceof Resource&&(currentNode.getImpl() instanceof Task||currentNode.getImpl() instanceof Assignment)){
 			informationDialogCoordinator.hideResourceDialog();
 			doInformationDialog(false);
 		}else{
@@ -6484,6 +6484,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_FIND, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_Z, ACTION_UNDO, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_Y, ACTION_REDO, 0, null);
+		// File-wide shortcuts: the IDs are FileWideShortcuts.ACTION_IDS, which Backstage leaves unblocked.
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_N, ACTION_NEW_PROJECT, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_O, ACTION_OPEN_PROJECT, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_S, ACTION_SAVE_PROJECT, 0, null);
@@ -6652,7 +6653,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						sheet.executeAction(ACTION_DELETE);
 					}
 				});
+		for (String fileWideAction : FileWideShortcuts.ACTION_IDS) {
+			if (!hasLocalBindingTo(inputMap, fileWideAction))
+				throw new IllegalStateException("File-wide shortcut is not bound: " + fileWideAction);
+		}
     }
+
+	private static boolean hasLocalBindingTo(InputMap inputMap, String actionConstant) {
+		KeyStroke[] keys = inputMap.keys();
+		if (keys == null)
+			return false;
+		for (KeyStroke key : keys) {
+			if (actionConstant.equals(inputMap.get(key)))
+				return true;
+		}
+		return false;
+	}
 
     private void putCtrlAccel(InputMap inputMap, ActionMap actionMap, int vk, String actionConstant, int extraModifiers, Action action) {
 		int modifiers = menuShortcutMask() | extraModifiers;

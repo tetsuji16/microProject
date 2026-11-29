@@ -1058,6 +1058,27 @@ class DefaultNodeModelTest {
 	}
 
 	@Test
+	void indentUndoRestoresLeafScheduleOfTaskThatBecameSummary() {
+		Project project = createProjectWithoutVoidRows();
+		NormalTask parent = createTask(project, "Parent");
+		NormalTask child = createTask(project, "Child");
+		long day = 8L * 3600000L;
+		parent.setDuration(3L * day);
+		child.setDuration(day);
+		DefaultNodeModel model = (DefaultNodeModel)project.getTaskModel();
+		long parentDuration = parent.getDuration();
+		long parentEnd = parent.getEnd();
+		assertTrue(parentDuration > 0);
+		project.getUndoController().clear();
+
+		model.indent(List.of(model.search(child)), 1, NodeModel.NORMAL);
+		project.getUndoController().undo();
+
+		assertEquals(parentDuration, parent.getDuration());
+		assertEquals(parentEnd, parent.getEnd());
+	}
+
+	@Test
 	void relocateCanMoveTaskToAnotherOutlineParentWithoutChangingUniqueId() {
 		Project project = createProjectWithoutVoidRows();
 		NormalTask firstSummary = createTask(project, "First summary");
