@@ -6266,7 +6266,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_CALENDAR_TASK_LIST, calendarView != null && calendarView.getSettings().isTaskListVisible());
 		syncTimelineTeamPlannerRibbonState();
 		syncResourceGraphRibbonState();
-		getMenuManager().setActionEnabled(ACTION_TEXT_STYLES, sheetActive || getActiveTimelineDialog() != null
+		getMenuManager().setActionEnabled(ACTION_TEXT_STYLES, ganttActive || sheetActive || getActiveTimelineDialog() != null
 			|| getActiveTeamPlannerDialog() != null || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
