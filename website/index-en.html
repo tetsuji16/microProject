@@ -1,36 +1,520 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="canonical" href="https://o-server.main.jp/micro-project/index-en.html">
-<link rel="alternate" hreflang="ja" href="https://o-server.main.jp/micro-project/">
-<link rel="alternate" hreflang="en" href="https://o-server.main.jp/micro-project/index-en.html">
-<link rel="alternate" hreflang="es" href="https://o-server.main.jp/micro-project/index-es.html">
-<link rel="alternate" hreflang="zh-Hans" href="https://o-server.main.jp/micro-project/index-zh.html">
-<link rel="alternate" hreflang="x-default" href="https://o-server.main.jp/micro-project/">
-<title>microProject — Desktop Project Planning</title>
-<style>
-body{margin:0;font:16px/1.7 system-ui,"Segoe UI",sans-serif;color:#17212b;background:#f3f5f8}main{max-width:1050px;margin:auto;padding:28px 20px 64px}.top,section{background:white;border:1px solid #dce2ea;border-radius:18px;padding:24px;margin:18px 0}.top,nav,.buttons{display:flex;gap:14px;flex-wrap:wrap;align-items:center}a{color:#1754bc}h1{font-size:clamp(2rem,6vw,4rem);line-height:1.1}.button{display:inline-block;padding:12px 18px;border-radius:10px;background:#1f5eff;color:white;text-decoration:none;font-weight:700}.secondary{background:#edf2ff;color:#1848c6}article{padding:12px 0;border-bottom:1px solid #eee}.notice{background:#edf2ff;border-color:#c7d6ff}small{color:#5c6b7a}
-</style>
-
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-E7T6ZX28VE"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-E7T6ZX28VE');</script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-E7T6ZX28VE');
+</script>
 <!-- Google AdSense -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2784294747296903" crossorigin="anonymous"></script>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="canonical" href="https://o-server.main.jp/micro-project/index-en.html">
+  <link rel="alternate" hreflang="ja" href="https://o-server.main.jp/micro-project/">
+  <link rel="alternate" hreflang="en" href="https://o-server.main.jp/micro-project/index-en.html">
+  <link rel="alternate" hreflang="es" href="https://o-server.main.jp/micro-project/index-es.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://o-server.main.jp/micro-project/index-zh.html">
+  <link rel="alternate" hreflang="x-default" href="https://o-server.main.jp/micro-project/">
+  <title>microProject — Free desktop project planning</title>
+  <meta name="description" content="microProject is a free, open-source desktop project planning app that puts a task table and a Gantt chart on one screen, with Critical Chain (CCPM) buffer management. Available for Windows, Linux, and macOS.">
+  <meta property="og:title" content="microProject — Free desktop project planning">
+  <meta property="og:description" content="microProject is a free, open-source desktop project planning app that puts a task table and a Gantt chart on one screen, with Critical Chain (CCPM) buffer management. Available for Windows, Linux, and macOS.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://o-server.main.jp/micro-project/index-en.html">
+  <meta property="og:image" content="https://o-server.main.jp/micro-project/images/demo_gannt.png">
+  <meta name="theme-color" content="#0d1b3e">
+  <style>
+    :root {
+      --ink: #142033;
+      --muted: #56657a;
+      --line: rgba(20, 32, 51, 0.1);
+      --paper: #f6f8fc;
+      --card: #ffffff;
+      --night: #0d1b3e;
+      --night-2: #1b2f6b;
+      --blue: #2f6bff;
+      --blue-ink: #1c4fd6;
+      --mint: #19b28a;
+      --amber: #f3a712;
+      --rose: #e5486d;
+      --rose-soft: #fff0f4;
+      --radius: 22px;
+      --shadow: 0 30px 80px rgba(13, 27, 62, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    section[id], article[id] { scroll-margin-top: 80px; }
+    h1, h2, h3 { text-wrap: balance; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--blue-ink); }
+    img { max-width: 100%; display: block; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: rgba(47, 107, 255, 0.08); padding: 1px 6px; border-radius: 6px; }
+
+    .wrap { width: min(1160px, calc(100% - 40px)); margin: 0 auto; }
+
+    /* ---------- Top bar ---------- */
+    .topbar {
+      position: sticky; top: 0; z-index: 10;
+      background: rgba(13, 27, 62, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .topbar .wrap { display: flex; align-items: center; gap: 18px; min-height: 64px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: 0.01em; margin-right: auto; }
+    .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #5b8cff, #2f6bff 55%, #19b28a); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(47, 107, 255, 0.45); }
+    .nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .nav a { color: rgba(255, 255, 255, 0.78); text-decoration: none; font-size: 14px; padding: 8px 10px; border-radius: 10px; }
+    .nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+    .lang { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, 0.07); }
+    .lang a { padding: 5px 9px; font-size: 13px; }
+    .lang a[aria-current="true"] { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+    /* ---------- Buttons ---------- */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 13px 22px; border-radius: 14px; font-weight: 700; font-size: 15px;
+      text-decoration: none; transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--blue); color: #fff; box-shadow: 0 12px 30px rgba(47, 107, 255, 0.4); }
+    .btn-primary:hover { background: #3d77ff; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.1); color: #fff; border: 1px solid rgba(255, 255, 255, 0.22); }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.16); }
+    .btn-light { background: #fff; color: var(--blue-ink); border: 1px solid var(--line); }
+    .btn-sponsor { background: linear-gradient(135deg, #ff5f8a, var(--rose)); color: #fff; box-shadow: 0 12px 30px rgba(229, 72, 109, 0.35); }
+    .btn-sponsor:hover { box-shadow: 0 16px 36px rgba(229, 72, 109, 0.45); }
+    .btn-sm { padding: 8px 14px; font-size: 14px; border-radius: 11px; }
+    .heart { width: 16px; height: 16px; flex: 0 0 auto; }
+
+    /* ---------- Hero ---------- */
+    .hero {
+      position: relative; overflow: hidden; color: #fff;
+      background:
+        radial-gradient(900px 500px at 85% -10%, rgba(91, 140, 255, 0.45), transparent 60%),
+        radial-gradient(700px 420px at -10% 110%, rgba(25, 178, 138, 0.28), transparent 60%),
+        linear-gradient(180deg, var(--night) 0%, var(--night-2) 100%);
+      padding: 72px 0 0;
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: linear-gradient(180deg, #000 0%, transparent 75%);
+      -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 75%);
+    }
+    .hero .wrap { position: relative; text-align: center; }
+    .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+    .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 4px rgba(25, 178, 138, 0.25); }
+    .hero h1 { margin: 22px auto 0; max-width: 900px; font-size: clamp(36px, 6.2vw, 68px); line-height: 1.1; letter-spacing: -0.03em; font-weight: 800; }
+    .hero h1 .grad { background: linear-gradient(90deg, #8fb2ff, #6ee7c8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero .lead { margin: 22px auto 0; max-width: 720px; font-size: clamp(16px, 2vw, 19px); color: rgba(255, 255, 255, 0.8); }
+    .hero-actions { margin-top: 32px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .hero-note { margin-top: 14px; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+    .hero-note a { color: rgba(255, 255, 255, 0.85); }
+
+    .shot {
+      margin: 54px auto -1px; max-width: 1040px; border-radius: 16px 16px 0 0; overflow: hidden;
+      background: #fff; border: 1px solid rgba(255, 255, 255, 0.25); border-bottom: 0;
+      box-shadow: 0 -10px 80px rgba(91, 140, 255, 0.35), 0 40px 120px rgba(0, 0, 0, 0.4);
+    }
+    .shot-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: #eef2f8; border-bottom: 1px solid var(--line); }
+    .shot-bar i { width: 11px; height: 11px; border-radius: 50%; background: #d4dbe7; }
+    .shot-bar span { margin-left: 8px; font-size: 12px; color: var(--muted); }
+    .shot img { width: 100%; height: auto; }
+
+    /* ---------- Sections ---------- */
+    section.block { padding: 92px 0; }
+    .kicker { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); }
+    .sec-head { max-width: 760px; margin: 0 auto 48px; text-align: center; }
+    .sec-head h2 { margin: 10px 0 0; font-size: clamp(28px, 4vw, 42px); line-height: 1.2; letter-spacing: -0.02em; }
+    .sec-head p { margin: 16px 0 0; color: var(--muted); font-size: 17px; }
+
+    .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 56px; }
+    .fact { padding: 20px 22px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(13, 27, 62, 0.05); }
+    .fact b { display: block; font-size: 19px; letter-spacing: -0.01em; }
+    .fact span { font-size: 14px; color: var(--muted); }
+
+    .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+    .feature { position: relative; padding: 28px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(13, 27, 62, 0.06); }
+    .feature h3 { margin: 16px 0 8px; font-size: 20px; letter-spacing: -0.01em; }
+    .feature p { margin: 0; color: var(--muted); }
+    .icon { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #fff; }
+    .icon svg { width: 24px; height: 24px; }
+    .i-blue { background: linear-gradient(135deg, #5b8cff, var(--blue)); }
+    .i-mint { background: linear-gradient(135deg, #3fd2aa, var(--mint)); }
+    .i-amber { background: linear-gradient(135deg, #ffc44d, var(--amber)); }
+    .i-rose { background: linear-gradient(135deg, #ff7b9c, var(--rose)); }
+
+    .showcase { background: linear-gradient(180deg, #eaf0fb 0%, var(--paper) 100%); }
+    .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+    .gallery figure { margin: 0; border-radius: var(--radius); overflow: hidden; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+    .gallery img { width: 100%; height: auto; aspect-ratio: 1015 / 640; object-fit: cover; object-position: top; }
+    .gallery figcaption { padding: 18px 22px 22px; }
+    .gallery figcaption b { display: block; font-size: 17px; }
+    .gallery figcaption span { color: var(--muted); font-size: 15px; }
+    .center-link { text-align: center; margin-top: 34px; }
+
+    .downloads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .dl { display: flex; flex-direction: column; padding: 24px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+    .dl.featured { background: linear-gradient(160deg, #eef3ff, #ffffff 60%); border-color: rgba(47, 107, 255, 0.35); box-shadow: 0 18px 44px rgba(47, 107, 255, 0.14); }
+    .dl .os { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); }
+    .dl h3 { margin: 6px 0 8px; font-size: 19px; }
+    .dl p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; flex: 1; }
+    .dl .meta { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+    .dl .btn { width: 100%; }
+
+    /* ---------- Sponsor ---------- */
+    .sponsor {
+      position: relative; overflow: hidden; border-radius: 32px; padding: 56px;
+      color: #fff;
+      background:
+        radial-gradient(600px 300px at 100% 0%, rgba(255, 140, 170, 0.45), transparent 60%),
+        radial-gradient(500px 300px at 0% 100%, rgba(91, 140, 255, 0.4), transparent 60%),
+        linear-gradient(135deg, #2a1846 0%, #4a1f55 45%, #7a2350 100%);
+      box-shadow: 0 40px 100px rgba(74, 31, 85, 0.35);
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 44px; align-items: center;
+    }
+    .sponsor .kicker { color: #ffb3c6; }
+    .sponsor h2 { margin: 10px 0 0; font-size: clamp(28px, 4vw, 42px); line-height: 1.2; letter-spacing: -0.02em; }
+    .sponsor p { color: rgba(255, 255, 255, 0.82); font-size: 17px; margin: 16px 0 0; }
+    .sponsor-actions { margin-top: 28px; display: flex; gap: 12px; flex-wrap: wrap; }
+    .sponsor .btn-sponsor { background: #fff; color: #b0244d; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.25); }
+    .sponsor ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+    .sponsor li { display: flex; gap: 14px; padding: 16px 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }
+    .sponsor li b { display: block; font-size: 15.5px; }
+    .sponsor li span { font-size: 14px; color: rgba(255, 255, 255, 0.75); }
+    .sponsor li .n { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.16); font-weight: 800; font-size: 14px; }
+    .other-ways { margin-top: 18px; font-size: 14px; color: rgba(255, 255, 255, 0.7); }
+    .other-ways a { color: #fff; }
+
+    /* ---------- Formats / compatibility ---------- */
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+    .panel { padding: 32px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+    .panel h2 { margin: 8px 0 18px; font-size: 26px; letter-spacing: -0.01em; }
+    .panel p { margin: 0 0 12px; color: var(--muted); }
+    .formats { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    .formats th, .formats td { text-align: left; vertical-align: top; padding: 12px 8px; border-top: 1px solid var(--line); }
+    .formats th { white-space: nowrap; width: 1%; padding-right: 18px; font-weight: 700; }
+    .formats td { color: var(--muted); }
+
+    /* ---------- Footer ---------- */
+    footer.site { background: var(--night); color: rgba(255, 255, 255, 0.7); padding: 56px 0 44px; font-size: 14px; }
+    footer.site .wrap { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; }
+    footer.site a { color: #fff; }
+    footer.site .links { display: flex; flex-wrap: wrap; gap: 10px 20px; justify-content: flex-end; align-content: start; }
+    footer.site small { display: block; margin-top: 12px; color: rgba(255, 255, 255, 0.5); }
+
+    @media (max-width: 960px) {
+      .facts, .downloads { grid-template-columns: repeat(2, 1fr); }
+      .sponsor { grid-template-columns: 1fr; padding: 40px 28px; }
+      .two, .gallery, .features { grid-template-columns: 1fr; }
+      footer.site .wrap { grid-template-columns: 1fr; }
+      footer.site .links { justify-content: flex-start; }
+    }
+    @media (max-width: 760px) {
+      .nav .hide-sm { display: none; }
+      .topbar { position: static; }
+      .topbar .wrap { flex-wrap: wrap; padding: 8px 0; gap: 8px; }
+      .hero { padding-top: 48px; }
+      section.block { padding: 64px 0; }
+      .panel { padding: 24px; }
+    }
+    @media (max-width: 520px) {
+      .facts, .downloads { grid-template-columns: 1fr; }
+      .hero-actions .btn { width: 100%; }
+      .nav { width: 100%; justify-content: space-between; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .btn { transition: none; }
+    }
+  </style>
 </head>
-<body><main>
-<header class="top"><strong>microProject</strong><nav><a href="index.html" onclick="try{localStorage.setItem('microProjectLanguage','ja')}catch(e){}">日本語</a><a href="index-es.html" onclick="try{localStorage.setItem('microProjectLanguage','es')}catch(e){}">Español</a><a href="index-zh.html" onclick="try{localStorage.setItem('microProjectLanguage','zh')}catch(e){}">中文</a><a href="usage-guide-en.html">User guide</a><a href="ccpm-sample-guide-ja.html">CCPM sample guide (Japanese)</a><a href="https://github.com/tetsuji16/microProject">Repository</a><a href="https://github.com/tetsuji16/microProject/releases">Releases</a></nav></header>
-<h1>Plans, schedules, and progress in one desktop view.</h1>
-<p>microProject is a desktop project planning application that combines a hierarchical task table with a Gantt chart. Edit a WBS outline and review dates, dependencies, resources, and progress on the same timeline.</p><p>It offers a Microsoft 365-style ribbon, Microsoft Project-style shortcut keys, Critical Chain (CCPM) buffer management, printing, and PDF output. The Java runtime is bundled, so it runs right after download.</p>
-<p class="buttons"><a class="button" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest.msi">Download Windows MSI</a><a class="button secondary" href="https://github.com/tetsuji16/microProject/releases/latest">View latest release</a></p>
-<section class="notice"><strong>The product is now named microProject.</strong> The GitHub repository moved to <a href="https://github.com/tetsuji16/microProject">tetsuji16/microProject</a>; old links redirect automatically. Existing <code>.mpo</code> files open as before.</section>
-<section id="download"><h2>Downloads</h2>
-<article><h3>Windows Installer</h3><p>Recommended for regular use. Run the self-contained MSI installer.</p><a class="button" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest.msi">Download latest MSI</a></article>
-<article><h3>Windows Portable</h3><p>Unzip the self-contained app image and run <code>microProject.cmd</code> or <code>microProject.exe</code>. No installation is needed.</p><a class="button secondary" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest-app-image.zip">Download Portable ZIP</a></article>
-<article><h3>Release notes</h3><p>See changes and distribution details in the latest GitHub release.</p><a href="https://github.com/tetsuji16/microProject/releases/latest">Open latest release</a></article>
-<article><h3>Linux x64 and macOS Apple Silicon</h3><p>Self-contained app-image ZIPs are published with major updates.</p><a href="https://github.com/tetsuji16/microProject/releases">Find Linux and macOS packages</a></article></section>
-<section><h2>Features</h2><h3>Task table and Gantt in sync</h3><p>Edit the WBS task hierarchy and see dates, links, milestones, and progress on the timeline without switching views.</p><h3>Scheduling</h3><p>Dependencies, calendars, constraints, baselines, and resource assignments drive automatic rescheduling.</p><h3>Critical Chain (CCPM)</h3><p>Preview and apply resource-aware leveling, review the network, and track project and feeding buffer consumption.</p><h3>Familiar Office-style UI</h3><p>Ribbon, Microsoft Project-style shortcuts, Undo/Redo, printing, and PDF output.</p><p><a href="usage-guide-en.html">Read the user guide</a></p></section>
-<section id="formats"><h2>File formats</h2><ul><li><code>.mpo</code> — native format and default save format; files from earlier releases still open.</li><li><code>.mpp</code> — open Microsoft Project files (writing MPP is out of scope; save as <code>.mpo</code>).</li><li>Project XML and XLSX — open and save. MPX — open only.</li><li><code>.pod</code> — ProjectLibre's standard format; open and save, but CCPM settings are not stored (use <code>.mpo</code>).</li></ul></section>
-<footer><small>microProject is being built through clean-room implementation. Compatibility with the standalone Microsoft Project desktop application is a goal that is not yet achieved; see the <a href="https://github.com/tetsuji16/microProject/blob/master/docs/msp-compatibility-roadmap.md">compatibility roadmap</a>. Cloud services (Project Server, Project Online, Planner) and VBA/COM/Office add-ins are out of scope.</small></footer>
-</main></body></html>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="index-en.html">
+        <span class="brand-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h9M7 12h11M10 18h7"/></svg></span>
+        microProject
+      </a>
+      <nav class="nav" aria-label="Site links">
+        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#download">Download</a>
+        <a class="hide-sm" href="usage-guide-en.html">User guide</a>
+        <a class="hide-sm" href="https://github.com/tetsuji16/microProject">GitHub</a>
+        <span class="lang">
+          <a href="index.html" onclick="try{localStorage.setItem('microProjectLanguage','ja')}catch(e){}">日本語</a>
+          <a href="index-en.html" onclick="try{localStorage.setItem('microProjectLanguage','en')}catch(e){}" aria-current="true">English</a>
+          <a href="index-es.html" onclick="try{localStorage.setItem('microProjectLanguage','es')}catch(e){}">Español</a>
+          <a href="index-zh.html" onclick="try{localStorage.setItem('microProjectLanguage','zh')}catch(e){}">中文</a>
+        </span>
+        <a class="btn btn-sponsor btn-sm" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>Sponsor</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <span class="pill"><span class="dot" aria-hidden="true"></span>Free, open-source project planning</span>
+        <h1>Plans, schedules, and progress — <span class="grad">all in one view.</span></h1>
+        <p class="lead">microProject is a desktop app that puts a task table and a Gantt chart side by side. Build and update your plan while you see the WBS, dependencies, resources, and progress on the same timeline.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest.msi"><svg class="heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>Support development</a>
+        </div>
+        <p class="hero-note">Free (MIT License) · Java runtime included · No account needed · <a href="#download">Linux / macOS builds</a></p>
+        <div class="shot">
+          <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Commercial building project — task table and Gantt</span></div>
+          <img src="images/demo_gannt.png" width="1165" height="899" alt="microProject showing a commercial building project plan: a task table on the left and a Gantt chart with linked tasks on the right.">
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="features">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Features</div>
+          <h2>Connect the big picture to everyday updates.</h2>
+          <p>Whatever you type in the table appears on the timeline right away. Familiar controls take you from the first plan to tracking progress.</p>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <div class="icon i-blue" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h6M3 12h6M3 19h6"/><path d="M12 5h6M14 12h7M13 19h4"/></svg></div>
+            <h3>Task table and Gantt, always in sync</h3>
+            <p>Edit the WBS outline in the table and see dates, links, milestones, and progress on the Gantt chart instantly — no switching views.</p>
+          </article>
+          <article class="feature">
+            <div class="icon i-mint" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3M13 17h3"/></svg></div>
+            <h3>Automatic scheduling</h3>
+            <p>Dependencies, working calendars, constraints, baselines, and resource assignments drive automatic rescheduling.</p>
+          </article>
+          <article class="feature">
+            <div class="icon i-amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.3 11l9.4-4M7.3 13l9.4 4"/></svg></div>
+            <h3>Critical Chain (CCPM)</h3>
+            <p>Preview and apply resource-aware leveling, then follow the network and buffer consumption as the project moves.</p>
+          </article>
+          <article class="feature">
+            <div class="icon i-rose" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="6" rx="2"/><path d="M6 13h5M6 17h8M15 13h3"/></svg></div>
+            <h3>Feels like Office</h3>
+            <p>A Microsoft 365-style ribbon, Microsoft Project shortcut keys, Undo/Redo, printing, and PDF output.</p>
+          </article>
+        </div>
+        <div class="facts" aria-label="microProject at a glance">
+          <div class="fact"><b>Free</b><span>Open source under the MIT License</span></div>
+          <div class="fact"><b>Windows · Linux · macOS</b><span>Builds for three platforms</span></div>
+          <div class="fact"><b>Ready to run</b><span>Java runtime included</span></div>
+          <div class="fact"><b>.mpo</b><span>Native format; opens MPP too</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block showcase" id="ccpm">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Critical Chain</div>
+          <h2>See delays as buffer, not surprises.</h2>
+          <p>Check the critical chain on a network diagram and follow project buffer consumption on a chart, so you know where to act first.</p>
+        </div>
+        <div class="gallery">
+          <figure>
+            <img src="images/ccpm-gui-network20.png" width="1015" height="760" loading="lazy" alt="CCPM critical chain network diagram with tasks connected by arrows.">
+            <figcaption><b>Critical chain network</b><span>The task flow that really sets the finish date, with resource limits considered.</span></figcaption>
+          </figure>
+          <figure>
+            <img src="images/ccpm-gui-buffer20.png" width="1015" height="760" loading="lazy" alt="CCPM buffer status chart showing buffer consumption against progress in green, yellow, and red zones.">
+            <figcaption><b>Buffer status chart</b><span>Progress versus buffer consumption in safe, caution, and action zones.</span></figcaption>
+          </figure>
+        </div>
+        <p class="center-link"><a class="btn btn-light" href="ccpm-sample-guide-ja.html">Read the CCPM sample guide (Japanese) →</a></p>
+      </div>
+    </section>
+
+    <section class="block" id="download">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">Download</div>
+          <h2>Start now — it's free.</h2>
+          <p>Every installer and ZIP includes the Java runtime, so microProject runs right after download.</p>
+        </div>
+        <div class="downloads">
+          <article class="dl featured">
+            <div class="os">Windows</div>
+            <h3>Installer (recommended)</h3>
+            <p>The usual choice. A self-contained MSI with English and Japanese installer screens.</p>
+            <a class="btn btn-primary" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest.msi">Download MSI</a>
+            <div class="meta">Latest stable release</div>
+          </article>
+          <article class="dl">
+            <div class="os">Windows</div>
+            <h3>Portable</h3>
+            <p>No installation. Unzip and run microProject.exe.</p>
+            <a class="btn btn-light" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest-app-image.zip">Download ZIP</a>
+            <div class="meta">Latest stable release</div>
+          </article>
+          <article class="dl" data-platform-download="linux-x64">
+            <div class="os">Linux</div>
+            <h3>Linux x64</h3>
+            <p>A self-contained app image. Unzip and launch.</p>
+            <a class="btn btn-light" href="https://github.com/tetsuji16/microProject/releases">Download for Linux</a>
+            <div class="meta" data-platform-version>Checking the stable release</div>
+          </article>
+          <article class="dl" data-platform-download="macos-aarch64">
+            <div class="os">macOS</div>
+            <h3>Apple Silicon</h3>
+            <p>A self-contained app image for Apple Silicon.</p>
+            <a class="btn btn-light" href="https://github.com/tetsuji16/microProject/releases">Download for macOS</a>
+            <div class="meta" data-platform-version>Checking the stable release</div>
+          </article>
+        </div>
+        <p class="center-link"><a href="https://github.com/tetsuji16/microProject/releases/latest">Release notes and all downloads →</a></p>
+      </div>
+    </section>
+
+    <section class="block" id="sponsor" style="padding-top: 0;">
+      <div class="wrap">
+        <div class="sponsor">
+          <div>
+            <div class="kicker">Support microProject</div>
+            <h2>Help microProject grow.</h2>
+            <p>microProject is free, open-source software built by an independent developer. No ads in the app and no account needed — anyone can use it.</p>
+            <p>Sponsorship through GitHub Sponsors pays for development time and the test infrastructure that keeps quality high. Even the price of a coffee a month makes steady progress possible.</p>
+            <div class="sponsor-actions">
+              <a class="btn btn-sponsor" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>Sponsor on GitHub</a>
+              <a class="btn btn-ghost" href="https://github.com/tetsuji16/microProject"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Star on GitHub</a>
+            </div>
+            <p class="other-ways">Other help is welcome too: <a href="https://github.com/tetsuji16/microProject/issues">bug reports and feature requests</a>, or simply telling others how you use it.</p>
+          </div>
+          <ul>
+            <li><span class="n">1</span><div><b>Wider Microsoft Project compatibility</b><span>Views, commands, and file support, one step at a time.</span></div></li>
+            <li><span class="n">2</span><div><b>Stability and quality</b><span>Automated tests on three platforms and real GUI checks.</span></div></li>
+            <li><span class="n">3</span><div><b>Better Linux and macOS builds</b><span>Packages you can rely on beyond Windows.</span></div></li>
+            <li><span class="n">4</span><div><b>Docs and translations</b><span>More guides and samples, in more languages.</span></div></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" style="padding-top: 0;">
+      <div class="wrap two">
+        <article class="panel" id="formats">
+          <div class="kicker">File Formats</div>
+          <h2>File formats</h2>
+          <table class="formats">
+            <tbody>
+              <tr><th><code>.mpo</code></th><td>microProject's native format and default save format. Files from earlier releases still open.</td></tr>
+              <tr><th><code>.mpp</code></th><td>Open Microsoft Project files (saving as MPP is out of scope; save as <code>.mpo</code>).</td></tr>
+              <tr><th>Project XML / XLSX</th><td>Open and save.</td></tr>
+              <tr><th>MPX</th><td>Open only.</td></tr>
+              <tr><th><code>.pod</code></th><td>Open and save. CCPM settings are not stored, so use <code>.mpo</code> when you use CCPM.</td></tr>
+            </tbody>
+          </table>
+        </article>
+        <article class="panel" id="compatibility">
+          <div class="kicker">Compatibility</div>
+          <h2>Working toward Microsoft Project compatibility</h2>
+          <p>microProject aims for compatibility with the standalone Microsoft Project desktop application, improving scheduling, views, commands, keyboard and mouse behavior, and files step by step. <strong>Full compatibility has not been reached yet.</strong> Progress is public in the <a href="https://github.com/tetsuji16/microProject/blob/master/docs/msp-compatibility-roadmap.md">compatibility roadmap</a>.</p>
+          <p>Cloud services (Project Server, Project Web App, Project Online, Microsoft Planner) and VBA/macros, COM, VSTO, and Office add-ins are out of scope.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <div>
+        <strong style="color:#fff">microProject</strong>
+        <small>Built as a clean-room implementation from published specifications and original test data. License and third-party notices ship with every package. Microsoft Project is a trademark of Microsoft Corporation.</small>
+        <small>© 2026 microProject · MIT License</small>
+      </div>
+      <div class="links">
+        <a href="usage-guide-en.html">User guide</a>
+        <a href="https://github.com/tetsuji16/microProject">GitHub</a>
+        <a href="https://github.com/tetsuji16/microProject/releases">Releases</a>
+        <a href="https://github.com/tetsuji16/microProject/issues">Bugs & requests</a>
+        <a href="https://github.com/sponsors/tetsuji16">GitHub Sponsors</a>
+      </div>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var repo = 'https://api.github.com/repos/tetsuji16/microProject/releases?per_page=100&page=';
+      var platforms = [
+        { id: 'linux-x64', suffix: '-linux-x64.zip' },
+        { id: 'macos-aarch64', suffix: '-macos-aarch64.zip' }
+      ];
+
+      function findLatestPackages(page, matches) {
+        return fetch(repo + page, { headers: { Accept: 'application/vnd.github+json' } })
+          .then(function (response) {
+            if (!response.ok) throw new Error('Release lookup failed');
+            return response.json();
+          })
+          .then(function (releases) {
+            platforms.forEach(function (platform) {
+              if (matches[platform.id]) return;
+              var release = releases.find(function (item) {
+                return !item.draft && !item.prerelease && item.assets.some(function (asset) {
+                  return asset.name.indexOf('microProject-') === 0 && asset.name.endsWith(platform.suffix);
+                });
+              });
+              if (release) {
+                matches[platform.id] = {
+                  release: release,
+                  asset: release.assets.find(function (asset) {
+                    return asset.name.indexOf('microProject-') === 0 && asset.name.endsWith(platform.suffix);
+                  })
+                };
+              }
+            });
+            if (platforms.every(function (platform) { return matches[platform.id]; }) || releases.length < 100) return matches;
+            return findLatestPackages(page + 1, matches);
+          });
+      }
+
+      findLatestPackages(1, {})
+        .then(function (matches) {
+          platforms.forEach(function (platform) {
+            var match = matches[platform.id];
+            var card = document.querySelector('[data-platform-download="' + platform.id + '"]');
+            if (!card) return;
+            var link = card.querySelector('a');
+            var version = card.querySelector('[data-platform-version]');
+            if (!match) {
+              version.textContent = 'No stable package published yet';
+              link.href = 'https://github.com/tetsuji16/microProject/releases';
+              return;
+            }
+            link.href = match.asset.browser_download_url;
+            version.textContent = match.release.tag_name;
+          });
+        })
+        .catch(function () {
+          document.querySelectorAll('[data-platform-version]').forEach(function (version) {
+            version.textContent = 'See the releases page for available builds';
+          });
+          document.querySelectorAll('[data-platform-download] a').forEach(function (link) {
+            link.href = 'https://github.com/tetsuji16/microProject/releases';
+          });
+        });
+    })();
+  </script>
+</body>
+</html>
