@@ -31,30 +31,45 @@ import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
 
 /**
+ * Undoable edit that commits a working calendar change.
  *
+ * <p>The constructor snapshots the calendar that will change ({@link #oldValue}) and the
+ * requested replacement ({@link #newValue}) as scratch copies, so later mutation of either
+ * calendar cannot corrupt the history. Undo commits the snapshot back and redo commits the
+ * replacement again.</p>
+ *
+ * <p>{@link CalendarService} can report a mutation that failed after it was already
+ * committed. In that case the edit stays applied: the failure is rethrown only after
+ * {@code super.undo()} or {@code super.redo()} has run, which keeps the undo history in
+ * step with the calendar state that the service actually published.</p>
+ *
+ * <p>The field names, field types and {@code serialVersionUID} are part of the persisted
+ * undo history, so they must not change.</p>
  */
-public class CalendarEdit extends AbstractUndoableEdit{
+public class CalendarEdit extends AbstractUndoableEdit {
 	private static final long serialVersionUID = -7556160420520983503L;
 
+	/** Calendar state before the edit was created. */
 	protected WorkingCalendar oldValue;
+
+	/** Calendar that receives the committed values. */
 	protected WorkingCalendar dest;
+
+	/** Calendar state to commit on redo. */
 	protected WorkingCalendar newValue;
-	
+
+	/**
+	 * @param dest calendar that receives the change
+	 * @param newValue calendar whose values are committed by redo
+	 */
 	public CalendarEdit(WorkingCalendar dest, WorkingCalendar newValue) {
 		super();
 		this.dest = dest;
 		this.newValue = newValue.makeScratchCopy();
 		this.oldValue = dest.makeScratchCopy();
 	}
-	public boolean canRedo() {
-		return super.canRedo();
-	}
-	public boolean canUndo() {
-		return super.canUndo();
-	}
-	public String getPresentationName() {
-		return "Calendar";
-	}
+
+	@Override
 	public void redo() throws CannotRedoException {
 		if (!canRedo()) throw new CannotRedoException();
 		try {
@@ -65,6 +80,8 @@ public class CalendarEdit extends AbstractUndoableEdit{
 		}
 		super.redo();
 	}
+
+	@Override
 	public void undo() throws CannotUndoException {
 		if (!canUndo()) throw new CannotUndoException();
 		try {
@@ -74,5 +91,10 @@ public class CalendarEdit extends AbstractUndoableEdit{
 			throw committed;
 		}
 		super.undo();
+	}
+
+	@Override
+	public String getPresentationName() {
+		return "Calendar";
 	}
 }
