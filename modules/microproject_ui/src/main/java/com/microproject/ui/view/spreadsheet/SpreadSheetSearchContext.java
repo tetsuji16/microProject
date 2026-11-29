@@ -23,19 +23,22 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
-import java.util.ListIterator;
-
 import com.microproject.ui.view.views.SearchContext;
 
+/**
+ * Spreadsheet-specific search context that tracks the current row during find/replace
+ * operations.
+ */
 public class SpreadSheetSearchContext extends SearchContext {
-	int row = -1;
-	public int getRow() {
-		return row;
-	}
 
-	public void setRow(int row) {
-		this.row = row;
-	}
+    private int row = -1;
 
+    public int getRow() {
+        return row;
+    }
+
+    public void setRow(int row) {
+        this.row = row;
+    }
 }
 
