@@ -266,5 +266,5 @@ final class GuiScenarioExpectations {
 		ObjectNode node = MAPPER.valueToTree(state);
 		node.remove(SAVE_RELOAD_IGNORED);
 		return node;
-		}
+	}
 }

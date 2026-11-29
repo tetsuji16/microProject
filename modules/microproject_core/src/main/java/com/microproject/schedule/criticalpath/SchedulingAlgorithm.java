@@ -69,10 +69,10 @@ public interface SchedulingAlgorithm extends ObjectEvent.Listener, HasSentinels,
 	public void setEarliestAndLatest(long earliest, long latest);
 	AlgorithmFieldUpdater getFieldUpdater();
 
-		/**
-		 * Recomputes the project end from the finish sentinel after task schedules have been
-		 * restored (e.g. from an MPO sidecar). The default implementation does nothing;
-		 * {@link CriticalPath} overrides this to run a forward pass with {@code assign=false}.
-		 */
-		default void recomputeProjectEndFromRestoredSchedules() { }
-	}
+	/**
+	 * Recomputes the project end from the finish sentinel after task schedules have been
+	 * restored (e.g. from an MPO sidecar). The default implementation does nothing;
+	 * {@link CriticalPath} overrides this to run a forward pass with {@code assign=false}.
+	 */
+	default void recomputeProjectEndFromRestoredSchedules() { }
+}
