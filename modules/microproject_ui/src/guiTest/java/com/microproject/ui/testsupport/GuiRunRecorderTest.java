@@ -73,6 +73,19 @@ class GuiRunRecorderTest {
 	}
 
 	@Test
+	void violationsAreCountedByThreadName() throws Exception {
+		GuiRunRecorder.Session recorder = GuiRunRecorder.current();
+		Thread callback = new Thread(() -> label.setText("changed from a callback thread"),
+			"microproject-callback-dispatch-0");
+		callback.start();
+		callback.join();
+		SwingUtilities.invokeAndWait(() -> { });
+		assertEquals(1, recorder.countOnThread("edt-violation", "microproject-callback-dispatch-"));
+		assertEquals(0, recorder.countOnThread("edt-violation", "off-edt-writer"));
+		assertEquals(0, recorder.countOnThread("uncaught", "microproject-callback-dispatch-"));
+	}
+
+	@Test
 	void plainRepaintOffTheEdtIsNotAViolation() throws Exception {
 		Thread thread = new Thread(() -> label.repaint(), "off-edt-repaint");
 		thread.start();

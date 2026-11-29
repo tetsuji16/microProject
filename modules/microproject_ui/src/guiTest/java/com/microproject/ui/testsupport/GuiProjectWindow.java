@@ -5,6 +5,8 @@
  ******************************************************************************/
 package com.microproject.ui.testsupport;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.awt.Dialog;
 import java.awt.Frame;
 import java.awt.Rectangle;
@@ -32,6 +34,9 @@ import com.microproject.util.UiServices;
  * closed with every process-wide setting it changed restored.
  */
 public final class GuiProjectWindow implements AutoCloseable {
+	/** The thread {@code UiDispatch} uses when no UI dispatcher is installed. */
+	private static final String BACKGROUND_DISPATCH_THREAD_PREFIX = "microproject-callback-dispatch-";
+
 	private final MainRibbonFrame window;
 	private final GraphicManager manager;
 	private final Project project;
@@ -179,5 +184,21 @@ public final class GuiProjectWindow implements AutoCloseable {
 		UiServices.setFileChooserProvider(previousFileChooser);
 		if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
 		else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+		assertUiCallbacksRanOnTheDispatchThread();
+	}
+
+	/**
+	 * Fails the test when a UI callback ran on {@code UiDispatch}'s background thread. The product
+	 * installs {@link com.microproject.ui.util.SwingUiDispatcher} at startup, so a fixture that leaves
+	 * the default dispatcher in place drives Swing on a thread the application never uses and its
+	 * assertions no longer describe the shipped behaviour.
+	 */
+	private static void assertUiCallbacksRanOnTheDispatchThread() {
+		GuiRunRecorder.Session recorder = GuiRunRecorder.current();
+		if (recorder.directory() == null) return; // nothing is recording this run
+		int violations = recorder.countOnThread("edt-violation", BACKGROUND_DISPATCH_THREAD_PREFIX);
+		assertEquals(0, violations, "UI callbacks ran on " + BACKGROUND_DISPATCH_THREAD_PREFIX
+			+ "* " + violations + " time(s) instead of the EDT; install SwingUiDispatcher for the test window"
+			+ " (recorded in " + recorder.directory() + ")");
 	}
 }
