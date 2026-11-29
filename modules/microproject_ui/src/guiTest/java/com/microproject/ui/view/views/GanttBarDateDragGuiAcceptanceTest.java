@@ -160,6 +160,128 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotSplitCursorEndsWithEveryExitThatDoesNotSplit() throws Exception {
+		// #1544: the split cursor must not stay on the chart after Split mode ends.
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		environmentCaptured = true;
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Fixture fixture = createFixture(DependencyType.FS, false);
+		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
+		GanttView view = (GanttView) document.getActiveTopView();
+		GanttInteractor interactor = view.getGantt().getInteractor();
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		projectWindow.toFront();
+		projectWindow.requestFocus();
+		Rectangle bar = barBounds(fixture);
+		Point barPoint = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
+		Point[] whitespace = new Point[1];
+		Point[] table = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Point ganttOrigin = gantt.getLocationOnScreen();
+			Rectangle visible = gantt.getVisibleRect();
+			whitespace[0] = new Point(ganttOrigin.x + visible.x + visible.width - 30, barPoint.y);
+			Point sheetOrigin = view.getSpreadSheet().getLocationOnScreen();
+			table[0] = new Point(sheetOrigin.x + Math.max(20, view.getSpreadSheet().getWidth() / 2), barPoint.y);
+		});
+
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, false, "before the split command, over calendar whitespace");
+
+		enterSplitMode(robot, interactor);
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, true, "after the split command, over calendar whitespace of a task row");
+		robot.mouseMove(barPoint.x, barPoint.y);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, true, "after the split command, over a task bar");
+		robot.mouseMove(table[0].x, table[0].y);
+		robot.waitForIdle();
+		int[] tableCursor = new int[1];
+		SwingUtilities.invokeAndWait(() -> tableCursor[0] = view.getSpreadSheet().getCursor().getType());
+		System.out.println("[#1544] after the split command, over the task table: tableCursorType=" + tableCursor[0]);
+		assertTrue(tableCursor[0] != Cursor.CUSTOM_CURSOR, "the task table never shows the split cursor");
+
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, false, "after Escape");
+
+		enterSplitMode(robot, interactor);
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, false, "after a left click on calendar whitespace of a task row");
+		robot.mouseMove(barPoint.x, barPoint.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		assertEquals(List.of(), fixture.predecessor.getTaskSplitIntervals(),
+			"a bar click after Split mode ended must not split the task");
+
+		enterSplitMode(robot, interactor);
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, false, "after a right click, before the pointer moves");
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+
+		enterSplitMode(robot, interactor);
+		robot.mouseMove(table[0].x, table[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		robot.mouseMove(whitespace[0].x, whitespace[0].y);
+		robot.waitForIdle();
+		assertSplitCursor(interactor, false, "after moving to the task table and back to the chart");
+		assertEquals(List.of(), fixture.predecessor.getTaskSplitIntervals(),
+			"no exit may split the task");
+	}
+
+	private void enterSplitMode(Robot robot, GanttInteractor interactor) throws Exception {
+		javax.swing.AbstractButton splitButton = RibbonGuiSupport.findVisibleOrExpand(robot,
+			projectWindow.getRibbonPanel(), "RibbonTaskSplit");
+		RibbonGuiSupport.clickSplitPrimary(robot, splitButton);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
+			"the Task Split command did not start Split mode");
+	}
+
+	private void assertSplitCursor(GanttInteractor interactor, boolean expectedSplit, String when) throws Exception {
+		boolean[] split = new boolean[1];
+		int[] cursorType = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			split[0] = interactor.isSplitMode();
+			cursorType[0] = gantt.getCursor().getType();
+		});
+		System.out.println("[#1544] " + when + ": splitMode=" + split[0] + " cursorType=" + cursorType[0]);
+		assertEquals(expectedSplit, split[0], "Split mode " + when);
+		if (expectedSplit)
+			assertTrue(cursorType[0] != Cursor.DEFAULT_CURSOR, "the split cursor shows " + when);
+		else
+			assertEquals(Cursor.DEFAULT_CURSOR, cursorType[0], "the chart cursor is the default " + when);
+	}
+
+	private static boolean onEdtValue(java.util.function.BooleanSupplier supplier) {
+		boolean[] value = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> value[0] = supplier.getAsBoolean());
+		} catch (Exception failure) {
+			throw new AssertionError(failure);
+		}
+		return value[0];
+	}
+
+	@Test
 	void robotCtrlNumpadDivideAndMultiplyZoomActiveGanttFromGanttAndSpreadsheetFocus() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();

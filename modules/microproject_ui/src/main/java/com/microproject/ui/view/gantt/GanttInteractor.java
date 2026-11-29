@@ -23,18 +23,27 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.beans.PropertyChangeListener;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
+import javax.swing.AbstractAction;
+import javax.swing.AbstractButton;
+import javax.swing.JComponent;
 import javax.swing.JToolTip;
+import javax.swing.KeyStroke;
 import javax.swing.JViewport;
 import javax.swing.Popup;
 import javax.swing.PopupFactory;
@@ -251,6 +260,12 @@ public class GanttInteractor extends GraphInteractor{
     	}
 
 		select(e.getX(), e.getY());
+		if (state == SPLIT && !(selected instanceof GraphicNode)) {
+			// A click that misses every task bar ends Split mode without splitting,
+			// then is handled as an ordinary chart click (row selection or pan).
+			cancelSplitMode();
+			select(e.getX(), e.getY());
+		}
 		notifyBarSelection(e);
 		if (selected instanceof GraphicDependency dependency) {
 			// Dependency inspection is a Gantt double-click action. Clear the
@@ -328,6 +343,9 @@ public class GanttInteractor extends GraphInteractor{
 			super.mouseReleased(e);
 			state = NOTHING_SELECTED;
 			reset();
+			// The context menu ends any pending mode (including Split), so the
+			// chart cursor must follow the state now rather than on the next move.
+			selectCursor();
 			notifyMode("StatusBar.Ready");
 			return;
 		}
@@ -355,6 +373,11 @@ public class GanttInteractor extends GraphInteractor{
 	@Override
 	public void dispose() {
 		hideDragFeedback();
+		if (splitModeExitsInstalled) {
+			removeSplitModeFocusOwnerListener();
+			getGraph().getActionMap().remove(CANCEL_SPLIT_ACTION);
+			getGraph().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).remove(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+		}
 		super.dispose();
 	}
 
@@ -937,10 +960,81 @@ public class GanttInteractor extends GraphInteractor{
 	public boolean setSplitMode(){
 		if (!canStartSplitMode())
 			return false;
+		installSplitModeExits();
     	state=SPLIT;
     	selectCursor();
+		notifyMode("StatusBar.Splitting");
+		// Moving focus to the table or another view ends the mode.
+		KeyboardFocusManager focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		focusManager.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+		focusManager.addPropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+		getGraph().requestFocusInWindow();
 		return true;
     }
+
+	public boolean isSplitMode() {
+		return state == SPLIT;
+	}
+
+	/**
+	 * Leaves Split mode without changing any task: Escape, a click outside
+	 * every task bar, the context menu, or moving focus to another component
+	 * (the task table, another view) all end it, and the cursor returns to the
+	 * chart default at once.
+	 */
+	public void cancelSplitMode() {
+		if (state != SPLIT)
+			return;
+		state = NOTHING_SELECTED;
+		selectedInterval = null;
+		removeSplitModeFocusOwnerListener();
+		selectCursor();
+		notifyMode("StatusBar.Ready");
+	}
+
+	/**
+	 * Ends Split mode when another component takes the window's permanent
+	 * focus: the task table or another view. The chart itself and command
+	 * buttons keep the mode, because the ribbon button that started it can take
+	 * focus back after its action runs. Temporary owners (menus, tooltips) never
+	 * become the permanent focus owner.
+	 */
+	void splitModeFocusOwnerChanged(Object newOwner) {
+		if (state == SPLIT && newOwner instanceof Component owner && owner != getGraph()
+			&& !(owner instanceof AbstractButton))
+			cancelSplitMode();
+	}
+
+	private void removeSplitModeFocusOwnerListener() {
+		KeyboardFocusManager.getCurrentKeyboardFocusManager()
+			.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+	}
+
+	private static final String CANCEL_SPLIT_ACTION = "microproject.gantt.cancelSplitMode";
+	private boolean splitModeExitsInstalled;
+	private static final String PERMANENT_FOCUS_OWNER = "permanentFocusOwner";
+	private final PropertyChangeListener splitModeFocusOwnerListener =
+		event -> splitModeFocusOwnerChanged(event.getNewValue());
+
+	private void installSplitModeExits() {
+		if (splitModeExitsInstalled)
+			return;
+		splitModeExitsInstalled = true;
+		Gantt graph = (Gantt) getGraph();
+		graph.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), CANCEL_SPLIT_ACTION);
+		graph.getActionMap().put(CANCEL_SPLIT_ACTION, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				cancelSplitMode();
+			}
+			@Override
+			public boolean isEnabled() {
+				// Disabled outside Split mode so Escape keeps its other meanings.
+				return state == SPLIT;
+			}
+		});
+	}
 
     private void startPan(MouseEvent e) {
     	panning = true;
