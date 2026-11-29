@@ -82,7 +82,7 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 | `scrollGantt` | `{"date": "2027-06-01T08:00"}`; the scroll is clamped to the chart's range |
 | `dialog` | `{"title": "text", "press": "escape" or "enter"}` for a modal dialog |
 | `expect` | map of path to expected value (below) |
-| `saveReload` | `"mpo"`: save, reload without the GUI, and compare the task state |
+| `saveReload` | `"mpo"`: save, reload without the GUI, and compare the task state and the project's start and end |
 | `snapshot` | label for an extra state snapshot |
 | `invariant` | an invariant id from the random run (`summary-span`, `fs-order`, `outline-shape`, `save-reload`, `undo-all`); fails when it does not hold |
 
@@ -118,7 +118,7 @@ open by a step is recorded as `dialog` and closed with Escape (at most twice).
 | `summary-span` | a summary task starts with its earliest child and ends with its latest child |
 | `fs-order` | with a finish-to-start link of lag 0, the later task does not start before the earlier one ends |
 | `outline-shape` | outline levels are at least 1 and never more than one deeper than the row above |
-| `save-reload` | after all steps, saving as MPO and reloading gives the same task state (as `saveReload`) |
+| `save-reload` | after all steps, saving as MPO and reloading gives the same task state and project start and end (as `saveReload`) |
 | `undo-all` | after all steps, Ctrl+Z until nothing can be undone (at most twice the step count) restores the first state |
 
 The run stops at the first violation. The step list is then shrunk (`GuiMonkeyShrinker`): chunks of steps are removed,

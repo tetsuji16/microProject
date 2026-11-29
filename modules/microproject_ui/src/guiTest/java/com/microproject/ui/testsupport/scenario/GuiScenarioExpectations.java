@@ -243,7 +243,11 @@ final class GuiScenarioExpectations {
 		undo.put("canRedo", project.getUndoController().canRedo());
 		undo.put("names", project.getUndoController().getUndoNames(20));
 		state.put("undo", undo);
+		Map<String, Object> dates = new LinkedHashMap<>();
+		dates.put("start", ProjectStateSnapshot.isoUtc(project.getStart()));
+		dates.put("end", ProjectStateSnapshot.isoUtc(project.getEnd()));
 		state.put("tasks", ProjectStateSnapshot.tasks(project));
+		state.put("project", dates);
 		ObjectNode node = MAPPER.valueToTree(state);
 		node.remove(SAVE_RELOAD_IGNORED);
 		return node;
