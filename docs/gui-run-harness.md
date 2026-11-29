@@ -81,6 +81,7 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 | `edit` | `{"task": name or "row": n, "field": "Field.duration", "text": "3d"}`; click the cell, F2, type, Enter. Before the click it checks that the topmost component at the cell is the table (a Backstage page or other cover fails the step and names the covering component); after F2 it waits for the editor to be on the target row and view column, and otherwise cancels the edit with Escape and fails naming the target and the cell that was edited. In a random run (lenient) both failures are refusals |
 | `tab` | a ribbon tab id such as `FileRibbonTask` (opens Backstage); the tab button is clicked |
 | `scrollGantt` | `{"date": "2027-06-01T08:00"}`; the scroll is clamped to the chart's range |
+| `dragDivider` | `{"dx": -150}`; moves the table/Gantt divider by that many pixels and waits for the chart to settle |
 | `dialog` | `{"title": "text", "press": "escape" or "enter"}` for a modal dialog |
 | `expect` | map of path to expected value (below) |
 | `saveReload` | `"mpo"`: save, reload without the GUI, and compare the task state and the project's start and end |

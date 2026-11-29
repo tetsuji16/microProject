@@ -1,0 +1,17 @@
+{
+	"name": "gantt-left-edge-divider",
+	"description": "Scroll the Gantt chart horizontally, then move the table/Gantt divider both ways; the left-edge date must not change.",
+	"fixture": {
+		"tasks": [
+			{ "name": "Long task", "durationDays": 120 }
+		]
+	},
+	"steps": [
+		{ "scrollGantt": { "date": "2026-04-01T08:00" } },
+		{ "expect": { "gantt.leftEdge": "2025-12-25" } },
+		{ "dragDivider": { "dx": -150 } },
+		{ "expect": { "gantt.leftEdge": "2025-12-25" } },
+		{ "dragDivider": { "dx": 150 } },
+		{ "expect": { "gantt.leftEdge": "2025-12-25" } }
+	]
+}

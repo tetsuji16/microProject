@@ -265,6 +265,7 @@ public final class GuiScenarioRunner {
 			case "edit" -> edit(argument);
 			case "tab" -> tab(argument.asText());
 			case "scrollGantt" -> scrollGantt(argument.get("date").asText());
+			case "dragDivider" -> dragDivider(argument.get("dx").asInt());
 			case "dialog" -> dialog(argument);
 			case "expect" -> expect(argument);
 			case "saveReload" -> saveReload(argument.asText());
@@ -601,7 +602,24 @@ public final class GuiScenarioRunner {
 			if (!gantt.scrollToDate(millis)) throw new AssertionError("the Gantt chart could not scroll to " + date);
 			return null;
 		});
-		// The chart can lay out again after the scroll; wait until its left position stops moving.
+		awaitSteadyGanttPosition("the Gantt chart kept moving after scrolling to " + date);
+	}
+
+	/** Moves the table/Gantt divider by {@code dx} pixels, as a user dragging it would. */
+	private void dragDivider(int dx) throws Exception {
+		onEdt(() -> {
+			DocumentFrame frame = window.manager().getCurrentFrame();
+			if (!(frame.getActiveTopView() instanceof GanttView view) || view.getGantt() == null) {
+				throw new AssertionError("the Gantt chart is not the active view");
+			}
+			view.setDividerLocation(view.getDividerLocation() + dx);
+			return null;
+		});
+		awaitSteadyGanttPosition("the Gantt chart kept moving after moving the divider by " + dx);
+	}
+
+	private void awaitSteadyGanttPosition(String failure) throws Exception {
+		// The chart can lay out again after the change; wait until its left position stops moving.
 		int[] previous = {Integer.MIN_VALUE};
 		GuiAcceptanceSupport.await(() -> {
 			try {
@@ -613,10 +631,10 @@ public final class GuiScenarioRunner {
 				previous[0] = now;
 				if (!steady) robot.delay(100);
 				return steady;
-			} catch (Exception failure) {
-				throw new AssertionError(failure);
+			} catch (Exception e) {
+				throw new AssertionError(e);
 			}
-		}, "the Gantt chart kept moving after scrolling to " + date);
+		}, failure);
 	}
 
 	private void dialog(JsonNode argument) throws Exception {

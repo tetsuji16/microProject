@@ -289,7 +289,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, this::cancelInitialProjectFit);
 		ganttScrollPane.getHorizontalScrollBar().addAdjustmentListener(initialFitAdjustmentListener);
 		gantt.addMouseListener(initialFitNavigationListener);
-		ganttScrollPane.preserveCenterDateOnWidthResize();
+		ganttScrollPane.preserveLeftDateOnWidthResize();
 		ganttScrollPane.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
 		applySpreadsheetGridStyle();
 		return ganttScrollPane;
@@ -341,7 +341,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			return;
 		removeWorkspaceRestoreLayoutListener();
 		workspaceRestoreLayoutPending = true;
-		ganttScrollPane.deferCenterPreservationUntilLayoutComplete();
+		ganttScrollPane.deferLeftDatePreservationUntilLayoutComplete();
 		workspaceRestoreLayoutListener = new ComponentAdapter() {
 			@Override public void componentResized(ComponentEvent event) { requestSplitHierarchyValidation(); }
 			@Override public void componentShown(ComponentEvent event) { requestSplitHierarchyValidation(); }
