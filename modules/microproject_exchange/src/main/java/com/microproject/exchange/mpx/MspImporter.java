@@ -689,22 +689,20 @@ public class MspImporter {
 		MpxProjectConverter converter=new MpxProjectConverter();
 		converter.from(mpxProjectFile.getProjectProperties(), mpxProjectFile.getCalendars(), project, state);
 
-		if (!project.isForward()) {
-			if (earliestTaskStart!=-1L) //fix project start
-				project.setStart(earliestTaskStart);
+		if (earliestTaskStart==-1L) // no task carries a start: keep the converted header start
 			return;
-		}
-		// A start-scheduled project keeps the StartDate of the header (the scheduler's input);
-		// only a task that starts before it moves the boundary earlier.  The header value is
-		// used as written: converter.from() already rounded it into the calendar, and an
-		// unrounded value saved by an earlier session would otherwise move on every reload.
+		long start = earliestTaskStart; // fix project start
+		// A start-scheduled project keeps the StartDate of the header (the scheduler's input)
+		// when every task starts after it; a task that starts before it moves the boundary
+		// earlier.  The header value is used as written: an unrounded value saved by an earlier
+		// session would otherwise move on every reload.
 		java.time.LocalDateTime headerStart = mpxProjectFile.getProjectProperties().getStartDate();
-		long start = headerStart == null ? project.getStart()
-			: DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(headerStart));
-		if (earliestTaskStart!=-1L && earliestTaskStart < start)
-			start = earliestTaskStart;
-		if (start != project.getStart())
-			project.setStart(start);
+		if (project.isForward() && headerStart != null) {
+			long header = DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(headerStart));
+			if (header < start)
+				start = header;
+		}
+		project.setStart(start);
 	}
 
 	
