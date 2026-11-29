@@ -80,6 +80,7 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 | `key` | a `KeyStroke` string such as `"ctrl Z"`, sent to the task table (a leftover ribbon popup is closed first) |
 | `edit` | `{"task": name or "row": n, "field": "Field.duration", "text": "3d"}`; click the cell, F2, type, Enter |
 | `scrollGantt` | `{"date": "2027-06-01T08:00"}`; the scroll is clamped to the chart's range |
+| `dragDivider` | `{"dx": -150}`; moves the table/Gantt divider by that many pixels and waits for the chart to settle |
 | `dialog` | `{"title": "text", "press": "escape" or "enter"}` for a modal dialog |
 | `expect` | map of path to expected value (below) |
 | `saveReload` | `"mpo"`: save, reload without the GUI, and compare the task state and the project's start and end |

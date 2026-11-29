@@ -128,7 +128,7 @@ class GanttInitialDisplayTest {
 	}
 
 	@Test
-	void manualViewportChangeWinsBeforeLayoutCompletionAndLaterResizeCenters() throws Exception {
+	void manualViewportChangeWinsBeforeLayoutCompletionAndLaterResizeKeepsTheLeftEdge() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
 			GanttView ganttView = fx.frame.getGanttView();
 			ScaledScrollPane pane = findScrollPane(ganttView);
@@ -159,13 +159,13 @@ class GanttInitialDisplayTest {
 					"layout completion must not replace a user zoom and scroll made during restoration");
 				assertEquals(manualScale.get(), fx.frame.getCoord().getTimescaleManager().getCurrentScaleIndex(),
 					"layout completion must not replace a user zoom made during restoration");
-				double centerBeforeResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x + 126);
+				double leftBeforeResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x);
 				viewport.setExtentSize(new Dimension(236, 400));
-				double centerAfterResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x + 118);
+				double leftAfterResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x);
 				double onePixel = Math.abs(fx.frame.getCoord().toTime(viewport.getViewPosition().x + 1)
 					- fx.frame.getCoord().toTime(viewport.getViewPosition().x));
-				assertTrue(Math.abs(centerAfterResize - centerBeforeResize) <= onePixel,
-					"a resize after initial restoration must keep the current center date");
+				assertTrue(Math.abs(leftAfterResize - leftBeforeResize) <= onePixel,
+					"a resize after initial restoration must keep the current left-edge date");
 			});
 		}
 	}

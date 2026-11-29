@@ -322,11 +322,11 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		assertEquals(dependenciesBeforeViewport, onEdt(() -> dependencySnapshot(project)),
 			"layout restoration must retain dependency endpoints, type, and lag");
 
-		double centerBeforeLaterResize = onEdt(() -> {
+		double leftBeforeLaterResize = onEdt(() -> {
 			JViewport viewport = ganttPane(reopenedView).getViewport();
-			return reopened.getCoord().toTime(viewport.getViewPosition().x + viewport.getExtentSize().width / 2.0d);
+			return reopened.getCoord().toTime(viewport.getViewPosition().x);
 		});
-		double centerPixel = onEdt(() -> Math.abs(reopened.getCoord().toTime(1) - reopened.getCoord().toTime(0)));
+		double leftPixel = onEdt(() -> Math.abs(reopened.getCoord().toTime(1) - reopened.getCoord().toTime(0)));
 		int oldWidth = onEdt(() -> window.getWidth());
 		Point windowOrigin = onEdt(window::getLocationOnScreen);
 		int resizeX = windowOrigin.x + oldWidth - 1;
@@ -341,14 +341,14 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 			"the physical window-edge drag did not widen the application window");
 		int resizedWindowWidth = onEdt(window::getWidth);
 		awaitStableViewport(robot, reopenedView);
-		double centerAfterLaterResize = onEdt(() -> {
+		double leftAfterLaterResize = onEdt(() -> {
 			JViewport viewport = ganttPane(reopenedView).getViewport();
-			return reopened.getCoord().toTime(viewport.getViewPosition().x + viewport.getExtentSize().width / 2.0d);
+			return reopened.getCoord().toTime(viewport.getViewPosition().x);
 		});
-		assertTrue(Math.abs(centerAfterLaterResize - centerBeforeLaterResize) <= centerPixel,
-			"a later window resize must preserve the current Gantt center date");
-		System.out.printf("#1563 later physical resize: windowWidth=%d->%d centerDate=%.0f->%.0f%n",
-			oldWidth, resizedWindowWidth, centerBeforeLaterResize, centerAfterLaterResize);
+		assertTrue(Math.abs(leftAfterLaterResize - leftBeforeLaterResize) <= leftPixel,
+			"a later window resize must preserve the current Gantt left-edge date");
+		System.out.printf("#1563 later physical resize: windowWidth=%d->%d leftDate=%.0f->%.0f%n",
+			oldWidth, resizedWindowWidth, leftBeforeLaterResize, leftAfterLaterResize);
 	}
 
 	@AfterEach
