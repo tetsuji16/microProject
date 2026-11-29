@@ -35,15 +35,15 @@ import com.microproject.model.calendar.WorkCalendar;
  * exposes the same interface so field values and the scheduler read one consistent view.
  * All dates are GMT-read millisecond values, as described in ADR-0003.</p>
  *
- * <p>{@link #INVALID} marks a window value that has not been calculated yet. Callers must
- * compare against it instead of assuming a non-negative value, because a window that was
- * never computed is not the same as a window that starts at the epoch.</p>
+ * <p>{@link #INVALID} is retained as a compatibility constant. In the task implementation,
+ * unset or uncomputed dates are represented by {@code 0}; accessors do not generally replace
+ * that value with {@code INVALID}.</p>
  */
 public interface ScheduleWindow {
-	/** Marker for a window value that has not been calculated. */
+	/** Legacy sentinel for invalid window data; task date accessors use {@code 0} when unset. */
 	int INVALID = -1;
 
-	/** @return the late finish date, or {@link #INVALID} when it is not calculated */
+	/** @return the late finish date; the task implementation returns {@code 0} when unset */
 	long getLateFinish();
 
 	/** @return the total float, in milliseconds */
@@ -52,19 +52,19 @@ public interface ScheduleWindow {
 	/** @return the free float, in milliseconds */
 	long getFreeSlack();
 
-	/** @return the time between the early start and the late start, in milliseconds */
+	/** @return working time between the early start and the late start, in milliseconds */
 	long getStartSlack();
 
-	/** @return the time between the early finish and the late finish, in milliseconds */
+	/** @return working time between the early finish and the late finish, in milliseconds */
 	long getFinishSlack();
 
-	/** @return the early start date, or {@link #INVALID} when it is not calculated */
+	/** @return the early start date; the task implementation returns {@code 0} when unset */
 	long getEarlyStart();
 
-	/** @return the late start date, or {@link #INVALID} when it is not calculated */
+	/** @return the late start date; the task implementation returns {@code 0} when unset */
 	long getLateStart();
 
-	/** @return the early finish date, or {@link #INVALID} when it is not calculated */
+	/** @return the early finish date; the task implementation returns {@code 0} when unset */
 	long getEarlyFinish();
 
 	/** @param mustStart the date the task must start on */
@@ -109,14 +109,14 @@ public interface ScheduleWindow {
 	WorkCalendar getEffectiveWorkCalendar();
 
 	/**
-	 * Calculates an offset from a dependency date.
+	 * Calculates a schedule date using a dependency date and the task's duration.
 	 *
 	 * @param startDate start date of the task the offset is calculated for
 	 * @param dependencyDate date the dependency contributes
 	 * @param ahead {@code true} when the offset moves forward from the dependency date
 	 * @param remainingOnly {@code true} to count only the remaining duration
 	 * @param useSooner {@code true} to prefer the sooner of the two candidates
-	 * @return the calculated offset, in milliseconds
+	 * @return the calculated schedule date, in GMT-read milliseconds
 	 */
 	long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner);
 
@@ -129,13 +129,13 @@ public interface ScheduleWindow {
 	/** @return the elapsed duration, in milliseconds */
 	long getElapsedDuration();
 
-	/** @return the actual start date, or {@link #INVALID} when the task has not started */
+	/** @return the actual start date, or {@code 0} when the task has not started */
 	long getActualStart();
 
 	/** @return the end date of the task */
 	long getEnd();
 
-	/** @return the deadline date, or {@link #INVALID} when no deadline is set */
+	/** @return the deadline date, or {@code 0} when no deadline is set */
 	long getDeadline();
 
 	/** @param deadline deadline date to set */
