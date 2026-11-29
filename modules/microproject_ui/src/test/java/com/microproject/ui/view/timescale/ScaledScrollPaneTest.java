@@ -417,6 +417,48 @@ class ScaledScrollPaneTest {
 		});
 	}
 
+	/**
+	 * Issue #1616: a scroll made after reopening an MPO, while the saved left edge
+	 * is still waiting for the view to grow, must not be undone by that restore.
+	 */
+	@Test
+	void anExplicitScrollReplacesAPendingWorkspaceRestore() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-1616-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.preserveLeftDateOnWidthResize();
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+
+			var savedRange = (CoordinatesConverter.Workspace) coord.createWorkspace(0);
+			savedRange.setEnd(coord.getEnd() + 400L * 86_400_000L);
+			component.resizeOnTimeScaleChange = false;
+			pane.deferLeftDatePreservationUntilLayoutComplete();
+			coord.restoreWorkspace(savedRange, 0);
+			int savedX = (int) Math.ceil(coord.getWidth()) - viewport.getExtentSize().width - 500;
+			assertTrue(savedX > viewport.getViewSize().width - viewport.getExtentSize().width,
+				"the saved position must lie beyond the view width before the chart grows");
+			var saved = new ScaledScrollPane.Workspace();
+			saved.viewPosition = new Point(savedX, 17);
+			pane.restoreWorkspace(saved, 0);
+
+			int target = 40;
+			pane.scrollToViewX(target);
+			component.matchRange();
+			pane.validate();
+			pane.completeInitialLayout();
+
+			assertEquals(target, viewport.getViewPosition().x,
+				"the pending workspace restore overrode the explicit scroll");
+		});
+	}
+
 	private static void assertOriginChangeKeepsLeftDateAnchored(int initialX) {
 		var undoController = new DataFactoryUndoController();
 		var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-test", undoController);
