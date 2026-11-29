@@ -80,6 +80,9 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	 */
 	private long lastOrigin;
 	private boolean extendingHorizontalRange;
+	/** Set while a restored workspace position waits for the chart to grow to the restored range. */
+	private boolean pendingWorkspaceLeftEdge;
+	private int workspaceViewY;
 	private static final int EDGE_TRIGGER_PIXELS = 24;
 	private static final int RANGE_EXTENSION_DAYS = 30;
 
@@ -116,7 +119,9 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	 * dummy task merely to inspect an empty period.
 	 */
 	private void extendRangeAtEdge() {
-		if (extendingHorizontalRange || coord == null) return;
+		// A pending workspace restore sits clamped at the edge of a view that has not
+		// grown yet; that is not the user reaching the edge.
+		if (extendingHorizontalRange || pendingWorkspaceLeftEdge || coord == null) return;
 		JViewport viewport = getViewport();
 		int value = getHorizontalScrollBar().getValue();
 		int extent = getHorizontalScrollBar().getVisibleAmount();
@@ -159,15 +164,20 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 			    updateTimeScaleComponentSize();
 			    JViewport viewport = getViewport();
 			    Dimension extent = viewport.getExtentSize();
+			    if (pendingWorkspaceLeftEdge && !restoringLeftEdge)
+					applyWorkspaceLeftEdge();
 			    if (pendingLeftEdgeRestore && !restoringLeftEdge)
 					restoreViewportLeftDate();
 			    Point position = viewport.getViewPosition();
 			    if (preserveLeftDateOnResize && !deferLeftDatePreservationUntilLayoutComplete && !restoringViewportLeftDate
-						&& !restoringLeftEdge && !pendingLeftEdgeRestore && coord.getOrigin() == lastOrigin
+						&& !restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && coord.getOrigin() == lastOrigin
 						&& lastViewportExtent.width > 0 && extent.width > 0
 						&& lastViewportExtent.width != extent.width && !Double.isNaN(lastLeftEdgeDate)) {
 					lastViewportExtent = new Dimension(extent);
 					double leftX = coord.toX(lastLeftEdgeDate);
+					// A wider viewport shows more on the right. When the range ends
+					// before that, grow it first instead of moving the left date (#1595).
+					growRangeToFit(leftX + extent.width, viewport);
 					int maxX = Math.max(0, viewport.getViewSize().width - extent.width);
 					int x = Math.max(0, Math.min((int) Math.round(leftX), maxX));
 					if (x != position.x) {
@@ -180,7 +190,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 						position = viewport.getViewPosition();
 					}
 			    }
-			    if (!restoringLeftEdge && !pendingLeftEdgeRestore && coord.getOrigin() == lastOrigin)
+			    if (!restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && coord.getOrigin() == lastOrigin)
 					lastLeftEdgeDate = coord.toTime(Math.max(0, position.x));
 			    if (!position.equals(lastViewportPosition)) {
 					lastViewportPosition = new Point(position);
@@ -218,6 +228,37 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		updateHorizontalScrollIncrement();
 	}
 
+	/** Extends the range after its end so that the view is at least {@code rightX} wide. */
+	private void growRangeToFit(double rightX, JViewport viewport) {
+		double missing = rightX - coord.getWidth();
+		if (missing <= 0 || coord.getEnd() == 0) return;
+		double missingMillis = coord.toTime(coord.getWidth() + missing) - coord.getEnd();
+		int days = (int) Math.ceil(missingMillis / (24.0 * 60 * 60 * 1000)) + 1;
+		boolean extending = extendingHorizontalRange;
+		extendingHorizontalRange = true;
+		try {
+			coord.extendViewAfter(days);
+		} finally {
+			extendingHorizontalRange = extending;
+		}
+		if (main instanceof JComponent component) component.revalidate();
+	}
+
+	/**
+	 * Scrolls the view so that {@code x} is at the left edge and makes that the
+	 * left-edge date to keep. A left-edge restore still pending from a range
+	 * change is dropped: an explicit scroll replaces the date it would restore.
+	 */
+	public void scrollToViewX(int x) {
+		JViewport viewport = getViewport();
+		pendingLeftEdgeRestore = false;
+		lastOrigin = coord.getOrigin();
+		Point position = viewport.getViewPosition();
+		position.x = Math.max(0, x);
+		viewport.setViewPosition(position);
+		lastLeftEdgeDate = coord.toTime(viewport.getViewPosition().x);
+	}
+
 	/** Preserves the date at the viewport's left edge when its width changes; a wider viewport shows more on the right. */
 	public void preserveLeftDateOnWidthResize() {
 		preserveLeftDateOnResize = true;
@@ -240,7 +281,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	private void rememberViewportLeftDate() {
 		if (!preserveLeftDateOnResize || getViewport().getExtentSize().width <= 0)
 			return;
-		if (restoringLeftEdge || pendingLeftEdgeRestore || coord.getOrigin() != lastOrigin)
+		if (restoringLeftEdge || pendingLeftEdgeRestore || pendingWorkspaceLeftEdge || coord.getOrigin() != lastOrigin)
 			return;
 		lastLeftEdgeDate = coord.toTime(Math.max(0, getViewport().getViewPosition().x));
 	}
@@ -363,13 +404,41 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
-		if (ws.viewPosition != null) {
-			getViewport().setViewPosition(ws.viewPosition);
-		}
 		// Workspace restoration may restore the coordinate converter without
 		// emitting a time-scale event, so re-read the left-edge date explicitly.
 		lastOrigin = coord.getOrigin();
-		lastLeftEdgeDate = coord.toTime(Math.max(0, getViewport().getViewPosition().x));
+		if (ws.viewPosition == null) {
+			lastLeftEdgeDate = coord.toTime(Math.max(0, getViewport().getViewPosition().x));
+			return;
+		}
+		// The chart may not have grown to the restored range yet, so Swing would clamp
+		// the saved position to the narrower view (#1594). Keep the saved date and
+		// apply it again once the view is wide enough.
+		lastLeftEdgeDate = coord.toTime(Math.max(0, ws.viewPosition.x));
+		workspaceViewY = ws.viewPosition.y;
+		pendingWorkspaceLeftEdge = true;
+		applyWorkspaceLeftEdge();
+	}
+
+	/**
+	 * Moves the viewport to the restored left-edge date. The restore stays pending
+	 * while the view is too narrow for it and ends once the date is reached or the
+	 * view already covers the whole converter range.
+	 */
+	private void applyWorkspaceLeftEdge() {
+		JViewport viewport = getViewport();
+		int targetX = Math.max(0, (int) Math.round(coord.toX(lastLeftEdgeDate)));
+		restoringLeftEdge = true;
+		extendingHorizontalRange = true;
+		try {
+			viewport.setViewPosition(new Point(targetX, workspaceViewY));
+		} finally {
+			extendingHorizontalRange = false;
+			restoringLeftEdge = false;
+		}
+		if (viewport.getViewPosition().x == targetX
+				|| viewport.getViewSize().width >= (int) Math.ceil(coord.getWidth()))
+			pendingWorkspaceLeftEdge = false;
 	}
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
