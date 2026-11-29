@@ -60,6 +60,7 @@ import javax.swing.JFileChooser;
 import javax.swing.JEditorPane;
 import javax.swing.JLabel;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -80,6 +81,7 @@ import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.dialog.ProjectInformationDialog;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.print.PrintPreviewFrame;
 import com.microproject.job.JobQueue;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.view.configuration.CellStyles;
@@ -695,6 +697,78 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Window dialog = visibleDialog(ProjectInformationDialog.class);
 		assertDialogBodyIsRendered(dialog, "RibbonBackstageProjectInformation");
 		SwingUtilities.invokeAndWait(dialog::dispose);
+	}
+
+	/** #1546: File > Print > Preview keeps the Print page behind the separate preview window. */
+	@Test
+	void robotPrintPreviewKeepsBackstagePrintPageOpenAndItsSettings() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Backstage Print Preview acceptance");
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("backstage-print-preview-gui", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.setName("Backstage Print Preview GUI");
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project,
+			"Print Preview project was not registered as the active document");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+		AbstractButton previewButton = findCommandButton(window.getRibbonPanel(), "RibbonPrintPreview", robot);
+		Component printPage = findNamedOnEdt(window, "officeBackstagePrintPage");
+		assertNotNull(printPage, "File > Print did not show the Backstage Print page");
+		JSpinner copies = (JSpinner) findNamedOnEdt(window, "officeBackstagePrintCopies");
+		assertNotNull(copies, "Backstage Print page has no copies field");
+		SwingUtilities.invokeAndWait(() -> copies.setValue(3));
+		List<String> settingsBefore = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> settingsBefore.addAll(printPageState(printPage)));
+
+		click(robot, previewButton);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PrintPreviewFrame.class) != null,
+			"File > Print > Preview did not open the separate preview window");
+		Window preview = visibleDialog(PrintPreviewFrame.class);
+		assertTrue(isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage closed while the separate preview window was open");
+		assertTrue(isShowingOnEdt(printPage),
+			"The main window did not keep the Print page behind the preview window");
+
+		SwingUtilities.invokeAndWait(() -> preview.dispatchEvent(
+			new WindowEvent(preview, WindowEvent.WINDOW_CLOSING)));
+		GuiAcceptanceSupport.await(() -> visibleDialog(PrintPreviewFrame.class) == null,
+			"The separate preview window did not close");
+		robot.waitForIdle();
+		assertTrue(isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage closed after the separate preview window closed");
+		assertTrue(isShowingOnEdt(printPage), "Closing the preview did not return to the Print page");
+		assertTrue(findNamedOnEdt(window, "officeBackstagePrintPage") == printPage,
+			"Closing the preview rebuilt the Print page instead of keeping it");
+		List<String> settingsAfter = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> settingsAfter.addAll(printPageState(printPage)));
+		assertEquals(settingsBefore, settingsAfter,
+			"Closing the preview changed the Print page's page count or print settings");
+		assertEquals(3, copies.getValue(), "Closing the preview reset the copies setting");
+	}
+
+	/** Copies, selector values and visible texts (page count included) of the Backstage Print page. */
+	private static List<String> printPageState(Component root) {
+		List<String> state = new ArrayList<>();
+		for (Component component : flatten(root)) {
+			if (!component.isShowing()) continue;
+			if (component instanceof JSpinner spinner) state.add(component.getName() + "=" + spinner.getValue());
+			else if (component instanceof JComboBox<?> combo) state.add(component.getName() + "=" + combo.getSelectedItem());
+			else if (component instanceof JLabel label) state.add("label=" + label.getText());
+			else if (component instanceof AbstractButton button) state.add("button=" + button.getText());
+		}
+		return state;
 	}
 
 	/** #398: physical File/Open Escape and Cancel both cancel the real chooser without changing documents. */
