@@ -22,10 +22,26 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.task;
-
 import com.microproject.model.dependency.HasDependencies;
 
+/**
+ * Identity-only view of a task at one end of a dependency.
+ *
+ * <p>A reference carries the task's persisted {@code uniqueId} together with its
+ * {@link Project}, which is what identifies the task across save and reload. Node and
+ * view models keep references so a dependency can be resolved or rendered without
+ * holding a task instance.
+ *
+ * <p>Implementations such as {@code TaskLinkReferenceImpl} are deliberately not
+ * schedulable: they report no calendar, expose empty dependency lists, and
+ * {@code dependsOn} is always {@code false}. Resolve the real task through the project
+ * before reading dates, durations, or calendars, and do not grow the reference into a
+ * partial task.
+ */
 public interface TaskLinkReference extends HasDependencies,HasProject{
+	/**
+	 * @return the referenced task's persisted unique id, unique within its project
+	 */
 	public long getUniqueId();
 
 }

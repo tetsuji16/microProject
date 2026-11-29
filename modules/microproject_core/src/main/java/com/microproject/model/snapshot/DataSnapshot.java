@@ -22,11 +22,22 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.snapshot;
-
 import java.io.Serializable;
 
 /**
+ * Marker for the project state captured by {@link Snapshottable}.
  *
+ * <p>A snapshot is stored under a {@link Snapshottable#BASELINE}-style {@code Integer}
+ * id and is serialized as its concrete class, so this interface deliberately declares
+ * no members. The persisted identity of a snapshot is the implementing class name plus
+ * that class's own serialized fields; adding state here would change the identity of
+ * every implementation.
+ *
+ * <p>Implementations must stay {@link Serializable} because POD and MPO streams contain
+ * them, and {@link Cloneable} because {@link Snapshottable#cloneSnapshot} copies the
+ * current values when a new baseline is saved. {@code TaskSnapshot} is the production
+ * implementation; keep this interface a marker so implementations stay free to choose
+ * their own representation.
  */
 public interface DataSnapshot extends Serializable,Cloneable {
 }

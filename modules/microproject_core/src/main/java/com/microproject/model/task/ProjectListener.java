@@ -22,12 +22,28 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.task;
-
 import java.util.EventListener;
 
 
 /**
+ * Listener for project name and group-dirty changes.
  *
+ * <p>{@code Project} keeps its listeners in registration order. Each notification builds
+ * one {@code ProjectEvent} and passes that same instance to every listener of the fire,
+ * in registration order, on the calling thread.
+ * {@code Project#getProjectListeners()} returns the registered listeners in reverse
+ * registration order (most recently added first).
+ *
+ * <p>Look listeners up by exact type only:
+ * {@code Project#getProjectListeners(Class)} answers {@code ProjectListener.class} and
+ * returns an empty array for any other type, including {@code EventListener.class}.
+ * Listeners run synchronously inside the caller's edit, so a listener that mutates the
+ * project must stay inside that edit context and must not start a second transaction.
+ *
+ * <p>{@code nameChanged} fires after the project name is replaced and the event's old
+ * value is the previous name. {@code groupDirtyChanged} fires when the group dirty flag
+ * is toggled and the event's old value is the previous flag. Add a callback here only
+ * together with an update of every implementor and the dispatch in {@code Project}.
  */
 public interface ProjectListener extends EventListener{
     public void nameChanged(ProjectEvent e);

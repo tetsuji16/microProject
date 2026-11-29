@@ -22,37 +22,43 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.snapshot;
-
 /**
+ * Signals that a snapshot was requested where no snapshot data exists.
  *
+ * <p>The class is retained for stream compatibility: {@code ClassRelocations} lists it
+ * under its old {@code com.microproject.pm.snapshot} name, so a persisted POD or MPO
+ * stream that references it must still resolve. Do not rename the class, move the
+ * package, or change {@code serialVersionUID}. Current code reports "no baseline" by
+ * returning {@code 0} from {@link BaselineScheduleFields} instead of throwing, so there
+ * is no throw site in production code today.
  */
 public class SnapshotEmptyException extends Exception {
 	private static final long serialVersionUID = -2676510180081824790L;
 
 	/**
-	 * 
+	 * Creates an exception without a detail message or cause.
 	 */
 	public SnapshotEmptyException() {
 		super();
 	}
 
 	/**
-	 * @param arg0
+	 * @param arg0 the detail message
 	 */
 	public SnapshotEmptyException(String arg0) {
 		super(arg0);
 	}
 
 	/**
-	 * @param arg0
+	 * @param arg0 the cause
 	 */
 	public SnapshotEmptyException(Throwable arg0) {
 		super(arg0);
 	}
 
 	/**
-	 * @param arg0
-	 * @param arg1
+	 * @param arg0 the detail message
+	 * @param arg1 the cause
 	 */
 	public SnapshotEmptyException(String arg0, Throwable arg1) {
 		super(arg0, arg1);

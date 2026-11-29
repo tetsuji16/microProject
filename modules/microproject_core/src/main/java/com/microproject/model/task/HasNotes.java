@@ -22,11 +22,27 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.task;
-
 /**
- * Interface for classes which have notes fields
+ * Contract for objects with a free-text notes field.
+ *
+ * <p>{@code notes} is {@code Field.notes}, declared with {@code memo="true"} in
+ * {@code configuration.xml}: multi-line plain text with no formatting, stored as given.
+ * A new task and a new project start with the empty string, and the setters store
+ * {@code null} unchanged, so consumers must tolerate {@code null} and compare with
+ * {@code Objects.equals}.
+ *
+ * <p>The value belongs to the saved project state: it is written to MPO and copied by
+ * collaboration merges, so it is not a transient UI buffer. It is not part of
+ * {@code TaskSnapshot}, so saving a baseline does not copy or restore notes.
  */
 public interface HasNotes {
+	/**
+	 * @return the stored notes text, empty when never set, possibly {@code null}
+	 */
 	public String getNotes();
+
+	/**
+	 * @param notes the notes text to store; {@code null} is stored unchanged
+	 */
 	public void setNotes(String notes);
 }
