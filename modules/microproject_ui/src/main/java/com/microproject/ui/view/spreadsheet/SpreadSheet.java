@@ -2720,6 +2720,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			this.rows = rows;
 		}
 
+		/** Returns one explicit command selection, then lets future direct actions use the live selection. */
+		protected int[] consumeCommandRowsOrSelectedRows() {
+			int[] commandRows = rows;
+			rows = null;
+			return commandRows == null ? spreadSheet.getSelectedRows() : commandRows;
+		}
+
 		public NodeModelCache getCache() {
 			return ((SpreadSheetModel) spreadSheet.getModel()).getCache();
 		}
@@ -2733,14 +2740,14 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	protected SpreadSheetAction indentAction = new SpreadSheetAction("Spreadsheet.Action.indent",this) {
 		public void execute() {
 			changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation.INDENT,
-				rows == null ? getSelectedRows() : rows, MenuActionConstants.ACTION_INDENT);
+				consumeCommandRowsOrSelectedRows(), MenuActionConstants.ACTION_INDENT);
 		}
 	};
 
 	protected SpreadSheetAction outdentAction = new SpreadSheetAction("Spreadsheet.Action.outdent",this) {
 		public void execute() {
 			changeTaskOutlineLevel(TaskHierarchyEditIntent.Operation.OUTDENT,
-				rows == null ? getSelectedRows() : rows, MenuActionConstants.ACTION_OUTDENT);
+				consumeCommandRowsOrSelectedRows(), MenuActionConstants.ACTION_OUTDENT);
 		}
 	};
 
