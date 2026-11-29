@@ -4,7 +4,7 @@
   [string]$TestFilter,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
-  [ValidateSet('1.0', '1.25', '1.5')]
+  [ValidateSet('1.0', '1.25')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate
 )
@@ -476,8 +476,10 @@ try {
       Write-Host 'GUI acceptance Step 2/2: run the broader visual matrix after the 100% suite passed.'
       foreach ($locale in @('ja', 'en')) {
         # Step 1 already ran the Japanese 100% baseline. Run the remaining
-        # visual legs without repeating that baseline.
-        $scales = if ($locale -eq 'ja') { @('1.25', '1.5') } else { @('1.0', '1.25', '1.5') }
+        # visual legs without repeating that baseline. 150% is not run: on the
+        # 1024x768 hosted display it leaves 683x512, which cannot hold every
+        # scaled control on screen (#1629).
+        $scales = if ($locale -eq 'ja') { @('1.25') } else { @('1.0', '1.25') }
         foreach ($scale in $scales) {
           Write-Host "GUI visual gate: locale=$locale scale=$scale"
           $gradleArgs = @(

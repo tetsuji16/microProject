@@ -87,7 +87,7 @@ change. They are not a checklist to repeat for every source edit.
    through real OS input or focus. See [Test strategy](test-strategy.md).
 4. **Changed visual layout.** Run the shared layout assertions for the affected
    surface. Exercise locale/scale combinations that can expose the changed
-   constraint. Run the full ja/en × 100/125/150% matrix for broad/shared layout
+   constraint. Run the full ja/en × 100/125% matrix for broad/shared layout
    changes or at scheduled/release audits, not for unrelated code edits.
 
 Existing coverage gaps are not automatically in scope for every refactor. Add
@@ -341,8 +341,10 @@ them.  In particular:
   It runs the tagged representative journeys at the canonical desktop scale.
   Stable release publication runs the complete Japanese
   functional suite at 100% and the reusable visual/targeted-command suite in
-  English at 100%. Broader `full` audits retain Japanese and English at 100%,
-  125%, and 150%; those additional scale legs remain useful audit evidence but
+  English at 100%. Broader `full` audits retain Japanese and English at 100%
+  and 125%. 150% is not part of GUI acceptance: the hosted runner's
+  1024x768 display leaves 683x512 at 150%, which cannot hold every scaled
+  control on screen (#1629). Those additional scale legs remain useful audit evidence but
   are not stable-release evidence requirements. A required leg that is missing
   is a gate failure, not a pass. A mutually exclusive scale Assumption is
   acceptable only when the same case is executed and passes in its designated
@@ -374,6 +376,6 @@ open issue [#464](https://github.com/tetsuji16/ProjectLibre/issues/464), owned b
 physical all-command ribbon sweep and the full-width Hide/Show mutation journey
 when `guiTestUiScale > 1.0`; the fixed desktop runner cannot place every scaled
 control inside one screen.  The 100% Robot journeys remain mandatory, and the
-125/150% runs in broader GUI audits must still pass the dedicated visual,
+125% runs in broader GUI audits must still pass the dedicated visual,
 targeted-command, and model/Undo checks. This waiver does not cover any
 functional, persistence, or layout failure.
