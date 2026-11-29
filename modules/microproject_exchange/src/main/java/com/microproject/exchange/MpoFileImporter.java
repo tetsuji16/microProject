@@ -344,6 +344,10 @@ public class MpoFileImporter extends FileImporter {
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
 		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr);
+		// After restoring native task schedules from the MPO sidecar, recompute the
+		// project end from the finish sentinel so it matches the scheduler's view of
+		// the restored dates (issue #1564).
+		project.getSchedulingAlgorithm().recomputeProjectEndFromRestoredSchedules();
 		return project;
 	}
 

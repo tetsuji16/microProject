@@ -27,11 +27,11 @@ class MpoProjectDatesRoundTripTest {
 
 	@Test
 	void ccpmSampleKeepsProjectStartAcrossSaveAndReload() throws Exception {
-		Project project = load(SAMPLE);
-		Instant openedStart = Instant.ofEpochMilli(project.getStart());
-		Instant openedEnd = Instant.ofEpochMilli(project.getEnd());
-		Project reloaded = saveAndReload(project);
-		assertAll(
+	Project project = load(SAMPLE);
+	Instant openedStart = Instant.ofEpochMilli(project.getStart());
+	Instant openedEnd = Instant.ofEpochMilli(project.getEnd());
+	Project reloaded = saveAndReload(project);
+	assertAll(
 			() -> assertEquals(openedStart, Instant.ofEpochMilli(project.getStart()), "source project start after save"),
 			() -> assertEquals(openedEnd, Instant.ofEpochMilli(project.getEnd()), "source project end after save"),
 			() -> assertEquals(openedStart, Instant.ofEpochMilli(reloaded.getStart()), "project start"));
@@ -42,36 +42,62 @@ class MpoProjectDatesRoundTripTest {
 	void ccpmSampleOpenStartIsHeaderStartOrEarlierTaskStart() throws Exception {
 		// The sample's MSPDI header StartDate is 2026-06-05T17:00 (rounded into the calendar to
 		// 2026-06-08T06:00Z); its earliest task starts on 2026-05-28T11:00Z, which moves the start earlier.
-		Project project = load(SAMPLE);
-		assertEquals(Instant.parse("2026-05-28T11:00:00Z"), Instant.ofEpochMilli(project.getStart()), "project start");
+	Project project = load(SAMPLE);
+	assertEquals(Instant.parse("2026-05-28T11:00:00Z"), Instant.ofEpochMilli(project.getStart()), "project start");
 	}
 
 	@Test
 	void ccpmSampleKeepsProjectStartAfterRecalculationThenSaveAndReload() throws Exception {
-		Project project = load(SAMPLE);
-		Task first = (Task) project.getTaskOutlineIterator().next();
-		// Reading late dates and recalculating is what an outline edit triggers: the scheduler then
-		// schedules from the project start, which must still be the opened start.
-		first.getLateStart();
-		project.recalculate();
-		Instant start = Instant.ofEpochMilli(project.getStart());
-		Project reloaded = saveAndReload(project);
-		assertAll(
-			() -> assertEquals(Instant.parse("2026-05-28T11:00:00Z"), start, "start after recalculation"),
-			() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "project start"));
-		Task reloadedFirst = (Task) reloaded.getTaskOutlineIterator().next();
-		reloadedFirst.getLateStart();
-		reloaded.recalculate();
-		assertAll(
-			() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "start after recalculating reloaded"));
-	}
+			Project project = load(SAMPLE);
+			Task first = (Task) project.getTaskOutlineIterator().next();
+			// Reading late dates and recalculating is what an outline edit triggers: the scheduler then
+			// schedules from the project start, which must still be the opened start.
+			first.getLateStart();
+			project.recalculate();
+			Instant start = Instant.ofEpochMilli(project.getStart());
+			Project reloaded = saveAndReload(project);
+			assertAll(
+				() -> assertEquals(Instant.parse("2026-05-28T11:00:00Z"), start, "start after recalculation"),
+				() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "project start"));
+			Task reloadedFirst = (Task) reloaded.getTaskOutlineIterator().next();
+			reloadedFirst.getLateStart();
+			reloaded.recalculate();
+			assertAll(
+				() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "start after recalculating reloaded"));
+		}
+
+	/**
+	 * Issue #1564: After saving and reloading an MPO, the project end should match
+	 * the project end immediately after the first open (i.e. the scheduler's view
+	 * of the restored task schedules), not the MSPDI import's initial calculation.
+	 */
+	@Test
+	void ccpmSampleKeepsProjectEndAcrossSaveAndReload() throws Exception {
+			Project project = load(SAMPLE);
+			Instant openedEnd = Instant.ofEpochMilli(project.getEnd());
+			Project reloaded = saveAndReload(project);
+			assertEquals(openedEnd, Instant.ofEpochMilli(reloaded.getEnd()), "project end after save/reload");
+		}
+
+	/**
+	 * After recalculating, saving, and reloading, the project end should match
+	 * the post-recalculation project end.
+	 */
+	@Test
+	void ccpmSampleKeepsProjectEndAfterRecalculationThenSaveAndReload() throws Exception {
+			Project project = load(SAMPLE);
+			project.recalculate();
+			Instant afterRecalcEnd = Instant.ofEpochMilli(project.getEnd());
+			Project reloaded = saveAndReload(project);
+			assertEquals(afterRecalcEnd, Instant.ofEpochMilli(reloaded.getEnd()), "project end after recalc+save/reload");
+		}
 
 	private Project saveAndReload(Project project) throws Exception {
 		Path out = temp.resolve("roundtrip.mpo");
-		try (FileOutputStream output = new FileOutputStream(out.toFile())) {
+	try (FileOutputStream output = new FileOutputStream(out.toFile())) {
 			new MpoFileImporter().saveProject(project, output);
 		}
-		return load(out);
+	return load(out);
 	}
 
 	private static Project load(Path file) throws Exception {
@@ -79,6 +105,6 @@ class MpoProjectDatesRoundTripTest {
 		importer.setProjectFactory(ProjectFactory.getInstance());
 		importer.setFileName(file.toString());
 		importer.importFile();
-		return importer.getProject();
+	return importer.getProject();
 	}
 }
