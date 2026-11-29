@@ -25,12 +25,12 @@ package com.microproject.ui.view.model.event;
 
 import java.util.EventListener;
 
-
 /**
- *
+ * Listener for cache events from the node model cache. Implementations receive
+ * composite cache events describing node insertions, removals, and updates.
  */
-public interface CacheListener extends EventListener{
-    public void graphicNodesCompositeEvent(CompositeCacheEvent e);
+public interface CacheListener extends EventListener {
 
+    void graphicNodesCompositeEvent(CompositeCacheEvent e);
 }
 
