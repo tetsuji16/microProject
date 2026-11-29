@@ -117,7 +117,7 @@ class DarkThemeGanttGuiAcceptanceTest {
 
 		ThemeManager.applyTheme(true);
 		GuiAcceptanceSupport.await(() -> FlatUiSupport.isDarkTheme(), "the dark theme was not applied");
-		GuiAcceptanceSupport.await(() -> frame.getContentPane().isValid(), "the frame did not validate after the dark switch");
+		GuiAcceptanceSupport.awaitLaidOut(frame, "the frame did not validate after the dark switch", frame.getContentPane());
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "the dark theme repaint");
 		capture(robot, "theme-switch-gantt-dark.png");
 		SurfaceSnapshot dark = snapshot(view[0], timeScale, robot);

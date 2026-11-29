@@ -59,6 +59,33 @@ public final class GuiAcceptanceSupport {
 		}
 	}
 
+	/**
+	 * Waits until the window and the given containers have a valid layout. Swing's revalidate
+	 * stops at the nearest validate root while invalidate marks every ancestor up to the
+	 * window, so each check first lays the window out on the EDT, as Swing's next layout pass
+	 * would. A window that keeps invalidating itself still fails at the usual deadline.
+	 */
+	public static void awaitLaidOut(Window window, String message, Container... containers) throws Exception {
+		Objects.requireNonNull(window, "window");
+		await(() -> {
+			boolean[] valid = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					window.validate();
+					boolean allValid = window.isValid();
+					for (Container container : containers) allValid &= container.isValid();
+					valid[0] = allValid;
+				});
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			} catch (java.lang.reflect.InvocationTargetException failure) {
+				throw new IllegalStateException("layout check failed on the EDT", failure.getCause());
+			}
+			return valid[0];
+		}, message);
+	}
+
 	/** Drains Robot input and then the AWT queue under one bounded deadline. */
 	public static void awaitInputAndEventQueueIdle(Robot robot, String description) throws Exception {
 		if (robot == null) throw new IllegalArgumentException("Robot is required");

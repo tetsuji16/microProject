@@ -353,8 +353,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 				"window resize did not reach " + size.width + "x" + size.height
 					+ " usable=" + windowSizes.usableWorkArea() + " scale=" + windowSizes.displayScale()
 					+ " actual=" + frame.getBounds());
-			GuiAcceptanceSupport.await(() -> frame.getContentPane().isValid() && document[0].getContentPane().isValid(),
-				"visible task layout content did not validate after resize: " + size);
+			GuiAcceptanceSupport.awaitLaidOut(frame,
+				"visible task layout content did not validate after resize: " + size, document[0].getContentPane());
 			robot.delay(350);
 			String layout = issue432LayoutSnapshot(view, fixture.project);
 			evidence.append(size.width).append('x').append(size.height).append('\n').append(layout).append('\n');
@@ -393,8 +393,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> view.getSpreadSheet().isShowing() && view.getGantt().isShowing(),
 			"the production task view did not return after a saved-width rebuild");
 		try {
-			GuiAcceptanceSupport.await(() -> frame.getContentPane().isValid() && document[0].getContentPane().isValid(),
-				"visible task layout content did not validate after rebuild");
+			GuiAcceptanceSupport.awaitLaidOut(frame,
+				"visible task layout content did not validate after rebuild", document[0].getContentPane());
 		} catch (AssertionError readinessFailure) {
 			String readinessState = issue432ReadinessSnapshot(document[0], view);
 			Files.writeString(directory.resolve("issue-432-readiness-after-rebuild.txt"), readinessState);
@@ -415,8 +415,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> frame.getWidth() == windowSizes.narrow().width
 				&& frame.getHeight() == windowSizes.narrow().height,
 			"window resize after width restore did not settle: " + windowSizes);
-		GuiAcceptanceSupport.await(() -> frame.getContentPane().isValid() && document[0].getContentPane().isValid(),
-			"visible task layout content did not validate after saved-width resize");
+		GuiAcceptanceSupport.awaitLaidOut(frame,
+			"visible task layout content did not validate after saved-width resize", document[0].getContentPane());
 		robot.delay(350);
 		assertEquals(manuallySavedNameWidth,
 			view.getSpreadSheet().getColumnModel().getColumn(findColumn(view.getSpreadSheet(), "Field.name")).getWidth(),
@@ -445,8 +445,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> frame.getWidth() == windowSizes.wide().width
 				&& frame.getHeight() == windowSizes.wide().height,
 			"window resize after explicit divider drag did not settle: " + windowSizes);
-		GuiAcceptanceSupport.await(() -> frame.getContentPane().isValid() && document[0].getContentPane().isValid(),
-			"visible task layout content did not validate after restored-divider resize");
+		GuiAcceptanceSupport.awaitLaidOut(frame,
+			"visible task layout content did not validate after restored-divider resize", document[0].getContentPane());
 		robot.delay(350);
 		assertEquals(restoredDividerLocation, view.getDividerLocation(),
 			"resizing must preserve the explicitly restored divider location");
