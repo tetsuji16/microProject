@@ -25,8 +25,8 @@ package com.microproject.model.snapshot;
 /**
  * Signals that a snapshot was requested where no snapshot data exists.
  *
- * <p>The class is retained for stream compatibility: {@code ClassRelocations} lists it
- * under its old {@code com.microproject.pm.snapshot} name, so a persisted POD or MPO
+ * <p>The class is retained for serialized compatibility: {@code ClassRelocations} lists
+ * it under its old {@code com.microproject.pm.snapshot} name, so a persisted POD object
  * stream that references it must still resolve. Do not rename the class, move the
  * package, or change {@code serialVersionUID}. Current code reports "no baseline" by
  * returning {@code 0} from {@link BaselineScheduleFields} instead of throwing, so there

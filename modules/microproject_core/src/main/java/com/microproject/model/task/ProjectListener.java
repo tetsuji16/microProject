@@ -34,11 +34,11 @@ import java.util.EventListener;
  * {@code Project#getProjectListeners()} returns the registered listeners in reverse
  * registration order (most recently added first).
  *
- * <p>Look listeners up by exact type only:
- * {@code Project#getProjectListeners(Class)} answers {@code ProjectListener.class} and
- * returns an empty array for any other type, including {@code EventListener.class}.
- * Listeners run synchronously inside the caller's edit, so a listener that mutates the
- * project must stay inside that edit context and must not start a second transaction.
+ * <p>Look listeners up by exact type only: {@code Project#getProjectListeners(Class)}
+ * recognizes {@code ProjectListener.class}; an {@code EventListener.class} request
+ * returns an empty array rather than matching the subtype.
+ * Callbacks run synchronously on the thread that performs the mutation; this interface
+ * does not impose an event-thread or transaction context.
  *
  * <p>{@code nameChanged} fires after the project name is replaced and the event's old
  * value is the previous name. {@code groupDirtyChanged} fires when the group dirty flag

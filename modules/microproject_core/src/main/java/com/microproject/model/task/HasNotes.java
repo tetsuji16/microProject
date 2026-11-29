@@ -31,9 +31,10 @@ package com.microproject.model.task;
  * {@code null} unchanged, so consumers must tolerate {@code null} and compare with
  * {@code Objects.equals}.
  *
- * <p>The value belongs to the saved project state: it is written to MPO and copied by
- * collaboration merges, so it is not a transient UI buffer. It is not part of
- * {@code TaskSnapshot}, so saving a baseline does not copy or restore notes.
+ * <p>For tasks, notes are persisted in MPO and copied by task collaboration merges; this
+ * is model state, not a transient UI buffer. Notes are not part of {@code TaskSnapshot},
+ * so saving a baseline does not copy or restore task notes. Other implementations own
+ * their persistence and merge behavior.
  */
 public interface HasNotes {
 	/**

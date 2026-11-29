@@ -29,15 +29,14 @@ import java.io.Serializable;
  *
  * <p>A snapshot is stored under a {@link Snapshottable#BASELINE}-style {@code Integer}
  * id and is serialized as its concrete class, so this interface deliberately declares
- * no members. The persisted identity of a snapshot is the implementing class name plus
- * that class's own serialized fields; adding state here would change the identity of
- * every implementation.
+ * no members. Concrete implementations own their serialized class descriptors and
+ * fields. MPO stores snapshot values in MSPDI and JSON sidecars rather than Java-
+ * serializing {@code DataSnapshot} objects.
  *
- * <p>Implementations must stay {@link Serializable} because POD and MPO streams contain
- * them, and {@link Cloneable} because {@link Snapshottable#cloneSnapshot} copies the
- * current values when a new baseline is saved. {@code TaskSnapshot} is the production
- * implementation; keep this interface a marker so implementations stay free to choose
- * their own representation.
+ * <p>Implementations are {@link Serializable} and {@link Cloneable}; concrete snapshot
+ * classes used by Java-serialized formats must preserve their own serialized shape.
+ * Cloning behavior belongs to the {@link Snapshottable} implementation. Keep this
+ * interface a marker so implementations stay free to choose their own representation.
  */
 public interface DataSnapshot extends Serializable,Cloneable {
 }

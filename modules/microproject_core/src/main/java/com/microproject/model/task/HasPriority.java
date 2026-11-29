@@ -28,12 +28,13 @@ package com.microproject.model.task;
  * <p>{@code priority} backs {@code Field.priority}, declared in
  * {@code configuration.xml} with {@code range minimum="0" maximum="1000" step="20"}.
  * Tasks and projects default to {@code 500}. The setter stores the value unchanged and
- * neither clamps nor rounds it: the field and UI layers own range validation, and a
- * value read from a file must survive a load and save cycle as it was stored.
+ * neither clamps nor rounds it. The declared range applies to the configuration field;
+ * callers that use the setter directly must validate values themselves when they require
+ * that range.
  *
  * <p>Resource leveling reads the value. A task at {@code 1000} is never delayed by
- * leveling, and higher priorities are leveled later than lower ones. Priority never
- * changes dates on its own.
+ * leveling; the priority-based order protects higher-priority work ahead of lower-priority
+ * work. Setting a priority does not change dates by itself.
  */
 public interface HasPriority {
 	/**
