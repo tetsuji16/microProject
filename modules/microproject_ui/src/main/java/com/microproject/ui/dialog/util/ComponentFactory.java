@@ -407,6 +407,11 @@ public class ComponentFactory {
 	 * @return
 	 */
 	public static JComponent componentFor(Field field, ObjectRef objectRef, int flag) {
+		return componentFor(field, objectRef, flag, null);
+	}
+
+	/** Creates field controls with a context dedicated to their local edit lifecycle. */
+	public static JComponent componentFor(Field field, ObjectRef objectRef, int flag, FieldContext editContext) {
 		Object value = getFieldValue(field,objectRef);
 		
 		boolean readOnly = (flag & READ_ONLY) != 0;
@@ -418,7 +423,7 @@ public class ComponentFactory {
 		JComponent component = componentFor(field,value,readOnly, objectRef.getObject());
 		if (!readOnly) {
 			if (component instanceof JCheckBox) { //checkboxes update immediately on clicking
-				((JCheckBox)component).addItemListener(new FieldChangeListener(field,objectRef));
+				((JCheckBox)component).addItemListener(new FieldChangeListener(field,objectRef,editContext));
 			} else {
 				// Keep the access-control verifier on the combo box path so the public/restricted transition stays enforced.
 				if (isAccessControlPolicyField(field)){
@@ -435,13 +440,13 @@ public class ComponentFactory {
 										if(Alert.okCancel(Messages.getString("Text.resetRoles"))){
 											Project project=(Project)objectRef.getObject();
 											project.resetRoles(true);
-											field.setValue(objectRef,source,newValue,context);
+											field.setValue(objectRef,source,newValue,editContext == null ? context : editContext);
 											return true;
 										}else{
 											c.setSelectedIndex(oldValue);
 											return false;
 										}
-									}else field.setValue(objectRef,source,newValue,context);
+					}else field.setValue(objectRef,source,newValue,editContext == null ? context : editContext);
 								} catch (FieldParseException e) {//never happen
 								}
 							}
@@ -453,7 +458,7 @@ public class ComponentFactory {
 
 					});
 				}
-				else setVerifier(component,new FieldVerifier(field,objectRef, getValueFromComponent(component, field)));
+				else setVerifier(component,new FieldVerifier(field,objectRef, getValueFromComponent(component, field), editContext));
 			}
 		} else {
 			if (component instanceof JLabel) {
