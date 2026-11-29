@@ -2738,4 +2738,125 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		}
 		return result;
 	}
+	/** #1578: While Backstage is open, non-file-wide shortcuts must not affect the hidden document. */
+	@Test
+	void robotBackstageBlocksNonFileWideShortcutsAndRestoresThemOnClose() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Backstage shortcut isolation (#1578)");
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("backstage-shortcut-test", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.setName("Backstage Shortcut Test");
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project,
+			"Test project was not registered as the active document");
+
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+
+		// Select a non-name cell (e.g., Duration column) to ensure F2 would edit it
+		DocumentFrame frame = manager.getCurrentFrame();
+		SpreadSheet sheet = frame.getActiveSpreadSheet();
+		Point durationCell = null;
+		SwingUtilities.invokeAndWait(() -> {
+			// Select row 1 (first task) and column for Duration (typically index 3)
+			sheet.changeSelection(1, 3, false, false);
+			Rectangle cellRect = sheet.getCellRect(1, 3, true);
+			Point origin = sheet.getLocationOnScreen();
+			durationCell = new Point(origin.x + cellRect.x + cellRect.width / 2,
+				origin.y + cellRect.y + cellRect.height / 2);
+		});
+		assertNotNull(durationCell, "Could not locate a non-name cell");
+		robot.mouseMove(durationCell.x, durationCell.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "cell selection");
+
+		// Record initial state
+		int taskCountBefore = project.getTaskList().size();
+		boolean wasEditingBefore = sheet.isEditing();
+
+		// Open Backstage (File tab) with a real click
+		clickBackstageTab(robot);
+		GuiAcceptanceSupport.await(() -> isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage did not open");
+
+		// Press F2 (edit cell), Insert (new task), Ctrl+I (indent) while Backstage is open
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		robot.delay(100);
+		robot.keyPress(KeyEvent.VK_INSERT);
+		robot.keyRelease(KeyEvent.VK_INSERT);
+		robot.delay(100);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_I);
+		robot.keyRelease(KeyEvent.VK_I);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.delay(200);
+
+		// Verify the spreadsheet did not start editing and task count is unchanged
+		boolean editingDuringBackstage = false;
+		int taskCountDuringBackstage = -1;
+		SwingUtilities.invokeAndWait(() -> {
+			editingDuringBackstage = sheet.isEditing();
+			taskCountDuringBackstage = project.getTaskList().size();
+		});
+		assertFalse(editingDuringBackstage, "F2 while Backstage is open must not start cell editing");
+		assertEquals(taskCountBefore, taskCountDuringBackstage,
+			"Insert while Backstage is open must not add a task");
+
+		// Close Backstage with Esc
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !isShowingOnEdt(findNamedOnEdt(window, "officeBackstageOverlay")),
+			"Backstage did not close on Esc");
+		robot.delay(200);
+
+		// Press F2 again — now it should start editing the selected cell
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "F2 after Backstage close");
+		boolean editingAfterBackstage = false;
+		SwingUtilities.invokeAndWait(() -> editingAfterBackstage = sheet.isEditing());
+		assertTrue(editingAfterBackstage, "F2 after Backstage close must start cell editing");
+	}
+
+	/** Clicks the File (Backstage) tab using a physical click. */
+	private void clickBackstageTab(Robot robot) throws Exception {
+		AbstractButton fileTab = findRibbonTab(window.getRibbonPanel(), "File", "ファイル");
+		assertNotNull(fileTab, "File ribbon tab must be present");
+		assertTrue(fileTab.isShowing() && fileTab.isEnabled(), "File tab must be visible and enabled");
+		click(robot, fileTab);
+		GuiAcceptanceSupport.await(fileTab::isSelected, "File tab did not become selected");
+	}
+
+	private static List<Component> flatten(Component root) {
+		List<Component> result = new ArrayList<>();
+		result.add(root);
+		if (root instanceof Container container) {
+			for (Component child : container.getComponents()) result.addAll(flatten(child));
+		}
+		return result;
+	}
+
+	private static void writeMpoProject(Path target, String name) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool(name + " pool", undo), undo);
+		project.initialize(false, false);
+		project.setName(name);
+		MpoFileImporter exporter = new MpoFileImporter();
+		exporter.setProject(project);
+		exporter.setFileName(target.toString());
+		exporter.exportFile();
+	}
 }

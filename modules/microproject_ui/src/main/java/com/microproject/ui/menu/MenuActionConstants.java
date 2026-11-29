@@ -342,14 +342,23 @@ public interface MenuActionConstants {
 
 	public static final String ACTION_ABOUT_MICROPROJECT           = "AboutMicroProject";
 	public static final String ACTION_MICROPROJECT_DOCUMENTATION   = "MicroProjectDocumentation";
-	public static final String ACTION_MICROPROJECT	  	  = "MicroProject";
+	public static final String ACTION_MICROPROJECT      = "MicroProject";
+
+	/** File-wide actions that remain active while Backstage is open (issue #1578). */
+	public static final java.util.Set<String> FILE_WIDE_ACTIONS = java.util.Set.of(
+		ACTION_NEW_PROJECT,
+		ACTION_OPEN_PROJECT,
+		ACTION_SAVE_PROJECT,
+		ACTION_PRINT,
+		ACTION_MICROPROJECT_DOCUMENTATION
+	);
 
 
-	public static final String ACTION_CHOOSE_FILTER			  = "ChooseFilter";
-	public static final String ACTION_CHOOSE_SORT			  = "ChooseSort";
-	public static final String ACTION_CHOOSE_GROUP			  = "ChooseGroup";
+	public static final String ACTION_CHOOSE_FILTER			      = "ChooseFilter";
+	public static final String ACTION_CHOOSE_SORT			      = "ChooseSort";
+	public static final String ACTION_CHOOSE_GROUP			      = "ChooseGroup";
 
-	public static final String ACTION_PRINTPREVIEW_PRINT			  = "PrintPreviewPrint";
+	public static final String ACTION_PRINTPREVIEW_PRINT	       = "PrintPreviewPrint";
 	public static final String ACTION_PRINTPREVIEW_PDF			  = "PrintPreviewPDF";
 	public static final String ACTION_PRINTPREVIEW_FORMAT			  = "PrintPreviewFormat";
 	public static final String ACTION_PRINTPREVIEW_BACK			  = "PrintPreviewBack";

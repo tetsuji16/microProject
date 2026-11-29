@@ -789,4 +789,25 @@ class MicrosoftShortcutsRootPaneTest {
 			}
 		};
 	}
+
+	@Test
+	void fileWideActionsSetContainsExpectedActionIds() {
+		assertEquals(5, MenuActionConstants.FILE_WIDE_ACTIONS.size(),
+			"FILE_WIDE_ACTIONS must contain exactly the five file-wide actions");
+		assertTrue(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_NEW_PROJECT));
+		assertTrue(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_OPEN_PROJECT));
+		assertTrue(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_SAVE_PROJECT));
+		assertTrue(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_PRINT));
+		assertTrue(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_MICROPROJECT_DOCUMENTATION));
+		assertFalse(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_CUT),
+			"Clipboard actions must not be file-wide");
+		assertFalse(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_INSERT_TASK),
+			"Task editing actions must not be file-wide");
+		assertFalse(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_DELETE),
+			"Delete must not be file-wide");
+		assertFalse(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_INFORMATION),
+			"Information must not be file-wide");
+		assertFalse(MenuActionConstants.FILE_WIDE_ACTIONS.contains(MenuActionConstants.ACTION_UNDO),
+			"Undo must not be file-wide");
+	}
 }
