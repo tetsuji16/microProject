@@ -208,18 +208,29 @@ public final class GuiAcceptanceSupport {
 		Toolkit.getDefaultToolkit().sync();
 		FutureTask<WindowRenderSnapshot> snapshotTask = null;
 		WindowRenderSnapshot snapshot = null;
+		int inspections = 0;
+		boolean inspectionPending = false;
 		while (System.nanoTime() < deadline) {
 			if (snapshotTask == null) {
 				snapshotTask = new FutureTask<>(() -> inspectWindow(window, visibleContent, onscreenPaintCompleted));
 				EventQueue.invokeLater(snapshotTask);
 			}
-			snapshot = awaitTask(snapshotTask, deadline, description + " readiness inspection");
+			// A deadline reached while the EDT inspection is queued keeps the last
+			// completed snapshot, so the failure names the condition that never held.
+			WindowRenderSnapshot completed = awaitTaskUntil(snapshotTask, deadline, description + " readiness inspection");
+			if (completed == null) {
+				inspectionPending = true;
+				break;
+			}
+			snapshot = completed;
+			inspections++;
 			if (snapshot.ready() && System.nanoTime() < deadline) break;
 			snapshotTask = null;
 		}
 		if (snapshot == null || !snapshot.ready() || System.nanoTime() >= deadline)
 			throw new AssertionError(description + " did not become visible, rendered, and foreground-ready: paintCompleted="
-				+ paintCompleted + ", lastSnapshot=" + snapshot + ", remainingMs="
+				+ paintCompleted + ", inspections=" + inspections + ", inspectionPendingOnEdt=" + inspectionPending
+				+ ", lastSnapshot=" + snapshot + ", focus=" + focusState() + ", remainingMs="
 				+ TimeUnit.NANOSECONDS.toMillis(Math.max(0L, deadline - System.nanoTime())));
 		Toolkit.getDefaultToolkit().sync();
 		assertTrue(snapshot.windowBounds().contains(snapshot.contentBounds()),
@@ -244,6 +255,13 @@ public final class GuiAcceptanceSupport {
 	}
 
 	private static <T> T awaitTask(FutureTask<T> task, long deadline, String description) throws Exception {
+		T result = awaitTaskUntil(task, deadline, description);
+		if (result == null) throw new AssertionError(description + " exceeded the existing readiness deadline");
+		return result;
+	}
+
+	/** Waits for {@code task} until {@code deadline}; returns {@code null} when the deadline is reached first. */
+	private static <T> T awaitTaskUntil(FutureTask<T> task, long deadline, String description) throws Exception {
 		while (System.nanoTime() < deadline) {
 			long remaining = deadline - System.nanoTime();
 			try {
@@ -254,7 +272,20 @@ public final class GuiAcceptanceSupport {
 				throw new AssertionError(description + " failed", failure.getCause());
 			}
 		}
-		throw new AssertionError(description + " exceeded the existing readiness deadline");
+		return task.isDone() && !task.isCancelled() ? task.resultNow() : null;
+	}
+
+	/** Java focus state read off the EDT for a failure message; the values are only diagnostic. */
+	private static String focusState() {
+		KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		java.awt.Component owner = focus.getFocusOwner();
+		return "activeWindow=" + windowIdentity(focus.getActiveWindow())
+			+ ", focusedWindow=" + windowIdentity(focus.getFocusedWindow())
+			+ ", focusOwner=" + (owner == null ? "none" : owner.getClass().getName())
+			+ ", showingWindows=" + java.util.Arrays.stream(Window.getWindows())
+				.filter(Window::isShowing)
+				.map(candidate -> windowIdentity(candidate) + (candidate.isAlwaysOnTop() ? "[onTop]" : ""))
+				.collect(java.util.stream.Collectors.joining(","));
 	}
 
 	private static WindowRenderSnapshot inspectWindow(Window window, Component visibleContent, boolean paintCompleted) {
