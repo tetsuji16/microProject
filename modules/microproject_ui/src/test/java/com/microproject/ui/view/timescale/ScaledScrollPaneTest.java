@@ -296,6 +296,56 @@ class ScaledScrollPaneTest {
 		});
 	}
 
+	/**
+	 * Issue #1594: reopening an MPO restores the saved viewport position before the
+	 * chart has grown to the restored range. The position must not be clamped to the
+	 * narrower view, and the clamp must not be taken for the user reaching the edge.
+	 */
+	@Test
+	void workspaceViewPositionSurvivesARestoreBeforeTheViewHasGrown() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-1594-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.preserveLeftDateOnWidthResize();
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+
+			// The saved range is wider than the one the new window starts with.
+			var savedRange = (CoordinatesConverter.Workspace) coord.createWorkspace(0);
+			savedRange.setEnd(coord.getEnd() + 400L * 86_400_000L);
+			component.resizeOnTimeScaleChange = false;
+			pane.deferLeftDatePreservationUntilLayoutComplete();
+			coord.restoreWorkspace(savedRange, 0);
+			long restoredEnd = coord.getEnd();
+			int savedX = (int) Math.ceil(coord.getWidth()) - viewport.getExtentSize().width - 500;
+			assertTrue(savedX > viewport.getViewSize().width - viewport.getExtentSize().width,
+				"the saved position must lie beyond the view width before the chart grows");
+			var saved = new ScaledScrollPane.Workspace();
+			saved.viewPosition = new Point(savedX, 17);
+
+			pane.restoreWorkspace(saved, 0);
+			component.matchRange();
+			pane.validate();
+			pane.completeInitialLayout();
+
+			assertEquals(savedX, viewport.getViewPosition().x,
+				"the saved viewport position must survive the chart growing after the restore");
+			assertEquals(restoredEnd, coord.getEnd(),
+				"a clamped restore must not extend the range as if the user scrolled to the edge");
+
+			int scrolledX = savedX - 200;
+			viewport.setViewPosition(new Point(scrolledX, 0));
+			assertEquals(scrolledX, viewport.getViewPosition().x,
+				"a later user scroll must not be pulled back to the restored position");
+		});
+	}
+
 	private static void assertOriginChangeKeepsLeftDateAnchored(int initialX) {
 		var undoController = new DataFactoryUndoController();
 		var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-test", undoController);
