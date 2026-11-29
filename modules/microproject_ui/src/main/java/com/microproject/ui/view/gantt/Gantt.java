@@ -50,6 +50,7 @@ import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.network.NetworkParamsImpl;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
+import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.model.task.Project;
@@ -691,11 +692,18 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 			return false;
 		}
 		int extentWidth = viewport.getExtentSize().width;
-		// The time-scale notification resizes the view before the position is set.
+		// The view is resized to the grown range before the position is set.
 		growRangeToCentre(coord, date, extentWidth);
-		var position = viewport.getViewPosition();
-		position.x = centredViewX(coord.toX(date), extentWidth, Math.max(getWidth(), getDrawingWidth()));
-		viewport.setViewPosition(position);
+		synchronizeViewportSize();
+		int x = centredViewX(coord.toX(date), extentWidth, Math.max(getWidth(), getDrawingWidth()));
+		if (viewport.getParent() instanceof ScaledScrollPane pane) {
+			// Replaces any left-edge restore the range change left pending.
+			pane.scrollToViewX(x);
+		} else {
+			var position = viewport.getViewPosition();
+			position.x = x;
+			viewport.setViewPosition(position);
+		}
 		return true;
 	}
 
