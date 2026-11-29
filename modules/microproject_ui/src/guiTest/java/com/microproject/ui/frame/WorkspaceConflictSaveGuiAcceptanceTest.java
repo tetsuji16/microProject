@@ -331,14 +331,16 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		Point windowOrigin = onEdt(window::getLocationOnScreen);
 		int resizeX = windowOrigin.x + oldWidth - 1;
 		int resizeY = windowOrigin.y + onEdt(window::getHeight) / 2;
+		// The window can already fill the 1024-pixel reference display, so the
+		// right edge is dragged inwards; there is no room to drag it outwards.
 		robot.mouseMove(resizeX, resizeY);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		for (int step = 1; step <= 9; step++)
-			robot.mouseMove(resizeX + step * 10, resizeY);
+			robot.mouseMove(resizeX - step * 10, resizeY);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical window-edge resize after Gantt restore");
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> window.getWidth() >= oldWidth + 50),
-			"the physical window-edge drag did not widen the application window");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> window.getWidth() <= oldWidth - 50),
+			"the physical window-edge drag did not narrow the application window");
 		int resizedWindowWidth = onEdt(window::getWidth);
 		awaitStableViewport(robot, reopenedView);
 		double leftAfterLaterResize = onEdt(() -> {
