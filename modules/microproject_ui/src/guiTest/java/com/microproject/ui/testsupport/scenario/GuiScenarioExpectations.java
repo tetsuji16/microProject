@@ -260,8 +260,7 @@ final class GuiScenarioExpectations {
 		state.put("undo", undo);
 		Map<String, Object> dates = new LinkedHashMap<>();
 		dates.put("start", ProjectStateSnapshot.isoUtc(project.getStart()));
-		// The project end is not compared yet: an MPO reload computes it before the saved task
-		// schedules are restored (issue #1564).
+		dates.put("end", ProjectStateSnapshot.isoUtc(project.getEnd()));
 		state.put("tasks", ProjectStateSnapshot.tasks(project));
 		state.put("project", dates);
 		ObjectNode node = MAPPER.valueToTree(state);

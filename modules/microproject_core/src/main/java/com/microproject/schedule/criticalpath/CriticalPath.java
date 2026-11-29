@@ -293,8 +293,40 @@ public class CriticalPath implements SchedulingAlgorithm {
 		getFreshCalculationStateCount(); // For next time;
 	}
 
-	/** Recomputes deferred late dates on the first observable late-date read. */
-	public synchronized void ensureLateDatesCurrent() {
+	/**
+	 * Recomputes the project end from the finish sentinel after task schedules have been
+	 * restored (e.g. from an MPO sidecar). This runs a forward pass with {@code assign=false}
+	 * so that task {@code CURRENT} schedules are not modified, but the finish sentinel's
+	 * early finish is computed from the restored task schedules. The project start is
+	 * preserved as it was set by the project header logic (issue #1562).
+	 */
+	public synchronized void recomputeProjectEndFromRestoredSchedules() {
+		if (project.getTaskList().isEmpty()) {
+			return;
+		}
+		rebuildBoundaryDependencyIndexes();
+		Task beginSentinel = getBeginSentinel(true);
+		Task endSentinel = getEndSentinel(true);
+		long firstBoundary = project.getStartConstraint();
+		context = new TaskSchedule.CalculationContext();
+		context.stateCount = getNextCalculationStateCount();
+		context.honorRequiredDates = isHonorRequiredDates();
+		context.forward = true;
+		context.boundary = firstBoundary;
+		context.sentinel = endSentinel;
+		context.sentinelDependencyIndex = sentinelDependencyIndex(endSentinel);
+		context.earlyOnly = false;
+		context.assign = false; // do not modify task CURRENT schedules
+		context.scheduleType = TaskSchedule.Kind.EARLY;
+		context.pass = 0;
+		doPass(beginSentinel, context);
+		// Update only the project end from the finish sentinel; keep the project start as-is.
+		project.setEnd(endSentinel.getEarlyFinish());
+		getFreshCalculationStateCount();
+	}
+
+		/** Recomputes deferred late dates on the first observable late-date read. */
+		public synchronized void ensureLateDatesCurrent() {
 		if (!lateDatesDirty || calculationInProgress || suspendUpdates || context == null || lateDateBeginSentinel == null)
 			return;
 		calculationInProgress = true;
