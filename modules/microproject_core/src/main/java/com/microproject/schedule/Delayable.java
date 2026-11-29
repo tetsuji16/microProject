@@ -32,8 +32,8 @@ import java.io.Serializable;
  * ({@code duration="true"}); {@code levelingDelay} comes from {@link CanBeLeveled}.
  * Both are milliseconds and both are persisted.
  *
- * <p>{@link #calcTotalDelay()} returns the sum that scheduling applies, so callers
- * that need the effective shift must use it rather than reading either field alone.
+ * <p>{@link #calcTotalDelay()} returns the combined millisecond delay. Callers that
+ * need both delays together should use it rather than reading either field alone.
  *
  * <p>The interface extends {@link Serializable} because implementations are stored in
  * MPO and POD streams. {@code DelayableImpl} keeps its class name,

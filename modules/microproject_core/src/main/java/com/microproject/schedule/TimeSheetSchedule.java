@@ -32,9 +32,9 @@ package com.microproject.schedule;
  * {@code Field.percentComplete} ({@code 0..1}, step {@code 0.05}, summed as
  * {@code This}), and {@code Field.complete}.
  *
- * <p>These accessors change progress values only. They do not schedule; the caller
- * that commits the edit owns the recalculation and the undo/notification publication
- * that follows.
+ * <p>These accessors record progress inputs; implementations may update related actual
+ * values. They do not run the scheduling calculation. The caller that commits the edit
+ * owns any recalculation, undo, and notification publication that follows.
  */
 public interface TimeSheetSchedule {
 	long getRemainingDuration();

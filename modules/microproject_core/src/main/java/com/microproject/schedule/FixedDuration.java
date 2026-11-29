@@ -31,7 +31,8 @@ import com.microproject.util.Alert;
 /**
  * Scheduling rule for a fixed-duration task.
  *
- * <p>Duration stays where the user put it and the dependent quantity moves:
+ * <p>For ordinary adjustments, duration is the fixed quantity and the dependent
+ * quantity moves:
  *
  * <table><caption>Adjustments</caption>
  * <tr><th>Revised</th><th>Recalculated</th></tr>

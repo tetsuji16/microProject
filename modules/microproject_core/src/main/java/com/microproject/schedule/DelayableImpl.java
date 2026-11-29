@@ -33,9 +33,9 @@ import com.microproject.util.ErrorLogger;
  * {@link Duration#millis(long)}, which strips encoded unit bits, so the result is the
  * plain millisecond sum that scheduling applies.
  *
- * <p>An implausible stored {@code delay} above {@value #DELAY_MAX} milliseconds is
- * dropped to {@code 0} and logged once instead of being applied, because a corrupt
- * value would shift a task by centuries. The leveling delay is not range-checked.
+ * <p>The two-argument constructor drops a {@code delay} above {@value #DELAY_MAX}
+ * milliseconds to {@code 0} and logs it once. It does not range-check the leveling
+ * delay.
  *
  * <p>The field names {@code delay} and {@code levelingDelay} and
  * {@code serialVersionUID} are part of the persisted stream contract; keep them when

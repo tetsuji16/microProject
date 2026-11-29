@@ -31,7 +31,8 @@ import com.microproject.i18n.Messages;
 /**
  * Scheduling rule for a fixed-units task, where {@code Work = Units * Duration}.
  *
- * <p>Units stay where the user put them and the dependent quantity moves:
+ * <p>For ordinary adjustments, units are the fixed quantity and the dependent
+ * quantity moves:
  *
  * <table><caption>Adjustments</caption>
  * <tr><th>Revised</th><th>Recalculated</th></tr>

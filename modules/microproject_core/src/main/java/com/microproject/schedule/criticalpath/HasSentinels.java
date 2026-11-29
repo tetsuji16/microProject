@@ -28,11 +28,11 @@ import com.microproject.model.task.Task;
 /**
  * Contract for the boundary conditions the scheduling algorithm installs on a project.
  *
- * <p>A project owns a sentinel dependency at the start and at the end of its task
- * graph. Every task is linked to them so the project's start and end constraints reach
- * the forward and backward passes: {@code addStartSentinelDependency} and
- * {@code addEndSentinelDependency} run when a task joins the project, and the
- * {@code remove...} variants report whether the dependency was present.
+ * <p>A project owns start and end sentinels at the boundaries of its task graph.
+ * Boundary tasks without predecessors receive a start-sentinel dependency, and tasks
+ * without successors receive an end-sentinel dependency. These links carry the
+ * project's constraints into the forward and backward passes. The add methods install
+ * the corresponding link, and the remove methods report whether a link was present.
  *
  * <p>{@code setStartConstraint} and {@code setEndConstraint} set the dates those
  * sentinels enforce. {@code setForward} selects the pass direction: forward computes

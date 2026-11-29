@@ -33,7 +33,8 @@ package com.microproject.schedule;
  * cleared when the result is cleared, so ordinary editing code must not treat it as a
  * user-entered field.
  *
- * <p>The value reaches scheduling only through {@link Delayable#calcTotalDelay()}.
+ * <p>Task scheduling applies this value directly as a work-calendar shift. Consumers
+ * that combine it with the user delay use {@link Delayable#calcTotalDelay()}.
  */
 public interface CanBeLeveled {
     long getLevelingDelay();
