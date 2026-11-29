@@ -26,12 +26,34 @@ package com.microproject.view.configuration;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.xml.sax.helpers.AttributesImpl;
+
+import com.microproject.configuration.Dictionary;
+import com.microproject.i18n.Messages;
 
 class BarStylesTest {
+	@Test
+	void digesterFactoryReusesTheConfiguredBarStyles() {
+		AttributesImpl attributes = new AttributesImpl();
+		attributes.addAttribute("", "id", "id", "CDATA", "Styles.Bar.standard");
+
+		Object created = new BarStylesFactory().createObject(attributes);
+
+		assertNotNull(created, "view.xml must still resolve Styles.Bar.standard");
+		assertSame(Dictionary.get(BarStyles.category, Messages.getString("Styles.Bar.standard")), created);
+		BarStyles styles = (BarStyles) created;
+		assertEquals("Styles.Bar.standard", styles.getId());
+		assertTrue(styles.getRows().size() > 10, "digester must still add every configured style");
+		assertNotNull(styles.getRows().get(0).getBarFormat(), "formatId must still resolve to a BarFormat");
+	}
+
 	@Test
 	void evaluatesOnlyStylesInTheRequestedRenderingCategory() {
 		BarStyles styles = new BarStyles();

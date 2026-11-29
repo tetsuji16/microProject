@@ -33,6 +33,7 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.view.configuration.CellFormat;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.view.style.CellStyleRendering;
 
 
 /**
@@ -45,8 +46,8 @@ public class CellUtility {
 		CellFormat cellFormat=model.getCellProperties(node);
 		boolean editingThisCell = table.isEditing() && table.getEditingRow() == row && table.getEditingColumn() == column;
 		boolean activeCell = isActiveCell(table, row, column, hasFocus);
-		Color foreground=cellFormat.getForegroundObject();
-		Color background=cellFormat.getBackgroundObject();
+		Color foreground=CellStyleRendering.foreground(cellFormat);
+		Color background=CellStyleRendering.background(cellFormat);
 		Color resolvedForeground=SpreadsheetAppearanceSupport.resolveForeground(foreground);
 		Color resolvedBackground=SpreadsheetAppearanceSupport.resolveBodyBackground(background, row);
 		component.setForeground(resolvedForeground);
@@ -88,9 +89,9 @@ public class CellUtility {
 	}
 
 	public static void setAppearance(CellFormat format, JComponent component){
-		Color foreground=format.getForegroundObject();
+		Color foreground=CellStyleRendering.foreground(format);
 		component.setForeground(SpreadsheetAppearanceSupport.resolveForeground(foreground));
-		Color background=format.getBackgroundObject();
+		Color background=CellStyleRendering.background(format);
 		component.setBackground(SpreadsheetAppearanceSupport.resolveBodyBackground(background, 0));
 		component.setBorder(FlatUiSupport.tableCellBorder());
 //			if (!model.isRowEditable(row))
