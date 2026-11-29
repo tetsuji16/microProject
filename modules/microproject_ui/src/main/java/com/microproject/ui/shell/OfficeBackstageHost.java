@@ -8,6 +8,7 @@ import java.awt.Component;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,8 +36,12 @@ final class OfficeBackstageHost implements RibbonBackstageHost {
 	private ComponentAdapter resizeListener;
 
 	OfficeBackstageHost(JFrame frame, JComponent header) {
+		this(frame.getRootPane(), header);
+	}
+
+	OfficeBackstageHost(JRootPane rootPane, JComponent header) {
 		this.header = header;
-		this.rootPane = frame.getRootPane();
+		this.rootPane = rootPane;
 		this.layeredPane = rootPane.getLayeredPane();
 	}
 
@@ -53,6 +58,12 @@ final class OfficeBackstageHost implements RibbonBackstageHost {
 		overlay.setBackground(backstageView.getBackground());
 		overlay.add(backstageView);
 		overlay.putClientProperty("microproject.backstage.view", backstageView);
+		// Swing sends a mouse event to the topmost component that listens for it. Without
+		// listeners here, pointer events over empty Backstage areas fall through to the ribbon
+		// underneath, which then shows its tooltips and hover states.
+		MouseAdapter swallow = new MouseAdapter() { };
+		overlay.addMouseListener(swallow);
+		overlay.addMouseMotionListener(swallow);
 		resizeListener = new ComponentAdapter() {
 			@Override public void componentResized(ComponentEvent event) { layoutOverlay(); }
 			@Override public void componentMoved(ComponentEvent event) { layoutOverlay(); }
