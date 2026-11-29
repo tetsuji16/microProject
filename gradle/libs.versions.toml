@@ -9,14 +9,14 @@ jcl-over-slf4j = "2.0.20"
 flatlaf = "3.8"
 groovy = "5.0.8"
 openpdf = "3.0.6"
-radiance = "4.5.0"
 jakarta-jaxb-api = "4.0.5"
 jaxb-runtime = "4.0.9"
+jackson = "2.23.0"
+jackson-annotations = "2.23"
 jackson3 = "3.1.7"
 jfreechart = "1.5.6"
 netbeans = "RELEASE320"
 mpxj = "16.11.0"
-pdfbox = "3.0.8"
 poi = "6.0.0"
 slf4j = "2.0.20"
 slf4j-simple = "2.0.20"
@@ -38,10 +38,11 @@ flatlaf = { module = "com.formdev:flatlaf", version.ref = "flatlaf" }
 flatlaf-extras = { module = "com.formdev:flatlaf-extras", version.ref = "flatlaf" }
 groovy = { module = "org.apache.groovy:groovy", version.ref = "groovy" }
 openpdf = { module = "com.github.librepdf:openpdf", version.ref = "openpdf" }
-radiance-neon = { module = "org.pushing-pixels:radiance-neon", version.ref = "radiance" }
-radiance-trident = { module = "org.pushing-pixels:radiance-trident", version.ref = "radiance" }
 jakarta-jaxb-api = { module = "jakarta.xml.bind:jakarta.xml.bind-api", version.ref = "jakarta-jaxb-api" }
 jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version.ref = "jaxb-runtime" }
+jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jackson-annotations" }
+jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jackson" }
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 jackson3-core = { module = "tools.jackson.core:jackson-core", version.ref = "jackson3" }
 jackson3-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson3" }
 jfreechart = { module = "org.jfree:jfreechart", version.ref = "jfreechart" }
@@ -51,7 +52,6 @@ log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "lo
 log4j-to-slf4j = { module = "org.apache.logging.log4j:log4j-to-slf4j", version.ref = "log4j" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-bom" }
 mpxj = { module = "net.sf.mpxj:mpxj", version.ref = "mpxj" }
-pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 poi = { module = "org.apache.poi:poi", version.ref = "poi" }
 poi-ooxml = { module = "org.apache.poi:poi-ooxml", version.ref = "poi" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
