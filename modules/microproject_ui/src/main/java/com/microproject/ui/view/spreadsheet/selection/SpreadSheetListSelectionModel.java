@@ -29,38 +29,42 @@ import javax.swing.ListSelectionModel;
 import com.microproject.ui.view.spreadsheet.selection.event.SpreadSheetNodeSelectionListener;
 
 /**
- *
+ * List selection model for the spreadsheet that delegates to a
+ * {@link SpreadSheetSelectionModel} and optionally attaches a node selection
+ * listener for row selection. The serialVersionUID is part of the persisted
+ * format contract and must not be changed.
  */
 public class SpreadSheetListSelectionModel extends DefaultListSelectionModel {
-	private static final long serialVersionUID = -2476392997297902195L;
-	protected SpreadSheetSelectionModel selectionModel;
-	protected boolean row;
-	/**
-	 * 
-	 */
-	public SpreadSheetListSelectionModel(SpreadSheetSelectionModel selectionModel,boolean row) {
-		super();
-		this.selectionModel=selectionModel;
-		this.row=row;
-		if (row) addListSelectionListener(new SpreadSheetNodeSelectionListener());
-	}
 
-	public SpreadSheetSelectionModel getSelectionModel() {
-		return selectionModel;
-	}
-	
-	public ListSelectionModel getOtherListSelectionModel() {
-		return selectionModel.getSelection(!row);
-	}
-	
-	public boolean isRow() {
-		return row;
-	}
-	
+    private static final long serialVersionUID = -2476392997297902195L;
 
-	
+    protected final SpreadSheetSelectionModel selectionModel;
+    protected final boolean row;
 
-	
+    /**
+     * Creates a list selection model for the given spreadsheet selection model.
+     *
+     * @param selectionModel the backing spreadsheet selection model
+     * @param row true for row selection, false for column selection
+     */
+    public SpreadSheetListSelectionModel(SpreadSheetSelectionModel selectionModel, boolean row) {
+        super();
+        this.selectionModel = selectionModel;
+        this.row = row;
+        if (row) {
+            addListSelectionListener(new SpreadSheetNodeSelectionListener());
+        }
+    }
 
+    public SpreadSheetSelectionModel getSelectionModel() {
+        return selectionModel;
+    }
+
+    public ListSelectionModel getOtherListSelectionModel() {
+        return selectionModel.getSelection(!row);
+    }
+
+    public boolean isRow() {
+        return row;
+    }
 }
-
