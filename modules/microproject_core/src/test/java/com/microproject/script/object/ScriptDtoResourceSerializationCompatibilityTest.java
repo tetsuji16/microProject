@@ -79,19 +79,26 @@ class ScriptDtoResourceSerializationCompatibilityTest {
 	}
 
 	@Test
-	void descriptorsKeepTheirClassNamesUidsAndFields() {
-		assertDescriptor(LiteResource.class, 17283034467183L,
+	void descriptorsKeepTheirClassNamesUidsAndFields() throws Exception {
+		assertDescriptor(LiteResource.class, "com.microproject.script.object.LiteResource", 17283034467183L,
 			Map.of("id", long.class, "parentId", long.class, "field", List.class, "txt", String.class));
-		assertDescriptor(LiteResourcePool.class, 1728302211991283L,
+		assertDescriptor(LiteResourcePool.class, "com.microproject.script.object.LiteResourcePool", 1728302211991283L,
 			Map.of("id", long.class, "name", String.class, "resources", List.class));
-		assertDescriptor(LiteUser.class, 172830444211283L,
+		assertDescriptor(LiteUser.class, "com.microproject.script.object.LiteUser", 172830444211283L,
 			Map.of("id", long.class, "lastLogin", long.class, "email", String.class, "license", String.class,
 				"licenseOpt", String.class, "name", String.class));
-		assertDescriptor(ReportData.class, 7661171774472765421L, Map.of("field", ArrayList.class));
-		assertDescriptor(TimeWindow.class, 188292819192063L,
+		assertDescriptor(ReportData.class, "com.microproject.script.object.ReportData", 7661171774472765421L,
+			Map.of("field", ArrayList.class));
+		assertDescriptor(TimeWindow.class, "com.microproject.script.object.TimeWindow", 188292819192063L,
 			Map.of("id", int.class, "s", long.class, "e", long.class));
-		assertDescriptor(ValueBar.class, 172830273911283L, Map.of("w", double.class, "ct", double.class));
-		assertDescriptor(Bar.class, 1728300029211283L, Map.of("s", long.class, "e", long.class));
+		assertDescriptor(ValueBar.class, "com.microproject.script.object.ValueBar", 172830273911283L,
+			Map.of("w", double.class, "ct", double.class));
+		assertDescriptor(Bar.class, "com.microproject.script.object.Bar", 1728300029211283L,
+			Map.of("s", long.class, "e", long.class));
+
+		assertEquals(ArrayList.class, ReportData.class.getDeclaredField("field").getType());
+		assertEquals("java.util.ArrayList<java.util.List<java.lang.Object>>",
+			ReportData.class.getDeclaredField("field").getGenericType().getTypeName());
 	}
 
 	@Test
@@ -197,14 +204,25 @@ class ScriptDtoResourceSerializationCompatibilityTest {
 		}
 	}
 
-	private static void assertDescriptor(Class<?> type, long expectedUid, Map<String, Class<?>> expectedFields) {
+	private static void assertDescriptor(Class<?> type, String expectedClassName, long expectedUid,
+			Map<String, Class<?>> expectedFields) {
 		ObjectStreamClass descriptor = ObjectStreamClass.lookup(type);
 		assertNotNull(descriptor, type.getName() + " must stay serializable");
+		assertEquals(expectedClassName, descriptor.getName(), type.getName() + " class name");
 		assertEquals(expectedUid, descriptor.getSerialVersionUID(), type.getName() + " serialVersionUID");
 		Map<String, Class<?>> actual = new LinkedHashMap<>();
 		for (ObjectStreamField field : descriptor.getFields())
 			actual.put(field.getName(), field.getType());
 		assertEquals(expectedFields, actual, type.getName() + " serialized fields");
 		assertTrue(actual.keySet().equals(expectedFields.keySet()), type.getName() + " field names");
+		for (Map.Entry<String, Class<?>> expectedField : expectedFields.entrySet()) {
+			try {
+				assertEquals(expectedField.getValue(), type.getDeclaredField(expectedField.getKey()).getType(),
+					type.getName() + "." + expectedField.getKey() + " declared type");
+			}
+			catch (NoSuchFieldException exception) {
+				throw new AssertionError(type.getName() + " missing declared field " + expectedField.getKey(), exception);
+			}
+		}
 	}
 }
