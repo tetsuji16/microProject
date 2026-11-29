@@ -861,6 +861,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		AbstractButton previewButton = findCommandButton(window.getRibbonPanel(), "RibbonPrintPreview", robot);
 		Component printPage = findNamedOnEdt(window, "officeBackstagePrintPage");
 		assertNotNull(printPage, "File > Print did not show the Backstage Print page");
+		GuiAcceptanceSupport.awaitBackstagePrintPreviewReady(robot, window);
 		JSpinner copies = (JSpinner) findNamedOnEdt(window, "officeBackstagePrintCopies");
 		assertNotNull(copies, "Backstage Print page has no copies field");
 		SwingUtilities.invokeAndWait(() -> copies.setValue(3));
