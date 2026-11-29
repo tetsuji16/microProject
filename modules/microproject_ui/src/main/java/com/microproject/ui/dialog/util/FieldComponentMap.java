@@ -35,6 +35,7 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.layout.FormRowBuilder;
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
+import com.microproject.field.FieldContext;
 import com.microproject.field.ObjectRef;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -52,9 +53,15 @@ public class FieldComponentMap implements ObjectRef {
 	private Map<String, JComponent> map = new HashMap<>();
 	private FieldDialog fieldDialog;
 	private NodeModelDataFactory dataFactory;
+	private FieldContext editContext;
 
 	public FieldComponentMap(Object object) {
+		this(object, null);
+	}
+
+	public FieldComponentMap(Object object, FieldContext editContext) {
 		this.object = object;
+		this.editContext = editContext;
 		setDataFactoryFromObject(object);
 	}
 	
@@ -80,7 +87,7 @@ public class FieldComponentMap implements ObjectRef {
 		JComponent component = map.get(fieldId);
 		if (component == null) {
 			Field field = Configuration.getFieldFromId(fieldId);
-			component = ComponentFactory.componentFor(field,this, flag);
+			component = ComponentFactory.componentFor(field,this, flag, editContext);
 			map.put(fieldId,component);
 		}
 		return component;

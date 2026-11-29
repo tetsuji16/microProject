@@ -110,6 +110,13 @@ public final class SheetTextStyles {
         return styles.get(SheetTextStyleCategory.ALL);
     }
 
+    /** Resolves the format for a rendered task or resource; other values have no category format. */
+    public static SheetTextFormat resolve(Object object) {
+        if (object instanceof Task task) return resolve(task);
+        if (object instanceof Resource resource) return resolve(resource);
+        return null;
+    }
+
     /**
      * Resolves the applicable sheet text format for a resource.
      * Priority: OVERALLOCATED_RESOURCES > ALL_RESOURCES.

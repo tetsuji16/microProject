@@ -60,6 +60,7 @@ public class SpreadSheetRowHeaderRenderer extends DefaultTableCellRenderer  impl
 			component=(JLabel)super.getTableCellRendererComponent(table, value, isSelected,hasFocus, row, column);
 			active = table.getSelectedRow() == row;
 			FlatUiSupport.applyTableHeaderCellStyle(component, isSelected, active);
+			SheetTextStyleRendererSupport.applyTitles(component, table);
 		}
 		Border baseBorder = active ? FlatUiSupport.spreadsheetActiveCellBorder() : FlatUiSupport.tableHeaderBorder();
 		component.setBorder(baseBorder);

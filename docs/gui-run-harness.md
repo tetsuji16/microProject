@@ -122,6 +122,7 @@ open by a step is recorded as `dialog` and closed with Escape (at most twice).
 | `summary-span` | a summary task starts with its earliest child and ends with its latest child |
 | `fs-order` | with a finish-to-start link of lag 0, the later task does not start before the earlier one ends |
 | `outline-shape` | outline levels are at least 1 and never more than one deeper than the row above |
+| `ribbon-height` | the ribbon keeps the height it first had in the same display state (display mode, and whether the command bands are shown); collapsing with Ctrl+F1 changes the state, so it is not a violation. Every `step` event also records the state and height as `ribbon` |
 | `save-reload` | after all steps, saving as MPO and reloading gives the same task state and project start and end (as `saveReload`) |
 | `undo-all` | after all steps, Ctrl+Z until nothing can be undone (at most twice the step count) restores the first state |
 
@@ -132,7 +133,7 @@ minutes, and only a violation of the same id counts. Files are written to `<arti
 - `summary.json`: one entry per seed: `violation` (id or `null`), `step`, `detail`, `minimalSteps`, `shrinkRuns`.
 - `seed-<n>/repro.json` and `seed-<n>/minimal.json`: scenarios in the format above. They list the steps that ran (refused
   steps left out, closed dialogs written as `dialog` steps) and end with an `invariant` step for `summary-span`,
-  `fs-order`, `outline-shape`, `save-reload` and `undo-all`. `no-uncaught` and `no-severe-log` fail in any scenario run
+  `fs-order`, `outline-shape`, `ribbon-height`, `save-reload` and `undo-all`. `no-uncaught` and `no-severe-log` fail in any scenario run
   on their own; `no-edt-stall` and `no-stuck-dialog` have no replay step.
 
 To keep a found bug as a regression test, fix it, then copy `minimal.json` into `src/guiTest/resources/scenarios/` under

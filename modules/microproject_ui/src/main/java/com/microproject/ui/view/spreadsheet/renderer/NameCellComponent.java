@@ -41,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.border.Border;
 import javax.swing.text.JTextComponent;
 
+import com.microproject.model.format.SheetTextStyles;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -217,7 +218,8 @@ public class NameCellComponent extends JPanel {
 			setLeaf(node.isVoid());
 		}
 		FontManager.setComponentFont(model.getCellProperties(node), this);
-		TaskFontStyle.apply(this, node.getNode() == null ? null : node.getNode().getImpl(), isSelected);
+		TaskFontStyle.apply(this, node.getNode() == null ? null : node.getNode().getImpl(), isSelected,
+			SheetTextStyles.resolve(node.getNode() == null ? null : node.getNode().getImpl()));
 	}
 	public static NameCellComponent getInstance() {
 		NameCellComponent instance = new NameCellComponent();
@@ -305,7 +307,8 @@ public class NameCellComponent extends JPanel {
 			component.setLeaf(node.isVoid());
 		}
 		FontManager.setComponentFont(format,component);
-		TaskFontStyle.apply(component, node.getNode() == null ? null : node.getNode().getImpl(), false);
+		TaskFontStyle.apply(component, node.getNode() == null ? null : node.getNode().getImpl(), false,
+			SheetTextStyles.resolve(node.getNode() == null ? null : node.getNode().getImpl()));
 		return component;
 	}
 

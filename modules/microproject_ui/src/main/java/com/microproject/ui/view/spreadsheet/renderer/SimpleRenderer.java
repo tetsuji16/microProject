@@ -46,6 +46,7 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.field.Field;
 import com.microproject.field.FieldConverter;
 import com.microproject.model.task.ScheduleDiagnosticsService;
+import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.task.Task;
 import com.microproject.preference.GlobalPreferences;
 
@@ -87,7 +88,7 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 				FontManager.setComponentFont(model.getCellProperties(model.getNode(row)),component);
 				GraphicNode node = model.getNode(row);
 				Object impl = node == null || node.getNode() == null ? null : node.getNode().getImpl();
-				TaskFontStyle.apply(component, impl, isSelected);
+				TaskFontStyle.apply(component, impl, isSelected, SheetTextStyles.resolve(impl));
 				diagnostic = diagnosticFor(impl, fieldIdInColumn(table, model, column));
 			}
 		}
