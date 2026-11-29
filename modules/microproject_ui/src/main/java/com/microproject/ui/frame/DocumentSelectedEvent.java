@@ -87,7 +87,8 @@ public class DocumentSelectedEvent extends EventObject {
 		return current;
 	}
 	/**
-	 * @return Returns the previous.
+	 * @return the frame reported as current when the preceding event object was constructed, or
+	 * {@code null} when no event object has been constructed yet
 	 */
 	public DocumentFrame getPrevious() {
 		return previous;
