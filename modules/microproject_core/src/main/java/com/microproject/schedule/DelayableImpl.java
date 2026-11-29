@@ -26,6 +26,21 @@ package com.microproject.schedule;
 import com.microproject.datatype.Duration;
 import com.microproject.util.ErrorLogger;
 
+/**
+ * Default {@link Delayable}: a user delay plus a leveling delay, both in milliseconds.
+ *
+ * <p>{@link #calcTotalDelay()} adds the two values after passing each through
+ * {@link Duration#millis(long)}, which strips encoded unit bits, so the result is the
+ * plain millisecond sum that scheduling applies.
+ *
+ * <p>An implausible stored {@code delay} above {@value #DELAY_MAX} milliseconds is
+ * dropped to {@code 0} and logged once instead of being applied, because a corrupt
+ * value would shift a task by centuries. The leveling delay is not range-checked.
+ *
+ * <p>The field names {@code delay} and {@code levelingDelay} and
+ * {@code serialVersionUID} are part of the persisted stream contract; keep them when
+ * refactoring this class.
+ */
 public class DelayableImpl implements Delayable, Cloneable {
 	private static final long serialVersionUID = -7232636743385341302L;
 
@@ -46,9 +61,7 @@ public class DelayableImpl implements Delayable, Cloneable {
 		this.levelingDelay = levelingDelay;
 	}
 	
-    /**
-	 * 
-	 */
+	/** Creates a delayable with no user delay and no leveling delay. */
 	public DelayableImpl() {
 		delay = 0;
 		levelingDelay = 0;

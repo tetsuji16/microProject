@@ -26,7 +26,19 @@ package com.microproject.schedule;
 import java.util.EventListener;
 
 /**
+ * Listener for schedule changes published by {@link ScheduleEventManager}.
  *
+ * <p>{@code ScheduleEventManager} keeps listeners in a copy-on-write list and
+ * dispatches to a snapshot of it, so a listener may add or remove listeners from
+ * inside the callback. Events raised while a batch is open can be deferred and are
+ * then dispatched once, so a listener must treat {@code scheduleChanged} as "state in
+ * this event's scope changed" and re-read the model instead of assuming the callback
+ * runs synchronously with the edit that caused it.
+ *
+ * <p>{@link ScheduleEvent} carries a type ({@code ACTUAL}, {@code BASELINE}, or
+ * {@code SCHEDULE}), the changed object, which may be {@code null} for a project-wide
+ * change, and for baseline events the snapshot id plus whether that snapshot still has
+ * to be saved. A listener must not assume a non-null object.
  */
 public interface ScheduleEventListener extends EventListener {
 	void scheduleChanged(ScheduleEvent evt);
