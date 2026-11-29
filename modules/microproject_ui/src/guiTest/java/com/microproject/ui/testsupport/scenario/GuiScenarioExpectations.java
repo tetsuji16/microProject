@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,6 +53,10 @@ final class GuiScenarioExpectations {
 	private static final Pattern BY_ROW = Pattern.compile("^(?:task#|row#)(\\d+)\\.(\\w+)$");
 	private static final Pattern BY_GANTT_ROW = Pattern.compile("^ganttRow#(\\d+)\\.(\\w+)$");
 	private static final double NUMBER_TOLERANCE = 1e-6;
+	/** Expected value of {@code gantt.leftEdge} meaning "the same as when the Gantt was last checked". */
+	static final String UNCHANGED = "unchanged";
+	/** The visible Gantt left edge, in milliseconds, at the last Gantt expectation of each window. */
+	private static final Map<GuiProjectWindow, Long> LAST_LEFT_EDGE = new WeakHashMap<>();
 
 	private GuiScenarioExpectations() {
 	}
@@ -66,12 +71,36 @@ final class GuiScenarioExpectations {
 		GuiAcceptanceSupport.runOnEdtWithTimeout(() -> {
 			for (Map.Entry<String, JsonNode> entry : expect.properties()) {
 				JsonNode actual = actual(window, entry.getKey());
-				if (!matches(entry.getKey(), entry.getValue(), actual)) {
+				boolean holds = isUnchangedLeftEdge(entry.getKey(), entry.getValue())
+					? leftEdgeUnchanged(window) : matches(entry.getKey(), entry.getValue(), actual);
+				if (entry.getKey().startsWith("gantt.")) rememberLeftEdge(window);
+				if (!holds) {
 					mismatches.add(new Mismatch(entry.getKey(), entry.getValue(), actual));
 				}
 			}
 		}, "scenario expectation read");
 		return mismatches;
+	}
+
+	private static boolean isUnchangedLeftEdge(String path, JsonNode expected) {
+		return path.equals("gantt.leftEdge") && expected.isTextual() && UNCHANGED.equals(expected.asText());
+	}
+
+	/** True when the left edge moved by at most one pixel since the window's last Gantt expectation. */
+	private static boolean leftEdgeUnchanged(GuiProjectWindow window) {
+		Long previous = LAST_LEFT_EDGE.get(window);
+		DocumentFrame frame = window.manager().getCurrentFrame();
+		Map<String, Object> gantt = frame == null ? null : GuiStateSnapshot.gantt(frame);
+		if (previous == null || gantt == null) return false;
+		var coord = frame.getGanttView().getGantt().getCoord();
+		double onePixel = Math.abs(coord.toTime(1) - coord.toTime(0));
+		return Math.abs((Long) gantt.get("leftEdgeMillis") - previous) <= onePixel;
+	}
+
+	private static void rememberLeftEdge(GuiProjectWindow window) {
+		DocumentFrame frame = window.manager().getCurrentFrame();
+		Map<String, Object> gantt = frame == null ? null : GuiStateSnapshot.gantt(frame);
+		if (gantt != null) LAST_LEFT_EDGE.put(window, (Long) gantt.get("leftEdgeMillis"));
 	}
 
 	private static boolean matches(String path, JsonNode expected, JsonNode actual) {
@@ -86,7 +115,7 @@ final class GuiScenarioExpectations {
 	}
 
 	private static boolean isDatePath(String path) {
-		return path.equals("gantt.leftEdge") || path.endsWith(".start") || path.endsWith(".end");
+		return path.equals("gantt.leftEdge") || path.equals("gantt.centre") || path.endsWith(".start") || path.endsWith(".end");
 	}
 
 	private static JsonNode actual(GuiProjectWindow window, String path) {
@@ -123,6 +152,11 @@ final class GuiScenarioExpectations {
 			case "gantt.leftEdge" -> {
 				Map<String, Object> gantt = frame == null ? null : GuiStateSnapshot.gantt(frame);
 				yield gantt == null ? NODES.nullNode() : NODES.textNode(String.valueOf(gantt.get("leftEdge")));
+			}
+			case "gantt.centre" -> {
+				Map<String, Object> gantt = frame == null ? null : GuiStateSnapshot.gantt(frame);
+				yield gantt == null ? NODES.nullNode() : NODES.textNode(ProjectStateSnapshot.isoUtc(
+					((Long) gantt.get("leftEdgeMillis") + (Long) gantt.get("rightEdgeMillis")) / 2));
 			}
 			case "view.selectedTasks" -> names(selectedTasks(frame));
 			case "dialog" -> {
