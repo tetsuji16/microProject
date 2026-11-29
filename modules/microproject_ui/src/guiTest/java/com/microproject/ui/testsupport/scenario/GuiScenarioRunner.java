@@ -263,7 +263,9 @@ public final class GuiScenarioRunner {
 			case "popup" -> popupCommand(argument.asText());
 			case "key" -> key(argument.asText());
 			case "edit" -> edit(argument);
+			case "tab" -> tab(argument.asText());
 			case "scrollGantt" -> scrollGantt(argument.get("date").asText());
+			case "dragDivider" -> dragDivider(argument.get("dx").asInt());
 			case "dialog" -> dialog(argument);
 			case "expect" -> expect(argument);
 			case "saveReload" -> saveReload(argument.asText());
@@ -385,6 +387,18 @@ public final class GuiScenarioRunner {
 		throw new AssertionError("ribbon command " + commandId + " was not found on any ribbon tab");
 	}
 
+	/** Clicks the ribbon tab with the given id (for example {@code FileRibbonTask}, which opens Backstage). */
+	private void tab(String tabId) throws Exception {
+		for (AbstractButton tab : onEdt(this::ribbonTabs)) {
+			if ((RIBBON_TAB_PREFIX + tabId).equals(tab.getName())) {
+				WindowAcceptanceAssertions.clickComponent(robot, tab);
+				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "ribbon tab " + tabId);
+				return;
+			}
+		}
+		throw new AssertionError("ribbon tab " + tabId + " was not found");
+	}
+
 	private List<AbstractButton> ribbonTabs() {
 		List<AbstractButton> tabs = new ArrayList<>();
 		collect(window.window(), tabs);
@@ -462,16 +476,38 @@ public final class GuiScenarioRunner {
 		int column = viewColumnOf(argument.get("field").asText());
 		// A double click on a task cell opens Task Information, so the cell is selected with one click
 		// and F2 starts the in-cell editor.
+		requireSheetAtCell(row, column);
 		clickCell(row, column, false);
 		robot.keyPress(KeyEvent.VK_F2);
 		robot.keyRelease(KeyEvent.VK_F2);
-		GuiAcceptanceSupport.await(() -> {
-			try {
-				return onEdt(() -> sheet().isEditing());
-			} catch (Exception failure) {
-				throw new AssertionError(failure);
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				try {
+					return onEdt(() -> sheet().isEditing() && sheet().getEditingRow() == row && sheet().getEditingColumn() == column);
+				} catch (Exception failure) {
+					throw new AssertionError(failure);
+				}
+			}, "F2 did not start editing the target cell");
+		} catch (AssertionError timeout) {
+			int[] editing = onEdt(() -> sheet().isEditing()
+				? new int[] { sheet().getEditingRow(), sheet().getEditingColumn() } : null);
+			if (editing != null) {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> {
+					try {
+						return !onEdt(() -> sheet().isEditing());
+					} catch (Exception failure) {
+						throw new AssertionError(failure);
+					}
+				}, "Escape did not cancel the edit of the wrong cell");
 			}
-		}, "F2 did not start editing the " + argument.get("field").asText() + " cell");
+			String message = "F2 did not start editing the target cell (row " + (row + 1) + ", view column " + column
+				+ " for " + argument.get("field").asText() + "); the editor was "
+				+ (editing == null ? "not open" : "on row " + (editing[0] + 1) + ", view column " + editing[1] + " and was cancelled");
+			if (lenient) throw new Refused(message);
+			throw new AssertionError(message);
+		}
 		pressWithModifier(KeyEvent.VK_CONTROL, KeyEvent.VK_A);
 		for (char character : argument.get("text").asText().toCharArray()) type(character);
 		robot.keyPress(KeyEvent.VK_ENTER);
@@ -483,6 +519,29 @@ public final class GuiScenarioRunner {
 				throw new AssertionError(failure);
 			}
 		}, "the cell editor stayed open after Enter, so it did not accept \"" + argument.get("text").asText() + "\"");
+	}
+
+	/**
+	 * The click of an edit must reach the table: the topmost component at the cell's point has to be the
+	 * table or one of its children. Otherwise (for example a Backstage page covers it) the step is refused
+	 * in lenient mode and fails in strict mode, naming the covering component.
+	 */
+	private void requireSheetAtCell(int row, int column) throws Exception {
+		String covering = onEdt(() -> {
+			SpreadSheet sheet = sheet();
+			sheet.scrollRectToVisible(sheet.getCellRect(row, column, true));
+			java.awt.Window top = SwingUtilities.getWindowAncestor(sheet);
+			Rectangle cell = sheet.getCellRect(row, column, true).intersection(sheet.getVisibleRect());
+			if (top == null || cell.isEmpty()) return "no visible part of the cell (row " + (row + 1) + ", view column " + column + ")";
+			Point point = SwingUtilities.convertPoint(sheet, cell.x + cell.width / 2, cell.y + cell.height / 2, top);
+			Component hit = SwingUtilities.getDeepestComponentAt(top, point.x, point.y);
+			if (hit != null && SwingUtilities.isDescendingFrom(hit, sheet)) return null;
+			return hit == null ? "no component" : hit.getClass().getName() + " named " + hit.getName();
+		});
+		if (covering == null) return;
+		String message = "the table is covered at row " + (row + 1) + ", view column " + column + " by " + covering;
+		if (lenient) throw new Refused(message);
+		throw new AssertionError(message);
 	}
 
 	/** In lenient mode a row that the table does not show (or that is blank) refuses the step. */
@@ -543,7 +602,24 @@ public final class GuiScenarioRunner {
 			if (!gantt.scrollToDate(millis)) throw new AssertionError("the Gantt chart could not scroll to " + date);
 			return null;
 		});
-		// The chart can lay out again after the scroll; wait until its left position stops moving.
+		awaitSteadyGanttPosition("the Gantt chart kept moving after scrolling to " + date);
+	}
+
+	/** Moves the table/Gantt divider by {@code dx} pixels, as a user dragging it would. */
+	private void dragDivider(int dx) throws Exception {
+		onEdt(() -> {
+			DocumentFrame frame = window.manager().getCurrentFrame();
+			if (!(frame.getActiveTopView() instanceof GanttView view) || view.getGantt() == null) {
+				throw new AssertionError("the Gantt chart is not the active view");
+			}
+			view.setDividerLocation(view.getDividerLocation() + dx);
+			return null;
+		});
+		awaitSteadyGanttPosition("the Gantt chart kept moving after moving the divider by " + dx);
+	}
+
+	private void awaitSteadyGanttPosition(String failure) throws Exception {
+		// The chart can lay out again after the change; wait until its left position stops moving.
 		int[] previous = {Integer.MIN_VALUE};
 		GuiAcceptanceSupport.await(() -> {
 			try {
@@ -555,10 +631,10 @@ public final class GuiScenarioRunner {
 				previous[0] = now;
 				if (!steady) robot.delay(100);
 				return steady;
-			} catch (Exception failure) {
-				throw new AssertionError(failure);
+			} catch (Exception e) {
+				throw new AssertionError(e);
 			}
-		}, "the Gantt chart kept moving after scrolling to " + date);
+		}, failure);
 	}
 
 	private void dialog(JsonNode argument) throws Exception {
@@ -617,6 +693,11 @@ public final class GuiScenarioRunner {
 	}
 
 	// ---- table access ----
+
+	/** The table of the current document; call on the EDT. */
+	SpreadSheet activeSheet() {
+		return sheet();
+	}
 
 	private SpreadSheet sheet() {
 		return window.manager().getCurrentFrame().getActiveSpreadSheet();

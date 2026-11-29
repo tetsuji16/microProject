@@ -1,0 +1,14 @@
+{
+	"name": "edit-under-backstage",
+	"description": "Expected to fail in strict mode: the File tab opens Backstage, which covers the table, so edit must not click.",
+	"fixture": {
+		"tasks": [
+			{ "name": "A", "durationDays": 1 },
+			{ "name": "B", "durationDays": 1 }
+		]
+	},
+	"steps": [
+		{ "tab": "FileRibbonTask" },
+		{ "edit": { "task": "B", "field": "Field.name", "text": "Renamed" } }
+	]
+}
