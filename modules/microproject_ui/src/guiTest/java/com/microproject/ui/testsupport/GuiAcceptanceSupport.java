@@ -217,12 +217,11 @@ public final class GuiAcceptanceSupport {
 			}
 			// A deadline reached while the EDT inspection is queued keeps the last
 			// completed snapshot, so the failure names the condition that never held.
-			WindowRenderSnapshot completed = awaitTaskUntil(snapshotTask, deadline, description + " readiness inspection");
-			if (completed == null) {
+			if (!completesBy(snapshotTask, deadline, description + " readiness inspection")) {
 				inspectionPending = true;
 				break;
 			}
-			snapshot = completed;
+			snapshot = snapshotTask.resultNow();
 			inspections++;
 			if (snapshot.ready() && System.nanoTime() < deadline) break;
 			snapshotTask = null;
@@ -255,24 +254,35 @@ public final class GuiAcceptanceSupport {
 	}
 
 	private static <T> T awaitTask(FutureTask<T> task, long deadline, String description) throws Exception {
-		T result = awaitTaskUntil(task, deadline, description);
-		if (result == null) throw new AssertionError(description + " exceeded the existing readiness deadline");
-		return result;
+		if (!completesBy(task, deadline, description))
+			throw new AssertionError(description + " exceeded the existing readiness deadline");
+		return task.resultNow();
 	}
 
-	/** Waits for {@code task} until {@code deadline}; returns {@code null} when the deadline is reached first. */
-	private static <T> T awaitTaskUntil(FutureTask<T> task, long deadline, String description) throws Exception {
+	/**
+	 * Waits for {@code task} until {@code deadline} and reports whether it completed.
+	 * A task may complete with a {@code null} result, so completion is not read from
+	 * the result.
+	 */
+	private static boolean completesBy(FutureTask<?> task, long deadline, String description) throws Exception {
 		while (System.nanoTime() < deadline) {
 			long remaining = deadline - System.nanoTime();
 			try {
-				return task.get(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(25)), TimeUnit.NANOSECONDS);
+				task.get(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(25)), TimeUnit.NANOSECONDS);
+				return true;
 			} catch (TimeoutException waitingForEdt) {
 				// Keep waiting until the shared readiness deadline.
 			} catch (ExecutionException failure) {
 				throw new AssertionError(description + " failed", failure.getCause());
 			}
 		}
-		return task.isDone() && !task.isCancelled() ? task.resultNow() : null;
+		if (!task.isDone() || task.isCancelled()) return false;
+		try {
+			task.get();
+			return true;
+		} catch (ExecutionException failure) {
+			throw new AssertionError(description + " failed", failure.getCause());
+		}
 	}
 
 	/** Java focus state read off the EDT for a failure message; the values are only diagnostic. */
