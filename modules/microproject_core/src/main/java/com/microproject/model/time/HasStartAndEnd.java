@@ -25,9 +25,23 @@ package com.microproject.model.time;
 
 
 /**
- *
+ * A range exposed as a start and an end instant.
+ * <p>
+ * Both values are GMT-read milliseconds (see ADR-0003). Callers must compare the two values
+ * directly instead of converting them to a local {@code Date} or {@code LocalDateTime}.
+ * <p>
+ * The duration covered by the pair is {@code getEnd() - getStart()}, so the end instant itself
+ * is not part of that duration; a range whose start and end are equal has a zero duration and is
+ * still a valid range (an empty range is expressed separately, for example by
+ * {@link MutableInterval#clear()}).
+ * <p>
+ * This interface only reads the range. Mutable implementations keep their own setters, and range
+ * arithmetic ({@code union}, {@code inter}) belongs to {@link MutableInterval}.
  */
 public interface HasStartAndEnd {
+	/** @return the inclusive start instant, in GMT-read milliseconds */
 	public long getStart();
+
+	/** @return the end instant, in GMT-read milliseconds; not included in {@code getEnd() - getStart()} */
 	public long getEnd();
 }

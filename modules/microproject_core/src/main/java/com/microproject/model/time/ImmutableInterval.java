@@ -25,9 +25,12 @@ package com.microproject.model.time;
 
 
 /**
- *
+ * An interval whose start and end are fixed at construction.
+ * <p>
+ * It inherits {@code start} / {@code end} from {@link Interval} unchanged, so serialized data
+ * written by earlier releases keeps the same class name, {@code serialVersionUID} and field
+ * layout. Use {@link MutableInterval} when the range has to be changed afterwards.
  */
-
 public class ImmutableInterval extends Interval {
 	static final long serialVersionUID = 262839992166L;
 	public ImmutableInterval(long start, long end) {
