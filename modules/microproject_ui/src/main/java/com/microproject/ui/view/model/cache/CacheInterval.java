@@ -26,33 +26,45 @@ package com.microproject.ui.view.model.cache;
 import java.io.Serializable;
 
 /**
- *
+ * Serializable interval used by the node cache to track insertion, removal, and
+ * update ranges. The serialVersionUID and field layout are part of the
+ * persisted format contract and must not be changed.
  */
 public class CacheInterval implements Serializable {
-	private static final long serialVersionUID = -7957779101461358371L;
-	int start,end;
-	public CacheInterval(int start, int end) {
-		this.start = start;
-		this.end = end;
-	}
-	
-    public int getEnd() {
-        return end;
-    }
-    public void setEnd(int end) {
+
+    private static final long serialVersionUID = -7957779101461358371L;
+
+    private int start;
+    private int end;
+
+    public CacheInterval(int start, int end) {
+        this.start = start;
         this.end = end;
     }
+
     public int getStart() {
         return start;
     }
+
     public void setStart(int start) {
         this.start = start;
     }
-	public boolean isValid(){
-		return 0<=start&&start<=end;
-	}
-	public String toString(){
-		return "["+start+";"+end+"]";
-	}
+
+    public int getEnd() {
+        return end;
+    }
+
+    public void setEnd(int end) {
+        this.end = end;
+    }
+
+    public boolean isValid() {
+        return 0 <= start && start <= end;
+    }
+
+    @Override
+    public String toString() {
+        return "[" + start + ";" + end + "]";
+    }
 }
 
