@@ -26,7 +26,9 @@ import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.util.SwingFileChooserProvider;
+import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.util.Environment;
+import com.microproject.util.UiDispatch;
 import com.microproject.util.UiServices;
 
 /**
@@ -70,6 +72,19 @@ public final class GuiProjectWindow implements AutoCloseable {
 
 	/** Opens the main window on {@code project} and waits until its task table shows. */
 	public static GuiProjectWindow open(Project project) throws Exception {
+		// The product installs this in StartupFactory before it shows a window, so the fixture must
+		// install it too: the Job callbacks that publish the title, tabs and chrome then run on the
+		// EDT, as they do in the application.
+		UiDispatch.setDispatcher(new SwingUiDispatcher());
+		try {
+			return openWindow(project);
+		} catch (Exception | Error failure) {
+			UiDispatch.setDispatcher(null);
+			throw failure;
+		}
+	}
+
+	private static GuiProjectWindow openWindow(Project project) throws Exception {
 		boolean ribbonUi = Environment.isRibbonUI();
 		boolean newLook = Environment.isNewLook();
 		RibbonDisplayMode displayMode = RibbonDisplayPreferences.load();
@@ -168,22 +183,27 @@ public final class GuiProjectWindow implements AutoCloseable {
 
 	@Override
 	public void close() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			for (Window candidate : Window.getWindows()) {
-				if (candidate != window && candidate.isShowing() && (candidate instanceof Dialog || candidate instanceof Frame)) {
-					candidate.dispose();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				for (Window candidate : Window.getWindows()) {
+					if (candidate != window && candidate.isShowing() && (candidate instanceof Dialog || candidate instanceof Frame)) {
+						candidate.dispose();
+					}
 				}
-			}
-			manager.cleanUp();
-			window.dispose();
-		});
-		SessionFactory.getInstance().setJobQueue(previousSessionJobQueue);
-		RibbonDisplayPreferences.save(previousDisplayMode);
-		Environment.setRibbonUI(previousRibbonUi);
-		Environment.setNewLook(previousNewLook);
-		UiServices.setFileChooserProvider(previousFileChooser);
-		if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
-		else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+				manager.cleanUp();
+				window.dispose();
+			});
+			SessionFactory.getInstance().setJobQueue(previousSessionJobQueue);
+			RibbonDisplayPreferences.save(previousDisplayMode);
+			Environment.setRibbonUI(previousRibbonUi);
+			Environment.setNewLook(previousNewLook);
+			UiServices.setFileChooserProvider(previousFileChooser);
+			if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
+			else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+		} finally {
+			// Restore the process-wide default even when the teardown above failed.
+			UiDispatch.setDispatcher(null);
+		}
 		assertUiCallbacksRanOnTheDispatchThread();
 	}
 
