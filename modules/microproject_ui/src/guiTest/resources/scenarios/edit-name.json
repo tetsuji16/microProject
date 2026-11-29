@@ -1,0 +1,14 @@
+{
+	"name": "edit-name",
+	"description": "Edit the Name cell of a task in the table; the click must reach the table and F2 must open that cell.",
+	"fixture": {
+		"tasks": [
+			{ "name": "A", "durationDays": 1 },
+			{ "name": "B", "durationDays": 1 }
+		]
+	},
+	"steps": [
+		{ "edit": { "task": "B", "field": "Field.name", "text": "Renamed" } },
+		{ "expect": { "task#2.name": "Renamed", "task#1.name": "A" } }
+	]
+}
