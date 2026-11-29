@@ -28,11 +28,12 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Random GUI runs: for each seed, generated steps run in a real main window with the invariants of
@@ -49,7 +50,7 @@ class GuiMonkeyAcceptanceTest {
 	private static final int SHRINK_RUNS = 40;
 	private static final Duration SHRINK_TIME = Duration.ofMinutes(10);
 	private static final Duration SEED_TIME = Duration.ofMinutes(30);
-	private static final ObjectMapper MAPPER = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+	private static final ObjectMapper MAPPER = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 	/** Eight tasks in two levels, with two finish-to-start links. */
 	private static final String FIXTURE = """
 		{ "tasks": [
