@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.awt.event.ActionEvent;
 
 import javax.swing.SwingUtilities;
 
@@ -30,6 +31,7 @@ import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.node.Node;
 import com.microproject.undo.DataFactoryUndoController;
 
 class ProjectSummaryRowSpreadsheetTest {
@@ -140,6 +142,62 @@ class ProjectSummaryRowSpreadsheetTest {
 		assertEquals(taskCount, fixture.project().getTaskList().size(), "indent must ignore the whole-project row");
 	}
 
+	@Test
+	void outlineActionDoesNotReuseRowsFromAnEarlierExplicitCommand() throws Exception {
+		var setup = new AtomicReference<Fixture>();
+		SwingUtilities.invokeAndWait(() -> setup.set(createOutlineActionFixture()));
+		Fixture fixture = setup.get();
+		NormalTask first = (NormalTask) fixture.project().getTaskList().get(0);
+		NormalTask second = (NormalTask) fixture.project().getTaskList().get(1);
+		NormalTask third = (NormalTask) fixture.project().getTaskList().get(2);
+		int thirdViewRow = fixture.sheet().taskNodeToViewRow(fixture.cache().getModel().search(third));
+		assertTrue(thirdViewRow >= 0);
+		SwingUtilities.invokeAndWait(() -> {
+			fixture.sheet().executeAction(com.microproject.ui.menu.MenuActionConstants.ACTION_INDENT,
+				new int[] { thirdViewRow });
+		});
+		assertEquals(second, ((Node) fixture.cache().getModel().search(third).getParent()).getImpl(),
+			"the first explicit command must indent the third task under the second");
+
+		int secondViewRow = fixture.sheet().taskNodeToViewRow(fixture.cache().getModel().search(second));
+		SwingUtilities.invokeAndWait(() -> {
+			fixture.sheet().setRowSelectionInterval(secondViewRow, secondViewRow);
+			fixture.sheet().getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_INDENT)
+				.actionPerformed(new ActionEvent(fixture.sheet(), ActionEvent.ACTION_PERFORMED,
+					com.microproject.ui.menu.MenuActionConstants.ACTION_INDENT));
+		});
+		assertEquals(first, ((Node) fixture.cache().getModel().search(second).getParent()).getImpl(),
+			"the direct action must indent the current second-row selection, not reuse the prior third-row command");
+		assertEquals(second, ((Node) fixture.cache().getModel().search(third).getParent()).getImpl(),
+			"the prior explicit row must not be operated on again");
+	}
+
+	private Fixture createOutlineActionFixture() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("outline-action-row-test", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		NormalTask first = project.createScriptedTask();
+		first.setName("First task");
+		NormalTask second = project.createScriptedTask();
+		second.setName("Second task");
+		NormalTask third = project.createScriptedTask();
+		third.setName("Third task");
+		for (NormalTask task : new NormalTask[] { first, second, third }) {
+			project.connectTask(task);
+			project.getTaskOutlines().addToAll(task, null);
+		}
+		NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+			NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "outline-action-row-test", null);
+		cache.update();
+		SpreadSheet sheet = new SpreadSheet();
+		sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+		SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+			"Spreadsheet.Task.entry", true);
+		sheet.setActions(new String[] { com.microproject.ui.menu.MenuActionConstants.ACTION_INDENT });
+		return new Fixture(project, sheet, cache, null);
+	}
+
 	private Fixture createFixture() {
 		var undo = new DataFactoryUndoController();
 		var pool = ResourcePool.createRourcePool("summary-sheet-test", undo);
@@ -148,6 +206,7 @@ class ProjectSummaryRowSpreadsheetTest {
 		project.setName("Summary Sheet Test");
 		NormalTask task = project.newNormalTaskInstance();
 		task.setName("One task");
+		project.connectTask(task);
 		project.getTaskOutlines().addToAll(task, null);
 		ReferenceNodeModelCache reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
 		NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "summary-sheet-test", null);

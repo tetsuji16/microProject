@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
+import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.JViewport;
 import javax.swing.KeyStroke;
@@ -43,6 +44,7 @@ import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.SpreadSheetPopupMenu;
 import com.microproject.ui.view.views.GanttView;
 
 /**
@@ -258,6 +260,7 @@ public final class GuiScenarioRunner {
 		switch (kind) {
 			case "select" -> select(argument);
 			case "command" -> command(argument.asText());
+			case "popup" -> popupCommand(argument.asText());
 			case "key" -> key(argument.asText());
 			case "edit" -> edit(argument);
 			case "scrollGantt" -> scrollGantt(argument.get("date").asText());
@@ -336,6 +339,30 @@ public final class GuiScenarioRunner {
 		} else {
 			RibbonGuiSupport.clickSplitPrimary(robot, button);
 		}
+		lastClickNanos = System.nanoTime();
+	}
+
+	/** Opens the selected task row's real context menu and clicks the registered command. */
+	private void popupCommand(String actionId) throws Exception {
+		int row = onEdt(() -> sheet().getSelectedRow());
+		if (row < 0) throw new AssertionError("a task row must be selected before opening its popup");
+		Point point = cellPoint(row, 1);
+		spaceFromLastClick();
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+		lastClickNanos = System.nanoTime();
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "opening the task row popup");
+		JMenuItem item = onEdt(() -> {
+			SpreadSheetPopupMenu popup = sheet().getPopup();
+			if (popup == null || !popup.isShowing()) return null;
+			for (Component component : popup.getComponents())
+				if (component instanceof JMenuItem menuItem && ("popup." + actionId).equals(menuItem.getName()))
+					return menuItem;
+			return null;
+		});
+		if (item == null || !item.isEnabled()) throw new AssertionError("task row popup command is unavailable: " + actionId);
+		WindowAcceptanceAssertions.clickComponent(robot, item);
 		lastClickNanos = System.nanoTime();
 	}
 
