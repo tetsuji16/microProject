@@ -71,6 +71,11 @@ final class TaskTextStylePanel {
 		fontColorField.setRgb(task == null ? null : task.getFontColor());
 	}
 
+	/** The currently selected font color, for dialogs that convert the panel to a detached format. */
+	Integer fontColor() {
+		return fontColorField.getRgb();
+	}
+
 	void applyFontColor(Task task, Object eventSource) {
 		if (task == null || task.isReadOnly())
 			return;

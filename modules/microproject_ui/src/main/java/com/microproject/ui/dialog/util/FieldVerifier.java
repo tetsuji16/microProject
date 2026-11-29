@@ -62,6 +62,7 @@ import com.microproject.util.FullWidthInput;
 @SuppressWarnings("deprecation")
 public class FieldVerifier extends InputVerifier {
 	protected FieldContext context = null;
+	private final FieldContext configuredContext;
 	protected Field field;
 	protected ObjectRef objectRef = null;
 	protected Object source;
@@ -75,9 +76,14 @@ public class FieldVerifier extends InputVerifier {
 	 * 
 	 */
 	public FieldVerifier(Field field, ObjectRef objectRef, Object value/*,EditSupport undoableEditSupport*/) {
+		this(field, objectRef, value, null);
+	}
+
+	public FieldVerifier(Field field, ObjectRef objectRef, Object value, FieldContext configuredContext) {
 		super();
 		this.field = field;
 		this.objectRef = objectRef;
+		this.configuredContext = configuredContext;
 		setValue(value);
 		this.source = this;
 //		this.undoableEditSupport=undoableEditSupport;
@@ -258,6 +264,8 @@ public class FieldVerifier extends InputVerifier {
 	 * task-sheet context.  The context is created per edit and never shared.
 	 */
 	private FieldContext editContext() {
+		if (configuredContext != null)
+			return configuredContext;
 		if (objectRef != null && objectRef.getObject() instanceof Task && ScheduleUndo.usesTaskSheetRules(field)) {
 			FieldContext taskSheetContext = new FieldContext();
 			taskSheetContext.setTaskSheetUpdate(true);

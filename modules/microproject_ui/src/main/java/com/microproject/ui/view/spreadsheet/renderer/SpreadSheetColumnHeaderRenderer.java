@@ -88,6 +88,7 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 					? spreadSheet.getActiveHeaderColumn() == column
 					: table.getSelectedColumn() == column;
 			FlatUiSupport.applyTableHeaderCellStyle(component, isSelected, active);
+			SheetTextStyleRendererSupport.applyTitles(component, table);
 			Border border = active ? FlatUiSupport.spreadsheetActiveCellBorder() : FlatUiSupport.tableHeaderBorder();
 			component.setBorder(border);
 		}
