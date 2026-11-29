@@ -27,6 +27,22 @@ import java.io.Serializable;
 
 import com.microproject.timescale.CalendarUtil;
 
+/**
+ * Time interval used by script timelines.
+ *
+ * <p>{@code s} and {@code e} are GMT-read milliseconds as defined by
+ * {@code docs/architecture/ADR-0003-date-time-api.md}. The field defaults describe an
+ * empty window ({@code s} at {@link Long#MAX_VALUE}, {@code e} at {@code 0}).
+ * {@link #contains(long)} treats both bounds as inside the window and returns
+ * {@code -1} before the start, {@code 1} after the end, and {@code 0} inside, so an
+ * untouched window contains nothing.
+ *
+ * <p>{@link #clone()} returns an independent copy with the same id and bounds, and
+ * {@link #calculateCenter()} returns the midpoint of the stored bounds.
+ *
+ * <p>Serialized inside script data: the class name, {@code serialVersionUID}, and the
+ * field names {@code id}, {@code s}, {@code e} are persisted contract.
+ */
 public class TimeWindow implements Serializable,Cloneable{
 	static final long serialVersionUID = 188292819192063L;
 	protected int id;

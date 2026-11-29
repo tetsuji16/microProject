@@ -26,6 +26,19 @@ package com.microproject.script.object;
 import java.io.Serializable;
 import java.util.List;
 
+/**
+ * Script-visible projection of a single resource row.
+ *
+ * <p>Scripts read it through the report and resource APIs: {@code id} and
+ * {@code parentId} identify the resource in the hierarchy, {@code txt} is the display
+ * name, and {@code field} carries the requested field values in the order the script
+ * asked for them. {@code field} stays a raw {@link List} because scripts index it
+ * directly; do not replace it with a typed list.
+ *
+ * <p>The class is serialized inside script data, so the class name,
+ * {@code serialVersionUID}, and the field names {@code txt}, {@code parentId},
+ * {@code field}, {@code id} are persisted contract.
+ */
 public class LiteResource  implements Serializable{
 	static final long serialVersionUID = 17283034467183L;
 	protected String txt;
