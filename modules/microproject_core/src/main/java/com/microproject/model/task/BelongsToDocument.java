@@ -24,8 +24,20 @@
 package com.microproject.model.task;
 import com.microproject.document.Document;
 /**
+ * Contract for objects that expose the document they are edited in.
  *
+ * <p>{@code Task} returns the project that owns the task and {@code Project} returns
+ * itself: a task's document is its project, not the file-level document wrapper.
+ * Callers use the result to reach the project's object event manager, calendars, and
+ * dirty state without a second lookup.
+ *
+ * <p>The accessor reports the current owner and must not be cached across a project
+ * open or close. An object that has not been connected to a project yet may report
+ * {@code null}, so callers must check before use.
  */
 public interface BelongsToDocument {
+	/**
+	 * @return the owning document, or {@code null} while the object is not connected
+	 */
 	Document getDocument();
 }
