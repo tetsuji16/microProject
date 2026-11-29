@@ -25,17 +25,35 @@ package com.microproject.ui.view.views;
 
 import java.util.List;
 
+/**
+ * Interface for components that support find and replace operations. Implementations
+ * provide a search context, available fields, and optional replace behavior.
+ */
 public interface Searchable {
-	boolean findNext(SearchContext context);
-	SearchContext createSearchContext();
-	List getAvailableFields();
 
-	/**
-	 * Replaces the search text of {@code context} with {@code replacement} in the current match
-	 * ({@code all} false) or in every match ({@code all} true); returns the number of replacements.
-	 */
-	default int replace(SearchContext context, String replacement, boolean all) {
-		return 0;
-	}
+    /**
+     * Finds the next match for the given search context. Returns true if a match
+     * was found and the context was updated to point to it.
+     */
+    boolean findNext(SearchContext context);
+
+    /**
+     * Creates a new search context appropriate for this searchable component.
+     */
+    SearchContext createSearchContext();
+
+    /**
+     * Returns the list of fields available for searching.
+     */
+    List getAvailableFields();
+
+    /**
+     * Replaces the search text of {@code context} with {@code replacement} in the
+     * current match ({@code all} false) or in every match ({@code all} true);
+     * returns the number of replacements.
+     */
+    default int replace(SearchContext context, String replacement, boolean all) {
+        return 0;
+    }
 }
 

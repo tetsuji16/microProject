@@ -21,26 +21,28 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.ui.view.model;
+package com.microproject.ui.view.model.cache;
 
-import java.util.EventObject;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.microproject.ui.view.model.cache.GraphicNode;
+import java.io.ObjectInputStream;
 
-/**
- *
- */
-public class NodeSelectionEvent extends EventObject {
-	private static final long serialVersionUID = 1708542899665606102L;
-	public NodeSelectionEvent(Object source) {
-		super(source);
+import org.junit.jupiter.api.Test;
+
+class CacheIntervalCompatibilityTest {
+	@Test
+	void readsFixtureWrittenByPre1526Class() throws Exception {
+		try (var fixture = getClass().getResourceAsStream("cache-interval-before-1526.ser")) {
+			assertNotNull(fixture, "pre-#1526 CacheInterval serialization fixture must be present");
+			try (var input = new ObjectInputStream(fixture)) {
+				CacheInterval interval = (CacheInterval) input.readObject();
+				assertEquals(17, interval.getStart());
+				assertEquals(42, interval.getEnd());
+				assertTrue(interval.isValid());
+				assertEquals("[17;42]", interval.toString());
+			}
+		}
 	}
-    public NodeSelectionEvent() {
-		super(null);
-	}
-	private GraphicNode firstNode;
-    private GraphicNode lastNode;
-    private boolean isAdjusting;
-
 }
-

@@ -25,11 +25,12 @@ package com.microproject.ui.view.spreadsheet.selection.event;
 
 import java.util.EventListener;
 
-
 /**
- *
+ * Listener for selection changes in the spreadsheet. Implementations are
+ * notified when the selected nodes change.
  */
-public interface SelectionNodeListener extends EventListener{
-    public void selectionChanged(SelectionNodeEvent e);
- }
+public interface SelectionNodeListener extends EventListener {
+
+    void selectionChanged(SelectionNodeEvent e);
+}
 
