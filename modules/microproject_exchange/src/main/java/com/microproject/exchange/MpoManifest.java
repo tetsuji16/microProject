@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.SubProj;

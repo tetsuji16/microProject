@@ -40,11 +40,13 @@ import java.util.regex.Pattern;
 
 import javax.swing.SwingUtilities;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.microproject.job.Job;
 import com.microproject.collaboration.OperationLog;
 import com.microproject.collaboration.MpoTaskOperationService;
@@ -169,8 +171,44 @@ public class MpoFileImporter extends FileImporter {
 	static final int MAX_JSON_NESTING = 32;
 	static final int MAX_CCPM_HISTORY_ENTRIES = 100_000;
 	static final int MAX_CCPM_HISTORY_LINE_CHARS = 64 * 1024;
-	static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+	static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults()
+		.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+		.build();
+
+	/** Jackson 3 reports parse failures as unchecked exceptions; keep the IOException contract. */
+	static JsonNode readTree(String value) throws IOException {
+		try {
+			return JSON.readTree(value);
+		} catch (JacksonException exception) {
+			throw new IOException("Unable to read mpo JSON", exception);
+		}
+	}
+
+	static JsonNode readTree(byte[] value) throws IOException {
+		try {
+			return JSON.readTree(value);
+		} catch (JacksonException exception) {
+			throw new IOException("Unable to read mpo JSON", exception);
+		}
+	}
+
+	/** Jackson 3 reports write failures as unchecked exceptions; keep the IOException contract. */
+	static String jsonText(ObjectNode value) throws IOException {
+		try {
+			return JSON.writeValueAsString(value);
+		} catch (JacksonException exception) {
+			throw new IOException("Unable to write mpo JSON", exception);
+		}
+	}
+
+	static byte[] jsonBytes(ObjectNode value) throws IOException {
+		try {
+			return JSON.writeValueAsBytes(value);
+		} catch (JacksonException exception) {
+			throw new IOException("Unable to write mpo JSON", exception);
+		}
+	}
 
 	/**
 	* Configures the application-owned root used for extracted embedded projects.
@@ -1018,7 +1056,7 @@ public class MpoFileImporter extends FileImporter {
 				if (line.isBlank()) throw new IOException("Invalid blank JSONL operation record");
 				if (++count > MAX_OPERATION_COUNT)
 					throw new IOException("MPOF operation log exceeds " + MAX_OPERATION_COUNT + " operations");
-				JsonNode value = JSON.readTree(line);
+				JsonNode value = readTree(line);
 				if (value == null || !value.isObject() || value.has("type"))
 					throw new IOException("Invalid JSONL operation record");
 				validateOperationNodeShape(value);
@@ -1047,9 +1085,7 @@ public class MpoFileImporter extends FileImporter {
 		} else if (value.isObject()) {
 			if (value.size() > MAX_OPERATION_PAYLOAD_FIELDS)
 				throw new IOException("MPOF " + description + " has too many fields");
-			java.util.Iterator<Map.Entry<String, JsonNode>> fields = value.fields();
-			while (fields.hasNext()) {
-				Map.Entry<String, JsonNode> field = fields.next();
+			for (Map.Entry<String, JsonNode> field : value.properties()) {
 				validateStringLength(field.getKey(), description + " field name");
 				validateJsonNode(field.getValue(), depth + 1, description + "." + field.getKey());
 			}
@@ -1097,7 +1133,7 @@ public class MpoFileImporter extends FileImporter {
 					throw new IOException("MPOF CCPM history entry is too large");
 				if (++count > MAX_CCPM_HISTORY_ENTRIES)
 					throw new IOException("MPOF CCPM history exceeds " + MAX_CCPM_HISTORY_ENTRIES + " entries");
-				JsonNode value = JSON.readTree(line);
+				JsonNode value = readTree(line);
 				if (value == null || !value.isObject()) throw new IOException("Invalid CCPM history entry");
 				validateJsonNode(value, 0, "CCPM history");
 				validateCcpmHistoryEntry(value, line);
@@ -1221,12 +1257,12 @@ public class MpoFileImporter extends FileImporter {
 			value.put("projectFinishMillis", baseline.projectFinishMillis());
 			value.put("projectBufferMillis", baseline.projectBufferMillis());
 			value.put("bufferFraction", baseline.bufferFraction());
-			com.fasterxml.jackson.databind.node.ArrayNode critical = value.putArray("criticalTaskIds");
+			tools.jackson.databind.node.ArrayNode critical = value.putArray("criticalTaskIds");
 			for (Long id : baseline.criticalTaskIds()) critical.add(id.longValue());
 			longMap(value.putObject("feedingTaskStartMillis"), baseline.feedingTaskStartMillis());
 			longMap(value.putObject("feedingBufferMillis"), baseline.feedingBufferMillis());
 			value.put("allResources", baseline.allResources());
-			com.fasterxml.jackson.databind.node.ArrayNode resources = value.putArray("resourceIds");
+			tools.jackson.databind.node.ArrayNode resources = value.putArray("resourceIds");
 			for (Long id : baseline.resourceIds()) resources.add(id.longValue());
 		}
 		return json(ccpm);
@@ -1301,7 +1337,7 @@ public class MpoFileImporter extends FileImporter {
 			value.put("actorId", point.actorId()); value.put("actorName", point.actorName());
 			value.put("progressPercent", point.progressPercent()); value.put("consumptionPercent", point.consumptionPercent());
 			value.put("zone", point.zone()); value.put("baselineId", point.baselineId());
-			jsonl.append(JSON.writeValueAsString(value)).append('\n');
+			jsonl.append(jsonText(value)).append('\n');
 		}
 		for (CriticalChainBufferHistory.Retraction retraction : history.retractions()) {
 			ObjectNode value = JSON.createObjectNode();
@@ -1310,7 +1346,7 @@ public class MpoFileImporter extends FileImporter {
 			value.put("retractedAt", retraction.retractedAt().toString());
 			value.put("actorId", retraction.actorId()); value.put("actorName", retraction.actorName());
 			value.put("reason", retraction.reason());
-			jsonl.append(JSON.writeValueAsString(value)).append('\n');
+			jsonl.append(jsonText(value)).append('\n');
 		}
 		return jsonl.toString().getBytes(StandardCharsets.UTF_8);
 	}
@@ -1326,7 +1362,7 @@ public class MpoFileImporter extends FileImporter {
 			if (++count > MAX_CCPM_HISTORY_ENTRIES)
 				throw new IOException("MPOF CCPM history exceeds " + MAX_CCPM_HISTORY_ENTRIES + " entries");
 			try {
-				JsonNode value = JSON.readTree(line);
+				JsonNode value = readTree(line);
 				java.util.UUID id = historyEntryId(value, line);
 				if ("retraction".equals(value.path("kind").asText())) history.recordRetraction(retractionFrom(value, id));
 				else history.add(pointFrom(value, id));
@@ -1355,9 +1391,7 @@ public class MpoFileImporter extends FileImporter {
 
 	private static java.util.Map<Long, Long> longMap(JsonNode value) throws IOException {
 		java.util.Map<Long, Long> result = new java.util.LinkedHashMap<Long, Long>();
-		java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields = value.fields();
-		while (fields.hasNext()) {
-			java.util.Map.Entry<String, JsonNode> field = fields.next();
+		for (java.util.Map.Entry<String, JsonNode> field : value.properties()) {
 			try { result.put(Long.valueOf(Long.parseLong(field.getKey())), Long.valueOf(wholeNumber(field.getValue(), "baseline value"))); }
 			catch (NumberFormatException exception) { throw new IOException("Invalid CCPM baseline task ID", exception); }
 		}
@@ -1375,14 +1409,14 @@ public class MpoFileImporter extends FileImporter {
 
 	private static String json(ObjectNode value) {
 		try {
-			return JSON.writeValueAsString(value) + "\n";
+			return jsonText(value) + "\n";
 		} catch (IOException e) {
 			throw new IllegalStateException("Unable to write mpo JSON", e);
 		}
 	}
 
 	static JsonNode object(String json, String name) throws IOException {
-		JsonNode root = JSON.readTree(json);
+		JsonNode root = readTree(json);
 		if (root == null || !root.isObject()) throw new IOException(name + " must be a JSON object");
 		return root;
 	}
