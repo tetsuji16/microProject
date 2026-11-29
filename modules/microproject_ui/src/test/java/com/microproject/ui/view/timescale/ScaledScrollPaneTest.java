@@ -347,6 +347,49 @@ class ScaledScrollPaneTest {
 	}
 
 	/**
+	 * An explicit scroll made while a restored workspace position still waits for
+	 * the chart to grow (#1594) replaces that position; the restore must not pull
+	 * the view back to the saved date.
+	 */
+	@Test
+	void anExplicitScrollReplacesAPendingWorkspaceRestore() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-workspace-scroll-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.preserveLeftDateOnWidthResize();
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+
+			var savedRange = (CoordinatesConverter.Workspace) coord.createWorkspace(0);
+			savedRange.setEnd(coord.getEnd() + 400L * 86_400_000L);
+			component.resizeOnTimeScaleChange = false;
+			pane.deferLeftDatePreservationUntilLayoutComplete();
+			coord.restoreWorkspace(savedRange, 0);
+			int savedX = (int) Math.ceil(coord.getWidth()) - viewport.getExtentSize().width - 500;
+			assertTrue(savedX > viewport.getViewSize().width - viewport.getExtentSize().width,
+				"the saved position must lie beyond the view width before the chart grows");
+			var saved = new ScaledScrollPane.Workspace();
+			saved.viewPosition = new Point(savedX, 17);
+			pane.restoreWorkspace(saved, 0);
+
+			int target = 40;
+			pane.scrollToViewX(target);
+			component.matchRange();
+			pane.validate();
+			pane.completeInitialLayout();
+
+			assertEquals(target, viewport.getViewPosition().x,
+				"the pending workspace restore overrode the explicit scroll");
+		});
+	}
+
+	/**
 	 * Issue #1595: widening the viewport when the range ends before the new right
 	 * edge must grow the range instead of moving the left-edge date.
 	 */
