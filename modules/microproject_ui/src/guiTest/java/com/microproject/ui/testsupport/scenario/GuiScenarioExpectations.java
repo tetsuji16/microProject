@@ -38,6 +38,8 @@ import com.microproject.ui.testsupport.GuiStateSnapshot;
 import com.microproject.ui.testsupport.ProjectStateSnapshot;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.gantt.Gantt;
+import com.microproject.ui.view.model.cache.ProjectionRowKey;
 
 /** Evaluates the {@code expect} paths of a scenario step and the {@code saveReload} comparison. */
 final class GuiScenarioExpectations {
@@ -47,7 +49,8 @@ final class GuiScenarioExpectations {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 	private static final Pattern BY_NAME = Pattern.compile("^task\\[(.+)]\\.(\\w+)$");
-	private static final Pattern BY_ROW = Pattern.compile("^task#(\\d+)\\.(\\w+)$");
+	private static final Pattern BY_ROW = Pattern.compile("^(?:task#|row#)(\\d+)\\.(\\w+)$");
+	private static final Pattern BY_GANTT_ROW = Pattern.compile("^ganttRow#(\\d+)\\.(\\w+)$");
 	private static final double NUMBER_TOLERANCE = 1e-6;
 
 	private GuiScenarioExpectations() {
@@ -101,6 +104,18 @@ final class GuiScenarioExpectations {
 			List<Task> rows = tableTasks(frame);
 			Task task = row >= 1 && row <= rows.size() ? rows.get(row - 1) : null;
 			return task == null ? NODES.textNode("<no task in row " + row + ">") : field(task, byRow.group(2));
+		}
+		Matcher byGanttRow = BY_GANTT_ROW.matcher(path);
+		if (byGanttRow.matches()) {
+			int row = Integer.parseInt(byGanttRow.group(1)) - 1;
+			Gantt gantt = frame == null ? null : frame.getGanttView().getGantt();
+			var cache = gantt == null ? null : gantt.getCache();
+			var projection = cache == null ? null : cache.getVisibleNodes().getProjectionIndex();
+			Task task = projection != null && row >= 0 && row < projection.size()
+				&& projection.keyAt(row) instanceof ProjectionRowKey.TaskRow
+				? (Task) projection.nodeAt(row).getNode().getImpl() : null;
+			return task == null ? NODES.textNode("<no task in Gantt row " + (row + 1) + ">")
+				: field(task, byGanttRow.group(2));
 		}
 		return switch (path) {
 			case "project.taskCount" -> NODES.numberNode(allTasks(project).size());

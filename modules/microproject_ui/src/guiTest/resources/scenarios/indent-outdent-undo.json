@@ -1,6 +1,6 @@
 {
 	"name": "indent-outdent-undo",
-	"description": "Indent and outdent a task through the ribbon, then undo and redo with the keyboard.",
+	"description": "Indent and outdent through the ribbon, row popup and keyboard, then undo, redo and persist the outline.",
 	"fixture": {
 		"tasks": [
 			{ "name": "A", "durationDays": 1 },
@@ -12,12 +12,23 @@
 		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
 		{ "select": { "tasks": ["B"] } },
 		{ "command": "RibbonIndent" },
-		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "task[C].outlineLevel": 1 } },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "task[C].outlineLevel": 1, "row#2.outlineLevel": 2, "ganttRow#2.outlineLevel": 2 } },
 		{ "command": "RibbonOutdent" },
 		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
+		{ "popup": "Indent" },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "row#2.outlineLevel": 2, "ganttRow#2.outlineLevel": 2 } },
+		{ "popup": "Outdent" },
+		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
+		{ "key": "ctrl PERIOD" },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "row#2.outlineLevel": 2, "ganttRow#2.outlineLevel": 2 } },
+		{ "key": "ctrl COMMA" },
+		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
 		{ "key": "ctrl Z" },
-		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true } },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "row#2.outlineLevel": 2, "ganttRow#2.outlineLevel": 2 } },
 		{ "key": "ctrl Y" },
-		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "errors": 0 } }
+		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "row#2.outlineLevel": 1, "ganttRow#2.outlineLevel": 1, "errors": 0 } },
+		{ "key": "ctrl PERIOD" },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "row#2.outlineLevel": 2, "ganttRow#2.outlineLevel": 2 } },
+		{ "saveReload": "mpo" }
 	]
 }

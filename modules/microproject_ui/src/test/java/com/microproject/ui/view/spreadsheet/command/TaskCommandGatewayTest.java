@@ -976,9 +976,13 @@ class TaskCommandGatewayTest {
 	void failedHierarchyCommandLeavesRevisionUndoHistoryAndOutlineUnchanged() throws Exception {
 		Fixture fixture = createDependencyFixture();
 		RevisionedProjectionIndex projection = fixture.cache().getVisibleNodes().getProjectionIndex();
-		ProjectionRowKey.TaskRow row = taskRowFor(projection, fixture.task());
-		TaskHierarchyEditIntent intent = new TaskHierarchyEditIntent(TaskHierarchyEditIntent.Operation.MOVE,
-			List.of(row), projection.topologyRevision(), null, false, 1);
+		NormalTask successor = fixture.project().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> "Successor".equals(task.getName())).findFirst().orElseThrow();
+		ProjectionRowKey.TaskRow row = taskRowFor(projection, successor);
+		TaskHierarchyEditIntent intent = new TaskHierarchyEditIntent(TaskHierarchyEditIntent.Operation.INDENT,
+			List.of(row), projection.topologyRevision(), null, false, 0);
+		Node root = (Node) fixture.cache().getModel().getHierarchy().getRoot();
 		assertTrue(TaskCommandGateway.canExecute(fixture.sheet(), intent),
 			"the fixture must allow the move this test injects a failure into");
 		long revisionBefore = fixture.project().getMutationState().revision();
@@ -1014,7 +1018,137 @@ class TaskCommandGatewayTest {
 		assertEquals(undoBefore, fixture.project().getUndoController().getEditNames(),
 			"a rolled-back hierarchy command must not post an Undo entry");
 		assertEquals(List.of("Before", "Successor", "Final task"), rootNames(fixture.project()),
-			"a rolled-back hierarchy command must restore the outline order");
+			"a rolled-back indent must restore the original outline order");
+		assertEquals(root, fixture.cache().getModel().search(successor).getParent(),
+			"a failed indent must restore the selected task to its original parent");
+	}
+
+	@Test
+	void outlineLevelCommandIndentsUnderThePrecedingSiblingAndOneUndoRestoresTheOutline() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask successor = fixture.project().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> "Successor".equals(task.getName())).findFirst().orElseThrow();
+		Node root = (Node) fixture.cache().getModel().getHierarchy().getRoot();
+		RevisionedProjectionIndex projection = fixture.cache().getVisibleNodes().getProjectionIndex();
+		TaskHierarchyEditIntent indent = new TaskHierarchyEditIntent(TaskHierarchyEditIntent.Operation.INDENT,
+			List.of(taskRowFor(projection, successor)), projection.topologyRevision(), null, false, 0);
+		assertTrue(TaskCommandGateway.canExecute(fixture.sheet(), indent),
+			"a task with a preceding sibling must be indented");
+		List<String> undoBefore = fixture.project().getUndoController().getEditNames();
+		AtomicReference<TaskCommandResult> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> result.set(TaskCommandGateway.execute(fixture.sheet(), indent)));
+
+		assertEquals(TaskCommandResult.Status.CHANGED, result.get().status());
+		Node indented = fixture.cache().getModel().search(successor);
+		assertNotNull(indented, "the indented task must stay in the outline");
+		assertEquals("Before", ((Task) ((Node) indented.getParent()).getImpl()).getName(),
+			"an indent must move the task under its preceding sibling");
+		assertEquals(undoBefore.size() + 1, fixture.project().getUndoController().getEditNames().size(),
+			"one indent must post exactly one Undo entry");
+
+		SwingUtilities.invokeAndWait(() -> fixture.project().getUndoController().undo());
+		Node restored = fixture.cache().getModel().search(successor);
+		assertEquals(root, restored.getParent(), "one Undo must return the task to the captured outline level");
+	}
+
+	@Test
+	void outlineLevelCommandRejectsStaleProjectionAndRootOutdentWithoutMutationOrUndo() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		RevisionedProjectionIndex projection = fixture.cache().getVisibleNodes().getProjectionIndex();
+		ProjectionRowKey.TaskRow row = taskRowFor(projection, fixture.task());
+		Node root = (Node) fixture.cache().getModel().getHierarchy().getRoot();
+		List<String> undoBefore = fixture.project().getUndoController().getEditNames();
+		long revisionBefore = fixture.project().getMutationState().revision();
+
+		TaskHierarchyEditIntent stale = new TaskHierarchyEditIntent(TaskHierarchyEditIntent.Operation.INDENT,
+			List.of(row), projection.topologyRevision() + 1, null, false, 0);
+		assertEquals(TaskCommandResult.Status.STALE_PROJECTION, TaskCommandGateway.execute(fixture.sheet(), stale).status(),
+			"an outline command must be rejected when its projection revision is no longer current");
+
+		TaskHierarchyEditIntent outdentRoot = new TaskHierarchyEditIntent(TaskHierarchyEditIntent.Operation.OUTDENT,
+			List.of(row), projection.topologyRevision(), null, false, 0);
+		assertFalse(TaskCommandGateway.canExecute(fixture.sheet(), outdentRoot),
+			"a top-level task has no outline parent to leave");
+		assertEquals(TaskCommandResult.Status.REJECTED, TaskCommandGateway.execute(fixture.sheet(), outdentRoot).status());
+		assertEquals(root, fixture.cache().getModel().search(fixture.task()).getParent(),
+			"rejected outline commands must not move the task");
+		assertEquals(undoBefore, fixture.project().getUndoController().getEditNames(),
+			"rejected outline commands must not post an Undo entry");
+		assertEquals(revisionBefore, fixture.project().getMutationState().revision(),
+			"rejected outline commands must not commit a revision");
+	}
+
+	@Test
+	void outlineLevelCommandRejectsReadOnlyAndCollaborationLockWithoutMutationOrUndo() throws Exception {
+		for (TaskHierarchyEditIntent.Operation operation : List.of(TaskHierarchyEditIntent.Operation.INDENT,
+				TaskHierarchyEditIntent.Operation.OUTDENT)) {
+			Fixture readOnlyFixture = createDependencyFixture();
+			NormalTask readOnlyTarget = hierarchyTarget(readOnlyFixture);
+			prepareHierarchyOperation(readOnlyFixture, readOnlyTarget, operation);
+			Node readOnlyParent = (Node) readOnlyFixture.cache().getModel().search(readOnlyTarget).getParent();
+			List<String> readOnlyUndo = undoNames(readOnlyFixture.project());
+			readOnlyFixture.project().setReadOnly(true);
+			TaskCommandResult readOnlyResult = TaskCommandGateway.execute(readOnlyFixture.sheet(),
+				hierarchyIntent(readOnlyFixture, readOnlyTarget, operation));
+			assertEquals(TaskCommandResult.Status.REJECTED, readOnlyResult.status(), operation.toString());
+			assertEquals(readOnlyParent, readOnlyFixture.cache().getModel().search(readOnlyTarget).getParent());
+			assertEquals(readOnlyUndo, undoNames(readOnlyFixture.project()));
+
+			Fixture lockedFixture = createDependencyFixture();
+			NormalTask lockedTarget = hierarchyTarget(lockedFixture);
+			prepareHierarchyOperation(lockedFixture, lockedTarget, operation);
+			Node lockedParent = (Node) lockedFixture.cache().getModel().search(lockedTarget).getParent();
+			List<String> lockedUndo = undoNames(lockedFixture.project());
+			lockedFixture.project().setCollaborationSession(new RejectingCollaborationSession(lockedFixture.project()));
+			TaskCommandResult lockedResult = TaskCommandGateway.execute(lockedFixture.sheet(),
+				hierarchyIntent(lockedFixture, lockedTarget, operation));
+			assertEquals(TaskCommandResult.Status.LOCKED, lockedResult.status(), operation.toString());
+			assertEquals(lockedParent, lockedFixture.cache().getModel().search(lockedTarget).getParent());
+			assertEquals(lockedUndo, undoNames(lockedFixture.project()));
+		}
+	}
+
+	@Test
+	void outlineLevelIndentOfFirstChildDoesNotCreateNoOpMutationOrUndo() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask target = hierarchyTarget(fixture);
+		AtomicReference<TaskCommandResult> initial = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> initial.set(TaskCommandGateway.execute(fixture.sheet(),
+			hierarchyIntent(fixture, target, TaskHierarchyEditIntent.Operation.INDENT))));
+		assertEquals(TaskCommandResult.Status.CHANGED, initial.get().status());
+		Node parent = (Node) fixture.cache().getModel().search(target).getParent();
+		List<String> undoBefore = undoNames(fixture.project());
+		long revisionBefore = fixture.project().getMutationState().revision();
+		TaskCommandResult repeatedIndent = TaskCommandGateway.execute(fixture.sheet(),
+			hierarchyIntent(fixture, target, TaskHierarchyEditIntent.Operation.INDENT));
+
+		assertEquals(TaskCommandResult.Status.REJECTED, repeatedIndent.status(),
+			"a first child cannot be indented again because the outline would not change");
+		assertEquals(parent, fixture.cache().getModel().search(target).getParent());
+		assertEquals(undoBefore, undoNames(fixture.project()));
+		assertEquals(revisionBefore, fixture.project().getMutationState().revision());
+	}
+
+	private static NormalTask hierarchyTarget(Fixture fixture) {
+		return fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> "Successor".equals(task.getName())).findFirst().orElseThrow();
+	}
+
+	private static void prepareHierarchyOperation(Fixture fixture, NormalTask task,
+			TaskHierarchyEditIntent.Operation operation) throws Exception {
+		if (operation != TaskHierarchyEditIntent.Operation.OUTDENT) return;
+		AtomicReference<TaskCommandResult> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> result.set(TaskCommandGateway.execute(fixture.sheet(),
+			hierarchyIntent(fixture, task, TaskHierarchyEditIntent.Operation.INDENT))));
+		assertEquals(TaskCommandResult.Status.CHANGED, result.get().status());
+	}
+
+	private static TaskHierarchyEditIntent hierarchyIntent(Fixture fixture, NormalTask task,
+			TaskHierarchyEditIntent.Operation operation) {
+		RevisionedProjectionIndex projection = fixture.cache().getVisibleNodes().getProjectionIndex();
+		return new TaskHierarchyEditIntent(operation, List.of(taskRowFor(projection, task)),
+			projection.topologyRevision(), null, false, 0);
 	}
 
 	private static List<String> rootNames(Project project) {
