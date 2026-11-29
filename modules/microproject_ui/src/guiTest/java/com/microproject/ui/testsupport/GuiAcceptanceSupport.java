@@ -86,6 +86,36 @@ public final class GuiAcceptanceSupport {
 		}, message);
 	}
 
+	/**
+	 * Waits until the Backstage Print page has replaced its placeholder with the real preview.
+	 * The page moves the same Preview button from the placeholder into the real preview once its
+	 * document and printers are ready, so a click read from the placeholder's position can miss.
+	 */
+	public static void awaitBackstagePrintPreviewReady(Robot robot, Component inWindow) throws Exception {
+		Objects.requireNonNull(robot, "robot");
+		Window[] window = new Window[1];
+		SwingUtilities.invokeAndWait(() -> window[0] = inWindow instanceof Window own ? own
+			: SwingUtilities.getWindowAncestor(inWindow));
+		Objects.requireNonNull(window[0], "Backstage Print page has no window");
+		await(() -> {
+			boolean[] ready = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> ready[0] = com.microproject.ui.menu.testsupport.UiComponentWalker
+					.flatten(window[0]).stream()
+					.anyMatch(component -> "officeBackstagePrintPreviewCanvas".equals(component.getName())
+						&& component.isShowing()));
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			} catch (java.lang.reflect.InvocationTargetException failure) {
+				throw new IllegalStateException("print preview check failed on the EDT", failure.getCause());
+			}
+			return ready[0];
+		}, "Backstage Print page did not install its print preview");
+		awaitLaidOut(window[0], "Backstage Print page did not lay out after its print preview arrived");
+		awaitInputAndEventQueueIdle(robot, "Backstage Print preview");
+	}
+
 	/** Drains Robot input and then the AWT queue under one bounded deadline. */
 	public static void awaitInputAndEventQueueIdle(Robot robot, String description) throws Exception {
 		if (robot == null) throw new IllegalArgumentException("Robot is required");

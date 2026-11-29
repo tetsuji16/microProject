@@ -920,6 +920,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("RibbonPrint.text")));
 		AbstractButton preview = findShowingButtonByCommand("RibbonPrintPreview");
+		GuiAcceptanceSupport.awaitBackstagePrintPreviewReady(robot, preview);
 		assertTrue(preview.isEnabled(), "report print preview must use the application's enabled Print Preview command");
 		click(robot, preview);
 		JFrame[] previewFrame = new JFrame[1];
