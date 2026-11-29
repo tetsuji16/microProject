@@ -18,7 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;

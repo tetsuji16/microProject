@@ -2085,7 +2085,7 @@ class MpoFileImporterTest {
 
 		assignPositiveUniqueIds(project);
 		Map<String, byte[]> saved = readEntries(saveProjectBytes(project));
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
 		var metadata = mapper.readTree(saved.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
 		assertEquals("MPO project Tuesday exception", metadata.path("projectCalendar").path("name").asText());
 		var serializedTaskCalendar = metadata.path("tasks").findValues("calendar").stream()
@@ -2096,9 +2096,9 @@ class MpoFileImporterTest {
 		assertMalformedTaskCalendarInheritanceRejected(saved, mapper,
 			"MPO predecessor Wednesday exception");
 		Map<String, byte[]> lateMalformed = new LinkedHashMap<>(saved);
-		var lateRoot = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(
+		var lateRoot = (tools.jackson.databind.node.ObjectNode) mapper.readTree(
 			lateMalformed.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		((com.fasterxml.jackson.databind.node.ObjectNode) lateRoot.path("tasks")
+		((tools.jackson.databind.node.ObjectNode) lateRoot.path("tasks")
 			.get(lateRoot.path("tasks").size() - 1)).put("constraintType", Integer.MAX_VALUE);
 		lateMalformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(lateRoot));
 		updateEntryChecksum(lateMalformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
@@ -2144,11 +2144,11 @@ class MpoFileImporterTest {
 		assertSame(restoredPredecessor, restoredDependency.getPredecessor());
 		assertSame(restoredSuccessor, restoredDependency.getSuccessor());
 		Map<String, byte[]> legacy = new LinkedHashMap<>(saved);
-		var legacyMetadata = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(
+		var legacyMetadata = (tools.jackson.databind.node.ObjectNode) mapper.readTree(
 			legacy.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
 		legacyMetadata.remove("projectCalendar");
 		for (var taskNode : legacyMetadata.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).remove("calendar");
+			((tools.jackson.databind.node.ObjectNode) taskNode).remove("calendar");
 		legacy.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(legacyMetadata));
 		updateEntryChecksum(legacy, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		assertDoesNotThrow(() -> loadFromBytes(zip(legacy).toByteArray()),
@@ -2166,7 +2166,7 @@ class MpoFileImporterTest {
 		Map<String, byte[]> entries = readEntries(archive);
 		byte[] oldSchedules = entries.get(MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		if (oldSchedules != null) {
-			var oldMetadata = new com.fasterxml.jackson.databind.ObjectMapper().readTree(oldSchedules);
+			var oldMetadata = new tools.jackson.databind.ObjectMapper().readTree(oldSchedules);
 			assertFalse(oldMetadata.has("projectCalendar"), "released fixture predates optional project calendar data");
 			assertTrue(oldMetadata.path("tasks").findValues("calendar").isEmpty(),
 				"released fixture predates optional task calendar data");
@@ -2561,6 +2561,40 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void mpoSidecarAndManifestBytesStayIdenticalToTheJackson2Writer() throws Exception {
+		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
+		assertEquals("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+			+ "<manifest format=\"mpof\" formatVersion=\"1.0\" projectEntry=\"content.xml\""
+			+ " projectSha256=\"4fd24be83f7dd636f6e2e8f456dfa559f1ca9c7346e1d10a5358db346b1300b9\"/>\n",
+			MpoManifest.manifestFor(projectXml));
+
+		Project original = projectForRoundTrip();
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		SpreadSheetFieldArray layout = new SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		layout.setWidths(new ArrayList<>(List.of(240, 88)));
+		layout.setManualWidths(new ArrayList<>(List.of(true, false)));
+		original.setFieldArray(layout);
+		assertEquals("{\"fields\":[{\"id\":\"Field.name\",\"width\":240,\"manual\":true},"
+			+ "{\"id\":\"Field.duration\",\"width\":88,\"manual\":false}]}",
+			new String(MpoSidecarJson.layoutJson(original), StandardCharsets.UTF_8));
+
+		Task task = firstTask(original);
+		task.setHiddenTask(true);
+		String identities = "{\"" + task.getUniqueId() + "\":101}";
+		assertEquals("{\"version\":1,\"hiddenTaskUniqueIds\":[101]}",
+			new String(MpoSidecarJson.visibilityJson(original, identities), StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void malformedSidecarJsonStillFailsWithIOException() {
+		Project project = projectForRoundTrip();
+		assertThrows(IOException.class,
+			() -> MpoSidecarJson.restoreLayout(project, "{\"fields\":[".getBytes(StandardCharsets.UTF_8)));
+	}
+
+	@Test
 	void headerWrapOffSurvivesMpoSaveAndReloadWhileDefaultLayoutsStayUnchanged() throws Exception {
 		FieldDictionary dictionary = FieldDictionary.getInstance();
 		Project defaults = projectForRoundTrip();
@@ -2790,17 +2824,17 @@ class MpoFileImporterTest {
 		ByteArrayOutputStream archive = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(original, archive));
 		Map<String, byte[]> entries = readEntries(archive.toByteArray());
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.JsonNode sidecar = mapper.readTree(entries.get(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY));
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.JsonNode sidecar = mapper.readTree(entries.get(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY));
 		assertEquals(1, sidecar.path("assignments").size());
 		long serializedAssignmentUid = sidecar.path("assignments").get(0).path("assignmentUid").longValue();
 		assertTrue(serializedAssignmentUid > 0L);
 		Map<String, byte[]> legacyEntries = new LinkedHashMap<>(entries);
-		com.fasterxml.jackson.databind.node.ObjectNode legacySidecar = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode legacySidecar = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(entries.get(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY));
 		legacySidecar.put("version", 1);
-		for (com.fasterxml.jackson.databind.JsonNode record : legacySidecar.path("assignments"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) record).remove("sourceContourMatchesGenerated");
+		for (tools.jackson.databind.JsonNode record : legacySidecar.path("assignments"))
+			((tools.jackson.databind.node.ObjectNode) record).remove("sourceContourMatchesGenerated");
 		byte[] legacySidecarBytes = mapper.writeValueAsBytes(legacySidecar);
 		legacyEntries.put(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, legacySidecarBytes);
 		updateManifestChecksum(legacyEntries, MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, legacySidecarBytes);
@@ -2872,9 +2906,9 @@ class MpoFileImporterTest {
 		assertEquals(manualTaskSplits, clearedTask.getManualTaskSplitIntervals());
 
 		Map<String, byte[]> malformed = new LinkedHashMap<>(entries);
-		com.fasterxml.jackson.databind.node.ObjectNode malformedSidecar = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode malformedSidecar = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(entries.get(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY));
-		((com.fasterxml.jackson.databind.node.ObjectNode) malformedSidecar.path("assignments").get(0))
+		((tools.jackson.databind.node.ObjectNode) malformedSidecar.path("assignments").get(0))
 			.put("assignmentUid", Long.MAX_VALUE);
 		byte[] malformedBytes = mapper.writeValueAsBytes(malformedSidecar);
 		malformed.put(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, malformedBytes);
@@ -2928,7 +2962,7 @@ class MpoFileImporterTest {
 		long expectedStatusDate = original.getStatusDate();
 
 		byte[] appliedArchive = saveProjectBytes(original);
-		com.fasterxml.jackson.databind.JsonNode appliedSplit = new com.fasterxml.jackson.databind.ObjectMapper()
+		tools.jackson.databind.JsonNode appliedSplit = new tools.jackson.databind.ObjectMapper()
 			.readTree(readEntries(appliedArchive).get(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY))
 			.path("assignments").get(0);
 		assertTrue(appliedSplit.path("sourceContourMatchesGenerated").booleanValue());
@@ -3128,11 +3162,11 @@ class MpoFileImporterTest {
 		ByteArrayOutputStream archive = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(original, archive));
 		Map<String, byte[]> entries = readEntries(archive.toByteArray());
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(entries.get(MpoFileImporter.TASK_SPLITS_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode node : root.path("tasks")) {
-			((com.fasterxml.jackson.databind.node.ObjectNode) node).remove(
+		for (tools.jackson.databind.JsonNode node : root.path("tasks")) {
+			((tools.jackson.databind.node.ObjectNode) node).remove(
 				List.of("manualIntervals", "levelingIntervals", "importedIntervals", "manualLevelingDates"));
 		}
 		byte[] legacySplits = mapper.writeValueAsBytes(root);
@@ -3378,52 +3412,52 @@ class MpoFileImporterTest {
 		assertEquals(540.0d, ((NormalTask) findByName(legacyCostReload, "Mpo task"))
 			.getBaselineCost(Snapshottable.BASELINE),
 			0.001d, "A checksum-valid archive made with the released raw-row writer retains assignment baseline cost");
-		com.fasterxml.jackson.databind.ObjectMapper baselineMapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.JsonNode baselineMetadata = baselineMapper
+		tools.jackson.databind.ObjectMapper baselineMapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.JsonNode baselineMetadata = baselineMapper
 			.readTree(savedEntries.get(MpoFileImporter.BASELINE_PROFILES_ENTRY));
 		java.util.Map<String, byte[]> invalidSlotEntries = new java.util.HashMap<>(savedEntries);
-		com.fasterxml.jackson.databind.node.ObjectNode invalidSlotMetadata = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode invalidSlotMetadata = (tools.jackson.databind.node.ObjectNode)
 			baselineMetadata.deepCopy();
-		((com.fasterxml.jackson.databind.node.ObjectNode) invalidSlotMetadata.path("tasks").get(0)).put("slot", 11);
+		((tools.jackson.databind.node.ObjectNode) invalidSlotMetadata.path("tasks").get(0)).put("slot", 11);
 		invalidSlotEntries.put(MpoFileImporter.BASELINE_PROFILES_ENTRY,
 			baselineMapper.writeValueAsBytes(invalidSlotMetadata));
 		assertThrows(java.io.IOException.class,
 			() -> loadFromBytes(zip(invalidSlotEntries).toByteArray()),
 			"The native baseline-profile codec must reject slots outside 0..10");
 		java.util.Map<String, byte[]> invalidProfileEntries = new java.util.HashMap<>(savedEntries);
-		com.fasterxml.jackson.databind.node.ObjectNode invalidProfileMetadata = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode invalidProfileMetadata = (tools.jackson.databind.node.ObjectNode)
 			baselineMetadata.deepCopy();
-		com.fasterxml.jackson.databind.node.ObjectNode profileRecord =
-			(com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+		tools.jackson.databind.node.ObjectNode profileRecord =
+			(tools.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
 				.stream(invalidProfileMetadata.path("tasks").spliterator(), false)
 				.filter(value -> value.path("profiles").size() == 2).findFirst().orElseThrow();
-		((com.fasterxml.jackson.databind.node.ObjectNode) profileRecord.path("profiles").get(0)).put("profileUid", 0L);
+		((tools.jackson.databind.node.ObjectNode) profileRecord.path("profiles").get(0)).put("profileUid", 0L);
 		invalidProfileEntries.put(MpoFileImporter.BASELINE_PROFILES_ENTRY,
 			baselineMapper.writeValueAsBytes(invalidProfileMetadata));
 		assertThrows(java.io.IOException.class,
 			() -> loadFromBytes(zip(invalidProfileEntries).toByteArray()),
 			"The native baseline-profile codec must reject a zero profile identity");
 		Project validationTarget = loadFromBytes(savedArchive);
-		com.fasterxml.jackson.databind.node.ObjectNode fractionalUidMetadata = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode fractionalUidMetadata = (tools.jackson.databind.node.ObjectNode)
 			baselineMetadata.deepCopy();
-		com.fasterxml.jackson.databind.node.ObjectNode fractionalUidRecord =
-			(com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+		tools.jackson.databind.node.ObjectNode fractionalUidRecord =
+			(tools.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
 				.stream(fractionalUidMetadata.path("tasks").spliterator(), false)
 				.filter(value -> value.path("profiles").size() > 0).findFirst().orElseThrow();
-		((com.fasterxml.jackson.databind.node.ObjectNode) fractionalUidRecord.path("profiles").get(0))
+		((tools.jackson.databind.node.ObjectNode) fractionalUidRecord.path("profiles").get(0))
 			.put("profileUid", 1.5d);
 		assertMalformedBaselineMetadataPreservesTarget(validationTarget, baselineMapper, fractionalUidMetadata);
-		com.fasterxml.jackson.databind.node.ObjectNode fractionalSlotMetadata = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode fractionalSlotMetadata = (tools.jackson.databind.node.ObjectNode)
 			baselineMetadata.deepCopy();
-		((com.fasterxml.jackson.databind.node.ObjectNode) fractionalSlotMetadata.path("tasks").get(0)).put("slot", 0.5d);
+		((tools.jackson.databind.node.ObjectNode) fractionalSlotMetadata.path("tasks").get(0)).put("slot", 0.5d);
 		assertMalformedBaselineMetadataPreservesTarget(validationTarget, baselineMapper, fractionalSlotMetadata);
-		com.fasterxml.jackson.databind.node.ObjectNode invalidCalendarMetadata =
-			(com.fasterxml.jackson.databind.node.ObjectNode) baselineMetadata.deepCopy();
-		com.fasterxml.jackson.databind.node.ObjectNode calendarRecord =
-			(com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+		tools.jackson.databind.node.ObjectNode invalidCalendarMetadata =
+			(tools.jackson.databind.node.ObjectNode) baselineMetadata.deepCopy();
+		tools.jackson.databind.node.ObjectNode calendarRecord =
+			(tools.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
 				.stream(invalidCalendarMetadata.path("tasks").spliterator(), false)
 				.filter(value -> value.has("fixedCostCalendar")).findFirst().orElseThrow();
-		((com.fasterxml.jackson.databind.node.ObjectNode) calendarRecord.path("fixedCostCalendar")
+		((tools.jackson.databind.node.ObjectNode) calendarRecord.path("fixedCostCalendar")
 			.path("week").get(0)).remove("defined");
 		assertMalformedBaselineMetadataPreservesTarget(validationTarget, baselineMapper, invalidCalendarMetadata);
 		org.mpxj.ProjectFile mspdi = new org.mpxj.mspdi.MSPDIReader()
@@ -3432,7 +3466,7 @@ class MpoFileImporterTest {
 			savedEntries.get(MpoFileImporter.PROJECT_ENTRY), "Mpo task", 0, "FixedCost")),
 			"Summary fixed cost uses the standard MSPDI Baseline.FixedCost field");
 		long profileResourceUid = baselineMetadata.path("tasks").findValues("resourceUid").stream()
-			.filter(com.fasterxml.jackson.databind.JsonNode::isNumber).findFirst().orElseThrow().longValue();
+			.filter(tools.jackson.databind.JsonNode::isNumber).findFirst().orElseThrow().longValue();
 		assertTrue(mspdi.getResources().stream().anyMatch(resourceData -> resourceData.getUniqueID() != null
 			&& resourceData.getUniqueID().longValue() == profileResourceUid),
 			"MPO baseline resource IDs must use the same canonical traversal and MSPDI mapping as XML export");
@@ -3441,8 +3475,8 @@ class MpoFileImporterTest {
 			.noneMatch(assignment -> assignment.getResource() != null
 				&& assignment.getResource().getUniqueID().longValue() == profileResourceUid),
 			"Detached baseline profiles must stay out of MSPDI current assignments");
-		com.fasterxml.jackson.databind.JsonNode summaryRecord = null;
-		for (com.fasterxml.jackson.databind.JsonNode record : baselineMetadata.path("tasks")) {
+		tools.jackson.databind.JsonNode summaryRecord = null;
+		for (tools.jackson.databind.JsonNode record : baselineMetadata.path("tasks")) {
 			if (record.path("slot").asInt(-1) == Snapshottable.BASELINE
 					&& record.path("profiles").size() == 2) summaryRecord = record;
 		}
@@ -3456,11 +3490,11 @@ class MpoFileImporterTest {
 			.getExceptionDays()).anyMatch(value -> value.getStart() == firstCalendarException)).findFirst().orElseThrow();
 		var secondRolledProfile = rolledProfiles.stream().filter(profile -> java.util.Arrays.stream(profile.calendarCopy()
 			.getExceptionDays()).anyMatch(value -> value.getStart() == secondCalendarException)).findFirst().orElseThrow();
-		com.fasterxml.jackson.databind.JsonNode savedFirstProfile = java.util.stream.StreamSupport
+		tools.jackson.databind.JsonNode savedFirstProfile = java.util.stream.StreamSupport
 			.stream(savedProfiles.spliterator(), false)
 			.filter(value -> value.path("profileUid").asLong(-1L) == firstRolledProfile.profileId())
 			.findFirst().orElseThrow();
-		com.fasterxml.jackson.databind.JsonNode savedSecondProfile = java.util.stream.StreamSupport
+		tools.jackson.databind.JsonNode savedSecondProfile = java.util.stream.StreamSupport
 			.stream(savedProfiles.spliterator(), false)
 			.filter(value -> value.path("profileUid").asLong(-1L) == secondRolledProfile.profileId())
 			.findFirst().orElseThrow();
@@ -4155,13 +4189,13 @@ class MpoFileImporterTest {
 	}
 
 	private static void assertMalformedBaselineMetadataPreservesTarget(Project target,
-		com.fasterxml.jackson.databind.ObjectMapper mapper, com.fasterxml.jackson.databind.JsonNode malformed) throws Exception {
+		tools.jackson.databind.ObjectMapper mapper, tools.jackson.databind.JsonNode malformed) throws Exception {
 		java.util.Map<String, java.util.List<Long>> originalProfileIds = new java.util.LinkedHashMap<>();
 		java.util.Map<String, com.microproject.model.calendar.WorkCalendar> originalFixedCostCalendars =
 			new java.util.LinkedHashMap<>();
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : malformed.path("tasks")) {
+		for (tools.jackson.databind.JsonNode taskNode : malformed.path("tasks")) {
 			long taskUid = taskNode.path("taskUid").longValue();
-			int slot = taskNode.path("slot").intValue();
+			int slot = taskNode.path("slot").asInt();
 			Task task = target.findByUniqueId(taskUid);
 			if (!(task instanceof NormalTask normalTask)
 					|| !(normalTask.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot)) continue;
@@ -4181,9 +4215,9 @@ class MpoFileImporterTest {
 				throw new RuntimeException(exception.getCause());
 			}
 		});
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : malformed.path("tasks")) {
+		for (tools.jackson.databind.JsonNode taskNode : malformed.path("tasks")) {
 			long taskUid = taskNode.path("taskUid").longValue();
-			int slot = taskNode.path("slot").intValue();
+			int slot = taskNode.path("slot").asInt();
 			String key = taskUid + ":" + slot;
 			if (!originalProfileIds.containsKey(key)) continue;
 			NormalTask task = (NormalTask) target.findByUniqueId(taskUid);
@@ -6262,16 +6296,16 @@ class MpoFileImporterTest {
 	void mpoTaskScheduleRejectsInvalidUnassignedWorkMetadata() throws Exception {
 		Project original = projectForRoundTrip();
 		Map<String, byte[]> saved = readEntries(saveProjectBytes(original));
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.JsonNode source = mapper.readTree(saved.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.JsonNode source = mapper.readTree(saved.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
 		assertTrue(source.path("tasks").get(0).has("unassignedWork"),
 			"unassigned normal leaf must serialize its MPO work extension");
 
 		for (String invalid : List.of("-1", "1.5", "\"invalid\"", "null")) {
 			Map<String, byte[]> malformed = new LinkedHashMap<>(saved);
-			com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+			tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 				mapper.readTree(malformed.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-			((com.fasterxml.jackson.databind.node.ObjectNode) root.path("tasks").get(0))
+			((tools.jackson.databind.node.ObjectNode) root.path("tasks").get(0))
 				.set("unassignedWork", mapper.readTree(invalid));
 			malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 			updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
@@ -6283,10 +6317,10 @@ class MpoFileImporterTest {
 		Resource resource = original.getResourcePool().newResourceInstance();
 		AssignmentService.getInstance().newAssignment(assigned, resource, 1D, 0L, this);
 		Map<String, byte[]> assignedMetadata = readEntries(saveProjectBytes(original));
-		com.fasterxml.jackson.databind.node.ObjectNode assignedRoot = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode assignedRoot = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(assignedMetadata.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : assignedRoot.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
+		for (tools.jackson.databind.JsonNode taskNode : assignedRoot.path("tasks"))
+			((tools.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
 		assignedMetadata.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(assignedRoot));
 		updateEntryChecksum(assignedMetadata, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		assertThrows(IOException.class, () -> loadFromBytes(zip(assignedMetadata).toByteArray()),
@@ -6302,10 +6336,10 @@ class MpoFileImporterTest {
 		summary.setWbsChildrenNodes(model.getHierarchy().getChildren(summaryNode));
 		child.setWbsParent(summary);
 		Map<String, byte[]> parentMetadata = readEntries(saveProjectBytes(hierarchy));
-		com.fasterxml.jackson.databind.node.ObjectNode parentRoot = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode parentRoot = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(parentMetadata.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : parentRoot.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
+		for (tools.jackson.databind.JsonNode taskNode : parentRoot.path("tasks"))
+			((tools.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
 		parentMetadata.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(parentRoot));
 		updateEntryChecksum(parentMetadata, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		assertThrows(IOException.class, () -> loadFromBytes(zip(parentMetadata).toByteArray()),
@@ -6318,11 +6352,11 @@ class MpoFileImporterTest {
 		NormalTask task = (NormalTask) firstTask(original);
 		task.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
 		Map<String, byte[]> legacy = readEntries(saveProjectBytes(original));
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(legacy.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : root.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
+		for (tools.jackson.databind.JsonNode taskNode : root.path("tasks"))
+			((tools.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
 		legacy.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 		updateEntryChecksum(legacy, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 
@@ -6343,11 +6377,11 @@ class MpoFileImporterTest {
 		assertEquals(task.getWork(null), importedWork);
 
 		Map<String, byte[]> legacy = readEntries(saved);
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(legacy.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : root.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
+		for (tools.jackson.databind.JsonNode taskNode : root.path("tasks"))
+			((tools.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
 		legacy.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 		updateEntryChecksum(legacy, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		Project withoutOverride = loadFromBytes(zip(legacy).toByteArray());
@@ -6371,11 +6405,11 @@ class MpoFileImporterTest {
 		NormalTask restored = (NormalTask) firstTask(loadFromBytes(saved));
 
 		Map<String, byte[]> legacy = readEntries(saved);
-		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-		com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+		tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(legacy.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : root.path("tasks"))
-			((com.fasterxml.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
+		for (tools.jackson.databind.JsonNode taskNode : root.path("tasks"))
+			((tools.jackson.databind.node.ObjectNode) taskNode).remove("unassignedWork");
 		legacy.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 		updateEntryChecksum(legacy, MpoFileImporter.TASK_SCHEDULES_ENTRY);
 		NormalTask legacyTask = (NormalTask) firstTask(loadFromBytes(zip(legacy).toByteArray()));
@@ -6921,12 +6955,12 @@ class MpoFileImporterTest {
 	}
 
 	private static void assertMalformedTaskCalendarInheritanceRejected(Map<String, byte[]> saved,
-		com.fasterxml.jackson.databind.ObjectMapper mapper, String calendarName) throws Exception {
+		tools.jackson.databind.ObjectMapper mapper, String calendarName) throws Exception {
 		for (String invalidMarker : List.of("\"true\"", "1", "null", "false")) {
 			Map<String, byte[]> malformed = new LinkedHashMap<>(saved);
-			com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+			tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 				mapper.readTree(malformed.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-			com.fasterxml.jackson.databind.node.ObjectNode taskCalendar = findScheduleCalendar(root, calendarName);
+			tools.jackson.databind.node.ObjectNode taskCalendar = findScheduleCalendar(root, calendarName);
 			taskCalendar.set("baseProjectCalendar", mapper.readTree(invalidMarker));
 			malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 			updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
@@ -6935,9 +6969,9 @@ class MpoFileImporterTest {
 		}
 
 		Map<String, byte[]> malformed = new LinkedHashMap<>(saved);
-		com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode root = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(malformed.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		com.fasterxml.jackson.databind.node.ObjectNode taskCalendar = findScheduleCalendar(root, calendarName);
+		tools.jackson.databind.node.ObjectNode taskCalendar = findScheduleCalendar(root, calendarName);
 		taskCalendar.set("baseCalendar", root.path("projectCalendar").deepCopy());
 		malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 		updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
@@ -6945,9 +6979,9 @@ class MpoFileImporterTest {
 			"task calendar must not declare both project and nested base calendars");
 
 		Map<String, byte[]> conflictingIdentity = new LinkedHashMap<>(saved);
-		com.fasterxml.jackson.databind.node.ObjectNode conflictRoot = (com.fasterxml.jackson.databind.node.ObjectNode)
+		tools.jackson.databind.node.ObjectNode conflictRoot = (tools.jackson.databind.node.ObjectNode)
 			mapper.readTree(conflictingIdentity.get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
-		com.fasterxml.jackson.databind.node.ObjectNode conflictCalendar = findScheduleCalendar(conflictRoot, calendarName);
+		tools.jackson.databind.node.ObjectNode conflictCalendar = findScheduleCalendar(conflictRoot, calendarName);
 		conflictCalendar.set("baseCalendar", conflictCalendar.deepCopy());
 		conflictingIdentity.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(conflictRoot));
 		updateEntryChecksum(conflictingIdentity, MpoFileImporter.TASK_SCHEDULES_ENTRY);
@@ -6955,11 +6989,11 @@ class MpoFileImporterTest {
 			"a nested calendar must not redefine an ancestor uniqueId");
 	}
 
-	private static com.fasterxml.jackson.databind.node.ObjectNode findScheduleCalendar(
-		com.fasterxml.jackson.databind.JsonNode root, String name) {
-		for (com.fasterxml.jackson.databind.JsonNode taskNode : root.path("tasks")) {
+	private static tools.jackson.databind.node.ObjectNode findScheduleCalendar(
+		tools.jackson.databind.JsonNode root, String name) {
+		for (tools.jackson.databind.JsonNode taskNode : root.path("tasks")) {
 			if (name.equals(taskNode.path("calendar").path("name").asText()))
-				return (com.fasterxml.jackson.databind.node.ObjectNode) taskNode.path("calendar");
+				return (tools.jackson.databind.node.ObjectNode) taskNode.path("calendar");
 		}
 		throw new AssertionError("No task schedule calendar named " + name);
 	}
