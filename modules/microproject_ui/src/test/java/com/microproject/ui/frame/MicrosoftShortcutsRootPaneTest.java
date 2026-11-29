@@ -97,6 +97,32 @@ class MicrosoftShortcutsRootPaneTest {
 		}
 	}
 
+	/** #1578: Backstage leaves exactly these file-wide actions bound; the shared list names them. */
+	@Test
+	void fileWideShortcutIdsAreTheFiveFileActionsAndAreBoundOnTheRootPane() throws Exception {
+		assertEquals(java.util.Set.of(MenuActionConstants.ACTION_NEW_PROJECT,
+			MenuActionConstants.ACTION_OPEN_PROJECT, MenuActionConstants.ACTION_SAVE_PROJECT,
+			MenuActionConstants.ACTION_PRINT, MenuActionConstants.ACTION_MICROPROJECT_DOCUMENTATION),
+			com.microproject.ui.menu.FileWideShortcuts.ACTION_IDS);
+		SwingUtilities.invokeAndWait(() -> {
+			ShortcutHarness harness = new ShortcutHarness();
+			InputMap rootMap = harness.panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+			harness.manager.applyMicrosoftShortcuts(rootMap, harness.panel.getActionMap());
+			int menuMask = java.awt.GraphicsEnvironment.isHeadless() ? InputEvent.CTRL_DOWN_MASK
+				: java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+			assertEquals(MenuActionConstants.ACTION_NEW_PROJECT,
+				rootMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_N, menuMask)));
+			assertEquals(MenuActionConstants.ACTION_OPEN_PROJECT,
+				rootMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuMask)));
+			assertEquals(MenuActionConstants.ACTION_SAVE_PROJECT,
+				rootMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuMask)));
+			assertEquals(MenuActionConstants.ACTION_PRINT,
+				rootMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_P, menuMask)));
+			assertEquals(MenuActionConstants.ACTION_MICROPROJECT_DOCUMENTATION,
+				rootMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0)));
+		});
+	}
+
 	@Test
 	void documentShortcutsAreNotOwnedBySpreadsheetInputMaps() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
