@@ -99,7 +99,7 @@ class MpoHistoricalFixtureTest {
 			sha256(entries.get("content.xml")));
 		assertTrue(new String(entries.get("meta.xml"), java.nio.charset.StandardCharsets.UTF_8)
 			.contains("applicationVersion=\"0.0.24\""));
-		var json = new com.fasterxml.jackson.databind.ObjectMapper();
+		var json = new tools.jackson.databind.ObjectMapper();
 		var layout = json.readTree(entries.get("layout.json")).path("fields");
 		assertEquals(List.of("Field.name", "Field.duration", "Field.percentComplete"),
 			java.util.stream.StreamSupport.stream(layout.spliterator(), false)
@@ -192,11 +192,11 @@ class MpoHistoricalFixtureTest {
 		// schedule values but omits only its calendar definitions/references.
 		assertFixedScheduleSemantics(load(writeEntries(missingEntry)));
 		Map<String, byte[]> missingCalendarFields = new LinkedHashMap<>(original);
-		var json = new com.fasterxml.jackson.databind.ObjectMapper();
-		var schedule = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
+		var json = new tools.jackson.databind.ObjectMapper();
+		var schedule = (tools.jackson.databind.node.ObjectNode) json.readTree(
 			missingCalendarFields.get("microproject/task-schedules.json"));
 		schedule.remove("projectCalendar");
-		for (var task : schedule.withArray("tasks")) ((com.fasterxml.jackson.databind.node.ObjectNode) task).remove("calendar");
+		for (var task : schedule.withArray("tasks")) ((tools.jackson.databind.node.ObjectNode) task).remove("calendar");
 		byte[] scheduleBytes = json.writeValueAsBytes(schedule);
 		missingCalendarFields.put("microproject/task-schedules.json", scheduleBytes);
 		manifest = new String(missingCalendarFields.get("META-INF/manifest.xml"),

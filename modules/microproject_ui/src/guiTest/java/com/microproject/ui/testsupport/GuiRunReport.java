@@ -16,9 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Folds every {@code runs/&lt;class&gt;/&lt;test&gt;/summary.json} of one artifacts directory into
@@ -41,7 +42,7 @@ public final class GuiRunReport {
 
 	static void write(Path artifacts) throws IOException {
 		Path runs = artifacts.resolve("runs");
-		ObjectMapper mapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+		ObjectMapper mapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 		List<Map<String, Object>> rows = new ArrayList<>();
 		if (Files.isDirectory(runs)) {
 			List<Path> files;

@@ -25,30 +25,46 @@ package com.microproject.model.costing;
 
 import com.microproject.field.FieldContext;
 
-/**
- * 
- */
+/** Earned-value metrics and field visibility contracts for a field context. */
 public interface EarnedValueFields extends BasicEarnedValueFields /* , EarnedValueIndicatorFields */ {
 
-	
+	/** Returns cost variance for the supplied field context. */
 	double getCv(FieldContext fieldContext);	
+	/** Returns schedule variance for the supplied field context. */
 	double getSv(FieldContext fieldContext);	
+	/** Returns estimate at completion for the supplied field context. */
 	double getEac(FieldContext fieldContext);	
+	/** Returns variance at completion for the supplied field context. */
 	double getVac(FieldContext fieldContext);	
+	/** Returns cost performance index for the supplied field context. */
 	double getCpi(FieldContext fieldContext);	
+	/** Returns schedule performance index for the supplied field context. */
 	double getSpi(FieldContext fieldContext);
+	/** Returns the combined cost/schedule performance index for the supplied context. */
 	double getCsi(FieldContext fieldContext);
+	/** Returns cost variance as a percentage for the supplied context. */
 	double getCvPercent(FieldContext fieldContext);	
+	/** Returns schedule variance as a percentage for the supplied context. */
 	double getSvPercent(FieldContext fieldContext);
+	/** Returns to-complete performance index for the supplied context. */
 	double getTcpi(FieldContext fieldContext);
 	
+	/** Returns whether the CV field should be hidden in the supplied context. */
 	boolean fieldHideCv(FieldContext fieldContext);
+	/** Returns whether the SV field should be hidden in the supplied context. */
 	boolean fieldHideSv(FieldContext fieldContext);
+	/** Returns whether the EAC field should be hidden in the supplied context. */
 	boolean fieldHideEac(FieldContext fieldContext);
+	/** Returns whether the VAC field should be hidden in the supplied context. */
 	boolean fieldHideVac(FieldContext fieldContext);
+	/** Returns whether the CPI field should be hidden in the supplied context. */
 	boolean fieldHideCpi(FieldContext fieldContext);
+	/** Returns whether the SPI field should be hidden in the supplied context. */
 	boolean fieldHideSpi(FieldContext fieldContext);
+	/** Returns whether the CV-percent field should be hidden in the supplied context. */
 	boolean fieldHideCvPercent(FieldContext fieldContext);
+	/** Returns whether the SV-percent field should be hidden in the supplied context. */
 	boolean fieldHideSvPercent(FieldContext fieldContext);
+	/** Returns whether the TCPI field should be hidden in the supplied context. */
 	boolean fieldHideTcpi(FieldContext fieldContext);	
 }

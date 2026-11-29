@@ -25,12 +25,13 @@ package com.microproject.model.key;
 
 import com.microproject.field.FieldContext;
 
-/**
- *
- */
+/** Contract for objects with a mutable name that can be read in a field context. */
 public interface HasName {
+	/** Returns this object's name. */
 	String getName();
+	/** Returns this object's name for the supplied field context. */
 	String getName(FieldContext context);
+	/** Sets this object's name. */
 	void setName(String name);
 
 }

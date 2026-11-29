@@ -114,10 +114,24 @@ class ProgressLinesGuiAcceptanceTest {
 			fixture.manager.closeDocumentWindow(originalFrame);
 			GuiAcceptanceSupport.await(() -> !fixture.manager.getFrameManager().getDocumentFrames().contains(originalFrame),
 				"the saved document frame did not close before reopening");
-			Project reopened = fixture.loadProject(savedMpo);
-			DocumentFrame reopenedFrame = fixture.manager.addProjectFrame(reopened);
+			// Frame and Gantt construction build Swing components and the view cache, so they must run on the EDT.
+			Project[] reopenedHolder = new Project[1];
+			DocumentFrame[] reopenedFrameHolder = new DocumentFrame[1];
+			SwingUtilities.invokeAndWait(() -> {
+				try {
+					reopenedHolder[0] = fixture.loadProject(savedMpo);
+				} catch (Exception failure) {
+					throw new AssertionError(failure);
+				}
+				reopenedFrameHolder[0] = fixture.manager.addProjectFrame(reopenedHolder[0]);
+			});
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "reopened Progress Lines document frame");
+			Project reopened = reopenedHolder[0];
+			boolean[] reopenedProgressLineEnabled = new boolean[1];
+			SwingUtilities.invokeAndWait(() ->
+				reopenedProgressLineEnabled[0] = reopenedFrameHolder[0].getGanttView().getGantt().isProgressLineEnabled());
 			assertEquals(expected, reopened.getProgressLineSettings(), "normal MPO save/reload retains progress-line settings");
-			assertTrue(reopenedFrame.getGanttView().getGantt().isProgressLineEnabled(),
+			assertTrue(reopenedProgressLineEnabled[0],
 				"a new DocumentFrame must derive visible progress lines from the persisted settings");
 			assertTrue(changedPixelCount(beforeRender, captureGantt(fixture)) > 0,
 				"reopened Gantt must render the persisted progress lines");
