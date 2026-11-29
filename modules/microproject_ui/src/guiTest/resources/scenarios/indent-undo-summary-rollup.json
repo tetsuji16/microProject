@@ -1,0 +1,25 @@
+{
+	"name": "indent-undo-summary-rollup",
+	"description": "Indent two rows through the ribbon, undo once, and check the summary schedule is restored (monkey seed 6).",
+	"fixture": {
+		"tasks": [
+			{ "name": "Phase 1", "outlineLevel": 1 },
+			{ "name": "Design", "durationDays": 2, "outlineLevel": 2 },
+			{ "name": "Build", "durationDays": 3, "outlineLevel": 2 },
+			{ "name": "Test", "durationDays": 1, "outlineLevel": 2 },
+			{ "name": "Phase 2", "outlineLevel": 1 },
+			{ "name": "Deploy", "durationDays": 2, "outlineLevel": 2 },
+			{ "name": "Train", "durationDays": 3, "outlineLevel": 2 },
+			{ "name": "Review", "durationDays": 1, "outlineLevel": 1 }
+		],
+		"links": [
+			{ "from": "Design", "to": "Build" },
+			{ "from": "Deploy", "to": "Train" }
+		]
+	},
+	"steps": [
+		{ "select": { "rows": [4, 3] } },
+		{ "command": "RibbonIndent" },
+		{ "invariant": "undo-all" }
+	]
+}
