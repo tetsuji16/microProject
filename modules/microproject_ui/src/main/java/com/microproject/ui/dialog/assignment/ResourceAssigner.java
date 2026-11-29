@@ -27,16 +27,16 @@ import com.microproject.model.resource.Resource;
 
 
 /**
- * Callback for assigning a resource to the current task at a given assignment count.
+ * Callback for assigning a resource to the currently selected task or tasks at the given assignment units.
  * <p>
- * The two arguments are the resource to assign and its units (1.0 is 100%), so this is kept as a
+ * The two arguments are the resource to assign and its units (1.0 is a 100% assignment), so this is kept as a
  * dedicated two-argument interface rather than folded into {@code BiConsumer}, whose parameters
  * carry no units semantics.
  */
 public interface ResourceAssigner {
 	/**
 	 * @param resource the resource to assign
-	 * @param units the assignment units, where 1.0 means 100%
+	 * @param units the assignment units, where 1.0 means a 100% assignment
 	 */
 	void assign(Resource resource, double units);
 }

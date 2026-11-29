@@ -59,6 +59,20 @@ class DocumentSelectedEventContractTest {
 	}
 
 	@Test
+	void directConstructionAlsoAdvancesTheCachedPreviousFrame() throws Exception {
+		DocumentFrame first = allocateUninitializedDocumentFrame();
+		DocumentFrame second = allocateUninitializedDocumentFrame();
+
+		DocumentSelectedEvent firstEvent = new DocumentSelectedEvent(this, first);
+		DocumentSelectedEvent secondEvent = new DocumentSelectedEvent(this, second);
+
+		assertNull(firstEvent.getPrevious());
+		assertSame(first, firstEvent.getCurrent());
+		assertSame(first, secondEvent.getPrevious());
+		assertSame(second, secondEvent.getCurrent());
+	}
+
+	@Test
 	void listenersAreNotifiedInRegistrationOrderAndRemovalStopsNotifications() {
 		List<String> calls = new ArrayList<>();
 		DocumentSelectedEvent.Listener first = event -> calls.add("first");
