@@ -154,9 +154,6 @@ com/microproject/view/configuration/BarStyles.java	com.microproject.view.configu
 com/microproject/view/configuration/BarStyles.java	com.microproject.view.configuration.BarStylesFactory
 com/microproject/view/configuration/BarStylesFactory.java	com.microproject.view.configuration
 com/microproject/view/configuration/CellFormat.java	com.microproject.view.configuration
-com/microproject/view/configuration/CellFormat.java	com.microproject.view.configuration.shape.Colors
-com/microproject/view/configuration/CellFormat.java	java.awt.Color
-com/microproject/view/configuration/CellFormat.java	java.awt.Font
 com/microproject/view/configuration/CellStyle.java	com.microproject.view.configuration
 com/microproject/view/configuration/CellStyleFactory.java	com.microproject.view.configuration
 com/microproject/view/configuration/CellStyles.java	com.microproject.view.configuration
