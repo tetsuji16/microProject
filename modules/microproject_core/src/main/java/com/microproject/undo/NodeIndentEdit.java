@@ -25,6 +25,7 @@ package com.microproject.undo;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
@@ -32,6 +33,7 @@ import javax.swing.undo.CannotUndoException;
 
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
+import com.microproject.schedule.Schedule;
 
 /**
  *
@@ -44,6 +46,7 @@ public class NodeIndentEdit extends AbstractUndoableEdit{
 	protected int deltaLevel;
 	protected List<Position> beforePositions;
 	protected List<Position> afterPositions;
+	private Map<Schedule, Object> leafScheduleBackups;
 	
 	/**
 	 * @param hierarchy
@@ -64,6 +67,13 @@ public class NodeIndentEdit extends AbstractUndoableEdit{
 		this.afterPositions = afterPositions;
 	}
 	
+	public NodeIndentEdit(NodeModel model, List<Node> nodes, int deltaLevel,
+			List<Position> beforePositions, List<Position> afterPositions,
+			Map<Schedule, Object> leafScheduleBackups) {
+		this(model, nodes, deltaLevel, beforePositions, afterPositions);
+		this.leafScheduleBackups = leafScheduleBackups;
+	}
+
 	public void redo() throws CannotRedoException {
 		super.redo();
 		if (!restorePositions(afterPositions))
@@ -73,6 +83,9 @@ public class NodeIndentEdit extends AbstractUndoableEdit{
 		super.undo();
 		if (!restorePositions(beforePositions))
 			model.indent(nodes, -deltaLevel, NodeModel.EVENT);
+		// A summary turned back into a leaf takes its rolled-up span; restore the leaf schedule it had.
+		if (leafScheduleBackups != null)
+			leafScheduleBackups.forEach((schedule, detail) -> schedule.restoreDetail(this, detail, false));
 	}	
 	public String getPresentationName() {
 		return "NodeIndent";
