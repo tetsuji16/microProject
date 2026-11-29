@@ -1145,7 +1145,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		AbstractButton previewButton = commands.get("RibbonPrintPreview");
 		if (previewButton == null) throw new IllegalStateException("Print page is missing RibbonPrintPreview command");
 		previewButton.setName("officeBackstageCommand-RibbonPrintPreview");
-		closeBackstageBeforeCommand(previewButton);
+		// Print Preview opens a separate, non-modal window, so it does not need
+		// closeBackstageBeforeCommand. Keeping the Print page open behind it means
+		// closing the preview returns to the same page and settings.
 
 		GraphPageable[] document = new GraphPageable[1];
 		BackstagePrintPage[] pageRef = new BackstagePrintPage[1];
