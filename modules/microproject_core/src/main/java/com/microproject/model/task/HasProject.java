@@ -22,7 +22,21 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.model.task;
-
+/**
+ * Contract for objects that expose their owning project.
+ *
+ * <p>Returns the {@code Project} instance that owns the object. For a task this is the
+ * same instance {@link BelongsToDocument#getDocument()} returns; use
+ * {@code HasProject} when the caller needs project-level scheduling, calendars, or task
+ * lookup instead of document identity.
+ *
+ * <p>The accessor reports the current owner and must not be cached across a project
+ * open or close. An object that has not been connected to a project yet may report
+ * {@code null}.
+ */
 public interface HasProject {
+	/**
+	 * @return the owning project, or {@code null} while the object is not connected
+	 */
 	public Project getProject();
 }
