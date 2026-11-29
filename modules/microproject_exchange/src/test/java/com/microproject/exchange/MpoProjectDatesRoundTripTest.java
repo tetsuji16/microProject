@@ -7,6 +7,7 @@ package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
@@ -19,9 +20,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.mpx.MspImporter;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
+import com.microproject.options.CalendarOption;
+import com.microproject.undo.DataFactoryUndoController;
 
 class MpoProjectDatesRoundTripTest {
 	private static final Path SAMPLE = Path.of("..", "..", "samples", "CCPM sample English.mpo");
@@ -30,7 +37,7 @@ class MpoProjectDatesRoundTripTest {
 	Path temp;
 
 	@Test
-	void ccpmSampleKeepsProjectStartAcrossSaveAndReload() throws Exception {
+	void ccpmSampleKeepsProjectDatesAcrossSaveAndReload() throws Exception {
 	Project project = load(SAMPLE);
 	Instant openedStart = Instant.ofEpochMilli(project.getStart());
 	Instant openedEnd = Instant.ofEpochMilli(project.getEnd());
@@ -38,8 +45,8 @@ class MpoProjectDatesRoundTripTest {
 	assertAll(
 			() -> assertEquals(openedStart, Instant.ofEpochMilli(project.getStart()), "source project start after save"),
 			() -> assertEquals(openedEnd, Instant.ofEpochMilli(project.getEnd()), "source project end after save"),
-			() -> assertEquals(openedStart, Instant.ofEpochMilli(reloaded.getStart()), "project start"));
-		// The reloaded project end is not compared yet: issue #1564.
+			() -> assertEquals(openedStart, Instant.ofEpochMilli(reloaded.getStart()), "project start after save/reload"),
+			() -> assertEquals(openedEnd, Instant.ofEpochMilli(reloaded.getEnd()), "project end after save/reload"));
 	}
 
 	@Test
@@ -71,19 +78,6 @@ class MpoProjectDatesRoundTripTest {
 		}
 
 	/**
-	 * Issue #1564: After saving and reloading an MPO, the project end should match
-	 * the project end immediately after the first open (i.e. the scheduler's view
-	 * of the restored task schedules), not the MSPDI import's initial calculation.
-	 */
-	@Test
-	void ccpmSampleKeepsProjectEndAcrossSaveAndReload() throws Exception {
-			Project project = load(SAMPLE);
-			Instant openedEnd = Instant.ofEpochMilli(project.getEnd());
-			Project reloaded = saveAndReload(project);
-			assertEquals(openedEnd, Instant.ofEpochMilli(reloaded.getEnd()), "project end after save/reload");
-		}
-
-	/**
 	 * After recalculating, saving, and reloading, the project end should match
 	 * the post-recalculation project end.
 	 */
@@ -95,6 +89,41 @@ class MpoProjectDatesRoundTripTest {
 			Project reloaded = saveAndReload(project);
 			assertEquals(afterRecalcEnd, Instant.ofEpochMilli(reloaded.getEnd()), "project end after recalc+save/reload");
 		}
+
+	@Test
+	void finishScheduledProjectEndSurvivesMpoSaveAndReload() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("finish scheduled round trip", undo), undo);
+		project.initialize(false, false);
+		project.setForward(false);
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		NormalTask first = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		NormalTask second = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		first.setDuration(day);
+		second.setDuration(2L * day);
+		first.setForward(false);
+		second.setForward(false);
+		DependencyService.getInstance().newDependency(first, second, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertFalse(project.isForward(), "the source project must be scheduled from its finish date");
+		assertFalse(first.getCurrentSchedule().isForward(), "the predecessor must use backward scheduling");
+		long sourceEndBeforeSave = project.getEnd();
+		long sourceFirstStart = first.getStart();
+		long sourceFirstFinish = first.getEnd();
+		long sourceSecondStart = second.getStart();
+		long sourceSecondFinish = second.getEnd();
+		Project reloaded = saveAndReload(project);
+		Task reloadedFirst = reloaded.findByUniqueId(first.getUniqueId());
+		Task reloadedSecond = reloaded.findByUniqueId(second.getUniqueId());
+		assertAll(
+			() -> assertFalse(reloaded.isForward(), "the reloaded project must remain finish-scheduled"),
+			() -> assertEquals(sourceEndBeforeSave, project.getEnd(), "source project end after save"),
+			() -> assertEquals(sourceEndBeforeSave, reloaded.getEnd(), "project end after reload"),
+			() -> assertEquals(sourceFirstStart, reloadedFirst.getStart(), "first task start after reload"),
+			() -> assertEquals(sourceFirstFinish, reloadedFirst.getEnd(), "first task finish after reload"),
+			() -> assertEquals(sourceSecondStart, reloadedSecond.getStart(), "second task start after reload"),
+			() -> assertEquals(sourceSecondFinish, reloadedSecond.getEnd(), "second task finish after reload"));
+	}
 
 	@Test
 	void nonWorkingHeaderStartSurvivesRecalculationAndMpoRoundTrip() throws Exception {
