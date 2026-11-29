@@ -5,7 +5,6 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +56,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
@@ -209,6 +209,9 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		project = initial.getProject();
 		long projectId = project.getUniqueId();
 		GanttView initialView = awaitLaidOutGantt(initial);
+		List<TaskScheduleSnapshot> taskScheduleBeforeViewport = onEdt(() -> taskSchedule(project));
+		List<DependencySnapshot> dependenciesBeforeViewport = onEdt(() -> dependencySnapshot(project));
+		UndoHistorySnapshot undoBeforeViewport = onEdt(() -> undoHistory(project));
 		onEdt(() -> {
 			initial.getCoord().extendViewBefore(3_650);
 			initial.getCoord().extendViewAfter(3_650);
@@ -250,8 +253,12 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 					+ ", extent=" + scrollbarExtent + ", x=" + xAfterZoom + ")");
 		int scrollbarValueAfter = onEdt(() -> ganttPane(initialView).getHorizontalScrollBar().getValue());
 
-		long[] taskScheduleBeforeClose = onEdt(() -> taskSchedule(project));
-		boolean canUndoBeforeClose = onEdt(() -> project.getUndoController().canUndo());
+		assertEquals(taskScheduleBeforeViewport, onEdt(() -> taskSchedule(project)),
+			"physical zoom and scrolling must not change task dates");
+		assertEquals(dependenciesBeforeViewport, onEdt(() -> dependencySnapshot(project)),
+			"physical zoom and scrolling must not change dependency endpoints, type, or lag");
+		assertEquals(undoBeforeViewport, onEdt(() -> undoHistory(project)),
+			"physical zoom and scrolling must not add, remove, or reorder Undo edits");
 		int savedScale = onEdt(() -> initial.getCoord().getTimescaleManager().getCurrentScaleIndex());
 		Point savedPosition = onEdt(() -> ganttPane(initialView).getViewport().getViewPosition());
 		int savedViewWidth = onEdt(() -> ganttPane(initialView).getViewport().getViewSize().width);
@@ -310,12 +317,10 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 					+ ", reopened=" + reopenedLeftDate + ", savedX=" + savedPosition.x);
 		assertEquals(savedScale, onEdt(() -> reopened.getCoord().getTimescaleManager().getCurrentScaleIndex()),
 			"the MPO File/Open route must restore the exact Gantt scale index");
-		assertArrayEquals(taskScheduleBeforeClose, onEdt(() -> taskSchedule(project)),
+		assertEquals(taskScheduleBeforeViewport, onEdt(() -> taskSchedule(project)),
 			"layout restoration must not change task dates");
-		assertEquals(canUndoBeforeClose, onEdt(() -> project.getUndoController().canUndo()),
-			"layout restoration must not change the Undo availability");
-		assertEquals(1, onEdt(() -> project.getTaskList().stream().mapToInt(task -> task.getSuccessorList().size()).sum()),
-			"layout restoration must leave the fixture dependency intact");
+		assertEquals(dependenciesBeforeViewport, onEdt(() -> dependencySnapshot(project)),
+			"layout restoration must retain dependency endpoints, type, and lag");
 
 		double centerBeforeLaterResize = onEdt(() -> {
 			JViewport viewport = ganttPane(reopenedView).getViewport();
@@ -508,10 +513,39 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		return null;
 	}
 
-	private static long[] taskSchedule(Project project) {
-		return project.getTaskList().stream().flatMapToLong(task -> java.util.stream.LongStream.of(
-			task.getStart(), task.getEnd(), task.getSuccessorList().size())).toArray();
+	private static List<TaskScheduleSnapshot> taskSchedule(Project project) {
+		return project.getTaskList().stream()
+			.map(task -> new TaskScheduleSnapshot(task.getUniqueId(), task.getStart(), task.getEnd())).toList();
 	}
+
+	private static List<DependencySnapshot> dependencySnapshot(Project project) {
+		return project.getTaskList().stream()
+			.flatMap(task -> task.getSuccessorList().stream())
+			.map(Dependency.class::cast)
+			.map(dependency -> new DependencySnapshot(
+				((Task) dependency.getPredecessor()).getUniqueId(),
+				((Task) dependency.getSuccessor()).getUniqueId(),
+				dependency.getDependencyKind(), dependency.getLag()))
+			.sorted(java.util.Comparator.comparingLong(DependencySnapshot::predecessorId)
+				.thenComparingLong(DependencySnapshot::successorId))
+			.toList();
+	}
+
+	private static UndoHistorySnapshot undoHistory(Project project) {
+		var controller = project.getUndoController();
+		return new UndoHistorySnapshot(snapshotNames(controller.getEditNames()),
+			snapshotNames(controller.getUndoNames(50)), snapshotNames(controller.getRedoNames(50)),
+			controller.getUndoName(), controller.getRedoName(), controller.canUndo(), controller.canRedo());
+	}
+
+	private static List<String> snapshotNames(List<String> names) {
+		return names == null ? List.of() : List.copyOf(names);
+	}
+
+	private record TaskScheduleSnapshot(long taskId, long start, long end) { }
+	private record DependencySnapshot(long predecessorId, long successorId, DependencyType.Kind kind, long lag) { }
+	private record UndoHistorySnapshot(List<String> editNames, List<String> undoNames, List<String> redoNames,
+		String nextUndo, String nextRedo, boolean canUndo, boolean canRedo) { }
 
 	private void editTaskName(Robot robot, DocumentFrame frame, Task task, String value) throws Exception {
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
@@ -670,7 +704,7 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		predecessor.setName("viewport predecessor");
 		NormalTask successor = source.createScriptedTask();
 		successor.setName("viewport successor");
-		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, source);
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 86_400_000L, source);
 		source.recalculate();
 		MpoFileImporter exporter = new MpoFileImporter();
 		exporter.setProject(source);
