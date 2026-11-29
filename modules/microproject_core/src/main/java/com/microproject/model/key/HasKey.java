@@ -28,21 +28,34 @@ import java.util.Date;
 import com.microproject.persistence.data.DataObject;
 
 /**
- * Interface to objects which have a primary key
+ * Contract for named data objects with IDs and unique identifiers.
+ * Implementations may use local identifiers when they belong to a local project.
  */
 public interface HasKey extends HasName, HasId, DataObject {
 
+	/** Returns this object's ID. */
 	long getId();
+	/** Sets this object's ID. */
 	void setId(long id);
+	/** Returns this object's unique identifier. */
 	long getUniqueId();
+	/** Sets this object's unique identifier. */
 	void setUniqueId(long id);
 
+	/** Returns the creation date recorded for this object. */
 	Date getCreated();
+	/** Sets the creation date recorded for this object. */
 	void setCreated(Date created);
 
+	/** Assigns a new unique identifier when the current identifier can be renumbered.
+	 * @param localOnly whether only a local identifier may be changed
+	 * @return whether a new unique identifier was assigned
+	 */
 	boolean renumber(boolean localOnly);
 
+	/** Returns whether this object uses local identifiers. */
 	boolean isLocal();
+	/** Sets whether this object uses local identifiers. */
 	void setLocal(boolean local);
 
 }

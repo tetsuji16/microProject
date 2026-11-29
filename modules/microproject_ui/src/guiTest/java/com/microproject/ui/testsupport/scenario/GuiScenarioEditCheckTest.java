@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 /** The {@code edit} step checks that its click reaches the table and that F2 opens the intended cell (#1579). */
