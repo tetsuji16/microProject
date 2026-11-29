@@ -31,39 +31,48 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 
 /**
+ * Undoable edit for a removed dependency.
  *
+ * <p>Redo removes the link between predecessor and successor and undo connects it again
+ * through {@link DependencyService}. The edit keeps the source that posted it so the
+ * service can attribute the change to the originating command.</p>
+ *
+ * <p>The field names, field types and {@code serialVersionUID} are part of the persisted
+ * undo history, so they must not change.</p>
  */
-public class DependencyDeletionEdit extends AbstractUndoableEdit{
+public class DependencyDeletionEdit extends AbstractUndoableEdit {
 	private static final long serialVersionUID = -3820463194994110823L;
 
+	/** Dependency removed by this edit. */
 	protected Dependency dependency;
+
+	/** Command or model that posted the edit. */
 	protected Object source;
-	
+
 	/**
-	 * @param dependency
-	 * @param source
+	 * @param dependency dependency that was removed
+	 * @param source command or model that posted the edit
 	 */
 	public DependencyDeletionEdit(Dependency dependency, Object source) {
 		super();
 		this.dependency = dependency;
 		this.source = source;
 	}
-	
-	public boolean canRedo() {
-		return super.canRedo();
-	}
-	public boolean canUndo() {
-		return super.canUndo();
-	}
-	public String getPresentationName() {
-		return "DependencyDeletion";
-	}
+
+	@Override
 	public void redo() throws CannotRedoException {
 		super.redo();
-		DependencyService.getInstance().remove(dependency,this,false);
+		DependencyService.getInstance().remove(dependency, this, false);
 	}
+
+	@Override
 	public void undo() throws CannotUndoException {
 		super.undo();
-		DependencyService.getInstance().connect(dependency,this);
+		DependencyService.getInstance().connect(dependency, this);
+	}
+
+	@Override
+	public String getPresentationName() {
+		return "DependencyDeletion";
 	}
 }

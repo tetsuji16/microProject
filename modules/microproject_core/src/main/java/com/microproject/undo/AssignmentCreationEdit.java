@@ -32,37 +32,61 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 
 /**
+ * Undoable edit for a created assignment.
  *
+ * <p>An assignment is created either as a node of the assignment hierarchy or as a
+ * detached assignment (the default assignment of a resource). Exactly one of
+ * {@link #assignment} and {@link #detachedAssignment} is set by the constructor. Redo
+ * connects and undo removes the same target through {@link AssignmentService} without
+ * posting a nested edit.</p>
+ *
+ * <p>The field names, field types and {@code serialVersionUID} are part of the persisted
+ * undo history, so they must not change.</p>
  */
-public class AssignmentCreationEdit extends AbstractUndoableEdit{
+public class AssignmentCreationEdit extends AbstractUndoableEdit {
 	private static final long serialVersionUID = -5932164426012042178L;
 
+	/** Node-backed assignment, or {@code null} when this edit carries a detached assignment. */
 	protected Node assignment;
+
+	/** Detached assignment, or {@code null} when this edit carries a node. */
 	protected Assignment detachedAssignment;
-	
+
 	/**
-	 * @param dependency
-	 * @param source
+	 * @param assignment node created for the assignment
 	 */
 	public AssignmentCreationEdit(Node assignment) {
 		super();
 		this.assignment = assignment;
 	}
+
+	/**
+	 * @param assignment detached assignment that is not contained in a node
+	 */
 	public AssignmentCreationEdit(Assignment assignment) {
 		super();
 		this.detachedAssignment = assignment;
 	}
-	
+
+	@Override
 	public void redo() throws CannotRedoException {
 		super.redo();
-		if (assignment == null) AssignmentService.getInstance().connect(detachedAssignment,this,false);
-		else AssignmentService.getInstance().connect(assignment,this,false);
+		if (assignment != null)
+			AssignmentService.getInstance().connect(assignment, this, false);
+		else
+			AssignmentService.getInstance().connect(detachedAssignment, this, false);
 	}
+
+	@Override
 	public void undo() throws CannotUndoException {
 		super.undo();
-		if (assignment == null) AssignmentService.getInstance().remove(detachedAssignment,this,false);
-		else AssignmentService.getInstance().remove(assignment,this,false);
+		if (assignment != null)
+			AssignmentService.getInstance().remove(assignment, this, false);
+		else
+			AssignmentService.getInstance().remove(detachedAssignment, this, false);
 	}
+
+	@Override
 	public String getPresentationName() {
 		return "AssignmentCreation";
 	}
