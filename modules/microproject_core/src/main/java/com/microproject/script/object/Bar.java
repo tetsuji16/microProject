@@ -27,38 +27,46 @@ import java.io.Serializable;
 
 import com.microproject.timescale.CalendarUtil;
 
-public class Bar implements Serializable{
-	static final long serialVersionUID = 1728300029211283L;
-	long s,e;
+/**
+ * Gantt bar used by script timelines.
+ *
+ * <p>{@code s} and {@code e} are GMT-read milliseconds as defined by
+ * {@code docs/architecture/ADR-0003-date-time-api.md}. Serialized inside script
+ * data: the class name, {@code serialVersionUID}, and the field names
+ * {@code s}, {@code e} are persisted contract.
+ */
+public class Bar implements Serializable {
+    static final long serialVersionUID = 1728300029211283L;
+    long s, e;
 
-	public Bar() {
+    public Bar() {
 
-	}
+    }
 
-	public Bar(long s, long e) {
-		super();
-		this.s = s;
-		this.e = e;
-	}
+    public Bar(long s, long e) {
+        super();
+        this.s = s;
+        this.e = e;
+    }
 
-	public long getE() {
-		return e;
-	}
+    public long getE() {
+        return e;
+    }
 
-	public void setE(long e) {
-		this.e = e;
-	}
+    public void setE(long e) {
+        this.e = e;
+    }
 
-	public long getS() {
-		return s;
-	}
+    public long getS() {
+        return s;
+    }
 
-	public void setS(long s) {
-		this.s = s;
-	}
+    public void setS(long s) {
+        this.s = s;
+    }
 
-	public String toString(){
-		return "Bar{s="+CalendarUtil.toString(s)+", e="+CalendarUtil.toString(e)+"}";
-	}
+    public String toString() {
+        return "Bar{s=" + CalendarUtil.toString(s) + ", e=" + CalendarUtil.toString(e) + "}";
+    }
 
 }

@@ -25,86 +25,112 @@ package com.microproject.script.object;
 
 import java.io.Serializable;
 
+/**
+ * Field definition used by script data.
+ *
+ * <p>Serialized inside script data: the class name, {@code serialVersionUID},
+ * and the field layout including the options matrix are persisted contract.
+ */
 public class LiteField implements Serializable {
-	private static final long serialVersionUID = 3323197686919885529L;
-	private String id;
-	private String name;
-	private int width;
-	private String type;
-	private boolean tree = false;
-	private String[][] options;
-	private double min;
-	private double max;
-	private boolean hidden;
-	private String summaryType;
-	private boolean link = false;
-	public String getId() {
-		return id;
-	}
-	public void setId(String id) {
-		this.id = id;
-	}
-	public String getName() {
-		return name;
-	}
-	public void setName(String name) {
-		this.name = name;
-	}
-	public boolean isTree() {
-		return tree;
-	}
-	public void setTree(boolean tree) {
-		this.tree = tree;
-	}
-	public String getType() {
-		return type;
-	}
-	public void setType(String type) {
-		this.type = type;
-	}
-	public int getWidth() {
-		return width;
-	}
-	public void setWidth(int width) {
-		this.width = width;
-	}
-	public double getMax() {
-		return max;
-	}
-	public void setMax(double max) {
-		this.max = max;
-	}
-	public double getMin() {
-		return min;
-	}
-	public void setMin(double min) {
-		this.min = min;
-	}
-	public String[][] getOptions() {
-		return options;
-	}
-	public void setOptions(String[][] options) {
-		this.options = options;
-	}
-	public boolean isHidden() {
-		return hidden;
-	}
-	public void setHidden(boolean hidden) {
-		this.hidden = hidden;
-	}
-	public String getSummaryType() {
-		return summaryType;
-	}
-	public void setSummaryType(String summaryType) {
-		this.summaryType = summaryType;
-	}
-	public boolean isLink() {
-		return link;
-	}
-	public void setLink(boolean link) {
-		this.link = link;
-	}
+    private static final long serialVersionUID = 3323197686919885529L;
+    private String id;
+    private String name;
+    private int width;
+    private String type;
+    private boolean tree = false;
+    private String[][] options;
+    private double min;
+    private double max;
+    private boolean hidden;
+    private String summaryType;
+    private boolean link = false;
 
-	
-	
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public boolean isTree() {
+        return tree;
+    }
+
+    public void setTree(boolean tree) {
+        this.tree = tree;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public int getWidth() {
+        return width;
+    }
+
+    public void setWidth(int width) {
+        this.width = width;
+    }
+
+    public double getMax() {
+        return max;
+    }
+
+    public void setMax(double max) {
+        this.max = max;
+    }
+
+    public double getMin() {
+        return min;
+    }
+
+    public void setMin(double min) {
+        this.min = min;
+    }
+
+    public String[][] getOptions() {
+        return options;
+    }
+
+    public void setOptions(String[][] options) {
+        this.options = options;
+    }
+
+    public boolean isHidden() {
+        return hidden;
+    }
+
+    public void setHidden(boolean hidden) {
+        this.hidden = hidden;
+    }
+
+    public String getSummaryType() {
+        return summaryType;
+    }
+
+    public void setSummaryType(String summaryType) {
+        this.summaryType = summaryType;
+    }
+
+    public boolean isLink() {
+        return link;
+    }
+
+    public void setLink(boolean link) {
+        this.link = link;
+    }
+
 }
