@@ -182,7 +182,6 @@ public final class GuiAcceptanceSupport {
 
 	private static void awaitRenderedWindow(Window window, Component visibleContent, Robot robot, String description,
 		long deadline) throws Exception {
-		installRevalidateTrace();
 		javax.swing.JComponent swingContent = (javax.swing.JComponent) visibleContent;
 		FutureTask<Boolean> paintTask = new FutureTask<>(() -> {
 			window.validate();
@@ -250,38 +249,6 @@ public final class GuiAcceptanceSupport {
 			description + " must have a non-empty on-screen content capture");
 		assertTrue(hasRenderedVariation(screenshot), description + " content capture must show rendered UI pixels");
 		assertTrue(System.nanoTime() < deadline, description + " rendered readiness exceeded its existing deadline");
-	}
-
-	// TEMPORARY DIAGNOSTIC (#1613): remove before merge.
-	private static volatile boolean revalidateTraceInstalled;
-	private static final java.util.concurrent.atomic.AtomicInteger revalidateTraces = new java.util.concurrent.atomic.AtomicInteger();
-
-	private static void installRevalidateTrace() throws Exception {
-		if (revalidateTraceInstalled) return;
-		revalidateTraceInstalled = true;
-		SwingUtilities.invokeAndWait(() -> javax.swing.RepaintManager.setCurrentManager(new javax.swing.RepaintManager() {
-			@Override
-			public void addInvalidComponent(JComponent invalidComponent) {
-				traceRevalidate(invalidComponent);
-				super.addInvalidComponent(invalidComponent);
-			}
-		}));
-	}
-
-	private static void traceRevalidate(Component component) {
-		if (!component.isShowing()) return;
-		String path = "";
-		boolean watched = false;
-		for (Component c = component; c != null; c = c.getParent()) {
-			String name = c.getClass().getSimpleName();
-			if (name.equals("GanttView") || name.equals("FlatTitlePane")) watched = true;
-			path = name + (path.isEmpty() ? "" : "/" + path);
-		}
-		if (!watched || revalidateTraces.incrementAndGet() > 60) return;
-		StringBuilder trace = new StringBuilder("REVALIDATE-TRACE ").append(path);
-		StackTraceElement[] frames = Thread.currentThread().getStackTrace();
-		for (int i = 2; i < Math.min(frames.length, 22); i++) trace.append(" <- ").append(frames[i]);
-		System.err.println(trace);
 	}
 
 	private static void waitForTask(FutureTask<?> task, long deadline) throws Exception {
