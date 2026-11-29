@@ -92,6 +92,38 @@ class GanttInitialDisplayTest {
 	}
 
 	@Test
+	void restoredWorkspaceKeepsLeftEdgeThroughInitialSplitWidthChange() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
+			GanttView ganttView = fx.frame.getGanttView();
+			ScaledScrollPane pane = findScrollPane(ganttView);
+			JViewport viewport = pane.getViewport();
+			AtomicReference<Double> savedLeftDate = new AtomicReference<>();
+			AtomicReference<Double> onePixelInMillis = new AtomicReference<>();
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				viewport.setViewSize(new Dimension(4_000, 400));
+				viewport.setExtentSize(new Dimension(499, 400));
+				viewport.setViewPosition(new Point(620, 0));
+				WorkspaceSetting saved = ganttView.createWorkspace(SavableToWorkspace.PERSIST);
+				savedLeftDate.set(fx.frame.getCoord().toTime(viewport.getViewPosition().x));
+				onePixelInMillis.set(Math.abs(fx.frame.getCoord().toTime(621) - savedLeftDate.get()));
+				viewport.setViewPosition(new Point(0, 0));
+				ganttView.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+			});
+			HeadlessDocumentFixture.onEdt(() -> { });
+
+			HeadlessDocumentFixture.onEdt(() -> viewport.setExtentSize(new Dimension(252, 400)));
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				double finalLeftDate = fx.frame.getCoord().toTime(viewport.getViewPosition().x);
+				assertTrue(Math.abs(finalLeftDate - savedLeftDate.get()) <= onePixelInMillis.get(),
+					"the saved left-edge date must survive initial split layout; saved=" + savedLeftDate.get()
+							+ ", final=" + finalLeftDate + ", position=" + viewport.getViewPosition());
+			});
+		}
+	}
+
+	@Test
 	void pendingInitialFitDoesNotOverrideExplicitZoomAndManualScroll() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
 			GanttView ganttView = fx.frame.getGanttView();
