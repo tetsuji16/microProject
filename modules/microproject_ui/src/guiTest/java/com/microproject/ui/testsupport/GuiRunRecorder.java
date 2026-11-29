@@ -224,7 +224,7 @@ public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallba
 		private volatile long durationMillis;
 		private volatile boolean running;
 		private Thread watchdog;
-		private Thread.UncaughtExceptionHandler previousHandler;
+		private volatile Thread.UncaughtExceptionHandler previousHandler;
 		private Thread.UncaughtExceptionHandler installedHandler;
 		private LogHandler logHandler;
 		private Logger rootLogger;
@@ -251,6 +251,17 @@ public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallba
 
 		private boolean isNoop() {
 			return directory == null;
+		}
+
+		/**
+		 * Replaces the handler that receives an uncaught exception after it is recorded,
+		 * and returns the previous one. A test that throws on purpose uses this so the
+		 * expected exception is not printed as an unexpected one.
+		 */
+		Thread.UncaughtExceptionHandler forwardUncaughtTo(Thread.UncaughtExceptionHandler handler) {
+			Thread.UncaughtExceptionHandler previous = previousHandler;
+			previousHandler = handler;
+			return previous;
 		}
 
 		private void start() throws IOException {
