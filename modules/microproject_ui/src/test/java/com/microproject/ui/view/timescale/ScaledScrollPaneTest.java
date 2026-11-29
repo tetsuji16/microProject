@@ -346,6 +346,77 @@ class ScaledScrollPaneTest {
 		});
 	}
 
+	/**
+	 * Issue #1595: widening the viewport when the range ends before the new right
+	 * edge must grow the range instead of moving the left-edge date.
+	 */
+	@Test
+	void wideningPastTheEndOfTheRangeGrowsItAndKeepsTheLeftDate() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-1595-width-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+			viewport.setExtentSize(new Dimension(300, 200));
+			pane.preserveLeftDateOnWidthResize();
+			int maximum = Math.max(0, viewport.getViewSize().width - viewport.getExtentSize().width);
+			// Short of the edge, so that scrolling does not already grow the range.
+			viewport.setViewPosition(new Point(maximum - 60, 0));
+			double leftDateBefore = coord.toTime(viewport.getViewPosition().x);
+			double onePixel = Math.abs(coord.toTime(viewport.getViewPosition().x + 1) - leftDateBefore);
+			long endBefore = coord.getEnd();
+
+			viewport.setExtentSize(new Dimension(450, 200));
+
+			assertTrue(coord.getEnd() > endBefore, "the range must grow to fill the wider viewport");
+			assertTrue(Math.abs(coord.toTime(viewport.getViewPosition().x) - leftDateBefore) <= onePixel,
+				"widening the viewport moved the left-edge date (x=" + viewport.getViewPosition().x + ", max=" + maximum
+						+ ", view=" + viewport.getViewSize().width + ", extent=" + viewport.getExtentSize().width
+						+ ", coordW=" + coord.getWidth() + ", expectedX=" + coord.toX(leftDateBefore) + ")");
+		});
+	}
+
+	/**
+	 * Issue #1595: a scroll made after an origin change, while the left-edge restore
+	 * is still waiting for the view to grow, must not be undone by that restore.
+	 */
+	@Test
+	void anExplicitScrollReplacesAPendingLeftEdgeRestore() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-1595-scroll-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+			component.resizeOnTimeScaleChange = false;
+			int maximum = Math.max(0, viewport.getViewSize().width - viewport.getExtentSize().width);
+			viewport.setViewPosition(new Point(Math.max(0, maximum - 1), 0));
+			double leftDateBefore = coord.toTime(viewport.getViewPosition().x);
+
+			coord.extendViewBefore(365);
+			assertTrue(viewport.getViewPosition().x < Math.round(coord.toX(leftDateBefore)),
+				"the restore must still be waiting for the view to grow");
+			int target = 40;
+			pane.scrollToViewX(target);
+			component.matchRange();
+			pane.validate();
+
+			assertEquals(target, viewport.getViewPosition().x,
+				"the pending left-edge restore overrode the explicit scroll");
+		});
+	}
+
 	private static void assertOriginChangeKeepsLeftDateAnchored(int initialX) {
 		var undoController = new DataFactoryUndoController();
 		var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-test", undoController);
