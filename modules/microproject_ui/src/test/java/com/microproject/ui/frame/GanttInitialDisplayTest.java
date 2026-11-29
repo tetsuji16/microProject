@@ -102,7 +102,7 @@ class GanttInitialDisplayTest {
 
 			HeadlessDocumentFixture.onEdt(() -> {
 				viewport.setViewSize(new Dimension(4_000, 400));
-				viewport.setExtentSize(new Dimension(499, 400));
+				viewport.setExtentSize(new Dimension(0, 400));
 				viewport.setViewPosition(new Point(620, 0));
 				WorkspaceSetting saved = ganttView.createWorkspace(SavableToWorkspace.PERSIST);
 				savedLeftDate.set(fx.frame.getCoord().toTime(viewport.getViewPosition().x));
@@ -112,13 +112,60 @@ class GanttInitialDisplayTest {
 			});
 			HeadlessDocumentFixture.onEdt(() -> { });
 
-			HeadlessDocumentFixture.onEdt(() -> viewport.setExtentSize(new Dimension(252, 400)));
+			HeadlessDocumentFixture.onEdt(() -> {
+				viewport.setExtentSize(new Dimension(499, 400));
+				viewport.setExtentSize(new Dimension(252, 400));
+			});
+			HeadlessDocumentFixture.onEdt(() -> { });
 
 			HeadlessDocumentFixture.onEdt(() -> {
 				double finalLeftDate = fx.frame.getCoord().toTime(viewport.getViewPosition().x);
 				assertTrue(Math.abs(finalLeftDate - savedLeftDate.get()) <= onePixelInMillis.get(),
 					"the saved left-edge date must survive initial split layout; saved=" + savedLeftDate.get()
 							+ ", final=" + finalLeftDate + ", position=" + viewport.getViewPosition());
+			});
+		}
+	}
+
+	@Test
+	void manualViewportChangeWinsBeforeLayoutCompletionAndLaterResizeCenters() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
+			GanttView ganttView = fx.frame.getGanttView();
+			ScaledScrollPane pane = findScrollPane(ganttView);
+			JViewport viewport = pane.getViewport();
+			AtomicReference<Point> manualPosition = new AtomicReference<>();
+			AtomicReference<Integer> manualScale = new AtomicReference<>();
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				viewport.setViewSize(new Dimension(4_000, 400));
+				viewport.setExtentSize(new Dimension(0, 400));
+				viewport.setViewPosition(new Point(620, 0));
+				WorkspaceSetting saved = ganttView.createWorkspace(SavableToWorkspace.PERSIST);
+				viewport.setViewPosition(new Point(0, 0));
+				ganttView.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+				fx.frame.doZoomIn();
+				viewport.setViewPosition(new Point(800, 0));
+				manualPosition.set(viewport.getViewPosition());
+				manualScale.set(fx.frame.getCoord().getTimescaleManager().getCurrentScaleIndex());
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				viewport.setExtentSize(new Dimension(499, 400));
+				viewport.setExtentSize(new Dimension(252, 400));
+			});
+			HeadlessDocumentFixture.onEdt(() -> { });
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertEquals(manualPosition.get(), viewport.getViewPosition(),
+					"layout completion must not replace a user zoom and scroll made during restoration");
+				assertEquals(manualScale.get(), fx.frame.getCoord().getTimescaleManager().getCurrentScaleIndex(),
+					"layout completion must not replace a user zoom made during restoration");
+				double centerBeforeResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x + 126);
+				viewport.setExtentSize(new Dimension(236, 400));
+				double centerAfterResize = fx.frame.getCoord().toTime(viewport.getViewPosition().x + 118);
+				double onePixel = Math.abs(fx.frame.getCoord().toTime(viewport.getViewPosition().x + 1)
+					- fx.frame.getCoord().toTime(viewport.getViewPosition().x));
+				assertTrue(Math.abs(centerAfterResize - centerBeforeResize) <= onePixel,
+					"a resize after initial restoration must keep the current center date");
 			});
 		}
 	}
