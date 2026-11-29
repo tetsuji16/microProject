@@ -12,8 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A GUI scenario read from JSON: a name, a fixture that says which project to open, and an ordered
@@ -44,7 +44,7 @@ public record GuiScenario(String name, String description, JsonNode fixture, Lis
 			List<JsonNode> steps = new ArrayList<>();
 			if (root.path("steps").isArray()) root.get("steps").forEach(steps::add);
 			return new GuiScenario(text(root, "name"), text(root, "description"), root.get("fixture"), steps);
-		} catch (IOException failure) {
+		} catch (tools.jackson.core.JacksonException failure) {
 			throw new IllegalArgumentException("scenario is not valid JSON: " + failure.getMessage(), failure);
 		}
 	}
@@ -57,7 +57,7 @@ public record GuiScenario(String name, String description, JsonNode fixture, Lis
 
 	/** The one key of {@code step}: the step kind. */
 	public static String kind(JsonNode step) {
-		return step.fieldNames().next();
+		return step.propertyNames().iterator().next();
 	}
 
 	/** The value of {@code step}'s only key. */

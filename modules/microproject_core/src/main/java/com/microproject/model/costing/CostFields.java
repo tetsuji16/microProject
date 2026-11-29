@@ -23,12 +23,14 @@
  *******************************************************************************/
 package com.microproject.model.costing;
 
-/**
- * interface represting cost fields common to PM types
- */
+/** Read-only cost summary fields shared by project model types. */
 public interface CostFields {
+	/** Returns actual overtime cost. */
 	public double getActualOvertimeCost();
+	/** Returns the model's cost variance. */
 	public double getCostVariance();
+	/** Returns cumulative cost values over time. */
 	public double getCumulativeCost();
+	/** Returns overtime cost. */
 	public double getOvertimeCost();
 }

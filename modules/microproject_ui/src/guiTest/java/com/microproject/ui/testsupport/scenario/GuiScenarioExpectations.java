@@ -20,10 +20,10 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.microproject.association.Association;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.dependency.Dependency;
@@ -64,8 +64,7 @@ final class GuiScenarioExpectations {
 	static List<Mismatch> check(GuiProjectWindow window, JsonNode expect) throws Exception {
 		List<Mismatch> mismatches = new ArrayList<>();
 		GuiAcceptanceSupport.runOnEdtWithTimeout(() -> {
-			for (Iterator<Map.Entry<String, JsonNode>> it = expect.fields(); it.hasNext();) {
-				Map.Entry<String, JsonNode> entry = it.next();
+			for (Map.Entry<String, JsonNode> entry : expect.properties()) {
 				JsonNode actual = actual(window, entry.getKey());
 				if (!matches(entry.getKey(), entry.getValue(), actual)) {
 					mismatches.add(new Mismatch(entry.getKey(), entry.getValue(), actual));
@@ -232,7 +231,7 @@ final class GuiScenarioExpectations {
 		JsonNode before = state(project);
 		JsonNode after = state(reloaded);
 		if (before.equals(after)) return null;
-		for (Iterator<String> it = before.fieldNames(); it.hasNext();) {
+		for (Iterator<String> it = before.propertyNames().iterator(); it.hasNext();) {
 			String key = it.next();
 			if (key.equals("tasks")) {
 				JsonNode left = before.get(key);
