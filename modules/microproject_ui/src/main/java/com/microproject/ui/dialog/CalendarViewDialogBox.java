@@ -52,6 +52,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 
 import com.microproject.model.resource.TeamPlannerService;
+import com.microproject.preference.GlobalPreferences;
 import com.microproject.contrib.calendar.CalendarRenderingSupport;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -216,6 +217,18 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		return null;
 	}
 
+	/** Returns the ScreenTip for the task bar under a canvas point, or null when none applies. */
+	public String getTaskBarTooltipAt(Point canvasPoint) {
+		return canvas.tooltipAt(canvasPoint);
+	}
+
+	/** Returns the on-canvas bounds of a task's bar from the latest repaint, or null when it is not drawn. */
+	public Rectangle getTaskBarBounds(Task task) {
+		if (task == null) return null;
+		for (Card card : canvas.cards) if (card.task() == task) return new Rectangle(card.bounds());
+		return null;
+	}
+
 	private final class CalendarCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
 		private static final int HEADER = 34;
@@ -250,6 +263,17 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			};
 			addMouseListener(mouse); addMouseMotionListener(mouse);
 			getAccessibleContext().setAccessibleName(UsabilityStrings.text("calendar.accessible"));
+			setToolTipText("");
+		}
+
+		@Override public String getToolTipText(MouseEvent event) {
+			return tooltipAt(event.getPoint());
+		}
+
+		String tooltipAt(Point point) {
+			if (point == null || !GlobalPreferences.isCalendarBarTooltipShown()) return null;
+			for (Card card : cards) if (card.bounds().contains(point)) return CalendarBarTooltip.forTask(card.task());
+			return null;
 		}
 
 		void updateSize() {

@@ -37,6 +37,28 @@ class GlobalPreferencesTest {
 	}
 
 	@Test
+	void calendarBarTooltipDefaultsOnAndPersists() {
+		java.util.prefs.Preferences store = java.util.prefs.Preferences.userNodeForPackage(GlobalPreferences.class).node("ui");
+		org.junit.jupiter.api.Assumptions.assumeTrue(store.get("showCalendarBarTooltip", null) == null,
+			"a stored user choice overrides the default");
+		GlobalPreferences preferences = new GlobalPreferences();
+		assertTrue(preferences.isShowCalendarBarTooltip(), "the Calendar bar tooltip is on by default");
+		try {
+			preferences.setShowCalendarBarTooltip(false);
+			assertFalse(GlobalPreferences.isCalendarBarTooltipShown());
+			assertFalse(new GlobalPreferences().isShowCalendarBarTooltip());
+			assertFalse(store.getBoolean("showCalendarBarTooltip", true));
+			preferences.setShowCalendarBarTooltip(true);
+			assertTrue(GlobalPreferences.isCalendarBarTooltipShown());
+			assertTrue(store.getBoolean("showCalendarBarTooltip", false));
+		} finally {
+			store.remove("showCalendarBarTooltip");
+			preferences.setShowCalendarBarTooltip(true);
+			store.remove("showCalendarBarTooltip");
+		}
+	}
+
+	@Test
 	void userSettingsAreNormalizedAndExposeStableDefaults() {
 		GlobalPreferences preferences = new GlobalPreferences();
 		String originalName = preferences.getUserName();
