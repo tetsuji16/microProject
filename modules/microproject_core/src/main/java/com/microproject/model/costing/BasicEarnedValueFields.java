@@ -25,18 +25,26 @@ package com.microproject.model.costing;
 
 import com.microproject.field.FieldContext;
 
-/**
- * 
- */
+/** Read-only basic earned-value fields exposed by project model objects. */
 public interface BasicEarnedValueFields {
+	/** Returns actual cost of work performed for the supplied field context. */
 	double getAcwp(FieldContext fieldContext);	
+	/** Returns the budget at completion for the supplied field context. */
 	double getBac(FieldContext fieldContext);	
+	/** Returns budgeted cost of work performed for the supplied field context. */
 	double getBcwp(FieldContext fieldContext);
+	/** Returns budgeted cost of work scheduled for the supplied field context. */
 	double getBcws(FieldContext fieldContext);
+	/** Returns whether the ACWP field should be hidden in the supplied context. */
 	boolean fieldHideAcwp(FieldContext fieldContext);
+	/** Returns whether the BAC field should be hidden in the supplied context. */
 	boolean fieldHideBac(FieldContext fieldContext);
+	/** Returns whether the BCWP field should be hidden in the supplied context. */
 	boolean fieldHideBcwp(FieldContext fieldContext);
+	/** Returns whether the BCWS field should be hidden in the supplied context. */
 	boolean fieldHideBcws(FieldContext fieldContext);
+	/** Returns the earned-value calculation interval's start offset. */
 	long getStartOffset();
+	/** Returns the earned-value calculation interval's finish offset. */
 	long getFinishOffset();
 }

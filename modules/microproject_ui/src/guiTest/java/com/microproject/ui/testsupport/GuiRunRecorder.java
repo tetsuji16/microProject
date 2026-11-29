@@ -45,8 +45,9 @@ import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.TestWatcher;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 
@@ -58,7 +59,7 @@ import com.microproject.ui.frame.GraphicManager;
 public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallback, TestWatcher {
 	private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(GuiRunRecorder.class);
 	private static final String SESSION_KEY = "session";
-	private static final ObjectMapper MAPPER = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+	private static final ObjectMapper MAPPER = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 	private static final ObjectMapper LINE_MAPPER = new ObjectMapper();
 	private static final List<String> COUNTED = List.of("log-warning", "log-severe", "uncaught", "edt-stall",
 		"edt-violation", "step", "snapshot");
@@ -438,6 +439,21 @@ public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallba
 			synchronized (lock) {
 				return counts.getOrDefault(key, 0);
 			}
+		}
+
+		/**
+		 * The count of the {@code type} events recorded on a thread whose name starts with
+		 * {@code threadNamePrefix}. Used to tell the application's UI callbacks, which the product
+		 * dispatches to the EDT, apart from Swing work a fixture accidentally left on a background thread.
+		 */
+		public int countOnThread(String type, String threadNamePrefix) {
+			int total = 0;
+			for (Map<String, Object> event : events()) {
+				if (!type.equals(event.get("type"))) continue;
+				Object thread = event.get("thread");
+				if (thread != null && String.valueOf(thread).startsWith(threadNamePrefix)) total++;
+			}
+			return total;
 		}
 
 		/** The directory of this test's files. */

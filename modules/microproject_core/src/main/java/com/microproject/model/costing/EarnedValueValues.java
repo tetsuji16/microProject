@@ -23,13 +23,16 @@
  *******************************************************************************/
 package com.microproject.model.costing;
 
-/**
- * Earned value fields
- */
+/** Supplies time-distributed values used by earned-value calculations. */
 public interface EarnedValueValues {
+	/** Returns actual cost of work performed in the interval. */
 	public double acwp(long start, long end);
+	/** Returns budget at completion in the interval. */
 	public double bac(long start, long end);
+	/** Returns budgeted cost of work performed in the interval. */
 	public double bcwp(long start, long end);
+	/** Returns budgeted cost of work scheduled in the interval. */
 	public double bcws(long start, long end);
+	/** Returns actual cost in the interval. */
 	public double cost(long start, long end);	
 }
