@@ -23,7 +23,7 @@ import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 class GuiMonkeyGeneratorTest {
 	private static final String MENU = "/com/microproject/ui/menu/menuInternal.properties";
@@ -49,7 +49,7 @@ class GuiMonkeyGeneratorTest {
 		List<JsonNode> second = GuiMonkeyGenerator.generate(42L, 40, commands());
 		assertEquals(40, first.size());
 		assertEquals(first, second);
-		assertEquals("select", first.get(0).fieldNames().next(), "a run starts with a selection");
+		assertEquals("select", first.get(0).propertyNames().iterator().next(), "a run starts with a selection");
 	}
 
 	@Test
@@ -61,7 +61,7 @@ class GuiMonkeyGeneratorTest {
 	void stepsUseOnlyKnownKindsAndCommands() throws IOException {
 		List<String> ids = commands().stream().map(GuiMonkeyGenerator.Command::id).toList();
 		for (JsonNode step : GuiMonkeyGenerator.generate(7L, 300, commands())) {
-			String kind = step.fieldNames().next();
+			String kind = step.propertyNames().iterator().next();
 			assertTrue(List.of("select", "command", "key", "edit", "scrollGantt").contains(kind), kind);
 			if (kind.equals("command")) assertTrue(ids.contains(step.get(kind).asText()), step.toString());
 			if (kind.equals("edit") && step.get(kind).get("field").asText().equals("Field.duration")) {

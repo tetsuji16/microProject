@@ -13,9 +13,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.gantt.GanttDrawings;
 import com.microproject.model.task.Project;
@@ -75,11 +75,11 @@ final class MpoSidecarJson {
 			// Same rule for the alignment override: absent means the column keeps its default alignment.
 			if (fields.getAlignment(index) != SpreadSheetFieldArray.ALIGN_DEFAULT) serialized.put("align", fields.getAlignment(index));
 		}
-		return JSON.writeValueAsBytes(root);
+		return MpoFileImporter.jsonBytes(root);
 	}
 
 	static void restoreLayout(Project project, byte[] bytes) throws IOException {
-		JsonNode entries = JSON.readTree(bytes).path("fields");
+		JsonNode entries = MpoFileImporter.readTree(bytes).path("fields");
 		if (!entries.isArray() || entries.size() == 0 || entries.size() > 512) {
 			throw new IOException("Invalid MPO layout field list");
 		}
@@ -144,7 +144,7 @@ final class MpoSidecarJson {
 					root.put(String.valueOf(task.getUniqueId()), Long.parseLong(uid));
 				}
 			}
-			return JSON.writeValueAsString(root);
+			return MpoFileImporter.jsonText(root);
 		} catch (Exception exception) {
 			throw new IOException("Unable to build mpo task identity map", exception);
 		}
@@ -169,21 +169,19 @@ final class MpoSidecarJson {
 
 	static byte[] visibilityJson(Project project, String taskIdentities) throws IOException {
 		try {
-			JsonNode identities = JSON.readTree(taskIdentities);
+			JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 			if (!identities.isObject()) throw new IOException("Invalid mpo task identity map");
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
-			com.fasterxml.jackson.databind.node.ArrayNode hidden = root.putArray("hiddenTaskUniqueIds");
+			tools.jackson.databind.node.ArrayNode hidden = root.putArray("hiddenTaskUniqueIds");
 			java.util.Map<Long, Task> tasks = tasksByUniqueId(project);
-			java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields = identities.fields();
-			while (fields.hasNext()) {
-				java.util.Map.Entry<String, JsonNode> entry = fields.next();
+			for (java.util.Map.Entry<String, JsonNode> entry : identities.properties()) {
 				long sourceId = Long.parseLong(entry.getKey());
 				Task task = tasks.get(Long.valueOf(sourceId));
 				if (task != null && task.isHiddenTask())
 					hidden.add(entry.getValue().longValue());
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (NumberFormatException exception) {
 			throw new IOException("Invalid mpo task identity", exception);
 		}
@@ -191,10 +189,10 @@ final class MpoSidecarJson {
 
 	static byte[] taskSplitsJson(Project project, String taskIdentities) throws IOException {
 		try {
-			JsonNode identities = JSON.readTree(taskIdentities);
+			JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
-			com.fasterxml.jackson.databind.node.ArrayNode tasks = root.putArray("tasks");
+			tools.jackson.databind.node.ArrayNode tasks = root.putArray("tasks");
 			for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();) {
 				Task task = (Task) it.next();
 				NormalTask normalTask = task instanceof NormalTask normal ? normal : null;
@@ -204,7 +202,7 @@ final class MpoSidecarJson {
 				if (!serializedUid.canConvertToLong()) throw new IOException("Missing serialized task identity for task split");
 				ObjectNode taskNode = tasks.addObject();
 				taskNode.put("taskUid", serializedUid.longValue());
-				com.fasterxml.jackson.databind.node.ArrayNode intervals = taskNode.putArray("intervals");
+				tools.jackson.databind.node.ArrayNode intervals = taskNode.putArray("intervals");
 				for (TaskSplitInterval interval : normalTask == null ? java.util.List.<TaskSplitInterval>of() : normalTask.getTaskSplitIntervals()) {
 					ObjectNode intervalNode = intervals.addObject();
 					intervalNode.put("startOffset", interval.startOffset());
@@ -221,7 +219,7 @@ final class MpoSidecarJson {
 					dates.put("generatedFinish", manualDates.generatedFinish());
 				}
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
 			throw exception;
 		} catch (Exception exception) {
@@ -372,12 +370,12 @@ final class MpoSidecarJson {
 			if (format.underline()) node.put("underline", true);
 			if (format.background() != null) node.put("fillColor", format.background());
 		}
-		return root.size() == 1 ? null : JSON.writeValueAsBytes(root);
+		return root.size() == 1 ? null : MpoFileImporter.jsonBytes(root);
 	}
 
 	/** Restores project-level sheet text styles. Unknown categories are ignored for forward compatibility. */
 	static void restoreSheetTextStyles(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		if (root == null || !root.isObject() || requiredInt(root, "version") != 1)
 			throw new IOException("Invalid mpo sheet text styles version");
 		SheetTextStyles styles = SheetTextStyles.empty();
@@ -428,7 +426,7 @@ final class MpoSidecarJson {
 		String serializeLabel, java.util.function.Predicate<Task> isDefault,
 		java.util.function.BiConsumer<Task, ObjectNode> fields) throws IOException {
 		try {
-			JsonNode identities = JSON.readTree(taskIdentities);
+			JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
 			var tasks = root.putArray("tasks");
@@ -442,7 +440,7 @@ final class MpoSidecarJson {
 				node.put("taskUid", serializedUid.longValue());
 				fields.accept(task, node);
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
 			throw exception;
 		} catch (Exception exception) {
@@ -453,7 +451,7 @@ final class MpoSidecarJson {
 	static void restorePerTaskOptions(Project project, byte[] bytes, String invalidMessage,
 		String tooManyMessage, String duplicateMessage, String unknownTaskMessage, TaskOptionReader reader)
 		throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray()) throw new IOException(invalidMessage);
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
@@ -480,7 +478,7 @@ final class MpoSidecarJson {
 	}
 
 	static void restoreTaskSplits(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray()) throw new IOException("Invalid mpo task split data");
 		int intervalCount = 0;
@@ -546,7 +544,7 @@ final class MpoSidecarJson {
 		}
 	}
 
-	static void writeTaskSplitIntervals(com.fasterxml.jackson.databind.node.ArrayNode nodes,
+	static void writeTaskSplitIntervals(tools.jackson.databind.node.ArrayNode nodes,
 		java.util.List<TaskSplitInterval> intervals) {
 		for (TaskSplitInterval interval : intervals) {
 			ObjectNode intervalNode = nodes.addObject();
@@ -599,7 +597,7 @@ final class MpoSidecarJson {
 					writeTaskSplitIntervals(node.putArray("generatedGaps"), state.generatedGaps());
 				}
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
 			throw exception;
 		} catch (Exception exception) {
@@ -608,7 +606,7 @@ final class MpoSidecarJson {
 	}
 
 	static void restoreAssignmentLevelingSplits(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode assignments = root.path("assignments");
 		int version = requiredInt(root, "version");
 		if ((version != 1 && version != 2) || !assignments.isArray() || assignments.size() > MAX_OPERATION_COUNT)
@@ -672,7 +670,7 @@ final class MpoSidecarJson {
 	static byte[] baselineProfilesJson(Project project, String taskIdentities,
 		java.util.Map<Long, Long> resourceIdentities) throws IOException {
 		try {
-			JsonNode taskUidMap = JSON.readTree(taskIdentities);
+			JsonNode taskUidMap = MpoFileImporter.readTree(taskIdentities);
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
 			var tasks = root.putArray("tasks");
@@ -697,7 +695,7 @@ final class MpoSidecarJson {
 						writeFixedCostProfile(fixedCostProfiles.addObject(), profile);
 				}
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
 			throw exception;
 		} catch (Exception exception) {
@@ -829,7 +827,7 @@ final class MpoSidecarJson {
 	}
 
 	static void restoreBaselineProfiles(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		int version = requiredInt(root, "version");
 		if (version != 1 || !tasks.isArray() || tasks.size() > MAX_OPERATION_COUNT)
@@ -1080,11 +1078,11 @@ final class MpoSidecarJson {
 	static byte[] ganttDrawingsJson(Project project, String taskIdentities) throws IOException {
 		GanttDrawings drawings = project.findGanttDrawings();
 		if (drawings == null || drawings.isEmpty()) return null;
-		JsonNode identities = JSON.readTree(taskIdentities);
+		JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 		if (identities == null || !identities.isObject()) throw new IOException("Invalid mpo task identity map");
 		ObjectNode root = JSON.createObjectNode();
 		root.put("version", 1);
-		com.fasterxml.jackson.databind.node.ArrayNode values = root.putArray("drawings");
+		tools.jackson.databind.node.ArrayNode values = root.putArray("drawings");
 		for (GanttDrawing drawing : drawings.getDrawings()) {
 			JsonNode serializedUid = identities.path(String.valueOf(drawing.anchorTaskUniqueId()));
 			if (!serializedUid.canConvertToLong()) continue;
@@ -1102,23 +1100,21 @@ final class MpoSidecarJson {
 			value.put("text", drawing.text());
 		}
 		if (values.isEmpty()) return null;
-		return JSON.writeValueAsBytes(root);
+		return MpoFileImporter.jsonBytes(root);
 	}
 
 	/** Restores Gantt drawings; a document without the entry has none. */
 	static void restoreGanttDrawings(Project project, byte[] bytes, String taskIdentities) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		if (root == null || !root.isObject() || requiredInt(root, "version") != 1)
 			throw new IOException("Invalid mpo gantt drawings version");
 		JsonNode values = root.path("drawings");
 		if (!values.isArray()) throw new IOException("Invalid mpo gantt drawings array");
-		JsonNode identities = taskIdentities == null ? null : JSON.readTree(taskIdentities);
+		JsonNode identities = taskIdentities == null ? null : MpoFileImporter.readTree(taskIdentities);
 		java.util.Set<Long> serializedTaskIds = new java.util.HashSet<>();
 		if (identities != null) {
 			if (!identities.isObject()) throw new IOException("Invalid mpo task identity map");
-			java.util.Iterator<JsonNode> known = identities.elements();
-			while (known.hasNext()) {
-				JsonNode value = known.next();
+			for (JsonNode value : identities.values()) {
 				if (value.canConvertToLong()) serializedTaskIds.add(value.longValue());
 			}
 		}
@@ -1189,17 +1185,15 @@ final class MpoSidecarJson {
 
 	static byte[] taskSchedulesJson(Project project, String taskIdentities) throws IOException {
 		try {
-			JsonNode identities = JSON.readTree(taskIdentities);
+			JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
 			root.set("projectCalendar", scheduleCalendarJson(
 				(WorkingCalendar) project.getWorkCalendar(), null));
-			com.fasterxml.jackson.databind.node.ArrayNode tasks = root.putArray("tasks");
+			tools.jackson.databind.node.ArrayNode tasks = root.putArray("tasks");
 			java.util.Set<Long> seenSerializedIds = new java.util.HashSet<>();
 			java.util.Map<Long, Task> modelTasks = tasksByUniqueId(project);
-			java.util.Iterator<java.util.Map.Entry<String, JsonNode>> identityIterator = identities.fields();
-			while (identityIterator.hasNext()) {
-				java.util.Map.Entry<String, JsonNode> identity = identityIterator.next();
+			for (java.util.Map.Entry<String, JsonNode> identity : identities.properties()) {
 				long sourceId = Long.parseLong(identity.getKey());
 				JsonNode serializedUid = identity.getValue();
 				if (!serializedUid.canConvertToLong()) throw new IOException("Invalid serialized task identity for schedule snapshot");
@@ -1220,7 +1214,7 @@ final class MpoSidecarJson {
 				if (normalTask.isNormal() && !normalTask.hasRealAssignments())
 					taskNode.put("unassignedWork", normalTask.getWork(null));
 			}
-			return JSON.writeValueAsBytes(root);
+			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
 			throw exception;
 		} catch (Exception exception) {
@@ -1276,7 +1270,7 @@ final class MpoSidecarJson {
 	}
 
 	static void restoreTaskSchedules(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray())
 			throw new IOException("Invalid mpo task schedule data");
@@ -1392,7 +1386,7 @@ final class MpoSidecarJson {
 		WorkingCalendar calendar, boolean hasCalendar) { }
 
 	static void restoreVisibility(Project project, byte[] bytes) throws IOException {
-		JsonNode root = JSON.readTree(bytes);
+		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode hidden = root.path("hiddenTaskUniqueIds");
 		if (requiredInt(root, "version") != 1 || !hidden.isArray())
 			throw new IOException("Invalid mpo visibility state");
@@ -1404,12 +1398,10 @@ final class MpoSidecarJson {
 	}
 
 	static java.util.Map<Long, Long> readTaskIdentities(byte[] json) throws IOException {
-			JsonNode root = JSON.readTree(json);
+			JsonNode root = MpoFileImporter.readTree(json);
 			if (!root.isObject()) throw new IOException("Invalid mpo task identity map");
 			java.util.Map<Long, Long> result = new java.util.LinkedHashMap<>();
-			java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields = root.fields();
-			while (fields.hasNext()) {
-				java.util.Map.Entry<String, JsonNode> entry = fields.next();
+			for (java.util.Map.Entry<String, JsonNode> entry : root.properties()) {
 				try {
 					result.put(Long.valueOf(entry.getKey()), Long.valueOf(integralLong(entry.getValue(), "taskUid")));
 				} catch (NumberFormatException exception) {
@@ -1426,11 +1418,11 @@ final class MpoSidecarJson {
 					if (pmp == null || pmp.isEmpty()) {
 						return null; // No manual positions to save
 					}
-					JsonNode identities = JSON.readTree(taskIdentities);
+					JsonNode identities = MpoFileImporter.readTree(taskIdentities);
 					if (!identities.isObject()) throw new IOException("Invalid mpo task identity map");
 					ObjectNode root = JSON.createObjectNode();
 					root.put("version", 1);
-					com.fasterxml.jackson.databind.node.ArrayNode positions = root.putArray("positions");
+					tools.jackson.databind.node.ArrayNode positions = root.putArray("positions");
 
 					for (Map.Entry<Long, PertManualPositions.Position> entry : pmp.getPositions().entrySet()) {
 						Long taskUid = entry.getKey();
@@ -1450,7 +1442,7 @@ final class MpoSidecarJson {
 						return null; // No valid positions to save
 					}
 
-					return JSON.writeValueAsBytes(root);
+					return MpoFileImporter.jsonBytes(root);
 				} catch (IOException exception) {
 					throw exception;
 				} catch (Exception exception) {
@@ -1460,18 +1452,16 @@ final class MpoSidecarJson {
 
 			/** Restores Network Diagram (PERT) manual box positions from JSON. */
 				static void restorePertManualPositions(Project project, byte[] bytes, String taskIdentities) throws IOException {
-					JsonNode root = JSON.readTree(bytes);
+					JsonNode root = MpoFileImporter.readTree(bytes);
 					if (requiredInt(root, "version") != 1) throw new IOException("Invalid mpo pert manual positions version");
 					JsonNode positions = root.path("positions");
 					if (!positions.isArray()) throw new IOException("Invalid mpo pert manual positions array");
 
-					JsonNode identities = taskIdentities == null ? null : JSON.readTree(taskIdentities);
+					JsonNode identities = taskIdentities == null ? null : MpoFileImporter.readTree(taskIdentities);
 					if (identities != null && !identities.isObject()) throw new IOException("Invalid mpo task identity map");
 					java.util.Set<Long> serializedTaskIds = new java.util.HashSet<>();
 					if (identities != null) {
-						java.util.Iterator<JsonNode> values = identities.elements();
-						while (values.hasNext()) {
-							JsonNode value = values.next();
+						for (JsonNode value : identities.values()) {
 							if (value.canConvertToLong()) serializedTaskIds.add(value.longValue());
 						}
 					}

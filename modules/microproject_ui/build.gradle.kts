@@ -27,9 +27,6 @@ dependencies {
 	implementation(libs.radiance.neon)
 	implementation(libs.radiance.trident)
 	implementation(libs.bundles.jaxb)
-	implementation(libs.jackson.annotations)
-	implementation(libs.jackson.core)
-	implementation(libs.jackson.databind)
 	implementation(libs.pdfbox)
 	implementation(libs.poi)
 	implementation(libs.poi.ooxml)
@@ -37,6 +34,7 @@ dependencies {
 	implementation(libs.slf4j.simple)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation(libs.bundles.jackson3)
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

@@ -27,29 +27,37 @@ import com.microproject.datatype.Rate;
 import com.microproject.field.FieldContext;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 
-/**
- * 
- */
+/** Provides cost rates and effective-date accessors for a model object. */
 public interface Cost {
+	/** Returns the fixed cost charged per use. */
 	public double getCostPerUse();
+	/** Returns the overtime rate effective for this cost record. */
 	public Rate getOvertimeRate();
+	/** Returns the standard rate effective for this cost record. */
 	public Rate getStandardRate();
+	/** Returns the date from which these rates and cost-per-use apply. */
 	public long getEffectiveDate();
-	/**
-	 * @param costPerUse The costPerUse to set.
+	/** Sets the fixed cost charged per use.
+	 * @param costPerUse fixed cost for each use
 	 */
 	public void setCostPerUse(double costPerUse);
-	/**
-	 * @param overtimeRate The overtimeRate to set.
+	/** Sets the overtime rate.
+	 * @param overtimeRate rate to apply to overtime work
 	 */
 	public void setOvertimeRate(Rate overtimeRate);
-	/**
-	 * @param standardRate The standardRate to set.
+	/** Sets the standard rate.
+	 * @param standardRate rate to apply to standard work
 	 */
 	public void setStandardRate(Rate standardRate);
 
+	/** Sets the date from which these cost values apply.
+	 * @param effectiveDate start date, in the model's stored time representation
+	 * @throws InvalidValueObjectForIntervalException if the date is not valid for the rate interval
+	 */
 	public void setEffectiveDate(long effectiveDate) throws InvalidValueObjectForIntervalException;
+	/** Returns whether the effective-date field is read-only in this context. */
 	public boolean isReadOnlyEffectiveDate(FieldContext fieldContext);
+	/** Returns whether the overtime-rate field should be hidden in this context. */
 	boolean fieldHideOvertimeRate(FieldContext fieldContext);
 	
 }

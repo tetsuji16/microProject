@@ -25,8 +25,12 @@ package com.microproject.model.costing;
 
 import com.microproject.datatype.ImageLink;
 
+/** Read-only graphical indicators derived from earned-value status. */
 public interface EarnedValueIndicatorFields {
+	/** Returns the schedule-status indicator. */
 	ImageLink getScheduleStatusIndicator();
+	/** Returns the budget-status indicator. */
 	ImageLink getBudgetStatusIndicator();
+	/** Returns the combined status indicator. */
 	ImageLink getStatusIndicator();
 }

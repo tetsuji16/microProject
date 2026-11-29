@@ -1,7 +1,6 @@
 dependencies {
     implementation(libs.commons.lang3)
     implementation(libs.commons.collections4)
-    implementation(libs.bundles.jackson)
     implementation(libs.bundles.jaxb)
     implementation(libs.bundles.poi)
     implementation(libs.flatlaf)

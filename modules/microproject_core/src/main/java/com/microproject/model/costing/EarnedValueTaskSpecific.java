@@ -23,27 +23,48 @@
  *******************************************************************************/
 package com.microproject.model.costing;
 
-/**
- * 
- */
+/** Earned-value accessors that are specific to tasks. */
 public interface EarnedValueTaskSpecific {
 
+	/** Returns CPI over the task's full earned-value interval. */
 	public double getCpi();
+	/** Returns CPI for the specified interval.
+	 * @param start start offset of the interval
+	 * @param end end offset of the interval
+	 */
 	public double getCpi(long start, long end);
 
+	/** Returns the task's physical percent complete, as a fraction from 0 to 1. */
 	public double getPhysicalPercentComplete();
+	/** Sets the task's physical percent complete, as a fraction from 0 to 1. */
 	public void setPhysicalPercentComplete(double physicalPercentComplete);
+	/** Returns cost variance percentage over the task's full interval. */
 	public double getCvPercent();
+	/** Returns cost variance percentage for the specified interval.
+	 * @param start start offset of the interval
+	 * @param end end offset of the interval
+	 */
 	public double getCvPercent(long start, long end);
 
+	/** Returns SPI over the task's full earned-value interval. */
 	public double getSpi();
+	/** Returns SPI for the specified interval.
+	 * @param start start offset of the interval
+	 * @param end end offset of the interval
+	 */
 	public double getSpi(long start, long end);
 
+	/** Returns schedule variance percentage over the task's full interval. */
 	public double getSvPercent();
+	/** Returns schedule variance percentage for the specified interval.
+	 * @param start start offset of the interval
+	 * @param end end offset of the interval
+	 */
 	public double getSvPercent(long start, long end);
 
+	/** Returns TCPI over the task's full earned-value interval. */
 	public double getTcpi();
 
-
+	/** Returns EAC over the task's full earned-value interval. */
 	public double getEac();
 }
