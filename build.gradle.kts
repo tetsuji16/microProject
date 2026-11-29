@@ -325,8 +325,8 @@ tasks.register("verifyDependencyAllowlist") {
                     "io.reactivex.rxjava3", "jakarta.xml.bind", "jakarta.activation",
                     "com.sun.istack",
                     "net.sf.mpxj",
-                    "org.apache.logging.log4j", "org.apache.pdfbox", "org.apache.poi",
-                    "org.apache.groovy", "org.glassfish.jaxb", "org.jfree", "org.slf4j", "org.pushing-pixels",
+                    "org.apache.logging.log4j", "org.apache.poi",
+                    "org.apache.groovy", "org.glassfish.jaxb", "org.jfree", "org.slf4j",
                     "com.github.librepdf",
                     "org.netbeans.api", "org.junit", "com.github",
                     "tools.jackson.core"
