@@ -365,7 +365,6 @@ public class MpoFileImporter extends FileImporter {
 			project.setSheetTextStyles(SheetTextStyles.empty());
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY))
 			MpoSidecarJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY));
-		alignForwardProjectDatesWithTasks(project);
 		if (entries.containsKey(BASELINE_PROFILES_ENTRY))
 			MpoSidecarJson.restoreBaselineProfiles(project, entries.get(BASELINE_PROFILES_ENTRY));
 		if (entries.containsKey(ASSIGNMENT_LEVELING_SPLITS_ENTRY))
@@ -374,37 +373,6 @@ public class MpoFileImporter extends FileImporter {
 			MpoSidecarJson.restorePertManualPositions(project, entries.get(PERT_MANUAL_POSITIONS_ENTRY), taskIdentities);
 		if (entries.containsKey(GANTT_DRAWINGS_ENTRY))
 			MpoSidecarJson.restoreGanttDrawings(project, entries.get(GANTT_DRAWINGS_ENTRY), taskIdentities);
-	}
-
-	/**
-	 * A project that schedules from its start spans its restored leaf tasks.  Assign the boundaries
-	 * directly: rounding into the calendar or recalculating would shift them on every open.
-	 */
-	private static void alignForwardProjectDatesWithTasks(Project project) {
-		if (!project.isForward())
-			return;
-		long earliestStart = Long.MAX_VALUE;
-		long latestFinish = Long.MIN_VALUE;
-		Task lateDatesProbe = null;
-		for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
-			Object next = iterator.next();
-			if (!(next instanceof Task task) || task.isWbsParent())
-				continue;
-			lateDatesProbe = task;
-			long start = task.getStart();
-			long finish = task.getEnd();
-			if (start <= 0L || finish < start)
-				continue;
-			earliestStart = Math.min(earliestStart, start);
-			latestFinish = Math.max(latestFinish, finish);
-		}
-		if (earliestStart == Long.MAX_VALUE)
-			return;
-		// The critical path assigns project dates from its sentinels when pending late dates are first
-		// read (for example while saving).  Settle them now so they cannot overwrite the dates below.
-		lateDatesProbe.getLateStart();
-		project.setStart(earliestStart);
-		project.setEnd(latestFinish);
 	}
 
 	@Override
