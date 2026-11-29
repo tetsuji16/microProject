@@ -117,6 +117,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private boolean synchronizingRowGeometry;
 	private Runnable columnHeaderHeightBinding;
 	private ComponentAdapter initialProjectFitListener;
+	private ComponentAdapter workspaceRestoreLayoutListener;
+	private boolean workspaceRestoreLayoutPending;
 	private long initialProjectFitGeneration;
 	private final MouseAdapter initialFitNavigationListener = new MouseAdapter() {
 		@Override public void mousePressed(MouseEvent event) { cancelInitialProjectFit(); }
@@ -199,6 +201,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public void cleanUp() {
 		cancelInitialProjectFit();
 		if (ganttScrollPane != null) {
+			removeWorkspaceRestoreLayoutListener();
 			ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, null);
 			ganttScrollPane.getHorizontalScrollBar().removeAdjustmentListener(initialFitAdjustmentListener);
 		}
@@ -329,7 +332,37 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	@Override
 	protected void onSplitHierarchyValidated() {
+		completeWorkspaceRestoreLayoutIfReady();
 		if (isResponsiveDividerLayoutApplied()) tryInitialProjectFit();
+	}
+
+	private void beginWorkspaceRestoreLayout() {
+		if (ganttScrollPane == null)
+			return;
+		removeWorkspaceRestoreLayoutListener();
+		workspaceRestoreLayoutPending = true;
+		ganttScrollPane.deferCenterPreservationUntilLayoutComplete();
+		workspaceRestoreLayoutListener = new ComponentAdapter() {
+			@Override public void componentResized(ComponentEvent event) { requestSplitHierarchyValidation(); }
+			@Override public void componentShown(ComponentEvent event) { requestSplitHierarchyValidation(); }
+		};
+		ganttScrollPane.getViewport().addComponentListener(workspaceRestoreLayoutListener);
+	}
+
+	private void completeWorkspaceRestoreLayoutIfReady() {
+		if (!workspaceRestoreLayoutPending || ganttScrollPane == null
+				|| ganttScrollPane.getViewport().getExtentSize().width <= 0)
+			return;
+		workspaceRestoreLayoutPending = false;
+		removeWorkspaceRestoreLayoutListener();
+		ganttScrollPane.completeInitialLayout();
+	}
+
+	private void removeWorkspaceRestoreLayoutListener() {
+		if (ganttScrollPane != null && workspaceRestoreLayoutListener != null)
+			ganttScrollPane.getViewport().removeComponentListener(workspaceRestoreLayoutListener);
+		workspaceRestoreLayoutListener = null;
+		workspaceRestoreLayoutPending = false;
 	}
 
 	@Override
@@ -682,6 +715,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 
 	public void reinitialize() { // applet
+		removeWorkspaceRestoreLayoutListener();
 		removeSpreadsheetViewportListener();
 		removeDividerColumnListener();
 		removeTaskSelectionController();
@@ -708,6 +742,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		cancelInitialProjectFit();
+		beginWorkspaceRestoreLayout();
 		Workspace ws = (Workspace) w;
 		spreadSheet.restoreWorkspace(ws.spreadSheet, context);
 		setSpreadsheetGridVisible(gridLinesVisibleFromWorkspace(ws));
