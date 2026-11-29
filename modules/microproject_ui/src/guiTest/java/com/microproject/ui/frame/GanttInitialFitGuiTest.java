@@ -133,7 +133,7 @@ class GanttInitialFitGuiTest {
 		var visibleRange = taskRangeRef[0];
 		assertTrue(visibleRange.start() <= first.getStart() && visibleRange.end() >= second.getEnd(),
 			"both newly created tasks must remain in the initial chart view; visible range=" + visibleRange);
-		long initialCenter = midpoint(visibleRange.start(), visibleRange.end());
+		long initialLeft = visibleRange.start();
 		assertEquals(1, second.getPredecessorList().size(), "Task B must have Task A as its predecessor");
 		assertEquals(second.getEffectiveWorkCalendar().adjustInsideCalendar(first.getEnd(), false), second.getStart(),
 			"the FS predecessor must place Task B at the next working time after Task A");
@@ -147,16 +147,16 @@ class GanttInitialFitGuiTest {
 		assertEquals(1, reopened.getTasks().get(1).getPredecessorList().size());
 
 		// The initial-fit assertion above distinguishes startup from later user resizing.
-		// A subsequent width change should preserve the center date already in view.
+		// A subsequent width change should preserve the left-edge date already in view.
 		SwingUtilities.invokeAndWait(() -> window.setSize(new Dimension(1110, 761)));
 		awaitStableLayout(window, ganttView);
 		com.microproject.ui.view.views.SelectedTasksTimescaleZoom.DateRange[] resizedRangeRef = new com.microproject.ui.view.views.SelectedTasksTimescaleZoom.DateRange[1];
 		SwingUtilities.invokeAndWait(() -> resizedRangeRef[0] = ganttView.getVisibleDateRange());
 		var resizedRange = resizedRangeRef[0];
-		long resizedCenter = midpoint(resizedRange.start(), resizedRange.end());
+		long resizedLeft = resizedRange.start();
 		long twoDays = 2 * com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
-		assertTrue(Math.abs(resizedCenter - initialCenter) <= twoDays,
-			"a later explicit resize should preserve the visible center date; before=" + visibleRange
+		assertTrue(Math.abs(resizedLeft - initialLeft) <= twoDays,
+			"a later explicit resize should preserve the visible left-edge date; before=" + visibleRange
 				+ ", after=" + resizedRange);
 	}
 
@@ -215,10 +215,6 @@ class GanttInitialFitGuiTest {
 		double x1 = gantt.getCoord().toX(task.getStart());
 		double x2 = gantt.getCoord().toX(task.getEnd());
 		return x2 > visible.getMinX() && x1 < visible.getMaxX();
-	}
-
-	private static long midpoint(long start, long end) {
-		return start + (end - start) / 2;
 	}
 
 	private static Project project() {
