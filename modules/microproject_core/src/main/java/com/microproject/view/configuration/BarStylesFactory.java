@@ -30,7 +30,12 @@ import com.microproject.configuration.Dictionary;
 import com.microproject.i18n.Messages;
 
 /**
- * Factory that ensures that the digester uses a singleton instance of the Bar Styles
+ * Factory that ensures that the digester uses a singleton instance of the Bar Styles.
+ * <p>
+ * It is a configuration-file binding rather than a rendering class: core parses the
+ * {@code <bar><styles>} elements of view.xml, so the factory stays in core while the Gantt
+ * renderers in the UI module consume the resulting {@link BarStyles}. The element and
+ * property names, and therefore the saved bar style IDs, must not change.
  */
 public class BarStylesFactory extends AbstractObjectCreationFactory  {
 	public Object createObject(Attributes att) { //claur
