@@ -26,12 +26,23 @@ package com.microproject.schedule;
 import com.microproject.model.assignment.Allocation;
 
 /**
- * @stereotype strategy
- * 
- * In a... If you revise units... If you revise duration... If you revise work... 
- * Fixed-units task Duration is recalculated. Work is recalculated. Duration is recalculated. 
- * Fixed-work task Duration is recalculated. Units are recalculated. Duration is recalculated. 
- * Fixed-duration task Work is recalculated. Work is recalculated. Units are recalculated. 
+ * Strategy for keeping work, units, and duration consistent when one of them is revised.
+ *
+ * <p>Each implementation adjusts the allocation through {@link Allocation} and leaves
+ * the other two quantities consistent with its task type. The matrix below is the
+ * contract every implementation must satisfy:
+ *
+ * <table><caption>Recalculated quantity</caption>
+ * <tr><th>Task type</th><th>Revise units</th><th>Revise duration</th><th>Revise work</th></tr>
+ * <tr><td>fixed units</td><td>work</td><td>work</td><td>duration</td></tr>
+ * <tr><td>fixed work</td><td>duration</td><td>units</td><td>duration</td></tr>
+ * <tr><td>fixed duration</td><td>work</td><td>work</td><td>units</td></tr>
+ * </table>
+ *
+ * <p>{@code doChildren} propagates the adjustment to child allocations, and
+ * {@code conserveTotalUnits} keeps the summed units of the children unchanged when
+ * units are redistributed. Implementations are stateless singletons; select one
+ * through the scheduling type and never store per-task state in it.
  */
 public interface SchedulingRule {
 	public void adjustRemainingUnits(Allocation allocation, double newRemainingUnits, double oldRemainingUnits, boolean doChildren, boolean conserveTotalUnits);

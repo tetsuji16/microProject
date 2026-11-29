@@ -26,7 +26,18 @@ package com.microproject.schedule;
 import com.microproject.field.FieldContext;
 
 /**
+ * Contract for the per-task effort-driven scheduling flag.
  *
+ * <p>{@code effortDriven} is {@code Field.effortDriven} in {@code configuration.xml}.
+ * With it set, changing work on an assignment recalculates that assignment's duration
+ * instead of its units; the recalculation itself is performed by the task's
+ * {@link SchedulingRule}.
+ *
+ * <p>{@link #isReadOnlyEffortDriven(com.microproject.field.FieldContext)} reports
+ * whether the flag may be edited in the given context. It is {@code true} for a
+ * fixed-work task, where effort-driven behaviour follows from the scheduling type
+ * rather than from a choice, so the field is presented read-only. Callers must ask
+ * this accessor instead of repeating the fixed-work check.
  */
 public interface SchedulingFields {
 	public boolean isEffortDriven();

@@ -29,10 +29,23 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.i18n.Messages;
 
 /**
- * @stereotype strategy
- * Work = Units * Duration
- * In a... If you revise units... If you revise duration... If you revise work... 
- * Fixed-units task Duration is recalculated. Work is recalculated. Duration is recalculated. 
+ * Scheduling rule for a fixed-units task, where {@code Work = Units * Duration}.
+ *
+ * <p>For ordinary adjustments, units are the fixed quantity and the dependent
+ * quantity moves:
+ *
+ * <table><caption>Adjustments</caption>
+ * <tr><th>Revised</th><th>Recalculated</th></tr>
+ * <tr><td>units</td><td>work</td></tr>
+ * <tr><td>duration</td><td>work</td></tr>
+ * <tr><td>work</td><td>duration</td></tr>
+ * </table>
+ *
+ * <p>Two degenerate cases are defined. Revising units to {@code 0} makes the
+ * allocation a milestone (duration {@code 0}) and stores units {@code 1.0}, because a
+ * zero-unit assignment cannot be scheduled. Revising units when the stored units are
+ * {@code 0} stores {@code 1.0} without touching work. The rule is stateless and
+ * shared through {@link #getInstance()}.
  */
 
 public class FixedUnits implements SchedulingRule {
