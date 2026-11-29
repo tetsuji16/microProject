@@ -27,12 +27,14 @@ public final class GuiMonkeyInvariants {
 	public static final String OUTLINE_SHAPE = "outline-shape";
 	public static final String SAVE_RELOAD = "save-reload";
 	public static final String UNDO_ALL = "undo-all";
+	public static final String RIBBON_HEIGHT = "ribbon-height";
 
 	/** Every invariant id. */
 	public static final List<String> IDS = List.of(NO_UNCAUGHT, NO_SEVERE_LOG, NO_EDT_STALL, NO_STUCK_DIALOG,
-		SUMMARY_SPAN, FS_ORDER, OUTLINE_SHAPE, SAVE_RELOAD, UNDO_ALL);
+		SUMMARY_SPAN, FS_ORDER, OUTLINE_SHAPE, RIBBON_HEIGHT, SAVE_RELOAD, UNDO_ALL);
 	/** The ids that {@link #checkState} can check on its own. */
-	public static final List<String> STATE_IDS = List.of(SUMMARY_SPAN, FS_ORDER, OUTLINE_SHAPE, SAVE_RELOAD, UNDO_ALL);
+	public static final List<String> STATE_IDS = List.of(SUMMARY_SPAN, FS_ORDER, OUTLINE_SHAPE, RIBBON_HEIGHT, SAVE_RELOAD,
+		UNDO_ALL);
 
 	private static final int FINISH_TO_START = 1;
 
@@ -45,6 +47,7 @@ public final class GuiMonkeyInvariants {
 			case SUMMARY_SPAN -> summarySpan(tasks(runner));
 			case FS_ORDER -> fsOrder(tasks(runner));
 			case OUTLINE_SHAPE -> outlineShape(tasks(runner));
+			case RIBBON_HEIGHT -> runner.ribbonHeightDifference();
 			case SAVE_RELOAD -> saveReload(runner);
 			case UNDO_ALL -> undoAll(runner);
 			default -> throw new IllegalArgumentException("not a state invariant: " + id);

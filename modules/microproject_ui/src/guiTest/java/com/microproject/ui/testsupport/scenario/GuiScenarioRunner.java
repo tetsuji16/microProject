@@ -65,6 +65,8 @@ public final class GuiScenarioRunner {
 	/** Monkey mode: a step that cannot run in the current state is refused instead of failing the run. */
 	private boolean lenient;
 	private List<Map<String, Object>> initialTasks;
+	/** The first ribbon height seen in each display state (see {@link #ribbonHeightDifference}). */
+	private final Map<String, Integer> ribbonHeights = new LinkedHashMap<>();
 
 	private GuiScenarioRunner(GuiScenario scenario, Path workDirectory) {
 		this.scenario = scenario;
@@ -108,6 +110,9 @@ public final class GuiScenarioRunner {
 		window = GuiProjectWindow.open(project);
 		robot = window.robot();
 		GuiRunRecorder.attach(window.manager());
+		// The height right after opening is the baseline for the first display state.
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "scenario window opened");
+		ribbonHeightDifference();
 	}
 
 	// ---- monkey API: one open window, steps run one at a time ----
@@ -179,6 +184,7 @@ public final class GuiScenarioRunner {
 		if (refusal != null) attributes.put("refused", refusal);
 		if (shown != null) attributes.put("dialog", shown);
 		if (stuck) attributes.put("dialogStuck", true);
+		attributes.put("ribbon", onEdt(this::ribbonObservation));
 		GuiRunRecorder.step(kind, attributes);
 		return new StepResult(refusal, shown, stuck);
 	}
@@ -201,6 +207,37 @@ public final class GuiScenarioRunner {
 	/** Saves and reloads the project as {@code saveReload} does; the difference, or {@code null}. */
 	public String saveReloadDifference() throws Exception {
 		return GuiScenarioExpectations.saveAndReloadDifference(window.project(), workDirectory);
+	}
+
+	/**
+	 * Compares the ribbon's height with the first height seen in the same display state: the display
+	 * mode and whether the command bands are shown. Collapsing the ribbon (Ctrl+F1) changes the state,
+	 * so it is not a change; anything else that makes the ribbon taller or shorter is. Returns the
+	 * change, or {@code null}. The first call in a state records its height.
+	 */
+	public String ribbonHeightDifference() throws Exception {
+		return onEdt(() -> {
+			Map<String, Object> observed = ribbonObservation();
+			if (observed.isEmpty()) return null;
+			String state = (String) observed.get("state");
+			int height = (Integer) observed.get("height");
+			Integer first = ribbonHeights.putIfAbsent(state, height);
+			if (first == null || first == height) return null;
+			return "the ribbon is " + height + " px high but was " + first + " px in the same display state (" + state + ")";
+		});
+	}
+
+	/** The ribbon's display state and height, recorded with every monkey step; empty without a ribbon. Call on the EDT. */
+	private Map<String, Object> ribbonObservation() {
+		Map<String, Object> observed = new LinkedHashMap<>();
+		javax.swing.JPanel panel = window.window().getRibbonPanel();
+		if (panel == null) return observed;
+		observed.put("state", panel.getClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY)
+				instanceof com.microproject.ui.ribbon.ModernRibbonPanel ribbon
+			? ribbon.getRibbonDisplayMode() + (ribbon.isCommandSurfaceVisible() ? ", bands shown" : ", tabs only")
+			: "no ribbon controller");
+		observed.put("height", panel.getHeight());
+		return observed;
 	}
 
 	/** Runs {@code action} on the EDT and returns its result. */
