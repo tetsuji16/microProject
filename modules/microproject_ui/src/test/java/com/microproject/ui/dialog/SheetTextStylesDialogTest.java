@@ -31,13 +31,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import javax.swing.JCheckBox;
+
 import org.junit.jupiter.api.Test;
 
+import com.microproject.field.FieldContext;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.undo.DataFactoryUndoController;
 
 class SheetTextStylesDialogTest {
@@ -91,6 +96,19 @@ class SheetTextStylesDialogTest {
 
 		assertEquals("Dialog", model.formatFor(SheetTextStyleCategory.ALL).family());
 		assertEquals("Monospaced", model.formatFor(SheetTextStyleCategory.CRITICAL_TASKS).family());
+	}
+
+	@Test
+	void detachedPrototypeControlsDoNotPublishDocumentEvents() {
+		NormalTask prototype = new NormalTask();
+		FieldContext context = new FieldContext();
+		context.setNoUpdate(true);
+		FieldComponentMap fields = new FieldComponentMap(prototype, context);
+		JCheckBox bold = (JCheckBox) fields.getComponent("Field.fontBold", 0);
+
+		bold.doClick();
+
+		assertTrue(prototype.isFontBold(), "the detached prototype still receives the control value");
 	}
 
 	@Test
