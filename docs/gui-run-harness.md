@@ -90,7 +90,9 @@ A task has `name`, `durationDays` (default 1), `outlineLevel` (default 1) and `s
 
 `expect` paths: `task[name].<field>` or `task#<row>.<field>` with field `name`, `outlineLevel` (top level is 1),
 `summary`, `start`, `end`, `durationDays`, `parent`, `predecessors`; and `project.taskCount`, `undo.canUndo`,
-`undo.canRedo`, `gantt.leftEdge`, `view.selectedTasks`, `dialog`, `errors`. Dates are UTC ISO strings compared by
+`undo.canRedo`, `gantt.leftEdge`, `gantt.centre` (the date in the middle of the visible chart), `view.selectedTasks`,
+`dialog`, `errors`. `"gantt.leftEdge": "unchanged"` holds when the left edge moved by at most one pixel since the
+previous `gantt.*` expectation. Dates are UTC ISO strings compared by
 prefix (`"2026-01-07"` matches `2026-01-07T08:00`).
 
 ## Random GUI runs

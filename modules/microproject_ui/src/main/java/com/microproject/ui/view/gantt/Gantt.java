@@ -679,9 +679,9 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	/**
 	 * Scrolls the timescale horizontally so that {@code date} is centred in the
-	 * visible chart area. The position is clamped to the scrollable range, so a
-	 * date before the first or after the last scrollable instant shows the
-	 * nearest edge instead.
+	 * visible chart area. The timescale is not bounded by the project: the
+	 * browsing range grows first, so the date can be centred even when it lies
+	 * near or outside the range the chart currently shows (#1595).
 	 *
 	 * @return true when the chart is hosted in a viewport and was positioned
 	 */
@@ -690,10 +690,23 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		if (coord == null || !(getParent() instanceof JViewport viewport)) {
 			return false;
 		}
+		int extentWidth = viewport.getExtentSize().width;
+		// The time-scale notification resizes the view before the position is set.
+		growRangeToCentre(coord, date, extentWidth);
 		var position = viewport.getViewPosition();
-		position.x = centredViewX(coord.toX(date), viewport.getExtentSize().width, getWidth());
+		position.x = centredViewX(coord.toX(date), extentWidth, Math.max(getWidth(), getDrawingWidth()));
 		viewport.setViewPosition(position);
 		return true;
+	}
+
+	/** Grows the browsing range so that half a viewport fits on each side of {@code date}. */
+	static void growRangeToCentre(CoordinatesConverter coord, long date, int extentWidth) {
+		double dateX = coord.toX(date);
+		double half = Math.max(0, extentWidth) / 2.0;
+		long before = (long) Math.floor(coord.toTime(dateX - half));
+		long after = (long) Math.ceil(coord.toTime(dateX + half));
+		coord.ensureRangeIncludes(before, SCROLL_RANGE_MARGIN_DAYS);
+		coord.ensureRangeIncludes(after, SCROLL_RANGE_MARGIN_DAYS);
 	}
 
 	static int centredViewX(double dateX, int extentWidth, int viewWidth) {
