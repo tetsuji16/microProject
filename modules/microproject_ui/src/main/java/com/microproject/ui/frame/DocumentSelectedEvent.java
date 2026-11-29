@@ -87,7 +87,8 @@ public class DocumentSelectedEvent extends EventObject {
 		return current;
 	}
 	/**
-	 * @return Returns the previous.
+	 * @return the frame reported by the event fired immediately before this one, or {@code null}
+	 * when no frame was reported yet
 	 */
 	public DocumentFrame getPrevious() {
 		return previous;
