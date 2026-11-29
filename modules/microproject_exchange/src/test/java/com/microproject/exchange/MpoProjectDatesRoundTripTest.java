@@ -8,13 +8,17 @@ package com.microproject.exchange;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.exchange.mpx.MspImporter;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
@@ -64,6 +68,38 @@ class MpoProjectDatesRoundTripTest {
 		reloaded.recalculate();
 		assertAll(
 			() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "start after recalculating reloaded"));
+	}
+
+	@Test
+	void nonWorkingHeaderStartSurvivesRecalculationAndMpoRoundTrip() throws Exception {
+		Path fixture = Path.of("testdata", "Assignment Baseline Scalars.xml");
+		if (!Files.isRegularFile(fixture))
+			fixture = Path.of("modules", "microproject_exchange", "testdata", "Assignment Baseline Scalars.xml");
+		String source = Files.readString(fixture, StandardCharsets.UTF_8)
+			.replace("<StartDate>2026-10-12T08:00:00</StartDate>", "<StartDate>2026-10-11T18:00:00</StartDate>");
+		Project project = new MspImporter().importProject(
+			new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)), "xml", (progress, label) -> { });
+		Task task = project.getTaskOutlineIterator().next();
+		long openedStart = project.getStart();
+		long openedTaskStart = task.getStart();
+		long openedTaskEnd = task.getEnd();
+		assertEquals(Instant.parse("2026-10-11T18:00:00Z"), Instant.ofEpochMilli(openedStart), "header start as written");
+		project.recalculate();
+		assertAll(
+			() -> assertEquals(openedStart, project.getStart(), "project start after recalculation"),
+			() -> assertEquals(openedTaskStart, task.getStart(), "task start after recalculation"),
+			() -> assertEquals(openedTaskEnd, task.getEnd(), "task end after recalculation"));
+		Project reloaded = saveAndReload(project);
+		Task reloadedTask = reloaded.getTaskOutlineIterator().next();
+		assertAll(
+			() -> assertEquals(openedStart, reloaded.getStart(), "project start after MPO reload"),
+			() -> assertEquals(openedTaskStart, reloadedTask.getStart(), "task start after MPO reload"),
+			() -> assertEquals(openedTaskEnd, reloadedTask.getEnd(), "task end after MPO reload"));
+		reloaded.recalculate();
+		assertAll(
+			() -> assertEquals(openedStart, reloaded.getStart(), "project start after recalculating MPO reload"),
+			() -> assertEquals(openedTaskStart, reloadedTask.getStart(), "task start after recalculating MPO reload"),
+			() -> assertEquals(openedTaskEnd, reloadedTask.getEnd(), "task end after recalculating MPO reload"));
 	}
 
 	private Project saveAndReload(Project project) throws Exception {
