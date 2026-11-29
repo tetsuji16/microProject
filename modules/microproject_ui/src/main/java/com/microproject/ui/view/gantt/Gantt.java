@@ -50,6 +50,7 @@ import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.network.NetworkParamsImpl;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
+import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.model.task.Project;
@@ -679,9 +680,9 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	/**
 	 * Scrolls the timescale horizontally so that {@code date} is centred in the
-	 * visible chart area. The position is clamped to the scrollable range, so a
-	 * date before the first or after the last scrollable instant shows the
-	 * nearest edge instead.
+	 * visible chart area. The timescale is not bounded by the project: the
+	 * browsing range grows first, so the date can be centred even when it lies
+	 * near or outside the range the chart currently shows (#1595).
 	 *
 	 * @return true when the chart is hosted in a viewport and was positioned
 	 */
@@ -690,10 +691,30 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		if (coord == null || !(getParent() instanceof JViewport viewport)) {
 			return false;
 		}
-		var position = viewport.getViewPosition();
-		position.x = centredViewX(coord.toX(date), viewport.getExtentSize().width, getWidth());
-		viewport.setViewPosition(position);
+		int extentWidth = viewport.getExtentSize().width;
+		// The view is resized to the grown range before the position is set.
+		growRangeToCentre(coord, date, extentWidth);
+		synchronizeViewportSize();
+		int x = centredViewX(coord.toX(date), extentWidth, Math.max(getWidth(), getDrawingWidth()));
+		if (viewport.getParent() instanceof ScaledScrollPane pane) {
+			// Replaces any left-edge restore the range change left pending.
+			pane.scrollToViewX(x);
+		} else {
+			var position = viewport.getViewPosition();
+			position.x = x;
+			viewport.setViewPosition(position);
+		}
 		return true;
+	}
+
+	/** Grows the browsing range so that half a viewport fits on each side of {@code date}. */
+	static void growRangeToCentre(CoordinatesConverter coord, long date, int extentWidth) {
+		double dateX = coord.toX(date);
+		double half = Math.max(0, extentWidth) / 2.0;
+		long before = (long) Math.floor(coord.toTime(dateX - half));
+		long after = (long) Math.ceil(coord.toTime(dateX + half));
+		coord.ensureRangeIncludes(before, SCROLL_RANGE_MARGIN_DAYS);
+		coord.ensureRangeIncludes(after, SCROLL_RANGE_MARGIN_DAYS);
 	}
 
 	static int centredViewX(double dateX, int extentWidth, int viewWidth) {

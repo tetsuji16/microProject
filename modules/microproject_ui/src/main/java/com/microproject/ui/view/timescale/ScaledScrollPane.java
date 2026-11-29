@@ -168,6 +168,9 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 						&& lastViewportExtent.width != extent.width && !Double.isNaN(lastLeftEdgeDate)) {
 					lastViewportExtent = new Dimension(extent);
 					double leftX = coord.toX(lastLeftEdgeDate);
+					// A wider viewport shows more on the right. When the range ends
+					// before that, grow it first instead of moving the left date (#1595).
+					growRangeToFit(leftX + extent.width, viewport);
 					int maxX = Math.max(0, viewport.getViewSize().width - extent.width);
 					int x = Math.max(0, Math.min((int) Math.round(leftX), maxX));
 					if (x != position.x) {
@@ -216,6 +219,37 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		lastOrigin = coord.getOrigin();
 		timeScaleComponent.repaint();
 		updateHorizontalScrollIncrement();
+	}
+
+	/** Extends the range after its end so that the view is at least {@code rightX} wide. */
+	private void growRangeToFit(double rightX, JViewport viewport) {
+		double missing = rightX - coord.getWidth();
+		if (missing <= 0 || coord.getEnd() == 0) return;
+		double missingMillis = coord.toTime(coord.getWidth() + missing) - coord.getEnd();
+		int days = (int) Math.ceil(missingMillis / (24.0 * 60 * 60 * 1000)) + 1;
+		boolean extending = extendingHorizontalRange;
+		extendingHorizontalRange = true;
+		try {
+			coord.extendViewAfter(days);
+		} finally {
+			extendingHorizontalRange = extending;
+		}
+		if (main instanceof JComponent component) component.revalidate();
+	}
+
+	/**
+	 * Scrolls the view so that {@code x} is at the left edge and makes that the
+	 * left-edge date to keep. A left-edge restore still pending from a range
+	 * change is dropped: an explicit scroll replaces the date it would restore.
+	 */
+	public void scrollToViewX(int x) {
+		JViewport viewport = getViewport();
+		pendingLeftEdgeRestore = false;
+		lastOrigin = coord.getOrigin();
+		Point position = viewport.getViewPosition();
+		position.x = Math.max(0, x);
+		viewport.setViewPosition(position);
+		lastLeftEdgeDate = coord.toTime(viewport.getViewPosition().x);
 	}
 
 	/** Preserves the date at the viewport's left edge when its width changes; a wider viewport shows more on the right. */

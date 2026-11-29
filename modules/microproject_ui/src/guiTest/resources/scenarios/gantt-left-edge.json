@@ -1,15 +1,15 @@
 {
 	"name": "gantt-left-edge",
-	"description": "Scroll the initially fitted Gantt chart to its far end and back, and check the left edge of the visible chart.",
+	"description": "Scroll the initially fitted Gantt chart to a date near its end and back to one before it; each date is centred, whatever the viewport width, because scrolling grows the browsing range.",
 	"fixture": {
 		"tasks": [
 			{ "name": "Long task", "durationDays": 120 }
 		]
 	},
 	"steps": [
-		{ "scrollGantt": { "date": "2026-06-01T08:00" } },
-		{ "expect": { "gantt.leftEdge": "2026-02" } },
-		{ "scrollGantt": { "date": "2026-01-05T08:00" } },
-		{ "expect": { "gantt.leftEdge": "2025-1" } }
+		{ "scrollGantt": { "date": "2026-06-15T08:00" } },
+		{ "expect": { "gantt.centre": "2026-06-1" } },
+		{ "scrollGantt": { "date": "2026-01-12T08:00" } },
+		{ "expect": { "gantt.centre": "2026-01-1" } }
 	]
 }
