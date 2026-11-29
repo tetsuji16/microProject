@@ -25,6 +25,17 @@ package com.microproject.script.object;
 
 import java.io.Serializable;
 
+/**
+ * Script-visible projection of the current user.
+ *
+ * <p>{@code lastLogin} is a GMT-read millisecond value as defined by
+ * {@code docs/architecture/ADR-0003-date-time-api.md}. The license fields carry the raw
+ * strings the licensing code produced and are not interpreted here.
+ *
+ * <p>Serialized inside script data: the class name, {@code serialVersionUID}, and the
+ * field names {@code id}, {@code lastLogin}, {@code name}, {@code email},
+ * {@code license}, {@code licenseOpt} are persisted contract.
+ */
 public class LiteUser  implements Serializable{
 	static final long serialVersionUID = 172830444211283L;
 	protected long id,lastLogin;

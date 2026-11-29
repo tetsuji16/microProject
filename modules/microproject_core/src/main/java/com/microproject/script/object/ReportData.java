@@ -27,10 +27,19 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Script-visible table of report rows.
+ *
+ * <p>{@code field} is an {@link ArrayList} of rows, each row a {@link List} of cell
+ * values in column order; {@link #add(List)} appends one row. The declared type
+ * {@code ArrayList<List<Object>>} is part of the serialized shape and must not be
+ * widened or narrowed. This is a different contract from {@link Row#getValues()}, which
+ * stays a raw list.
+ *
+ * <p>Serialized inside script data: the class name, {@code serialVersionUID}, and the
+ * field name {@code field} with its erased type are persisted contract.
+ */
 public class ReportData implements Serializable {
-	/**
-	 * 
-	 */
 	private static final long serialVersionUID = 7661171774472765421L;
 	ArrayList<List<Object>> field = new ArrayList<List<Object>>();
 

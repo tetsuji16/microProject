@@ -27,6 +27,19 @@ import java.io.Serializable;
 
 import com.microproject.timescale.CalendarUtil;
 
+/**
+ * Bar with a value and a comparison value, used by script charts.
+ *
+ * <p>{@code s} and {@code e} come from {@link Bar} and are GMT-read milliseconds as
+ * defined by {@code docs/architecture/ADR-0003-date-time-api.md}; {@code w} is the
+ * bar's value and {@code ct} the value it is compared against. {@link #reset()} clears
+ * the bounds and both values.
+ *
+ * <p>No production code references this class today, but it is part of the script data
+ * stream, so it stays: the class name, {@code serialVersionUID}, and the field names
+ * {@code w} and {@code ct} are persisted contract. Do not delete it because its
+ * reference count is zero.
+ */
 public class ValueBar extends Bar implements Serializable{
 	static final long serialVersionUID = 172830273911283L;
 	protected double w,ct;
