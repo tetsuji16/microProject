@@ -26,6 +26,17 @@ class IntervalConsolidationTest {
     }
 
     @Test
+    void intervalDurationIsTheDistanceBetweenStartAndEnd() {
+        ImmutableInterval interval = new ImmutableInterval(10L, 20L);
+
+        assertEquals(10L, interval.getStart());
+        assertEquals(20L, interval.getEnd());
+        assertEquals(10L, interval.getElapsedDuration());
+        assertEquals(0L, new ImmutableInterval(10L, 10L).getElapsedDuration());
+        assertEquals(new ImmutableInterval(10L, 20L), interval);
+    }
+
+    @Test
     void legacyDefaultTimeIntervalDelegatesToCanonicalImplementation() {
         com.microproject.core.time.DefaultTimeInterval legacy =
                 new com.microproject.core.time.DefaultTimeInterval(10L, 20L);
