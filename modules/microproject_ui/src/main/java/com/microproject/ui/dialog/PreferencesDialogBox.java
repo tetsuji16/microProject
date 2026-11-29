@@ -90,6 +90,9 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		PopupDialogSupport.bindEscapeToDispose(this);
 		JTextField userName = new JTextField(preferences.getUserName(), 24);
 		JCheckBox rowLines = new JCheckBox(UsabilityStrings.text("preferences.rowLines"), preferences.isShowRowLines());
+		JCheckBox calendarBarTooltip = new JCheckBox(UsabilityStrings.text("preferences.calendarBarTooltip"),
+				preferences.isShowCalendarBarTooltip());
+		calendarBarTooltip.setName("preferencesCalendarBarTooltip");
 		JCheckBox checkUpdates = UpdateChecker.isStoreDistribution() ? null
 				: new JCheckBox(UsabilityStrings.text("preferences.checkUpdates"), preferences.isCheckForUpdates());
 		String lightTheme = UsabilityStrings.text("preferences.themeLight");
@@ -149,6 +152,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		if (checkUpdates != null) addRow(general, null, checkUpdates);
 		JPanel display = newCategoryForm();
 		addRow(display, null, rowLines);
+		addRow(display, null, calendarBarTooltip);
 		addRow(display, UsabilityStrings.text("preferences.ganttBarText"), ganttBarText);
 		addRow(display, UsabilityStrings.text("preferences.ganttBarTextPosition"), ganttBarTextPosition);
 		addRow(display, UsabilityStrings.text("preferences.milestoneShape"), milestoneShape);
@@ -237,6 +241,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			applied = true;
 			preferences.setUserName(userName.getText());
 			preferences.setShowRowLines(rowLines.isSelected());
+			preferences.setShowCalendarBarTooltip(calendarBarTooltip.isSelected());
 			String previousFontFamily = preferences.getFontFamily();
 			int previousFontSize = preferences.getFontSize();
 			preferences.setFontFamily(fontFamilyOf(font.getSelectedItem(), systemFont));

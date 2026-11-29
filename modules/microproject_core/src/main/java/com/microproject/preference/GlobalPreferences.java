@@ -50,6 +50,8 @@ public class GlobalPreferences {
 	private static volatile boolean showTaskWarnings = STORE.getBoolean("showTaskWarnings", true);
 	/** Task Inspector suggestion indicators in the task sheet; off by default like Microsoft Project. */
 	private static volatile boolean showTaskSuggestions = STORE.getBoolean("showTaskSuggestions", false);
+	/** Calendar view task-bar ScreenTip; on by default like Microsoft Project. */
+	private static volatile boolean showCalendarBarTooltip = STORE.getBoolean("showCalendarBarTooltip", true);
 	/** Null keeps grid lines synchronized with the active UI theme. */
 	private Integer gridLineColor = readColor("gridLineColor");
 	/** Null keeps the MS Project-compatible palette default for ordinary task bars. */
@@ -132,6 +134,16 @@ public class GlobalPreferences {
 		if (showTaskSuggestions == value) return;
 		showTaskSuggestions = value;
 		STORE.putBoolean("showTaskSuggestions", value);
+		fireUpdateEvent(this, this);
+	}
+
+	/** Static so the Calendar view can read the persisted value each time a tooltip is requested. */
+	public static boolean isCalendarBarTooltipShown() { return showCalendarBarTooltip; }
+	public boolean isShowCalendarBarTooltip() { return showCalendarBarTooltip; }
+	public void setShowCalendarBarTooltip(boolean value) {
+		if (showCalendarBarTooltip == value) return;
+		showCalendarBarTooltip = value;
+		STORE.putBoolean("showCalendarBarTooltip", value);
 		fireUpdateEvent(this, this);
 	}
 
