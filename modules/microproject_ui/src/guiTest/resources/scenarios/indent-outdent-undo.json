@@ -15,9 +15,14 @@
 		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A", "task[C].outlineLevel": 1 } },
 		{ "command": "RibbonOutdent" },
 		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
+		{ "key": "ctrl PERIOD" },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A" } },
+		{ "key": "ctrl COMMA" },
+		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "task[B].parent": null } },
 		{ "key": "ctrl Z" },
-		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true } },
+		{ "expect": { "task[B].outlineLevel": 2, "task[A].summary": true, "task[B].parent": "A" } },
 		{ "key": "ctrl Y" },
-		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "errors": 0 } }
+		{ "expect": { "task[B].outlineLevel": 1, "task[A].summary": false, "errors": 0 } },
+		{ "saveReload": "mpo" }
 	]
 }
