@@ -29,21 +29,37 @@ import com.microproject.node.model.NodeModelDataFactory;
 import com.microproject.model.task.Project;
 
 /**
+ * Undo controller for a node model data factory.
  *
+ * <p>Every posted edit marks the owning node group dirty. When the data factory is a
+ * {@link Project}, undo and redo run inside {@link Project#runModelMutation} so the
+ * project revision and its mutation listeners see one atomic change. A controller without
+ * a project (or attached to another data factory) delegates straight to the plain
+ * history.</p>
+ *
+ * <p>The field name and type and the {@code serialVersionUID} are part of the persisted
+ * undo history, so they must not change.</p>
  */
 public class DataFactoryUndoController extends UndoController {
 	private static final long serialVersionUID = -4473725178043391054L;
 
+	/** Model that owns the edited nodes. */
 	protected NodeModelDataFactory dataFactory;
+
 	public DataFactoryUndoController() {
 		super();
 	}
+
+	/**
+	 * @param dataFactory model that owns the edited nodes
+	 */
 	public DataFactoryUndoController(NodeModelDataFactory dataFactory) {
 		super();
-		this.dataFactory=dataFactory;
+		this.dataFactory = dataFactory;
 	}
-	
-	public void editPosted(UndoableEdit edit){
+
+	@Override
+	public void editPosted(UndoableEdit edit) {
 		super.editPosted(edit);
 		dataFactory.setGroupDirty(true);
 	}
@@ -58,6 +74,11 @@ public class DataFactoryUndoController extends UndoController {
 		mutateProjectHistory(false);
 	}
 
+	/**
+	 * Applies one history step, publishing it as a project mutation when the data factory
+	 * is a project. The step is skipped when the requested direction has no edit, and the
+	 * project is not marked as mutated in that case.
+	 */
 	private void mutateProjectHistory(boolean undo) {
 		if (!(dataFactory instanceof Project project)) {
 			if (undo) super.undo();
@@ -72,16 +93,17 @@ public class DataFactoryUndoController extends UndoController {
 			return true;
 		});
 	}
+
 	public NodeModelDataFactory getDataFactory() {
 		return dataFactory;
 	}
+
 	public void setDataFactory(NodeModelDataFactory dataFactory) {
 		this.dataFactory = dataFactory;
 	}
-	
+
+	@Override
 	public String getPresentationName() {
 		return "NodePaste";
 	}
-
-
 }
