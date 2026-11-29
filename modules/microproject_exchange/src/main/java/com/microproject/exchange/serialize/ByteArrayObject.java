@@ -26,7 +26,10 @@ package com.microproject.exchange.serialize;
 import java.io.Serializable;
 
 /**
+ * Serialized byte payload used where the persisted form stores a nested binary blob.
  *
+ * <p>The field name, its type and the {@code serialVersionUID} are part of the persisted
+ * data-object stream, so they must not change.</p>
  */
 public class ByteArrayObject implements Serializable{
 	private static final long serialVersionUID = 829293000020222L;

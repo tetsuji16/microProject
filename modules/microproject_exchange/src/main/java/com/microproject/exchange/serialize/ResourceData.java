@@ -28,7 +28,13 @@ import com.microproject.persistence.data.SerializedDataObject;
 import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 /**
+ * Resource record of a persisted enterprise data stream, including its enterprise and
+ * parent-resource links.
  *
+ * <p>The enterprise link and the parent link are stored both as an object reference and as
+ * an identifier, because a stream may be read before the referenced record exists. The field
+ * names, their types and the {@code serialVersionUID} are part of the persisted stream, so
+ * they must not change.</p>
  */
 public class ResourceData extends SerializedDataObject {
 	static final long serialVersionUID = 2637888382782L;
