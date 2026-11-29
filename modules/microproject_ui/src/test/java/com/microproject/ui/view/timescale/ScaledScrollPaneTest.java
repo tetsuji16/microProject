@@ -153,6 +153,8 @@ class ScaledScrollPaneTest {
 			var coord = new CoordinatesConverter(project);
 			var component = new SelfSizingScaledComponent();
 			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.preserveCenterDateOnWidthResize();
+			pane.deferCenterPreservationUntilLayoutComplete();
 			pane.setSize(400, 300);
 			component.matchRange();
 			pane.validate();
@@ -175,6 +177,7 @@ class ScaledScrollPaneTest {
 			assertTrue(Math.abs(coord.toTime(viewport.getViewPosition().x) - leftDateBefore) <= onePixel,
 				"a large origin change must keep the left-edge date (x=" + viewport.getViewPosition().x
 						+ ", view width=" + viewport.getViewSize().width + ")");
+			pane.completeInitialLayout();
 
 			// A later user scroll is not pulled back to the restored date.
 			int scrolledX = viewport.getViewPosition().x + 100;
@@ -182,6 +185,44 @@ class ScaledScrollPaneTest {
 			coord.ensureRangeIncludes(coord.getEnd() + 86_400_000L, 0);
 			pane.validate();
 			assertEquals(scrolledX, viewport.getViewPosition().x);
+		});
+	}
+
+	@Test
+	void deferredResizePreservationKeepsClampedOriginRestoreRetry() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-deferred-clamp-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.preserveCenterDateOnWidthResize();
+			pane.deferCenterPreservationUntilLayoutComplete();
+			pane.setSize(400, 300);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+			component.resizeOnTimeScaleChange = false;
+			int oldViewWidth = viewport.getViewSize().width;
+			int oldMaximum = Math.max(0, oldViewWidth - viewport.getExtentSize().width);
+			viewport.setViewPosition(new Point(Math.max(0, oldMaximum - 1), 0));
+			double leftDateBefore = coord.toTime(viewport.getViewPosition().x);
+			double onePixel = Math.abs(coord.toTime(viewport.getViewPosition().x + 1) - leftDateBefore);
+
+			coord.extendViewBefore(365);
+			int unclampedTarget = (int) Math.round(coord.toX(leftDateBefore));
+			assertTrue(viewport.getViewPosition().x < unclampedTarget,
+				"the first restore must be clamped against the old view width before it grows (x="
+						+ viewport.getViewPosition().x + ", target=" + unclampedTarget + ", oldMaximum=" + oldMaximum
+						+ ", oldWidth=" + oldViewWidth + ", coordWidth=" + coord.getWidth() + ")");
+			component.matchRange();
+
+			double leftDateAfterRetry = coord.toTime(viewport.getViewPosition().x);
+			assertTrue(Math.abs(leftDateAfterRetry - leftDateBefore) <= onePixel,
+				"the deferred layout must still retry a clamped origin restore after the view grows");
+			assertTrue(viewport.getViewPosition().x <= viewport.getViewSize().width - viewport.getExtentSize().width,
+				"the retried position must remain inside the current scrollbar range");
 		});
 	}
 
@@ -262,6 +303,7 @@ class ScaledScrollPaneTest {
 	/** Sizes its view to the date range from the time-scale notification, like the Gantt chart. */
 	private static final class SelfSizingScaledComponent extends JPanel implements ScaledComponent, TimeScaleListener {
 		private CoordinatesConverter coordinates;
+		private boolean resizeOnTimeScaleChange = true;
 
 		@Override
 		public void setCoord(CoordinatesConverter coord) {
@@ -276,7 +318,7 @@ class ScaledScrollPaneTest {
 
 		@Override
 		public void timeScaleChanged(TimeScaleEvent event) {
-			matchRange();
+			if (resizeOnTimeScaleChange) matchRange();
 		}
 
 		void matchRange() {
