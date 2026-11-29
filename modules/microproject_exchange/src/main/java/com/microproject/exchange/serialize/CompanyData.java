@@ -30,7 +30,12 @@ import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 
 /**
+ * Company record of a persisted enterprise data stream.
  *
+ * <p>The record carries no fields of its own: the identity and the company values live in
+ * {@link SerializedDataObject}, and {@link #getType()} selects the record kind. The class
+ * name, the {@code serialVersionUID} and the {@link #FACTORY} registration are part of the
+ * persisted stream, so they must not change.</p>
  */
 public class CompanyData extends SerializedDataObject {
 	static final long serialVersionUID = 26373748392111L;
