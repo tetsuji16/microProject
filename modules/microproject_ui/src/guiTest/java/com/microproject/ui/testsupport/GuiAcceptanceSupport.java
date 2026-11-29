@@ -229,7 +229,8 @@ public final class GuiAcceptanceSupport {
 		if (snapshot == null || !snapshot.ready() || System.nanoTime() >= deadline)
 			throw new AssertionError(description + " did not become visible, rendered, and foreground-ready: paintCompleted="
 				+ paintCompleted + ", inspections=" + inspections + ", inspectionPendingOnEdt=" + inspectionPending
-				+ ", lastSnapshot=" + snapshot + ", focus=" + focusState() + ", remainingMs="
+				+ ", lastSnapshot=" + snapshot + ", focus=" + focusState()
+				+ ", invalidComponents=" + invalidComponents(window) + ", edt=" + edtStack() + ", remainingMs="
 				+ TimeUnit.NANOSECONDS.toMillis(Math.max(0L, deadline - System.nanoTime())));
 		Toolkit.getDefaultToolkit().sync();
 		assertTrue(snapshot.windowBounds().contains(snapshot.contentBounds()),
@@ -283,6 +284,37 @@ public final class GuiAcceptanceSupport {
 		} catch (ExecutionException failure) {
 			throw new AssertionError(description + " failed", failure.getCause());
 		}
+	}
+
+	/**
+	 * The deepest invalid components under {@code root}, read off the EDT for a
+	 * failure message. A component that is invalidated without a later revalidate
+	 * keeps its window invalid; this names where that happened.
+	 */
+	private static String invalidComponents(Component root) {
+		List<String> found = new ArrayList<>();
+		collectInvalid(root, root.getClass().getSimpleName(), found);
+		return found.isEmpty() ? "none" : String.join(";", found);
+	}
+
+	private static boolean collectInvalid(Component component, String path, List<String> found) {
+		if (component.isValid()) return false;
+		boolean deeper = false;
+		if (component instanceof Container container) {
+			for (Component child : container.getComponents())
+				deeper |= collectInvalid(child, path + "/" + child.getClass().getSimpleName(), found);
+		}
+		if (!deeper && found.size() < 8) found.add(path);
+		return true;
+	}
+
+	/** The top of the EDT stack, read off the EDT for a failure message. */
+	private static String edtStack() {
+		return Thread.getAllStackTraces().entrySet().stream()
+			.filter(entry -> entry.getKey().getName().startsWith("AWT-EventQueue"))
+			.map(entry -> java.util.Arrays.stream(entry.getValue()).limit(12).map(String::valueOf)
+				.collect(java.util.stream.Collectors.joining(" <- ", entry.getKey().getState() + ": ", "")))
+			.collect(java.util.stream.Collectors.joining(" | "));
 	}
 
 	/** Java focus state read off the EDT for a failure message; the values are only diagnostic. */
