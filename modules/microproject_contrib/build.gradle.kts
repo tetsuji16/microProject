@@ -6,9 +6,6 @@ dependencies {
     implementation(libs.flatlaf)
     implementation(libs.flatlaf.extras)
     implementation(libs.groovy)
-    implementation(libs.pdfbox)
-    implementation(libs.radiance.neon)
-    implementation(libs.radiance.trident)
     implementation(libs.slf4j.api)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -25,18 +22,6 @@ tasks.jar {
     metaInf {
         from(licenseDir)
     }
-}
-
-val scriptRadianceJar by tasks.registering(Jar::class) {
-    archiveFileName.set("projectlibre-script-radiance.jar")
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    metaInf {
-        from(licenseDir)
-    }
-}
-
-tasks.assemble {
-	dependsOn(scriptRadianceJar)
 }
 
 tasks.test {
