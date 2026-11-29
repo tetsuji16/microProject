@@ -96,11 +96,16 @@ class GuiRunRecorderTest {
 	@Test
 	void uncaughtExceptionIsRecorded() throws Exception {
 		GuiRunRecorder.Session recorder = GuiRunRecorder.current();
-		Thread thread = new Thread(() -> {
-			throw new IllegalStateException("expected by GuiRunRecorderTest");
-		}, "throwing-thread");
-		thread.start();
-		thread.join();
+		Thread.UncaughtExceptionHandler forward = recorder.forwardUncaughtTo((thread, error) -> { });
+		try {
+			Thread thread = new Thread(() -> {
+				throw new IllegalStateException("expected by GuiRunRecorderTest");
+			}, "throwing-thread");
+			thread.start();
+			thread.join();
+		} finally {
+			recorder.forwardUncaughtTo(forward);
+		}
 		assertEquals(1, recorder.events("uncaught").size());
 		assertEquals(1, recorder.count("uncaught"));
 		assertEquals(IllegalStateException.class.getName(), recorder.events("uncaught").get(0).get("exception"));
