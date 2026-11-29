@@ -26,111 +26,142 @@ package com.microproject.schedule.criticalpath;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.model.calendar.WorkCalendar;
-public interface ScheduleWindow  {
-	
-	public static final int INVALID = -1;
 
-    /** @return Returns the lateFinish. */
-    public long getLateFinish();
+/**
+ * Scheduling window of one task: the early/late dates, the slacks derived from them, the
+ * constraint and the deadline.
+ *
+ * <p>The critical-path calculation writes the window early/late values, while the task
+ * exposes the same interface so field values and the scheduler read one consistent view.
+ * All dates are GMT-read millisecond values, as described in ADR-0003.</p>
+ *
+ * <p>{@link #INVALID} marks a window value that has not been calculated yet. Callers must
+ * compare against it instead of assuming a non-negative value, because a window that was
+ * never computed is not the same as a window that starts at the epoch.</p>
+ */
+public interface ScheduleWindow {
+	/** Marker for a window value that has not been calculated. */
+	int INVALID = -1;
 
-    /** @return Calculates the total float. */
-    public long getTotalSlack();
-    
-    /** @return Calculates the free float. */
-    public long getFreeSlack();
-    
-    /** The amount of excess time an activity has between its Early Start and Late Start dates. */
-    public long getStartSlack();
-    
-    /** The amount of excess time an activity has between its Early Finish and Late Finish dates. */
-    public long getFinishSlack();
-    
+	/** @return the late finish date, or {@link #INVALID} when it is not calculated */
+	long getLateFinish();
 
+	/** @return the total float, in milliseconds */
+	long getTotalSlack();
 
-//    public void calcStartAndFinish();
+	/** @return the free float, in milliseconds */
+	long getFreeSlack();
 
-        /** @return Returns the earlyStart. */
-    public long getEarlyStart();
+	/** @return the time between the early start and the late start, in milliseconds */
+	long getStartSlack();
 
-    /** @return Returns the lateStart. */
-    public long getLateStart();
+	/** @return the time between the early finish and the late finish, in milliseconds */
+	long getFinishSlack();
 
-    /** @return Returns the earlyFinish. */
-    public long getEarlyFinish();
+	/** @return the early start date, or {@link #INVALID} when it is not calculated */
+	long getEarlyStart();
 
-    /** @param mustStart The date the task must start on. */
-    public void setMustStartOn(long mustStart);
+	/** @return the late start date, or {@link #INVALID} when it is not calculated */
+	long getLateStart();
 
-    /** @param mustFinish The date the task must finish on. */
-    public void setMustFinishOn(long mustFinish);
-    
-    /** @return Returns the constraintType. */
-    public int getConstraintType();
+	/** @return the early finish date, or {@link #INVALID} when it is not calculated */
+	long getEarlyFinish();
 
+	/** @param mustStart the date the task must start on */
+	void setMustStartOn(long mustStart);
 
-    /** @param constraintType The constraintType to set. 
-     * @throws FieldParseException*/
-    public void setConstraintType(int constraintType) throws FieldParseException;
+	/** @param mustFinish the date the task must finish on */
+	void setMustFinishOn(long mustFinish);
 
-    public void setConstraintDate(long constraintDate);
-    public long getConstraintDate();
-	public boolean isReadOnlyConstraintDate(FieldContext fieldContext);
-
-//    public long calcSuccessorEarlyStart();
-//    public long calcPredecessorLateFinish();
-//    public long calcPredecessorLateFinish(Dependency dependency, long duration);
-//    public long calcSuccessorEarlyStart(Dependency dependency, long duration);    
-    
-    /**
-     * Set the window values based on a schedule type. 
-     * @param constraintType
-     * @param date
-     */
-    public void setScheduleConstraint(int constraintType, long date);
-    
-    public long getSplitDuration();
-    
-    public WorkCalendar getEffectiveWorkCalendar();
-
-
-//	Collection getScheduleChildren();
+	/** @return the constraint type applied to the window */
+	int getConstraintType();
 
 	/**
-	 * @param dependencyDate TODO
-	 * @param dependency
-	 * @param duration
-	 * @return
+	 * @param constraintType constraint type to set
+	 * @throws FieldParseException when the type is not a supported constraint
 	 */
-//	public long calcStart(Dependency dependency, long duration);
+	void setConstraintType(int constraintType) throws FieldParseException;
 
-	//cp
+	/** @param constraintDate the date the constraint refers to */
+	void setConstraintDate(long constraintDate);
+
+	/** @return the date the constraint refers to */
+	long getConstraintDate();
+
+	/**
+	 * @param fieldContext field context that supplies the current field value
+	 * @return {@code true} when the constraint date must be presented read-only
+	 */
+	boolean isReadOnlyConstraintDate(FieldContext fieldContext);
+
+	/**
+	 * Sets the window values implied by a constraint type and date.
+	 *
+	 * @param constraintType constraint type to apply
+	 * @param date constraint date
+	 */
+	void setScheduleConstraint(int constraintType, long date);
+
+	/** @return the split duration of the task, in milliseconds */
+	long getSplitDuration();
+
+	/** @return the work calendar that applies to the window */
+	WorkCalendar getEffectiveWorkCalendar();
+
+	/**
+	 * Calculates an offset from a dependency date.
+	 *
+	 * @param startDate start date of the task the offset is calculated for
+	 * @param dependencyDate date the dependency contributes
+	 * @param ahead {@code true} when the offset moves forward from the dependency date
+	 * @param remainingOnly {@code true} to count only the remaining duration
+	 * @param useSooner {@code true} to prefer the sooner of the two candidates
+	 * @return the calculated offset, in milliseconds
+	 */
 	long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner);
+
+	/** Clears the duration of the window. */
 	void clearDuration();
+
+	/** @return the raw duration, in milliseconds */
 	long getRawDuration();
+
+	/** @return the elapsed duration, in milliseconds */
 	long getElapsedDuration();
+
+	/** @return the actual start date, or {@link #INVALID} when the task has not started */
 	long getActualStart();
+
+	/** @return the end date of the task */
 	long getEnd();
-	
+
+	/** @return the deadline date, or {@link #INVALID} when no deadline is set */
 	long getDeadline();
+
+	/** @param deadline deadline date to set */
 	void setDeadline(long deadline);
-	
-    /** @return Returns the windowEarlyStart. */
-    public long getWindowEarlyStart();
-    /** @param windowEarlyStart The windowEarlyStart to set. */
-    public void setWindowEarlyStart(long windowEarlyStart);
 
-    /** @return Returns the windowLateStart. */
-    public long getWindowLateStart();
-    /** @param windowLateStart The windowLateStart to set. */
-    public void setWindowLateStart(long windowLateStart);
+	/** @return the window early start date */
+	long getWindowEarlyStart();
 
-    /** @return Returns the windowEarlyFinish. */
-    public long getWindowEarlyFinish();
-    /** @param windowEarlyFinish The windowEarlyFinish to set. */
-    public void setWindowEarlyFinish(long windowEarlyFinish);
-  
-    /** @return Returns the windowLateFinish. */
-    public long getWindowLateFinish();
-    /** @param windowLateFinish The windowLateFinish to set. */
-    public void setWindowLateFinish(long windowLateFinish);
+	/** @param windowEarlyStart window early start date to set */
+	void setWindowEarlyStart(long windowEarlyStart);
+
+	/** @return the window late start date */
+	long getWindowLateStart();
+
+	/** @param windowLateStart window late start date to set */
+	void setWindowLateStart(long windowLateStart);
+
+	/** @return the window early finish date */
+	long getWindowEarlyFinish();
+
+	/** @param windowEarlyFinish window early finish date to set */
+	void setWindowEarlyFinish(long windowEarlyFinish);
+
+	/** @return the window late finish date */
+	long getWindowLateFinish();
+
+	/** @param windowLateFinish window late finish date to set */
+	void setWindowLateFinish(long windowLateFinish);
 }

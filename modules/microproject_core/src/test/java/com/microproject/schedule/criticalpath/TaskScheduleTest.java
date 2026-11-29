@@ -25,6 +25,7 @@ package com.microproject.schedule.criticalpath;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -120,6 +121,41 @@ class TaskScheduleTest {
 		assertEquals(20L, restored.getFinish());
 		assertEquals(Dependency.NEEDS_CALCULATION, restored.getDependencyDate());
 		assertEquals(0L, restored.getRemainingDependencyDate());
+	}
+
+	@Test
+	void windowDatesSlacksAndDeadlineReadThroughTheScheduleWindow() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		com.microproject.model.calendar.WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long start = project.getStart();
+		long earlyFinish = calendar.add(start, 2L * day, false);
+		long lateStart = calendar.add(start, 3L * day, false);
+		long lateFinish = calendar.add(start, 5L * day, false);
+
+		task.getEarlySchedule().setStart(start);
+		task.getEarlySchedule().setFinish(earlyFinish);
+		task.getLateSchedule().setStart(lateStart);
+		task.getLateSchedule().setFinish(lateFinish);
+
+		ScheduleWindow window = task;
+		assertEquals(start, window.getEarlyStart());
+		assertEquals(earlyFinish, window.getEarlyFinish());
+		assertEquals(lateStart, window.getLateStart());
+		assertEquals(lateFinish, window.getLateFinish());
+		assertEquals(3L * day, window.getStartSlack(), "start slack is the late start minus the early start");
+		assertEquals(3L * day, window.getFinishSlack(), "finish slack is the late finish minus the early finish");
+		assertEquals(3L * day, window.getTotalSlack(), "total slack is the smaller of the two slacks");
+
+		assertEquals(0L, window.getDeadline(), "an unset deadline is reported as zero");
+		task.getCurrentSchedule().setStart(start);
+		task.getCurrentSchedule().setFinish(earlyFinish);
+		window.setDeadline(earlyFinish);
+		assertEquals(earlyFinish, window.getDeadline());
+		assertTrue(task.isCritical(), "a task that reaches its deadline is critical");
+		window.setDeadline(0L);
+		assertEquals(0L, window.getDeadline(), "clearing the deadline is reported as zero again");
 	}
 
 	private Project createProject() {
