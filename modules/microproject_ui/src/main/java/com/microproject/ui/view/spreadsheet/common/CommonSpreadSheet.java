@@ -47,6 +47,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import javax.swing.CellEditor;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
@@ -1362,8 +1363,39 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		// JTable attaches the editor synchronously, but the real F2/click route
 		// must transfer keyboard focus before the next physical key arrives.
 		SwingUtilities.invokeLater(this::requestEditorFocus);
+		if (e instanceof StartEditEvent start && start.caretAtEnd)
+			keepCaretAtEndAfterFocus();
     	}
 		return editingStarted;
+	}
+
+	/**
+	 * F2 puts the caret at the end of the cell text.  The editor's text field
+	 * receives focus later than the caret is placed, and focus can reformat the
+	 * text (date fields) or select it all, so place the caret again once the
+	 * focus has settled.
+	 */
+	private void keepCaretAtEndAfterFocus() {
+		var text = getEditorTextComponent();
+		if (text == null)
+			return;
+		text.putClientProperty(FlatClientProperties.SELECT_ALL_ON_FOCUS_POLICY, FlatClientProperties.SELECT_ALL_ON_FOCUS_POLICY_NEVER);
+		var generation = editingGeneration;
+		Runnable place = () -> {
+			if (generation == editingGeneration && isEditing() && getEditorTextComponent() == text)
+				positionEditorCaretToEnd(text);
+		};
+		if (text.isFocusOwner()) {
+			SwingUtilities.invokeLater(place);
+			return;
+		}
+		text.addFocusListener(new FocusAdapter() {
+			@Override
+			public void focusGained(FocusEvent event) {
+				text.removeFocusListener(this);
+				SwingUtilities.invokeLater(place);
+			}
+		});
 	}
 
 	@Override
