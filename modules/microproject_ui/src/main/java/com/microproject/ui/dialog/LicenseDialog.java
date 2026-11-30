@@ -37,8 +37,8 @@ import javax.swing.UIManager;
 import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;

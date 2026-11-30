@@ -33,6 +33,8 @@ import java.util.Date;
 import javax.swing.AbstractCellEditor;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.TableCellEditor;
 
 import com.microproject.ui.frame.GraphicManager;
@@ -53,6 +55,9 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	private DateFormat editingFormat;
 	private Date initialValue = null;
 	private String initialFormattedText = null;
+	/** The cell was empty: the text shown is only an offered default, not a stored value. */
+	private boolean offeredDefault = false;
+	private boolean textEdited = false;
 	public DateEditor() {
 	}
 	public static class ExtDateField extends com.microproject.ui.dialog.util.MicroProjectDateField implements KeyboardFocusable {
@@ -101,6 +106,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.setBorder(FlatUiSupport.tableEditorBorder());
         dateField.setBackground(FlatUiSupport.tableBackground());
         dateField.getTextField().setBackground(FlatUiSupport.tableBackground());
+        offeredDefault = value == null;
+        textEdited = false;
         if (value == null) {
         	value = DateFieldSupport.defaultDateFor(field);
         }
@@ -109,6 +116,22 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.getTextField().setSelectionColor(FlatUiSupport.tableSelectionBackground());
         initialValue = (Date)value;
         initialFormattedText = dateField.getFormattedTextField().getText();
+        // Re-formatting the offered text sets it again unchanged; typing passes through other
+        // texts on the way, so an entry is a document change that leaves the offered text.
+        dateField.getTextField().getDocument().addDocumentListener(new DocumentListener() {
+        	public void insertUpdate(DocumentEvent e) { noteEdit(e); }
+        	public void removeUpdate(DocumentEvent e) { }
+        	public void changedUpdate(DocumentEvent e) { }
+        	private void noteEdit(DocumentEvent e) {
+        		try {
+        			String now = e.getDocument().getText(0, e.getDocument().getLength());
+        			if (!now.equals(initialFormattedText))
+        				textEdited = true;
+        		} catch (javax.swing.text.BadLocationException ex) {
+        			textEdited = true;
+        		}
+        	}
+        });
         return dateField;
     }
 	@Override
@@ -121,7 +144,7 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 		String text = dateField.getFormattedTextField().getText();
 		Date date;
 		if (text == null || text.isBlank()) { // an optional date may be cleared
-			if (initialValue == null) {
+			if (initialValue == null || offeredDefault) {
 				cancelCellEditing();
 				return true;
 			}
@@ -136,7 +159,14 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 				return true;
 			}
 		}
-		if (matchesInitialValue(date)) {
+		if (offeredDefault) {
+			// An empty cell stores nothing: typing the offered default is still an entry
+			// (the text was changed on the way), leaving the offered text untouched is not.
+			if (!textEdited) {
+				cancelCellEditing();
+				return true;
+			}
+		} else if (matchesInitialValue(date)) {
 			cancelCellEditing();
 			return true;
 		}
