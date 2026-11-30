@@ -178,7 +178,7 @@ public final class TaskSheetScheduleWorkflow {
 		long duration = Duration.millis(task.getDuration());
 		// Rule (documented on #1699): the start of a started task is its actual start, so a typed Start
 		// corrects the actual start and the start together and keeps the duration.  The scheduler
-		// anchors a started task at its actual start, so no start constraint is added for it.
+		// anchors a started task at its actual start; the start constraint set below only records the entry.
 		if (started)
 			normalTask.setActualStart(normalizedStart);
 		if (!normalTask.isManuallyScheduled() && task.getProject() != null) {
