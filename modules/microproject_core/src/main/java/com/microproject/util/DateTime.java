@@ -26,6 +26,8 @@ package com.microproject.util;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -101,20 +103,24 @@ public class DateTime {
 	}
 	
 	
+	/**
+	 * Today's date in the clock's zone, as GMT-read midnight milliseconds.
+	 * Microsoft Project uses the current date as the default start date:
+	 * https://support.microsoft.com/en-us/office/set-the-start-date-or-finish-date-for-your-project-in-project-desktop-486b5f04-e647-40d9-8298-ba42613ae6d4
+	 * The date is read from the local clock at the boundary and stored as GMT
+	 * 00:00 of that date (docs/architecture/ADR-0003-date-time-api.md).
+	 */
 	public static long midnightToday() {
 		return midnightToday(Clock.systemDefaultZone());
 	}
 	public static long midnightToday(Clock clock) {
-		return dayFloor(clock.millis());
+		return LocalDate.now(clock).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 	}
 	public static long midnightTomorrow() {
 		return midnightTomorrow(Clock.systemDefaultZone());
 	}
 	public static long midnightTomorrow(Clock clock) {
-		GregorianCalendar cal = calendarInstance();
-		cal.setTimeInMillis(clock.millis());
-		cal.add(Calendar.DATE,1);
-		return dayFloor(cal.getTimeInMillis());
+		return LocalDate.now(clock).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 	}
 
 	public static long midnightNextDay(long d) {
