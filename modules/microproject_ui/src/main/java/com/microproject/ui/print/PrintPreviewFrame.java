@@ -72,7 +72,6 @@ import com.microproject.util.Alert;
 import com.microproject.ui.util.FlatLafFrame;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.print.ExtendedPageFormat;
-import com.microproject.print.PDFPrintService;
 import com.microproject.print.PageSize;
 
 

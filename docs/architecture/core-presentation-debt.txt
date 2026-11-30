@@ -191,7 +191,6 @@ com/microproject/print/ExtendedPageFormat.java	java.awt.print.PageFormat
 com/microproject/print/ExtendedPageFormat.java	java.awt.print.Paper
 com/microproject/print/FitToSettings.java	com.microproject.print
 com/microproject/print/GanttSettings.java	com.microproject.print
-com/microproject/print/PDFPrintService.java	com.microproject.print
 com/microproject/print/PageSize.java	com.microproject.print
 com/microproject/print/PrintSettings.java	com.microproject.print
 com/microproject/print/PrintSettings.java	com.microproject.view.configuration.SpreadSheetCategories
