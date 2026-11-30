@@ -182,8 +182,8 @@ public final class TaskSheetScheduleWorkflow {
 			// https://support.microsoft.com/en-us/project/change-a-task-duration
 			updateStartConstraint(task, normalizedStart);
 			normalTask.durationPinnedByScheduleEdit = false;
-			normalTask.markAllDependentTasksAsNeedingRecalculation(true);
 			task.getProject().recalculate();
+			normalTask.markAllDependentTasksAsNeedingRecalculation(true);
 			return;
 		}
 		// the finish is the end of the last working period, not the start of the next one
