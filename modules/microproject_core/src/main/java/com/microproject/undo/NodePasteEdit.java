@@ -36,7 +36,6 @@ import javax.swing.undo.CannotUndoException;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.task.Task;
-import javax.swing.tree.TreeNode;
 import com.microproject.node.Node;
 import com.microproject.node.hierarchy.HierarchyUtils;
 import com.microproject.node.model.NodeModel;
@@ -116,7 +115,7 @@ public class NodePasteEdit extends AbstractUndoableEdit{
 	private static void collectTasks(Node node, Set<Task> tasks) {
 		if (node.getImpl() instanceof Task task) tasks.add(task);
 		for (var i = node.childrenIterator(); i.hasNext();) {
-			TreeNode child = i.next();
+			Object child = i.next();
 			if (child instanceof Node childNode) collectTasks(childNode, tasks);
 		}
 	}	
