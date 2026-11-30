@@ -39,6 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.field.Field;
@@ -105,6 +106,8 @@ class TaskDateDependencyGuiAcceptanceTest {
 		clickCell(robot, fixture.sheet, fixture.predecessorRow, fixture.startColumn);
 		dispatchF2(fixture.sheet);
 		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start date editing");
+		assertEquals(fixture.startColumn, fixture.sheet.getEditingColumn(), "F2 must edit the start-date cell");
+		assertEquals(fixture.predecessorRow, fixture.sheet.getEditingRow(), "F2 must edit the predecessor task row");
 		long originalStart = fixture.predecessor.getStart();
 		java.awt.Component[] editor = new java.awt.Component[1];
 		SwingUtilities.invokeAndWait(() -> {
@@ -121,7 +124,7 @@ class TaskDateDependencyGuiAcceptanceTest {
 		});
 		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "date edit did not commit");
 		// The same typed date yields this predecessor start in runRobotDateEdit (scheduled by the project).
-		assertEquals(utc("2026-06-06T08:00:00Z"), fixture.predecessor.getStart(), "the typed date must be committed once");
+		assertEquals(utc("2026-06-09T08:00:00Z"), fixture.predecessor.getStart(), "the typed date must be committed once");
 	}
 
 	@Test
@@ -190,6 +193,222 @@ class TaskDateDependencyGuiAcceptanceTest {
 		}
 	}
 
+	/** Real keys and mouse: every start-of-edit by commit combination for a full and a yearless date. */
+	@ParameterizedTest(name = "{0} / {1} / {2} / {3}")
+	@CsvSource({
+		"TYPE_OVER, ENTER, Field.start, 2026/11/30", "TYPE_OVER, TAB, Field.start, 2026/11/30", "TYPE_OVER, CLICK_OTHER, Field.start, 2026/11/30",
+		"F2, ENTER, Field.start, 2026/11/30", "F2, TAB, Field.start, 2026/11/30", "F2, CLICK_OTHER, Field.start, 2026/11/30",
+		"TYPE_OVER, ENTER, Field.finish, 2026/11/30", "TYPE_OVER, TAB, Field.finish, 2026/11/30", "TYPE_OVER, CLICK_OTHER, Field.finish, 2026/11/30",
+		"F2, ENTER, Field.finish, 2026/11/30", "F2, TAB, Field.finish, 2026/11/30", "F2, CLICK_OTHER, Field.finish, 2026/11/30",
+		"TYPE_OVER, ENTER, Field.start, 11/30", "TYPE_OVER, TAB, Field.start, 11/30", "TYPE_OVER, CLICK_OTHER, Field.start, 11/30",
+		"F2, ENTER, Field.start, 11/30", "F2, TAB, Field.start, 11/30", "F2, CLICK_OTHER, Field.start, 11/30",
+		"TYPE_OVER, ENTER, Field.finish, 11/30", "TYPE_OVER, TAB, Field.finish, 11/30", "TYPE_OVER, CLICK_OTHER, Field.finish, 11/30",
+		"F2, ENTER, Field.finish, 11/30", "F2, TAB, Field.finish, 11/30", "F2, CLICK_OTHER, Field.finish, 11/30"
+	})
+	void robotTypedDateIsStoredAndDisplayed(String begin, String commit, String fieldId, String typed) throws Exception {
+		runRealDateEntry(begin, commit, fieldId, typed);
+	}
+
+	/** A start cell that already shows 2026/11/15 must take 2026/11/30 and must not revert. */
+	@Test
+	void robotStartDateFrom20261115To20261130DoesNotRevert() throws Exception {
+		runRealDateEntry("TYPE_OVER", "ENTER", "Field.start", "2026/11/30");
+	}
+
+	/** The task table opens Task Information on a double click (as Microsoft Project does); it never starts a cell edit. */
+	@Test
+	void robotDoubleClickOnDateCellDoesNotStartCellEditOrChangeValue() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		DateEntryFixture fixture = createDateEntryFixture();
+		frame = showSheet(fixture.sheet);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+			fixture.sheet.requestFocusInWindow();
+		});
+		GuiAcceptanceSupport.await(fixture.sheet::isFocusOwner, "task table did not receive focus");
+		int column = findColumn(fixture.sheet, "Field.start");
+		long before = fixture.target.getStart();
+		doubleClick(robot, cellOnScreen(fixture.sheet, fixture.targetRow, column));
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> { });
+		assertTrue(!fixture.sheet.isEditing(), "a double click opens Task Information, not an in-cell editor");
+		assertEquals(before, fixture.target.getStart(), "a double click must not change the start date");
+	}
+
+	private void runRealDateEntry(String begin, String commit, String fieldId, String typed) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		DateEntryFixture fixture = createDateEntryFixture();
+		SpreadSheet sheet = fixture.sheet;
+		frame = showSheet(sheet);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+			sheet.requestFocusInWindow();
+		});
+		GuiAcceptanceSupport.await(sheet::isFocusOwner, "task table did not receive focus");
+		int column = findColumn(sheet, fieldId);
+		int otherColumn = findColumn(sheet, "Field.name");
+		boolean start = "Field.start".equals(fieldId);
+		String before = cellText(sheet, fixture.targetRow, column);
+		clickCell(robot, sheet, fixture.targetRow, column);
+		GuiAcceptanceSupport.await(() -> sheet.getSelection().isActiveCell(fixture.targetRow, column),
+			"the target cell did not become the active cell; " + describeColumns(sheet));
+		switch (begin) {
+			case "TYPE_OVER" -> { }
+			case "F2" -> {
+				key(robot, KeyEvent.VK_F2);
+				GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not start date editing");
+				selectAllInEditor(robot);
+			}
+			default -> throw new AssertionError(begin);
+		}
+		type(robot, typed);
+		if ("TYPE_OVER".equals(begin)) GuiAcceptanceSupport.await(sheet::isEditing, "typing did not start date editing");
+		assertEquals(fixture.targetRow, sheet.getEditingRow(), "the edited row must be the target task");
+		assertEquals(column, sheet.getEditingColumn(), "the edited column must be " + fieldId);
+		String editorText = editorText(sheet);
+		assertEquals(typed, editorText, "the editor must hold exactly the typed text (start=" + begin + ")");
+		switch (commit) {
+			case "ENTER" -> key(robot, KeyEvent.VK_ENTER);
+			case "TAB" -> key(robot, KeyEvent.VK_TAB);
+			case "CLICK_OTHER" -> clickCell(robot, sheet, fixture.otherRow, otherColumn);
+			default -> throw new AssertionError(commit);
+		}
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "date edit did not finish");
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> { });
+		long stored = start ? fixture.target.getStart() : fixture.target.getEnd();
+		String description = "begin=" + begin + " commit=" + commit + " field=" + fieldId + " typed=" + typed
+			+ " before=" + before + " storedStart=" + fixture.target.getStart() + " storedEnd=" + fixture.target.getEnd()
+			+ " shown=" + cellText(sheet, fixture.targetRow, column);
+		Calendar day = Calendar.getInstance(TimeZone.getTimeZone("GMT"));
+		day.setTimeInMillis(stored);
+		assertEquals(2026, day.get(Calendar.YEAR), description);
+		assertEquals(Calendar.NOVEMBER, day.get(Calendar.MONTH), description);
+		assertEquals(30, day.get(Calendar.DAY_OF_MONTH), description);
+		assertTrue(cellText(sheet, fixture.targetRow, column).contains("2026/11/30"), "the table must show 2026/11/30; " + description);
+	}
+
+	private static String describeColumns(SpreadSheet sheet) {
+		StringBuilder text = new StringBuilder("columns:");
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < sheet.getColumnCount(); column++) {
+			Field field = model.getFieldInViewColumn(column);
+			Rectangle rect = sheet.getCellRect(0, column, true);
+			text.append(' ').append(column).append('=').append(field == null ? "null" : field.getId())
+				.append('@').append(rect.x).append('+').append(rect.width);
+		}
+		return text.append(" viewport=").append(((JScrollPane) sheet.getParent().getParent()).getViewport().getExtentSize()).toString();
+	}
+
+	private static void doubleClick(Robot robot, Rectangle cell) {
+		robot.mouseMove(cell.x + cell.width / 2, cell.y + cell.height / 2);
+		for (int i = 0; i < 2; i++) {
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+	}
+
+	private static void key(Robot robot, int keyCode) {
+		robot.keyPress(keyCode);
+		robot.keyRelease(keyCode);
+	}
+
+	private static void selectAllInEditor(Robot robot) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+	}
+
+	private static void type(Robot robot, String text) {
+		for (char character : text.toCharArray()) {
+			int keyCode = KeyEvent.getExtendedKeyCodeForChar(character);
+			if (keyCode == KeyEvent.VK_UNDEFINED) throw new IllegalArgumentException("Cannot type " + character);
+			key(robot, keyCode);
+		}
+	}
+
+	private static String editorText(SpreadSheet sheet) throws Exception {
+		String[] result = new String[1];
+		SwingUtilities.invokeAndWait(() -> result[0] = ((DateEditor.ExtDateField) sheet.getEditorComponent()).getTextField().getText());
+		return result[0];
+	}
+
+	private static String cellText(SpreadSheet sheet, int row, int column) throws Exception {
+		String[] result = new String[1];
+		SwingUtilities.invokeAndWait(() -> {
+			java.awt.Component renderer = sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column);
+			result[0] = renderer instanceof javax.swing.JLabel label ? label.getText() : String.valueOf(renderer);
+		});
+		return result[0];
+	}
+
+	private static int findColumn(SpreadSheet sheet, String fieldId) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < model.getColumnCount(); column++) {
+			Field field = model.getFieldInColumn(column);
+			if (field != null && fieldId.equals(field.getId())) return sheet.convertColumnIndexToView(column);
+		}
+		throw new IllegalArgumentException("Missing field " + fieldId);
+	}
+
+	private static JFrame showSheet(SpreadSheet sheet) throws Exception {
+		JFrame[] result = new JFrame[1];
+		SwingUtilities.invokeAndWait(() -> {
+			JFrame window = new JFrame("Task date entry GUI acceptance");
+			// The application binds F2 to EditField, which edits the active cell.
+			JComponent rootPane = window.getRootPane();
+			rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "EditField");
+			rootPane.getActionMap().put("EditField", new AbstractAction() {
+				@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+					sheet.editActiveCell();
+				}
+			});
+			window.add(new JScrollPane(sheet));
+			window.setPreferredSize(new Dimension(1000, 460));
+			window.pack();
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+			result[0] = window;
+		});
+		return result[0];
+	}
+
+	/** Two tasks, "Anchor" above and "Date entry" below, which starts on 2026/11/15. */
+	private static DateEntryFixture createDateEntryFixture() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("gui-date-entry", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long projectStart = DateTime.calendarInstance(2026, Calendar.JUNE, 1).getTimeInMillis();
+		project.setStart(projectStart);
+		project.setStartConstraint(projectStart);
+		NormalTask anchor = task(project, "Anchor", 1L);
+		anchor.setStart(DateTime.calendarInstance(2026, Calendar.NOVEMBER, 2).getTimeInMillis());
+		NormalTask target = task(project, "Date entry", 10L);
+		target.setStart(DateTime.calendarInstance(2026, Calendar.NOVEMBER, 15).getTimeInMillis());
+		project.recalculate();
+		DateEntryFixture[] result = new DateEntryFixture[1];
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = new SpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "gui-date-entry", null);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.entry", true);
+			result[0] = new DateEntryFixture(sheet, target, findTaskRow(sheet, "Date entry"), findTaskRow(sheet, "Anchor"));
+		});
+		return result[0];
+	}
+
+	private record DateEntryFixture(SpreadSheet sheet, NormalTask target, int targetRow, int otherRow) { }
+
 	private static Timer scheduleWarningDismissal(AtomicBoolean warningSeen) {
 		Timer timer = new Timer(100, event -> {
 			for (Window window : Window.getWindows()) {
@@ -228,6 +447,7 @@ class TaskDateDependencyGuiAcceptanceTest {
 		dispatchF2(fixture.sheet);
 		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start date editing");
 		assertEquals(fixture.startColumn, fixture.sheet.getEditingColumn(), "F2 must edit the start-date cell");
+		assertEquals(fixture.predecessorRow, fixture.sheet.getEditingRow(), "F2 must edit the predecessor task row");
 		SwingUtilities.invokeAndWait(() -> {
 			DateEditor.ExtDateField editor = (DateEditor.ExtDateField) fixture.sheet.getEditorComponent();
 			editor.getTextField().setText(editedDate);
@@ -256,36 +476,37 @@ class TaskDateDependencyGuiAcceptanceTest {
 		if (lagDays == 0L && "2026/06/09".equals(editedDate)) {
 			switch (type) {
 				case DependencyType.FS -> {
-					assertEquals(utc("2026-06-08T17:00:00Z"), rawLinkBoundary,
-						"FS raw boundary is the predecessor's Monday 17:00 finish");
-					expectedSuccessorStart = utc("2026-06-09T08:00:00Z");
+					assertEquals(utc("2026-06-09T17:00:00Z"), rawLinkBoundary,
+						"FS raw boundary is the predecessor's Tuesday 17:00 finish");
+					expectedSuccessorStart = utc("2026-06-10T08:00:00Z");
 				}
 				case DependencyType.SS -> {
-					assertEquals(utc("2026-06-06T08:00:00Z"), rawLinkBoundary,
-						"SS raw boundary is Saturday 08:00");
-					expectedSuccessorStart = utc("2026-06-08T08:00:00Z");
+					assertEquals(utc("2026-06-09T08:00:00Z"), rawLinkBoundary,
+						"SS raw boundary is the predecessor's Tuesday 08:00 start");
+					expectedSuccessorStart = utc("2026-06-09T08:00:00Z");
 				}
 				case DependencyType.FF -> {
-					assertEquals(utc("2026-06-08T17:00:00Z"), rawLinkBoundary,
-						"FF raw boundary is the predecessor's Monday 17:00 finish");
-					expectedSuccessorStart = utc("2026-06-08T08:00:00Z");
+					assertEquals(utc("2026-06-09T17:00:00Z"), rawLinkBoundary,
+						"FF raw boundary is the predecessor's Tuesday 17:00 finish");
+					expectedSuccessorStart = utc("2026-06-09T08:00:00Z");
 					assertTrue(fixture.successor.getEnd() >= rawLinkBoundary,
 						"FF successor must not finish before the predecessor finishes");
 					assertEquals(rawLinkBoundary, fixture.successor.getEnd(),
 						"the one-workday FF fixture finishes at the fixed Monday 17:00 boundary");
 				}
 				case DependencyType.SF -> {
-					assertEquals(utc("2026-06-06T08:00:00Z"), rawLinkBoundary,
-						"SF raw boundary is the predecessor's Saturday 08:00 start");
-					expectedSuccessorStart = utc("2026-06-08T08:00:00Z");
+					assertEquals(utc("2026-06-09T08:00:00Z"), rawLinkBoundary,
+						"SF raw boundary is the predecessor's Tuesday 08:00 start");
+					expectedSuccessorStart = utc("2026-06-09T08:00:00Z");
 					assertTrue(fixture.successor.getEnd() >= rawLinkBoundary,
 						"SF successor must not finish before the predecessor starts");
-					assertEquals(utc("2026-06-08T17:00:00Z"), fixture.successor.getEnd(),
+					assertEquals(utc("2026-06-09T17:00:00Z"), fixture.successor.getEnd(),
 						"the one-workday SF fixture finishes at its fixed Monday 17:00 slot");
 				}
 				default -> throw new AssertionError("Unexpected dependency type " + type);
 			}
 		}
+		assertEquals(editedDate.equals("2026/06/09") ? utc("2026-06-09T08:00:00Z") : fixture.predecessor.getStart(), fixture.predecessor.getStart(), "typed date must set the predecessor start");
 		assertTrue(fixture.predecessor.getStart() > fixture.originalStart, "predecessor start must move after GUI edit");
 		if ("2026/06/13".equals(editedDate)) {
 			Calendar moved = DateTime.calendarInstance();
@@ -429,6 +650,10 @@ class TaskDateDependencyGuiAcceptanceTest {
 		ResourcePool pool = ResourcePool.createRourcePool("gui-date-dependency", undo);
 		Project project = Project.createProject(pool, undo);
 		project.initialize(false, false);
+		// A fixed project start keeps the start constraint independent of the day the test runs.
+		long projectStart = DateTime.calendarInstance(2026, Calendar.JUNE, 1).getTimeInMillis();
+		project.setStart(projectStart);
+		project.setStartConstraint(projectStart);
 		NormalTask predecessor = task(project, "GUI predecessor", 1L);
 		NormalTask successor = task(project, "GUI successor", 1L);
 		long originalStart = DateTime.calendarInstance(2026, month, day).getTimeInMillis();
@@ -443,22 +668,39 @@ class TaskDateDependencyGuiAcceptanceTest {
 			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
 				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "gui-date-dependency", null);
 			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.entry", true);
-			Node node = (Node) cache.getModel().search(predecessor);
-			int row = ((SpreadSheetModel) sheet.getModel()).findGraphicNodeRow(cache.getGraphicNode(node));
-			Node successorNode = (Node) cache.getModel().search(successor);
-			int successorRow = ((SpreadSheetModel) sheet.getModel()).findGraphicNodeRow(cache.getGraphicNode(successorNode));
+			int row = findTaskRow(sheet, "GUI predecessor");
+			int successorRow = findTaskRow(sheet, "GUI successor");
 			result[0] = new Fixture(project, sheet, predecessor, successor, dependency, originalStart, row, successorRow,
 				findStartColumn(sheet), findPredecessorsColumn(sheet));
 		});
 		return result[0];
 	}
 
+	/** Finds the visible row whose Name cell equals {@code name}; fails the test when the task is not on the sheet. */
+	private static int findTaskRow(SpreadSheet sheet, String name) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		int nameColumn = -1;
+		for (int column = 0; column < model.getColumnCount(); column++) {
+			Field field = model.getFieldInColumn(column);
+			if (field != null && field.isNameField()) nameColumn = column;
+		}
+		org.junit.jupiter.api.Assertions.assertTrue(nameColumn >= 0, "task table has no Name column");
+		for (int row = 0; row < sheet.getRowCount(); row++) {
+			Object value = null;
+			try {
+				value = model.getValueAt(row, nameColumn);
+			} catch (RuntimeException ignored) {
+				// rows past the last task have no node
+			}
+			if (name.equals(String.valueOf(value))) return row;
+		}
+		org.junit.jupiter.api.Assertions.fail("task row not found on the sheet: " + name);
+		return -1;
+	}
+
 	private static NormalTask task(Project project, String name, long days) {
-		NormalTask task = new NormalTask(project);
+		NormalTask task = project.createScriptedTask();
 		task.setName(name);
-		project.connectTask(task);
-		project.getSchedulingAlgorithm().addObject(task);
-		task.getCurrentSchedule().setStart(project.getStart());
 		task.setDuration(days * CalendarOption.getInstance().getMillisPerDay());
 		return task;
 	}
