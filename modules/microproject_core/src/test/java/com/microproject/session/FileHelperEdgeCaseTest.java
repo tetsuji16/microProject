@@ -64,6 +64,9 @@ class FileHelperEdgeCaseTest {
 		assertTrue(FileHelper.isFileNameAllowed("source.xlsx", true));
 		assertTrue(FileHelper.requiresSaveAs("source.mpp"));
 		assertTrue(FileHelper.requiresSaveAs("source.mpx"));
+		assertTrue(FileHelper.requiresSaveAs("source.xlsx"));
+		assertFalse(FileHelper.requiresSaveAs("source.xml"));
+		assertFalse(FileHelper.requiresSaveAs("source.mpo"));
 		assertEquals("source.mpo", FileHelper.defaultNativeSaveAsFileName("source.mpp", false));
 		assertEquals("source.mpo", FileHelper.defaultNativeSaveAsFileName("source.pod", true));
 		assertEquals("source.mpo", FileHelper.defaultNativeSaveAsFileName("source.pod", false));
