@@ -62,6 +62,7 @@ class TaskF2CaretGuiAcceptanceTest {
 	@ValueSource(strings = { "Field.name", "Field.duration", "Field.start", "Field.finish" })
 	void f2PlacesCaretAtEndWithoutSelectionOnEveryPress(String fieldId) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		System.out.println("TEST TZ " + java.util.TimeZone.getDefault().getID());
 		Fixture fixture = createFixture();
 		showFixture(fixture);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
