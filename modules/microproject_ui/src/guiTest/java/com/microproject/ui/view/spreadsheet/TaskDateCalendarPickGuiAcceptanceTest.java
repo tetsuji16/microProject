@@ -74,6 +74,7 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 		"Field.finish, 1, 15, 2026-12-15" })
 	void calendarPickIsCommittedOnEnter(String fieldId, int monthsAhead, int day, String expected) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		System.out.println("TEST TZ " + java.util.TimeZone.getDefault().getID());
 		Fixture fixture = createFixture();
 		showFixture(fixture);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
