@@ -8,6 +8,7 @@ package com.microproject.ui.view.views;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -79,9 +80,9 @@ public final class CriticalChainGraphPanel extends JPanel {
 	/** Stable legend entries; callers must not infer edge meaning from paint colors. */
 	public Map<CriticalChainGraphScene.EdgeKind, String> legendEntries() {
 		Map<CriticalChainGraphScene.EdgeKind, String> entries = new EnumMap<>(CriticalChainGraphScene.EdgeKind.class);
-		entries.put(CriticalChainGraphScene.EdgeKind.DEPENDENCY, "Dependency");
-		entries.put(CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT, "Resource constraint");
-		entries.put(CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION, "Buffer protection");
+		entries.put(CriticalChainGraphScene.EdgeKind.DEPENDENCY, UsabilityStrings.text("ccpm.legend.dependency"));
+		entries.put(CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT, UsabilityStrings.text("ccpm.legend.resourceConstraint"));
+		entries.put(CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION, UsabilityStrings.text("ccpm.legend.bufferProtection"));
 		return Map.copyOf(entries);
 	}
 
@@ -163,15 +164,25 @@ public final class CriticalChainGraphPanel extends JPanel {
 	}
 
 	private void drawLegend(Graphics2D g) {
-		int x = 12;
 		int y = Math.max(18, getHeight() - 12);
 		MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
-		g.setColor(isDark(tokens) ? tokens.labelForeground() : Color.DARK_GRAY);
-		g.drawString("Dependency", x, y);
-		g.setColor(isDark(MicroProjectTheme.tokens()) ? MicroProjectTheme.tokens().errorColor() : new Color(220, 125, 35));
-		g.drawString("Resource constraint", x + 105, y);
-		g.setColor(isDark(MicroProjectTheme.tokens()) ? MicroProjectTheme.tokens().accentColor() : new Color(70, 145, 85));
-		g.drawString("Buffer protection", x + 245, y);
+		boolean dark = isDark(tokens);
+		Color textColor = dark ? tokens.labelForeground() : Color.DARK_GRAY;
+		g.setColor(textColor);
+		FontMetrics fm = g.getFontMetrics();
+
+		String dep = UsabilityStrings.text("ccpm.legend.dependency");
+		String res = UsabilityStrings.text("ccpm.legend.resourceConstraint");
+		String buf = UsabilityStrings.text("ccpm.legend.bufferProtection");
+
+		int x = 12;
+		g.drawString(dep, x, y);
+		x += fm.stringWidth(dep) + 16;
+		g.setColor(dark ? tokens.errorColor() : new Color(220, 125, 35));
+		g.drawString(res, x, y);
+		x += fm.stringWidth(res) + 16;
+		g.setColor(dark ? tokens.accentColor() : new Color(70, 145, 85));
+		g.drawString(buf, x, y);
 	}
 
 	private static String trim(String value) {
