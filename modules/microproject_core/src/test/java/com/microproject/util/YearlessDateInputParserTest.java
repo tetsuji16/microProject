@@ -49,7 +49,7 @@ class YearlessDateInputParserTest {
 		Date reference = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime();
 		Date parsed = YearlessDateInputParser.parse("2/2", new SimpleDateFormat("yyyy/MM/dd"), reference);
 
-		assertEquals(DateTime.calendarInstance(2021, Calendar.FEBRUARY, 2).getTime(), parsed);
+		assertEquals(DateTime.calendarInstance(2020, Calendar.FEBRUARY, 2).getTime(), parsed);
 	}
 
 	@Test
@@ -61,13 +61,23 @@ class YearlessDateInputParserTest {
 	}
 
 	@Test
-	void rollsToNextYearWhenTheReferenceDayHasAlreadyStarted() throws Exception {
+	void yearlessDateKeepsTheReferenceYearEvenWhenTheReferenceDayHasAlreadyStarted() throws Exception {
 		Calendar referenceCalendar = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1);
 		referenceCalendar.set(Calendar.HOUR_OF_DAY, 13);
 		referenceCalendar.set(Calendar.MINUTE, 45);
-		Date parsed = YearlessDateInputParser.parse("12/1", new SimpleDateFormat("yyyy/MM/dd"), referenceCalendar.getTime());
+		Date reference = referenceCalendar.getTime();
+		SimpleDateFormat format = new SimpleDateFormat("yyyy/MM/dd");
 
-		assertEquals(DateTime.calendarInstance(2021, Calendar.DECEMBER, 1).getTime(), parsed);
+		assertEquals(DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime(),
+				YearlessDateInputParser.parse("12/1", format, reference));
+		assertEquals(DateTime.calendarInstance(2020, Calendar.NOVEMBER, 30).getTime(),
+				YearlessDateInputParser.parse("11/30", format, reference));
+		assertEquals(DateTime.calendarInstance(2020, Calendar.NOVEMBER, 15).getTime(),
+				YearlessDateInputParser.parse("11/15", format, reference));
+		assertEquals(DateTime.calendarInstance(2020, Calendar.JANUARY, 5).getTime(),
+				YearlessDateInputParser.parse("1/5", format, reference));
+		assertEquals(DateTime.calendarInstance(2020, Calendar.DECEMBER, 5).getTime(),
+				YearlessDateInputParser.parse("12/5", format, reference));
 	}
 
 	@Test
@@ -121,6 +131,14 @@ class YearlessDateInputParserTest {
 	void rejectsInvalidDates() throws Exception {
 		assertThrows(ParseException.class, () ->
 			YearlessDateInputParser.parse("2/30", new SimpleDateFormat("yyyy/MM/dd"), new Date()));
+	}
+
+	@Test
+	void rejectsYearsWithMoreThanFourDigitsAndOversizedDays() throws Exception {
+		SimpleDateFormat fallback = new SimpleDateFormat("yyyy/MM/dd", Locale.ROOT);
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("202630/11/16", fallback, null));
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("2026/11/330", fallback, null));
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("20260/11/16", fallback, null));
 	}
 
 	@Test

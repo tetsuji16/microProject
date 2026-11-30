@@ -1,0 +1,116 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *******************************************************************************/
+package com.microproject.undo;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.node.Node;
+import com.microproject.node.model.NodeModel;
+
+class NodeIndentEditTest {
+
+	@Test
+	void undoAndRedoRestoreEveryParentAndIndexAcrossTwoParents() {
+		runScenario(12, new int[] {1, 3, 6});
+	}
+
+	@Test
+	void undoWithThirtyTwoOrMorePositionsDoesNotThrowAndKeepsSiblingOrder() {
+		int[] selected = new int[20];
+		for (int i = 0; i < selected.length; i++)
+			selected[i] = 2 * i + 1;
+		runScenario(40, selected);
+	}
+
+	private static void runScenario(int childCount, int[] selectedIndexes) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("indent-edit", undo), undo);
+		project.initialize(false, false);
+		NodeModel model = project.getTaskModel();
+
+		List<Node> everyNode = new ArrayList<>();
+		List<List<Node>> selectedPerParent = new ArrayList<>();
+		for (int parentNumber = 1; parentNumber <= 2; parentNumber++) {
+			Node parent = createNode(project, model, "P" + parentNumber);
+			everyNode.add(parent);
+			List<Node> children = new ArrayList<>();
+			for (int i = 0; i < childCount; i++) {
+				Node child = createNode(project, model, "P" + parentNumber + "." + i);
+				children.add(child);
+				everyNode.add(child);
+			}
+			// Nest every child under its summary, as a plain selection indent would.
+			model.indent(children, 1, NodeModel.EVENT);
+			List<Node> selected = new ArrayList<>();
+			for (int index : selectedIndexes)
+				selected.add(children.get(index));
+			selectedPerParent.add(selected);
+		}
+		undo.clear();
+		// A ctrl-click order: parents interleaved, first parent descending, second ascending.
+		List<Node> first = new ArrayList<>(selectedPerParent.get(0));
+		java.util.Collections.reverse(first);
+		List<Node> second = selectedPerParent.get(1);
+		List<Node> selection = new ArrayList<>();
+		for (int i = 0; i < first.size(); i++) {
+			selection.add(first.get(i));
+			selection.add(second.get(i));
+		}
+		List<String> before = snapshot(everyNode);
+
+		model.indent(selection, 1, NodeModel.EVENT | NodeModel.UNDO);
+		List<String> after = snapshot(everyNode);
+		assertNotEquals(before, after, "the indent must change the hierarchy");
+
+		assertDoesNotThrow(undo::undo);
+		assertEquals(before, snapshot(everyNode), "undo restores every parent and index");
+		assertDoesNotThrow(undo::redo);
+		assertEquals(after, snapshot(everyNode), "redo restores the indented parents and indexes");
+	}
+
+	private static Node createNode(Project project, NodeModel model, String name) {
+		NormalTask task = project.createScriptedTask();
+		task.setName(name);
+		return model.search(task);
+	}
+
+	private static List<String> snapshot(List<Node> nodes) {
+		List<String> result = new ArrayList<>();
+		for (Node node : nodes) {
+			Node parent = (Node) node.getParent();
+			result.add(node + " -> " + (parent == null ? "null" : parent + "@" + parent.getIndex(node)));
+		}
+		return result;
+	}
+}

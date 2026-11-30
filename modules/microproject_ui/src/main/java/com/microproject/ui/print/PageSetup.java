@@ -68,7 +68,6 @@ import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.print.ExtendedPageFormat;
 import com.microproject.print.FitToSettings;
 import com.microproject.print.GanttSettings;
-import com.microproject.print.PDFPrintService;
 import com.microproject.print.PageSize;
 import com.microproject.print.PrintSettings;
 import com.microproject.print.ScaleToSettings;
@@ -789,7 +788,8 @@ public class PageSetup{
 		}
 		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
 		if (verify){
-			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), mediaSizeName);
+			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
+			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), mediaSizeName, pdfService);
 			pageFormat.setPrintableArea(adaptedArea);
 			if (area!=adaptedArea){
 				//update margins
@@ -922,7 +922,8 @@ public class PageSetup{
 		}
 		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
 		//if (verify){
-			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), pageFormat.getSizeName());
+			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
+			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), pageFormat.getSizeName(), pdfService);
 			pageFormat.setPrintableArea(adaptedArea);
 			if (area!=adaptedArea){
 				//update margins
