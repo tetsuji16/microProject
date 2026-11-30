@@ -2295,6 +2295,9 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertPercentLead(predecessor, successor, 0.33F, 380_160_000L);
 		assertPercentLead(predecessor, successor, -0.25F, -288_000_000L);
 		assertPercentLead(predecessor, successor, 0.125F, 144_000_000L);
+		NormalTask longer = createTask(project, "Percent lag 41 day predecessor", 41);
+		assertEquals(1_180_800_000L, longer.getDuration());
+		assertPercentLead(longer, successor, 0.33F, 389_664_000L);
 	}
 
 	@Test
@@ -2304,13 +2307,13 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		setProjectStart(project, timestamp(2030, Calendar.JUNE, 3, 8));
 		NormalTask predecessor = createTask(project, "Elapsed percent predecessor", 40);
 		NormalTask successor = createTask(project, "Elapsed percent successor", 1);
-		long elapsed = predecessor.getElapsedDuration();
-		long expected = new java.math.BigDecimal(elapsed).multiply(new java.math.BigDecimal("0.33"))
-			.setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
 		long lag = com.microproject.datatype.Duration.setAsElapsedPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.33F));
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.FS, lag, this);
+		long elapsed = predecessor.getElapsedDuration();
+		long expected = new java.math.BigDecimal(elapsed).multiply(new java.math.BigDecimal("0.33"))
+			.setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
 		long lead = dependency.getLeadValue();
 		assertTrue(com.microproject.datatype.Duration.isElapsed(lead));
 		assertEquals(expected, com.microproject.datatype.Duration.millis(lead));
