@@ -34,15 +34,17 @@ Paths are relative to
 |---|---|---|---|
 | Task/resource spreadsheet body | `view/spreadsheet/SpreadSheet.java` | `processMouseEvent` / `processMouseMotionEvent` overrides | `handleTableMousePressed`, `beginCellRangeSelection`, `extendCellRangeSelection`, `handleTablePopupTrigger` |
 | Spreadsheet row header | `view/spreadsheet/common/SpreadSheetRowHeader.java` | one `MouseInputAdapter`, installed once behind `mouseHandlersInstalled` for the life of the sheet | row selection, `TaskHierarchyEditIntent` row move, task popup |
-| Spreadsheet column header | `view/spreadsheet/selection/event/HeaderMouseListener.java` | `mouseClicked` / `mousePressed` / `mouseReleased` | `handleHeaderClick` (sort), `selectColumnAndAllRows`, `SpreadSheetColumnMenu` |
+| Spreadsheet column header | `view/spreadsheet/selection/event/HeaderMouseListener.java` | `mouseClicked` / `mousePressed` / `mouseReleased` | `handleHeaderClick` (sort — only the resource sheet installs a handler, via `ResourceView.sortByViewColumn`; the task sheet falls through), `selectColumnAndAllRows`, `SpreadSheetColumnMenu` |
 | Column width gesture | `view/spreadsheet/SpreadSheet.java` (`columnResizeTracker`) | `mousePressed` / `mouseReleased` on the header | `SpreadSheetColumnModel.markWidthManuallyAdjusted` |
 | Spreadsheet corner (select-all) | `view/spreadsheet/common/SpreadSheetCorner.java` | one `MouseAdapter` | `selectEntireSpreadsheet`, `SpreadSheetColumnsPopupMenu` / `TimeSpreadSheetColumnsPopupMenu` |
 | Chart corner | `view/chart/ChartCorner.java` | one `MouseAdapter` | `TimeChartPanel.getPopupMenu` |
 | Gantt / graph | `view/graph/GraphInteractor.java` | `GraphInteractor` registers once; `dispose()` removes | `view/gantt/GanttInteractor.java` overrides only, it registers no listener of its own |
 
 Popup dispatch for all of the above goes through the shared
-`input/PopupTriggerController.java`, which returns `SHOW` at most once for a
-press/release pair so a platform that triggers on both cannot open two menus.
+`input/PopupTriggerController.java`. It reports a popup at most once per
+press/release pair: a press that triggers returns `true` and remembers it, and
+the matching release then returns `SUPPRESSED` instead of `SHOW`, so a platform
+that triggers on both edges cannot open two menus.
 
 ## Keyboard
 
@@ -102,9 +104,11 @@ non-overlapping gesture family, not a second path to the same command.
 | One wheel owner, symmetric registration | `mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer` |
 | `GlobalPreferences` registrations are undone | `everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval` |
 | Enter has one owner per dialog | `everyFlatLafDialogBoxDeclaresItsEnterDefaultButton` |
-| Each data surface registers its mouse gesture once | `everyDataSurfaceRegistersItsMouseGestureOnce` |
+| Each data surface keeps its reviewed mouse-listener count | `everyDataSurfaceKeepsItsReviewedMouseListenerCount` |
 | Corner popups use the shared press/release route | `cornerPopupsUseTheSharedPopupTriggerController` |
-| This document names only classes that exist | `documentedInputRouteOwnersExist` |
+| Gantt keeps its gesture-start test and one dispatch | `ganttPopupGestureSelectsOnPressAndLeavesDispatchToTheSharedController` |
+| Escape and F1 are declared only in `AbstractDialog`, through the shared binder | `dialogEscapeAndHelpAreDeclaredOnlyInAbstractDialog` |
+| This document names only classes that exist, and names every owner | `documentedInputRouteOwnersExist` |
 
 GUI acceptance evidence for the physical routes lives in the Robot fixtures
 described by [gui-quality-gate.md](gui-quality-gate.md); this document records
@@ -112,34 +116,38 @@ ownership, not behavior.
 
 ## Completion-criteria coverage (#414)
 
-"unit/static" means the test runs in `:microproject_ui:test`. "smoke" means the
-test also runs in the GUI acceptance job, whose functional leg is currently
-`functional-smoke-ja-100` (20 tests). A test that exists but is not in that leg
-is listed as `exists` — it is real coverage, but the gate that runs on every
-pull request does not execute it.
+"gate" means the test runs in `:microproject_ui:test`, which runs on every pull
+request. "smoke" means it also runs in the GUI acceptance job, whose functional
+leg is currently `functional-smoke-ja-100` (20 tests). "exists" means the test
+is real but is not executed by either gate on every pull request.
 
-| #414 criterion | Test | unit/static | smoke |
+| #414 criterion | Test | gate | smoke |
 |---|---|---:|---:|
 | One active input path per scope, one execution per action | `UiInputArchitectureTest`, `CommandRouteMatrixTest`, `MicrosoftShortcutsRootPaneTest` | yes | — |
 | Single Swing `ModernRibbonPanel` renderer (ADR-0002) | policy, no test | — | — |
-| One Graph wheel owner, no recursive registration | `UiInputArchitectureTest.mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer` | yes | yes |
+| One Graph wheel owner, no recursive registration | `UiInputArchitectureTest.mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer`, `GanttWheelZoomTest` | yes | yes |
 | Zero production `KeyListener` for command dispatch | `UiInputArchitectureTest.productionUiHasNoKeyListenerInputPath` | yes | — |
-| Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest` | yes | exists |
+| Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest`, `SpreadSheetCornerLifecycleTest` | yes | exists |
 | Ribbon tab / Alt key tip / button / menu / toolbar run the action once | `RibbonTabGuiAcceptanceTest`, `ClassicMenuRootPaneShortcutGuiAcceptanceTest`, `RibbonDialogCommandGuiAcceptanceTest` | — | exists |
-| Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest` | — | U26 |
-| Row/cell/header selection, double-click info, right-click popup, header sort | `TaskTableGanttGridGuiAcceptanceTest`, `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | — | yes |
-| Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `TaskTableGanttGridGuiAcceptanceTest` (wheel), `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | — | wheel/drag/dependency; zoom boundary **not covered** |
+| Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest`, `SpreadSheetEditingBindingsTest` | bindings | U26 |
+| Row/cell/header selection, double-click info, right-click popup, header sort | `TaskTableGanttGridGuiAcceptanceTest` (`physicalCellAndColumnHeaderClicks...`, `physicalHeaderRightClick...`, `physicalRowHeaderPopup...`, `physicalCornerPreset...`), `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | — | two of the grid cases |
+| Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `GanttWheelZoomTest` (Ctrl wheel in/out, plain wheel no zoom, anchor), `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiers...`, `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | wheel zoom | wheel/drag/dependency |
 | F1 help, title search focus, dialog Enter/Esc/default button | `RibbonCtrlF1GuiAcceptanceTest`, `OfficeChromeSearchGuiAcceptanceTest`, `FlatUiSupportDialogBindingsGuiAcceptanceTest` | — | exists |
 | Two documents do not cross shortcuts/selection/focus/listeners | `TwoDocumentShortcutIsolationGuiAcceptanceTest` | — | yes |
 | Selection/Gantt survive redraw and save/reload | `FreshProcessMpoRestartGuiAcceptanceTest`, `RevisionedProjectionIndexGuiAcceptanceTest` | — | exists |
 
 Deliberately still open, so it is not mistaken for finished:
 
-- Gantt **zoom boundary** has no test at any level.
+- Gantt timescale zoom **clamping at the scale ends** has no explicit assertion:
+  `GanttWheelZoomTest` proves Ctrl+wheel zooms in and out and that plain wheel
+  does not, but never drives `canZoomIn()`/`canZoomOut()` to false and checks
+  the no-op. (`TeamPlannerCanvasTest` covers the equivalent for the Team
+  Planner canvas, which is a different component.)
 - The GUI acceptance job runs a 20-test smoke leg, so the `exists` rows are not
   exercised on every pull request. #414's own exit condition requires the
   complete physical-route and locale/DPI gates on one final head.
 - Three adversarial review rounds are a process requirement, not a test.
+
 
 ## Production count record
 

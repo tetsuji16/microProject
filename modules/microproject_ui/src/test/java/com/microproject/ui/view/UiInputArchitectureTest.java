@@ -31,14 +31,37 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
 class UiInputArchitectureTest {
+	/**
+	 * Every owner the inventory must keep naming. Removing one from the document
+	 * silently drops that surface from the audit, so the set is pinned here.
+	 */
+	private static final List<String> DOCUMENTED_INPUT_OWNERS = List.of(
+		"input/PopupTriggerController.java",
+		"frame/GraphicManager.java",
+		"ribbon/ModernRibbonPanel.java",
+		"dialog/AbstractDialog.java",
+		"util/PopupDialogSupport.java",
+		"view/spreadsheet/SpreadSheet.java",
+		"view/spreadsheet/common/CommonSpreadSheet.java",
+		"view/spreadsheet/common/SpreadSheetRowHeader.java",
+		"view/spreadsheet/common/SpreadSheetCorner.java",
+		"view/spreadsheet/selection/event/HeaderMouseListener.java",
+		"view/spreadsheet/editor/DateEditor.java",
+		"view/chart/ChartCorner.java",
+		"view/graph/GraphInteractor.java",
+		"view/gantt/GanttInteractor.java",
+		"view/views/synchro/ScrollPaneSynchronizer.java");
+
 	@Test
 	void spreadsheetPackageDoesNotContainAnIndependentKeyboardInputSandbox() throws Exception {
 		Path sourceRoot = findProjectRoot().resolve(
@@ -89,12 +112,14 @@ class UiInputArchitectureTest {
 	}
 
 	/**
-	 * #414: each data surface owns its mouse gesture exactly once. A second
-	 * registration on the same surface makes dispatch order decide which handler
-	 * wins, which is how the task table and Gantt bugs were reintroduced before.
+	 * #414: each data surface keeps the mouse-listener count that was reviewed here.
+	 * A second registration on the same surface makes dispatch order decide which
+	 * handler wins, which is how the task table and Gantt bugs were reintroduced
+	 * before. The count is per file, so a surface with two reviewed gesture families
+	 * (the column header popup and the column-resize tracker) is recorded as 2.
 	 */
 	@Test
-	void everyDataSurfaceRegistersItsMouseGestureOnce() throws Exception {
+	void everyDataSurfaceKeepsItsReviewedMouseListenerCount() throws Exception {
 		Map<String, String> expected = new LinkedHashMap<>();
 		// The sheet body handles press/release/click/drag by overriding
 		// processMouseEvent, so the only listeners here are the column-header ones.
@@ -122,30 +147,47 @@ class UiInputArchitectureTest {
 		for (String corner : List.of("view/spreadsheet/common/SpreadSheetCorner.java",
 				"view/chart/ChartCorner.java")) {
 			String source = readUiSource(corner);
-			assertTrue(source.contains("PopupTriggerController"),
-				corner + " must detect the popup through the shared PopupTriggerController");
-			assertTrue(source.contains("ReleaseOutcome.SHOW"),
-				corner + " must also serve platforms that trigger the popup on release");
+			assertTrue(source.contains("popupTriggers.mousePressed(e)"),
+				corner + " must ask the shared controller whether the press triggers the popup");
+			assertTrue(source.contains("popupTriggers.mouseReleased(e)"),
+				corner + " must also ask the shared controller on release");
+			assertTrue(source.contains("PopupTriggerController.ReleaseOutcome.SHOW"),
+				corner + " must act on the controller's SHOW outcome rather than on its own test");
 			assertFalse(source.contains("isRightMouseButton"),
 				corner + " must not gate the popup on the right button; that misses Ctrl+click");
 		}
 	}
 
-	/** #414: the inventory is only useful while every owner it names still exists. */
+	/** #414: the inventory is only useful while every owner it names still exists and is still named. */
 	@Test
 	void documentedInputRouteOwnersExist() throws Exception {
 		Path root = findProjectRoot();
 		String doc = Files.readString(root.resolve("docs/ui-input-routes.md"));
 		Matcher matcher = Pattern.compile("`([^`]+\\.java)`").matcher(doc);
-		List<String> named = new ArrayList<>();
+		Set<String> named = new LinkedHashSet<>();
 		List<String> missing = new ArrayList<>();
 		while (matcher.find()) {
 			named.add(matcher.group(1));
 			if (!Files.isRegularFile(uiSourceRoot(root).resolve(matcher.group(1))))
 				missing.add(matcher.group(1));
 		}
-		assertTrue(named.size() >= 12, "docs/ui-input-routes.md must name the actual input owners, found " + named.size());
 		assertEquals(List.of(), missing, "docs/ui-input-routes.md names a class that no longer exists");
+		assertTrue(named.containsAll(DOCUMENTED_INPUT_OWNERS),
+			"docs/ui-input-routes.md dropped an owner: " + difference(DOCUMENTED_INPUT_OWNERS, named));
+	}
+
+	/**
+	 * #414: Escape and F1 are declared once, in AbstractDialog, and routed through
+	 * the shared PopupDialogSupport binder rather than bound locally.
+	 */
+	@Test
+	void dialogEscapeAndHelpAreDeclaredOnlyInAbstractDialog() throws Exception {
+		assertEquals(List.of("dialog/AbstractDialog.java"), sourcesMatchingUnder("dialog", "VK_ESCAPE|VK_F1"),
+			"a dialog that binds Escape or F1 locally would shadow the shared root-pane binding");
+		String source = readUiSource("dialog/AbstractDialog.java");
+		for (String stroke : List.of("escapeStroke", "enterStroke", "f1Stroke"))
+			assertTrue(source.contains("PopupDialogSupport.bindRootPaneAction(rootPane, " + stroke),
+				"AbstractDialog must bind " + stroke + " through the shared PopupDialogSupport binder");
 	}
 
 	/**
@@ -168,13 +210,6 @@ class UiInputArchitectureTest {
 			"the gesture branch must select the bar before delegating the press");
 	}
 
-	/** #414: Escape and F1 are declared once, in AbstractDialog, and bound through the shared binder. */
-	@Test
-	void dialogEscapeAndHelpAreDeclaredOnlyByTheSharedBinder() throws Exception {
-		assertEquals(List.of("dialog/AbstractDialog.java"), sourcesMatchingUnder("dialog", "VK_ESCAPE|VK_F1"),
-			"a dialog that binds Escape or F1 locally would shadow the shared root-pane binding");
-	}
-
 	private static List<String> sourcesMatchingUnder(String relativeDir, String regex) throws Exception {
 		Pattern pattern = Pattern.compile(regex);
 		Path sourceRoot = uiSourceRoot(findProjectRoot());
@@ -186,6 +221,10 @@ class UiInputArchitectureTest {
 			}
 			return matches;
 		}
+	}
+
+	private static List<String> difference(List<String> required, Set<String> present) {
+		return required.stream().filter(owner -> !present.contains(owner)).toList();
 	}
 
 	private static int countOccurrences(String relativePath, String regex) throws Exception {
