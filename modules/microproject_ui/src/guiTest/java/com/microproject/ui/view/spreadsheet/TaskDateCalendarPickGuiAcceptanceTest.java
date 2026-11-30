@@ -115,7 +115,11 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 		long committed = "Field.start".equals(fieldId) ? fixture.task.getStart() : fixture.task.getEnd();
 		assertEquals(date, java.time.Instant.ofEpochMilli(committed).atZone(ZoneOffset.UTC).toLocalDate(),
 			fieldId + " must become the chosen date");
-		String displayed = onEdt(() -> String.valueOf(fixture.sheet.getValueAt(fixture.taskRow, column)));
+		String displayed = onEdt(() -> {
+			Component rendered = fixture.sheet.prepareRenderer(fixture.sheet.getCellRenderer(fixture.taskRow, column),
+				fixture.taskRow, column);
+			return rendered instanceof javax.swing.JLabel label ? label.getText() : String.valueOf(rendered);
+		});
 		assertTrue(displayed.contains(shown), "the table must show " + shown + " but shows " + displayed);
 	}
 
