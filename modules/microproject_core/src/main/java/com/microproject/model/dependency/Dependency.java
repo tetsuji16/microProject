@@ -337,12 +337,12 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 		long leadWithUnits = getLag();
 		if (Duration.isPercent(leadWithUnits)) {
 			long lead = Duration.millis(leadWithUnits);
-			float fraction = Duration.getPercentAsDecimal(lead);
+			double fraction = Double.parseDouble(Float.toString(Duration.getPercentAsDecimal(lead)));
 			if (Duration.isElapsed(leadWithUnits)) {
-				leadWithUnits = (long) (((Task) getPredecessor()).getElapsedDuration() * fraction);
+				leadWithUnits = Math.round(((Task) getPredecessor()).getElapsedDuration() * fraction);
 				leadWithUnits = Duration.setAsElapsed(leadWithUnits); // put in elapsed  flag
 			} else {
-				leadWithUnits = (long) (((Task) getPredecessor()).getDuration() * fraction);
+				leadWithUnits = Math.round(((Task) getPredecessor()).getDuration() * fraction);
 			}
 		}
 		return leadWithUnits;
