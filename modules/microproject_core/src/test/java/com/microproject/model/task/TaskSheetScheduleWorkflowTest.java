@@ -13,13 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
+import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.DependencyService;
@@ -278,11 +281,34 @@ class TaskSheetScheduleWorkflowTest {
 		assertFalse(ScheduleDiagnosticsService.hasWarning(task));
 	}
 
+	@Test
+	void finishTypedAsADateOnlyEndsAtTheDefaultEndTimeOfThatDay() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			NormalTask task = createFortyDayTask(manual);
+			task.durationPinnedByScheduleEdit = false;
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// the day after the current finish (Fri 9/25) must not fall back to 9/25
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(9, 28, 0))), taskSheetContext());
+			assertEquals(gmt(9, 28, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(41.0, durationDays(task), "manual=" + manual);
+
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(9, 30, 0))), taskSheetContext());
+			assertEquals(gmt(8, 3, 8), task.getStart(), "manual=" + manual);
+			assertEquals(gmt(9, 30, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(43.0, durationDays(task), "manual=" + manual);
+		}
+	}
+
 	private NormalTask createManualFortyDayTask() {
+		return createFortyDayTask(true);
+	}
+
+	private NormalTask createFortyDayTask(boolean manual) {
 		Project project = createProject();
 		project.setStart(gmt(8, 3, 8));
 		NormalTask task = createTask(project);
-		task.setManuallyScheduled(true);
+		task.setManuallyScheduled(manual);
 		TaskSheetScheduleWorkflow.applyDuration(task, 40L * day());
 		assertEquals(gmt(8, 3, 8), task.getStart());
 		return task;
