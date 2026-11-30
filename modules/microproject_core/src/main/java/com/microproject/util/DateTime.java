@@ -25,6 +25,7 @@ package com.microproject.util;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.time.Clock;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -101,11 +102,17 @@ public class DateTime {
 	
 	
 	public static long midnightToday() {
-		GregorianCalendar cal = calendarInstance();
-		return dayFloor(cal.getTimeInMillis());
+		return midnightToday(Clock.systemDefaultZone());
+	}
+	public static long midnightToday(Clock clock) {
+		return dayFloor(clock.millis());
 	}
 	public static long midnightTomorrow() {
+		return midnightTomorrow(Clock.systemDefaultZone());
+	}
+	public static long midnightTomorrow(Clock clock) {
 		GregorianCalendar cal = calendarInstance();
+		cal.setTimeInMillis(clock.millis());
 		cal.add(Calendar.DATE,1);
 		return dayFloor(cal.getTimeInMillis());
 	}
