@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
@@ -785,6 +786,83 @@ class NodeListTransferablePasteFailureTest {
 		assertFalse(pastedNode.getImpl() instanceof SubProj);
 		assertInstanceOf(NormalTask.class, pastedNode.getImpl());
 		assertEquals(sourceTask.getName(), ((NormalTask) pastedNode.getImpl()).getName());
+	}
+
+	private SpreadSheet createTrackingSheet(Project project, String viewName) {
+		SpreadSheet sheet = new SpreadSheet();
+		sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+		NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+			NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()),
+			viewName,
+			null);
+		SpreadSheetUtils.setFieldsAndContext(sheet,
+			cache,
+			SpreadSheetCategories.taskSpreadsheetCategory,
+			"Spreadsheet.Task.tracking",
+			true);
+		cache.update();
+		return sheet;
+	}
+
+	private int percentColumn(SpreadSheet sheet) {
+		com.microproject.ui.view.spreadsheet.SpreadSheetModel model =
+			(com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			if ("Field.percentComplete".equals(model.getFieldInColumn(sheet.convertColumnIndexToModel(column)).getId()))
+				return column;
+		throw new AssertionError("no percent complete column");
+	}
+
+	@Test
+	void percentCompleteTextPastesAsPercent() throws Exception {
+		Project project = createProject();
+		NormalTask task = createTask(project, "Task");
+		task.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createTrackingSheet(project, "percent-text");
+			int column = percentColumn(sheet);
+			int modelColumn = sheet.convertColumnIndexToModel(column);
+			String[] texts = {"50", "50%", "0%", "100%"};
+			double[] expected = {0.5, 0.5, 0.0, 1.0};
+			for (int i = 0; i < texts.length; i++) {
+				sheet.getModel().setValueAt(texts[i], 0, modelColumn);
+				assertEquals(expected[i], task.getPercentComplete(), 1e-9, texts[i]);
+				task.setPercentComplete(0.25);
+			}
+		});
+	}
+
+	@Test
+	void percentCompleteAboveHundredIsRejectedAndValueKept() throws Exception {
+		Project project = createProject();
+		NormalTask task = createTask(project, "Task");
+		task.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		task.setPercentComplete(0.25);
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createTrackingSheet(project, "percent-reject");
+			int modelColumn = sheet.convertColumnIndexToModel(percentColumn(sheet));
+			assertThrows(RuntimeException.class, () -> sheet.getModel().setValueAt("150%", 0, modelColumn));
+			assertEquals(0.25, task.getPercentComplete(), 1e-9);
+		});
+	}
+
+	@Test
+	void copiedPercentCompleteTextRoundTripsToAnotherTask() throws Exception {
+		Project project = createProject();
+		NormalTask source = createTask(project, "Source");
+		NormalTask target = createTask(project, "Target");
+		source.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		target.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		source.setPercentComplete(0.5);
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createTrackingSheet(project, "percent-copy");
+			int column = percentColumn(sheet);
+			int modelColumn = sheet.convertColumnIndexToModel(column);
+			String copied = NodeListTransferable.selectionToString(sheet, new int[] {0}, new int[] {column}).trim();
+			assertEquals("50%", copied);
+			sheet.getModel().setValueAt(copied, 1, modelColumn);
+			assertEquals(0.5, target.getPercentComplete(), 1e-9);
+		});
 	}
 
 	private Project createProject() {
