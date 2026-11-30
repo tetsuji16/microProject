@@ -97,10 +97,6 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 
 		pressKey(robot, KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "Enter did not commit the chosen date");
-		// Finish: the real application window ignores an entered finish (the cell keeps drawing the old date), tracked in
-		// #1691; until that is fixed only the popup behaviour and the Enter that ends the edit are asserted for Finish.
-		if ("Field.finish".equals(fieldId))
-			return;
 		// The full application commits through its job queue; give it time before asserting.
 		try {
 			GuiAcceptanceSupport.await(() -> date.equals(java.time.Instant.ofEpochMilli(
