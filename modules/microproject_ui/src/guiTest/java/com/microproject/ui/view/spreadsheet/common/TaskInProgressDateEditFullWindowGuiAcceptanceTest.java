@@ -119,6 +119,7 @@ class TaskInProgressDateEditFullWindowGuiAcceptanceTest {
 			project.setStart(projectStart);
 			project.setStartConstraint(projectStart);
 			task(0).setDuration(5L * CalendarOption.getInstance().getMillisPerDay());
+			project.recalculate();
 			((NormalTask) task(0)).setPercentComplete(0.5);
 			project.recalculate();
 			assertEquals("2030/03/04", DAY.format(new Date(((NormalTask) task(0)).getActualStart())));
