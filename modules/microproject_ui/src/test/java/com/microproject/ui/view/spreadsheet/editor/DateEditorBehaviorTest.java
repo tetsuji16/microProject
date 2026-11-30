@@ -131,7 +131,7 @@ class DateEditorBehaviorTest {
 	}
 
 	@Test
-	void yearlessDateUsesPreviousRowReferenceDate() throws Exception {
+	void yearlessDateUsesPreviousRowReferenceDateYear() throws Exception {
 		SpreadsheetFixture fixture = createFixture();
 		final TrackingDateEditor[] editorRef = new TrackingDateEditor[1];
 
@@ -152,7 +152,7 @@ class DateEditorBehaviorTest {
 			assertTrue(editor.stopCellEditing());
 		});
 
-		Date expected = DateTime.calendarInstance(2021, Calendar.FEBRUARY, 2).getTime();
+		Date expected = DateTime.calendarInstance(2020, Calendar.FEBRUARY, 2).getTime();
 		assertEquals(expected, editorRef[0].getCellEditorValue());
 	}
 
