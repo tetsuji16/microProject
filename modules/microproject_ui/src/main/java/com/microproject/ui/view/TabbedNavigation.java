@@ -55,9 +55,9 @@ import javax.swing.event.ChangeListener;
 
 import com.microproject.ui.menu.resource.JToolbarSeparator;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.CellConstraints;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.CellConstraints;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.menu.MenuActionConstants;

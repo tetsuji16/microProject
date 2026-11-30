@@ -56,9 +56,9 @@ import javax.swing.tree.DefaultTreeSelectionModel;
 import javax.swing.tree.TreePath;
 
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.CellConstraints;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.CellConstraints;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.model.cache.GraphicNode;

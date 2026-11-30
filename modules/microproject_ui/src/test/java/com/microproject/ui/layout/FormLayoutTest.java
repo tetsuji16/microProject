@@ -24,6 +24,8 @@
 package com.microproject.ui.layout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.awt.Component;
 import java.awt.Dimension;
@@ -53,6 +55,30 @@ class FormLayoutTest {
 	@AfterEach
 	void restoreDialogUnits() {
 		DialogUnits.setBaseUnitsForTesting(null);
+	}
+
+	@Test
+	void alignmentStringSelectsBothAlignments() {
+		CellConstraints both = new CellConstraints().xywh(1, 2, 3, 4, "f, c");
+		assertEquals(1, both.gridX);
+		assertEquals(2, both.gridY);
+		assertEquals(3, both.gridWidth);
+		assertEquals(4, both.gridHeight);
+		assertSame(CellConstraints.FILL, both.hAlign);
+		assertSame(CellConstraints.CENTER, both.vAlign);
+
+		CellConstraints names = new CellConstraints().xywh(1, 1, 1, 1, "Center, Bottom");
+		assertSame(CellConstraints.CENTER, names.hAlign);
+		assertSame(CellConstraints.BOTTOM, names.vAlign);
+
+		CellConstraints defaults = new CellConstraints().xywh(1, 1, 1, 1, "d,d");
+		assertSame(CellConstraints.DEFAULT, defaults.hAlign);
+		assertSame(CellConstraints.DEFAULT, defaults.vAlign);
+
+		assertThrows(IllegalArgumentException.class,
+				() -> new CellConstraints().xywh(1, 1, 1, 1, "t,c"));
+		assertThrows(IllegalArgumentException.class,
+				() -> new CellConstraints().xywh(1, 1, 1, 1, "x,c"));
 	}
 
 	@Test
