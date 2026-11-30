@@ -28,6 +28,7 @@ import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TaskSheetScheduleWorkflowTest {
@@ -340,6 +341,52 @@ class TaskSheetScheduleWorkflowTest {
 					start.getFormat(task).format(new Date(task.getStart())), "manual=" + manual);
 			assertEquals(3.0, durationDays(task), "manual=" + manual);
 		}
+	}
+
+	@Test
+	void startTypedBeforeThePredecessorFinishKeepsTheLinkAndSetsSnet() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
+		successor.setDuration(2L * day());
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		long linkedStart = successor.getStart();
+		assertEquals(gmt(8, 10, 8), linkedStart);
+		Field start = Configuration.getFieldFromId("Field.start");
+
+		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 5, 0))), taskSheetContext());
+		project.recalculate();
+
+		assertEquals(linkedStart, successor.getStart(), "the link keeps the successor after the predecessor finish");
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 5, 8), successor.getConstraintDate());
+		assertFalse(successor.isManuallyScheduled());
+	}
+
+	@Test
+	void startTypedAfterThePredecessorFinishStartsOnThatDay() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
+		successor.setDuration(2L * day());
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		Field start = Configuration.getFieldFromId("Field.start");
+
+		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 12, 0))), taskSheetContext());
+		project.recalculate();
+
+		assertEquals(gmt(8, 12, 8), successor.getStart());
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 12, 8), successor.getConstraintDate());
+		assertEquals(2.0, durationDays(successor));
 	}
 
 	private NormalTask createManualFortyDayTask() {
