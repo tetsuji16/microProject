@@ -9,9 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
-import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
@@ -19,12 +17,6 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.concurrent.Callable;
 
-import javax.swing.AbstractAction;
-import javax.swing.ActionMap;
-import javax.swing.JComponent;
-import javax.swing.JFrame;
-import javax.swing.JScrollPane;
-import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 
@@ -38,23 +30,19 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
-import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.undo.DataFactoryUndoController;
-import com.microproject.view.configuration.SpreadSheetCategories;
 
 /** F2 on a task-table cell places the caret at the end of the text with nothing selected, every time. */
 class TaskF2CaretGuiAcceptanceTest {
-	private JFrame frame;
+	private GuiProjectWindow appWindow;
 
 	@AfterEach
 	void closeWindow() throws Exception {
-		if (frame != null) {
-			SwingUtilities.invokeAndWait(() -> {
-				frame.dispose();
-				frame = null;
-			});
+		if (appWindow != null) {
+			appWindow.close();
+			appWindow = null;
 		}
 	}
 
@@ -132,30 +120,13 @@ class TaskF2CaretGuiAcceptanceTest {
 		});
 	}
 
-	private void showFixture(Fixture fixture) throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			frame = new JFrame("Task F2 caret GUI acceptance");
-			JComponent root = frame.getRootPane();
-			root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "EditField");
-			ActionMap actions = root.getActionMap();
-			actions.put("EditField", new AbstractAction() {
-				@Override public void actionPerformed(java.awt.event.ActionEvent event) { fixture.sheet.editActiveCell(); }
-			});
-			frame.add(new JScrollPane(fixture.sheet));
-			frame.setPreferredSize(new Dimension(900, 420));
-			frame.pack();
-			frame.setLocationByPlatform(true);
-			frame.setAlwaysOnTop(true);
-			frame.setVisible(true);
-		});
+	/** The real application window is already open (createFixture); only record it for teardown. */
+	private void showFixture(Fixture fixture) {
+		appWindow = fixture.window;
 	}
 
 	private void activateWindow(Fixture fixture) throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			frame.toFront();
-			frame.requestFocus();
-			fixture.sheet.requestFocusInWindow();
-		});
+		fixture.window.activate();
 	}
 
 	/** Lets the invokeLater chain (focus transfer, select-all-on-focus) finish. */
@@ -221,23 +192,24 @@ class TaskF2CaretGuiAcceptanceTest {
 
 	private static Fixture createFixture() throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("gui-f2-caret-test", undoController);
+		// Same steps as the application's File > New path (ProjectFactory.createProjectAsync).
+		ResourcePool resourcePool = com.microproject.model.resource.ResourcePoolFactory.getInstance().createResourcePool("Untitled 1", undoController);
+		resourcePool.setLocal(true);
 		Project project = Project.createProject(resourcePool, undoController);
-		project.initialize(false, false);
+		undoController.setDataFactory(project);
+		project.setName("Untitled 1");
+		project.setMaster(true);
+		project.setInitialized(true);
+		((com.microproject.node.model.DefaultNodeModel) project.getTaskOutline()).setDataFactory(project);
 		NormalTask task = project.createScriptedTask();
 		task.setName("Original");
 		NormalTask otherTask = project.createScriptedTask();
 		otherTask.setName("Other task");
-		final Fixture[] result = new Fixture[1];
-		SwingUtilities.invokeAndWait(() -> {
-			SpreadSheet sheet = new SpreadSheet();
-			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
-			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
-				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "gui-f2-caret-test", null);
-			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.entry", true);
-			result[0] = new Fixture(sheet, rowOfName(sheet, "Original"), rowOfName(sheet, "Other task"));
-		});
-		return result[0];
+		// The real application window: MainRibbonFrame + GraphicManager, the real task sheet and root-pane key bindings.
+		GuiProjectWindow window = GuiProjectWindow.open(project);
+		SpreadSheet sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
+		GuiAcceptanceSupport.await(() -> sheet.isShowing() && sheet.getWidth() > 0, "task sheet did not show");
+		return new Fixture(window, sheet, task, rowOfName(sheet, "Original"), rowOfName(sheet, "Other task"));
 	}
 
 	/** Scans the visible rows for the task name; a missing row must fail the test, not click row -1. */
@@ -260,5 +232,5 @@ class TaskF2CaretGuiAcceptanceTest {
 		throw new IllegalArgumentException("Missing column " + fieldId);
 	}
 
-	private record Fixture(SpreadSheet sheet, int taskRow, int otherRow) { }
+	private record Fixture(GuiProjectWindow window, SpreadSheet sheet, NormalTask task, int taskRow, int otherRow) { }
 }
