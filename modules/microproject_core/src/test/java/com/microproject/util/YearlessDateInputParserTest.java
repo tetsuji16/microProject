@@ -124,6 +124,14 @@ class YearlessDateInputParserTest {
 	}
 
 	@Test
+	void rejectsYearsWithMoreThanFourDigitsAndOversizedDays() throws Exception {
+		SimpleDateFormat fallback = new SimpleDateFormat("yyyy/MM/dd", Locale.ROOT);
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("202630/11/16", fallback, null));
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("2026/11/330", fallback, null));
+		assertThrows(ParseException.class, () -> YearlessDateInputParser.parse("20260/11/16", fallback, null));
+	}
+
+	@Test
 	void historicalDatesRetainGregorianCalendarCutover() throws Exception {
 		SimpleDateFormat fallback = new SimpleDateFormat("yyyy/MM/dd", Locale.ROOT);
 		assertEquals(Date.from(java.time.Instant.parse("1500-03-11T00:00:00Z")),
