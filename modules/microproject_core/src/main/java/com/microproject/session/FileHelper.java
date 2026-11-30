@@ -78,9 +78,16 @@ public class FileHelper {
 		return isMicrosoftProjectFile(fileName) || isNativeFile(fileName);
 	}
 
+	/** Returns whether saving to this file name is a data export that must not rename the document. */
+	public static boolean isExportOnlyFile(String fileName) {
+		return fileName != null && hasExtension(fileName, "xlsx");
+	}
+
 	/** Returns whether an existing local path cannot be used for an ordinary save. */
 	public static boolean requiresSaveAs(String fileName) {
-		return fileName != null && !isFileNameAllowed(fileName, true);
+		// An Excel workbook holds table data only, so it is an export target and
+		// never the document's own file.
+		return fileName != null && (!isFileNameAllowed(fileName, true) || isExportOnlyFile(fileName));
 	}
 
 	/**
