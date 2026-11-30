@@ -29,6 +29,7 @@ import java.util.Map;
 import com.microproject.datatype.Duration;
 import com.microproject.field.FieldContext;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.util.DateTime;
@@ -204,8 +205,11 @@ public final class TaskSheetScheduleWorkflow {
 			return;
 
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		// a date entered without a time finishes at the default end time of that day
+		// (Project Options > Schedule > Default end time), not at midnight before it
+		long enteredFinish = CalendarOption.getInstance().makeValidEnd(DateTime.closestDate(finish), false);
 		// a finish entered in non-working time ends at the previous working period
-		long normalizedFinish = calendar.adjustInsideCalendar(DateTime.closestDate(finish), true);
+		long normalizedFinish = calendar.adjustInsideCalendar(enteredFinish, true);
 		// Document-derived compatibility rule (Microsoft Project, "Change a task duration"):
 		// when the last two fields edited were Finish and Duration, Duration is kept and Start
 		// moves; otherwise Start is kept and Duration is recalculated from Start to the new
