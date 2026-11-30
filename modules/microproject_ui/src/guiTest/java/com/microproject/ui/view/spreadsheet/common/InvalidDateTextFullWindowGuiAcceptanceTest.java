@@ -118,8 +118,8 @@ class InvalidDateTextFullWindowGuiAcceptanceTest {
 	}
 
 	private void openWithTask() throws Exception {
-		Alert.setPresenter(new RecordingPresenter());
 		open();
+		Alert.setPresenter(new RecordingPresenter()); // after the window start-up has set its own
 		clickCell(0, START);
 		type(ORIGINAL);
 		GuiAcceptanceSupport.await(sheet::isEditing, "editing started");
