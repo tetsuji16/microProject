@@ -1564,6 +1564,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	/** Starts editing the active task-table cell, preserving a cell click inside a whole-row selection. */
 	public boolean editActiveCell() {
+		if (isEditing() && editorComp != null) {
+			// F2 edits the cell; it must not commit the typed value by restarting the editor.
+			requestEditorFocus();
+			positionEditorCaretToEnd();
+			return true;
+		}
 		EditableCellTarget target = resolveEditableCellTarget();
 		return target != null && editCellAt(target.row, target.column,
 				new StartEditEvent(this, true, null, false, false));
