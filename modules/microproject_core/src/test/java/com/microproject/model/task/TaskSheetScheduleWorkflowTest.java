@@ -389,6 +389,55 @@ class TaskSheetScheduleWorkflowTest {
 		assertEquals(2.0, durationDays(successor));
 	}
 
+	@Test
+	void finishTypedOnAPartlyCompleteTaskKeepsStartAndPercentAndChangesDuration() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			NormalTask task = createPartlyCompleteTask(manual);
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// the task started Mon 8/3 and now ends Fri 8/21: three weeks, not a move of the whole task
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(8, 21, 0))), taskSheetContext());
+			task.getProject().recalculate();
+
+			assertEquals(gmt(8, 3, 8), task.getStart(), "manual=" + manual);
+			assertEquals(gmt(8, 3, 8), task.getActualStart(), "manual=" + manual);
+			assertEquals(gmt(8, 21, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(15.0, durationDays(task), "manual=" + manual);
+			assertEquals(0.5, task.getPercentComplete(), 1e-9, "manual=" + manual);
+		}
+	}
+
+	@Test
+	void startTypedOnAPartlyCompleteTaskUpdatesActualStartAndKeepsTheDuration() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			NormalTask task = createPartlyCompleteTask(manual);
+			Field start = Configuration.getFieldFromId("Field.start");
+
+			start.setText(task, start.getFormat(task).format(new Date(gmt(8, 5, 0))), taskSheetContext());
+			task.getProject().recalculate();
+
+			assertEquals(gmt(8, 5, 8), task.getActualStart(), "manual=" + manual);
+			assertEquals(gmt(8, 5, 8), task.getStart(), "manual=" + manual);
+			assertEquals(5.0, durationDays(task), "manual=" + manual);
+			assertEquals(gmt(8, 11, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(0.5, task.getPercentComplete(), 1e-9, "manual=" + manual);
+		}
+	}
+
+	/** Five days from Mon 8/3, half complete, so that its actual start is Mon 8/3. */
+	private NormalTask createPartlyCompleteTask(boolean manual) {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask task = createTask(project);
+		task.setManuallyScheduled(manual);
+		task.setDuration(5L * day());
+		task.setPercentComplete(0.5);
+		project.recalculate();
+		assertEquals(gmt(8, 3, 8), task.getActualStart());
+		return task;
+	}
+
 	private NormalTask createManualFortyDayTask() {
 		return createFortyDayTask(true);
 	}

@@ -168,13 +168,19 @@ public final class TaskSheetScheduleWorkflow {
 			task.getSummaryEnvelope().setManualStart(task.getEffectiveWorkCalendar().adjustInsideCalendar(start, false));
 			return;
 		}
-		if (!(task instanceof NormalTask normalTask) || task.getActualStart() != 0)
+		if (!(task instanceof NormalTask normalTask))
 			return;
+		boolean started = normalTask.getActualStart() != 0L;
 
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
 		// a date entered without a time starts at the default start time of that day
 		long normalizedStart = calendar.adjustInsideCalendar(CalendarOption.getInstance().makeValidStart(start, false), false);
 		long duration = Duration.millis(task.getDuration());
+		// Rule (documented on #1699): the start of a started task is its actual start, so a typed Start
+		// corrects the actual start and the start together and keeps the duration.  The scheduler
+		// anchors a started task at its actual start; the start constraint set below only records the entry.
+		if (started)
+			normalTask.setActualStart(normalizedStart);
 		if (!normalTask.isManuallyScheduled() && task.getProject() != null) {
 			// Document-derived compatibility rule (Microsoft Project, "Change a task duration"):
 			// a typed Start is a Start No Earlier Than constraint, so a predecessor link that
@@ -228,7 +234,7 @@ public final class TaskSheetScheduleWorkflow {
 		// moves; otherwise Start is kept and Duration is recalculated from Start to the new
 		// Finish, flowing through the Duration-edit path so assignments and Work follow the
 		// task type. https://support.microsoft.com/en-us/project/change-a-task-duration
-		if (!normalTask.durationPinnedByScheduleEdit && normalTask.getActualStart() == 0L) {
+		if (!normalTask.durationPinnedByScheduleEdit) {
 			long currentStart = task.getStart();
 			long recalculatedDuration = normalizedFinish > currentStart
 					? calendar.compare(normalizedFinish, currentStart, false) : 0L;
@@ -238,7 +244,12 @@ public final class TaskSheetScheduleWorkflow {
 				ConstraintType.Kind kind = task.getConstraintTypeKind();
 				if (kind == ConstraintType.Kind.FNET || kind == ConstraintType.Kind.FNLT)
 					task.setConstraintDate(0L);
+				// a started task keeps its percent complete; the work done grows with the new duration
+				boolean started = normalTask.getActualStart() != 0L;
+				double percentComplete = normalTask.getPercentComplete();
 				applyDurationMutation(normalTask, Duration.setAsEstimated(recalculatedDuration, normalTask.isEstimated()));
+				if (started)
+					normalTask.setPercentComplete(percentComplete);
 				normalTask.durationPinnedByScheduleEdit = false;
 				// constrain the finish the task actually got, so the entry cannot violate its own constraint
 				updateFinishConstraint(task, task.getEnd());
