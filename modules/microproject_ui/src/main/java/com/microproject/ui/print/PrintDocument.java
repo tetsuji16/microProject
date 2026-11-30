@@ -47,7 +47,6 @@ import com.microproject.model.task.Project;
 import com.microproject.print.ExtendedPageFormat;
 import com.microproject.print.FitToSettings;
 import com.microproject.print.GanttSettings;
-import com.microproject.print.PDFPrintService;
 import com.microproject.print.PageSize;
 import com.microproject.print.PrintSettings;
 import com.microproject.print.ScaleToSettings;
@@ -239,10 +238,11 @@ public abstract class PrintDocument implements Pageable{
 	}
 
 	public MediaSizeName getDefaultMediaSizeName(){
-		return ExtendedPageFormat.getDefaultMediaSizeName(printService);
+		return ExtendedPageFormat.getDefaultMediaSizeName(printService, printService instanceof PDFPrintService);
 	}
 	public MediaPrintableArea getDefaultMediaPrintableArea(MediaSizeName mediaSizeName){
-		return ExtendedPageFormat.getDefaultMediaPrintableArea(printService,mediaSizeName);
+		return ExtendedPageFormat.getDefaultMediaPrintableArea(printService,mediaSizeName,
+			printService instanceof PDFPrintService);
 	}
 
 

@@ -35,9 +35,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JTextField;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.CellConstraints;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.CellConstraints;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;

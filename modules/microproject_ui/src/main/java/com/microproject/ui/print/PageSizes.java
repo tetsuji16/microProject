@@ -41,7 +41,6 @@ import javax.swing.ComboBoxModel;
 
 import com.microproject.i18n.Messages;
 import com.microproject.print.ExtendedPageFormat;
-import com.microproject.print.PDFPrintService;
 
 public class PageSizes extends MediaSizeName{
 	private static final long serialVersionUID = -8329306975258275342L;
@@ -219,7 +218,7 @@ public class PageSizes extends MediaSizeName{
 			this.selectedItem = selectedItem;
 		}
 		public Format selectDefault(PrintService printService,boolean select){
-			MediaSizeName name=ExtendedPageFormat.getDefaultMediaSizeName(printService);
+			MediaSizeName name=ExtendedPageFormat.getDefaultMediaSizeName(printService, printService instanceof PDFPrintService);
 			for(Format f: currentSizes){
 				if (f.getValue()==null) continue;
 				if (f.getValue().equals(name)){

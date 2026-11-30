@@ -72,24 +72,29 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 	}
 
 	public static MediaSizeName getDefaultMediaSizeName(PrintService printService){
-		if (printService instanceof PDFPrintService) return ExtendedPageFormat.getDefaultMediaSizeName();
-		else{
-			Object attr=printService.getDefaultAttributeValue(Media.class);
-			if (attr instanceof MediaSizeName mediaSizeName) return mediaSizeName;
-			else return null;
-		}
+		return getDefaultMediaSizeName(printService, false);
+	}
+	/** A PDF export has no printer capabilities, so callers pass {@code true} and receive the default paper size. */
+	public static MediaSizeName getDefaultMediaSizeName(PrintService printService, boolean pdfService){
+		if (pdfService) return ExtendedPageFormat.getDefaultMediaSizeName();
+		Object attr=printService.getDefaultAttributeValue(Media.class);
+		if (attr instanceof MediaSizeName mediaSizeName) return mediaSizeName;
+		return null;
 	}
 	public static MediaPrintableArea getDefaultMediaPrintableArea(PrintService printService,MediaSizeName mediaSizeName){
-		//if (printService instanceof PDFPrintService) return ExtendedPageFormat.getDefaultMediaPrintableArea();
-		//else return (MediaPrintableArea)printService.getDefaultAttributeValue(MediaPrintableArea.class);
+		return getDefaultMediaPrintableArea(printService, mediaSizeName, false);
+	}
+	public static MediaPrintableArea getDefaultMediaPrintableArea(PrintService printService,MediaSizeName mediaSizeName, boolean pdfService){
 		MediaSize size=MediaSize.getMediaSizeForName(mediaSizeName==null?getDefaultMediaSizeName():mediaSizeName);
-		return adaptMediaPrintableArea(ExtendedPageFormat.getDefaultMediaPrintableArea(size), printService, mediaSizeName);
-		//return ExtendedPageFormat.getDefaultMediaPrintableArea();
+		return adaptMediaPrintableArea(ExtendedPageFormat.getDefaultMediaPrintableArea(size), printService, mediaSizeName, pdfService);
 	}
 
 	public static MediaPrintableArea adaptMediaPrintableArea(MediaPrintableArea m,PrintService printService,MediaSizeName mediaSizeName){
+		return adaptMediaPrintableArea(m, printService, mediaSizeName, false);
+	}
+	public static MediaPrintableArea adaptMediaPrintableArea(MediaPrintableArea m,PrintService printService,MediaSizeName mediaSizeName, boolean pdfService){
 		if (mediaSizeName==null) return m; //bigPage
-		MediaPrintableArea max=getMaxMediaPrintableArea(printService, mediaSizeName);
+		MediaPrintableArea max=getMaxMediaPrintableArea(printService, mediaSizeName, pdfService);
 		boolean changed=false;
 		float x=m.getX(MediaSize.MM),y=m.getY(MediaSize.MM),w=m.getWidth(MediaSize.MM),h=m.getHeight(MediaSize.MM);
 		float mx=max.getX(MediaSize.MM),my=max.getY(MediaSize.MM),mw=max.getWidth(MediaSize.MM),mh=max.getHeight(MediaSize.MM);
@@ -129,9 +134,9 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 		else return m;
 	}
 
-	private static MediaPrintableArea getMaxMediaPrintableArea(PrintService printService,MediaSizeName mediaSizeName){
-		MediaPrintableArea area=null;;
-		if (mediaSizeName!=null&&!(printService instanceof PDFPrintService)){
+	private static MediaPrintableArea getMaxMediaPrintableArea(PrintService printService,MediaSizeName mediaSizeName, boolean pdfService){
+		MediaPrintableArea area=null;
+		if (mediaSizeName!=null&&!pdfService){
 			PrintRequestAttributeSet aset = new HashPrintRequestAttributeSet();
 			aset.add(mediaSizeName);
 			MediaPrintableArea[] printableArea =(MediaPrintableArea[])printService.getSupportedAttributeValues(MediaPrintableArea.class, null, aset);
