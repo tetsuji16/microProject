@@ -63,4 +63,14 @@ class YearlessDateInputParserTest {
 		org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
 				() -> YearlessDateInputParser.parse("2026/99/99", new SimpleDateFormat("yyyy/MM/dd"), null));
 	}
+
+	@Test
+	void dialogDateFieldDoesNotAcceptAYearOfMoreThanFourDigits() {
+		SimpleDateFormat format = new SimpleDateFormat("yyyy/MM/dd");
+		com.microproject.ui.dialog.util.MicroProjectDateField field = new com.microproject.ui.dialog.util.MicroProjectDateField(format);
+		field.getTextField().setText("202630/11/16");
+		org.junit.jupiter.api.Assertions.assertNull(field.getDateValue());
+		field.getTextField().setText("2026/11/16");
+		org.junit.jupiter.api.Assertions.assertNotNull(field.getDateValue());
+	}
 }
