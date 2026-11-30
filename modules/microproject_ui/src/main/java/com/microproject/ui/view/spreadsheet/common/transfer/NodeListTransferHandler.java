@@ -157,7 +157,7 @@ public class NodeListTransferHandler extends TransferHandler {
 			}
 		}
 		NodeListTransferable transferable = new NodeListTransferable(nodes,fields,spreadSheet,
-			rows,columns,nodeSelection);
+			rows,columns,nodeSelection,action==TransferHandler.MOVE);
 		pendingCutNodes=null;
 		pendingCutRows=null;
 		pendingCutColumns=null;
