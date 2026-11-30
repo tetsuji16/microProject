@@ -33,6 +33,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 
+import com.microproject.ui.input.PopupTriggerController;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.SpreadSheetColumnsPopupMenu;
 import com.microproject.ui.view.spreadsheet.selection.TimeSpreadSheetColumnsPopupMenu;
@@ -65,29 +66,37 @@ public class SpreadSheetCorner extends GradientCorner implements ListSelectionLi
 //		setBackground(LafUtils.getUnselectedBackgroundColor());
 		setBorder(FlatUiSupport.tableHeaderBorder());
 		addMouseListener(new MouseAdapter(){
-			public void mousePressed(MouseEvent e){
-				CommonSpreadSheet spreadSheet=SpreadSheetCorner.this.spreadSheet;
+			private final PopupTriggerController popupTriggers = new PopupTriggerController();
 
-				if  (SwingUtilities.isRightMouseButton(e)) {
-					if (spreadSheet instanceof CommonSpreadSheet && spreadSheet.getSpreadSheetCategory() != null){
-						CommonSpreadSheet sp=spreadSheet;
-						if (sp.isCanSelectFieldArray()) {
-							//need to build menu each time because it can change
-							if (spreadSheet instanceof TimeSpreadSheet){
-								TimeSpreadSheetColumnsPopupMenu columnsPopup = new TimeSpreadSheetColumnsPopupMenu((TimeSpreadSheet)sp,sp.getSpreadSheetCategory());
-								columnsPopup.show(sp,e.getX(),e.getY());
-							}else{
-								SpreadSheetColumnsPopupMenu columnsPopup = new SpreadSheetColumnsPopupMenu(sp,sp.getSpreadSheetCategory());
-								columnsPopup.show(sp,e.getX(),e.getY());
-							}
-						}
-					}
-				}else{
+			public void mousePressed(MouseEvent e){
+				if (popupTriggers.mousePressed(e)) {
+					showColumnsPopup(e);
+				} else if (SwingUtilities.isLeftMouseButton(e)) {
 					spreadSheet.selectEntireSpreadsheet();
 					if (Environment.isMac()) setSelected(true);
 				}
 			}
+
+			public void mouseReleased(MouseEvent e){
+				if (popupTriggers.mouseReleased(e) == PopupTriggerController.ReleaseOutcome.SHOW)
+					showColumnsPopup(e);
+			}
 		});
+	}
+
+	/**
+	 * The corner is the select-all surface, so its popup is the whole-sheet column
+	 * format menu. Popup detection goes through the shared {@link PopupTriggerController}
+	 * rather than a right-button test, so press- and release-triggering platforms
+	 * (and Ctrl+click on macOS) reach the same single route exactly once.
+	 */
+	private void showColumnsPopup(MouseEvent e) {
+		if (spreadSheet.getSpreadSheetCategory() == null || !spreadSheet.isCanSelectFieldArray())
+			return;
+		if (spreadSheet instanceof TimeSpreadSheet timeSheet)
+			new TimeSpreadSheetColumnsPopupMenu(timeSheet, spreadSheet.getSpreadSheetCategory()).show(spreadSheet, e.getX(), e.getY());
+		else
+			new SpreadSheetColumnsPopupMenu(spreadSheet, spreadSheet.getSpreadSheetCategory()).show(spreadSheet, e.getX(), e.getY());
 	}
 
 
