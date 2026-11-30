@@ -136,5 +136,10 @@ class TaskCopyPasteLinksTest {
 		assertEquals(1, after.getPredecessorList().size(), "undoing paste and cut must not duplicate the link");
 		assertSame(summary, ((Dependency) after.getPredecessorList().iterator().next()).getPredecessor());
 		assertNoLinkLeavesTheProject(project);
+
+		undoController.redo(); // cut
+		undoController.redo(); // paste
+		assertEquals(1, after.getPredecessorList().size(), "redoing the cut and paste keeps the single link");
+		assertNoLinkLeavesTheProject(project);
 	}
 }
