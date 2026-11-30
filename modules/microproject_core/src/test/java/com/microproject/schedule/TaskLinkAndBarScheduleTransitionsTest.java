@@ -2298,6 +2298,9 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		NormalTask longer = createTask(project, "Percent lag 41 day predecessor", 41);
 		assertEquals(1_180_800_000L, longer.getDuration());
 		assertPercentLead(longer, successor, 0.33F, 389_664_000L);
+		NormalTask shorter = createTask(project, "Percent lag 3 day predecessor", 3);
+		assertEquals(86_400_000L, shorter.getDuration());
+		assertPercentLead(shorter, successor, 0.33F, 28_512_000L);
 	}
 
 	@Test
