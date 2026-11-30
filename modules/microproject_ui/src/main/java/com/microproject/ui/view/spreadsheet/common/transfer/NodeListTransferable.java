@@ -185,6 +185,8 @@ public class NodeListTransferable implements Transferable {
 			return "";
 		if (value instanceof Boolean bool)
 			return BooleanText.label(field == null ? null : field.getId(), bool);
+		if (field != null && field.isPercent() && !field.isRate() && value instanceof Double)
+			return com.microproject.datatype.PercentFormat.getInstance().format(value); // displayed text, e.g. 50%
 		return value.toString();
 	}
 
