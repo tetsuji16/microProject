@@ -62,10 +62,11 @@ public class CellConstraints implements Cloneable {
 	public static final Alignment TOP = new Alignment("top", false, true);
 	public static final Alignment BOTTOM = new Alignment("bottom", false, true);
 
-	int gridX = 1;
-	int gridY = 1;
-	int gridWidth = 1;
-	int gridHeight = 1;
+	/** The grid position and span, read as in the JGoodies Forms {@code CellConstraints}. */
+	public int gridX = 1;
+	public int gridY = 1;
+	public int gridWidth = 1;
+	public int gridHeight = 1;
 	Alignment hAlign = DEFAULT;
 	Alignment vAlign = DEFAULT;
 

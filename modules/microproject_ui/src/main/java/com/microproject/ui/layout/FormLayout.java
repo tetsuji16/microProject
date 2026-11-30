@@ -94,6 +94,16 @@ public final class FormLayout implements LayoutManager2 {
 		constraints.remove(component);
 	}
 
+	/**
+	 * Returns a copy of the constraints stored for {@code component}, or {@code null} when this
+	 * layout does not manage the component.
+	 */
+	public CellConstraints getConstraints(Component component) {
+		Objects.requireNonNull(component, "component");
+		CellConstraints cell = constraints.get(component);
+		return cell == null ? null : cell.clone();
+	}
+
 	@Override
 	public Dimension minimumLayoutSize(Container parent) {
 		return layoutSize(parent, false);
