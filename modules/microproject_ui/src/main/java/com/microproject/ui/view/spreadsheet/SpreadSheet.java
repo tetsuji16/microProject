@@ -1024,8 +1024,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	/**
 	 * Canonical cell-value clear used by Microsoft Project Ctrl+Delete and cell Cut.
-	 * It never creates a row, skips read-only cells, validates the whole writable range
-	 * before mutation, and records the range as one Undo unit.
+	 * It never creates a row, skips read-only cells, skips cells whose field cannot be empty and clears the
+	 * remaining cells, and records the range as one Undo unit.
 	 */
 	public boolean clearSelectedCellValues() {
 		int[] rows = finishCurrentOperations();
@@ -1058,7 +1058,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				targets.add(new ClearCellTarget(row, modelColumn, node, field));
 			}
 		}
-		if (targets.isEmpty() || !validateClearTargets(targets, model, fieldContext))
+		if (!targets.isEmpty())
+			targets = filterClearableTargets(targets, model, fieldContext);
+		if (targets.isEmpty())
 			return false;
 		List<Node> targetNodes = targets.stream().map(ClearCellTarget::node).distinct().toList();
 		if (!CollaborationHelper.tryLockNodes(null, targetNodes, this, "clearContents"))
@@ -1076,19 +1078,24 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return true;
 	}
 
-	private boolean validateClearTargets(List<ClearCellTarget> targets, SpreadSheetModel model, FieldContext fieldContext) {
+	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
+	private List<ClearCellTarget> filterClearableTargets(List<ClearCellTarget> targets, SpreadSheetModel model, FieldContext fieldContext) {
 		boolean parseOnly = fieldContext.isParseOnly();
 		fieldContext.setParseOnly(true);
+		List<ClearCellTarget> clearable = new ArrayList<>();
 		try {
-			for (ClearCellTarget target : targets)
-				target.field().setValue(target.node(), model.getCache().getWalkersModel(), this, "", fieldContext);
-			return true;
-		} catch (Exception exception) {
-			logger.log(Level.FINE, "Unable to clear selected field values", exception);
-			return false;
+			for (ClearCellTarget target : targets) {
+				try {
+					target.field().setValue(target.node(), model.getCache().getWalkersModel(), this, "", fieldContext);
+					clearable.add(target);
+				} catch (Exception exception) {
+					logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
+				}
+			}
 		} finally {
 			fieldContext.setParseOnly(parseOnly);
 		}
+		return clearable;
 	}
 
 	/** Compatibility entry point for the transfer handler's Cut completion callback. */
