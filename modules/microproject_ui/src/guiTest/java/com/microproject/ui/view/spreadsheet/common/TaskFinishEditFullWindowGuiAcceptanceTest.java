@@ -66,6 +66,8 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 	static { DAY.setTimeZone(TimeZone.getTimeZone("GMT")); }
 	private static final String FINISH = "Field.finish";
 	private static final int TASKS = 6;
+	/** Working days, so the finish a task gets is exactly the date typed. */
+	private static final String[] WORKDAYS = { "11", "12", "13", "14", "15", "18" };
 
 	private GuiProjectWindow window;
 	private SpreadSheet sheet;
@@ -82,7 +84,7 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 	void typedFullFinishIsStoredAndDrawnForEveryTaskKind() throws Exception {
 		openTaskKinds();
 		for (int row = 0; row < TASKS; row++) {
-			String expected = "2030/03/1" + row;
+			String expected = "2030/03/" + WORKDAYS[row];
 			clickCell(row, FINISH);
 			type(expected);
 			commit();
@@ -95,14 +97,17 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 		openTaskKinds();
 		for (int row = 0; row < TASKS; row++) {
 			clickCell(row, FINISH);
-			type("2030/02/1" + row);
+			type("2030/02/" + WORKDAYS[row]);
 			commit();
 		}
-		for (int row = 0; row < TASKS; row++) {
+		// row 0 has no earlier row to take the year from; the others follow the rows above them
+		String[] yearless = { "3/26", "3/27", "3/28", "3/29", "4/1" };
+		String[] expected = { "2030/03/26", "2030/03/27", "2030/03/28", "2030/03/29", "2030/04/01" };
+		for (int row = 1; row < TASKS; row++) {
 			clickCell(row, FINISH);
-			type("3/2" + row);
+			type(yearless[row - 1]);
 			commit();
-			assertFinish(row, "2030/03/2" + row);
+			assertFinish(row, expected[row - 1]);
 		}
 	}
 
@@ -119,10 +124,10 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 			key(KeyEvent.VK_END);
 			key(KeyEvent.VK_BACK_SPACE);
 			key(KeyEvent.VK_BACK_SPACE);
-			type("2" + row);
-			assertEquals("2030/03/2" + row, editorText());
+			type(WORKDAYS[row]);
+			assertEquals("2030/03/" + WORKDAYS[row], editorText());
 			commit();
-			assertFinish(row, "2030/03/2" + row);
+			assertFinish(row, "2030/03/" + WORKDAYS[row]);
 		}
 	}
 

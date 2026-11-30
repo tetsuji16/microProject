@@ -160,6 +160,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext = new FieldContext();
 		fieldContext.setDurationDefaultsResolver(project::getDurationDefaults);
 		fieldContext.setLeftAssociation(true);
+		fieldContext.setTaskSheetUpdate(true);
 		/*cellStyle=new CellStyle(){
 			CellFormat cellProperties=new CellFormat();
 			public CellFormat getCellProperties(GraphicNode node){
