@@ -113,9 +113,11 @@ class ProjectDocumentWorkflowTest {
 	private static final class CountingCallbacks implements ProjectDocumentWorkflow.SaveCallbacks {
 		final AtomicInteger saves = new AtomicInteger();
 		final AtomicInteger exports = new AtomicInteger();
+		final AtomicInteger persists = new AtomicInteger();
+		final AtomicInteger decisions = new AtomicInteger();
 		String exportedFileName;
-		@Override public void persistWorkspace(Project ignored) { }
-		@Override public int resolveSaveDecision(Project ignored, com.microproject.collaboration.CollaborationSession session) { return 0; }
+		@Override public void persistWorkspace(Project ignored) { persists.incrementAndGet(); }
+		@Override public int resolveSaveDecision(Project ignored, com.microproject.collaboration.CollaborationSession session) { decisions.incrementAndGet(); return com.microproject.collaboration.CollaborationSession.SAVE_PROCEED; }
 		@Override public String chooseSaveAsCopyFileName(Project ignored) { return null; }
 		@Override public void afterSave(Project saved, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled) {
 			saves.incrementAndGet();
@@ -142,6 +144,40 @@ class ProjectDocumentWorkflowTest {
 		assertEquals(1, callbacks.exports.get());
 		assertEquals("table.xlsx", callbacks.exportedFileName);
 		assertEquals("plan.mpo", project.getFileName());
+	}
+
+	@Test
+	void xlsxExportSkipsTheCollaborationSavePrompt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
+		Project project = project();
+		CountingCallbacks callbacks = new CountingCallbacks();
+		com.microproject.collaboration.CollaborationSession session =
+			new com.microproject.collaboration.CollaborationSession(project, tempDir.resolve("plan.mpo").toString(), "user");
+
+		SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, "b.xlsx", true, true,
+			session, "user", "b.sidecar", callbacks);
+
+		assertNotNull(options);
+		assertTrue(options.isExportOnly());
+		assertFalse(options.isCollaborationEnabled());
+		assertEquals(0, callbacks.decisions.get(), "export must not ask the collaboration save question");
+		assertEquals(0, callbacks.persists.get());
+	}
+
+	@Test
+	void mpoAndXmlSavesKeepTheCollaborationSavePrompt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
+		for (String name : new String[] { "plan.mpo", "c.xml" }) {
+			Project project = project();
+			CountingCallbacks callbacks = new CountingCallbacks();
+			com.microproject.collaboration.CollaborationSession session =
+				new com.microproject.collaboration.CollaborationSession(project, tempDir.resolve("plan.mpo").toString(), "user");
+
+			SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, name, true, true,
+				session, "user", "s.sidecar", callbacks);
+
+			assertNotNull(options);
+			assertEquals(1, callbacks.decisions.get(), name);
+			assertEquals(1, callbacks.persists.get(), name);
+		}
 	}
 
 	@Test

@@ -28,6 +28,7 @@ import java.util.function.Consumer;
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.model.task.Project;
+import com.microproject.session.FileHelper;
 import com.microproject.session.SaveOptions;
 
 public final class ProjectDocumentWorkflow {
@@ -61,7 +62,7 @@ public final class ProjectDocumentWorkflow {
 		}
 
 		boolean collaborationEnabled = collaborationSession != null;
-		if (collaborationEnabled && callbacks != null) {
+		if (collaborationEnabled && callbacks != null && !FileHelper.isExportOnlyFile(requestedFileName)) {
 			callbacks.persistWorkspace(project);
 			int saveDecision = callbacks.resolveSaveDecision(project, collaborationSession);
 			if (saveDecision == CollaborationSession.SAVE_CANCEL) {
