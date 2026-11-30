@@ -86,6 +86,7 @@ class ProjectDocumentWorkflowTest {
 			@Override public void afterSave(Project saved, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled) {
 				completions.incrementAndGet();
 			}
+			@Override public void afterExport(Project exported, String fileName) { }
 		};
 
 		SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.mpo", false, true, null, "user", null, callbacks);
@@ -107,6 +108,54 @@ class ProjectDocumentWorkflowTest {
 		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, options.getImporter());
 		assertTrue(options.isSaveAs());
 		assertEquals("source.mpp", project.getFileName(), "source association changes only after a successful save");
+	}
+
+	private static final class CountingCallbacks implements ProjectDocumentWorkflow.SaveCallbacks {
+		final AtomicInteger saves = new AtomicInteger();
+		final AtomicInteger exports = new AtomicInteger();
+		String exportedFileName;
+		@Override public void persistWorkspace(Project ignored) { }
+		@Override public int resolveSaveDecision(Project ignored, com.microproject.collaboration.CollaborationSession session) { return 0; }
+		@Override public String chooseSaveAsCopyFileName(Project ignored) { return null; }
+		@Override public void afterSave(Project saved, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled) {
+			saves.incrementAndGet();
+		}
+		@Override public void afterExport(Project exported, String fileName) {
+			exports.incrementAndGet();
+			exportedFileName = fileName;
+		}
+	}
+
+	@Test
+	void xlsxSaveAsIsAnExportAndSkipsTheSaveCompletionPath() {
+		Project project = project();
+		project.setFileName("plan.mpo");
+		CountingCallbacks callbacks = new CountingCallbacks();
+
+		SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, "table.xlsx", true, true,
+			null, "user", "table.sidecar", callbacks);
+
+		assertTrue(options.isExportOnly());
+		assertFalse(options.isCollaborationEnabled());
+		options.getPostSaving().accept(project);
+		assertEquals(0, callbacks.saves.get(), "afterSave discards recovery and records recent files");
+		assertEquals(1, callbacks.exports.get());
+		assertEquals("table.xlsx", callbacks.exportedFileName);
+		assertEquals("plan.mpo", project.getFileName());
+	}
+
+	@Test
+	void xmlSaveAsStillRunsTheSaveCompletionPath() {
+		Project project = project();
+		CountingCallbacks callbacks = new CountingCallbacks();
+
+		SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.xml", true, true,
+			null, "user", null, callbacks);
+
+		assertFalse(options.isExportOnly());
+		options.getPostSaving().accept(project);
+		assertEquals(1, callbacks.saves.get());
+		assertEquals(0, callbacks.exports.get());
 	}
 
 	private static Project project() {

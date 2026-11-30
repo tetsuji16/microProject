@@ -42,6 +42,9 @@ public final class ProjectDocumentWorkflow {
 		String chooseSaveAsCopyFileName(Project project);
 
 		void afterSave(Project project, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled);
+
+		/** Called after a data-only export; the document identity and saved state are unchanged. */
+		void afterExport(Project project, String fileName);
 	}
 
 	public static SaveOptions prepareSaveOptions(

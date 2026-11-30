@@ -47,6 +47,11 @@ public class SaveOptions implements Cloneable{
 	 * they exercise the same complete project serialization as an explicit save.
 	 */
 	protected boolean recoverySnapshot;
+	/**
+	 * Writes the project to a data-only format (for example an Excel workbook)
+	 * without making the target the document's file name or marking it saved.
+	 */
+	protected boolean exportOnly;
 	
 	public SaveOptions() {
 	}
@@ -135,6 +140,12 @@ public class SaveOptions implements Cloneable{
 	}
 	public void setRecoverySnapshot(boolean recoverySnapshot) {
 		this.recoverySnapshot = recoverySnapshot;
+	}
+	public boolean isExportOnly() {
+		return exportOnly;
+	}
+	public void setExportOnly(boolean exportOnly) {
+		this.exportOnly = exportOnly;
 	}
 	
 	
