@@ -35,11 +35,11 @@ import com.microproject.util.DateTime;
 import com.microproject.util.YearlessDateInputParser;
 class YearlessDateInputParserTest {
 	@Test
-	void yearlessDateAdvancesToNextLaterYear() throws Exception {
+	void yearlessDateKeepsTheReferenceYearWhenAlreadyEarlier() throws Exception {
 		Date reference = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime();
 		Date parsed = YearlessDateInputParser.parse("2/2", new SimpleDateFormat("yyyy/MM/dd"), reference);
 
-		assertEquals(DateTime.calendarInstance(2021, Calendar.FEBRUARY, 2).getTime(), parsed);
+		assertEquals(DateTime.calendarInstance(2020, Calendar.FEBRUARY, 2).getTime(), parsed);
 	}
 
 	@Test
@@ -62,5 +62,15 @@ class YearlessDateInputParserTest {
 	void malformedFullDateIsRejectedInsteadOfNormalized() {
 		org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
 				() -> YearlessDateInputParser.parse("2026/99/99", new SimpleDateFormat("yyyy/MM/dd"), null));
+	}
+
+	@Test
+	void dialogDateFieldDoesNotAcceptAYearOfMoreThanFourDigits() {
+		SimpleDateFormat format = new SimpleDateFormat("yyyy/MM/dd");
+		com.microproject.ui.dialog.util.MicroProjectDateField field = new com.microproject.ui.dialog.util.MicroProjectDateField(format);
+		field.getTextField().setText("202630/11/16");
+		org.junit.jupiter.api.Assertions.assertNull(field.getDateValue());
+		field.getTextField().setText("2026/11/16");
+		org.junit.jupiter.api.Assertions.assertNotNull(field.getDateValue());
 	}
 }

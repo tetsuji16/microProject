@@ -198,6 +198,33 @@ class LocalSessionSaveTest {
 		assertEquals(destination.toString(), project.getFileName());
 	}
 
+	/** Issue #1664: an Excel workbook is a data export and never becomes the document. */
+	@Test
+	void exportOnlySaveKeepsFileNameAndUnsavedState() throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("export-save", undoController), undoController);
+		project.setFileName("plan.mpo");
+		project.setGroupDirty(true);
+		LocalSession session = new LocalSession();
+		session.setJobQueue(new JobQueue("export-save", false));
+		Path destination = tempDirectory.resolve("table.xlsx");
+		CountDownLatch completed = new CountDownLatch(1);
+		SaveOptions options = new SaveOptions();
+		options.setLocal(true);
+		options.setSaveAs(true);
+		options.setFileName(destination.toString());
+		options.setImporter(LocalSession.MICROSOFT_PROJECT_IMPORTER);
+		options.setExportOnly(true);
+		options.setPostSaving(value -> completed.countDown());
+
+		session.getSaveProjectJob(Collections.singletonList(project), options).execute();
+
+		assertTrue(completed.await(15, TimeUnit.SECONDS));
+		assertTrue(Files.size(destination) > 0L);
+		assertEquals("plan.mpo", project.getFileName());
+		assertTrue(project.isGroupDirty());
+	}
+
 	private static void saveAndAwait(LocalSession session, Project project, Path destination, boolean saveAs)
 			throws Exception {
 		CountDownLatch completed = new CountDownLatch(1);

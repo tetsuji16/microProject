@@ -87,6 +87,9 @@ tasks.test {
     enabled = true
     useJUnitPlatform()
     systemProperty("java.awt.headless", "true")
+    // UiInputArchitectureTest reads the input-route inventory, so an edit to the
+    // document must re-run the static checks that keep it honest.
+    inputs.file(rootProject.file("docs/ui-input-routes.md"))
 }
 
 val guiTestSourceSet = sourceSets.create("guiTest") {
