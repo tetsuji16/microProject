@@ -103,7 +103,7 @@ import com.microproject.ui.dialog.PageSetupDialog;
 import com.microproject.ui.dialog.UpdateChecker;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.print.GraphPageable;
-import com.microproject.print.PDFPrintService;
+import com.microproject.ui.print.PDFPrintService;
 import com.microproject.ui.print.PageSetup;
 import com.microproject.ui.print.PrintDocument;
 import com.microproject.ui.print.PrintDocumentFactory;

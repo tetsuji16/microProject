@@ -47,7 +47,6 @@ import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.print.ExtendedPageFormat;
-import com.microproject.print.PDFPrintService;
 
 public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 	private static final Logger logger = Logger.getLogger(GraphPageable.class.getName());
