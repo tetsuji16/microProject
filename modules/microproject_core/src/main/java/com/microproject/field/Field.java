@@ -481,7 +481,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 
 	private static Double parsePercentText(String text) throws FieldParseException {
 		try {
-			Object parsed = PercentFormat.getInstance().parseObject(text.trim());
+			Object parsed = parseWholeText(PercentFormat.getInstance(), text);
 			if (parsed instanceof Number number)
 				return Double.valueOf(number.doubleValue());
 		} catch (ParseException e) {
@@ -490,19 +490,31 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		throw new FieldParseException(text);
 	}
 
+	/** Parses the whole trimmed text; trailing unparsed characters are rejected. */
+	private static Object parseWholeText(Format format, String text) throws ParseException {
+		String trimmed = text.trim();
+		ParsePosition position = new ParsePosition(0);
+		Object value = format.parseObject(trimmed, position);
+		if (value == null || position.getIndex() == 0 || position.getIndex() != trimmed.length())
+			throw new ParseException("Unparseable value", Math.max(0, position.getErrorIndex() >= 0
+				? position.getErrorIndex() : position.getIndex()));
+		return value;
+	}
+
 	private static Object parseFormattedText(Format format, String text, FieldContext context)
 			throws ParseException {
 		if (context != null && context.getDurationDefaults() != null
 				&& (format instanceof DurationFormat || format instanceof RateFormat)) {
+			String trimmed = text.trim();
 			ParsePosition position = new ParsePosition(0);
 			Object value = format instanceof DurationFormat durationFormat
-				? durationFormat.parseObject(text, position, context.getDurationDefaults())
-				: ((RateFormat) format).parseObject(text, position, context.getDurationDefaults());
-			if (position.getIndex() == 0)
+				? durationFormat.parseObject(trimmed, position, context.getDurationDefaults())
+				: ((RateFormat) format).parseObject(trimmed, position, context.getDurationDefaults());
+			if (position.getIndex() == 0 || position.getIndex() != trimmed.length())
 				throw new ParseException("Unparseable value", Math.max(0, position.getErrorIndex()));
 			return value;
 		}
-		return format.parseObject(text);
+		return parseWholeText(format, text);
 	}
 
 	public String toExternalText(Object value,Object obj) {
@@ -815,7 +827,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 					boolean secondOK = false;
 					if (f != null) {
 						try {
-							value = f.parseObject(textValue);
+							value = parseWholeText(f, textValue);
 							secondOK = true;
 						} catch (ParseException e1) {
 						}
