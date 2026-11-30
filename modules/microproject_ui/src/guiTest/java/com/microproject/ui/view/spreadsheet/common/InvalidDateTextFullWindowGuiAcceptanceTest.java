@@ -53,6 +53,7 @@ import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.undo.DataFactoryUndoController;
@@ -75,9 +76,14 @@ class InvalidDateTextFullWindowGuiAcceptanceTest {
 	private Project project;
 	private final List<Object> warnings = new CopyOnWriteArrayList<>();
 
+	private boolean previousClientSide;
+	private boolean previousBatchMode;
+
 	@AfterEach
 	void close() throws Exception {
 		Alert.setPresenter(null);
+		Environment.setClientSide(previousClientSide);
+		Environment.setBatchMode(previousBatchMode);
 		if (window != null)
 			window.close();
 	}
@@ -118,6 +124,10 @@ class InvalidDateTextFullWindowGuiAcceptanceTest {
 	}
 
 	private void openWithTask() throws Exception {
+		previousClientSide = Environment.isClientSide();
+		previousBatchMode = Environment.isBatchMode();
+		Environment.setClientSide(true); // Alert only reaches a presenter in the client application
+		Environment.setBatchMode(false);
 		open();
 		Alert.setPresenter(new RecordingPresenter()); // after the window start-up has set its own
 		clickCell(0, START);
