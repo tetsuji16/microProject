@@ -4848,6 +4848,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return SessionFactory.getInstance().getLocalSession().chooseFileName(true, projectToSave.getGuessedFileName());
 				}
 
+				public void afterExport(Project exportedProject, String exportedFileName) {
+					if (frame != null) {
+						frame.statusBar.setMessage(java.text.MessageFormat.format(
+							com.microproject.ui.dialog.UsabilityStrings.text("file.exported"), exportedFileName));
+					}
+				}
+
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
 					autoRecoveryManager.discard(savedProject);
 					recentProjectStore.recordOpened(savedProject.getFileName());

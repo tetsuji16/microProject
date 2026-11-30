@@ -803,7 +803,7 @@ public class ProjectFactory {
 			// the requested name only to the first project in this branch.
 			o.setPostSaving(obj -> {
 				Project p = (Project)obj;
-				if (!opt.isRecoverySnapshot()) {
+				if (!opt.isRecoverySnapshot() && !opt.isExportOnly()) {
 					p.setAllTasksAsUnchangedFromPersisted(true);
 					p.validateNewDistributionMap();
 					portfolio.handleExternalTasks(p,false, true); 		// external link handling
