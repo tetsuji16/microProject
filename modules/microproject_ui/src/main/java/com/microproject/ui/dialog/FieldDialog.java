@@ -37,8 +37,8 @@ import com.microproject.undo.UndoController;
 
 import org.apache.commons.lang3.StringUtils;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;

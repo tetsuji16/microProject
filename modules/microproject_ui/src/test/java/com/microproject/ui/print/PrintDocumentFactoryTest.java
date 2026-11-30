@@ -43,7 +43,6 @@ import javax.print.attribute.PrintServiceAttributeSet;
 import javax.print.event.PrintServiceAttributeListener;
 
 import org.junit.jupiter.api.Test;
-import com.microproject.print.PDFPrintService;
 
 class PrintDocumentFactoryTest {
 	@Test

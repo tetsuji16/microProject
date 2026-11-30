@@ -30,8 +30,8 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.NamedItem;

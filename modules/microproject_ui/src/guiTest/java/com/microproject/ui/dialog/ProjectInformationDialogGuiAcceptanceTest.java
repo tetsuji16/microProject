@@ -16,7 +16,7 @@ import javax.swing.AbstractButton;
 import javax.swing.JTabbedPane;
 import javax.swing.SwingUtilities;
 
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.FormLayout;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
