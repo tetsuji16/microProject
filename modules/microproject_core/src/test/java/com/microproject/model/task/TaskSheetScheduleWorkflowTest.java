@@ -300,6 +300,48 @@ class TaskSheetScheduleWorkflowTest {
 		}
 	}
 
+	@Test
+	void startTypedAsADateOnlyKeepsTheDurationAndEndsOnTheLastWorkingDay() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			Project project = createProject();
+			project.setStart(gmt(8, 3, 8));
+			NormalTask task = createTask(project);
+			task.setManuallyScheduled(manual);
+			TaskSheetScheduleWorkflow.applyDuration(task, 3L * day());
+			Field start = Configuration.getFieldFromId("Field.start");
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// Tue 8/11 for three days is Tue, Wed and Thu: the finish is Thu 8/13, not Fri 8/14
+			start.setText(task, start.getFormat(task).format(new Date(gmt(8, 11, 0))), taskSheetContext());
+			assertEquals(gmt(8, 11, 8), task.getStart(), "manual=" + manual);
+			assertEquals(gmt(8, 13, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(finish.getFormat(task).format(new Date(gmt(8, 13, 0))),
+					finish.getFormat(task).format(new Date(task.getEnd())), "manual=" + manual);
+			assertEquals(3.0, durationDays(task), "manual=" + manual);
+		}
+	}
+
+	@Test
+	void finishTypedAfterADurationEditStartsOnTheFirstWorkingDay() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			Project project = createProject();
+			project.setStart(gmt(8, 3, 8));
+			NormalTask task = createTask(project);
+			task.setManuallyScheduled(manual);
+			TaskSheetScheduleWorkflow.applyDuration(task, 3L * day());
+			Field start = Configuration.getFieldFromId("Field.start");
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// three days ending Thu 8/20 start Tue 8/18, not Mon 8/17 at the end of the day
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(8, 20, 0))), taskSheetContext());
+			assertEquals(gmt(8, 20, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(gmt(8, 18, 8), task.getStart(), "manual=" + manual);
+			assertEquals(start.getFormat(task).format(new Date(gmt(8, 18, 0))),
+					start.getFormat(task).format(new Date(task.getStart())), "manual=" + manual);
+			assertEquals(3.0, durationDays(task), "manual=" + manual);
+		}
+	}
+
 	private NormalTask createManualFortyDayTask() {
 		return createFortyDayTask(true);
 	}

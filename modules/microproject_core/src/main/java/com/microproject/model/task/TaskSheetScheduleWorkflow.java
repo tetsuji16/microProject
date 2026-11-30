@@ -172,9 +172,11 @@ public final class TaskSheetScheduleWorkflow {
 			return;
 
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
-		long normalizedStart = calendar.adjustInsideCalendar(start, false);
+		// a date entered without a time starts at the default start time of that day
+		long normalizedStart = calendar.adjustInsideCalendar(CalendarOption.getInstance().makeValidStart(start, false), false);
 		long duration = Duration.millis(task.getDuration());
-		long normalizedEnd = (duration == 0L) ? normalizedStart : calendar.add(normalizedStart, duration, false);
+		// the finish is the end of the last working period, not the start of the next one
+		long normalizedEnd = (duration == 0L) ? normalizedStart : calendar.add(normalizedStart, duration, true);
 		if (!hasAssignedWork(normalTask)) {
 			normalTask.setManualDates(normalizedStart, normalizedEnd);
 			normalTask.setRawDuration(Duration.setAsEstimated(duration, normalTask.isEstimated()));
@@ -320,7 +322,8 @@ public final class TaskSheetScheduleWorkflow {
 				break;
 			start += difference;
 		}
-		return start;
+		// the start is the first moment of working time, not the end of the previous working day
+		return calendar.adjustInsideCalendar(start, false);
 	}
 
 	private static void updateStartConstraint(Task task, long start) {
