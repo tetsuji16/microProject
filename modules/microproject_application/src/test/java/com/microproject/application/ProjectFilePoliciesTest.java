@@ -63,6 +63,7 @@ class ProjectFilePoliciesTest {
 		assertFalse(ProjectFilePolicies.requiresSaveAs("plan.mpo"));
 		assertFalse(ProjectFilePolicies.requiresSaveAs("plan.xml"));
 		assertTrue(ProjectFilePolicies.requiresSaveAs("plan.pod"));
+		assertTrue(ProjectFilePolicies.requiresSaveAs("plan.xlsx"), "an Excel workbook is an export target, not the document file");
 	}
 
 	@Test

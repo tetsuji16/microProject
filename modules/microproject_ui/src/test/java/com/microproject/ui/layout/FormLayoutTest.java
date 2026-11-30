@@ -26,6 +26,7 @@ package com.microproject.ui.layout;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.awt.Component;
 import java.awt.Dimension;
@@ -168,6 +169,21 @@ class FormLayoutTest {
 		panel.setSize(30, 10);
 		panel.doLayout();
 		assertEquals(0, first.getX());
+	}
+
+	@Test
+	void getConstraintsReturnsACopyAndNullForUnmanagedComponents() {
+		FormLayout layout = new FormLayout("10px, 20px", "10px, 5px");
+		JPanel panel = new JPanel(layout);
+		JPanel managed = sized(1, 1, 5, 5);
+		panel.add(managed, new CellConstraints().xywh(2, 2, 1, 1));
+
+		CellConstraints read = layout.getConstraints(managed);
+		assertEquals(2, read.gridX);
+		assertEquals(2, read.gridY);
+		read.gridY = 1;
+		assertEquals(2, layout.getConstraints(managed).gridY, "the stored constraints must not change");
+		assertNull(layout.getConstraints(sized(1, 1, 5, 5)));
 	}
 
 	@Test
