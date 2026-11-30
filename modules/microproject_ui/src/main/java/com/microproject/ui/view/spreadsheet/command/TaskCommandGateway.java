@@ -530,11 +530,15 @@ public final class TaskCommandGateway {
 		boolean possible = switch (intent.operation()) {
 			case MOVE -> cache.canMoveNodes(graphicNodes, intent.direction());
 			case RELOCATE -> cache.canRelocateNodes(graphicNodes, anchor, intent.after());
-			// An indent is refused only by the outline model itself, so the gateway
-			// lets it run and reports the observed outline change.  An outdent has a
-			// single documented precondition: the task must have an outline parent.
-			case INDENT -> true;
-			case OUTDENT -> nodes.stream().anyMatch(TaskCommandGateway::hasOutlineParent);
+			// Indent and outdent follow the same rule as move: they are refused while a filter,
+			// sort or group is active, because the outline parent would then be a hidden or
+			// reordered task rather than the row shown above.  Microsoft: "My task won't indent or
+			// outdent" https://support.microsoft.com/en-us/office/my-task-won-t-indent-or-outdent-what-s-happening-d4edbb52-75c1-47ed-a96a-66b41866e6b9
+			// (filters are not documented; refusing them is a documentation-derived decision).
+			// Beyond that the outline model refuses an indent itself; an outdent needs an outline parent.
+			case INDENT -> cache.isTaskOrderEditable();
+			case OUTDENT -> cache.isTaskOrderEditable()
+				&& nodes.stream().anyMatch(TaskCommandGateway::hasOutlineParent);
 		};
 		return new PreparedHierarchyEdit(cache, graphicNodes, nodes, anchor, null, possible);
 	}
