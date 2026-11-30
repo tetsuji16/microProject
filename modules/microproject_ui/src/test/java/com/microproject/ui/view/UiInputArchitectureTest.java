@@ -148,6 +148,46 @@ class UiInputArchitectureTest {
 		assertEquals(List.of(), missing, "docs/ui-input-routes.md names a class that no longer exists");
 	}
 
+	/**
+	 * #414: the Gantt press test looks like a redundant right-button check next to the
+	 * shared controller, and removing it would regress platforms that trigger the popup
+	 * on release: nothing would select the bar before the menu opened. It must keep
+	 * selecting on press and must not dispatch the popup itself.
+	 */
+	@Test
+	void ganttPopupGestureSelectsOnPressAndLeavesDispatchToTheSharedController() throws Exception {
+		String source = readUiSource("view/gantt/GanttInteractor.java");
+		assertTrue(source.contains("SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()"),
+			"GanttInteractor.mousePressed must keep the context-menu gesture test on press");
+		assertFalse(source.contains("showPopup("),
+			"GanttInteractor must leave the single popup dispatch to GraphInteractor's PopupTriggerController");
+		int branch = source.indexOf("SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()");
+		int select = source.indexOf("select(e.getX(), e.getY());", branch);
+		int delegate = source.indexOf("super.mousePressed(e);", branch);
+		assertTrue(select > branch && delegate > select,
+			"the gesture branch must select the bar before delegating the press");
+	}
+
+	/** #414: Escape and F1 are declared once, in AbstractDialog, and bound through the shared binder. */
+	@Test
+	void dialogEscapeAndHelpAreDeclaredOnlyByTheSharedBinder() throws Exception {
+		assertEquals(List.of("dialog/AbstractDialog.java"), sourcesMatchingUnder("dialog", "VK_ESCAPE|VK_F1"),
+			"a dialog that binds Escape or F1 locally would shadow the shared root-pane binding");
+	}
+
+	private static List<String> sourcesMatchingUnder(String relativeDir, String regex) throws Exception {
+		Pattern pattern = Pattern.compile(regex);
+		Path sourceRoot = uiSourceRoot(findProjectRoot());
+		try (var files = Files.walk(sourceRoot.resolve(relativeDir))) {
+			List<String> matches = new ArrayList<>();
+			for (Path path : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+				if (pattern.matcher(Files.readString(path)).find())
+					matches.add(sourceRoot.relativize(path).toString().replace('\\', '/'));
+			}
+			return matches;
+		}
+	}
+
 	private static int countOccurrences(String relativePath, String regex) throws Exception {
 		Matcher matcher = Pattern.compile(regex).matcher(readUiSource(relativePath));
 		int count = 0;

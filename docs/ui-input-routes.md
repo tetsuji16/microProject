@@ -77,11 +77,22 @@ non-overlapping gesture family, not a second path to the same command.
   once and never removes it. The header is a child component of the sheet, so
   it is collected together with the sheet and cannot outlive it; a re-created
   sheet gets a new header and a new adapter.
-- **`view/gantt/GanttInteractor.java`** still tests
+- **`view/gantt/GanttInteractor.java`** tests
   `isRightMouseButton() || isPopupTrigger()` in `mousePressed` before
-  delegating to `GraphInteractor`. The shared `PopupTriggerController` still
-  performs the actual popup dispatch, so this is a redundant pre-check rather
-  than a second owner; removing it is tracked as follow-up work.
+  delegating to `GraphInteractor`. This is **not** a duplicate popup path and
+  must not be "simplified" away. `GraphInteractor.mousePressed` returns early
+  for a right-button press, and on platforms that trigger the popup on release
+  the press is not a popup trigger, so without this test nothing would select
+  the bar and the release-triggered menu would act on the previously selected
+  one. The test means "this press starts a context-menu gesture on this
+  platform"; the single dispatch still happens in `PopupTriggerController`.
+- **F1 has two tiers by design.** `help/HelpUtil.java` registers a
+  `KeyEventDispatcher` that resolves help for the focused component from its
+  context map and consumes the key only when it finds a target; otherwise the
+  key falls through to the root-pane `F1` binding that runs
+  `ACTION_MICROPROJECT_DOCUMENTATION`. Context help and the documentation
+  command are different destinations, and the dispatcher never runs the
+  documentation action.
 
 ## Enforcement
 
@@ -98,3 +109,52 @@ non-overlapping gesture family, not a second path to the same command.
 GUI acceptance evidence for the physical routes lives in the Robot fixtures
 described by [gui-quality-gate.md](gui-quality-gate.md); this document records
 ownership, not behavior.
+
+## Completion-criteria coverage (#414)
+
+"unit/static" means the test runs in `:microproject_ui:test`. "smoke" means the
+test also runs in the GUI acceptance job, whose functional leg is currently
+`functional-smoke-ja-100` (20 tests). A test that exists but is not in that leg
+is listed as `exists` — it is real coverage, but the gate that runs on every
+pull request does not execute it.
+
+| #414 criterion | Test | unit/static | smoke |
+|---|---|---:|---:|
+| One active input path per scope, one execution per action | `UiInputArchitectureTest`, `CommandRouteMatrixTest`, `MicrosoftShortcutsRootPaneTest` | yes | — |
+| Single Swing `ModernRibbonPanel` renderer (ADR-0002) | policy, no test | — | — |
+| One Graph wheel owner, no recursive registration | `UiInputArchitectureTest.mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer` | yes | yes |
+| Zero production `KeyListener` for command dispatch | `UiInputArchitectureTest.productionUiHasNoKeyListenerInputPath` | yes | — |
+| Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest` | yes | exists |
+| Ribbon tab / Alt key tip / button / menu / toolbar run the action once | `RibbonTabGuiAcceptanceTest`, `ClassicMenuRootPaneShortcutGuiAcceptanceTest`, `RibbonDialogCommandGuiAcceptanceTest` | — | exists |
+| Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest` | — | U26 |
+| Row/cell/header selection, double-click info, right-click popup, header sort | `TaskTableGanttGridGuiAcceptanceTest`, `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | — | yes |
+| Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `TaskTableGanttGridGuiAcceptanceTest` (wheel), `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | — | wheel/drag/dependency; zoom boundary **not covered** |
+| F1 help, title search focus, dialog Enter/Esc/default button | `RibbonCtrlF1GuiAcceptanceTest`, `OfficeChromeSearchGuiAcceptanceTest`, `FlatUiSupportDialogBindingsGuiAcceptanceTest` | — | exists |
+| Two documents do not cross shortcuts/selection/focus/listeners | `TwoDocumentShortcutIsolationGuiAcceptanceTest` | — | yes |
+| Selection/Gantt survive redraw and save/reload | `FreshProcessMpoRestartGuiAcceptanceTest`, `RevisionedProjectionIndexGuiAcceptanceTest` | — | exists |
+
+Deliberately still open, so it is not mistaken for finished:
+
+- Gantt **zoom boundary** has no test at any level.
+- The GUI acceptance job runs a 20-test smoke leg, so the `exists` rows are not
+  exercised on every pull request. #414's own exit condition requires the
+  complete physical-route and locale/DPI gates on one final head.
+- Three adversarial review rounds are a process requirement, not a test.
+
+## Production count record
+
+Measured with `git diff --numstat` against `master` for
+`modules/microproject_ui/src/main` in the two #414 pull requests:
+
+| Item | Before | After |
+|---|---:|---:|
+| Production Java files touched | — | 2 (`ChartCorner`, `SpreadSheetCorner`) |
+| Production lines added / removed | — | +39 / −23 (net +16) |
+| Classes added / removed | — | 0 / 0 |
+| Mouse listeners registered by the corner surfaces | 2 | 2 (one adapter each, now routed through the shared controller) |
+| Ad-hoc popup gates (`isRightMouseButton`) on corner surfaces | 2 | 0 |
+
+The net line count is positive because the corner popup body moved into one
+named method. #414's "more removed than added" criterion is not met by these
+two pull requests; it is evaluated once the remaining duplicates are gone.
+
