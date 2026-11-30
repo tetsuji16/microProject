@@ -95,9 +95,9 @@ import javax.swing.text.rtf.RTFEditorKit;
 import com.formdev.flatlaf.util.SystemFileChooser;
 import org.apache.commons.lang3.StringEscapeUtils;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.CellConstraints;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.CellConstraints;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Settings;
 import com.microproject.ui.menu.MenuManager;
