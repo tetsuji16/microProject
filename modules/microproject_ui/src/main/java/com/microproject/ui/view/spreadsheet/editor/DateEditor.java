@@ -24,6 +24,8 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 import java.awt.Component;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.text.DateFormat;
@@ -53,6 +55,9 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	private DateFormat editingFormat;
 	private Date initialValue = null;
 	private String initialFormattedText = null;
+	/** The cell was empty: the text shown is only an offered default, not a stored value. */
+	private boolean offeredDefault = false;
+	private boolean textEdited = false;
 	public DateEditor() {
 	}
 	public static class ExtDateField extends com.microproject.ui.dialog.util.MicroProjectDateField implements KeyboardFocusable {
@@ -101,6 +106,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.setBorder(FlatUiSupport.tableEditorBorder());
         dateField.setBackground(FlatUiSupport.tableBackground());
         dateField.getTextField().setBackground(FlatUiSupport.tableBackground());
+        offeredDefault = value == null;
+        textEdited = false;
         if (value == null) {
         	value = DateFieldSupport.defaultDateFor(field);
         }
@@ -109,6 +116,16 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.getTextField().setSelectionColor(FlatUiSupport.tableSelectionBackground());
         initialValue = (Date)value;
         initialFormattedText = dateField.getFormattedTextField().getText();
+        dateField.getTextField().addKeyListener(new KeyAdapter() {
+        	public void keyTyped(KeyEvent e) {
+        		if (e.getKeyChar() >= ' ' && e.getKeyChar() != KeyEvent.VK_DELETE)
+        			textEdited = true;
+        	}
+        	public void keyPressed(KeyEvent e) {
+        		if (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)
+        			textEdited = true;
+        	}
+        });
         return dateField;
     }
 	@Override
@@ -121,7 +138,7 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 		String text = dateField.getFormattedTextField().getText();
 		Date date;
 		if (text == null || text.isBlank()) { // an optional date may be cleared
-			if (initialValue == null) {
+			if (initialValue == null || offeredDefault) {
 				cancelCellEditing();
 				return true;
 			}
@@ -136,7 +153,14 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 				return true;
 			}
 		}
-		if (matchesInitialValue(date)) {
+		if (offeredDefault) {
+			// An empty cell stores nothing: typing the offered default is still an entry
+			// (seen from the keys), leaving the offered text untouched is not.
+			if (!textEdited && text.equals(initialFormattedText)) {
+				cancelCellEditing();
+				return true;
+			}
+		} else if (matchesInitialValue(date)) {
 			cancelCellEditing();
 			return true;
 		}

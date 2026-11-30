@@ -189,7 +189,10 @@ class DateEditorBehaviorTest {
 			editorRef[0] = editor;
 			editor.getTableCellEditorComponent(fixture.sheet, null, true, 0, startColumn);
 			// the user types the very text the editor offered for the empty cell
-			editor.dateField.getTextField().setText(editor.dateField.getTextField().getText());
+			javax.swing.JTextField field = editor.dateField.getTextField();
+			field.setText(field.getText());
+			field.dispatchEvent(new java.awt.event.KeyEvent(field, java.awt.event.KeyEvent.KEY_TYPED,
+				System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, '0'));
 
 			assertTrue(editor.stopCellEditing());
 		});
