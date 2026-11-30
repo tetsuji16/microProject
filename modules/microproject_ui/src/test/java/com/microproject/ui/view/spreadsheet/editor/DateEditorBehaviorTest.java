@@ -178,6 +178,43 @@ class DateEditorBehaviorTest {
 		assertEquals(DateTime.calendarInstance(2026, Calendar.JUNE, 6).getTime(), editorRef[0].getCellEditorValue());
 	}
 
+	@Test
+	void blankRowCommitsTypedDateEqualToTheOfferedDefault() throws Exception {
+		SpreadsheetFixture fixture = createFixture();
+		final TrackingDateEditor[] editorRef = new TrackingDateEditor[1];
+
+		SwingUtilities.invokeAndWait(() -> {
+			int startColumn = fixture.findColumnByFieldId("Field.start");
+			TrackingDateEditor editor = new TrackingDateEditor();
+			editorRef[0] = editor;
+			editor.getTableCellEditorComponent(fixture.sheet, null, true, 0, startColumn);
+			// the user types the very text the editor offered for the empty cell
+			editor.dateField.getTextField().setText(editor.dateField.getTextField().getText());
+
+			assertTrue(editor.stopCellEditing());
+		});
+
+		assertTrue(!editorRef[0].canceled);
+		assertTrue(editorRef[0].getCellEditorValue() instanceof Date);
+	}
+
+	@Test
+	void blankRowLeftUntouchedCancelsWithoutCreatingAValue() throws Exception {
+		SpreadsheetFixture fixture = createFixture();
+		final TrackingDateEditor[] editorRef = new TrackingDateEditor[1];
+
+		SwingUtilities.invokeAndWait(() -> {
+			int startColumn = fixture.findColumnByFieldId("Field.start");
+			TrackingDateEditor editor = new TrackingDateEditor();
+			editorRef[0] = editor;
+			editor.getTableCellEditorComponent(fixture.sheet, null, true, 0, startColumn);
+
+			assertTrue(editor.stopCellEditing());
+		});
+
+		assertTrue(editorRef[0].canceled);
+	}
+
 	private static void setInitialValue(DateEditor editor, Date value) {
 		try {
 			Field initialValue = DateEditor.class.getDeclaredField("initialValue");
