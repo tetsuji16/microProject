@@ -142,6 +142,13 @@ public final class YearlessDateInputParser {
 			int error = position.getErrorIndex() >= 0 ? position.getErrorIndex() : position.getIndex();
 			throw new ParseException(text, error);
 		}
+		// A year typed with more than four digits (for example by inserting digits inside the
+		// year) is a typo, not a date 200 thousand years away.
+		java.util.Calendar parsed = strict.getCalendar();
+		parsed.setTime(result);
+		if (parsed.get(java.util.Calendar.YEAR) > 9999 && parsed.get(java.util.Calendar.ERA) == GregorianCalendar.AD) {
+			throw new ParseException(text, 0);
+		}
 		return result;
 	}
 
