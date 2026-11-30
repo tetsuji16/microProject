@@ -76,6 +76,10 @@ public interface NodeModel extends OutlineModel, TreeModel, WalkersNodeModel{
 	boolean confirmRemove(List<Node> nodes);
 	public List<Node> cut(List<Node> nodes,int actionType);
 	public List<Node> copy(List<Node> nodes,int actionType);
+	/** Copies tasks for a cut and paste, keeping their links to unselected tasks. Defaults to a plain copy. */
+	default List<Node> copyForMove(List<Node> nodes,int actionType){
+		return copy(nodes,actionType);
+	}
 
 	public void move(Node parent,List<Node> nodes,int position,int actionType);
 	public boolean canRelocate(List<Node> nodes,Node parent,int position);

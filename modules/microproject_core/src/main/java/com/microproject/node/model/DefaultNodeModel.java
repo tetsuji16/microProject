@@ -568,7 +568,7 @@ public class DefaultNodeModel implements NodeModel {
 		if (nodes.isEmpty()) return List.of();
 		CutResult result = runProjectMutation(actionType, markApplied -> {
 			markApplied.run();
-			List<Node> newNodes=copy(nodes,clone,actionType);
+			List<Node> newNodes=copy(nodes,clone,true,actionType);
 			boolean removed = removeWithinBoundary(nodes, actionType, true, true, markApplied);
 			return new CutResult(newNodes, removed);
 		}, CutResult::changed);
@@ -582,7 +582,20 @@ public class DefaultNodeModel implements NodeModel {
 		return copy(nodes,true,actionType);
 	}
 
+	/**
+	 * Copies tasks that are about to be moved by a cut and paste: unlike {@link #copy(List, int)}, the copies
+	 * keep their links to unselected tasks, because the cut removes the originals and the paste restores the links.
+	 */
+	@Override
+	public List<Node> copyForMove(List<Node> nodes,int actionType){
+		return copy(nodes,true,true,actionType);
+	}
+
 	public List<Node> copy(List<Node> nodes,boolean clone,int actionType){
+		return copy(nodes,clone,false,actionType);
+	}
+
+	private List<Node> copy(List<Node> nodes,boolean clone,boolean keepExternalLinks,int actionType){
 		ArrayList<Node> parentNodes = new ArrayList<>(nodes.size());
 		HierarchyUtils.extractParents(nodes,parentNodes);
 		if (!clone) return parentNodes;
@@ -598,7 +611,7 @@ public class DefaultNodeModel implements NodeModel {
 			i.add(newParent);
 		}
 
-		rebuildCopiedDependencies(implMap, predecessors, successors);
+		rebuildCopiedDependencies(implMap, predecessors, successors, keepExternalLinks);
 
 		for (Node assignedNode : assignedNodes) {
 			addAssignments(assignedNode);
@@ -1077,9 +1090,10 @@ public class DefaultNodeModel implements NodeModel {
 		}
 	}
 
-	private void rebuildCopiedDependencies(Map<Object, Object> implMap, Set<Dependency> predecessors, Set<Dependency> successors) {
-		//rebuild dependencies
-		if (Environment.isKeepExternalLinks()){
+	private void rebuildCopiedDependencies(Map<Object, Object> implMap, Set<Dependency> predecessors, Set<Dependency> successors,
+			boolean keepExternalLinks) {
+		//rebuild dependencies; a plain copy duplicates only the links among the copied tasks, as Microsoft Project does
+		if (keepExternalLinks && Environment.isKeepExternalLinks()){
 			rebuildCopiedDependenciesWithExternalLinks(implMap, predecessors, successors);
 		}else{
 			rebuildCopiedDependenciesWithinProject(implMap, predecessors, successors);
