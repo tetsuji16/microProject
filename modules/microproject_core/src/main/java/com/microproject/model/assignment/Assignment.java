@@ -823,9 +823,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 							.execute();
 	}
 
-	private transient static BarClosure barClosureInstance = new BarClosure();
-
 	public void consumeIntervals(IntervalConsumer consumer) {
+		// per-call closure: a shared static one let concurrent callers redirect each other's intervals
+		BarClosure barClosureInstance = new BarClosure();
 		barClosureInstance.initialize(consumer,this);
 		boolean inProgress = getPercentComplete() > 0.0D;
 		MutableInterval bounds = null;

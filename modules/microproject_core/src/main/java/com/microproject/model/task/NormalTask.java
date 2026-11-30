@@ -2198,7 +2198,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = Long.valueOf(work);
 	}
 
-	protected transient static BarClosure barClosureInstance = new BarClosure();
 	public void consumeIntervals(IntervalConsumer consumer) {
 		if (isWbsParent() || isSubproject()) {
 			consumer.consumeInterval(new ScheduleInterval(getStart(),getEnd()));
@@ -2208,6 +2207,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (!taskSplitIntervals.isEmpty()) {
 			intervals.add(new ScheduleInterval(getStart(), getEnd()));
 		} else {
+			// per-call closure: a shared static one let concurrent callers redirect each other's intervals
+			BarClosure barClosureInstance = new BarClosure();
 			barClosureInstance.initialize(interval -> intervals.add(interval), this);
 			forEachWorkingInterval(barClosureInstance, true, getEffectiveWorkCalendar());
 			if (getAssignments().isEmpty() || !hasRealAssignments() || barClosureInstance.getCount() == 0) {
