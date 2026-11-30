@@ -27,7 +27,8 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 import javax.swing.JPopupMenu;
-import javax.swing.SwingUtilities;
+
+import com.microproject.ui.input.PopupTriggerController;
 import com.microproject.ui.util.FlatUiSupport;
 
 import com.microproject.ui.view.spreadsheet.common.GradientCorner;
@@ -46,14 +47,20 @@ public class ChartCorner extends GradientCorner {
 		this.chart=chart;
 		FlatUiSupport.applyTableHeaderStyle(this);
 		addMouseListener(new MouseAdapter(){
+			private final PopupTriggerController popupTriggers = new PopupTriggerController();
+
 			public void mousePressed(MouseEvent e){
-				TimeChartPanel chart=ChartCorner.this.chart;
+				if (popupTriggers.mousePressed(e)) showChartPopup(e);
+			}
 
-				if  (SwingUtilities.isRightMouseButton(e)) {
-					JPopupMenu popup = chart.getPopupMenu();
-					popup.show(chart,e.getX(),e.getY());
+			public void mouseReleased(MouseEvent e){
+				if (popupTriggers.mouseReleased(e) == PopupTriggerController.ReleaseOutcome.SHOW) showChartPopup(e);
+			}
 
-				}			
+			/** Same shared press/release route as the spreadsheet corner. */
+			private void showChartPopup(MouseEvent e) {
+				JPopupMenu popup = chart.getPopupMenu();
+				if (popup != null) popup.show(chart, e.getX(), e.getY());
 			}
 		});
 	}

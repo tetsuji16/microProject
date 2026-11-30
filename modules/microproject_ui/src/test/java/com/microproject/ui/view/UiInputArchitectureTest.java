@@ -25,11 +25,15 @@ package com.microproject.ui.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
@@ -82,6 +86,82 @@ class UiInputArchitectureTest {
 		List<String> withDefault = sourcesMatching(Pattern.quote("getRootPane().setDefaultButton("));
 		assertEquals(List.of(), dialogs.stream().filter(path -> !withDefault.contains(path)).toList(),
 			"FlatLafDialog boxes without a default button for Enter");
+	}
+
+	/**
+	 * #414: each data surface owns its mouse gesture exactly once. A second
+	 * registration on the same surface makes dispatch order decide which handler
+	 * wins, which is how the task table and Gantt bugs were reintroduced before.
+	 */
+	@Test
+	void everyDataSurfaceRegistersItsMouseGestureOnce() throws Exception {
+		Map<String, String> expected = new LinkedHashMap<>();
+		// The sheet body handles press/release/click/drag by overriding
+		// processMouseEvent, so the only listeners here are the column-header ones.
+		expected.put("view/spreadsheet/SpreadSheet.java", "add=2 motion=0");
+		expected.put("view/spreadsheet/common/SpreadSheetRowHeader.java", "add=1 motion=1");
+		expected.put("view/spreadsheet/common/SpreadSheetCorner.java", "add=1 motion=0");
+		expected.put("view/chart/ChartCorner.java", "add=1 motion=0");
+		expected.put("view/graph/GraphInteractor.java", "add=1 motion=1");
+		expected.put("view/gantt/GanttInteractor.java", "add=0 motion=0");
+		List<String> actual = new ArrayList<>();
+		for (String surface : expected.keySet())
+			actual.add(surface + " add=" + countOccurrences(surface, "\\baddMouseListener\\s*\\(")
+				+ " motion=" + countOccurrences(surface, "\\baddMouseMotionListener\\s*\\("));
+		assertEquals(expected.entrySet().stream().map(entry -> entry.getKey() + " " + entry.getValue()).toList(),
+			actual, "a data surface gained or lost a mouse gesture owner; update docs/ui-input-routes.md");
+	}
+
+	/**
+	 * #414: a corner popup is detected with isPopupTrigger() on press and release,
+	 * not with a right-button test, so release-triggering platforms and macOS
+	 * Ctrl+click reach the same single route.
+	 */
+	@Test
+	void cornerPopupsUseTheSharedPopupTriggerController() throws Exception {
+		for (String corner : List.of("view/spreadsheet/common/SpreadSheetCorner.java",
+				"view/chart/ChartCorner.java")) {
+			String source = readUiSource(corner);
+			assertTrue(source.contains("PopupTriggerController"),
+				corner + " must detect the popup through the shared PopupTriggerController");
+			assertTrue(source.contains("ReleaseOutcome.SHOW"),
+				corner + " must also serve platforms that trigger the popup on release");
+			assertFalse(source.contains("isRightMouseButton"),
+				corner + " must not gate the popup on the right button; that misses Ctrl+click");
+		}
+	}
+
+	/** #414: the inventory is only useful while every owner it names still exists. */
+	@Test
+	void documentedInputRouteOwnersExist() throws Exception {
+		Path root = findProjectRoot();
+		String doc = Files.readString(root.resolve("docs/ui-input-routes.md"));
+		Matcher matcher = Pattern.compile("`([^`]+\\.java)`").matcher(doc);
+		List<String> named = new ArrayList<>();
+		List<String> missing = new ArrayList<>();
+		while (matcher.find()) {
+			named.add(matcher.group(1));
+			if (!Files.isRegularFile(uiSourceRoot(root).resolve(matcher.group(1))))
+				missing.add(matcher.group(1));
+		}
+		assertTrue(named.size() >= 12, "docs/ui-input-routes.md must name the actual input owners, found " + named.size());
+		assertEquals(List.of(), missing, "docs/ui-input-routes.md names a class that no longer exists");
+	}
+
+	private static int countOccurrences(String relativePath, String regex) throws Exception {
+		Matcher matcher = Pattern.compile(regex).matcher(readUiSource(relativePath));
+		int count = 0;
+		while (matcher.find())
+			count++;
+		return count;
+	}
+
+	private static String readUiSource(String relativePath) throws Exception {
+		return Files.readString(uiSourceRoot(findProjectRoot()).resolve(relativePath));
+	}
+
+	private static Path uiSourceRoot(Path projectRoot) {
+		return projectRoot.resolve("modules/microproject_ui/src/main/java/com/microproject/ui");
 	}
 
 	private static List<String> sourcesMatching(String regex) throws Exception {
