@@ -190,9 +190,10 @@ class DateEditorBehaviorTest {
 			editor.getTableCellEditorComponent(fixture.sheet, null, true, 0, startColumn);
 			// the user types the very text the editor offered for the empty cell
 			javax.swing.JTextField field = editor.dateField.getTextField();
-			field.setText(field.getText());
-			field.dispatchEvent(new java.awt.event.KeyEvent(field, java.awt.event.KeyEvent.KEY_TYPED,
-				System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, '0'));
+			String offered = field.getText();
+			field.setText(offered); // re-formatting alone is no entry
+			field.setText("2");
+			field.setText(offered); // the user types the very text that was offered
 
 			assertTrue(editor.stopCellEditing());
 		});

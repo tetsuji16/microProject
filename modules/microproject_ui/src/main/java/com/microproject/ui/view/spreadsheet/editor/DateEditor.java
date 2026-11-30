@@ -24,8 +24,6 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 import java.awt.Component;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.text.DateFormat;
@@ -35,6 +33,8 @@ import java.util.Date;
 import javax.swing.AbstractCellEditor;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.TableCellEditor;
 
 import com.microproject.ui.frame.GraphicManager;
@@ -116,14 +116,20 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.getTextField().setSelectionColor(FlatUiSupport.tableSelectionBackground());
         initialValue = (Date)value;
         initialFormattedText = dateField.getFormattedTextField().getText();
-        dateField.getTextField().addKeyListener(new KeyAdapter() {
-        	public void keyTyped(KeyEvent e) {
-        		if (e.getKeyChar() >= ' ' && e.getKeyChar() != KeyEvent.VK_DELETE)
+        // Re-formatting the offered text sets it again unchanged; typing passes through other
+        // texts on the way, so an entry is a document change that leaves the offered text.
+        dateField.getTextField().getDocument().addDocumentListener(new DocumentListener() {
+        	public void insertUpdate(DocumentEvent e) { noteEdit(e); }
+        	public void removeUpdate(DocumentEvent e) { }
+        	public void changedUpdate(DocumentEvent e) { }
+        	private void noteEdit(DocumentEvent e) {
+        		try {
+        			String now = e.getDocument().getText(0, e.getDocument().getLength());
+        			if (!now.equals(initialFormattedText))
+        				textEdited = true;
+        		} catch (javax.swing.text.BadLocationException ex) {
         			textEdited = true;
-        	}
-        	public void keyPressed(KeyEvent e) {
-        		if (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)
-        			textEdited = true;
+        		}
         	}
         });
         return dateField;
@@ -155,8 +161,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 		}
 		if (offeredDefault) {
 			// An empty cell stores nothing: typing the offered default is still an entry
-			// (seen from the keys), leaving the offered text untouched is not.
-			if (!textEdited && text.equals(initialFormattedText)) {
+			// (the text was changed on the way), leaving the offered text untouched is not.
+			if (!textEdited) {
 				cancelCellEditing();
 				return true;
 			}
