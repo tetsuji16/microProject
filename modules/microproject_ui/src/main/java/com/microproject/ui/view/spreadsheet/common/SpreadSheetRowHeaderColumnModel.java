@@ -23,8 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
 
-
-
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableColumn;
 
@@ -42,17 +40,14 @@ public class SpreadSheetRowHeaderColumnModel extends DefaultTableColumnModel {
 	}
 	
 	public void addColumn(TableColumn tc){
-		if (columnIndex==0){
-			GraphicConfiguration config=GraphicConfiguration.getInstance();
-			int w=config.getRowHeaderWidth();
-			tc.setMinWidth(w);
-			tc.setMaxWidth(w);
-			tc.setResizable(false);
-			tc.setCellRenderer(new SpreadSheetRowHeaderRenderer());
-			tc.setCellEditor(null);
-			super.addColumn(tc);
+			GraphicConfiguration config = GraphicConfiguration.getInstance();
+			int width = config.getRowHeaderWidth();
+			boolean configured = RowHeaderColumnModelHelper.configureRowHeaderColumn(tc, width,
+					new SpreadSheetRowHeaderRenderer(), columnIndex);
+			if (configured) {
+				super.addColumn(tc);
+			}
+			columnIndex++;
 		}
-		columnIndex++;
 	}
-}
 

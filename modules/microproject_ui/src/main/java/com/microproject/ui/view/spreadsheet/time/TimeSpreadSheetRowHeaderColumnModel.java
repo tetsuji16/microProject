@@ -23,16 +23,16 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
 
-
-
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableColumn;
 
+import com.microproject.ui.view.spreadsheet.common.RowHeaderColumnModelHelper;
 import com.microproject.ui.view.spreadsheet.renderer.TimeSpreadSheetRowHeaderRenderer;
 /**
  *
  */
 public class TimeSpreadSheetRowHeaderColumnModel extends DefaultTableColumnModel {
+
 	private static final long serialVersionUID = 7827675168567028346L;
 
 	int columnIndex=0;
@@ -41,15 +41,12 @@ public class TimeSpreadSheetRowHeaderColumnModel extends DefaultTableColumnModel
 	}
 	
 	public void addColumn(TableColumn tc){
-		if (columnIndex==0){
-			tc.setMinWidth(40);
-			tc.setMaxWidth(40);
-			tc.setResizable(false);
-			tc.setCellRenderer(new TimeSpreadSheetRowHeaderRenderer());
-			tc.setCellEditor(null);
-			super.addColumn(tc);
+			boolean configured = RowHeaderColumnModelHelper.configureRowHeaderColumn(tc, 40,
+					new TimeSpreadSheetRowHeaderRenderer(), columnIndex);
+			if (configured) {
+				super.addColumn(tc);
+			}
+			columnIndex++;
 		}
-		columnIndex++;
-	}
 }
 
