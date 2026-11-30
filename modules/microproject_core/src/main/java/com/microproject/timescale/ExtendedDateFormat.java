@@ -23,10 +23,12 @@
  *******************************************************************************/
 package com.microproject.timescale;
 
+import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.TimeZone;
 
 import com.microproject.i18n.Messages;
 
@@ -37,11 +39,18 @@ import com.microproject.i18n.Messages;
  * ({@code Date.Quarter1}, {@code Date.Quarter2}, {@code Date.Half1},
  * {@code Date.Half2}) followed by the quarter or half number. The rest of the
  * pattern is a {@link DateTimeFormatter} pattern.
+ * <p>
+ * If the remaining pattern is rejected by {@code DateTimeFormatter}, the
+ * constructor falls back to {@code SimpleDateFormat} (GMT, same locale). If
+ * that also fails, a default {@code yyyy-MM-dd} formatter is used. The
+ * constructor never throws.
  */
 public final class ExtendedDateFormat {
-	private static final ZoneId GMT = ZoneId.of("GMT");
 
-	private final DateTimeFormatter formatter;
+	private static final ZoneId GMT = ZoneId.of("GMT");
+	private static final String FALLBACK_PATTERN = "yyyy-MM-dd";
+
+	private final Object formatter;
 	private final String text;
 	private final int monthDivisor;
 
@@ -61,23 +70,65 @@ public final class ExtendedDateFormat {
 		Locale effectiveLocale = locale == null ? Locale.getDefault() : locale;
 		String label = "";
 		int divisor = 0;
+
+		// Check for quarter prefix: Q or QQ (exactly 1 or 2 Q's at start)
 		if (remaining.startsWith("Q")) {
-			int length = remaining.startsWith("QQ") ? 2 : 1;
-			label = Messages.getString("Date.Quarter" + length);
-			if (length == 2) label += " ";
-			remaining = remaining.substring(length);
-			divisor = 3;
-		} else if (remaining.startsWith("L")) {
-			int length = remaining.startsWith("LL") ? 2 : 1;
-			label = Messages.getString("Date.Half" + length);
-			if (length == 2) label += " ";
-			remaining = remaining.substring(length);
-			divisor = 6;
+			int qCount = countConsecutive(remaining, 'Q');
+			if (qCount == 1 || qCount == 2) {
+				label = Messages.getString("Date.Quarter" + qCount);
+				if (qCount == 2) label += " ";
+				remaining = remaining.substring(qCount);
+				divisor = 3;
+			}
 		}
+		// Check for half-year prefix: L or LL (exactly 1 or 2 L's at start)
+		else if (remaining.startsWith("L")) {
+			int lCount = countConsecutive(remaining, 'L');
+			if (lCount == 1 || lCount == 2) {
+				label = Messages.getString("Date.Half" + lCount);
+				if (lCount == 2) label += " ";
+				remaining = remaining.substring(lCount);
+				divisor = 6;
+			}
+		}
+
 		this.text = label;
 		this.monthDivisor = divisor;
-		this.formatter = remaining.length() == 0 ? null
-				: DateTimeFormatter.ofPattern(remaining, effectiveLocale).withZone(GMT);
+		this.formatter = createFormatter(remaining, effectiveLocale);
+	}
+
+	private static int countConsecutive(String s, char c) {
+		int count = 0;
+		for (int i = 0; i < s.length(); i++) {
+			if (s.charAt(i) == c) count++;
+			else break;
+		}
+		return count;
+	}
+
+	private static Object createFormatter(String pattern, Locale locale) {
+		if (pattern.isEmpty()) {
+			return null;
+		}
+
+		// Try DateTimeFormatter first
+		try {
+			return DateTimeFormatter.ofPattern(pattern, locale).withZone(GMT);
+		} catch (IllegalArgumentException e) {
+			// Fall back to SimpleDateFormat
+		}
+
+		// Try SimpleDateFormat with GMT timezone
+		try {
+			SimpleDateFormat sdf = new SimpleDateFormat(pattern, locale);
+			sdf.setTimeZone(TimeZone.getTimeZone("GMT"));
+			return sdf;
+		} catch (IllegalArgumentException e) {
+			// Fall back to default pattern
+		}
+
+		// Final fallback: yyyy-MM-dd
+		return DateTimeFormatter.ofPattern(FALLBACK_PATTERN, locale).withZone(GMT);
 	}
 
 	/**
@@ -94,7 +145,13 @@ public final class ExtendedDateFormat {
 			int month = instant.atZone(GMT).getMonthValue() - 1;
 			result.append(text).append(month / monthDivisor + 1);
 		}
-		if (formatter != null) result.append(formatter.format(instant));
+		if (formatter != null) {
+			if (formatter instanceof DateTimeFormatter) {
+				result.append(((DateTimeFormatter) formatter).format(instant));
+			} else if (formatter instanceof SimpleDateFormat) {
+				result.append(((SimpleDateFormat) formatter).format(java.util.Date.from(instant)));
+			}
+		}
 		return result.toString();
 	}
 }
