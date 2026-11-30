@@ -64,6 +64,89 @@ class FieldSetValueTest {
 		assertEquals(originalDuration, field.getValue(task, null));
 	}
 
+	private static Field trailingInputField(String property, boolean duration, boolean percent) {
+		Field field = new Field();
+		field.setClass(duration ? NormalTask.class : NumberHolder.class);
+		field.setProperty(property);
+		field.setId("Field.trailing." + property);
+		field.setDuration(duration);
+		field.setPercent(percent);
+		field.build();
+		return field;
+	}
+
+	private static <T> void assertRejectedAndUnchanged(Field field, T target, String text, FieldContext context) {
+		Object original = field.getValue(target, null);
+		assertThrows(FieldParseException.class, () -> field.setText(target, text, context));
+		assertEquals(original, field.getValue(target, null));
+	}
+
+	@Test
+	void numberInputWithTrailingTextIsRejectedAndPreservesValue() {
+		assertRejectedAndUnchanged(trailingInputField("count", false, false), new NumberHolder(), "12abc", null);
+	}
+
+	@Test
+	void durationInputWithTrailingTextIsRejectedAndPreservesValue() {
+		FieldContext context = new FieldContext();
+		context.setDurationDefaults(new DurationDefaults(360.0D, 1800.0D, 20.0D));
+		assertRejectedAndUnchanged(trailingInputField("duration", true, false), new NormalTask(), "5dxyz", context);
+	}
+
+	@Test
+	void percentInputWithTrailingTextIsRejectedAndPreservesValue() {
+		assertRejectedAndUnchanged(trailingInputField("ratio", false, true), new NumberHolder(), "50%zz", null);
+	}
+
+	@Test
+	void numberInputWithSurroundingSpacesIsAccepted() throws FieldParseException {
+		Field field = trailingInputField("count", false, false);
+		NumberHolder holder = new NumberHolder();
+		field.setText(holder, " 12 ", null);
+		assertEquals(12, holder.getCount());
+	}
+
+	@Test
+	void plainNumberInputIsAccepted() throws FieldParseException {
+		Field field = trailingInputField("count", false, false);
+		NumberHolder holder = new NumberHolder();
+		field.setText(holder, "12", null);
+		assertEquals(12, holder.getCount());
+	}
+
+	@Test
+	void percentInputAcceptsPlainAndPercentFormsButRejectsTrailingText() throws FieldParseException {
+		Field field = trailingInputField("ratio", false, true);
+		NumberHolder holder = new NumberHolder();
+		field.setText(holder, "50", null);
+		double plain = holder.getRatio();
+		field.setText(holder, "50%", null);
+		assertEquals(plain, holder.getRatio());
+		assertThrows(FieldParseException.class, () -> field.setValue(holder, null, "50%zz", null));
+		assertEquals(plain, holder.getRatio());
+	}
+
+	public static final class NumberHolder {
+		private int count;
+		private double ratio;
+
+		public int getCount() {
+			return count;
+		}
+
+		public void setCount(int count) {
+			this.count = count;
+		}
+
+		public double getRatio() {
+			return ratio;
+		}
+
+		public void setRatio(double ratio) {
+			this.ratio = ratio;
+		}
+	}
+
 	@Test
 	void explicitDurationDefaultsReplaceResolver() {
 		FieldContext context = new FieldContext();
