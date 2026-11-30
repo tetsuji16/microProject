@@ -933,6 +933,69 @@ class SpreadSheetMouseInteractionTest {
 		});
 	}
 
+	private int findColumnById(SpreadSheet sheet, String fieldId) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < sheet.getColumnCount(); column++) {
+			if (fieldId.equals(model.getFieldInColumn(sheet.convertColumnIndexToModel(column)).getId()))
+				return column;
+		}
+		return -1;
+	}
+
+	private void assertMixedClear(boolean cut) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			int nameColumn = findNameColumn(sheet);
+			int durationColumn = findColumnById(sheet, "Field.duration");
+			assertTrue(durationColumn >= 0, "duration column present");
+			int row = findRow(sheet, fixture.firstTask());
+			long duration = fixture.firstTask().getDuration();
+			sheet.setRowSelectionInterval(row, row);
+			sheet.setColumnSelectionInterval(Math.min(nameColumn, durationColumn), Math.max(nameColumn, durationColumn));
+			fixture.project().getUndoController().clear();
+			int[] rows = {row};
+			int[] columns = sheet.getSelectedColumns();
+
+			assertTrue(cut ? sheet.cutSelectedCellValues(rows, columns) : sheet.clearSelectedCellValues(rows, columns));
+			assertEquals("", fixture.firstTask().getName());
+			assertEquals(duration, fixture.firstTask().getDuration());
+			if (!cut) {
+				assertTrue(fixture.project().getUndoController().canUndo());
+				fixture.project().getUndoController().undo();
+				assertEquals("First task", fixture.firstTask().getName());
+				assertEquals(duration, fixture.firstTask().getDuration());
+				assertFalse(fixture.project().getUndoController().canUndo(), "one undo restores the whole clear");
+			}
+		});
+	}
+
+	@Test
+	void clearContentsSkipsNonClearableColumnsAndClearsTheRest() throws Exception {
+		assertMixedClear(false);
+	}
+
+	@Test
+	void cutContentsSkipsNonClearableColumnsAndClearsTheRest() throws Exception {
+		assertMixedClear(true);
+	}
+
+	@Test
+	void clearContentsOfOnlyNonClearableCellsLeavesValuesUnchanged() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			int durationColumn = findColumnById(sheet, "Field.duration");
+			int row = findRow(sheet, fixture.firstTask());
+			long duration = fixture.firstTask().getDuration();
+			sheet.changeSelection(row, durationColumn, false, false);
+			fixture.project().getUndoController().clear();
+			assertFalse(sheet.clearSelectedCellValues());
+			assertEquals(duration, fixture.firstTask().getDuration());
+			assertFalse(fixture.project().getUndoController().canUndo());
+		});
+	}
+
 	@Test
 	void clearContentsLeavesBlankAndReadOnlyCellsUntouched() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

@@ -83,8 +83,15 @@ public class NodeListTransferable implements Transferable {
 	protected boolean nodeSelection;
 	private final String stringData;
 	private final NodeModel nodeModel;
+	private final boolean move;
 
 	public NodeListTransferable(ArrayList<Node> nodeList, ArrayList<Field> fields,SpreadSheet spreadSheet,int[] rows,int[] cols, boolean nodeSelection) {
+		this(nodeList, fields, spreadSheet, rows, cols, nodeSelection, false);
+	}
+
+	/** @param move true for a cut: the pasted copies keep their links to unselected tasks, a copy duplicates only links among the copied tasks */
+	public NodeListTransferable(ArrayList<Node> nodeList, ArrayList<Field> fields,SpreadSheet spreadSheet,int[] rows,int[] cols, boolean nodeSelection, boolean move) {
+		this.move=move;
 		this.nodeSelection=nodeSelection;
 		nodeModel=((CommonSpreadSheetModel)spreadSheet.getModel()).getCache().getModel();
 		try {
@@ -97,7 +104,7 @@ public class NodeListTransferable implements Transferable {
 						nodeListDataFlavor,
 						DataFlavor.stringFlavor,
 						DataFlavor.getTextPlainUnicodeFlavor()};
-			this.nodeList=new ArrayList<>(nodeModel.copy(nodeList,NodeModel.SILENT));
+			this.nodeList=new ArrayList<>(copyNodes(nodeList));
 			this.fields=fields;
 		}else{
 			flavors=new DataFlavor[]{
@@ -113,6 +120,10 @@ public class NodeListTransferable implements Transferable {
 		stringData = nodeSelection
 				? nodeListToString(nodeList, spreadSheet, fields)
 				: selectionToString(spreadSheet, rows, cols);
+	}
+
+	private List<Node> copyNodes(List<Node> nodes) {
+		return move ? nodeModel.copyForMove(nodes,NodeModel.SILENT) : nodeModel.copy(nodes,NodeModel.SILENT);
 	}
 
 	public DataFlavor[] getTransferDataFlavors() {
@@ -135,7 +146,7 @@ public class NodeListTransferable implements Transferable {
 //			ArrayList nl =nodeList;
 //			nodeList=new Vector(nl.size());
 //			nodeList.addAll(model.copy(nl,NodeModel.SILENT));
-			return nodeModel.copy(nodeList,NodeModel.SILENT);
+			return copyNodes(nodeList);
 		}else if (DataFlavor.stringFlavor.equals(flavor))
 		    return stringData;
 		else if (DataFlavor.getTextPlainUnicodeFlavor().equals(flavor))
@@ -185,6 +196,8 @@ public class NodeListTransferable implements Transferable {
 			return "";
 		if (value instanceof Boolean bool)
 			return BooleanText.label(field == null ? null : field.getId(), bool);
+		if (field != null && field.isPercent() && !field.isRate() && value instanceof Double)
+			return com.microproject.datatype.PercentFormat.getInstance().format(value); // displayed text, e.g. 50%
 		return value.toString();
 	}
 
