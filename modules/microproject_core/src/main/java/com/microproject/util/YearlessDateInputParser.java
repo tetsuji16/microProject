@@ -158,10 +158,6 @@ public final class YearlessDateInputParser {
 				.withSecond(0)
 				.withNano(0);
 
-			if (!candidate.isAfter(reference)) {
-				candidate = candidate.plusYears(1);
-			}
-
 			if (remainder != null && !remainder.isEmpty()) {
 				candidate = applyTime(candidate, remainder);
 			}
