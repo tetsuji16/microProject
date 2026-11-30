@@ -479,6 +479,17 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		}
 	}
 
+	private static Double parsePercentText(String text) throws FieldParseException {
+		try {
+			Object parsed = PercentFormat.getInstance().parseObject(text.trim());
+			if (parsed instanceof Number number)
+				return Double.valueOf(number.doubleValue());
+		} catch (ParseException e) {
+			throw new FieldParseException(e);
+		}
+		throw new FieldParseException(text);
+	}
+
 	private static Object parseFormattedText(Format format, String text, FieldContext context)
 			throws ParseException {
 		if (context != null && context.getDurationDefaults() != null
@@ -888,6 +899,8 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (hasOptions()) {
 			if (value instanceof String text) value = preprocessText(object, text, context);
 		} else {
+			if (value instanceof String text && isPercent() && !isRate() && !text.isBlank())
+				value = parsePercentText(text); // same rules as the edited cell: "50" and "50%" both mean 50%
 			if (value instanceof String && hasExternalType()) // do a first
 																// pass,
 																// converting
