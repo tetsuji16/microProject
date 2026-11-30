@@ -40,6 +40,34 @@ fun corePresentationReferences(sourceFile: File, sourceRoot: File): Set<String> 
     }.toSet()
 }
 
+data class CorePresentationDebt(
+    val references: Set<String>,
+    val undocumented: List<String>,
+)
+
+/** Reads the debt ledger: every entry must follow a reason line explaining why the reference stays in core. */
+fun corePresentationDebt(debtFile: File): CorePresentationDebt {
+    val references = mutableSetOf<String>()
+    val undocumented = mutableListOf<String>()
+    var reason: String? = null
+    debtFile.readLines().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty()) return@forEach
+        if (line.startsWith("#")) {
+            val comment = line.removePrefix("#").trim()
+            if (comment.startsWith("reason:")) {
+                val text = comment.removePrefix("reason:").trim()
+                reason = text.takeIf { it.length >= 20 }
+            }
+            return@forEach
+        }
+        val reference = line.substringBefore("#").trim()
+        if (reference.isEmpty()) return@forEach
+        if (reason == null) undocumented.add(reference) else references.add(reference)
+    }
+    return CorePresentationDebt(references, undocumented)
+}
+
 fun corePresentationBoundaryViolations(actual: Set<String>, allowed: Set<String>): List<String> {
     val newReferences = actual - allowed
     val removedReferences = allowed - actual
@@ -262,16 +290,17 @@ tasks.register("verifyArchitectureBoundaries") {
 
         val coreSourceRoot = project(":microproject_core").projectDir.resolve("src/main/java")
         val presentationDebtFile = layout.projectDirectory.file("docs/architecture/core-presentation-debt.txt").asFile
-        val allowedPresentationReferences = presentationDebtFile.readLines()
-            .map { it.substringBefore("#").trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
+        val debt = corePresentationDebt(presentationDebtFile)
+        require(debt.undocumented.isEmpty()) {
+            "Every core presentation debt entry needs a preceding '# reason:' line with its purpose and compatibility constraint:\n" +
+                debt.undocumented.sorted().joinToString("\n") { "  $it" }
+        }
         val actualPresentationReferences = fileTree(coreSourceRoot) { include("**/*.java") }
             .flatMap { sourceFile -> corePresentationReferences(sourceFile, coreSourceRoot) }
             .toSet()
         val presentationViolations = corePresentationBoundaryViolations(
             actualPresentationReferences,
-            allowedPresentationReferences
+            debt.references
         )
         require(presentationViolations.isEmpty()) {
             "Core presentation boundary debt changed; new imports need an explicit migration decision and removed references must update the allowlist:\n" +
@@ -393,6 +422,20 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             val presentationViolations = corePresentationBoundaryViolations(presentationReferences, emptySet())
             require(presentationViolations.any { it.contains("javax.swing.JButton") }) {
                 "Architecture fixture must reject a new Swing dependency in core."
+            }
+
+            val debtFixture = fixtureRoot.resolve("core-presentation-debt.txt")
+            val debtEntry = "com/microproject/Fixture.java\tjavax.swing.JButton"
+            debtFixture.writeText("$debtEntry\n")
+            require(corePresentationDebt(debtFixture).undocumented == listOf(debtEntry)) {
+                "Debt fixture must reject an entry without a reason line."
+            }
+            debtFixture.writeText(
+                "# reason: Fixture reason with a documented purpose and compatibility constraint.\n$debtEntry\n"
+            )
+            val documentedDebt = corePresentationDebt(debtFixture)
+            require(documentedDebt.undocumented.isEmpty() && documentedDebt.references == setOf(debtEntry)) {
+                "Debt fixture must accept an entry after a reason line."
             }
 
             val retiredPackageFixture = fixtureRoot.resolve("RetiredPackage.java")

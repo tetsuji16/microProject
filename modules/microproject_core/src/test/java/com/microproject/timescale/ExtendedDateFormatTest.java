@@ -24,6 +24,7 @@
 package com.microproject.timescale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import java.util.Calendar;
 import java.util.Locale;
@@ -89,5 +90,52 @@ class ExtendedDateFormatTest {
 		String half = Messages.getString("Date.Half1");
 		assertEquals(quarter + "3 Aug 2026", format("Q MMM yyyy", AUGUST));
 		assertEquals(half + "2 Nov 2026", format("L MMM yyyy", NOVEMBER));
+	}
+
+	@Test
+	void threeOrMoreConsecutiveLNotTreatedAsPrefix() {
+		// LLL is month short name in DateTimeFormatter, not a half-year prefix
+		assertEquals("Feb 15", format("LLL d", FEBRUARY));
+		assertEquals("May 15", format("LLL d", MAY));
+		// LLLL is full month name
+		assertEquals("February 15", format("LLLL d", FEBRUARY));
+		// LLLLL is narrow month name
+		assertEquals("F 15", format("LLLLL d", FEBRUARY));
+	}
+
+	@Test
+	void threeOrMoreConsecutiveQNotTreatedAsPrefix() {
+		// QQQ is not a standard DateTimeFormatter pattern, but should not be treated as QQ + Q
+		// This should fall through to DateTimeFormatter which will reject it, then fall back
+		assertDoesNotThrow(() -> new ExtendedDateFormat("QQQ", LOCALE));
+	}
+
+	@Test
+	void invalidPatternFallsBackToSimpleDateFormat() {
+		// 'aa' is rejected by DateTimeFormatter (a is single letter) but accepted by SimpleDateFormat
+		ExtendedDateFormat fmt = new ExtendedDateFormat("aa", LOCALE);
+		assertDoesNotThrow(() -> fmt.format(FEBRUARY));
+		// Verify it produces something reasonable (AM/PM)
+		String result = fmt.format(FEBRUARY);
+		assertEquals("AM", result); // February 15 2026 00:00 GMT is AM
+	}
+
+	@Test
+	void invalidPatternFallsBackToDefaultFormat() {
+		// Unclosed quote is rejected by both DateTimeFormatter and SimpleDateFormat
+		ExtendedDateFormat fmt = new ExtendedDateFormat("'abc", LOCALE);
+		assertDoesNotThrow(() -> fmt.format(FEBRUARY));
+		// Should fall back to yyyy-MM-dd
+		assertEquals("2026-02-15", fmt.format(FEBRUARY));
+	}
+
+	@Test
+	void constructorDoesNotThrowForAnyPattern() {
+		assertDoesNotThrow(() -> new ExtendedDateFormat("invalid{{{", LOCALE));
+		assertDoesNotThrow(() -> new ExtendedDateFormat("", LOCALE));
+		assertDoesNotThrow(() -> new ExtendedDateFormat(null, LOCALE));
+		assertDoesNotThrow(() -> new ExtendedDateFormat("yyyy/MM/dd", LOCALE));
+		assertDoesNotThrow(() -> new ExtendedDateFormat("QQQQ", LOCALE));
+		assertDoesNotThrow(() -> new ExtendedDateFormat("LLLL", LOCALE));
 	}
 }

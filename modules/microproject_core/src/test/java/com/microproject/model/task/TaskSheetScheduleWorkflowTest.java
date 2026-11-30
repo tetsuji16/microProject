@@ -28,6 +28,7 @@ import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TaskSheetScheduleWorkflowTest {
@@ -340,6 +341,101 @@ class TaskSheetScheduleWorkflowTest {
 					start.getFormat(task).format(new Date(task.getStart())), "manual=" + manual);
 			assertEquals(3.0, durationDays(task), "manual=" + manual);
 		}
+	}
+
+	@Test
+	void startTypedBeforeThePredecessorFinishKeepsTheLinkAndSetsSnet() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
+		successor.setDuration(2L * day());
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		long linkedStart = successor.getStart();
+		assertEquals(gmt(8, 10, 8), linkedStart);
+		Field start = Configuration.getFieldFromId("Field.start");
+
+		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 5, 0))), taskSheetContext());
+		project.recalculate();
+
+		assertEquals(linkedStart, successor.getStart(), "the link keeps the successor after the predecessor finish");
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 5, 8), successor.getConstraintDate());
+		assertFalse(successor.isManuallyScheduled());
+	}
+
+	@Test
+	void startTypedAfterThePredecessorFinishStartsOnThatDay() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
+		successor.setDuration(2L * day());
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		Field start = Configuration.getFieldFromId("Field.start");
+
+		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 12, 0))), taskSheetContext());
+		project.recalculate();
+
+		assertEquals(gmt(8, 12, 8), successor.getStart());
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 12, 8), successor.getConstraintDate());
+		assertEquals(2.0, durationDays(successor));
+	}
+
+	@Test
+	void finishTypedOnAPartlyCompleteTaskKeepsStartAndPercentAndChangesDuration() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			NormalTask task = createPartlyCompleteTask(manual);
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// the task started Mon 8/3 and now ends Fri 8/21: three weeks, not a move of the whole task
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(8, 21, 0))), taskSheetContext());
+			task.getProject().recalculate();
+
+			assertEquals(gmt(8, 3, 8), task.getStart(), "manual=" + manual);
+			assertEquals(gmt(8, 3, 8), task.getActualStart(), "manual=" + manual);
+			assertEquals(gmt(8, 21, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(15.0, durationDays(task), "manual=" + manual);
+			assertEquals(0.5, task.getPercentComplete(), 1e-9, "manual=" + manual);
+		}
+	}
+
+	@Test
+	void startTypedOnAPartlyCompleteTaskUpdatesActualStartAndKeepsTheDuration() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			NormalTask task = createPartlyCompleteTask(manual);
+			Field start = Configuration.getFieldFromId("Field.start");
+
+			start.setText(task, start.getFormat(task).format(new Date(gmt(8, 5, 0))), taskSheetContext());
+			task.getProject().recalculate();
+
+			assertEquals(gmt(8, 5, 8), task.getActualStart(), "manual=" + manual);
+			assertEquals(gmt(8, 5, 8), task.getStart(), "manual=" + manual);
+			assertEquals(5.0, durationDays(task), "manual=" + manual);
+			assertEquals(gmt(8, 11, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(0.5, task.getPercentComplete(), 1e-9, "manual=" + manual);
+		}
+	}
+
+	/** Five days from Mon 8/3, half complete, so that its actual start is Mon 8/3. */
+	private NormalTask createPartlyCompleteTask(boolean manual) {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask task = createTask(project);
+		task.setManuallyScheduled(manual);
+		task.setDuration(5L * day());
+		task.setPercentComplete(0.5);
+		project.recalculate();
+		assertEquals(gmt(8, 3, 8), task.getActualStart());
+		return task;
 	}
 
 	private NormalTask createManualFortyDayTask() {

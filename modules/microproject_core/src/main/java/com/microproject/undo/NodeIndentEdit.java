@@ -24,6 +24,8 @@
 package com.microproject.undo;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -94,15 +96,26 @@ public class NodeIndentEdit extends AbstractUndoableEdit{
 	private boolean restorePositions(List<Position> positions) {
 		if (positions == null || positions.size() == 0)
 			return false;
-		List<Position> sorted = new ArrayList<>(positions);
-		sorted.sort((first, second) -> first.parent == second.parent ? first.index - second.index : 0);
-		for (Position position : sorted) {
+		// Group by parent identity (first-occurrence order), then restore each group by ascending index.
+		Map<Node, List<Position>> identityGroups = new IdentityHashMap<>();
+		List<List<Position>> byParent = new ArrayList<>();
+		for (Position position : positions) {
 			if (position == null || position.parent == null || position.node == null)
 				continue;
-			List<Node> one = new ArrayList<>(1);
-			one.add(position.node);
-			int index = Math.max(0, Math.min(position.index, position.parent.getChildCount()));
-			model.add(position.parent, one, index, NodeModel.EVENT);
+			identityGroups.computeIfAbsent(position.parent, parent -> {
+				List<Position> created = new ArrayList<>();
+				byParent.add(created);
+				return created;
+			}).add(position);
+		}
+		for (List<Position> group : byParent) {
+			group.sort(Comparator.comparingInt(position -> position.index));
+			for (Position position : group) {
+				List<Node> one = new ArrayList<>(1);
+				one.add(position.node);
+				int index = Math.max(0, Math.min(position.index, position.parent.getChildCount()));
+				model.add(position.parent, one, index, NodeModel.EVENT);
+			}
 		}
 		return true;
 	}

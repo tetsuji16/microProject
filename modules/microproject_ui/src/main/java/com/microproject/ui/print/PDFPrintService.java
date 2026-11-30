@@ -21,7 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.print;
+package com.microproject.ui.print;
 
 import javax.print.DocFlavor;
 import javax.print.DocPrintJob;

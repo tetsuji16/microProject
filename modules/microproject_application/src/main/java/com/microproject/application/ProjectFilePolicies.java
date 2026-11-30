@@ -83,5 +83,6 @@ public final class ProjectFilePolicies {
 		}
 		options.setFileName(fileName);
 		options.setImporter(resolveSaveImporter(fileName));
+		options.setExportOnly(FileHelper.isExportOnlyFile(fileName));
 	}
 }

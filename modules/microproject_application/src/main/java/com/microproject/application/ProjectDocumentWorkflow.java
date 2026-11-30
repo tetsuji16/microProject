@@ -42,6 +42,9 @@ public final class ProjectDocumentWorkflow {
 		String chooseSaveAsCopyFileName(Project project);
 
 		void afterSave(Project project, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled);
+
+		/** Called after a data-only export; the document identity and saved state are unchanged. */
+		void afterExport(Project project, String fileName);
 	}
 
 	public static SaveOptions prepareSaveOptions(
@@ -81,13 +84,18 @@ public final class ProjectDocumentWorkflow {
 		options.setSaveAs(saveAs);
 		options.setFileName(requestedFileName);
 		ProjectFilePolicies.configureSaveOptions(options, requestedFileName);
+		final boolean exportOnly = options.isExportOnly();
 		if (callbacks != null) {
 			options.setPostSaving(new Consumer<Object>() { public void accept(Object arg0) {
-					callbacks.afterSave(project, finalSaveAs, fileNameChanged, collaborationEnabled);
+					if (exportOnly) {
+						callbacks.afterExport(project, options.getFileName());
+					} else {
+						callbacks.afterSave(project, finalSaveAs, fileNameChanged, collaborationEnabled);
+					}
 				}
 			});
 		}
-		if (collaborationEnabled) {
+		if (collaborationEnabled && !exportOnly) {
 			options.setCollaborationEnabled(true);
 			options.setCollaborationUserKey(collaborationUserKey);
 			options.setSidecarFileName(sidecarFileName);

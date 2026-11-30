@@ -1130,6 +1130,44 @@ class TaskCommandGatewayTest {
 		assertEquals(revisionBefore, fixture.project().getMutationState().revision());
 	}
 
+	@Test
+	void outlineLevelCommandRejectsIndentAndOutdentWhileFilterSortOrGroupIsActive() throws Exception {
+		List<String> transforms = List.of("filter", "sort", "group");
+		for (String transform : transforms) {
+			for (TaskHierarchyEditIntent.Operation operation : List.of(TaskHierarchyEditIntent.Operation.INDENT,
+					TaskHierarchyEditIntent.Operation.OUTDENT)) {
+				String label = transform + " " + operation;
+				Fixture fixture = createDependencyFixture();
+				NormalTask target = hierarchyTarget(fixture);
+				prepareHierarchyOperation(fixture, target, operation);
+				com.microproject.node.transform.ViewTransformer transformer =
+					((com.microproject.ui.view.model.cache.ViewNodeModelCache) fixture.cache()).getViewTransformer();
+				SwingUtilities.invokeAndWait(() -> {
+					fixture.model().fireTableDataChanged();
+					switch (transform) {
+						case "filter" -> transformer.setUserFilterId("Filter.IncompleteTasks");
+						case "sort" -> transformer.setUserSorter("Sorter.Name", true);
+						default -> transformer.setUserGrouperId("Grouper.CompleteIncomplete");
+					}
+				});
+				assertFalse(fixture.cache().isTaskOrderEditable(), label);
+
+				Node parentBefore = (Node) fixture.cache().getModel().search(target).getParent();
+				List<String> undoBefore = undoNames(fixture.project());
+				long revisionBefore = fixture.project().getMutationState().revision();
+				TaskHierarchyEditIntent intent = hierarchyIntent(fixture, target, operation);
+				assertFalse(TaskCommandGateway.canExecute(fixture.sheet(), intent), label);
+				TaskCommandResult result = TaskCommandGateway.execute(fixture.sheet(), intent);
+
+				assertEquals(TaskCommandResult.Status.REJECTED, result.status(), label);
+				assertEquals(parentBefore, fixture.cache().getModel().search(target).getParent(),
+					label + " must not change the hierarchy");
+				assertEquals(undoBefore, undoNames(fixture.project()), label + " must not post an Undo entry");
+				assertEquals(revisionBefore, fixture.project().getMutationState().revision(), label);
+			}
+		}
+	}
+
 	private static NormalTask hierarchyTarget(Fixture fixture) {
 		return fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
 			.filter(task -> "Successor".equals(task.getName())).findFirst().orElseThrow();
