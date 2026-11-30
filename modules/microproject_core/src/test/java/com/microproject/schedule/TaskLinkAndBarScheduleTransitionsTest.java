@@ -2195,7 +2195,8 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		Fixture fixture = createFixture();
 		NormalTask task = createTask(fixture.project, "start-date", 2);
 		long newStart = task.getEffectiveWorkCalendar().add(task.getStart(), 3L * day(), false);
-		long expectedEnd = task.getEffectiveWorkCalendar().add(newStart, 2L * day(), false);
+		// the finish is the end of the last working period, not the start of the next one
+		long expectedEnd = task.getEffectiveWorkCalendar().add(newStart, 2L * day(), true);
 
 		task.setStart(newStart, taskSheetContext());
 

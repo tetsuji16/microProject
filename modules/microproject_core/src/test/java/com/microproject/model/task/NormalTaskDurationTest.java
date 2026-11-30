@@ -607,7 +607,8 @@ class NormalTaskDurationTest {
 		FieldContext context = taskSheetContext();
 
 		long newStart = task.getEffectiveWorkCalendar().add(task.getStart(), day(), false);
-		long expectedFinish = task.getEffectiveWorkCalendar().add(newStart, 2L * day(), false);
+		// the finish is the end of the last working period, not the start of the next one
+		long expectedFinish = task.getEffectiveWorkCalendar().add(newStart, 2L * day(), true);
 
 		long revision = project.getMutationState().revision();
 		task.setStart(newStart, context);
