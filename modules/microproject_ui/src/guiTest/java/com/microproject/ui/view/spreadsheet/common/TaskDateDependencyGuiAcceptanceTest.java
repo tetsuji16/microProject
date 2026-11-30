@@ -95,6 +95,36 @@ class TaskDateDependencyGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotRepeatedF2WhileEditingKeepsTypedDateUntilEnter() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(DependencyType.FS, 0L);
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activate(fixture);
+		clickCell(robot, fixture.sheet, fixture.predecessorRow, fixture.startColumn);
+		dispatchF2(fixture.sheet);
+		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start date editing");
+		long originalStart = fixture.predecessor.getStart();
+		java.awt.Component[] editor = new java.awt.Component[1];
+		SwingUtilities.invokeAndWait(() -> {
+			editor[0] = fixture.sheet.getEditorComponent();
+			((DateEditor.ExtDateField) editor[0]).getTextField().setText("2026/06/09");
+		});
+		dispatchF2(fixture.sheet);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(fixture.sheet.isEditing(), "a second F2 must keep the date editor open");
+			assertTrue(editor[0] == fixture.sheet.getEditorComponent(), "a second F2 must keep the same editor");
+			assertEquals("2026/06/09", ((DateEditor.ExtDateField) editor[0]).getTextField().getText());
+			assertEquals(originalStart, fixture.predecessor.getStart(), "a second F2 must not commit the typed date");
+			assertTrue(fixture.sheet.getCellEditor().stopCellEditing(), "Enter must commit the typed date");
+		});
+		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "date edit did not commit");
+		// The same typed date yields this predecessor start in runRobotDateEdit (scheduled by the project).
+		assertEquals(utc("2026-06-06T08:00:00Z"), fixture.predecessor.getStart(), "the typed date must be committed once");
+	}
+
+	@Test
 	void robotInvalidDateRejectsInputAndPreservesOriginalValue() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(DependencyType.FS, 0L);

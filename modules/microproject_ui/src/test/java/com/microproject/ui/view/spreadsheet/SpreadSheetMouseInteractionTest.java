@@ -551,6 +551,33 @@ class SpreadSheetMouseInteractionTest {
 	}
 
 	@Test
+	void f2WhileEditingKeepsTheSameEditorOpenWithoutCommitting() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			int row = findRow(sheet, fixture.secondTask());
+			int column = findNameColumn(sheet);
+			String original = fixture.secondTask().getName();
+
+			sheet.handleTableMousePressed(mousePress(sheet, row, column, MouseEvent.BUTTON1, 1));
+			assertTrue(sheet.editActiveCell());
+			java.awt.Component editor = sheet.getEditorComponent();
+			assertNotNull(editor);
+			javax.swing.text.JTextComponent text = editor instanceof javax.swing.text.JTextComponent t ? t
+				: (javax.swing.text.JTextComponent) ((com.microproject.ui.view.spreadsheet.renderer.NameCellComponent) editor).getTextComponent();
+			text.setText("partial text");
+			text.setCaretPosition(0);
+
+			assertTrue(sheet.editActiveCell());
+
+			assertTrue(sheet.isEditing(), "a repeated F2 must not stop the active editor");
+			assertSame(editor, sheet.getEditorComponent(), "a repeated F2 must keep the same editor");
+			assertEquals(original, fixture.secondTask().getName(), "a repeated F2 must not commit the partial text");
+			assertEquals(text.getDocument().getLength(), text.getCaretPosition(), "the caret must move to the end");
+		});
+	}
+
+	@Test
 	void taskTableMoveIsUndoneByTheProjectUndoController() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			Fixture fixture = createFixture();
