@@ -75,6 +75,7 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 	@Test
 	void yearlessStartAndFinishStayInTheYearOfTheReferenceDate() throws Exception {
 		open();
+		// working days are typed, as a start on a weekend moves to Monday
 		// row 0 fixes the reference date 2026-12-01 for the rows below it
 		enter(0, "Field.start", "2026/12/01");
 		enter(0, "Field.finish", "2026/12/01");
@@ -82,8 +83,8 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		assertCell(1, "Field.start", "2026/11/30");
 		enter(1, "Field.finish", "12/4");
 		assertCell(1, "Field.finish", "2026/12/04");
-		enter(2, "Field.start", "11/15");
-		assertCell(2, "Field.start", "2026/11/15");
+		enter(2, "Field.start", "11/17");
+		assertCell(2, "Field.start", "2026/11/17");
 		enter(3, "Field.start", "1/5");
 		assertCell(3, "Field.start", "2026/01/05");
 	}
