@@ -58,6 +58,9 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleService;
 import com.microproject.schedule.criticalpath.CriticalPath;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -1466,6 +1469,57 @@ class DependencyServiceTest {
 		assertEquals(0, selected.getPredecessorList().size());
 		assertEquals(1, selected.getSuccessorList().size());
 		assertSame(outgoing, selected.getSuccessorList().iterator().next());
+	}
+
+	@Test
+	void finishLinkRecalculatesWithoutExceptionWhenSuccessorCalendarHasNoWorkingTime() throws Exception {
+		for (int type : new int[] { DependencyType.FF, DependencyType.SF }) {
+			Project project = createProject("finish-link-no-working-time-" + type);
+			NormalTask predecessor = new NormalTask(project);
+			NormalTask successor = new NormalTask(project);
+			project.connectTask(predecessor);
+			project.connectTask(successor);
+			long day = CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(2L * day);
+			successor.setDuration(day);
+			WorkingCalendar noWork = WorkingCalendar.getStandardBasedInstance();
+			for (int d = 0; d < 7; d++)
+				noWork.setWeekDay(d, new WorkDay());
+			successor.setWorkCalendar(noWork);
+			DependencyService.getInstance().newDependency(predecessor, successor, type, 0L, this);
+
+			project.recalculate();
+			project.recalculate();
+			assertTrue(successor.getStart() > 0L);
+		}
+	}
+
+	@Test
+	void finishLinkRecalculatesWithoutExceptionWhenSuccessorHoursEndBeforePredecessorFinish() throws Exception {
+		for (int type : new int[] { DependencyType.FF, DependencyType.SF }) {
+			Project project = createProject("finish-link-early-hours-" + type);
+			NormalTask predecessor = new NormalTask(project);
+			NormalTask successor = new NormalTask(project);
+			project.connectTask(predecessor);
+			project.connectTask(successor);
+			long day = CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(2L * day);
+			successor.setDuration(day);
+			WorkingCalendar early = WorkingCalendar.getStandardBasedInstance();
+			WorkDay shortDay = new WorkDay();
+			WorkingHours hours = new WorkingHours();
+			hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(9));
+			shortDay.setWorkingHours(hours);
+			for (int d = 1; d <= 5; d++)
+				early.setWeekDay(d, shortDay);
+			successor.setWorkCalendar(early);
+			DependencyService.getInstance().newDependency(predecessor, successor, type, 0L, this);
+
+			project.recalculate();
+			project.recalculate();
+			assertTrue(successor.getStart() > 0L);
+			assertTrue(successor.getEnd() >= successor.getStart());
+		}
 	}
 
 	private static Project createProject(String name) {
