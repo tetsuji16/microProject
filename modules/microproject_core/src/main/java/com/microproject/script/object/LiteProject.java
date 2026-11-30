@@ -26,82 +26,67 @@ package com.microproject.script.object;
 import java.io.Serializable;
 import java.util.List;
 
-/**
- * Project data used by script timelines.
- *
- * <p>Serialized inside script data: the class name, {@code serialVersionUID},
- * field layout, and list contents are persisted contract.
- */
-public class LiteProject implements Serializable {
-    static final long serialVersionUID = 1728302229211283L;
+public class LiteProject  implements Serializable{
+	static final long serialVersionUID = 1728302229211283L;
+	
+	public static final int DATA_UPDATE=0;
+	public static final int TIMESCALE_UPDATE=1;
+	
+	protected long id; //id was "root" in previous version
+	protected String name;
+	protected long s,e;
+	protected List tasks;
+	protected TimeIntervals intervals;
+	protected int type; //update type
 
-    public static final int DATA_UPDATE = 0;
-    public static final int TIMESCALE_UPDATE = 1;
+	public LiteProject() {
+	}
+	
+	public long getE() {
+		return e;
+	}
+	public void setE(long e) {
+		this.e = e;
+	}
+	public long getId() {
+		return id;
+	}
+	public void setId(long id) {
+		this.id = id;
+	}
+	public long getS() {
+		return s;
+	}
+	public void setS(long s) {
+		this.s = s;
+	}
+	public List getTasks() {
+		return tasks;
+	}
+	public void setTasks(List tasks) {
+		this.tasks = tasks;
+	}
+	public String getName() {
+		return name;
+	}
+	public void setName(String name) {
+		this.name = name;
+	}
 
-    protected long id; // id was "root" in previous version
-    protected String name;
-    protected long s, e;
-    protected List tasks;
-    protected TimeIntervals intervals;
-    protected int type; // update type
+	public TimeIntervals getIntervals() {
+		return intervals;
+	}
 
-    public LiteProject() {
-    }
+	public void setIntervals(TimeIntervals intervals) {
+		this.intervals = intervals;
+	}
 
-    public long getE() {
-        return e;
-    }
+	public int getType() {
+		return type;
+	}
 
-    public void setE(long e) {
-        this.e = e;
-    }
-
-    public long getId() {
-        return id;
-    }
-
-    public void setId(long id) {
-        this.id = id;
-    }
-
-    public long getS() {
-        return s;
-    }
-
-    public void setS(long s) {
-        this.s = s;
-    }
-
-    public List getTasks() {
-        return tasks;
-    }
-
-    public void setTasks(List tasks) {
-        this.tasks = tasks;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public TimeIntervals getIntervals() {
-        return intervals;
-    }
-
-    public void setIntervals(TimeIntervals intervals) {
-        this.intervals = intervals;
-    }
-
-    public int getType() {
-        return type;
-    }
-
-    public void setType(int type) {
-        this.type = type;
-    }
-
+	public void setType(int type) {
+		this.type = type;
+	}
+	
 }

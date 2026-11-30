@@ -25,38 +25,26 @@ package com.microproject.script.object;
 
 import java.io.Serializable;
 
-/**
- * Task link used by script timelines.
- *
- * <p>Serialized inside script data: the class name, {@code serialVersionUID},
- * and the field names {@code succ}, {@code type} are persisted contract.
- * Not integrated with the dependency model.
- */
-public class Link implements Serializable {
-    static final long serialVersionUID = 1728300111211283L;
-    protected long succ;
-    protected int type;
-
-    public Link(long succ, int type) {
-        super();
-        this.succ = succ;
-        this.type = type;
-    }
-
-    public long getSucc() {
-        return succ;
-    }
-
-    public void setSucc(long succ) {
-        this.succ = succ;
-    }
-
-    public int getType() {
-        return type;
-    }
-
-    public void setType(int type) {
-        this.type = type;
-    }
-
+public class Link  implements Serializable{
+	static final long serialVersionUID = 1728300111211283L;
+	protected long succ;
+	protected int type;
+	public Link(long succ, int type) {
+		super();
+		this.succ = succ;
+		this.type = type;
+	}
+	public long getSucc() {
+		return succ;
+	}
+	public void setSucc(long succ) {
+		this.succ = succ;
+	}
+	public int getType() {
+		return type;
+	}
+	public void setType(int type) {
+		this.type = type;
+	}
+	
 }
