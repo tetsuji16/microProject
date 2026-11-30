@@ -1,37 +1,54 @@
 # microProject
 
-**microProject** is a desktop project planning application for Windows, Linux,
-and macOS. It brings the task outline, schedule, dependencies, resources,
-progress, and Gantt chart together in one workspace, with an Office-style
-ribbon and keyboard-driven editing.
+**Plans, schedules, and progress — all in one view.**
 
-**microProject** は、タスク階層・日程・依存関係・リソース・進捗をガント
-チャートと同じ画面で扱うデスクトップ計画アプリです（[日本語の概要](#日本語)）。
+**microProject** is a free, open-source desktop project planning application
+for Windows, Linux, and macOS. It puts a task table and a Gantt chart side by
+side, so you can build and update your plan while you see the WBS,
+dependencies, resources, and progress on the same timeline.
+
+**microProject** は、タスク表と Gantt チャートを並べて編集できる、無料・
+オープンソースのデスクトップ計画アプリです（[日本語の説明](#日本語)）。
 
 [Download the latest release](https://github.com/tetsuji16/microProject/releases/latest) ·
-[Documentation and user guide](https://o-server.main.jp/micro-project/) ·
-[Compatibility roadmap](docs/msp-compatibility-roadmap.md)
+[Website and user guide](https://o-server.main.jp/micro-project/index-en.html) ·
+[Compatibility roadmap](docs/msp-compatibility-roadmap.md) ·
+[Sponsor on GitHub](https://github.com/sponsors/tetsuji16)
 
-![microProject commercial construction project plan in the Gantt view](docs/images/demo_gannt.png)
+Free (MIT License) · Java runtime included · No account needed
 
-*A commercial construction plan: the WBS task outline on the left, linked tasks,
-milestones, and parallel work streams on the shared Gantt timeline on the right.*
+![microProject showing a commercial building project: the task table on the left and the Gantt chart on the right](docs/images/site-gantt-en.png)
+
+*A commercial building project: the WBS task outline on the left, and linked
+tasks, milestones, and parallel work streams on the shared Gantt timeline on
+the right.*
 
 ## Features
 
-- **Task table and Gantt in one view** — edit a WBS outline in the spreadsheet
-  and see durations, links, milestones, and progress on the timeline.
-- **Scheduling** — dependencies, calendars, constraints, baselines, and
-  resource assignments with automatic rescheduling.
-- **Critical Chain (CCPM)** — preview and apply resource-aware leveling, view
-  the critical-chain network, and track project and feeding buffer consumption.
-- **Office-style desktop UI** — a ribbon modelled on current Microsoft 365
-  applications, Microsoft Project–style shortcut keys, Undo/Redo, printing, and
-  PDF output.
-- **Open file formats** — the native `.mpo` format, with import of Microsoft
-  Project `.mpp` and MPX files and exchange through Project XML and XLSX.
-- **Self-contained packages** — the Java runtime is bundled; no separate Java
+- **Task table and Gantt, always in sync** — edit the WBS outline in the table
+  and see dates, links, milestones, and progress on the Gantt chart instantly,
+  with no switching views.
+- **Automatic scheduling** — dependencies, working calendars, constraints,
+  baselines, and resource assignments drive automatic rescheduling.
+- **Critical Chain (CCPM)** — preview and apply resource-aware leveling, then
+  follow the critical-chain network and project and feeding buffer consumption
+  as the project moves.
+- **Feels like Office** — a Microsoft 365-style ribbon, Microsoft Project
+  shortcut keys, Undo/Redo, printing, and PDF output.
+- **Open file formats** — the native `.mpo` format, opening Microsoft Project
+  `.mpp` and MPX files, and exchange through Project XML and XLSX.
+- **Ready to run** — every package bundles the Java runtime; no separate Java
   installation is needed.
+
+## Critical Chain: see delays as buffer, not surprises
+
+Check the critical chain on a network diagram and follow project buffer
+consumption on a chart, so you know where to act first.
+
+| Critical chain network | Buffer status chart |
+|---|---|
+| ![Critical chain network diagram](docs/images/site-ccpm-network-en.png) | ![Buffer status chart with safe, caution, and action zones](docs/images/site-ccpm-buffer-en.png) |
+| The task flow that really sets the finish date, with resource limits considered. | Progress versus buffer consumption in safe, caution, and action zones. |
 
 ## Download
 
@@ -44,18 +61,39 @@ milestones, and parallel work streams on the shared Gantt timeline on the right.
 
 Windows is the reference platform. Linux and macOS packages are built from the
 same source, and platform-specific behavior is verified separately. The
-[documentation site](https://o-server.main.jp/micro-project/) always points at
-the newest stable package for each platform.
+[website](https://o-server.main.jp/micro-project/index-en.html) always points at the
+newest stable package for each platform.
+
+## Support microProject
+
+microProject is free, open-source software built by an independent developer.
+There are no ads in the app and no account is needed — anyone can use it.
+
+Sponsorship through [GitHub Sponsors](https://github.com/sponsors/tetsuji16)
+pays for development time and the test infrastructure that keeps quality high.
+Even the price of a coffee a month makes steady progress possible. Your support
+goes to:
+
+1. **Wider Microsoft Project compatibility** — views, commands, and file
+   support, one step at a time.
+2. **Stability and quality** — automated tests on three platforms and real GUI
+   checks.
+3. **Better Linux and macOS builds** — packages you can rely on beyond Windows.
+4. **Docs and translations** — more guides and samples, in more languages.
+
+Other help is welcome too: a ⭐ star on GitHub,
+[bug reports and feature requests](https://github.com/tetsuji16/microProject/issues),
+or simply telling others how you use it.
 
 ## File formats
 
 | Format | Role |
 |---|---|
 | `.mpo` (MPO) | Native format and default save format. Newer releases keep reading files from earlier supported releases. |
-| `.mpp` | Microsoft Project files — import only. Writing MPP is out of scope; save as `.mpo` instead. |
-| Project XML, XLSX | External interchange formats — open and save. |
-| MPX | Older Microsoft Project exchange format — import only. |
-| `.pod` | ProjectLibre's standard format — opens and saves, but CCPM settings are not stored; use `.mpo` to keep them. |
+| `.mpp` | Microsoft Project files — open only. Saving as MPP is out of scope; save as `.mpo` instead. |
+| Project XML, XLSX | Interchange formats — open and save. |
+| MPX | Older Microsoft Project exchange format — open only. |
+| `.pod` | Open and save. CCPM settings are not stored, so use `.mpo` when you use CCPM. |
 
 ## Microsoft Project compatibility
 
@@ -132,7 +170,7 @@ lower-case `microproject` spelling; see the
 | `modules/microproject_contrib` | Bundled third-party compatibility code |
 | `packaging` | Icons, licenses, file associations, installer resources |
 | `samples` | Sample projects for screenshots and manual checks |
-| `website` | Source of the [documentation site](https://o-server.main.jp/micro-project/) |
+| `website` | Source of the [website](https://o-server.main.jp/micro-project/) |
 
 The reports and exchange modules must not depend on the desktop UI or the
 application workflow; `.\gradlew.bat verifyIndependentBoundaries` enforces this.
@@ -147,7 +185,7 @@ Windows GUI acceptance runs in [gui-acceptance.yml](.github/workflows/gui-accept
   [GUI quality gate](docs/gui-quality-gate.md)
 - Stable release procedure: [docs/releasing.md](docs/releasing.md);
   prerelease route: [docs/trial-release-plan.md](docs/trial-release-plan.md)
-- Documentation publishing: [docs/site-publishing.md](docs/site-publishing.md)
+- Website publishing: [docs/site-publishing.md](docs/site-publishing.md)
 
 The release workflow packages the Windows MSI and portable ZIP for every stable
 release, and Linux x64 and macOS Apple Silicon ZIPs for major updates. A stable
@@ -157,33 +195,72 @@ GitHub shows each asset's SHA-256 digest. Update by installing a newer package.
 
 ## Development status
 
-microProject is being built through clean-room implementations based on
-documented Microsoft Project behavior and independent fixtures. That work is
-still in progress, so parts of the source tree still mix legacy, compatibility,
-and newly implemented code, and internal boundaries may change.
+microProject is built as a clean-room implementation from published
+specifications and original test data. That work is still in progress, so
+internal boundaries may change.
 
 ## License
 
-License texts and third-party notices are kept in
-[`packaging/licenses`](packaging/licenses). New and moved source files carry
-the MIT header `Copyright (c) 2026 microProject`.
+microProject is released under the MIT License. License texts and third-party
+notices are kept in [`packaging/licenses`](packaging/licenses) and ship with
+every package. New and moved source files carry the MIT header
+`Copyright (c) 2026 microProject`. Microsoft Project is a trademark of
+Microsoft Corporation.
 
 ## 日本語
 
-microProject は、タスク階層、日程、依存関係、リソース、進捗を Gantt チャートと
-同じ画面で管理するデスクトップ計画アプリです。Microsoft 365 風のリボン、
-Microsoft Project 形式のショートカット、CCPM（クリティカルチェーン）による
-バッファ管理、印刷・PDF 出力を備え、Java ランタイム同梱のパッケージで配布します。
+**計画も日程も進捗も、ひとつの画面で。**
+
+microProject は、タスク表と Gantt チャートを並べて編集できる、無料・オープン
+ソースのデスクトップアプリです。WBS、依存関係、リソース、進捗を同じタイム
+ラインで確かめながら、計画を立てて更新できます。
+
+無料（MIT ライセンス）· Java ランタイム同梱 · アカウント登録不要
+
+![microProject で商業ビル建設の計画を表示した画面。左にタスク表、右に Gantt チャート](docs/images/site-gantt-ja.png)
+
+### 主な機能
+
+- **タスク表と Gantt が常に同期** — WBS のアウトラインを表で編集すると、日程、
+  リンク、マイルストーン、進捗がすぐ Gantt に反映されます。
+- **自動スケジューリング** — 依存関係、稼働日カレンダー、制約、ベースライン、
+  リソースの割り当てをもとに、日程を自動で計算し直します。
+- **CCPM（クリティカルチェーン）** — リソースの競合を考えた平準化をプレビュー
+  してから適用し、ネットワーク図とバッファの消費を追跡できます。
+- **Office と同じ操作感** — Microsoft 365 風のリボン、Microsoft Project と同じ
+  ショートカット、元に戻す／やり直し、印刷と PDF 出力に対応しています。
+
+| クリティカルチェーン ネットワーク | バッファ状況グラフ |
+|---|---|
+| ![クリティカルチェーンのネットワーク図](docs/images/site-ccpm-network-ja.png) | ![安全・注意・対策が必要の 3 段階で示したバッファ状況グラフ](docs/images/site-ccpm-buffer-ja.png) |
+| 資源の制約まで考えた、本当に終了日を決めているタスクの流れ。 | 進捗率とバッファ消費率を、安全・注意・対策が必要の 3 段階で表示。 |
+
+### ダウンロードと使い方
 
 - **ダウンロード**: [最新リリース](https://github.com/tetsuji16/microProject/releases/latest)
-  （Windows MSI / Portable ZIP。Linux x64・macOS Apple Silicon は大きな更新時に提供）
-- **使い方**: [オンラインヘルプ・ダウンロード案内](https://o-server.main.jp/micro-project/)
-- **ファイル形式**: `.mpo`（MPO）が正式なネイティブ形式かつ標準の保存形式です。
-  Microsoft Project の `.mpp` と MPX は読込のみ対応（MPP 書出しは対象外）。
-  Project XML と XLSX は読込・保存の両方に対応します。`.pod` は ProjectLibre の標準形式で、開いて保存できますが CCPM 設定は保存されません。
-- **互換性**: スタンドアロンの Microsoft Project デスクトップとの完全互換を目標に
-  していますが、まだ達成していません。Project Server、PWA、Project Online、
-  Microsoft Planner のクラウド連携と、VBA / マクロ、COM、VSTO、Office アドインは
-  対象外です。
-- **開発状況**: 公開仕様と独自のテストデータに基づくクリーンルーム実装を
-  進めています。
+  （Windows MSI / ポータブル ZIP。Linux x64・macOS Apple Silicon は大きな更新時に提供）。
+  どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
+- **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/)
+- **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
+  Microsoft Project の `.mpp` と MPX は開くのみ対応です（MPP での保存は対象外）。
+  Project XML と XLSX は開いて保存できます。`.pod` は開いて保存できますが、
+  CCPM の設定は保存されないため、CCPM を使う場合は `.mpo` で保存してください。
+- **互換性**: スタンドアロンの Microsoft Project デスクトップ版との互換を目標に
+  していますが、まだ完全な互換は達成していません。Project Server、PWA、
+  Project Online、Microsoft Planner のクラウド連携と、VBA／マクロ、COM、VSTO、
+  Office アドインは対象外です。
+- **開発状況**: 公開仕様と独自のテストデータにもとづくクリーンルーム実装で
+  開発しています。
+
+### microProject を支援する
+
+microProject は個人で開発している、無料のオープンソース ソフトウェアです。
+アプリに広告はなく、アカウント登録も不要で、誰でも自由に使えます。
+
+[GitHub Sponsors](https://github.com/sponsors/tetsuji16) での支援は、開発の
+時間と、品質を守るための検証環境に充てます。月 1 回のコーヒー 1 杯分からでも、
+継続して開発を続ける大きな力になります。
+
+金銭以外の応援も歓迎します。GitHub での ⭐ Star、
+[不具合の報告や要望](https://github.com/tetsuji16/microProject/issues)、
+使ってみた感想の共有も、開発の大きな助けになります。
