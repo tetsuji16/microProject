@@ -97,27 +97,55 @@ or simply telling others how you use it.
 
 ## Microsoft Project compatibility
 
-microProject's goal is compatibility with the standalone **Microsoft Project
-desktop** application: scheduling semantics, views, commands, keyboard and
-mouse interaction, and project files. **That goal is not yet achieved**; the
-milestones below are tracked publicly.
+microProject aims to work like the standalone **Microsoft Project desktop**
+application: the same scheduling results, views, ribbon commands, keyboard and
+mouse behavior, and files. Each behavior is checked against Microsoft's
+published documentation, and the app is tested in English and Japanese at
+several display scales on Windows.
 
-| Gate | Scope | Status |
-|---|---|---|
-| M0 | Target and complete coverage inventory | Open — [#792](https://github.com/tetsuji16/microProject/issues/792) |
-| M1 | Current Office-style ribbon visuals | Open — [#793](https://github.com/tetsuji16/microProject/issues/793) |
-| M2 | Offline desktop workflow parity | Open — [#794](https://github.com/tetsuji16/microProject/issues/794) |
-| M3 | MPP reading and other file interoperability (MPP writing out of scope) | Open — [#796](https://github.com/tetsuji16/microProject/issues/796) |
-| M4 | Microsoft Project-specific automation and extensions | Excluded by product scope — [#797](https://github.com/tetsuji16/microProject/issues/797) |
-| M5 | Release compatibility acceptance | Open — [#795](https://github.com/tetsuji16/microProject/issues/795) |
+**Where it stands (v0.1, November 2026):** the six compatibility release gates,
+M0 to M5, have all passed for their defined scope. These gates cover the
+coverage inventory, ribbon visuals, the offline desktop workflow, file
+interoperability, the automation scope decision, and release acceptance. This
+is a solid working baseline, **not full feature parity**: work continues on the
+items listed below.
 
-Out of scope: Project Server, Project Web App, Project Online, Microsoft
-Planner and other cloud sign-in or synchronization; VBA/macros, COM, VSTO, and
-Microsoft Office add-ins. Local files, linked/master projects, shared
-resources, offline collaboration, and microProject's own automation and
-extensions remain in scope. See the [compatibility goal](docs/msp-compatibility-goal.md),
-the [roadmap](docs/msp-compatibility-roadmap.md), and the
-[ribbon command inventory](docs/MSP_STANDARD_COMMAND_INVENTORY.md).
+### What already works like Microsoft Project
+
+| Area | Status |
+|---|---|
+| Scheduling | Finish-to-start, start-to-start, finish-to-finish, and start-to-finish links with lead and lag; working calendars and exceptions; constraints; baselines; resource assignments and leveling; Update Project; Split Task. |
+| Views | Gantt Chart, Tracking Gantt, Task Sheet, Task Usage, Resource Sheet, Resource Usage, Resource Graph, Network Diagram, Calendar, Timeline, and Team Planner. |
+| Ribbon | Core tabs, groups, and commands in Microsoft Project order, the contextual **Format** tab for each view, KeyTips for keyboard access, and a Quick Access Toolbar. |
+| Editing | Undo/Redo, Microsoft Project shortcut keys, text styles, row heights for wrapped text, the Project Summary Task row, the Assignment Information dialog, and manual box positions in the Network Diagram. |
+| Files | Opens `.mpp` files (tested with the Project 98 to Project 2010-and-later file families); opens MPX; opens and saves Project XML (MSPDI) and XLSX. |
+
+### In progress
+
+| Work | Issue |
+|---|---|
+| Task Form, Task Details Form, and Resource Form as split-view panes | [#1298](https://github.com/tetsuji16/microProject/issues/1298) |
+| Drawings on the Gantt chart and the Drawing tools | [#1416](https://github.com/tetsuji16/microProject/issues/1416) |
+| Per-column Wrap Text and its ribbon command | [#1287](https://github.com/tetsuji16/microProject/issues/1287) |
+| Project Summary Task ribbon check box, saved per view | [#1285](https://github.com/tetsuji16/microProject/issues/1285) |
+| Network Diagram multi-select and Align | [#1289](https://github.com/tetsuji16/microProject/issues/1289) |
+| Split tasks with several work segments in MPP and XML exchange | [#1168](https://github.com/tetsuji16/microProject/issues/1168) |
+| Reports, report tools, and Timeline formatting | [#942](https://github.com/tetsuji16/microProject/issues/942), [#366](https://github.com/tetsuji16/microProject/issues/366) |
+| Remaining ribbon tool tabs (reports, agile boards) | [#1180](https://github.com/tetsuji16/microProject/issues/1180) |
+
+### Out of scope
+
+- Saving as `.mpp`. microProject saves in its own `.mpo` format.
+- Project Server, Project Web App, Project Online, Microsoft Planner, and other
+  cloud sign-in or synchronization.
+- VBA/macros, COM, VSTO, and Microsoft Office add-ins.
+
+Local files, linked/master projects, shared resources, offline collaboration,
+and microProject's own automation and extensions remain in scope. Details: the
+[compatibility goal](docs/msp-compatibility-goal.md), the
+[roadmap](docs/msp-compatibility-roadmap.md), the
+[ribbon command inventory](docs/MSP_STANDARD_COMMAND_INVENTORY.md), and the
+[file format inventory](docs/msp-exchange-format-inventory.md).
 
 ## Build from source
 
@@ -245,12 +273,35 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   Microsoft Project の `.mpp` と MPX は開くのみ対応です（MPP での保存は対象外）。
   Project XML と XLSX は開いて保存できます。`.pod` は開いて保存できますが、
   CCPM の設定は保存されないため、CCPM を使う場合は `.mpo` で保存してください。
-- **互換性**: スタンドアロンの Microsoft Project デスクトップ版との互換を目標に
-  していますが、まだ完全な互換は達成していません。Project Server、PWA、
-  Project Online、Microsoft Planner のクラウド連携と、VBA／マクロ、COM、VSTO、
-  Office アドインは対象外です。
 - **開発状況**: 公開仕様と独自のテストデータにもとづくクリーンルーム実装で
   開発しています。
+
+### Microsoft Project との互換性
+
+スタンドアロンの Microsoft Project デスクトップ版と同じように使えることを目標に、
+スケジューリングの結果、ビュー、リボンのコマンド、キーボードとマウスの操作、
+ファイルを整えています。動作は Microsoft が公開している仕様と照らし合わせて
+確かめ、Windows で日本語と英語、複数の表示倍率で試験しています。
+
+**現状（v0.1、2026 年 11 月）**: 互換性のリリース判定（M0〜M5）は、決めた範囲で
+すべて通過しました。完全な互換ではなく、次の作業を続けています。
+
+- **できること**: FS・SS・FF・SF の依存関係とラグ、稼働日カレンダー、制約、
+  ベースライン、リソースの平準化、プロジェクトの更新、タスクの分割。Gantt チャート、
+  ガント（進捗管理）、タスク配分状況、リソース シート、リソース配分状況、リソース
+  グラフ、ネットワーク図、カレンダー、タイムライン、チームプランナー。
+  Microsoft Project と同じ順序のタブ・グループ・コマンド、ビューごとの
+  「書式」タブ、KeyTips、クイック アクセス ツール バー。`.mpp` を開く（Project 98
+  から 2010 以降のファイル形式で試験）、MPX を開く、Project XML・XLSX を開いて保存する。
+- **進めている作業**: タスク フォームとリソース フォーム（[#1298](https://github.com/tetsuji16/microProject/issues/1298)）、
+  Gantt の図形描画（[#1416](https://github.com/tetsuji16/microProject/issues/1416)）、
+  列ごとの折り返し（[#1287](https://github.com/tetsuji16/microProject/issues/1287)）、
+  ネットワーク図の整列（[#1289](https://github.com/tetsuji16/microProject/issues/1289)）、
+  複数区間に分割したタスクの MPP・XML 交換（[#1168](https://github.com/tetsuji16/microProject/issues/1168)）、
+  レポートとタイムラインの書式（[#942](https://github.com/tetsuji16/microProject/issues/942)、[#366](https://github.com/tetsuji16/microProject/issues/366)）、
+  残りのリボンのツール タブ（[#1180](https://github.com/tetsuji16/microProject/issues/1180)）。
+- **対象外**: `.mpp` での保存、Project Server・PWA・Project Online・Microsoft
+  Planner のクラウド連携、VBA／マクロ、COM、VSTO、Office アドイン。
 
 ### microProject を支援する
 
