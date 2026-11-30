@@ -4850,7 +4850,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 				public void afterExport(Project exportedProject, String exportedFileName) {
 					if (frame != null) {
-						frame.statusBar.setMessage("Exported to " + exportedFileName);
+						frame.statusBar.setMessage(java.text.MessageFormat.format(
+							com.microproject.ui.dialog.UsabilityStrings.text("file.exported"), exportedFileName));
 					}
 				}
 
