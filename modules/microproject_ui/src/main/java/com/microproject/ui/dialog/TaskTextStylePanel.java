@@ -27,8 +27,8 @@ import java.awt.Component;
 
 import javax.swing.JComponent;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.ui.view.gantt.BarColorField;
 import com.microproject.model.task.Task;
