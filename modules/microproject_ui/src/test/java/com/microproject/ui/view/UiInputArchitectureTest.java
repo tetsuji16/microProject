@@ -25,16 +25,43 @@ package com.microproject.ui.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
 class UiInputArchitectureTest {
+	/**
+	 * Every owner the inventory must keep naming. Removing one from the document
+	 * silently drops that surface from the audit, so the set is pinned here.
+	 */
+	private static final List<String> DOCUMENTED_INPUT_OWNERS = List.of(
+		"input/PopupTriggerController.java",
+		"frame/GraphicManager.java",
+		"ribbon/ModernRibbonPanel.java",
+		"dialog/AbstractDialog.java",
+		"util/PopupDialogSupport.java",
+		"view/spreadsheet/SpreadSheet.java",
+		"view/spreadsheet/common/CommonSpreadSheet.java",
+		"view/spreadsheet/common/SpreadSheetRowHeader.java",
+		"view/spreadsheet/common/SpreadSheetCorner.java",
+		"view/spreadsheet/selection/event/HeaderMouseListener.java",
+		"view/spreadsheet/editor/DateEditor.java",
+		"view/chart/ChartCorner.java",
+		"view/graph/GraphInteractor.java",
+		"view/gantt/GanttInteractor.java",
+		"view/views/synchro/ScrollPaneSynchronizer.java");
+
 	@Test
 	void spreadsheetPackageDoesNotContainAnIndependentKeyboardInputSandbox() throws Exception {
 		Path sourceRoot = findProjectRoot().resolve(
@@ -82,6 +109,138 @@ class UiInputArchitectureTest {
 		List<String> withDefault = sourcesMatching(Pattern.quote("getRootPane().setDefaultButton("));
 		assertEquals(List.of(), dialogs.stream().filter(path -> !withDefault.contains(path)).toList(),
 			"FlatLafDialog boxes without a default button for Enter");
+	}
+
+	/**
+	 * #414: each data surface keeps the mouse-listener count that was reviewed here.
+	 * A second registration on the same surface makes dispatch order decide which
+	 * handler wins, which is how the task table and Gantt bugs were reintroduced
+	 * before. The count is per file, so a surface with two reviewed gesture families
+	 * (the column header popup and the column-resize tracker) is recorded as 2.
+	 */
+	@Test
+	void everyDataSurfaceKeepsItsReviewedMouseListenerCount() throws Exception {
+		Map<String, String> expected = new LinkedHashMap<>();
+		// The sheet body handles press/release/click/drag by overriding
+		// processMouseEvent, so the only listeners here are the column-header ones.
+		expected.put("view/spreadsheet/SpreadSheet.java", "add=2 motion=0");
+		expected.put("view/spreadsheet/common/SpreadSheetRowHeader.java", "add=1 motion=1");
+		expected.put("view/spreadsheet/common/SpreadSheetCorner.java", "add=1 motion=0");
+		expected.put("view/chart/ChartCorner.java", "add=1 motion=0");
+		expected.put("view/graph/GraphInteractor.java", "add=1 motion=1");
+		expected.put("view/gantt/GanttInteractor.java", "add=0 motion=0");
+		List<String> actual = new ArrayList<>();
+		for (String surface : expected.keySet())
+			actual.add(surface + " add=" + countOccurrences(surface, "\\baddMouseListener\\s*\\(")
+				+ " motion=" + countOccurrences(surface, "\\baddMouseMotionListener\\s*\\("));
+		assertEquals(expected.entrySet().stream().map(entry -> entry.getKey() + " " + entry.getValue()).toList(),
+			actual, "a data surface gained or lost a mouse gesture owner; update docs/ui-input-routes.md");
+	}
+
+	/**
+	 * #414: a corner popup is detected with isPopupTrigger() on press and release,
+	 * not with a right-button test, so release-triggering platforms and macOS
+	 * Ctrl+click reach the same single route.
+	 */
+	@Test
+	void cornerPopupsUseTheSharedPopupTriggerController() throws Exception {
+		for (String corner : List.of("view/spreadsheet/common/SpreadSheetCorner.java",
+				"view/chart/ChartCorner.java")) {
+			String source = readUiSource(corner);
+			assertTrue(source.contains("popupTriggers.mousePressed(e)"),
+				corner + " must ask the shared controller whether the press triggers the popup");
+			assertTrue(source.contains("popupTriggers.mouseReleased(e)"),
+				corner + " must also ask the shared controller on release");
+			assertTrue(source.contains("PopupTriggerController.ReleaseOutcome.SHOW"),
+				corner + " must act on the controller's SHOW outcome rather than on its own test");
+			assertFalse(source.contains("isRightMouseButton"),
+				corner + " must not gate the popup on the right button; that misses Ctrl+click");
+		}
+	}
+
+	/** #414: the inventory is only useful while every owner it names still exists and is still named. */
+	@Test
+	void documentedInputRouteOwnersExist() throws Exception {
+		Path root = findProjectRoot();
+		String doc = Files.readString(root.resolve("docs/ui-input-routes.md"));
+		Matcher matcher = Pattern.compile("`([^`]+\\.java)`").matcher(doc);
+		Set<String> named = new LinkedHashSet<>();
+		List<String> missing = new ArrayList<>();
+		while (matcher.find()) {
+			named.add(matcher.group(1));
+			if (!Files.isRegularFile(uiSourceRoot(root).resolve(matcher.group(1))))
+				missing.add(matcher.group(1));
+		}
+		assertEquals(List.of(), missing, "docs/ui-input-routes.md names a class that no longer exists");
+		assertTrue(named.containsAll(DOCUMENTED_INPUT_OWNERS),
+			"docs/ui-input-routes.md dropped an owner: " + difference(DOCUMENTED_INPUT_OWNERS, named));
+	}
+
+	/**
+	 * #414: Escape and F1 are declared once, in AbstractDialog, and routed through
+	 * the shared PopupDialogSupport binder rather than bound locally.
+	 */
+	@Test
+	void dialogEscapeAndHelpAreDeclaredOnlyInAbstractDialog() throws Exception {
+		assertEquals(List.of("dialog/AbstractDialog.java"), sourcesMatchingUnder("dialog", "VK_ESCAPE|VK_F1"),
+			"a dialog that binds Escape or F1 locally would shadow the shared root-pane binding");
+		String source = readUiSource("dialog/AbstractDialog.java");
+		for (String stroke : List.of("escapeStroke", "enterStroke", "f1Stroke"))
+			assertTrue(source.contains("PopupDialogSupport.bindRootPaneAction(rootPane, " + stroke),
+				"AbstractDialog must bind " + stroke + " through the shared PopupDialogSupport binder");
+	}
+
+	/**
+	 * #414: the Gantt press test looks like a redundant right-button check next to the
+	 * shared controller, and removing it would regress platforms that trigger the popup
+	 * on release: nothing would select the bar before the menu opened. It must keep
+	 * selecting on press and must not dispatch the popup itself.
+	 */
+	@Test
+	void ganttPopupGestureSelectsOnPressAndLeavesDispatchToTheSharedController() throws Exception {
+		String source = readUiSource("view/gantt/GanttInteractor.java");
+		assertTrue(source.contains("SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()"),
+			"GanttInteractor.mousePressed must keep the context-menu gesture test on press");
+		assertFalse(source.contains("showPopup("),
+			"GanttInteractor must leave the single popup dispatch to GraphInteractor's PopupTriggerController");
+		int branch = source.indexOf("SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()");
+		int select = source.indexOf("select(e.getX(), e.getY());", branch);
+		int delegate = source.indexOf("super.mousePressed(e);", branch);
+		assertTrue(select > branch && delegate > select,
+			"the gesture branch must select the bar before delegating the press");
+	}
+
+	private static List<String> sourcesMatchingUnder(String relativeDir, String regex) throws Exception {
+		Pattern pattern = Pattern.compile(regex);
+		Path sourceRoot = uiSourceRoot(findProjectRoot());
+		try (var files = Files.walk(sourceRoot.resolve(relativeDir))) {
+			List<String> matches = new ArrayList<>();
+			for (Path path : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+				if (pattern.matcher(Files.readString(path)).find())
+					matches.add(sourceRoot.relativize(path).toString().replace('\\', '/'));
+			}
+			return matches;
+		}
+	}
+
+	private static List<String> difference(List<String> required, Set<String> present) {
+		return required.stream().filter(owner -> !present.contains(owner)).toList();
+	}
+
+	private static int countOccurrences(String relativePath, String regex) throws Exception {
+		Matcher matcher = Pattern.compile(regex).matcher(readUiSource(relativePath));
+		int count = 0;
+		while (matcher.find())
+			count++;
+		return count;
+	}
+
+	private static String readUiSource(String relativePath) throws Exception {
+		return Files.readString(uiSourceRoot(findProjectRoot()).resolve(relativePath));
+	}
+
+	private static Path uiSourceRoot(Path projectRoot) {
+		return projectRoot.resolve("modules/microproject_ui/src/main/java/com/microproject/ui");
 	}
 
 	private static List<String> sourcesMatching(String regex) throws Exception {
