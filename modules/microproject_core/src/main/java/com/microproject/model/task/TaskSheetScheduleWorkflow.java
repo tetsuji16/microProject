@@ -175,6 +175,17 @@ public final class TaskSheetScheduleWorkflow {
 		// a date entered without a time starts at the default start time of that day
 		long normalizedStart = calendar.adjustInsideCalendar(CalendarOption.getInstance().makeValidStart(start, false), false);
 		long duration = Duration.millis(task.getDuration());
+		if (!normalTask.isManuallyScheduled() && task.getProject() != null) {
+			// Document-derived compatibility rule (Microsoft Project, "Change a task duration"):
+			// a typed Start is a Start No Earlier Than constraint, so a predecessor link that
+			// allows only a later start still wins.  The dates come from the schedule calculation.
+			// https://support.microsoft.com/en-us/project/change-a-task-duration
+			updateStartConstraint(task, normalizedStart);
+			normalTask.durationPinnedByScheduleEdit = false;
+			task.getProject().recalculate();
+			normalTask.markAllDependentTasksAsNeedingRecalculation(true);
+			return;
+		}
 		// the finish is the end of the last working period, not the start of the next one
 		long normalizedEnd = (duration == 0L) ? normalizedStart : calendar.add(normalizedStart, duration, true);
 		if (!hasAssignedWork(normalTask)) {
