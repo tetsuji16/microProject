@@ -102,7 +102,7 @@ class TaskF2DateTailEditGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "Enter did not commit the date");
 		settleEdt();
 		// Finish: the full application ignores the committed finish (the cell keeps drawing the old date); that
-		// scheduling result is tracked in a separate issue, so only the editing behaviour is asserted for Finish.
+		// scheduling result is tracked in #1691, so only the editing behaviour is asserted for Finish.
 		if ("Field.finish".equals(fieldId))
 			return;
 		String[] parts = typedText.split("/");
@@ -161,7 +161,7 @@ class TaskF2DateTailEditGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "Enter did not commit the date");
 		settleEdt();
 		// Finish: the full application leaves the stored finish unchanged for a task whose start was set through
-		// Task.setStart (SNLT constraint); that scheduling result is tracked outside #1650, so only the editing
+		// Task.setStart (SNLT constraint); that scheduling result is tracked in #1691, so only the editing
 		// behaviour (caret, selection, Backspace, typed digits, Enter ends the edit) is asserted for Finish.
 		if ("Field.finish".equals(fieldId))
 			return;
