@@ -1387,7 +1387,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					localized("FileBackstage.info.description." + specification.getId())));
 		}
 		return new BackstageInfoPage(projectName, projectPath, commands,
-				currentBackstageProperties(project), this::openProjectInformationFromBackstage, this::localized);
+				currentBackstageProperties(project), this::openProjectInformationFromBackstage,
+				key -> localized("FileBackstage.info." + key));
 	}
 
 	/** Reads the active document's fields without changing the model. */
