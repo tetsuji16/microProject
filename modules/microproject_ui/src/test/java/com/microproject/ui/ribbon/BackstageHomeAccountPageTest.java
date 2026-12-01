@@ -115,6 +115,14 @@ class BackstageHomeAccountPageTest {
 			theme.setSelectedIndex(1);
 			assertEquals(List.of(true), themes, "selecting Dark calls the existing theme application API");
 
+			// The page fills a tall Backstage detail pane; the selector must stay one line high, not fill it.
+			page.setSize(900, 900);
+			layoutTree(page);
+			assertEquals(theme.getPreferredSize().height, theme.getHeight(),
+					"the theme selector must keep its natural height in a tall page");
+			assertTrue(theme.getWidth() <= theme.getPreferredSize().width,
+					"the theme selector must not stretch across the page");
+
 			String allText = String.join(" ", texts(page)).toLowerCase(Locale.ROOT);
 			for (String forbidden : FORBIDDEN_ACCOUNT_TEXT)
 				assertFalse(allText.contains(forbidden), "Account must not offer " + forbidden + ": " + allText);
@@ -177,6 +185,12 @@ class BackstageHomeAccountPageTest {
 
 	private static String label(String key) {
 		return key.substring(key.lastIndexOf('.') + 1).replace("theme.light", "Light").replace("theme.dark", "Dark");
+	}
+
+	private static void layoutTree(Component component) {
+		component.doLayout();
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) layoutTree(child);
 	}
 
 	private static JComponent named(Component root, String name) {
