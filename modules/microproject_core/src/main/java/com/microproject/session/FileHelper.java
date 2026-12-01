@@ -103,9 +103,20 @@ public class FileHelper {
 		return fileName;
 	}
 
+    /**
+     * Returns the index of the dot that starts the extension of the last path element,
+     * or -1 when that element has none. Dots in folder names and a leading dot
+     * (as in {@code .hidden}) do not count.
+     */
+    public static int extensionSeparatorIndex(String fileName) {
+		if (fileName == null) return -1;
+		int nameStart = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1;
+		int i = fileName.lastIndexOf('.');
+		return i > nameStart ? i : -1;
+    }
     public static String getFileExtension(String fileName) {
 		if (fileName == null) return null;
-        int i=fileName.lastIndexOf('.');
+        int i=extensionSeparatorIndex(fileName);
 		if (i>0&&i<fileName.length()-1) return fileName.substring(i+1).toLowerCase(Locale.ROOT);
         return null;
     }
@@ -119,7 +130,7 @@ public class FileHelper {
     }
     public static String changeFileExtension(String fileName,String extension) {
     	if( fileName==null) return null;
-        int i=fileName.lastIndexOf('.');
+        int i=extensionSeparatorIndex(fileName);
         if (i<=0) return fileName+"."+extension;
         else return fileName.substring(0,i)+"."+extension;
     }
