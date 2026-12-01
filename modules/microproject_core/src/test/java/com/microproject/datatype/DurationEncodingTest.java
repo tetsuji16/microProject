@@ -60,6 +60,12 @@ class DurationEncodingTest {
 		assertEquals(input.length(), position.getIndex());
 	}
 
+	@Test
+	void parseOutOfRangeDurationReturnsNullInsteadOfThrowing() {
+		assertEquals(null, DurationFormat.getInstance().parseObject("10000000000d", new ParsePosition(0)));
+		assertEquals(null, DurationFormat.getInstance().parseObject("99999999999999999999 days", new ParsePosition(0)));
+	}
+
     @Test
     void temporalUnitsRoundTripWithinOneMillisecondPrecision() {
 		int[] units = {TimeUnit.MINUTES, TimeUnit.HOURS, TimeUnit.DAYS,
