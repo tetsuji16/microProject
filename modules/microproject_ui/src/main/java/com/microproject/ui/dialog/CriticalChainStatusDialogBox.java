@@ -76,44 +76,20 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		installUndoRedoBindings();
 
 		CriticalChainService service = new CriticalChainService();
-		CriticalChainService.Settings settings = service.findSettings(project);
-		if (settings == null || !settings.isEnabled() || service.findBaseline(project) == null) {
-			analysisContent.add(new JLabel(UsabilityStrings.text("ccpm.noAppliedPlan")), BorderLayout.CENTER);
-			add(analysisContent, BorderLayout.CENTER);
-		} else {
-			analysisContent.add(new JLabel(UsabilityStrings.text("ccpm.loading")), BorderLayout.CENTER);
-			add(analysisContent, BorderLayout.CENTER);
-			loadAnalysis(service, project, surface, analysisContent);
+		boolean configured = hasAppliedPlan(service, project);
+		add(analysisContent, BorderLayout.CENTER);
+		if (!embeddedNetwork) {
+			analysisContent.add(new JLabel(UsabilityStrings.text(configured ? "ccpm.loading" : "ccpm.noAppliedPlan")),
+				BorderLayout.CENTER);
+			if (configured) loadAnalysis(service, project, surface, analysisContent);
 		}
 
 		JButton close = createCloseButton();
-		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
-		boolean hasAppliedPlan = hasAppliedPlan(service, project);
-		if (!hasAppliedPlan) {
-			JButton configure = new JButton(UsabilityStrings.text("ccpm.configure"));
-			configure.setToolTipText(UsabilityStrings.text("ccpm.configureTooltip"));
-			configure.getAccessibleContext().setAccessibleDescription(
-				UsabilityStrings.text("ccpm.configureTooltip"));
-			configure.addActionListener(event -> openSettingsAndReturn(owner, project, surface));
-			configure.addMouseListener(new java.awt.event.MouseAdapter() {
-				@Override public void mousePressed(java.awt.event.MouseEvent event) {
-					if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isDisplayable())
-						openSettingsAndReturn(owner, project, surface);
-				}
-				@Override public void mouseReleased(java.awt.event.MouseEvent event) {
-					if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isDisplayable())
-						openSettingsAndReturn(owner, project, surface);
-				}
-			});
-			PhysicalButtonRoute.install(this, configure, () -> openSettingsAndReturn(owner, project, surface), () -> settingsOpening);
-			buttons.add(configure);
-		}
-		if (hasAppliedPlan) {
-			JButton csv = new JButton("CSV");
-			csv.addActionListener(event -> exportReport(project, false));
-			JButton html = new JButton("HTML");
-			html.addActionListener(event -> exportReport(project, true));
-			buttons.add(csv); buttons.add(html);
+		getRootPane().setDefaultButton(close);
+		if (!configured && !embeddedNetwork)
+			buttons.add(createConfigureButton(owner, project, surface));
+		if (configured && !embeddedNetwork) {
+			addExportButtons();
 			if (surface == Surface.BUFFER_STATUS && project != null && !project.isReadOnly()) {
 				retractObservation = new JButton(UsabilityStrings.text("ccpm.retractObservation"));
 				retractObservation.setActionCommand(MenuActionConstants.ACTION_CCPM_BUFFER_OBSERVATION_RETRACT);
@@ -166,7 +142,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		return settings != null && settings.isEnabled() && service.findBaseline(project) != null;
 	}
 
-	private void refreshEmbeddedNetwork() {
+	public void refreshEmbeddedNetwork() {
 		if (embeddedNetworkClosed) return;
 		if (analysisWorker != null) analysisWorker.cancel(true);
 		CriticalChainService service = new CriticalChainService();
@@ -177,12 +153,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		analysisContent.repaint();
 		buttons.removeAll();
 		if (configured) {
-			JButton csv = new JButton("CSV");
-			csv.addActionListener(event -> exportReport(project, false));
-			JButton html = new JButton("HTML");
-			html.addActionListener(event -> exportReport(project, true));
-			buttons.add(csv);
-			buttons.add(html);
+			addExportButtons();
 		} else {
 			buttons.add(createConfigureButton(owner, project, surface));
 		}
@@ -192,11 +163,21 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (configured) loadAnalysis(service, project, surface, analysisContent);
 	}
 
+	private void addExportButtons() {
+		JButton csv = new JButton("CSV");
+		csv.addActionListener(event -> exportReport(project, false));
+		JButton html = new JButton("HTML");
+		html.addActionListener(event -> exportReport(project, true));
+		buttons.add(csv);
+		buttons.add(html);
+	}
+
 	private JButton createConfigureButton(Frame owner, Project project, Surface surface) {
 		JButton configure = new JButton(UsabilityStrings.text("ccpm.configure"));
 		configure.setToolTipText(UsabilityStrings.text("ccpm.configureTooltip"));
 		configure.getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("ccpm.configureTooltip"));
 		configure.addActionListener(event -> openSettingsAndReturn(owner, project, surface));
+		if (embeddedNetwork) return configure;
 		configure.addMouseListener(new java.awt.event.MouseAdapter() {
 			@Override public void mousePressed(java.awt.event.MouseEvent event) {
 				if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isDisplayable())
@@ -247,6 +228,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			if (project != null && embeddedNetwork) {
 				settingsOpening = false;
 				refreshEmbeddedNetwork();
+				if (buttons.isShowing())
+					buttons.getComponent(0).requestFocusInWindow();
 			} else if (project != null) {
 				new CriticalChainStatusDialogBox(owner, project, surface, false).setVisible(true);
 			}
@@ -383,7 +366,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			if (html) reports.writeHtml(java.nio.file.Path.of(selectedFile), project.getName(), history);
 			else reports.writeCsv(java.nio.file.Path.of(selectedFile), history);
 		} catch (java.io.IOException exception) {
-			javax.swing.JOptionPane.showMessageDialog(this, exception.getMessage(), "CCPM report", javax.swing.JOptionPane.ERROR_MESSAGE);
+			javax.swing.JOptionPane.showMessageDialog(embeddedNetwork ? owner : this, exception.getMessage(), "CCPM report", javax.swing.JOptionPane.ERROR_MESSAGE);
 		}
 	}
 }
