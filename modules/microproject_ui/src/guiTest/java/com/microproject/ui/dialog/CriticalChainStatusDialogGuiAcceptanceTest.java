@@ -211,7 +211,8 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		ResourceLevelingDialogBox settings = findResourceLevelingDialog();
 		click(robot, findButton(settings, UsabilityStrings.text("common.close")));
 		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "closing CCPM settings did not return to the network view");
-		assertTrue(configure.isShowing(), "the unconfigured network must remain available after settings cancel");
+		assertTrue(findButton(activeView[0], UsabilityStrings.text("ccpm.configure")).isShowing(),
+			"the unconfigured network must retain Configure after settings cancel");
 		assertTrue(labelVisible(activeView[0], UsabilityStrings.text("ccpm.noAppliedPlan")),
 			"the document view must continue to report that no Critical Chain plan is applied");
 		observer.close();
