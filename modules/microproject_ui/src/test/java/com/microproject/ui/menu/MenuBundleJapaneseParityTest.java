@@ -52,7 +52,8 @@ class MenuBundleJapaneseParityTest {
 		Properties japanese = load("/com/microproject/ui/menu/menu_ja.properties");
 		List<String> missing = new ArrayList<>();
 		for (String key : base.stringPropertyNames())
-			if ((key.endsWith(".text") || key.endsWith(".tooltip")) && !japanese.containsKey(key))
+			if (!key.endsWith(".action") && !key.endsWith(".icon") && !key.endsWith(".type") && !key.endsWith(".activation")
+					&& !japanese.containsKey(key))
 				missing.add(key);
 		assertTrue(missing.isEmpty(), "menu_ja.properties is missing " + missing);
 	}
