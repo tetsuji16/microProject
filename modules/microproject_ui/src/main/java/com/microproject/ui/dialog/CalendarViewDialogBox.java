@@ -68,6 +68,7 @@ import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.view.TaskBarScreenTip;
 
 /** Month calendar with task cards and drag-to-reschedule support. */
 public final class CalendarViewDialogBox extends FlatLafDialog {
@@ -271,8 +272,8 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		}
 
 		String tooltipAt(Point point) {
-			if (point == null || !GlobalPreferences.isCalendarBarTooltipShown()) return null;
-			for (Card card : cards) if (card.bounds().contains(point)) return CalendarBarTooltip.forTask(card.task());
+			if (point == null || !GlobalPreferences.isTaskBarTooltipShown()) return null;
+			for (Card card : cards) if (card.bounds().contains(point)) return TaskBarScreenTip.forTask(card.task());
 			return null;
 		}
 

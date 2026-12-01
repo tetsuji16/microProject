@@ -37,24 +37,48 @@ class GlobalPreferencesTest {
 	}
 
 	@Test
-	void calendarBarTooltipDefaultsOnAndPersists() {
+	void taskBarTooltipDefaultsOnAndPersists() {
 		java.util.prefs.Preferences store = java.util.prefs.Preferences.userNodeForPackage(GlobalPreferences.class).node("ui");
-		org.junit.jupiter.api.Assumptions.assumeTrue(store.get("showCalendarBarTooltip", null) == null,
+		org.junit.jupiter.api.Assumptions.assumeTrue(store.get("showTaskBarTooltip", null) == null,
 			"a stored user choice overrides the default");
 		GlobalPreferences preferences = new GlobalPreferences();
-		assertTrue(preferences.isShowCalendarBarTooltip(), "the Calendar bar tooltip is on by default");
+		assertTrue(preferences.isShowTaskBarTooltip(), "the task bar ScreenTip is on by default");
 		try {
-			preferences.setShowCalendarBarTooltip(false);
-			assertFalse(GlobalPreferences.isCalendarBarTooltipShown());
-			assertFalse(new GlobalPreferences().isShowCalendarBarTooltip());
-			assertFalse(store.getBoolean("showCalendarBarTooltip", true));
-			preferences.setShowCalendarBarTooltip(true);
-			assertTrue(GlobalPreferences.isCalendarBarTooltipShown());
-			assertTrue(store.getBoolean("showCalendarBarTooltip", false));
+			preferences.setShowTaskBarTooltip(false);
+			assertFalse(GlobalPreferences.isTaskBarTooltipShown());
+			assertFalse(new GlobalPreferences().isShowTaskBarTooltip());
+			assertFalse(store.getBoolean("showTaskBarTooltip", true));
+			preferences.setShowTaskBarTooltip(true);
+			assertTrue(GlobalPreferences.isTaskBarTooltipShown());
+			assertTrue(store.getBoolean("showTaskBarTooltip", false));
 		} finally {
+			store.remove("showTaskBarTooltip");
+			preferences.setShowTaskBarTooltip(true);
+			store.remove("showTaskBarTooltip");
+		}
+	}
+
+	@Test
+	void taskBarTooltipPreferenceKeepsTheChoiceStoredUnderTheCalendarOnlyKey() {
+		java.util.prefs.Preferences store = java.util.prefs.Preferences.userNodeForPackage(GlobalPreferences.class)
+			.node("ui").node("taskBarTooltipTest");
+		try {
+			store.remove("showTaskBarTooltip");
 			store.remove("showCalendarBarTooltip");
-			preferences.setShowCalendarBarTooltip(true);
+			assertTrue(GlobalPreferences.readTaskBarTooltip(store), "the task bar ScreenTip is on by default");
+			store.putBoolean("showCalendarBarTooltip", false);
+			assertFalse(GlobalPreferences.readTaskBarTooltip(store),
+				"a choice stored before the ScreenTip covered Gantt bars must survive the rename");
+			store.putBoolean("showTaskBarTooltip", true);
+			assertTrue(GlobalPreferences.readTaskBarTooltip(store), "the current key wins over the legacy key");
+		} finally {
+			store.remove("showTaskBarTooltip");
 			store.remove("showCalendarBarTooltip");
+			try {
+				store.removeNode();
+			} catch (java.util.prefs.BackingStoreException stale) {
+				// The node is already gone; the assertions above already ran.
+			}
 		}
 	}
 

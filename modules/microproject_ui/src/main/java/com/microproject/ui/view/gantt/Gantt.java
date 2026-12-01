@@ -29,6 +29,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
@@ -44,9 +45,11 @@ import com.microproject.ui.view.link_routing.DefaultGanttLinkRouting;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.view.TaskBarScreenTip;
 import com.microproject.ui.view.graph.Graph;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.GraphUI;
+import com.microproject.ui.view.graph.GraphZone;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.network.NetworkParamsImpl;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
@@ -239,6 +242,26 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		if (barSelectionListener != null) {
 			barSelectionListener.accept(click);
 		}
+	}
+
+	/**
+	 * The ScreenTip for the task bar under a chart point, or null when the point is not on a bar or
+	 * the option is off. The hover ScreenTip and the acceptance tests share this one hit test, so a
+	 * tested bar is the bar the user sees.
+	 */
+	public String getTaskBarTooltipAt(Point point) {
+		if (point == null || !GlobalPreferences.isTaskBarTooltipShown()) return null;
+		if (!(getUI() instanceof GanttUI ganttUi)) return null;
+		GraphZone zone = ganttUi.getNodeAt(point.x, point.y);
+		if (zone == null || !(zone.getObject() instanceof GraphicNode node)) return null;
+		return node.getNode().getImpl() instanceof Task task ? TaskBarScreenTip.forTask(task) : null;
+	}
+
+	/** Task details on a bar; every other chart point keeps the chart-wide hint. */
+	@Override
+	public String getToolTipText(MouseEvent event) {
+		String barTooltip = getTaskBarTooltipAt(event.getPoint());
+		return barTooltip == null ? super.getToolTipText(event) : barTooltip;
 	}
 
 //	public GanttPopupMenu getPopup() {
