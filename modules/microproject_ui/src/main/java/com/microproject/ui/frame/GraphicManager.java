@@ -2928,8 +2928,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
-			if (isDocumentActive()) com.microproject.ui.dialog.CriticalChainStatusDialogBox.show(
-				getFrame(), getCurrentFrame().getProject(), com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface.NETWORK);
+			if (isDocumentActive()) getCurrentFrame().activateView(ACTION_CCPM_NETWORK);
 		}
 	}
 

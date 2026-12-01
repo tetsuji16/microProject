@@ -58,6 +58,7 @@ import com.microproject.ui.dialog.TeamPlannerDialogBox;
 import com.microproject.ui.dialog.TimelineDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.dialog.CalendarViewDialogBox;
+import com.microproject.ui.dialog.CriticalChainStatusDialogBox;
 import com.microproject.ui.dialog.CustomFieldsDialogBox;
 import com.microproject.ui.dialog.CustomReportDialogBox;
 import com.microproject.ui.report.ReportView;
@@ -182,6 +183,7 @@ public class DocumentFrame extends NamedFrame implements
 	protected DockableProjectToolView timelineView;
 	protected DockableProjectToolView calendarView;
 	protected DockableProjectToolView teamPlannerView;
+	protected DockableProjectToolView criticalChainNetworkView;
 	protected ReportView reportView;
 	// Column selection belongs to this document frame.  Keeping it static leaks
 	// one document's tracking layout into every other open document.
@@ -2165,6 +2167,17 @@ public class DocumentFrame extends NamedFrame implements
 		return teamPlannerView;
 	}
 
+	/** Network view and analysis lifecycle for the active document's Critical Chain command. */
+	public DockableProjectToolView getCriticalChainNetworkView() {
+		if (criticalChainNetworkView == null) {
+			javax.swing.JPanel panel = CriticalChainStatusDialogBox.createEmbeddedNetworkPanel(getGraphicManager().getFrame(), project);
+			criticalChainNetworkView = new DockableProjectToolView(project, ACTION_CCPM_NETWORK, panel);
+			CriticalChainStatusDialogBox dialog = CriticalChainStatusDialogBox.embeddedNetwork(panel);
+			if (dialog != null) dialog.setCloseAction(() -> activateGanttView());
+		}
+		return criticalChainNetworkView;
+	}
+
 	public UsageDetailView getTaskUsageView() {
 		if (taskUsageView == null) {
 			taskUsageView = new UsageDetailView(this, graphicManager
@@ -2217,6 +2230,8 @@ public class DocumentFrame extends NamedFrame implements
 			topView = getResourceUsageDetailView();
 		else if (viewName.equals(ACTION_NETWORK))
 			topView = getPertView();
+		else if (viewName.equals(ACTION_CCPM_NETWORK))
+			topView = getCriticalChainNetworkView();
 		else if (viewName.equals(ACTION_WBS))
 			topView = getWBSView();
 		else if (viewName.equals(ACTION_RBS))
@@ -3273,6 +3288,7 @@ public class DocumentFrame extends NamedFrame implements
 		timelineView = null;
 		calendarView = null;
 		teamPlannerView = null;
+		criticalChainNetworkView = null;
 		reportView = null;
 		activeTopView = null;
 		activeBottomView = null;
@@ -3296,7 +3312,8 @@ public class DocumentFrame extends NamedFrame implements
 			reportView,
 			timelineView,
 			calendarView,
-			teamPlannerView
+			teamPlannerView,
+			criticalChainNetworkView
 		};
 		ArrayUtils.forAllDo(views,c);
 	}
@@ -3392,6 +3409,7 @@ public class DocumentFrame extends NamedFrame implements
 		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
 		ws.saveViewWorkspace(ACTION_CALENDAR_VIEW,calendarView);
 		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
+		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);
 		return ws;
 	}
 

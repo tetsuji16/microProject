@@ -47,6 +47,7 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
 import com.microproject.ui.view.views.CriticalChainGraphPanel;
 import com.microproject.model.resource.Resource;
@@ -161,7 +162,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		service.apply(project, null, settings);
 		assertFalse(service.analysis(project).criticalTaskIds().isEmpty(), "fixture must create a cached critical-chain analysis");
 
-		assertDialogShows(project, CriticalChainStatusDialogBox.Surface.NETWORK, CriticalChainGraphPanel.class);
+		assertCriticalChainNetworkUsesDocumentView(project);
 		assertDialogShows(project, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
 	}
 
@@ -181,8 +182,98 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			"reloaded MPO must retain enabled CCPM settings");
 		assertTrue(service.findBaseline(restored) != null, "reloaded MPO must retain the CCPM baseline");
 
-		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.NETWORK, CriticalChainGraphPanel.class);
+		assertCriticalChainNetworkUsesDocumentView(restored);
 		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
+	}
+
+	@Test
+	void unconfiguredNetworkViewKeepsConfigureInTheDocumentAfterCancel() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM document-view coverage.");
+		Project project = newProjectWithTasks();
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		observer = new DialogObserver();
+		observer.open(project, robot);
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyPress(java.awt.event.KeyEvent.VK_N);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_N);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		GuiAcceptanceSupport.await(() -> isDockableActive(frame),
+			"Critical Chain shortcut did not activate the unconfigured document view");
+		com.microproject.ui.view.views.DockableProjectToolView[] activeView = new com.microproject.ui.view.views.DockableProjectToolView[1];
+		SwingUtilities.invokeAndWait(() -> activeView[0] = (com.microproject.ui.view.views.DockableProjectToolView) frame.getActiveTopView());
+		AbstractButton configure = findButton(activeView[0], UsabilityStrings.text("ccpm.configure"));
+		assertTrue(configure != null && configure.isShowing(), "unconfigured network must expose Configure in the document");
+		click(robot, configure);
+		GuiAcceptanceSupport.await(() -> findResourceLevelingDialog() != null, "Configure did not open CCPM settings");
+		ResourceLevelingDialogBox settings = findResourceLevelingDialog();
+		click(robot, findButton(settings, UsabilityStrings.text("common.close")));
+		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "closing CCPM settings did not return to the network view");
+		assertTrue(configure.isShowing(), "the unconfigured network must remain available after settings cancel");
+		assertTrue(labelVisible(activeView[0], UsabilityStrings.text("ccpm.noAppliedPlan")),
+			"the document view must continue to report that no Critical Chain plan is applied");
+		observer.close();
+		observer = null;
+	}
+
+	private void assertCriticalChainNetworkUsesDocumentView(Project project) throws Exception {
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		observer = new DialogObserver();
+		observer.open(project, robot);
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyPress(java.awt.event.KeyEvent.VK_N);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_N);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		GuiAcceptanceSupport.await(() -> isDockableActive(frame),
+			"Critical Chain shortcut did not activate a view in the current document");
+		com.microproject.ui.view.views.DockableProjectToolView[] activeView = new com.microproject.ui.view.views.DockableProjectToolView[1];
+		SwingUtilities.invokeAndWait(() -> activeView[0] = (com.microproject.ui.view.views.DockableProjectToolView) frame.getActiveTopView());
+		com.microproject.ui.view.views.DockableProjectToolView view = activeView[0];
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(view, CriticalChainGraphPanel.class),
+			"the embedded Critical Chain view did not render its graph");
+		assertEquals(MenuActionConstants.ACTION_CCPM_NETWORK, view.getViewName());
+		assertEquals(0, findVisibleStatusDialogCount(), "the network route must not open a floating status window");
+		assertTrue(view.getComponents().length > 0, "the active document must own the graph view");
+		SwingUtilities.invokeAndWait(() -> frame.activateView(MenuActionConstants.ACTION_WBS));
+		assertEquals(MenuActionConstants.ACTION_WBS, getActiveViewName(frame), "WBS must remain reachable from the document");
+		SwingUtilities.invokeAndWait(() -> frame.activateView(MenuActionConstants.ACTION_GANTT));
+		assertEquals(MenuActionConstants.ACTION_GANTT, getActiveViewName(frame), "Gantt must remain reachable from the document");
+		observer.close();
+		observer = null;
+	}
+
+	private static boolean isDockableActive(DocumentFrame frame) {
+		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(frame.getActiveTopView()
+				instanceof com.microproject.ui.view.views.DockableProjectToolView));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the active document view", exception);
+		}
+		return result.get().booleanValue();
+	}
+
+	private static boolean labelVisible(java.awt.Container container, String text) {
+		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(findLabel(container, text)));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the Critical Chain view feedback", exception);
+		}
+		return result.get().booleanValue();
+	}
+
+	private static boolean findLabel(java.awt.Container container, String text) {
+		for (Component component : container.getComponents()) {
+			if (component instanceof javax.swing.JLabel label && text.equals(label.getText())) return true;
+			if (component instanceof java.awt.Container nested && findLabel(nested, text)) return true;
+		}
+		return false;
 	}
 
 	@Test
@@ -341,7 +432,17 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		observer = null;
 	}
 
-	private static boolean visibleComponentExists(Window window, Class<? extends Component> expectedComponent) {
+	private static String getActiveViewName(DocumentFrame frame) {
+		AtomicReference<String> result = new AtomicReference<>();
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(frame.getActiveTopView().getViewName()));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the active document view", exception);
+		}
+		return result.get();
+	}
+
+	private static boolean visibleComponentExists(Component window, Class<? extends Component> expectedComponent) {
 		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
 		try {
 			SwingUtilities.invokeAndWait(() -> {

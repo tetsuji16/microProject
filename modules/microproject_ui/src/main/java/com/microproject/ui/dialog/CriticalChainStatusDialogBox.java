@@ -42,23 +42,28 @@ import com.microproject.util.UiServices;
 /** Read-only CCPM result surface used by the Report and View ribbon commands. */
 public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private static final long serialVersionUID = 1L;
+	public static final String EMBEDDED_DIALOG_PROPERTY = "microProject.criticalChainDialog";
 	private final Project project;
+	private final JPanel analysisContent = new JPanel(new BorderLayout());
 	private CriticalChainBufferChartPanel bufferChart;
 	private JButton retractObservation;
 	private final JLabel feedback = new JLabel(" ");
 	private boolean settingsOpening;
+	private final boolean embeddedNetwork;
+	private Runnable closeAction = this::dispose;
 	private javax.swing.SwingWorker<CriticalChainService.ResourceWorkResult, Void> analysisWorker;
 
 	public enum Surface { BUFFER_STATUS, NETWORK }
 
 	public static void show(Frame owner, Project project, Surface surface) {
 		if (java.awt.GraphicsEnvironment.isHeadless()) return;
-		new CriticalChainStatusDialogBox(owner, project, surface).setVisible(true);
+		new CriticalChainStatusDialogBox(owner, project, surface, false).setVisible(true);
 	}
 
-	private CriticalChainStatusDialogBox(Frame owner, Project project, Surface surface) {
-		super(owner, UsabilityStrings.text(surface == Surface.NETWORK ? "ccpm.networkTitle" : "ccpm.bufferTitle"), true);
+	private CriticalChainStatusDialogBox(Frame owner, Project project, Surface surface, boolean embeddedNetwork) {
+		super(owner, UsabilityStrings.text(surface == Surface.NETWORK ? "ccpm.networkTitle" : "ccpm.bufferTitle"), !embeddedNetwork);
 		this.project = project;
+		this.embeddedNetwork = embeddedNetwork;
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		PopupDialogSupport.bindEscapeToDispose(this);
 		setLayout(new BorderLayout());
@@ -67,17 +72,17 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		CriticalChainService service = new CriticalChainService();
 		CriticalChainService.Settings settings = service.findSettings(project);
 		if (settings == null || !settings.isEnabled() || service.findBaseline(project) == null) {
-			add(new JLabel(UsabilityStrings.text("ccpm.noAppliedPlan")), BorderLayout.CENTER);
+			analysisContent.add(new JLabel(UsabilityStrings.text("ccpm.noAppliedPlan")), BorderLayout.CENTER);
+			add(analysisContent, BorderLayout.CENTER);
 		} else {
-			JPanel content = new JPanel(new BorderLayout());
-			content.add(new JLabel(UsabilityStrings.text("ccpm.loading")), BorderLayout.CENTER);
-			add(content, BorderLayout.CENTER);
-			loadAnalysis(service, project, surface, content);
+			analysisContent.add(new JLabel(UsabilityStrings.text("ccpm.loading")), BorderLayout.CENTER);
+			add(analysisContent, BorderLayout.CENTER);
+			loadAnalysis(service, project, surface, analysisContent);
 		}
 
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
-		close.addActionListener(event -> dispose());
+		close.addActionListener(event -> closeAction.run());
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		boolean hasAppliedPlan = settings != null && settings.isEnabled() && service.findBaseline(project) != null;
 		if (!hasAppliedPlan) {
@@ -124,6 +129,27 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		DialogSizing.applyInitialSize(this, new Dimension(660, 420), new Dimension(820, 510), owner);
 	}
 
+	/** Creates the network surface inside a document's active top view. */
+	public static JPanel createEmbeddedNetworkPanel(Frame owner, Project project) {
+		CriticalChainStatusDialogBox dialog = new CriticalChainStatusDialogBox(owner, project, Surface.NETWORK, true);
+		JPanel panel = PopupDialogSupport.detachContentPanel(dialog, "Critical Chain Network");
+		panel.putClientProperty(EMBEDDED_DIALOG_PROPERTY, dialog);
+		return panel;
+	}
+
+	public static CriticalChainStatusDialogBox embeddedNetwork(JPanel panel) {
+		return panel != null && panel.getClientProperty(EMBEDDED_DIALOG_PROPERTY) instanceof CriticalChainStatusDialogBox dialog
+			? dialog : null;
+	}
+
+	public void setCloseAction(Runnable action) {
+		closeAction = action == null ? this::dispose : action;
+	}
+
+	public void closeEmbeddedNetwork() {
+		if (analysisWorker != null) analysisWorker.cancel(true);
+	}
+
 	private void installUndoRedoBindings() {
 		JComponent root = getRootPane();
 		var input = root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -151,14 +177,17 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private void openSettingsAndReturn(Frame owner, Project project, Surface surface) {
 		if (settingsOpening) return;
 		settingsOpening = true;
-		dispose();
+		if (!embeddedNetwork) dispose();
 		// Do not open the next modal dialog from the action that is still closing
 		// this one.  That nested modal loop can consume the physical button release
 		// under FlatLaf and leave the settings surface undisplayed.
 		SwingUtilities.invokeLater(() -> {
 			ResourceLevelingDialogBox.getCriticalChainInstance(owner, project).setVisible(true);
-			if (project != null) {
-				new CriticalChainStatusDialogBox(owner, project, surface).setVisible(true);
+			if (project != null && embeddedNetwork) {
+				settingsOpening = false;
+				loadAnalysis(new CriticalChainService(), project, surface, analysisContent);
+			} else if (project != null) {
+				new CriticalChainStatusDialogBox(owner, project, surface, false).setVisible(true);
 			}
 		});
 	}
@@ -172,7 +201,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		// Capture and the remaining model operations stay on the EDT. Only the
 		// immutable resource interval sweep and buffer aggregation run in the worker.
 		SwingUtilities.invokeLater(() -> {
-			if (!isDisplayable()) return;
+			if (!embeddedNetwork && !isDisplayable()) return;
 			try {
 				CriticalChainService.PendingAnalysis pending = service.prepareAnalysis(project);
 				if (pending == null) { showAnalysisMessage(content, "ccpm.noAppliedPlan"); return; }
@@ -180,7 +209,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 				analysisWorker = new javax.swing.SwingWorker<>() {
 					@Override protected CriticalChainService.ResourceWorkResult doInBackground() { return work.compute(); }
 					@Override protected void done() {
-						if (!isDisplayable() || isCancelled()) return;
+						if ((!embeddedNetwork && !isDisplayable()) || isCancelled()) return;
 						try {
 							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, get());
 							if (analysis == null) { showAnalysisMessage(content, "ccpm.analysisStale"); return; }
@@ -285,7 +314,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		String extension = html ? "html" : "csv";
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
 			new UiServices.FileChooserOptions(true, "ccpm-report." + extension, "Export CCPM report",
-				html ? "HTML (*.html)" : "CSV (*.csv)", extension), this);
+				html ? "HTML (*.html)" : "CSV (*.csv)", extension), embeddedNetwork ? getOwner() : this);
 		if (selectedFile == null) return;
 		try {
 			CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
