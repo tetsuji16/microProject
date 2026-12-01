@@ -191,8 +191,13 @@ public class DurationFormat extends Format {
 		if (timeUnit == TimeUnit.NONE)
 			timeUnit = defaults == null ? ScheduleOption.getInstance().getDurationEnteredIn()
 				: defaults.durationEnteredIn();
-		long longResult = defaults == null ? Duration.getInstance(value, timeUnit)
-			: Duration.getInstance(value, timeUnit, defaults);
+		long longResult;
+		try {
+			longResult = defaults == null ? Duration.getInstance(value, timeUnit)
+				: Duration.getInstance(value, timeUnit, defaults);
+		} catch (IllegalArgumentException e) { // not finite or beyond the encodable range
+			return null;
+		}
 		if (Duration.millis(longResult) > Duration.MAX_DURATION) // check for too big
 			return null;
 		if (unit.estimated())

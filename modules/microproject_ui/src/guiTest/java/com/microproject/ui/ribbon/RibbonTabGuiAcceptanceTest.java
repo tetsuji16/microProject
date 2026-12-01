@@ -801,6 +801,13 @@ class RibbonTabGuiAcceptanceTest {
 		assertTrue(!accountCopy.contains("sign in") && !accountCopy.contains("microsoft 365")
 			&& !accountCopy.contains("connected"), "Account must not offer sign-in or connected services: " + accountCopy);
 		captureVisibleRibbon(robot, "ribbon-file-backstage-account.png");
+		// A one-line control (combo box, field, spinner, button) placed in a stretching layout grows to fill the
+		// page, as the Account theme selector once did; every Backstage page must keep them near their natural height.
+		for (String page : new String[] { "home", "new", "open", "info", "saveAs", "print", "export", "options", "account" }) {
+			clickCommand(robot, (AbstractButton)namedComponent(frame.getRootPane(), "officeBackstageNav-" + page));
+			SwingUtilities.invokeAndWait(() -> assertBackstageControlsKeepNaturalHeight(
+				(JComponent)namedComponent(frame.getRootPane(), "officeBackstageDetails"), page));
+		}
 		clickCommand(robot, (AbstractButton)namedComponent(frame.getRootPane(), "officeBackstageNav-new"));
 		String actionId = manager.getToolBarFactory().getActionStringFromId("RibbonNewProject");
 		int before = actions.count(actionId);
@@ -983,6 +990,19 @@ class RibbonTabGuiAcceptanceTest {
 			}
 		}
 		return null;
+	}
+
+	private static void assertBackstageControlsKeepNaturalHeight(JComponent details, String page) {
+		assertTrue(details != null && details.isShowing(), "Backstage details are not showing for " + page);
+		for (Component component : UiComponentWalker.flatten(details)) {
+			if (!component.isShowing()) continue;
+			if (!(component instanceof javax.swing.JComboBox<?> || component instanceof javax.swing.JSpinner
+					|| component instanceof javax.swing.JTextField || component instanceof AbstractButton)) continue;
+			int natural = component.getPreferredSize().height;
+			assertTrue(component.getHeight() <= Math.max(natural * 2, natural + 24),
+				"Backstage " + page + " stretches " + component.getClass().getSimpleName() + " '" + component.getName()
+					+ "' to " + component.getHeight() + "px (natural " + natural + "px)");
+		}
 	}
 
 	@Test

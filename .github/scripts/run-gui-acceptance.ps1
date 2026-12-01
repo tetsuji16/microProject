@@ -444,7 +444,7 @@ try {
 
   Write-Host "GUI acceptance Step 1/2: run the '$Suite' suite at 100% (ja)."
   try {
-    $functionalTimeoutSeconds = if ($Suite -eq 'full') { 2700 } else { 1200 }
+    $functionalTimeoutSeconds = if ($Suite -eq 'full') { 4200 } else { 1200 }
     $functionalArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0'
