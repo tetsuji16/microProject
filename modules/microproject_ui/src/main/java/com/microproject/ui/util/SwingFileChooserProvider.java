@@ -172,7 +172,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		if (fileName == null || extension == null || extension.isBlank())
 			return fileName;
 		return extension.equalsIgnoreCase(FileHelper.getFileExtension(fileName))
-			? fileName : changeFileExtension(fileName, extension);
+			? fileName : FileHelper.changeFileExtension(fileName, extension);
 	}
 
 	@Override
@@ -335,13 +335,13 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			return null;
 		}
 		if (filter == microsoftXlsxFilter) {
-			return changeFileExtension(baseFileName, "xlsx");
+			return FileHelper.changeFileExtension(baseFileName, "xlsx");
 		}
 		if (filter == microsoftXMLFilter) {
-			return changeFileExtension(baseFileName, "xml");
+			return FileHelper.changeFileExtension(baseFileName, "xml");
 		}
 		if (filter == nativeProjectFilter) {
-			return changeFileExtension(baseFileName, DEFAULT_FILE_EXTENSION);
+			return FileHelper.changeFileExtension(baseFileName, DEFAULT_FILE_EXTENSION);
 		}
 		return baseFileName;
 	}
@@ -349,13 +349,13 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	private String normalizeSelectedSaveFileName(String fileName, FileFilter filter) {
 		String extension = getSaveExtension(filter);
 		if (extension == null) {
-			return FileHelper.isFileNameAllowed(fileName, true) ? fileName : changeFileExtension(fileName, DEFAULT_FILE_EXTENSION);
+			return FileHelper.isFileNameAllowed(fileName, true) ? fileName : FileHelper.changeFileExtension(fileName, DEFAULT_FILE_EXTENSION);
 		}
 		String currentExtension = FileHelper.getFileExtension(fileName);
 		if (extension.equals(currentExtension)) {
 			return fileName;
 		}
-		return changeFileExtension(fileName, extension);
+		return FileHelper.changeFileExtension(fileName, extension);
 	}
 
 	private String getSaveExtension(FileFilter filter) {
@@ -374,16 +374,5 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	private void applySaveFileFilterDefaults(SystemFileChooser chooser) {
 		String extension = getSaveExtension(chooser.getFileFilter());
 		chooser.putPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_EXTENSION, extension);
-	}
-
-	private String changeFileExtension(String fileName, String extension) {
-		if (fileName == null) {
-			return null;
-		}
-		int i = fileName.lastIndexOf('.');
-		if (i <= 0) {
-			return fileName + "." + extension;
-		}
-		return fileName.substring(0, i) + "." + extension;
 	}
 }
