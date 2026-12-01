@@ -164,6 +164,23 @@ class ModernRibbonBackstageNavigationTest {
 		});
 	}
 
+	/** Issue #1723: Backstage page captions come from the Japanese bundle, never raw keys or internal defaults. */
+	@Test
+	void infoAndOptionsPagesShowJapaneseCaptions() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			JComponent backstage = openBackstage(Locale.JAPANESE);
+
+			((AbstractButton) named(backstage, "officeBackstageNav-info")).doClick(0);
+			String link = ((AbstractButton) named(backstage, "officeBackstageInfoPropertiesLink")).getText();
+			assertTrue(link.contains("プロジェクト情報"), link);
+
+			((AbstractButton) named(backstage, "officeBackstageNav-options")).doClick(0);
+			assertEquals("オプション",
+				((AbstractButton) named(backstage, "officeBackstageCommand-RibbonBackstageOptions")).getText());
+		});
+	}
+
 	private static void assertNavigationIsReadable(JComponent backstage, MicroProjectThemeTokens tokens) {
 		assertEquals(tokens.backstageNavigationBackground(),
 			named(backstage, "officeBackstageNavigation").getBackground());
