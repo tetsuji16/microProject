@@ -190,7 +190,9 @@ public class MPXConverter {
 		projectHeader.setScheduleFrom(project.isForward() ? ScheduleFrom.START : ScheduleFrom.FINISH);
 		projectHeader.setStartDate(toMpxDate(project.getStartDate()));
 		projectHeader.setFinishDate(toMpxDate(project.getFinishDate()));
-
+		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
+		// using the current date.
+		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
 	}
 
 

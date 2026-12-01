@@ -38,8 +38,9 @@ class MpoMspdiConsolidationGoldenTest {
 
 	/** SHA-256 per MPO entry (zip entry names sorted) and for the MSPDI export, captured pre-consolidation. */
 	private static final Map<String, String> GOLDEN = new TreeMap<>(Map.ofEntries(
+		// The fixture has no StatusDate (NA), so the manifest carries no statusDate attribute.
 		Map.entry("mpo:META-INF/manifest.xml",
-			"4f396f61aa818e7489002f7b2ef8d6031005b62eb3362a8681d95648fc341818"),
+			"e8a763a1434962d6d1cfb306dacf4d76705d5976c39304b9cd2d7b6f2b6a27b5"),
 		Map.entry("mpo:ccpm/history.jsonl",
 			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		Map.entry("mpo:changes/task-identities.json",
