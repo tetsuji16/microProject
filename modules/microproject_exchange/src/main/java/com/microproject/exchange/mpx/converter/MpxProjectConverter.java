@@ -65,13 +65,31 @@ public class MpxProjectConverter {
 			project.setStartDate(toLong(mpxProjectHeader.getStartDate()));
 		else
 			project.setFinishDate(toLong(mpxProjectHeader.getFinishDate()));
-		project.setStatusDate(toLong(mpxProjectHeader.getStatusDate()));
+		importStatusDate(mpxProjectHeader.getStatusDate(), project);
 
 		WorkCalendar calendar = sourceDefaultCalendar(mpxProjectHeader, sourceCalendars, state);
 		try {
 			project.setBaseCalendar(calendar);
 		} catch (com.microproject.configuration.CircularDependencyException e) {
 			// ignore: a self-referential base calendar is not expected here
+		}
+	}
+
+	/**
+	 * Microsoft Project stores an absent StatusDate as NA, which means "use the
+	 * current date"; a stored value is the date the user chose.  Keep NA unset and
+	 * keep a stored value exactly instead of re-normalizing it to the end of a
+	 * working day.
+	 */
+	static void importStatusDate(java.time.LocalDateTime statusDate, Project project) {
+		if (statusDate == null) {
+			project.clearStatusDate();
+			return;
+		}
+		try {
+			project.restoreStatusDate(toLong(statusDate));
+		} catch (IllegalArgumentException e) {
+			project.clearStatusDate();
 		}
 	}
 
