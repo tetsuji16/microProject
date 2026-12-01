@@ -83,6 +83,14 @@ class TeamPlannerCanvasTest {
 			"a two-day drag must move the bar by two working days, as it did before the resource column was split out");
 	}
 
+	@Test
+	void weeklyTickUsesTheGanttDayOfMonthLabel() {
+		long start = java.time.LocalDate.of(2000, 1, 3).atStartOfDay(java.time.ZoneId.systemDefault())
+			.toInstant().toEpochMilli();
+		assertEquals("03", TeamPlannerDialogBox.TeamPlannerCanvas.timescaleLabel(start,
+			TeamPlannerViewSettings.Timescale.WEEKS));
+	}
+
 	/** The View tab's Timescale unit fixes the day width and the two date-header bands. */
 	@Test
 	void choosingATimeUnitChangesTheDayWidthAndTheHeaderBands() throws Exception {

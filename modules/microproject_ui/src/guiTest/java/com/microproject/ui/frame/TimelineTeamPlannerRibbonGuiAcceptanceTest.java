@@ -252,10 +252,17 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()),
 			"choosing a planner unit must not change the Gantt chart's timescale");
 
-		onEdt(() -> { manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT).actionPerformed(
-			new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "Gantt")); return null; });
+		DocumentFrame document = onEdt(manager::getCurrentFrame);
+		int taskCount = onEdt(() -> project.getTasks().size());
+		boolean canUndo = onEdt(() -> project.getUndoController().canUndo());
+		AbstractButton close = GuiAcceptanceSupport.findShowingButtonByText(window,
+			com.microproject.ui.dialog.UsabilityStrings.text("common.close"));
+		click(robot, screenBounds(close));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTeamPlannerDialog() == null),
-			"the Gantt view did not become active again");
+			"closing the embedded Team Planner did not return to Gantt");
+		org.junit.jupiter.api.Assertions.assertSame(document, onEdt(manager::getCurrentFrame));
+		org.junit.jupiter.api.Assertions.assertEquals(taskCount, onEdt(() -> project.getTasks().size()));
+		org.junit.jupiter.api.Assertions.assertEquals(canUndo, onEdt(() -> project.getUndoController().canUndo()));
 		org.junit.jupiter.api.Assertions.assertEquals(ganttScale,
 			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()),
 			"returning to the Gantt chart must keep its timescale");
