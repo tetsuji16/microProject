@@ -170,12 +170,23 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		boolean expandRows = onEdt(() -> planner.getSettings().isExpandRows());
 		clickCommand(robot, "RibbonTeamPlannerExpandRows");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().isExpandRows() != expandRows), "Expand Resource Rows did not toggle");
+		javax.swing.JSplitPane schedule = onEdt(() -> find(window, javax.swing.JSplitPane.class).stream()
+			.filter(pane -> "TeamPlannerScheduleSplit".equals(pane.getName())).findFirst().orElseThrow());
+		int fullScheduleWidth = onEdt(schedule::getWidth);
 		boolean unassigned = onEdt(() -> planner.getSettings().isShowUnassigned());
 		clickCommand(robot, "RibbonTeamPlannerUnassigned");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().isShowUnassigned() != unassigned), "Unassigned Tasks did not toggle");
+		GuiAcceptanceSupport.await(() -> onEdt(schedule::getWidth) < fullScheduleWidth,
+			"showing a task list must make room in the schedule");
 		boolean unscheduled = onEdt(() -> planner.getSettings().isShowUnscheduled());
 		clickCommand(robot, "RibbonTeamPlannerUnscheduled");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().isShowUnscheduled() != unscheduled), "Unscheduled Tasks did not toggle");
+		clickCommand(robot, "RibbonTeamPlannerUnassigned");
+		GuiAcceptanceSupport.await(() -> onEdt(schedule::getWidth) < fullScheduleWidth,
+			"the unscheduled list still needs space when the unassigned list is off");
+		clickCommand(robot, "RibbonTeamPlannerUnscheduled");
+		GuiAcceptanceSupport.await(() -> onEdt(schedule::getWidth) == fullScheduleWidth,
+			"turning off both task lists must return the entire width to the schedule");
 		boolean prevent = onEdt(() -> planner.getSettings().isPreventOverallocation());
 		clickCommand(robot, "RibbonTeamPlannerPreventOverallocation");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().isPreventOverallocation() != prevent), "Prevent Overallocation did not toggle");
@@ -236,11 +247,13 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		// The Timescale gallery lists the planner's units through the ribbon's combo-box route.
 		com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale hours =
 			com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.HOURS;
+		String hourTiers = DocumentStatusBar.formatScaleHierarchy(
+			java.util.Calendar.DAY_OF_WEEK, 1, java.util.Calendar.HOUR_OF_DAY, 1);
 		AbstractButton gallery = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTimescaleGallery");
 		click(robot, screenBounds(gallery));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> ribbonPopupItem(hours.label()) != null),
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ribbonPopupItem(hourTiers) != null),
 			"the Timescale gallery did not list the planner's units");
-		click(robot, screenBounds(onEdt(() -> ribbonPopupItem(hours.label()))));
+		click(robot, screenBounds(onEdt(() -> ribbonPopupItem(hourTiers))));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getTimescale() == hours),
 			"choosing Hours in the Timescale gallery did not change the planner's unit");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !planner.canZoomIn()),

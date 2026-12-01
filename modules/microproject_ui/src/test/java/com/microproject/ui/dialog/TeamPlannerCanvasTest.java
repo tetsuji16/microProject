@@ -91,6 +91,30 @@ class TeamPlannerCanvasTest {
 			TeamPlannerViewSettings.Timescale.WEEKS));
 	}
 
+	@Test
+	void theTwoDateTiersShareOneThinGanttGridLine() throws Exception {
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture());
+		SwingUtilities.invokeAndWait(() -> {
+			TeamPlannerDialogBox.TeamPlannerDateHeader header = new TeamPlannerDialogBox.TeamPlannerDateHeader(canvas);
+			int height = header.getPreferredSize().height;
+			header.setSize(240, height);
+			BufferedImage image = new BufferedImage(240, height, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D graphics = image.createGraphics();
+			try {
+				header.paint(graphics);
+			} finally {
+				graphics.dispose();
+			}
+			int grid = com.microproject.ui.util.FlatUiSupport.ganttHeaderGridColor().getRGB();
+			int x = 17;
+			assertEquals(grid, image.getRGB(x, height / 2));
+			assertTrue(grid != image.getRGB(x, height / 2 - 1));
+			assertTrue(grid != image.getRGB(x, height / 2 + 1));
+			assertEquals(grid, image.getRGB(x, height - 1));
+			assertTrue(grid != image.getRGB(x, height - 2));
+		});
+	}
+
 	/** The View tab's Timescale unit fixes the day width and the two date-header bands. */
 	@Test
 	void choosingATimeUnitChangesTheDayWidthAndTheHeaderBands() throws Exception {

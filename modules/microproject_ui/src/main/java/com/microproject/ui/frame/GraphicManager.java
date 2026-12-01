@@ -4437,7 +4437,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (RIBBON_TIMESCALE_ID.equals(commandId)) {
 				com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
 				if (planner != null)
-					return planner.getTimescale().label();
+					return teamPlannerTimescaleLabel(planner.getTimescale());
 				GanttView ganttView = getActiveGanttView();
 				List<String> labels = timescaleLabels(ganttView);
 				int scale = ganttView == null ? -1 : ganttView.getScale();
@@ -4460,7 +4460,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		public List<String> choices(String commandId) {
 			if (RIBBON_TIMESCALE_ID.equals(commandId))
 				return getActiveTeamPlannerDialog() != null
-					? java.util.Arrays.asList(com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.labels())
+					? List.of(teamPlannerTimescaleLabels())
 					: timescaleLabels(getActiveGanttView());
 			if (RIBBON_FONT_NAME_ID.equals(commandId))
 				return List.of(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
@@ -5587,7 +5587,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/**
 	 * The one place that turns a row of the Team Planner Timescale list into the planner's unit. Both the
 	 * View tab's Timescale gallery and its options dialog pass the row they chose, so the list order and the
-	 * labels live only in {@link com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale#labels()}.
+	 * labels and command indices share the enum order.
 	 *
 	 * @return false when the row does not name a unit, leaving the planner unchanged
 	 */
@@ -5635,14 +5635,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * planner's own time units. Choosing a unit fixes the pixels per day and the two date-header bands.
 	 */
 	private void showTeamPlannerTimescaleChooser(com.microproject.ui.dialog.TeamPlannerDialogBox planner) {
-		JComboBox<String> combo = new JComboBox<>(
-			com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.labels());
-		combo.setSelectedItem(planner.getTimescale().label());
+		JComboBox<String> combo = new JComboBox<>(teamPlannerTimescaleLabels());
+		combo.setSelectedIndex(planner.getTimescale().ordinal());
 		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-				com.microproject.ui.dialog.UsabilityStrings.text("team.timescale"), JOptionPane.OK_CANCEL_OPTION,
-				JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
+			getMenuManager().getString("RibbonTimescale.text"), JOptionPane.OK_CANCEL_OPTION,
+			JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
 		if (choice == JOptionPane.OK_OPTION && chooseTeamPlannerTimescale(planner, combo.getSelectedIndex()))
 			setZoomButtons();
+	}
+
+	private static String[] teamPlannerTimescaleLabels() {
+		return java.util.Arrays.stream(com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.values())
+			.map(GraphicManager::teamPlannerTimescaleLabel)
+			.toArray(String[]::new);
+	}
+
+	private static String teamPlannerTimescaleLabel(com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale unit) {
+		var upper = unit.coarser();
+		return DocumentStatusBar.formatScaleHierarchy(upper.calendarField(), upper.calendarAmount(),
+			unit.calendarField(), unit.calendarAmount());
 	}
 
 	public void showBarStyleChooser() {

@@ -41,13 +41,26 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 	 * Zoom In / Zoom Out move one step along this order, like the Gantt chart's timescale.
 	 */
 	public enum Timescale {
-		HOURS(480), DAYS(60), WEEKS(20), MONTHS(10), QUARTERS(6), YEARS(3);
+		HOURS(480, java.util.Calendar.HOUR_OF_DAY, 1),
+		DAYS(60, java.util.Calendar.DAY_OF_WEEK, 1),
+		WEEKS(20, java.util.Calendar.WEEK_OF_YEAR, 1),
+		MONTHS(10, java.util.Calendar.MONTH, 1),
+		QUARTERS(6, java.util.Calendar.MONTH, 3),
+		YEARS(3, java.util.Calendar.YEAR, 1);
 
 		private final int pixelsPerDay;
+		private final int calendarField;
+		private final int calendarAmount;
 
-		Timescale(int pixelsPerDay) {
+		Timescale(int pixelsPerDay, int calendarField, int calendarAmount) {
 			this.pixelsPerDay = pixelsPerDay;
+			this.calendarField = calendarField;
+			this.calendarAmount = calendarAmount;
 		}
+
+		public int calendarField() { return calendarField; }
+
+		public int calendarAmount() { return calendarAmount; }
 
 		/** The width one day takes at this unit; the canvas and its date header are laid out from it. */
 		public int getPixelsPerDay() { return pixelsPerDay; }
