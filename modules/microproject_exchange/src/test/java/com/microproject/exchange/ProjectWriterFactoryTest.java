@@ -33,4 +33,12 @@ class ProjectWriterFactoryTest {
 		assertTrue(ProjectWriterFactory.supportedFileExtensions().containsAll(
 			java.util.Set.of("MPX", "PLANNER", "PMXML", "JSON", "SDEF")));
 	}
+
+	@Test
+	void dotInFolderNameIsNotTreatedAsExtension() {
+		IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+			() -> ProjectWriterFactory.forFile("C:\\work\\v1.2\\plan"));
+		assertTrue(error.getMessage().startsWith("Filename has no extension"));
+		assertInstanceOf(org.mpxj.mspdi.MSPDIWriter.class, ProjectWriterFactory.forFile("C:\\work\\v1.2\\plan.xml"));
+	}
 }
