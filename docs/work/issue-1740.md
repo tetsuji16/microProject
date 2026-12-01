@@ -27,12 +27,12 @@ Blockers: none
 | A4 | Architecture gate and its fixtures pass | pass | `verifyArchitectureBoundaries verifyArchitectureBoundaryFixtures` BUILD SUCCESSFUL |
 | A5 | Core tests pass | pass | `:microproject_core:test` BUILD SUCCESSFUL |
 | A6 | Whitespace check is clean | pass | `git diff --cached --check` empty |
-| A7 | Required CI passes | open | `build`, `GUI acceptance` on the PR head |
+| A7 | Required CI passes | pass | PR #1742: `build`, `GUI acceptance`, `checklist`, `verify` (ubuntu/windows/macos) all pass |
 
 ## Current slice
 
 **Next slice:** none in this issue; the three classes are deleted and the ledger updated.
-**Done when:** A1-A6 hold locally, A7 holds on CI.
+**Done when:** A1-A7 hold.
 **Then:** the parent issue's remaining areas (#1693 undo, #1694 tree, #1695 graphic
 configuration, #1696 print) stay open.
 
@@ -47,4 +47,4 @@ configuration, #1696 print) stay open.
   `:microproject_exchange:compileJava`, `:microproject_application:compileJava`,
   `:microproject_reports:compileJava` all BUILD SUCCESSFUL (JDK 25, Windows).
 - Physical GUI/manual: not applicable; no user-visible route changes.
-- CI: required checks on the pull request head.
+- CI: PR #1742 `build`, `GUI acceptance`, `checklist`, `verify (ubuntu-latest)`, `verify (windows-latest)`, `verify (macos-latest)` passed.
