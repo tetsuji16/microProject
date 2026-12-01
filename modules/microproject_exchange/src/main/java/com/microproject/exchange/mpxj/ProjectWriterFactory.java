@@ -52,7 +52,7 @@ public final class ProjectWriterFactory {
 	}
 
 	public static ProjectWriter forFile(String fileName) {
-		int extensionPosition = fileName.lastIndexOf('.');
+		int extensionPosition = com.microproject.session.FileHelper.extensionSeparatorIndex(fileName);
 		if (extensionPosition == -1)
 			throw new IllegalArgumentException("Filename has no extension: " + fileName);
 		String extension = fileName.substring(extensionPosition + 1).toUpperCase(java.util.Locale.ROOT);
