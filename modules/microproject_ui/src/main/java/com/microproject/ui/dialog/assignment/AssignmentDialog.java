@@ -213,13 +213,16 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 		if (resources.isEmpty())
 			return;
 		executeAssignmentMutation("remove resource assignment", tasks -> {
+			List<Assignment> collected = new ArrayList<Assignment>();
 			for (NormalTask task : tasks) {
 				for (Resource resource : resources) {
 					Assignment assignment = task.findAssignment(resource);
 					if (assignment != null)
-						AssignmentService.getInstance().remove(assignment, this, true);
+						collected.add(assignment);
 				}
 			}
+			if (!collected.isEmpty())
+				AssignmentService.getInstance().remove(collected, this, true);
 		});
 	}
 	

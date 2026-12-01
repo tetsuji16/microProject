@@ -51,7 +51,10 @@ import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetPopupMenu;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.undo.DataFactoryUndoController;
 
 /**
@@ -111,6 +114,62 @@ class AssignmentDialogTableRouteTest {
 			assertFalse(sheet.performAction(MenuActionConstants.ACTION_CUT, null),
 					"the timesheet table's Cut key must stay inert");
 		});
+	}
+
+	/** Issue #1683: one Remove over several tasks and resources is one Undo step. */
+	@Test
+	void multiAssignmentRemoveIsRestoredByOneUndo() throws Exception {
+		Project project = project("assignment-remove-undo");
+		ResourcePool pool = project.getResourcePool();
+		List<NormalTask> tasks = new ArrayList<>();
+		List<Resource> resources = new ArrayList<>();
+		for (int i = 0; i < 2; i++) {
+			NormalTask task = new NormalTask(project);
+			project.connectTask(task);
+			tasks.add(task);
+			resources.add(pool.newResourceInstance());
+		}
+		for (NormalTask task : tasks)
+			for (Resource resource : resources)
+				AssignmentService.getInstance().newAssignment(task, resource, 1.0D, 0L, this);
+		project.getUndoController().clear();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				AssignmentDialog dialog = allocateWithoutConstructor(AssignmentDialog.class);
+				dialog.documentFrame = allocateWithoutConstructor(ProjectFrame.class).with(project);
+				dialog.selectedTasks = List.copyOf(tasks);
+				dialog.spreadSheetPane = new AssignmentEntryPane(new FakeDialog(), null, null, false, null);
+				dialog.spreadSheetPane.setProject(project);
+				dialog.remove(resources);
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		for (NormalTask task : tasks)
+			for (Resource resource : resources)
+				assertNull(task.findAssignment(resource), "Remove deletes every selected assignment");
+		project.getUndoController().undo();
+		for (NormalTask task : tasks)
+			for (Resource resource : resources)
+				assertNotNull(task.findAssignment(resource), "one Undo restores all four assignments");
+	}
+
+	private static <T> T allocateWithoutConstructor(Class<T> type) throws Exception {
+		java.lang.reflect.Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+		field.setAccessible(true);
+		return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+	}
+
+	private static final class ProjectFrame extends DocumentFrame {
+		private ProjectFrame() {
+			super(null, null, "test");
+			throw new UnsupportedOperationException("allocated reflectively in tests");
+		}
+
+		private ProjectFrame with(Project value) {
+			this.project = value;
+			return this;
+		}
 	}
 
 	private static void assertEditingKeysBound(JRootPane root) {
