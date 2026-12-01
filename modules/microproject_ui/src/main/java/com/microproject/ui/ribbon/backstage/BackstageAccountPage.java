@@ -25,6 +25,7 @@ package com.microproject.ui.ribbon.backstage;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -139,15 +140,21 @@ public final class BackstageAccountPage extends JPanel {
 		themeHeading.setAlignmentX(Component.LEFT_ALIGNMENT);
 		appearance.add(themeHeading);
 		appearance.add(Box.createVerticalStrut(10));
+		// BoxLayout stretches a combo box to its unbounded maximum size; keep the selector at its natural
+		// one-line size (also after a theme or font change) so it does not fill the rest of the page.
 		this.theme = new JComboBox<>(new String[] {
 				label.apply("FileBackstage.account.theme.light"),
-				label.apply("FileBackstage.account.theme.dark") });
+				label.apply("FileBackstage.account.theme.dark") }) {
+			private static final long serialVersionUID = 1L;
+			@Override public Dimension getMaximumSize() { return getPreferredSize(); }
+		};
 		this.theme.setName(NAME_PREFIX + "Theme");
 		this.theme.setAlignmentX(Component.LEFT_ALIGNMENT);
 		this.theme.setSelectedIndex(darkTheme ? 1 : 0);
 		if (themeAction != null)
 			this.theme.addActionListener(event -> themeAction.accept(theme.getSelectedIndex() == 1));
 		appearance.add(this.theme);
+		appearance.add(Box.createVerticalGlue());
 		add(appearance, BorderLayout.CENTER);
 	}
 

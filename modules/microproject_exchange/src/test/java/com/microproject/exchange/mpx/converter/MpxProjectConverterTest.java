@@ -7,6 +7,7 @@ package com.microproject.exchange.mpx.converter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -83,6 +84,60 @@ class MpxProjectConverterTest {
 		new MpxProjectConverter().from(reloaded.getProjectProperties(), imported, state(imported));
 
 		assertFalse(imported.isForward());
+	}
+
+	@Test
+	void importsNaStatusDateAsUnset() {
+		Project project = project();
+		ProjectProperties properties = new ProjectFile().getProjectProperties();
+		properties.setStatusDate(null);
+
+		new MpxProjectConverter().from(properties, project, state(project));
+
+		assertFalse(project.isStatusDateSet());
+	}
+
+	@Test
+	void importsStatusDateExactly() {
+		Project project = project();
+		ProjectProperties properties = new ProjectFile().getProjectProperties();
+		java.time.LocalDateTime statusDate = java.time.LocalDateTime.of(2026, 3, 14, 10, 30);
+		properties.setStatusDate(statusDate);
+
+		new MpxProjectConverter().from(properties, project, state(project));
+
+		assertTrue(project.isStatusDateSet());
+		assertEquals(statusDate, MpxDates.toLocalDateTime(
+			new Date(TimeUtil.removeTimeZoneOffset(project.getStatusDate()))));
+	}
+
+	@Test
+	void exportsNaStatusDateAsAbsent() throws Exception {
+		Project project = project();
+		project.clearStatusDate();
+
+		ProjectFile exported = new MSPDISerializer().serializeProject(project);
+
+		assertNull(exported.getProjectProperties().getStatusDate());
+	}
+
+	@Test
+	void preservesStatusDateAcrossMspdiFileRoundTrip() throws Exception {
+		Project source = project();
+		ProjectProperties header = new ProjectFile().getProjectProperties();
+		java.time.LocalDateTime statusDate = java.time.LocalDateTime.of(2026, 3, 14, 17, 0);
+		header.setStatusDate(statusDate);
+		new MpxProjectConverter().from(header, source, state(source));
+		ProjectFile exported = new MSPDISerializer().serializeProject(source);
+		ByteArrayOutputStream xml = new ByteArrayOutputStream();
+		new MSPDIWriter().write(exported, xml);
+
+		ProjectFile reloaded = new MSPDIReader().read(new ByteArrayInputStream(xml.toByteArray()));
+		assertEquals(statusDate, reloaded.getProjectProperties().getStatusDate());
+		Project imported = project();
+		new MpxProjectConverter().from(reloaded.getProjectProperties(), imported, state(imported));
+
+		assertEquals(source.getStatusDate(), imported.getStatusDate());
 	}
 
 	private static Project project() {
