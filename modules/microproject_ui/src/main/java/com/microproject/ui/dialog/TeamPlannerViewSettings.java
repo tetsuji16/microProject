@@ -25,7 +25,6 @@ package com.microproject.ui.dialog;
 
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 
@@ -77,21 +76,7 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 		/** The next coarser unit, or this one at the coarsest unit. */
 		public Timescale coarser() { return hasCoarser() ? values()[ordinal() + 1] : this; }
 
-		/** The localized unit name shown in the Timescale chooser. */
-		public String label() {
-			return UsabilityStrings.text("team.timescale." + name().toLowerCase(Locale.ROOT), name());
-		}
-
-		/** The one ordered list of unit names both Team Planner Timescale choosers list, finest first. */
-		public static String[] labels() {
-			Timescale[] units = values();
-			String[] labels = new String[units.length];
-			for (int index = 0; index < units.length; index++)
-				labels[index] = units[index].label();
-			return labels;
-		}
-
-		/** The unit on row {@code index} of {@link #labels()}, or null when the row does not exist. */
+		/** The unit at the chooser index, or null outside the scale order. */
 		public static Timescale at(int index) {
 			return index >= 0 && index < values().length ? values()[index] : null;
 		}

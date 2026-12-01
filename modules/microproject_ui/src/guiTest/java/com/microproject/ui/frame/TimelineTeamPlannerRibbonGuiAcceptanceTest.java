@@ -265,6 +265,22 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()),
 			"choosing a planner unit must not change the Gantt chart's timescale");
 
+		AbstractButton chooserMenu = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTimescaleGallery");
+		click(robot, screenBounds(chooserMenu));
+		String chooserLabel = menu.getString("RibbonTimescale.text");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ribbonPopupItem(chooserLabel) != null),
+			"the Timescale gallery did not expose its dialog command");
+		click(robot, screenBounds(onEdt(() -> ribbonPopupItem(chooserLabel))));
+		confirmDialog(robot, dialog -> {
+			javax.swing.JComboBox<?> choices = find(dialog, javax.swing.JComboBox.class).getFirst();
+			org.junit.jupiter.api.Assertions.assertEquals(hourTiers, choices.getSelectedItem());
+			choices.setSelectedIndex(start.ordinal());
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getTimescale() == start),
+			"accepting Timescale in the dialog did not update the active planner");
+		org.junit.jupiter.api.Assertions.assertEquals(ganttScale,
+			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()));
+
 		DocumentFrame document = onEdt(manager::getCurrentFrame);
 		int taskCount = onEdt(() -> project.getTasks().size());
 		boolean canUndo = onEdt(() -> project.getUndoController().canUndo());

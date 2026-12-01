@@ -5620,12 +5620,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		int scaleCount = ganttView.getScaleCount();
 		String[] labels = DocumentStatusBar.formatScaleChoices(manager.getString("RibbonTimescale.text"),
 			scaleCount, ganttView::getTimeScale);
-		JComboBox<String> combo = new JComboBox<>(labels);
-		combo.setSelectedIndex(ganttView.getScale());
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-				manager.getString("RibbonTimescale.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setScale(combo.getSelectedIndex());
+		int selectedIndex = chooseTimescaleIndex(labels, ganttView.getScale());
+		if (selectedIndex >= 0) {
+			ganttView.setScale(selectedIndex);
 			setZoomButtons();
 		}
 	}
@@ -5635,13 +5632,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * planner's own time units. Choosing a unit fixes the pixels per day and the two date-header bands.
 	 */
 	private void showTeamPlannerTimescaleChooser(com.microproject.ui.dialog.TeamPlannerDialogBox planner) {
-		JComboBox<String> combo = new JComboBox<>(teamPlannerTimescaleLabels());
-		combo.setSelectedIndex(planner.getTimescale().ordinal());
+		int selectedIndex = chooseTimescaleIndex(teamPlannerTimescaleLabels(), planner.getTimescale().ordinal());
+		if (chooseTeamPlannerTimescale(planner, selectedIndex))
+			setZoomButtons();
+	}
+
+	private int chooseTimescaleIndex(String[] labels, int currentIndex) {
+		JComboBox<String> combo = new JComboBox<>(labels);
+		combo.setSelectedIndex(currentIndex);
 		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
 			getMenuManager().getString("RibbonTimescale.text"), JOptionPane.OK_CANCEL_OPTION,
 			JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION && chooseTeamPlannerTimescale(planner, combo.getSelectedIndex()))
-			setZoomButtons();
+		return choice == JOptionPane.OK_OPTION ? combo.getSelectedIndex() : -1;
 	}
 
 	private static String[] teamPlannerTimescaleLabels() {
