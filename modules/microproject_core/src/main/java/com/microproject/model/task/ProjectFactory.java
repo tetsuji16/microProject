@@ -1011,7 +1011,8 @@ public class ProjectFactory {
 						com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
 							() -> portfolio.getObjectEventManager().fireDeleteEvent(this,p));
 				});
-				System.gc(); // clean up memory used by projects
+				// No forced garbage collection here: a full collection stops every thread, the window's
+				// included, once per closed project.  The collector frees the project anyway.
    	    	return null; //return not used anyway
 			}
 		},/*!calledFromSwing*/false,false,calledFromSwing,false);
