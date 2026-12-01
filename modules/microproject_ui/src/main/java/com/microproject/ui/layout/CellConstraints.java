@@ -23,7 +23,9 @@
  *******************************************************************************/
 package com.microproject.ui.layout;
 
+import java.util.Locale;
 import java.util.Objects;
+import java.util.StringTokenizer;
 
 /**
  * Grid position, span and alignment of one component in a {@link FormLayout}.
@@ -91,6 +93,40 @@ public class CellConstraints implements Cloneable {
 
 	public CellConstraints xywh(int col, int row, int colSpan, int rowSpan) {
 		return xywh(col, row, colSpan, rowSpan, DEFAULT, DEFAULT);
+	}
+
+	/**
+	 * Places the component with alignments encoded as in JGoodies Forms, for example
+	 * {@code "f, c"}: the first token is the horizontal alignment and the second the
+	 * vertical one. Each token is a name ({@code left}, {@code center}, {@code right},
+	 * {@code top}, {@code bottom}, {@code fill}, {@code default}) or its first letter,
+	 * in any case.
+	 */
+	public CellConstraints xywh(int col, int row, int colSpan, int rowSpan, String encodedAlignments) {
+		xywh(col, row, colSpan, rowSpan);
+		StringTokenizer tokenizer = new StringTokenizer(encodedAlignments, ",");
+		hAlign = decodeAlignment(tokenizer.nextToken().trim(), true);
+		vAlign = decodeAlignment(tokenizer.nextToken().trim(), false);
+		return this;
+	}
+
+	private static Alignment decodeAlignment(String text, boolean horizontal) {
+		Alignment alignment = switch (text.toLowerCase(Locale.ROOT)) {
+			case "left", "l" -> LEFT;
+			case "center", "c" -> CENTER;
+			case "right", "r" -> RIGHT;
+			case "top", "t" -> TOP;
+			case "bottom", "b" -> BOTTOM;
+			case "fill", "f" -> FILL;
+			case "default", "d" -> DEFAULT;
+			default -> throw new IllegalArgumentException("Invalid alignment " + text
+					+ ". Must be one of: left, center, right, top, bottom, fill, default, l, c, r, t, b, f, d.");
+		};
+		if (horizontal ? !alignment.horizontal : !alignment.vertical)
+			throw new IllegalArgumentException((horizontal ? "The horizontal" : "The vertical")
+					+ " alignment must be one of: "
+					+ (horizontal ? "left, center, right, fill, default." : "top, center, bottom, fill, default."));
+		return alignment;
 	}
 
 	public CellConstraints xywh(int col, int row, int colSpan, int rowSpan, Alignment colAlign, Alignment rowAlign) {
