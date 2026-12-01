@@ -2153,7 +2153,7 @@ public class DocumentFrame extends NamedFrame implements
 	public DockableProjectToolView getTeamPlannerView() {
 		if (teamPlannerView == null) {
 			teamPlannerView = new DockableProjectToolView(project, ACTION_DELEGATE_TASKS,
-				TeamPlannerDialogBox.createEmbeddedPanel(getGraphicManager().getFrame(), project));
+				TeamPlannerDialogBox.createEmbeddedPanel(getGraphicManager().getFrame(), project, this::activateGanttView));
 			restoreWorkspaceFor(teamPlannerView);
 			TeamPlannerDialogBox planner = getEmbeddedTeamPlannerDialog();
 			if (planner != null)

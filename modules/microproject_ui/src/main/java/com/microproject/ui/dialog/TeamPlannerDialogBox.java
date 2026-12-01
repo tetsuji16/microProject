@@ -26,7 +26,6 @@ package com.microproject.ui.dialog;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -41,6 +40,7 @@ import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -63,9 +63,15 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JViewport;
 import javax.swing.ToolTipManager;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.options.CalendarOption;
+import com.microproject.timescale.TimeScale;
+import com.microproject.timescale.TimeScaleManager;
+import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.TeamPlannerService;
@@ -82,6 +88,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 	private static final long serialVersionUID = 1L;
 	private final Project project;
 	private Runnable selectionListener = () -> { };
+	private Runnable closeAction = this::dispose;
+	private JPanel side;
 	private final TeamPlannerCanvas canvas;
 	private final TeamPlannerViewSettings settings = new TeamPlannerViewSettings();
 	private final DefaultListModel<String> unassignedModel = new DefaultListModel<>();
@@ -110,52 +118,28 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
 		JButton today = new JButton(UsabilityStrings.text("team.today"));
-		JScrollPane scrollPane = new JScrollPane(canvas);
-		TeamPlannerRowHeader rowHeader = new TeamPlannerRowHeader(canvas);
-		TeamPlannerDateHeader dateHeader = new TeamPlannerDateHeader(canvas);
-		JPanel corner = new JPanel();
-		corner.setOpaque(true);
-		corner.setBackground(FlatUiSupport.panelBackground());
-		corner.setPreferredSize(new Dimension(rowHeader.labelWidth(), TeamPlannerCanvas.HEADER_HEIGHT));
-		scrollPane.setRowHeaderView(rowHeader);
-		scrollPane.setColumnHeaderView(dateHeader);
-		scrollPane.setCorner(JScrollPane.UPPER_LEFT_CORNER, corner);
-		// The resource-name column stays on the left while the timeline scrolls and can be widened by dragging its
-		// right edge, like the Gantt sheet's name column.
-		rowHeader.setMaximumWidthSupplier(() ->
-			Math.max(TeamPlannerRowHeader.MIN_WIDTH,
-				(scrollPane.getViewport().getWidth() + rowHeader.labelWidth()) / 2));
-		rowHeader.setWidthListener(width -> {
-			corner.setPreferredSize(new Dimension(width, TeamPlannerCanvas.HEADER_HEIGHT));
-			corner.revalidate();
-			scrollPane.revalidate();
-			scrollPane.repaint();
-		});
-		canvas.setGeometryListener(() -> {
-			rowHeader.revalidate();
-			rowHeader.repaint();
-			dateHeader.revalidate();
-			dateHeader.repaint();
-		});
+		today.setDefaultCapable(false);
+		JSplitPane schedule = createSchedulePane();
 		today.addActionListener(event -> canvas.scrollDateToVisible(System.currentTimeMillis()));
 		toolbar.add(today);
 		JButton level = new JButton(UsabilityStrings.text("team.resolve"));
+		level.setDefaultCapable(false);
 		level.addActionListener(event -> ResourceLevelingDialogBox.getInstance(
 			(java.awt.Frame) getOwner(), project).setVisible(true));
 		toolbar.add(level);
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
-		close.addActionListener(event -> dispose());
+		close.addActionListener(event -> closeAction.run());
 		JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		footer.add(new JLabel(UsabilityStrings.text("team.hint") + " "));
 		footer.add(close);
 
 		setLayout(new BorderLayout());
 		add(toolbar, BorderLayout.NORTH);
-		add(scrollPane, BorderLayout.CENTER);
+		add(schedule, BorderLayout.CENTER);
 		unassignedPane = taskPane("team.unassigned.title", unassignedModel);
 		unscheduledPane = taskPane("team.unscheduled.title", unscheduledModel);
-		JPanel side = new JPanel(new java.awt.GridLayout(0, 1, 0, 8));
+		side = new JPanel(new java.awt.GridLayout(0, 1, 0, 8));
 		side.add(unassignedPane);
 		side.add(unscheduledPane);
 		side.setPreferredSize(new Dimension(220, 100));
@@ -166,9 +150,60 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		DialogSizing.applyInitialSize(this, new Dimension(720, 460), new Dimension(1120, 680), getOwner());
 	}
 
+	private JSplitPane createSchedulePane() {
+		JScrollPane timeline = new JScrollPane(canvas, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+			JScrollPane.HORIZONTAL_SCROLLBAR_ALWAYS);
+		timeline.setBorder(null);
+		TeamPlannerDateHeader dateHeader = new TeamPlannerDateHeader(canvas);
+		timeline.setColumnHeaderView(dateHeader);
+		TeamPlannerRowHeader rowHeader = new TeamPlannerRowHeader(canvas);
+		JScrollPane resources = new JScrollPane(rowHeader, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		resources.setBorder(null);
+		JPanel corner = new JPanel() {
+			@Override protected void paintComponent(Graphics graphics) {
+				graphics.setColor(FlatUiSupport.spreadsheetHeaderBackground());
+				graphics.fillRect(0, 0, getWidth(), getHeight());
+				graphics.setColor(FlatUiSupport.ganttHeaderGridColor());
+				graphics.fillRect(0, getHeight() - 1, getWidth(), 1);
+			}
+		};
+		corner.setPreferredSize(new Dimension(0, TeamPlannerCanvas.HEADER_HEIGHT));
+		resources.setColumnHeaderView(corner);
+		// Both scroll panes use Swing's wheel handling and share one vertical position.
+		// The timeline presents the scrollbar for the two panes.
+		resources.getVerticalScrollBar().setPreferredSize(new Dimension(0, 0));
+		resources.getVerticalScrollBar().setModel(timeline.getVerticalScrollBar().getModel());
+
+		JPanel resourcePane = new JPanel(new BorderLayout());
+		resourcePane.add(resources, BorderLayout.CENTER);
+		JPanel scrollbarSpace = new JPanel() {
+			@Override public Dimension getPreferredSize() {
+				return new Dimension(0, timeline.getHorizontalScrollBar().getPreferredSize().height);
+			}
+		};
+		resourcePane.add(scrollbarSpace, BorderLayout.SOUTH);
+		resourcePane.setMinimumSize(new Dimension(TeamPlannerRowHeader.MIN_WIDTH, 0));
+		timeline.setMinimumSize(new Dimension(TeamPlannerRowHeader.MIN_WIDTH, 0));
+
+		JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, resourcePane, timeline);
+		split.setName("TeamPlannerScheduleSplit");
+		split.setContinuousLayout(true);
+		split.setOneTouchExpandable(true);
+		split.setDividerLocation(TeamPlannerRowHeader.DEFAULT_WIDTH);
+		canvas.setGeometryListener(() -> {
+			rowHeader.revalidate();
+			rowHeader.repaint();
+			dateHeader.revalidate();
+			dateHeader.repaint();
+		});
+		return split;
+	}
+
 	/** Creates the Team Planner UI for embedding in a document view. */
-	public static JPanel createEmbeddedPanel(java.awt.Frame owner, Project project) {
+	public static JPanel createEmbeddedPanel(java.awt.Frame owner, Project project, Runnable closeAction) {
 		TeamPlannerDialogBox dialog = new TeamPlannerDialogBox(owner, project);
+		dialog.closeAction = closeAction;
 		JPanel panel = PopupDialogSupport.detachContentPanel(dialog, "Team Planner");
 		panel.putClientProperty(DIALOG_PROPERTY, dialog);
 		panel.putClientProperty(ViewSettingsState.PROPERTY, dialog.settings);
@@ -217,6 +252,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		canvas.reload();
 		unassignedPane.setVisible(settings.isShowUnassigned());
 		unscheduledPane.setVisible(settings.isShowUnscheduled());
+		side.setVisible(unassignedPane.isVisible() || unscheduledPane.isVisible());
 		unassignedModel.clear();
 		unscheduledModel.clear();
 		TeamPlannerService service = new TeamPlannerService();
@@ -240,7 +276,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 	static final class TeamPlannerCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
-		static final int HEADER_HEIGHT = 42;
+		static final int HEADER_HEIGHT = com.microproject.view.configuration.GraphicConfiguration.getInstance().getColumnHeaderHeight();
 		private static final int ROW_HEIGHT = 54;
 		private static final int BAR_HEIGHT = 28;
 		private static final long DAY = 24L * 60L * 60L * 1000L;
@@ -486,13 +522,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		}
 
 		private void paintGrid(Graphics2D g2) {
-			for (int row = 0; row < rows.size(); row++) {
-				int y = rowTops[row];
-				g2.setColor(row % 2 == 0 ? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground());
-				g2.fillRect(0, y, getWidth(), rowHeights[row]);
-				g2.setColor(FlatUiSupport.borderColor());
-				g2.drawLine(0, y + rowHeights[row] - 1, getWidth(), y + rowHeights[row] - 1);
-			}
+			for (int row = 0; row < rows.size(); row++)
+				paintRowBackground(g2, row, getWidth());
 			if (!settings.isGridlines()) {
 				return;
 			}
@@ -505,9 +536,17 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				if (x < 0) {
 					continue;
 				}
-				g2.setColor(FlatUiSupport.separatorColor());
-				g2.drawLine(x, 0, x, getHeight());
+				g2.setColor(FlatUiSupport.spreadsheetGridColor());
+				g2.fillRect(x, 0, 1, getHeight());
 			}
+		}
+
+		private void paintRowBackground(Graphics2D g2, int row, int width) {
+			int y = rowTops[row];
+			g2.setColor(row % 2 == 0 ? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground());
+			g2.fillRect(0, y, width, rowHeights[row]);
+			g2.setColor(FlatUiSupport.spreadsheetGridColor());
+			g2.fillRect(0, y + rowHeights[row] - 1, width, 1);
 		}
 
 		private void paintSlots(Graphics2D g2) {
@@ -660,17 +699,40 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			};
 		}
 
-		/** The label of the unit period that begins at the date. */
+		/** Uses the same configured label as Gantt, keeping the planner's local calendar date. */
 		static String timescaleLabel(long start, TeamPlannerViewSettings.Timescale unit) {
-			String pattern = switch (unit) {
-				case HOURS -> "H";
-				case DAYS, WEEKS -> "MMM d";
-				case MONTHS -> "MMM yyyy";
-				case QUARTERS -> "'Q'Q yyyy";
-				case YEARS -> "yyyy";
-			};
-			return DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault())
-				.format(Instant.ofEpochMilli(start));
+			return timescaleLabel(start, nextTimescaleStart(start, unit), unit, false, ganttLabelScale(unit, false));
+		}
+
+		private static String timescaleLabel(long start, long end, TeamPlannerViewSettings.Timescale unit,
+				boolean upper, TimeScale scale) {
+			if (scale == null)
+				return DateTimeFormatter.ofPattern("yyyy").withZone(ZoneId.systemDefault())
+					.format(Instant.ofEpochMilli(start));
+			long gmtStart = localFieldsAsUtc(start);
+			long gmtEnd = localFieldsAsUtc(end);
+			return TimeScaleComponent.formatCalendarLabel(
+				upper ? scale.getText2(gmtStart) : scale.getText1(gmtStart), gmtStart, gmtEnd, upper);
+		}
+
+		private static long localFieldsAsUtc(long date) {
+			return Instant.ofEpochMilli(date).atZone(ZoneId.systemDefault()).toLocalDateTime()
+				.toInstant(ZoneOffset.UTC).toEpochMilli();
+		}
+
+		private static TimeScale ganttLabelScale(TeamPlannerViewSettings.Timescale unit, boolean upper) {
+			TimeScaleManager scales = Configuration.getInstance().getTimeScales();
+			for (int index = 0; index < scales.getScaleCount(); index++) {
+				TimeScale scale = scales.getScale(index);
+				int field = upper ? scale.getCalendarField2() : scale.getCalendarField1();
+				int count = upper ? scale.getNumber2() : scale.getNumber1();
+				boolean matchingField = field == unit.calendarField()
+					|| (unit == TeamPlannerViewSettings.Timescale.DAYS && field == java.util.Calendar.DAY_OF_MONTH);
+				if (matchingField && (count == unit.calendarAmount()
+						|| (!upper && unit == TeamPlannerViewSettings.Timescale.HOURS)))
+					return scale;
+			}
+			return null;
 		}
 
 		/** Keeps a period's label visible when its start is before the left edge of the viewport. */
@@ -708,90 +770,17 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		static final int MIN_WIDTH = 80;
 		static final int DEFAULT_WIDTH = 180;
 		private final TeamPlannerCanvas canvas;
-		private java.util.function.IntSupplier maximumWidthSupplier = () -> Integer.MAX_VALUE;
-		private java.util.function.IntConsumer widthListener = width -> { };
-		private int labelWidth = DEFAULT_WIDTH;
-		private boolean resizing;
-		private int resizeStartWidth;
-		private int resizeStartX;
-
 		TeamPlannerRowHeader(TeamPlannerCanvas canvas) {
 			this.canvas = canvas;
 			setOpaque(true);
 			setBackground(FlatUiSupport.panelBackground());
-			setToolTipText("");
-			MouseAdapter mouse = new MouseAdapter() {
-				@Override
-				public void mouseMoved(MouseEvent event) {
-					setCursor(Cursor.getPredefinedCursor(overResizeEdge(event)
-						? Cursor.E_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR));
-				}
-
-				@Override
-				public void mousePressed(MouseEvent event) {
-					if (!overResizeEdge(event)) {
-						return;
-					}
-					resizing = true;
-					resizeStartWidth = labelWidth;
-					resizeStartX = event.getX();
-				}
-
-				@Override
-				public void mouseDragged(MouseEvent event) {
-					if (resizing) {
-						setLabelWidth(resizeStartWidth + event.getX() - resizeStartX);
-					}
-				}
-
-				@Override
-				public void mouseReleased(MouseEvent event) {
-					resizing = false;
-				}
-
-				@Override
-				public void mouseExited(MouseEvent event) {
-					if (!resizing) {
-						setCursor(Cursor.getDefaultCursor());
-					}
-				}
-			};
-			addMouseListener(mouse);
-			addMouseMotionListener(mouse);
-		}
-
-		int labelWidth() {
-			return labelWidth;
-		}
-
-		/** Widens or narrows the column, clamped so the timeline keeps half of the combined viewport. */
-		void setLabelWidth(int width) {
-			int maximum = Math.max(MIN_WIDTH, maximumWidthSupplier.getAsInt());
-			int clamped = Math.max(MIN_WIDTH, Math.min(maximum, width));
-			if (clamped == labelWidth) {
-				return;
-			}
-			labelWidth = clamped;
-			widthListener.accept(clamped);
-			revalidate();
-			repaint();
-		}
-
-		void setMaximumWidthSupplier(java.util.function.IntSupplier supplier) {
-			maximumWidthSupplier = supplier == null ? () -> Integer.MAX_VALUE : supplier;
-		}
-
-		void setWidthListener(java.util.function.IntConsumer listener) {
-			widthListener = listener == null ? width -> { } : listener;
-		}
-
-		private boolean overResizeEdge(MouseEvent event) {
-			return event.getX() >= getWidth() - 4;
 		}
 
 		@Override
 		public Dimension getPreferredSize() {
-			return new Dimension(labelWidth, canvas.getPreferredSize().height);
+			int width = getParent() instanceof JViewport viewport && viewport.getWidth() > 0
+				? viewport.getWidth() : DEFAULT_WIDTH;
+			return new Dimension(width, canvas.getPreferredSize().height);
 		}
 
 		@Override
@@ -805,17 +794,11 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				g2.fillRect(0, 0, getWidth(), getHeight());
 				for (int row = 0; row < canvas.rowTops.length; row++) {
 					int y = canvas.rowTops[row];
-					g2.setColor(row % 2 == 0
-						? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground());
-					g2.fillRect(0, y, getWidth(), canvas.rowHeights[row]);
-					g2.setColor(FlatUiSupport.borderColor());
-					g2.drawLine(0, y + canvas.rowHeights[row] - 1, getWidth(), y + canvas.rowHeights[row] - 1);
+					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
 					String name = TeamPlannerService.displayName(canvas.rows.get(row));
 					g2.drawString(TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20), 10, y + 31);
 				}
-				g2.setColor(FlatUiSupport.borderColor());
-				g2.drawLine(getWidth() - 1, 0, getWidth() - 1, getHeight());
 			} finally {
 				g2.dispose();
 			}
@@ -830,7 +813,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		TeamPlannerDateHeader(TeamPlannerCanvas canvas) {
 			this.canvas = canvas;
 			setOpaque(true);
-			setBackground(FlatUiSupport.panelBackground());
 		}
 
 		@Override
@@ -843,24 +825,25 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			Graphics2D g2 = (Graphics2D) graphics.create();
 			try {
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setFont(FlatUiSupport.uiFont());
-				g2.setColor(FlatUiSupport.panelBackground());
+				g2.setFont(FlatUiSupport.ganttHeaderFont());
+				g2.setColor(FlatUiSupport.spreadsheetHeaderBackground());
 				g2.fillRect(0, 0, getWidth(), getHeight());
 				int middle = TeamPlannerCanvas.HEADER_HEIGHT / 2;
 				TeamPlannerViewSettings.Timescale[] units = canvas.headerUnits();
-				paintBand(g2, units[0], 0, middle);
-				g2.setColor(FlatUiSupport.separatorColor());
-				g2.drawLine(0, middle, getWidth(), middle);
-				paintBand(g2, units[1], middle, TeamPlannerCanvas.HEADER_HEIGHT);
-				g2.setColor(FlatUiSupport.borderColor());
-				g2.drawLine(0, getHeight() - 1, getWidth(), getHeight() - 1);
+				paintBand(g2, units[0], 0, middle, true);
+				g2.setColor(FlatUiSupport.ganttHeaderGridColor());
+				g2.fillRect(0, middle, getWidth(), 1);
+				paintBand(g2, units[1], middle, TeamPlannerCanvas.HEADER_HEIGHT, false);
+				g2.setColor(FlatUiSupport.ganttHeaderGridColor());
+				g2.fillRect(0, getHeight() - 1, getWidth(), 1);
 			} finally {
 				g2.dispose();
 			}
 		}
 
 		/** Draws one header band: a tick at each unit boundary and the period's start label when it fits. */
-		private void paintBand(Graphics2D g2, TeamPlannerViewSettings.Timescale unit, int top, int bottom) {
+		private void paintBand(Graphics2D g2, TeamPlannerViewSettings.Timescale unit, int top, int bottom, boolean upper) {
+			TimeScale scale = TeamPlannerCanvas.ganttLabelScale(unit, upper);
 			FontMetrics metrics = g2.getFontMetrics();
 			long period = TeamPlannerCanvas.timescaleStart(canvas.timelineStart, unit);
 			for (int guard = 0; period <= canvas.timelineEnd && guard < TeamPlannerCanvas.MAX_TIMESCALE_PERIODS;
@@ -869,12 +852,12 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				int x = canvas.dateToX(period);
 				int labelX = TeamPlannerCanvas.visibleLabelStartX(x);
 				int available = canvas.dateToX(next) - labelX - 3;
-				g2.setColor(FlatUiSupport.separatorColor());
-				g2.drawLine(x, top, x, bottom);
-				String label = TeamPlannerCanvas.timescaleLabel(period, unit);
+				g2.setColor(FlatUiSupport.ganttHeaderGridColor());
+				g2.fillRect(x, top, 1, bottom - top);
+				String label = TeamPlannerCanvas.timescaleLabel(period, next, unit, upper, scale);
 				if (available >= metrics.stringWidth(label)) {
-					g2.setColor(FlatUiSupport.labelForeground());
-					g2.drawString(label, labelX, bottom - 5);
+					g2.setColor(FlatUiSupport.headerForeground());
+					g2.drawString(label, labelX, bottom - metrics.getDescent() - 1);
 				}
 			}
 		}
