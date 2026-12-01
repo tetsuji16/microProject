@@ -43,10 +43,10 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 
-import com.jgoodies.forms.builder.DefaultFormBuilder;
-import com.jgoodies.forms.factories.Borders;
-import com.jgoodies.forms.layout.CellConstraints;
-import com.jgoodies.forms.layout.FormLayout;
+import com.microproject.ui.layout.DefaultFormBuilder;
+import com.microproject.ui.layout.FormBorders;
+import com.microproject.ui.layout.CellConstraints;
+import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.ChangeAwareTextField;
 import com.microproject.configuration.Configuration;
@@ -116,7 +116,7 @@ public class FormComponent extends JPanel{
 				formBoxLayout.getRowGrid());
 		DefaultFormBuilder builder = new DefaultFormBuilder(this,layout);
 		if (formBoxLayout.getBorder()==null) builder.setDefaultDialogBorder();
-		else builder.setBorder(Borders.createEmptyBorder(formBoxLayout.getBorder()));
+		else builder.setBorder(FormBorders.createEmptyBorder(formBoxLayout.getBorder()));
 		CellConstraints cc = new CellConstraints();
 		for (FormBox box : boxes){
 			if (zoom<box.getMinZoom()) return;
