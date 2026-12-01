@@ -90,4 +90,14 @@ class FileHelperEdgeCaseTest {
 		assertEquals("xml", FileHelper.getFileExtension("a.", "xml"));
 		assertEquals("xml", FileHelper.getFileExtension(null, "xml"));
 	}
+
+	@Test
+	void dotsInFolderNamesAreNotTreatedAsExtensions() {
+		assertNull(FileHelper.getFileExtension("C:\\work\\v1.2\\plan"));
+		assertNull(FileHelper.getFileExtension("/work/v1.2/plan"));
+		assertEquals("C:\\work\\v1.2\\plan.mpo", FileHelper.changeFileExtension("C:\\work\\v1.2\\plan", "mpo"));
+		assertEquals("/work/v1.2/plan.mpo", FileHelper.changeFileExtension("/work/v1.2/plan", "mpo"));
+		assertEquals("C:\\work\\v1.2\\plan.mpo", FileHelper.changeFileExtension("C:\\work\\v1.2\\plan.pod", "mpo"));
+		assertEquals("pod", FileHelper.getFileExtension("C:\\work\\v1.2\\plan.pod"));
+	}
 }
