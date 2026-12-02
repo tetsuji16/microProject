@@ -86,12 +86,12 @@ class FrameWorkspaceContractTest {
 
         // FrameHolder.setGraphicManager accepts a manager and getGraphicManager returns it
         GraphicManager manager = new GraphicManager(new JPanel());
+        GraphicManager another = new GraphicManager(new JPanel());
         try {
             holder.setGraphicManager(manager);
             assertSame(manager, holder.getGraphicManager(), "getGraphicManager returns the set instance");
 
             // FrameHolder.setGraphicManager accepts a new manager
-            GraphicManager another = new GraphicManager(new JPanel());
             holder.setGraphicManager(another);
             assertSame(another, holder.getGraphicManager(), "setGraphicManager updates the instance");
 
@@ -100,6 +100,7 @@ class FrameWorkspaceContractTest {
             assertNotNull(fm, "getFrameManager returns a FrameManager");
             assertSame(fm, holder.getFrameManager(), "getFrameManager is stable");
         } finally {
+            another.cleanUp();
             manager.cleanUp();
         }
     }
