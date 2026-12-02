@@ -54,7 +54,6 @@ public final class ClassRelocations {
 		Map.entry("com.microproject.pm.costing.CostRate", "com.microproject.model.costing.CostRate"),
 		Map.entry("com.microproject.pm.costing.CostRateTable", "com.microproject.model.costing.CostRateTable"),
 		Map.entry("com.microproject.pm.costing.CostRateTables", "com.microproject.model.costing.CostRateTables"),
-		Map.entry("com.microproject.pm.criticalpath.PredecessorTaskTree", "com.microproject.schedule.criticalpath.PredecessorTaskTree"),
 		Map.entry("com.microproject.pm.dependency.Dependency", "com.microproject.model.dependency.Dependency"),
 		Map.entry("com.microproject.pm.dependency.DependencyFormat", "com.microproject.model.dependency.DependencyFormat"),
 		Map.entry("com.microproject.pm.dependency.DependencyService", "com.microproject.model.dependency.DependencyService"),
