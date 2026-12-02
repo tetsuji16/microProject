@@ -96,6 +96,60 @@ class TaskDateDependencyGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotAutomaticFinishEditKeepsModeAndUsesOneUndoEntry() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(DependencyType.FS, 0L, Calendar.JUNE, 8);
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activate(fixture);
+		int finishColumn = findFinishColumn(fixture.sheet);
+		clickCell(robot, fixture.sheet, fixture.predecessorRow, finishColumn);
+		key(robot, KeyEvent.VK_F2);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start finish-date editing");
+		long oldStart = fixture.predecessor.getStart();
+		long oldFinish = fixture.predecessor.getEnd();
+		long oldSuccessorStart = fixture.successor.getStart();
+		long oldConstraintDate = fixture.predecessor.getConstraintDate();
+		var oldConstraintKind = fixture.predecessor.getConstraintTypeKind();
+		assertTrue(!fixture.predecessor.isManuallyScheduled(), "fixture must begin automatically scheduled");
+		selectAllInEditor(robot);
+		type(robot, "2026/06/10");
+		key(robot, KeyEvent.VK_ENTER);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "finish-date edit did not commit");
+		long editedStart = fixture.predecessor.getStart();
+		long editedFinish = fixture.predecessor.getEnd();
+		long editedSuccessorStart = fixture.successor.getStart();
+		var editedConstraintKind = fixture.predecessor.getConstraintTypeKind();
+		long editedConstraintDate = fixture.predecessor.getConstraintDate();
+		assertEquals(oldStart, editedStart, "un-pinned Finish edit must keep Start and recalculate Duration");
+		assertEquals(utc("2026-06-10T17:00:00Z"), editedFinish);
+		assertEquals(3L * CalendarOption.getInstance().getMillisPerDay(), fixture.predecessor.getDuration());
+		assertEquals(utc("2026-06-11T08:00:00Z"), editedSuccessorStart);
+		assertEquals(com.microproject.schedule.ConstraintType.Kind.FNLT, editedConstraintKind,
+			"an unpinned Finish edit must keep the entered finish as an upper bound after extending the project end");
+		assertTrue(!fixture.predecessor.isManuallyScheduled(), "finish edit must preserve automatic scheduling");
+		assertTrue(cellText(fixture.sheet, fixture.predecessorRow, finishColumn).contains("2026/06/10"),
+			"task table must display the entered Finish");
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
+		assertEquals(oldStart, fixture.predecessor.getStart(), "one Undo must restore the original start");
+		assertEquals(oldFinish, fixture.predecessor.getEnd(), "one Undo must restore the original finish");
+		assertEquals(oldSuccessorStart, fixture.successor.getStart(), "one Undo must restore dependent dates");
+		assertEquals(oldConstraintKind, fixture.predecessor.getConstraintTypeKind(), "one Undo must restore constraint type");
+		assertEquals(oldConstraintDate, fixture.predecessor.getConstraintDate(), "one Undo must restore constraint date");
+		assertTrue(!fixture.predecessor.isManuallyScheduled(), "Undo must restore automatic mode");
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
+		assertEquals(editedStart, fixture.predecessor.getStart(), "one Redo must restore edited start");
+		assertEquals(editedFinish, fixture.predecessor.getEnd(), "one Redo must restore edited finish");
+		assertEquals(editedSuccessorStart, fixture.successor.getStart(), "one Redo must restore dependent dates");
+		assertEquals(editedConstraintKind, fixture.predecessor.getConstraintTypeKind(), "Redo must restore constraint type");
+		assertEquals(editedConstraintDate, fixture.predecessor.getConstraintDate(), "Redo must restore constraint date");
+		assertTrue(!fixture.predecessor.isManuallyScheduled(), "Redo must preserve automatic mode");
+	}
+
+	@Test
 	void robotRepeatedF2WhileEditingKeepsTypedDateUntilEnter() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(DependencyType.FS, 0L);
@@ -784,6 +838,15 @@ class TaskDateDependencyGuiAcceptanceTest {
 			if (field != null && "Field.start".equals(field.getId())) return sheet.convertColumnIndexToView(column);
 		}
 		throw new IllegalArgumentException("Missing start field");
+	}
+
+	private static int findFinishColumn(SpreadSheet sheet) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < model.getColumnCount(); column++) {
+			Field field = model.getFieldInColumn(column);
+			if (field != null && "Field.finish".equals(field.getId())) return sheet.convertColumnIndexToView(column);
+		}
+		throw new IllegalArgumentException("Missing finish field");
 	}
 
 	private static int findPredecessorsColumn(SpreadSheet sheet) {

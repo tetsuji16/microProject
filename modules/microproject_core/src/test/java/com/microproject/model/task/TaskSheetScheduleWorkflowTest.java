@@ -51,8 +51,13 @@ class TaskSheetScheduleWorkflowTest {
 	@Test
 	void durationPinCoversOnlyTheNextFinishEdit() {
 		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
 		NormalTask task = createTask(project);
+		task.setManuallyScheduled(true);
+		task.setManualDates(gmt(8, 3, 8), gmt(8, 3, 17));
 		long day = day();
+		task.setDuration(day);
+		project.recalculate();
 		TaskSheetScheduleWorkflow.applyDuration(task, 2L * day);
 		assertTrue(task.durationPinnedByScheduleEdit);
 		long pinnedDuration = task.getDuration();
@@ -74,8 +79,11 @@ class TaskSheetScheduleWorkflowTest {
 	@Test
 	void undoAndRedoOfADurationEditRestoreTheDurationPin() throws Exception {
 		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
 		NormalTask task = createTask(project);
+		task.setManuallyScheduled(true);
 		long day = day();
+		task.setManualDates(gmt(8, 3, 8), gmt(8, 3, 17));
 		task.setDuration(day);
 		project.recalculate();
 		assertFalse(task.durationPinnedByScheduleEdit);
@@ -203,6 +211,126 @@ class TaskSheetScheduleWorkflowTest {
 	}
 
 	@Test
+	// Document-derived MSP rule: automatic tasks recalculate dates from Duration, and FS links propagate the change.
+	// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
+	// https://support.microsoft.com/en-us/project/change-a-task-duration
+	void unassignedAutomaticDurationEditKeepsModeAndRecalculatesDependentTasksAndSummaryOnUndoRedo() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(6, 8, 8));
+		project.setStartConstraint(gmt(6, 8, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask edited = createTask(project);
+		NormalTask child = createTask(project);
+		NormalTask summary = createTask(project);
+		child.setWbsParent(summary);
+		summary.setWbsChildrenNodes(List.of(com.microproject.node.NodeFactory.getInstance().createNode(child)));
+		long day = day();
+		predecessor.setDuration(3L * day);
+		edited.setDuration(day);
+		child.setDuration(day);
+		DependencyService.getInstance().newDependency(predecessor, edited, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(edited, child, DependencyType.FS, 0L, this);
+		project.recalculate();
+
+		assertFalse(edited.isManuallyScheduled());
+		long oldStart = edited.getStart();
+		long oldFinish = edited.getEnd();
+		long oldDuration = edited.getDuration();
+		ConstraintType.Kind oldConstraint = edited.getConstraintTypeKind();
+		long oldConstraintDate = edited.getConstraintDate();
+		long oldChildStart = child.getStart();
+		long oldChildFinish = child.getEnd();
+		long oldSummaryFinish = summary.calculateRollupSpan().getFinish();
+		var undo = project.getUndoController();
+
+		edited.setDuration(2L * day, taskSheetContext());
+
+		assertFalse(edited.isManuallyScheduled());
+		assertEquals(gmt(6, 11, 8), edited.getStart());
+		assertEquals(gmt(6, 12, 17), edited.getEnd());
+		assertEquals(2L * day, Duration.millis(edited.getDuration()));
+		assertTrue(child.getStart() > oldChildStart);
+		assertTrue(child.getEnd() > oldChildFinish);
+		assertEquals(child.getEnd(), summary.calculateRollupSpan().getFinish());
+
+		undo.undo();
+		assertEquals(oldStart, edited.getStart());
+		assertEquals(oldFinish, edited.getEnd());
+		assertEquals(oldDuration, edited.getDuration());
+		assertFalse(edited.isManuallyScheduled());
+		assertEquals(oldConstraint, edited.getConstraintTypeKind());
+		assertEquals(oldConstraintDate, edited.getConstraintDate());
+		assertEquals(oldChildStart, child.getStart());
+		assertEquals(oldChildFinish, child.getEnd());
+		assertEquals(oldSummaryFinish, summary.calculateRollupSpan().getFinish());
+
+		undo.redo();
+		assertFalse(edited.isManuallyScheduled());
+		assertEquals(gmt(6, 11, 8), edited.getStart());
+		assertEquals(gmt(6, 12, 17), edited.getEnd());
+		assertEquals(2L * day, Duration.millis(edited.getDuration()));
+		assertEquals(child.getEnd(), summary.calculateRollupSpan().getFinish());
+	}
+
+	@Test
+	// Document-derived MSP rule: after Duration, entering Finish keeps the duration and automatic scheduling mode.
+	// https://support.microsoft.com/en-us/project/change-a-task-duration
+	void unassignedAutomaticFinishEditKeepsModeAndCalendarDurationOnUndoRedo() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask task = project.createScriptedTask();
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, gmt(8, 3, 8));
+		task.setDuration(2L * day());
+		project.recalculate();
+		task.durationPinnedByScheduleEdit = true;
+		assertFalse(task.isManuallyScheduled());
+		long oldStart = task.getStart();
+		long oldFinish = task.getEnd();
+		long oldDuration = task.getDuration();
+		ConstraintType.Kind oldConstraint = task.getConstraintTypeKind();
+		long oldConstraintDate = task.getConstraintDate();
+		var undo = project.getUndoController();
+		Field finish = Configuration.getFieldFromId("Field.finish");
+		var model = project.getTaskModel();
+		var node = model.search(task);
+		project.runModelCommand(markApplied -> {
+			markApplied.run();
+			model.setFieldValue(finish, node, this, new Date(gmt(8, 5, 0)), taskSheetContext(),
+				com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, ignored -> true);
+
+		assertFalse(task.isManuallyScheduled());
+		assertEquals(gmt(8, 4, 8), task.getStart());
+		assertEquals(gmt(8, 5, 17), task.getEnd());
+		assertEquals(2.0, durationDays(task));
+		long afterFinish = task.getEnd();
+		long afterDuration = task.getDuration();
+		ConstraintType.Kind afterConstraint = task.getConstraintTypeKind();
+		long afterConstraintDate = task.getConstraintDate();
+		assertEquals(ConstraintType.Kind.FNET, afterConstraint,
+			"a Finish beyond the old project end must retain the constraint kind chosen before recalculation");
+		assertEquals(gmt(8, 5, 17), afterConstraintDate);
+
+		undo.undo();
+		assertEquals(oldStart, task.getStart());
+		assertEquals(oldFinish, task.getEnd());
+		assertEquals(oldDuration, task.getDuration());
+		assertFalse(task.isManuallyScheduled());
+		assertEquals(oldConstraint, task.getConstraintTypeKind());
+		assertEquals(oldConstraintDate, task.getConstraintDate());
+
+		undo.redo();
+		assertEquals(gmt(8, 4, 8), task.getStart());
+		assertEquals(afterFinish, task.getEnd());
+		assertEquals(afterDuration, task.getDuration());
+		assertFalse(task.isManuallyScheduled());
+		assertEquals(afterConstraint, task.getConstraintTypeKind());
+		assertEquals(afterConstraintDate, task.getConstraintDate());
+	}
+
+	@Test
 	// Document-derived MSP rule: changing an automatically scheduled task's Duration recalculates Finish and linked dates.
 	// https://support.microsoft.com/en-us/project/change-a-task-duration
 	void durationEditWithRealAssignmentRecalculatesFinishAndSuccessorAsOneUndoableTransaction() throws Exception {
@@ -222,6 +350,7 @@ class TaskSheetScheduleWorkflowTest {
 
 		predecessor.setDuration(2L * day, taskSheetContext());
 
+		assertFalse(predecessor.isManuallyScheduled());
 		assertEquals(start, predecessor.getStart(), "Duration edit must keep the assigned task's Start");
 		assertTrue(predecessor.getEnd() > oldFinish, "Duration edit must extend the assigned task's Finish");
 		assertTrue(successor.getStart() > oldSuccessorStart, "the FS successor must move after the assigned task's new Finish");
@@ -259,6 +388,7 @@ class TaskSheetScheduleWorkflowTest {
 		FailingTask task = new FailingTask(project);
 		project.connectTask(task);
 		project.getSchedulingAlgorithm().addObject(task);
+		task.setManuallyScheduled(true);
 		NormalTask parent = createTask(project);
 		task.parent = parent;
 		task.setWbsParent(parent);
@@ -573,10 +703,14 @@ class TaskSheetScheduleWorkflowTest {
 	private NormalTask createFortyDayTask(boolean manual) {
 		Project project = createProject();
 		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
 		NormalTask task = createTask(project);
 		task.setManuallyScheduled(manual);
+		if (!manual)
+			task.setScheduleConstraint(ConstraintType.Kind.SNET, gmt(8, 3, 8));
 		TaskSheetScheduleWorkflow.applyDuration(task, 40L * day());
-		assertEquals(gmt(8, 3, 8), task.getStart());
+		assertEquals(manual, task.isManuallyScheduled());
+		assertEquals(gmt(8, 3, 8), task.getStart(), "manual=" + manual + ", constraint=" + task.getConstraintTypeKind());
 		return task;
 	}
 
