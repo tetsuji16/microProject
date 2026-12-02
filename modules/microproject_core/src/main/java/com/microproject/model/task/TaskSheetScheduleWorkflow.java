@@ -270,6 +270,9 @@ public final class TaskSheetScheduleWorkflow {
 			return;
 		}
 		updateFinishConstraint(task, normalizedFinish);
+		// Resolve the dependent schedule before a caller records the edit.
+		// The task-table command may defer the field's update notification.
+		normalTask.recalculate(TaskSheetScheduleWorkflow.class);
 	}
 
 	static void applyDuration(NormalTask task, long duration) {

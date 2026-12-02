@@ -15,6 +15,7 @@ public final class ProjectTaskSnapshot {
 	private final Project project;
 	private final Map<Task, TaskState> tasks;
 	private final Project.DirtyState projectDirtyState;
+	private final long projectEnd;
 
 	private ProjectTaskSnapshot(Project project) {
 		this.project = project;
@@ -24,10 +25,11 @@ public final class ProjectTaskSnapshot {
 				? normal.getImportedPercentCompleteOverride() : null;
 			result.put(task, new TaskState(task.backupDetail(), override, task.isInactiveTask(), task.isDirty(),
 				task.isManuallyScheduled(), task.getManualStart(), task.getManualFinish(), task.getLevelingDelay(), task.getLevelingManualDateState(), task.isIgnoreWarnings(),
-				task.durationPinnedByScheduleEdit));
+				task.durationPinnedByScheduleEdit, task.getConstraintType()));
 		}
 		tasks = Collections.unmodifiableMap(result);
 		projectDirtyState = project.captureDirtyState();
+		projectEnd = project.getEnd();
 	}
 
 	public static ProjectTaskSnapshot capture(Project project) {
@@ -57,6 +59,8 @@ public final class ProjectTaskSnapshot {
 			TaskState state = entry.getValue();
 			if (task.isInactiveTask() != state.inactiveTask()) task.setInactiveTask(state.inactiveTask());
 			task.restoreDetail(eventSource, state.detail(), true);
+			// The detail backup restores the constraint windows without recalculating them.
+			task.constraintType = state.constraintType();
 			task.restoreManualSchedulingState(state.manuallyScheduled(), state.manualStart(), state.manualFinish());
 			task.setLevelingDelay(state.levelingDelay());
 			task.setLevelingManualDateState(state.levelingManualDateState());
@@ -66,7 +70,10 @@ public final class ProjectTaskSnapshot {
 				normal.restoreImportedPercentCompleteOverride(state.importedPercentCompleteOverride());
 		}
 		if (recalculate) project.recalculate();
-		else project.fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE);
+		else {
+			project.setEnd(projectEnd);
+			project.fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE);
+		}
 		for (Map.Entry<Task, TaskState> entry : tasks.entrySet())
 			entry.getKey().setDirty(entry.getValue().dirty());
 		project.restoreDirtyState(projectDirtyState);
@@ -87,5 +94,5 @@ public final class ProjectTaskSnapshot {
 	public record TaskState(Object detail, Double importedPercentCompleteOverride, boolean inactiveTask, boolean dirty,
 		boolean manuallyScheduled, long manualStart, long manualFinish, long levelingDelay,
 		Task.LevelingManualDateState levelingManualDateState, boolean ignoreWarnings,
-		boolean durationPinnedByScheduleEdit) { }
+		boolean durationPinnedByScheduleEdit, int constraintType) { }
 }
