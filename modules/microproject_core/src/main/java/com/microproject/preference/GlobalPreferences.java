@@ -50,8 +50,8 @@ public class GlobalPreferences {
 	private static volatile boolean showTaskWarnings = STORE.getBoolean("showTaskWarnings", true);
 	/** Task Inspector suggestion indicators in the task sheet; off by default like Microsoft Project. */
 	private static volatile boolean showTaskSuggestions = STORE.getBoolean("showTaskSuggestions", false);
-	/** Calendar view task-bar ScreenTip; on by default like Microsoft Project. */
-	private static volatile boolean showCalendarBarTooltip = STORE.getBoolean("showCalendarBarTooltip", true);
+	/** Task bar ScreenTips in the Gantt chart and the Calendar view; on by default like Microsoft Project. */
+	private static volatile boolean showTaskBarTooltip = readTaskBarTooltip(STORE);
 	/** Null keeps grid lines synchronized with the active UI theme. */
 	private Integer gridLineColor = readColor("gridLineColor");
 	/** Null keeps the MS Project-compatible palette default for ordinary task bars. */
@@ -137,14 +137,24 @@ public class GlobalPreferences {
 		fireUpdateEvent(this, this);
 	}
 
-	/** Static so the Calendar view can read the persisted value each time a tooltip is requested. */
-	public static boolean isCalendarBarTooltipShown() { return showCalendarBarTooltip; }
-	public boolean isShowCalendarBarTooltip() { return showCalendarBarTooltip; }
-	public void setShowCalendarBarTooltip(boolean value) {
-		if (showCalendarBarTooltip == value) return;
-		showCalendarBarTooltip = value;
-		STORE.putBoolean("showCalendarBarTooltip", value);
+	/** Static so the Gantt chart and the Calendar view can read the persisted value each time a tooltip is requested. */
+	public static boolean isTaskBarTooltipShown() { return showTaskBarTooltip; }
+	public boolean isShowTaskBarTooltip() { return showTaskBarTooltip; }
+	public void setShowTaskBarTooltip(boolean value) {
+		if (showTaskBarTooltip == value) return;
+		showTaskBarTooltip = value;
+		STORE.putBoolean("showTaskBarTooltip", value);
+		// The first release stored the same choice under the Calendar-only key.
+		STORE.remove("showCalendarBarTooltip");
 		fireUpdateEvent(this, this);
+	}
+
+	/**
+	 * Reads the ScreenTip choice. {@code showCalendarBarTooltip} is the key the first release used
+	 * before the ScreenTip covered Gantt bars as well, so a user's existing choice survives the rename.
+	 */
+	static boolean readTaskBarTooltip(Preferences store) {
+		return store.getBoolean("showTaskBarTooltip", store.getBoolean("showCalendarBarTooltip", true));
 	}
 
 	public Integer getGridLineColor() { return gridLineColor; }
