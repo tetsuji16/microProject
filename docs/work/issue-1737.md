@@ -30,8 +30,8 @@ Make the File > Open Recent Projects location focus the in-page list. Home and O
 ## Verification
 
 - Focused Backstage contract tests: `:microproject_ui:test --tests '*BackstageOpenPageTest' --tests '*BackstageHomeAccountPageTest' --tests '*ModernRibbonBackstageNavigationTest' --console=plain` → BUILD SUCCESSFUL.
-- Full UI suite: `:microproject_ui:test --console=plain` → BUILD SUCCESSFUL, 2,086 tests, 0 failures, 4 skipped.
+- Full UI suite: `:microproject_ui:test --console=plain` → BUILD SUCCESSFUL, 2,091 tests, 0 failures, 4 skipped.
 - Issue GUI command: `:microproject_ui:guiTest --tests '*RibbonTabGuiAcceptanceTest' --tests '*MultipleLocalProjectOpenGuiAcceptanceTest.recentProjectSelectionKeepsExistingDirtyDocumentOpen' -PguiTestSuite=full -PguiTestLocale=ja --max-workers=1 --console=plain` → BUILD SUCCESSFUL, 16 tests, 0 failures, 1 skipped.
-- English physical route: `recentProjectSelectionKeepsExistingDirtyDocumentOpen` → BUILD SUCCESSFUL.
+- Post-merge Japanese GUI route: `recentProjectSelectionKeepsExistingDirtyDocumentOpen` and `robotClicksEveryStandardRibbonCommandOnce` → BUILD SUCCESSFUL. English physical route: `recentProjectSelectionKeepsExistingDirtyDocumentOpen` → BUILD SUCCESSFUL.
 - `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → exit 0.
 - `git diff --check` → clean.
