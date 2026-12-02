@@ -39,6 +39,45 @@ import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 
 class NodeIndentEditTest {
+	@Test
+	void outdentMiddleChildKeepsRowAndMovesFollowingSiblingCohortWithMultipleSelection() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("outdent-row-order", undo), undo);
+		project.initialize(false, false);
+		NodeModel model = project.getTaskModel();
+		Node first = createNode(project, model, "A");
+		List<Node> children = new ArrayList<>();
+		for (String name : List.of("B", "C", "D", "E", "F"))
+			children.add(createNode(project, model, name));
+		model.indent(children, 1, NodeModel.EVENT);
+		undo.clear();
+		List<Node> selected = List.of(children.get(1), children.get(3));
+		List<Node> everyNode = new ArrayList<>();
+		everyNode.add(first);
+		everyNode.addAll(children);
+		List<String> before = snapshot(everyNode);
+		List<Long> uniqueIdsBefore = taskIds(everyNode, true);
+
+		model.indent(selected, -1, NodeModel.EVENT | NodeModel.UNDO);
+
+		assertEquals(List.of("A", "B", "C", "D", "E", "F"), project.getTaskList().stream()
+			.map(task -> ((NormalTask) task).getName()).toList(), "outdent must preserve visible row order and IDs");
+		assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L), project.getTaskList().stream()
+			.map(task -> task.getId()).toList(), "outline IDs must continue to follow the unchanged row order");
+		assertEquals(uniqueIdsBefore, taskIds(everyNode, false), "outdent must preserve task identity");
+		assertEquals(first, children.get(0).getParent());
+		assertEquals(model.getHierarchy().getRoot(), children.get(1).getParent());
+		assertEquals(children.get(1), children.get(2).getParent());
+		assertEquals(model.getHierarchy().getRoot(), children.get(3).getParent());
+		assertEquals(children.get(3), children.get(4).getParent());
+		List<String> after = snapshot(everyNode);
+		assertNotEquals(before, after);
+
+		assertDoesNotThrow(undo::undo);
+		assertEquals(before, snapshot(everyNode), "one Undo must restore the original hierarchy and sibling positions");
+		assertDoesNotThrow(undo::redo);
+		assertEquals(after, snapshot(everyNode), "one Redo must restore the same promoted cohorts and order");
+	}
 
 	@Test
 	void undoAndRedoRestoreEveryParentAndIndexAcrossTwoParents() {
@@ -112,5 +151,10 @@ class NodeIndentEditTest {
 			result.add(node + " -> " + (parent == null ? "null" : parent + "@" + parent.getIndex(node)));
 		}
 		return result;
+	}
+
+	private static List<Long> taskIds(List<Node> nodes, boolean unique) {
+		return nodes.stream().map(node -> (NormalTask) node.getImpl())
+			.map(task -> unique ? task.getUniqueId() : task.getId()).toList();
 	}
 }
