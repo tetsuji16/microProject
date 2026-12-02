@@ -88,9 +88,8 @@ public abstract class StartupFactory {
 
 	public GraphicManager instanceFromExistingSession(Container container) {
 
-
-		System.gc(); // hope to avoid out of memory problems
-
+		// isMemoryOk collects only when free memory is low; a forced full collection here
+		// would only delay the first window.
 		DebugUtils.isMemoryOk(true);
 
 

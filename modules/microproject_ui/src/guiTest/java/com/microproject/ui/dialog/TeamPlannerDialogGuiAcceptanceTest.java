@@ -22,9 +22,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import javax.imageio.ImageIO;
-import javax.swing.JComponent;
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.plaf.basic.BasicSplitPaneUI;
 import javax.swing.SwingUtilities;
 import javax.swing.JToolTip;
 
@@ -85,7 +86,9 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			java.awt.Graphics2D graphics = rendered.createGraphics();
 			try { canvas.printAll(graphics); } finally { graphics.dispose(); }
 		});
-		assertTrue(redPixels(rendered) > 50, "The visible Team Planner canvas did not render the shared-resource overload bar");
+		int overloadColor = com.microproject.ui.util.FlatUiSupport.errorForeground().getRGB();
+		assertTrue(pixelsOfColor(rendered, overloadColor) > 50,
+			"The visible Team Planner canvas did not render the themed shared-resource overload outline");
 		ImageIO.write(rendered, "png", directory.resolve("team-planner-shared-overload-render.png").toFile());
 		Point sourceSlot = findSlot(canvas, "Project: shared-sharer");
 		assertTrue(sourceSlot != null, "The visible shared assignment must identify its source project in the tooltip");
@@ -112,7 +115,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			dialog.requestFocus();
 		});
 		GuiAcceptanceSupport.await(dialog::isFocused, "Team Planner dialog did not take focus");
-		assertTrue(dialog.getRootPane().getDefaultButton() != null, "Team Planner must declare a default button");
+		assertEquals(UsabilityStrings.text("common.close"), dialog.getRootPane().getDefaultButton().getText(),
+			"Close must remain the dialog's default button when another button gains focus");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
@@ -129,9 +133,9 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
 		JScrollPane scrollPane = findScrollPane(findDialog());
 		assertNotNull(scrollPane, "Team Planner must host its canvas in a scroll pane");
-		JComponent rowHeader = (JComponent) scrollPane.getRowHeader().getView();
-		assertTrue(rowHeader instanceof TeamPlannerDialogBox.TeamPlannerRowHeader,
-			"the resource-name column must be the scroll pane's row header");
+		JScrollPane resources = findScrollPane(findDialog(), TeamPlannerDialogBox.TeamPlannerRowHeader.class);
+		assertNotNull(resources, "the resource column must have its own viewport");
+		Component rowHeader = resources.getViewport().getView();
 		GuiAcceptanceSupport.await(() -> rowHeader.isShowing() && rowHeader.getWidth() > 0,
 			"the resource-name column was not laid out");
 		SwingUtilities.invokeAndWait(() -> ((TeamPlannerDialogBox.TeamPlannerCanvas)
@@ -159,49 +163,57 @@ class TeamPlannerDialogGuiAcceptanceTest {
 	void resourceColumnWidthStaysWithinItsContract() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = fixture();
+		for (int index = 0; index < 25; index++)
+			resource(fixture.owner, "Resource " + index);
 		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, fixture.owner).setVisible(true));
 		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
 		JScrollPane scrollPane = findScrollPane(findDialog());
 		assertNotNull(scrollPane, "Team Planner must host its canvas in a scroll pane");
-		TeamPlannerDialogBox.TeamPlannerRowHeader rowHeader =
-			(TeamPlannerDialogBox.TeamPlannerRowHeader) scrollPane.getRowHeader().getView();
-		GuiAcceptanceSupport.await(() -> scrollPane.getViewport().getWidth() > 0, "the viewport was not laid out");
+		JScrollPane resources = findScrollPane(findDialog(), TeamPlannerDialogBox.TeamPlannerRowHeader.class);
+		assertNotNull(resources, "the resource column must have its own viewport");
+		JSplitPane split = (JSplitPane) SwingUtilities.getAncestorOfClass(JSplitPane.class, scrollPane);
+		assertNotNull(split, "the resource column and timeline must share the Gantt-style divider");
+		Component divider = ((BasicSplitPaneUI) split.getUI()).getDivider();
+		GuiAcceptanceSupport.await(() -> divider.isShowing() && divider.getWidth() > 0,
+			"the divider was not laid out");
 
-		SwingUtilities.invokeAndWait(() -> rowHeader.setLabelWidth(10));
-		assertEquals(TeamPlannerDialogBox.TeamPlannerRowHeader.MIN_WIDTH, rowHeader.labelWidth(),
-			"the column must not become narrower than its minimum");
-		GuiAcceptanceSupport.await(() -> rowHeader.getWidth() == rowHeader.labelWidth(),
-			"the resource-column minimum width was not applied to its laid-out component");
-
-		int widthBeforeResize = rowHeader.getWidth();
-		Point edge = rowHeader.getLocationOnScreen();
-		edge.translate(widthBeforeResize - 2, rowHeader.getHeight() / 2);
-		com.microproject.ui.testsupport.GuiRobot robot = new com.microproject.ui.testsupport.GuiRobot();
-		robot.mouseMove(edge.x, edge.y);
-		robot.waitForIdle();
-		GuiAcceptanceSupport.await(() -> rowHeader.getCursor().getType() == java.awt.Cursor.E_RESIZE_CURSOR,
-			"the physical pointer did not reach the resource-column resize edge");
+		int widthBeforeResize = resources.getViewport().getWidth();
+		Point grip = divider.getLocationOnScreen();
+		grip.translate(divider.getWidth() / 2, divider.getHeight() / 2);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.mouseMove(grip.x, grip.y);
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-		robot.mouseMove(edge.x + 400, edge.y);
+		robot.mouseMove(grip.x + 90, grip.y);
 		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-		GuiAcceptanceSupport.await(() -> rowHeader.labelWidth() > widthBeforeResize,
-			"dragging the resource-column edge did not widen it");
-		int maximum = Math.max(TeamPlannerDialogBox.TeamPlannerRowHeader.MIN_WIDTH,
-			(scrollPane.getViewport().getWidth() + rowHeader.labelWidth()) / 2);
-		assertTrue(rowHeader.labelWidth() <= maximum,
-			"the column must leave at least half of the combined viewport to the timeline");
-		assertEquals(rowHeader.labelWidth(),
-			scrollPane.getCorner(JScrollPane.UPPER_LEFT_CORNER).getPreferredSize().width,
-			"the corner must follow the column width");
+		GuiAcceptanceSupport.await(() -> resources.getViewport().getWidth() > widthBeforeResize,
+			"dragging the divider did not widen the resource column");
+		assertTrue(split.getDividerLocation() <= split.getMaximumDividerLocation());
+		assertTrue(resources.getViewport().getWidth() >= TeamPlannerDialogBox.TeamPlannerRowHeader.MIN_WIDTH);
+		assertEquals(resources.getViewport().getLocationOnScreen().y, scrollPane.getViewport().getLocationOnScreen().y,
+			"the first resource row and timeline row must begin at the same height");
+		assertEquals(resources.getViewport().getHeight(), scrollPane.getViewport().getHeight(),
+			"both viewports must leave the same room for the horizontal scrollbar");
+		Point withinResources = resources.getLocationOnScreen();
+		robot.mouseMove(withinResources.x + 20, withinResources.y + 90);
+		robot.mouseWheel(3);
+		GuiAcceptanceSupport.await(() -> scrollPane.getViewport().getViewPosition().y > 0,
+			"wheel input in the resource column must scroll the schedule");
+		assertEquals(resources.getViewport().getViewPosition().y, scrollPane.getViewport().getViewPosition().y,
+			"the resource and timeline rows must share the same vertical scroll position");
 	}
 
 	private static JScrollPane findScrollPane(Component component) {
-		if (component instanceof JScrollPane scrollPane) return scrollPane;
+		return findScrollPane(component, TeamPlannerDialogBox.TeamPlannerCanvas.class);
+	}
+
+	private static JScrollPane findScrollPane(Component component, Class<? extends Component> view) {
+		if (component instanceof JScrollPane scrollPane && view.isInstance(scrollPane.getViewport().getView()))
+			return scrollPane;
 		if (component instanceof Container container)
 			for (Component child : container.getComponents()) {
-				JScrollPane found = findScrollPane(child);
+				JScrollPane found = findScrollPane(child, view);
 				if (found != null) return found;
 			}
 		return null;
@@ -263,11 +275,10 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		return null;
 	}
 
-	private static long redPixels(BufferedImage image) {
+	private static long pixelsOfColor(BufferedImage image, int color) {
 		long count = 0;
 		for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
-			int rgb = image.getRGB(x, y);
-			if (((rgb >> 16) & 0xff) > 180 && ((rgb >> 8) & 0xff) < 100 && (rgb & 0xff) < 100) count++;
+			if (image.getRGB(x, y) == color) count++;
 		}
 		return count;
 	}

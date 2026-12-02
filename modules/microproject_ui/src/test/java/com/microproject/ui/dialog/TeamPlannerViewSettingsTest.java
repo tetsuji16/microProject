@@ -81,17 +81,13 @@ class TeamPlannerViewSettingsTest {
 		assertEquals(0x654321, restored.getTaskBorder(6L));
 	}
 
-	/** The gallery and the options dialog list one definition: the units' own labels, finest first. */
 	@Test
-	void bothTimescaleChoosersListTheUnitsInScaleOrder() {
-		String[] labels = Timescale.labels();
-		assertEquals(Timescale.values().length, labels.length, "every unit must have one chooser row");
-		for (int index = 0; index < labels.length; index++) {
-			assertEquals(Timescale.values()[index].label(), labels[index], "row " + index + " must name its unit");
-			assertEquals(Timescale.values()[index], Timescale.at(index), "row " + index + " must map back to its unit");
-		}
+	void chooserIndicesFollowTheScaleOrder() {
+		Timescale[] units = Timescale.values();
+		for (int index = 0; index < units.length; index++)
+			assertEquals(units[index], Timescale.at(index), "row " + index + " must map back to its unit");
 		assertNull(Timescale.at(-1), "a row before the list names no unit");
-		assertNull(Timescale.at(labels.length), "a row after the list names no unit");
+		assertNull(Timescale.at(units.length), "a row after the list names no unit");
 	}
 
 	/** The scale chosen with the View tab's Timescale command survives saving and reopening the project. */

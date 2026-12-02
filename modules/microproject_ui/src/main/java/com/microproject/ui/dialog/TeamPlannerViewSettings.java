@@ -25,7 +25,6 @@ package com.microproject.ui.dialog;
 
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 
@@ -41,13 +40,26 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 	 * Zoom In / Zoom Out move one step along this order, like the Gantt chart's timescale.
 	 */
 	public enum Timescale {
-		HOURS(480), DAYS(60), WEEKS(20), MONTHS(10), QUARTERS(6), YEARS(3);
+		HOURS(480, java.util.Calendar.HOUR_OF_DAY, 1),
+		DAYS(60, java.util.Calendar.DAY_OF_WEEK, 1),
+		WEEKS(20, java.util.Calendar.WEEK_OF_YEAR, 1),
+		MONTHS(10, java.util.Calendar.MONTH, 1),
+		QUARTERS(6, java.util.Calendar.MONTH, 3),
+		YEARS(3, java.util.Calendar.YEAR, 1);
 
 		private final int pixelsPerDay;
+		private final int calendarField;
+		private final int calendarAmount;
 
-		Timescale(int pixelsPerDay) {
+		Timescale(int pixelsPerDay, int calendarField, int calendarAmount) {
 			this.pixelsPerDay = pixelsPerDay;
+			this.calendarField = calendarField;
+			this.calendarAmount = calendarAmount;
 		}
+
+		public int calendarField() { return calendarField; }
+
+		public int calendarAmount() { return calendarAmount; }
 
 		/** The width one day takes at this unit; the canvas and its date header are laid out from it. */
 		public int getPixelsPerDay() { return pixelsPerDay; }
@@ -64,21 +76,7 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 		/** The next coarser unit, or this one at the coarsest unit. */
 		public Timescale coarser() { return hasCoarser() ? values()[ordinal() + 1] : this; }
 
-		/** The localized unit name shown in the Timescale chooser. */
-		public String label() {
-			return UsabilityStrings.text("team.timescale." + name().toLowerCase(Locale.ROOT), name());
-		}
-
-		/** The one ordered list of unit names both Team Planner Timescale choosers list, finest first. */
-		public static String[] labels() {
-			Timescale[] units = values();
-			String[] labels = new String[units.length];
-			for (int index = 0; index < units.length; index++)
-				labels[index] = units[index].label();
-			return labels;
-		}
-
-		/** The unit on row {@code index} of {@link #labels()}, or null when the row does not exist. */
+		/** The unit at the chooser index, or null outside the scale order. */
 		public static Timescale at(int index) {
 			return index >= 0 && index < values().length ? values()[index] : null;
 		}

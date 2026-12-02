@@ -100,9 +100,6 @@ com/microproject/undo/AssignmentDeletionEdit.java	javax.swing.undo.CannotUndoExc
 com/microproject/undo/AssignmentDetailStateEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/AssignmentDetailStateEdit.java	javax.swing.undo.CannotRedoException
 com/microproject/undo/AssignmentDetailStateEdit.java	javax.swing.undo.CannotUndoException
-com/microproject/undo/AssignmentSetFieldsEdit.java	javax.swing.undo.AbstractUndoableEdit
-com/microproject/undo/AssignmentSetFieldsEdit.java	javax.swing.undo.CannotRedoException
-com/microproject/undo/AssignmentSetFieldsEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/CalendarEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/CalendarEdit.java	javax.swing.undo.CannotRedoException
 com/microproject/undo/CalendarEdit.java	javax.swing.undo.CannotUndoException
@@ -172,8 +169,6 @@ com/microproject/node/Node.java	javax.swing.tree.TreeNode
 com/microproject/node/NodeBridge.java	javax.swing.tree.DefaultMutableTreeNode
 com/microproject/node/NodeBridge.java	javax.swing.tree.TreeNode
 com/microproject/node/hierarchy/AbstractMutableNodeHierarchy.java	javax.swing.tree.TreeNode
-com/microproject/node/hierarchy/FilteredNodeHierarchy.java	javax.swing.event.TreeModelListener
-com/microproject/node/hierarchy/FilteredNodeHierarchy.java	javax.swing.tree.TreePath
 com/microproject/node/hierarchy/MutableNodeHierarchy.java	javax.swing.event.TreeModelListener
 com/microproject/node/hierarchy/MutableNodeHierarchy.java	javax.swing.tree.TreeNode
 com/microproject/node/hierarchy/MutableNodeHierarchy.java	javax.swing.tree.TreePath
@@ -182,7 +177,6 @@ com/microproject/node/model/DefaultNodeModel.java	javax.swing.event.TreeModelLis
 com/microproject/node/model/DefaultNodeModel.java	javax.swing.tree.TreeNode
 com/microproject/node/model/DefaultNodeModel.java	javax.swing.tree.TreePath
 com/microproject/node/model/NodeModel.java	javax.swing.tree.TreeModel
-com/microproject/schedule/criticalpath/PredecessorTaskTree.java	javax.swing.tree.DefaultMutableTreeNode
 
 # reason: Project.Workspace stores PrintSettings as a WorkspaceSetting, written with Java binary serialization into the per-user workspace sidecar; ExtendedPageFormat extends java.awt.print.PageFormat and holds Paper. Moving the package changes stored class names; kept until the workspace payload is versioned (#737).
 com/microproject/model/task/Project.java	com.microproject.print.PrintSettings
