@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.mpx.MspImporter;
+import com.microproject.field.FieldContext;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
@@ -40,13 +41,12 @@ class MpoProjectDatesRoundTripTest {
 
 	@Test
 	void durationPinIsStoredPerSerializedTaskUidAndRestored() throws Exception {
-		Project project = load(SAMPLE);
-		java.util.List<Task> tasks = java.util.stream.StreamSupport.stream(
-			java.util.Spliterators.spliteratorUnknownSize(project.getTaskOutlineIterator(), 0), false)
-			.filter(task -> task instanceof NormalTask).limit(2).toList();
-		assertEquals(2, tasks.size());
-		setDurationPin(tasks.get(0), true);
-		setDurationPin(tasks.get(1), false);
+		Project project = createDurationPinProject();
+		NormalTask first = (NormalTask) project.findByUniqueId(101L);
+		NormalTask second = (NormalTask) project.findByUniqueId(102L);
+		FieldContext taskSheetContext = taskSheetContext();
+		first.setDuration(2L * day(), taskSheetContext);
+		assertTrue(first.isDurationPinnedByScheduleEdit());
 
 		Path out = temp.resolve("duration-pin.mpo");
 		try (FileOutputStream output = new FileOutputStream(out.toFile())) {
@@ -59,18 +59,36 @@ class MpoProjectDatesRoundTripTest {
 			var identities = mapper.readTree(
 				archive.getInputStream(archive.getEntry("changes/task-identities.json")));
 			var records = json.path("tasks");
-			long firstSerializedUid = identities.path(Long.toString(tasks.get(0).getUniqueId())).longValue();
-			long secondSerializedUid = identities.path(Long.toString(tasks.get(1).getUniqueId())).longValue();
+			long firstSerializedUid = identities.path(Long.toString(first.getUniqueId())).longValue();
+			long secondSerializedUid = identities.path(Long.toString(second.getUniqueId())).longValue();
 			var firstRecord = findScheduleRecord(records, firstSerializedUid);
 			var secondRecord = findScheduleRecord(records, secondSerializedUid);
 			assertTrue(firstRecord.has("durationPinnedByScheduleEdit"));
 			assertTrue(firstRecord.path("durationPinnedByScheduleEdit").asBoolean());
-			assertTrue(secondRecord.has("durationPinnedByScheduleEdit"));
-			assertFalse(secondRecord.path("durationPinnedByScheduleEdit").asBoolean());
+			assertFalse(secondRecord.has("durationPinnedByScheduleEdit"),
+				"tasks without a pending duration rule omit the optional field");
 		}
 		Project reopened = load(out);
-		assertTrue(durationPin(reopened.findByUniqueId(tasks.get(0).getUniqueId())));
-		assertFalse(durationPin(reopened.findByUniqueId(tasks.get(1).getUniqueId())));
+		NormalTask reopenedFirst = (NormalTask) reopened.findByUniqueId(101L);
+		NormalTask reopenedSecond = (NormalTask) reopened.findByUniqueId(102L);
+		assertTrue(durationPin(reopenedFirst));
+		assertFalse(durationPin(reopenedSecond));
+		assertEquals(Instant.parse("2026-06-08T08:00:00Z").toEpochMilli(), reopenedFirst.getStart());
+		reopenedFirst.setEnd(Instant.parse("2026-06-15T17:00:00Z").toEpochMilli(), taskSheetContext);
+		assertEquals(Instant.parse("2026-06-12T08:00:00Z").toEpochMilli(), reopenedFirst.getStart());
+		assertEquals(2L * day(), com.microproject.datatype.Duration.millis(reopenedFirst.getDuration()));
+		assertFalse(durationPin(reopenedFirst), "the first finish edit consumes the pin");
+
+		Project afterFinish = saveAndReload(reopened);
+		NormalTask secondFinishTask = (NormalTask) afterFinish.findByUniqueId(101L);
+		assertFalse(durationPin(secondFinishTask));
+		long preservedStart = secondFinishTask.getStart();
+		secondFinishTask.setEnd(Instant.parse("2026-06-22T17:00:00Z").toEpochMilli(), taskSheetContext);
+		assertEquals(preservedStart, secondFinishTask.getStart());
+		assertTrue(com.microproject.datatype.Duration.millis(secondFinishTask.getDuration()) > 2L * day());
+		NormalTask reopenedSuccessor = (NormalTask) afterFinish.findByUniqueId(102L);
+		assertFalse(reopenedSuccessor.isManuallyScheduled());
+		assertEquals(1, reopenedSuccessor.getPredecessorList().size());
 	}
 
 	@Test
@@ -204,16 +222,38 @@ class MpoProjectDatesRoundTripTest {
 		return load(out);
 	}
 
-	private static void setDurationPin(Task task, boolean value) throws Exception {
-		var field = Task.class.getDeclaredField("durationPinnedByScheduleEdit");
-		field.setAccessible(true);
-		field.setBoolean(task, value);
+	private static boolean durationPin(Task task) throws Exception {
+		return task.isDurationPinnedByScheduleEdit();
 	}
 
-	private static boolean durationPin(Task task) throws Exception {
-		var field = Task.class.getDeclaredField("durationPinnedByScheduleEdit");
-		field.setAccessible(true);
-		return field.getBoolean(task);
+	private static Project createDurationPinProject() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("MPO duration pin", undo), undo);
+		project.initialize(false, false);
+		long start = Instant.parse("2026-06-08T08:00:00Z").toEpochMilli();
+		long finish = Instant.parse("2026-06-08T17:00:00Z").toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		NormalTask first = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		NormalTask second = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		first.setUniqueId(101L);
+		second.setUniqueId(102L);
+		first.setDuration(day());
+		second.setDuration(day());
+		first.setManualDates(start, finish);
+		DependencyService.getInstance().newDependency(first, second, DependencyType.FS, 0L, project);
+		project.recalculate();
+		return project;
+	}
+
+	private static FieldContext taskSheetContext() {
+		FieldContext context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		return context;
+	}
+
+	private static long day() {
+		return CalendarOption.getInstance().getMillisPerDay();
 	}
 
 	private static tools.jackson.databind.JsonNode findScheduleRecord(

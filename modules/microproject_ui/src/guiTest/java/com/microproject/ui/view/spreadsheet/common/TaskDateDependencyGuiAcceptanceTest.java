@@ -6,6 +6,7 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,6 +45,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.field.Field;
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.options.CalendarOption;
@@ -465,6 +468,103 @@ class TaskDateDependencyGuiAcceptanceTest {
 			assertEquals(successorAfter, fixture.successor.getStart());
 			assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency));
 		}
+	}
+
+	@Test
+	void robotDurationRuleSurvivesMpoReloadAndIsConsumedOnce() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(DependencyType.FS, 0L, Calendar.JUNE, 8);
+		NormalTask task = fixture.predecessor;
+		SwingUtilities.invokeAndWait(() -> {
+			task.setManualDates(utc("2026-06-08T08:00:00Z"), utc("2026-06-08T17:00:00Z"));
+			fixture.project.recalculate();
+		});
+		try {
+			showFixture(fixture);
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.setAutoDelay(45);
+			activate(fixture);
+			editScheduleCell(robot, fixture.sheet, fixture.predecessorRow, "Field.duration", "2");
+			assertRenderedSchedule(task, fixture.sheet, fixture.predecessorRow, "2026/06/08", "2026/06/09");
+			assertTrue(task.isDurationPinnedByScheduleEdit());
+			long successorStartBeforeReload = fixture.successor.getStart();
+
+			Project firstReload = saveAndReloadMpo(fixture.project);
+			assertTrue(taskByName(firstReload, "GUI predecessor").isDurationPinnedByScheduleEdit());
+			assertEquals(successorStartBeforeReload, taskByName(firstReload, "GUI successor").getStart());
+			SwingUtilities.invokeAndWait(() -> frame.dispose());
+			Fixture reopenedFixture = fixtureForProject(firstReload);
+			showFixture(reopenedFixture);
+			Robot reopenedRobot = new com.microproject.ui.testsupport.GuiRobot();
+			reopenedRobot.setAutoDelay(45);
+			activate(reopenedFixture);
+			NormalTask reopenedTask = reopenedFixture.predecessor;
+			editScheduleCell(reopenedRobot, reopenedFixture.sheet, reopenedFixture.predecessorRow,
+				"Field.finish", "2026/06/15");
+			assertRenderedSchedule(reopenedTask, reopenedFixture.sheet, reopenedFixture.predecessorRow,
+				"2026/06/12", "2026/06/15");
+			assertFalse(reopenedTask.isDurationPinnedByScheduleEdit(), "the first Finish edit must consume the pin");
+			assertTrue(reopenedFixture.successor.getPredecessorList().contains(reopenedFixture.dependency));
+			assertFalse(reopenedFixture.successor.isManuallyScheduled(), "the linked task must remain automatic");
+			long successorStartAfterFirstFinish = reopenedFixture.successor.getStart();
+
+			Project secondReload = saveAndReloadMpo(firstReload);
+			assertFalse(taskByName(secondReload, "GUI predecessor").isDurationPinnedByScheduleEdit());
+			assertEquals(successorStartAfterFirstFinish, taskByName(secondReload, "GUI successor").getStart());
+			SwingUtilities.invokeAndWait(() -> frame.dispose());
+			Fixture secondReopenedFixture = fixtureForProject(secondReload);
+			showFixture(secondReopenedFixture);
+			Robot secondRobot = new com.microproject.ui.testsupport.GuiRobot();
+			secondRobot.setAutoDelay(45);
+			activate(secondReopenedFixture);
+			NormalTask secondReopenedTask = secondReopenedFixture.predecessor;
+			long startBeforeSecondFinish = secondReopenedTask.getStart();
+			editScheduleCell(secondRobot, secondReopenedFixture.sheet, secondReopenedFixture.predecessorRow,
+				"Field.finish", "2026/06/22");
+			assertEquals(utc("2026-06-12T08:00:00Z"), secondReopenedTask.getStart());
+			assertEquals(startBeforeSecondFinish, secondReopenedTask.getStart());
+			assertEquals(utc("2026-06-22T17:00:00Z"), secondReopenedTask.getEnd());
+			assertTrue(com.microproject.datatype.Duration.millis(secondReopenedTask.getDuration())
+				> 2L * CalendarOption.getInstance().getMillisPerDay());
+			assertTrue(secondReopenedFixture.successor.getPredecessorList().contains(secondReopenedFixture.dependency));
+			assertFalse(secondReopenedFixture.successor.isManuallyScheduled());
+		} finally {
+			if (frame != null) SwingUtilities.invokeAndWait(() -> {
+				frame.dispose();
+				frame = null;
+			});
+		}
+	}
+
+	private static Project saveAndReloadMpo(Project project) throws Exception {
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, saved), "MPO save was rejected");
+		return new MpoFileImporter().loadProject(new java.io.ByteArrayInputStream(saved.toByteArray()));
+	}
+
+	private static NormalTask taskByName(Project project, String name) {
+		return project.getTaskList().stream().filter(task -> name.equals(task.getName()))
+			.map(task -> (NormalTask) task).findFirst().orElseThrow();
+	}
+
+	private static Fixture fixtureForProject(Project project) throws Exception {
+		NormalTask predecessor = taskByName(project, "GUI predecessor");
+		NormalTask successor = taskByName(project, "GUI successor");
+		Dependency dependency = (Dependency) successor.getPredecessorList().get(0);
+		Fixture[] fixture = new Fixture[1];
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = new SpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "gui-date-dependency-reload", null);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			int row = findTaskRow(sheet, predecessor.getName());
+			int successorRow = findTaskRow(sheet, successor.getName());
+			fixture[0] = new Fixture(project, sheet, predecessor, successor, dependency, predecessor.getStart(), row,
+				successorRow, findStartColumn(sheet), findPredecessorsColumn(sheet));
+		});
+		return fixture[0];
 	}
 
 	private static void editScheduleCell(Robot robot, SpreadSheet sheet, int row, String fieldId, String value) throws Exception {
