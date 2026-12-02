@@ -18,12 +18,14 @@ The latest issue body and comments dated 2026-12-02 define the behavior. Keep th
 | Pre-fix reproduction | `NodeIndentEditTest.outdentMiddleChildKeepsRowAndMovesFollowingSiblingCohortWithMultipleSelection` failed before the fix: IDs were `[1,2,5,3,6,4]` instead of `[1,2,3,4,5,6]`. Log: `C:/tmp/microproject-luna-1656/pre-fix-node-indent-test.log`. |
 | Focused core | `NodeIndentEditTest`, `DefaultNodeModelTest`, and `ProjectHierarchyQueriesTest` passed. Log: `C:/tmp/microproject-luna-1656/final-focused-core.log`. Existing generic void-row outdent test passed. |
 | Gateway contract | `TaskCommandGatewayTest` passed, including cohort order, Undo/Redo, read-only rejection, moved-task locking, and ancestor-dependency rejection. Log: `C:/tmp/microproject-luna-1656/gateway-outdent-contract-tests.log`. |
-| Full core and UI | `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` passed; exit 0. Log: `C:/tmp/microproject-luna-1656/issue-core-ui-tests.log`. |
-| Inventory | `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` passed; exit 0. Log: `C:/tmp/microproject-luna-1656/source-inventory.log`. |
-| GUI Robot | Exact issue command `.\gradlew.bat :microproject_ui:guiTest --tests "*Indent*" --tests "*Outline*"` exited 1 after the desktop monitor detected foreground ChatGPT overlap (`GUI_ENVIRONMENT_CONTENDED`, PID 74112). This is environment contention, not passing GUI evidence. Log: `C:/tmp/microproject-luna-1656/issue-gui-robot.log`; report: `modules/microproject_ui/build/reports/tests/guiTest/index.html`. No app or display was manipulated. |
-| Whitespace | Staged source diff check passed at implementation commit; final candidate check pending. |
-| CI | No PR was opened; required build and GUI acceptance checks are pending. |
+| Full core and UI | `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` passed; core 1,659 tests, 0 failures, 3 skipped; UI 2,107 tests, 0 failures, 4 skipped. Log: `C:/tmp/microproject-luna-1656/issue-core-ui-tests-final.log`. |
+| Inventory | `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` passed; exit 0. Log: `C:/tmp/microproject-luna-1656/source-inventory-final.log`. |
+| GUI issue command | First run exited 1 after the desktop monitor detected foreground ChatGPT overlap (`GUI_ENVIRONMENT_CONTENDED`, PID 74112), recorded in `C:/tmp/microproject-luna-1656/issue-gui-robot.log`. After the foreground cleared, the exact command passed 2 tests, but its combined wildcards did not select the outdent journey; log: `C:/tmp/microproject-luna-1656/issue-gui-robot-retry.log`. |
+| Target physical journey | `.\gradlew.bat :microproject_ui:guiTest --tests '*robotNameCellIndentShortcutsRoundTripModelAndPersistence' --console=plain` passed 1 test, 0 failures, verifying row/IDs, cohort parent, Undo/Redo, and MPO reload. Log: `C:/tmp/microproject-luna-1656/issue-gui-outdent-journey.log`. |
+| Whitespace | `git diff --check`, `git diff --cached --check`, and `git show --check HEAD` passed with no output. Logs: `C:/tmp/microproject-luna-1656/diff-check-final.log`, `staged-diff-check-final.log`, and `head-commit-check-final.log`. |
+| Checklist | `python scripts/check_pr_checklist.py --body-file <Temp PR body> --issue-body-file <Temp issue body>` passed; output `OK: all checkboxes and seven completion criteria have evidence`. |
+| CI | No PR was opened; required build and GUI acceptance checks remain pending. |
 
 ## Remaining work
 
-The physical GUI journey has not been verified because a foreground desktop window overlapped the Robot test window. Rerun the exact GUI command only when the desktop is clear. Do not close or minimize user applications to obtain a pass.
+The physical outdent journey passed after the desktop became clear. Required PR CI checks remain pending. The first GUI attempt's environment-contended result remains in the evidence log; no app or display was manipulated.
