@@ -1201,6 +1201,8 @@ final class MpoSidecarJson {
 				if (!(modelTasks.get(Long.valueOf(sourceId)) instanceof NormalTask normalTask)) continue;
 				ObjectNode taskNode = tasks.addObject();
 				taskNode.put("taskUid", serializedUid.longValue());
+				if (normalTask.isDurationPinnedByScheduleEdit())
+					taskNode.put("durationPinnedByScheduleEdit", true);
 				taskNode.put("constraintType", normalTask.getConstraintType());
 				taskNode.put("constraintDate", normalTask.getConstraintDate());
 				taskNode.put("start", normalTask.getStart());
@@ -1312,6 +1314,13 @@ final class MpoSidecarJson {
 					throw new IOException("Invalid mpo task schedule unassigned work");
 				unassignedWork = Long.valueOf(workNode.longValue());
 			}
+			boolean durationPinnedByScheduleEdit = false;
+			if (taskNode.has("durationPinnedByScheduleEdit")) {
+				JsonNode pinNode = taskNode.get("durationPinnedByScheduleEdit");
+				if (pinNode == null || !pinNode.isBoolean())
+					throw new IOException("Invalid mpo task schedule duration pin");
+				durationPinnedByScheduleEdit = pinNode.booleanValue();
+			}
 			if (!seen.add(serializedId)) throw new IOException("Duplicate task schedule record in MPO");
 			Task task = project.findByUniqueId(serializedId);
 			if (!(task instanceof NormalTask normalTask))
@@ -1327,7 +1336,8 @@ final class MpoSidecarJson {
 			WorkingCalendar taskCalendar = taskNode.has("calendar")
 				? readScheduleCalendar(taskNode.path("calendar"), calendarState, 0) : null;
 			snapshots.add(new TaskScheduleSnapshot(normalTask, constraintType, constraintDate, start, finish, actualStart,
-				percentComplete, unassignedWork, taskCalendar, taskNode.has("calendar") || projectCalendar != null));
+				percentComplete, unassignedWork, durationPinnedByScheduleEdit, taskCalendar,
+				taskNode.has("calendar") || projectCalendar != null));
 		}
 		validateCalendarBaseGraph(calendarState.pendingBases);
 		for (PendingCalendarBase pending : calendarState.pendingBases) {
@@ -1344,6 +1354,7 @@ final class MpoSidecarJson {
 			if (snapshot.hasCalendar()) snapshot.task().setWorkCalendar(snapshot.calendar());
 			snapshot.task().restoreMpoScheduleSnapshot(snapshot.constraintType(), snapshot.constraintDate(),
 				snapshot.start(), snapshot.finish(), snapshot.actualStart());
+			snapshot.task().restoreMpoDurationPin(snapshot.durationPinnedByScheduleEdit());
 			if (snapshot.percentComplete() != null)
 				snapshot.task().setImportedPercentComplete(snapshot.percentComplete().doubleValue());
 			if (snapshot.unassignedWork() != null) {
@@ -1383,6 +1394,7 @@ final class MpoSidecarJson {
 
 	private record TaskScheduleSnapshot(NormalTask task, int constraintType, long constraintDate, long start,
 		long finish, long actualStart, Double percentComplete, Long unassignedWork,
+		boolean durationPinnedByScheduleEdit,
 		WorkingCalendar calendar, boolean hasCalendar) { }
 
 	static void restoreVisibility(Project project, byte[] bytes) throws IOException {
