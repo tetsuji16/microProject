@@ -330,6 +330,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, frame.getContentPane(), robot, true,
 			"Issue 432 production task layout");
 		GanttView view = taskLayoutView[0];
+		assertDefaultTaskHeadersFitOnOneLine(view.getSpreadSheet());
 		Path directory = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
 		Files.createDirectories(directory);
 		StringBuilder evidence = new StringBuilder("Issue #432 production layout diagnostic\n")
@@ -2185,6 +2186,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 	void physicalHeaderWrapGrowsTheHeaderRowKeepsGanttAlignedAndCanBeSwitchedOffFromThePopup() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(3);
+		fixture.sheet.setFieldArray(SpreadsheetViewSupport.resolveTaskFields(null));
 		showFixture(fixture, true, true);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -2196,13 +2198,22 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		int baseHeight = com.microproject.view.configuration.GraphicConfiguration.getInstance().getColumnHeaderHeight();
 		String fieldId = "Field.percentWorkComplete";
 		int[] columnValue = new int[1];
-		SwingUtilities.invokeAndWait(() -> {
-			columnValue[0] = findColumn(fixture.sheet, fieldId);
-			var column = fixture.sheet.getColumnModel().getColumn(columnValue[0]);
-			column.setPreferredWidth(44);
-			column.setWidth(44);
-		});
+		SwingUtilities.invokeAndWait(() -> columnValue[0] = findColumn(fixture.sheet, fieldId));
 		int column = columnValue[0];
+		int[] initialWidth = new int[1];
+		SwingUtilities.invokeAndWait(() -> initialWidth[0] = fixture.sheet.getColumnModel().getColumn(column).getWidth());
+		dragColumnBoundary(robot, fixture.sheet, column, -Math.min(60, Math.max(1, initialWidth[0] - 40)));
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getColumnModel().getColumn(column).getWidth() < initialWidth[0],
+			"the heading column could not be narrowed to exercise manual wrapping");
+		openHeaderPopupAndToggleWrap(robot, fixture, column, false);
+		GuiAcceptanceSupport.await(() -> isHeaderWrapped(fixture, column)
+				&& headerHeightsAgree(fixture, baseHeight, true),
+			"enabling Header Text Wrapping from the default-off state did not grow the header row");
+		int narrowedWidth = fixture.sheet.getColumnModel().getColumn(column).getWidth();
+		dragColumnBoundary(robot, fixture.sheet, column, -Math.min(20, Math.max(1, narrowedWidth - 40)));
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getColumnModel().getColumn(column).getWidth() < narrowedWidth
+				&& ((SpreadSheetColumnModel) fixture.sheet.getColumnModel()).isWidthManuallyAdjusted(fieldId),
+			"physical header resize did not record the manually selected width");
 		GuiAcceptanceSupport.await(() -> headerHeightsAgree(fixture, baseHeight, true),
 			"a narrow column with a long heading did not grow the header row, the corner and the Gantt timescale together");
 		robot.delay(300);
@@ -2222,6 +2233,15 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		});
 		captureVisibleLayout(robot, "task-table-header-wrap.png");
 		assertRowsAndHeadersAligned(fixture);
+
+		// The wrap popup has selected the target. Start the single-click journey on a different column.
+		int nameColumn = findColumn(fixture.sheet, "Field.name");
+		Point namePoint = screenCenter(fixture.sheet.getTableHeader(), fixture.sheet.getTableHeader().getHeaderRect(nameColumn));
+		robot.mouseMove(namePoint.x, namePoint.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> activeHeaderColumn(fixture.sheet) == nameColumn,
+			"clicking Name must move the selection before the wrapped heading is clicked");
 
 		// Physical click selects the column; the outline must stay a closed rectangle on the taller header.
 		Point headerPoint = screenCenter(fixture.sheet.getTableHeader(), fixture.sheet.getTableHeader().getHeaderRect(column));
@@ -2265,13 +2285,41 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !isHeaderWrapped(fixture, column) && headerHeightsAgree(fixture, baseHeight, false),
 			"physical Ctrl+Y did not switch wrapping off again");
 
+		openHeaderPopupAndToggleWrap(robot, fixture, nameColumn, false);
+		GuiAcceptanceSupport.await(() -> isColumnWrapEnabled(fixture, nameColumn),
+			"enabling a second heading's wrap flag before save failed");
 		ByteArrayOutputStream saved = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(fixture.project, saved), "MPO save rejected the header wrap switch");
 		Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
 		SpreadSheetFieldArray restored = reloaded.getFieldArray();
-		for (int index = 0; index < restored.size(); index++)
-			assertEquals(!fieldId.equals(restored.get(index).getId()), restored.isHeaderWrap(index),
-				"MPO reload must keep exactly the switched-off column unwrapped: " + restored.get(index).getId());
+		int restoredWrapColumn = findFieldIndex(restored, fieldId);
+		int restoredNameColumn = findFieldIndex(restored, "Field.name");
+		assertFalse(restored.isHeaderWrap(restoredWrapColumn), "MPO reload must keep the switched-off column unwrapped");
+		assertTrue(restored.isHeaderWrap(restoredNameColumn), "MPO reload must keep the second explicitly-enabled heading wrapped");
+		assertTrue(restored.isManualWidth(restoredWrapColumn), "MPO reload must keep the manually adjusted column width");
+		assertEquals(fixture.project.getFieldArray().getWidth(restoredWrapColumn), restored.getWidth(restoredWrapColumn),
+			"MPO reload must restore the width value recorded by the physical drag");
+	}
+
+	private static int findFieldIndex(SpreadSheetFieldArray fields, String fieldId) {
+		for (int index = 0; index < fields.size(); index++)
+			if (fieldId.equals(fields.get(index).getId()))
+				return index;
+		throw new AssertionError("missing field " + fieldId);
+	}
+
+	private static void assertDefaultTaskHeadersFitOnOneLine(SpreadSheet sheet) {
+		SpreadSheetColumnModel columns = (SpreadSheetColumnModel) sheet.getColumnModel();
+		for (int index = 0; index < columns.getColumnCount(); index++) {
+			var column = columns.getColumn(index);
+			String fieldId = ((Field) column.getIdentifier()).getId();
+			assertFalse(columns.isHeaderWrap(index), fieldId + " must be unwrapped in the default task layout");
+			var renderer = (com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer) column.getHeaderRenderer();
+			assertTrue(column.getWidth() >= renderer.singleLineWidth(sheet, column.getHeaderValue(), index),
+				fieldId + " default width must fit its localized single-line header including renderer insets; width="
+					+ column.getWidth() + " headerWidth="
+					+ renderer.singleLineWidth(sheet, column.getHeaderValue(), index));
+		}
 	}
 
 	private static int headerHeight(Fixture fixture) {
@@ -2318,6 +2366,16 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			return "unavailable: " + exception;
 		}
 		return state[0];
+	}
+
+	private static boolean isColumnWrapEnabled(Fixture fixture, int column) {
+		boolean[] enabled = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> enabled[0] = fixture.sheet.isColumnHeaderWrap(column + 1));
+		} catch (Exception exception) {
+			throw new AssertionError("Could not inspect the column heading wrap flag", exception);
+		}
+		return enabled[0];
 	}
 
 	private static boolean isHeaderWrapped(Fixture fixture, int column) {
