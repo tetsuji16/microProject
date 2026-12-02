@@ -111,7 +111,7 @@ RibbonTimeline,TimelineViewShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ViewRibbonTask
 RibbonCalendarView,CalendarViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery)
 RibbonNetwork,NetworkDiagramGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery)
 RibbonWBS,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only
-RibbonCCPMNetwork,,BUTTON,DIALOG,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only
+RibbonCCPMNetwork,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only: selected product document view
 RibbonResources,ResourceSheetViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Toggle current view + resource view list; xlsx: gallery (split gallery)
 RibbonRBS,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewResourceRibbonBand,product-only
 RibbonProjects,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewResourceRibbonBand,product-only
