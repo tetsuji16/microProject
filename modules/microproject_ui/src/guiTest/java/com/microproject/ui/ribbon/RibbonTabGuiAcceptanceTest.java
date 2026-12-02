@@ -6,6 +6,7 @@
 package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
@@ -46,6 +47,7 @@ import javax.swing.JComponent;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JScrollPane;
 import javax.swing.MenuElement;
 import javax.swing.JPanel;
@@ -317,6 +319,18 @@ class RibbonTabGuiAcceptanceTest {
 	private static void exerciseRibbonControl(Robot robot, MenuManager manager, RecordingActionMap actions,
 		String commandId, AbstractButton button, AbstractButton proxy,
 		Set<CommandId> physicalCommands, String bandId) throws Exception {
+		if ("RibbonRecentProjects".equals(commandId)) {
+			assertTrue(button != null, "Recent Projects must be a direct Open-page location");
+			Component backstageRoot = button.getTopLevelAncestor();
+			clickCommand(robot, button);
+			GuiAcceptanceSupport.await(() -> {
+				Component list = findShowingComponent(backstageRoot, "officeBackstageOpenRecentList");
+				return list instanceof JList<?> recentList && recentList.isFocusOwner();
+			}, "Recent Projects must focus the Open-page list without leaving Backstage");
+			assertNotNull(findShowingComponent(backstageRoot, "officeBackstageOverlay"),
+				"Recent Projects navigation must keep the same Backstage open");
+			return;
+		}
 		if (proxy != null) {
 			JPopupMenu collapsed = (JPopupMenu) proxy.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY);
 			if (!collapsed.isVisible()) clickCommand(robot, proxy);
