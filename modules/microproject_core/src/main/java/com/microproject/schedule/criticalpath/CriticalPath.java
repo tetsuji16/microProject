@@ -62,6 +62,8 @@ import com.microproject.util.Environment;
  */
 public class CriticalPath implements SchedulingAlgorithm {
 	private static final Logger logger = Logger.getLogger(CriticalPath.class.getName());
+	// The task-order list and calculation context share this monitor. Keep every entry point that
+	// mutates either one synchronized with deferred late-date reads and scheduling passes.
 	PredecessorTaskList predecessorTaskList = new PredecessorTaskList(this);
 	private CriticalPathFields fieldUpdater = null;
 	NormalTask finishSentinel;
@@ -137,7 +139,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		predecessorTaskList.getList().add(new PredecessorTaskList.TaskReference(finishSentinel));
 	}
 
-	public void initialize(Object object) {
+	public synchronized void initialize(Object object) {
 		project = (Project) object;
 		predecessorTaskList.getList().clear(); // get rid of sentinels that are in lis
 		predecessorTaskList.addAll(project.getTaskList());
@@ -394,6 +396,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 	}
 	
+	/** Caller holds this monitor while traversing the mutable predecessor task order. */
 	private void doPass(Task startTask, TaskSchedule.CalculationContext context) {
 		if (startTask != null) {
 			startTask.getSchedule(context.scheduleType).invalidate();
@@ -433,7 +436,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 	}
 
-	public void calculate(boolean update) {
+	public synchronized void calculate(boolean update) {
 		calculate(update,null);
 	}
 	
@@ -443,7 +446,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 			date = DateTime.midnightToday(); // this repairs empty start bug
 		earliestStart = latestFinish = date;
 	}
-	private void _calculate(boolean update, Task task) {
+	private synchronized void _calculate(boolean update, Task task) {
 		long t = System.currentTimeMillis();
 		if (predecessorTaskList.getList().size() < 3) {// if no tasks, nothing to calculate.  This is needed to avoid a null pointer execption because of sentinels not having any preds/succs
 			lateDatesDirty = false;
@@ -461,7 +464,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		if (update)
 			fireScheduleChanged();
 	}
-	private void calculate(final boolean update, final Task task) {
+	private synchronized void calculate(final boolean update, final Task task) {
 		if (suspendUpdates) {
 			if (task == null || (deferredCalculationTask != null && deferredCalculationTask != task))
 				deferredFullCalculation = true;
@@ -507,7 +510,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	/**
 	 * Respond to object create/delete events
 	 */
-	public void objectChanged(ObjectEvent objectEvent) {
+	public synchronized void objectChanged(ObjectEvent objectEvent) {
 		if (!project.isInitialized() && !Environment.isImporting()) {
 			// Importers can publish model events before the project initialization
 			// barrier.  The event cannot be recalculated safely yet; ignore it at
@@ -600,7 +603,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 	}
 
-	public void reset() {
+	public synchronized void reset() {
 		if (suspendUpdates) {
 			needsReset = true;
 			return;
@@ -611,14 +614,14 @@ public class CriticalPath implements SchedulingAlgorithm {
 		predecessorTaskList.rearrangeAll();
 	}
 
-	public void addEndSentinelDependency(Task task) {
+	public synchronized void addEndSentinelDependency(Task task) {
 		if (task.getOwningProject() == project && !task.isExternal() && !finishSentinelDependencyIndex.containsKey(task)) {
 			Dependency dependency = Dependency.getInstance(task, finishSentinel, DependencyType.Kind.FS, 0L);
 			finishSentinel.getPredecessorList().getList().add(dependency);
 			finishSentinelDependencyIndex.put(task, dependency);
 		}
 	}
-	public boolean removeEndSentinelDependency(Task task) {
+	public synchronized boolean removeEndSentinelDependency(Task task) {
 		if (task.getOwningProject() == project && !task.isExternal()) {
 			Dependency dependency = finishSentinelDependencyIndex.remove(task);
 			if (dependency != null) return finishSentinel.getPredecessorList().remove(dependency);
@@ -626,14 +629,14 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 		return false;
 	}
-	public void addStartSentinelDependency(Task task) {
+	public synchronized void addStartSentinelDependency(Task task) {
 		if (task.getOwningProject() == project && !task.isExternal() && !startSentinelDependencyIndex.containsKey(task)) {
 			Dependency dependency = Dependency.getInstance(startSentinel, task, DependencyType.Kind.SS, 0L);
 			startSentinel.getSuccessorList().getList().add(dependency);
 			startSentinelDependencyIndex.put(task, dependency);
 		}
 	}
-	public boolean removeStartSentinelDependency(Task task) {
+	public synchronized boolean removeStartSentinelDependency(Task task) {
 		if (task.getOwningProject() == project && !task.isExternal()) {
 			Dependency dependency = startSentinelDependencyIndex.remove(task);
 			if (dependency != null) return startSentinel.getSuccessorList().remove(dependency);
@@ -649,7 +652,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	}
 
 	@Override
-	public void rebuildBoundaryDependencyIndexes() {
+	public synchronized void rebuildBoundaryDependencyIndexes() {
 		startSentinelDependencyIndex.clear();
 		for (Association association : startSentinel.getSuccessorList()) {
 			Dependency dependency = (Dependency) association;
@@ -665,15 +668,15 @@ public class CriticalPath implements SchedulingAlgorithm {
 	public long getStartConstraint() {
 		return startSentinel.getConstraintDate();
 	}
-	public void setStartConstraint(long date) {
+	public synchronized void setStartConstraint(long date) {
 		startSentinel.setScheduleConstraint(ConstraintType.Kind.SNET, date);
 		markBoundsAsDirty();
 		}
-	public void setEndConstraint(long date) {
+	public synchronized void setEndConstraint(long date) {
 		finishSentinel.setScheduleConstraint(ConstraintType.Kind.FNLT, date);
 		markBoundsAsDirty();
 	}
-	public void markBoundsAsDirty() {
+	public synchronized void markBoundsAsDirty() {
 		startSentinel.markTaskAsNeedingRecalculation();
 		finishSentinel.markTaskAsNeedingRecalculation();
 		
@@ -699,7 +702,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	 * changes and explicit project-boundary edits.
 	 */
 	@Override
-	public void markDependentBoundsAsDirty() {
+	public synchronized void markDependentBoundsAsDirty() {
 		startSentinel.markTaskAsNeedingRecalculation();
 		finishSentinel.markTaskAsNeedingRecalculation();
 	}
@@ -717,7 +720,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		return project.isForward();
 	}
 	
-	public void setForward(boolean forward) {
+	public synchronized void setForward(boolean forward) {
 		if (forward) {
 			setStartConstraint(project.getStartConstraint());
 			finishSentinel.setRawConstraintType(ConstraintType.Kind.ASAP);
@@ -729,7 +732,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		startSentinel.setForward(forward);
 		finishSentinel.setForward(forward);
 	}
-	public void multipleTransaction(MultipleTransaction objectEvent) {
+	public synchronized void multipleTransaction(MultipleTransaction objectEvent) {
 		if (objectEvent.isFinalEnd()) {
 			suspendUpdates = false;
 			// A batch whose deferred requests all named one task, with no structural
@@ -767,7 +770,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	public boolean getMarkerStatus() {
 		return predecessorTaskList.getMarkerStatus();
 	}
-	public void addObject(Object task) {
+	public synchronized void addObject(Object task) {
 		NormalTask newTask  = (NormalTask)task;
 		if (newTask.getSuccessorList().isEmpty()) { // if pred has no successors, tell end sentinel about it
 			addEndSentinelDependency(newTask);
@@ -792,7 +795,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		if (deferredTaskOrderSet.add(task)) deferredTaskOrderRebuild.add(task);
 	}
 	
-	public void addSubproject(Task subproject) {
+	public synchronized void addSubproject(Task subproject) {
 		predecessorTaskList.addSubproject(subproject);
 	}
 	public Document getMasterDocument() {
