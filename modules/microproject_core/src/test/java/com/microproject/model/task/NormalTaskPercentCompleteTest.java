@@ -26,6 +26,7 @@ package com.microproject.model.task;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -182,6 +183,33 @@ class NormalTaskPercentCompleteTest {
 		assignWork(project, task, Duration.millis(3_600_000L));
 
 		assertEquals(1.0d, task.getMostLoadedAssignmentUnits());
+	}
+
+	@Test
+	void assignmentRollupUsesMaximumUnitsAndMinimumDatesAcrossAssignments() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		Assignment first = assignWork(project, task, 3_600_000L);
+		Assignment second = assignWork(project, task, 3_600_000L);
+		first.forceUnits(0.5d);
+		second.forceUnits(1.25d);
+		first.setPercentComplete(0.25d);
+		second.setPercentComplete(0.75d);
+		assertNotEquals(first.getResume(), second.getResume(), "fixture assignments need distinct resume dates");
+		assertNotEquals(first.getEarliestStop(), second.getEarliestStop(), "fixture assignments need distinct stop dates");
+
+		assertEquals(1.25d, task.getMostLoadedAssignmentUnits());
+		assertEquals(Math.min(first.getResume(), second.getResume()), task.getResume());
+		assertEquals(Math.min(first.getEarliestStop(), second.getEarliestStop()), task.getEarliestStop());
+
+		first.setPercentComplete(0.0d);
+		assertEquals(0L, first.getEarliestStop());
+		assertEquals(0L, task.getEarliestStop(), "zero-valued assignment stop remains the earliest date");
+
+		task.getAssignments().clear();
+		assertEquals(0.0d, task.getMostLoadedAssignmentUnits());
+		assertEquals(Long.MAX_VALUE, task.getResume());
+		assertEquals(Long.MAX_VALUE, task.getEarliestStop());
 	}
 
 	@Test
