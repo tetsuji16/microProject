@@ -315,6 +315,12 @@ public final class TaskSheetScheduleWorkflow {
 			task.markAllDependentTasksAsNeedingRecalculation(true);
 			task.assignParentActualDatesFromChildren();
 			task.getProject().recalculate();
+		} else {
+			// setDuration updates the assigned task's own schedule, but it does not
+			// necessarily invalidate linked successors. Recalculate the dependency
+			// network so Finish changes propagate through automatic assignments.
+			task.markAllDependentTasksAsNeedingRecalculation(true);
+			task.getProject().recalculate();
 		}
 	}
 
