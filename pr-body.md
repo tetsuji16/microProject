@@ -1,50 +1,48 @@
 ## Summary
 
-- Issue: #1754
-- Closes #1754
-- What changed and why: Recalculate linked automatic task schedules after a Gantt bar move, keep whole-bar Duration intact, and restore the full project snapshot on Undo/Redo.
+- Issue: #1656
+- What changed and why: Keep task outdent row order and IDs stable by reparenting the specified following sibling cohorts, with preflight rejection and one undoable mutation.
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` → BUILD SUCCESSFUL; 14 tests, 0 failures, 0 skips.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
-- [x] `git diff --check` → no output.
+- [ ] `.\gradlew.bat :microproject_core:test :microproject_ui:test` → pending
+- [ ] `.\gradlew.bat :microproject_ui:guiTest --tests "*Indent*" --tests "*Outline*"` → pending
+- [ ] `git diff --check` is empty.
 
 ## Completion criteria
 
-- [x] 自動スケジュールされた後続タスクを依存境界の前へドラッグしても、確定後の開始・終了が依存関係とカレンダーを満たし、リンクが残る（`GanttBarDateDragGuiAcceptanceTest`）→ `robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates` passed; dates remained at/after the FS boundary and the dependency remained attached.
-- [x] 同タスクを依存境界より後ろへドラッグすると、期間を保って移動できる → The Robot test moved the bar later and verified unchanged Duration.
-- [x] Robot 経路で表示、Undo/Redo、MPO 保存・再読込後の日時とリンクを確認する → The Robot test checked rendered dates, one Undo/Redo, and MPO reload of dates and dependency.
-- [x] 文書から導いた互換判断と Microsoft の出典が回帰テストに記録されている → Test rationale cites Microsoft's Project scheduling support page and labels the rule document-derived.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` が成功する → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` が成功する → BUILD SUCCESSFUL; 14 GUI tests, 0 failures, 0 skips.
-- [ ] `build` と `GUI acceptance` が通る
+- [ ] 途中の子をアウトデントしても、そのタスクの行と ID が変わらない（試験の名前を書く） → pending
+- [ ] 後続の未選択の兄弟は製品仕様どおりにアウトデントしたタスクの子になる。複数選択と最後の子でも元の順序を保つ（試験の名前を書く） → pending
+- [ ] 元に戻すと元の階層と ID に戻り、やり直すと同じ結果になる（試験の名前を書く） → pending
+- [ ] 正常な依存関係を保ち、両サマリーの日程が再計算される。無効な祖先・子孫リンクや編集不可の付け替えは既存の階層とリンクを保って拒否する（試験の名前を書く） → pending
+- [ ] 既存の物理操作テストで元の行を保つアウトデント、Undo／Redo と MPO 再読込を確認する（試験の名前を書く） → pending
+- [ ] `:microproject_core:test` と `:microproject_ui:test` が失敗 0 → pending
+- [ ] PR の `build` と `GUI acceptance` が通る
 
 ## Command contract
 
-- Command ID and user routes: Gantt task bar drag (`GanttInteractor` interval drag).
-- Selection / active-view / lock preconditions: One editable automatically scheduled task is selected in the active Gantt view; task and project are not read-only.
-- Model state before → after: Keep dependency links; resolve violating requested dates using dependency and calendar rules while preserving task duration.
-- Visible state before → after: The dragged bar and linked task bars display the resolved model dates.
-- Undo/Redo and save/reload requirement: One undo and redo restore exact dates and links; MPO save/reload preserves them.
-- Invalid-state feedback: Read-only or invalid drag remains rejected without changing model state.
+- Command ID and user routes: Existing canonical `Outdent` task command from ribbon, task popup, and supported shortcut routes.
+- Selection / active-view / lock preconditions: Active task outline; reject filtered/sorted/grouped projections and read-only/locked tasks whose parent changes.
+- Model state before → after: Apply the issue-defined ordered subtree/sibling cohort reparenting, preserving task identity and dependencies.
+- Visible state before → after: Task table and Gantt stay aligned with the computed outline order and IDs.
+- Undo/Redo and save/reload requirement: One Undo/Redo restores all parent/index positions; MPO round trip retains hierarchy/order/UID/dependencies.
+- Invalid-state feedback: Return/publish rejection and preserve hierarchy, links, revision, selection, and Undo state.
 
 ## Implementation
 
-- [x] I searched menu, ribbon, popup, shortcut, `GraphicManager`, `DocumentFrame`, and the underlying service for equivalent routes.
-- [x] Equivalent routes use one canonical selection resolver and command/mutation/Undo path.
-- [x] This patch removes or avoids duplicated responsibility; it is not a one-entry-point workaround.
+- [ ] I searched menu, ribbon, popup, shortcut, `GraphicManager`, `DocumentFrame`, and the underlying service for equivalent routes.
+- [ ] Equivalent routes use one canonical selection resolver and command/mutation/Undo path.
+- [ ] This patch removes or avoids duplicated responsibility; it is not a one-entry-point workaround.
 
 ## Evidence
 
-- [x] Focused unit/contract test: `TaskLinkAndBarScheduleTransitionsTest` passed; Core/UI suites passed.
-- [x] Real Robot route test: `GanttBarDateDragGuiAcceptanceTest` passed, 14 tests.
-- [x] Undo/Redo verified: The new Robot regression and existing schedule tests verify one-step restoration.
-- [x] Save/reload verified: The Robot regression saves and reloads MPO and checks dates and dependency.
-- [x] Japanese/English and 100/125/150% visual check: not applicable; no layout or rendering style changed.
-- [x] `git diff --check` and diff/status review completed.
+- [ ] Focused unit/contract test: pending
+- [ ] Real Robot route test: pending
+- [ ] Undo/Redo verified, or not applicable with reason: pending
+- [ ] Save/reload verified, or not applicable with reason: pending
+- [ ] Japanese/English and 100/125/150% visual check, or not applicable with reason: pending
+- [ ] `git diff --check` and diff/status review completed.
 
 ## Risk / remaining work
 
-- Microsoft compatibility behavior is derived from linked Microsoft support documentation; no Microsoft Project desktop measurement was performed.
-- Required `build` and `GUI acceptance` checks remain for CI.
+- GUI acceptance is pending exact candidate verification.
