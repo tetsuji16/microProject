@@ -161,6 +161,48 @@ class ViewNodeModelCacheLifecycleTest {
 	}
 
 	@Test
+	void offEdtScheduleBurstForOneRevisionInstallsExactlyOneRefresh() throws Exception {
+		Project project = createProject();
+		AtomicInteger installs = new AtomicInteger();
+		ReferenceNodeModelCache reference = new ReferenceNodeModelCache(project.getTaskModel(), project,
+				NodeModelCache.TASK_TYPE) {
+			@Override
+			public void update(boolean reschedule) {
+				installs.incrementAndGet();
+				super.update(reschedule);
+			}
+		};
+		ViewNodeModelCache view = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "burst-view", null);
+		AtomicInteger events = new AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> {
+			Thread publisher = new Thread(() -> {
+				for (int i = 0; i < 8; i++) {
+					reference.scheduleChanged(new com.microproject.schedule.ScheduleEvent("burst",
+							com.microproject.schedule.ScheduleEvent.SCHEDULE));
+					events.incrementAndGet();
+				}
+			});
+			publisher.start();
+			try {
+				publisher.join(2000);
+			} catch (InterruptedException failure) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError(failure);
+			}
+			assertFalse(publisher.isAlive(), "the publisher must finish its burst while the EDT is blocked");
+		});
+		assertEquals(8, events.get());
+		SwingUtilities.invokeAndWait(() -> { });
+
+		assertEquals(1, installs.get(), "an off-EDT burst must collapse into one installed refresh");
+		assertEquals(project.getMutationState().revision(),
+				view.getVisibleNodes().getProjectionIndex().modelRevision());
+		view.close();
+		reference.close();
+	}
+
+	@Test
 	void structuralChangesKeepTableAndGanttProjectionsOnTheSameStableRows() throws Exception {
 		Project project = createProject();
 		NormalTask first = createTask(project, "First");

@@ -73,6 +73,8 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	private boolean closed;
 	private long bindingGeneration;
 	private long lastInstalledRevision = -1L;
+	private final CoalescedEdtDispatch<RefreshRequest> refreshDispatch =
+			new CoalescedEdtDispatch<>(ReferenceNodeModelCache::mergeRefresh, this::runRefresh);
 	
 	protected int type;
 		
@@ -432,33 +434,53 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 
 	private void dispatchCacheRefresh(long generation, long eventRevision, boolean reschedule,
 		ObjectChange objectChange) {
-		Runnable refresh = () -> {
-			if (closed || generation != bindingGeneration || !receiveEvents) return;
-			if (document instanceof Project project) {
-				try (var _ = project.getMutationState().begin()) {
-					if (closed || generation != bindingGeneration || !receiveEvents) return;
-					long revision = project.getMutationState().revision();
-					if (eventRevision >= 0 && eventRevision <= lastInstalledRevision) return;
-					ObjectChange change = objectChange;
-					boolean refreshSchedule = reschedule;
-					if (eventRevision >= 0 && eventRevision < revision) {
-						// A newer mutation committed before this callback was installed. Capture that
-						// current state as a fresh refresh; do not replay the old event facts.
-						change = null;
-						refreshSchedule = true;
-					}
-					if (change == null) update(refreshSchedule);
-					else if (applyObjectChange(change)) update(refreshSchedule);
-					lastInstalledRevision = Math.max(lastInstalledRevision, revision);
+		RefreshRequest request = new RefreshRequest(generation, eventRevision, reschedule, objectChange);
+		if (SwingUtilities.isEventDispatchThread()) runRefresh(request);
+		else refreshDispatch.submit(request);
+	}
+
+	/**
+	 * Collapses an off-EDT burst into one refresh for the newest binding generation.
+	 * The individual facts of a burst cannot be replayed after a rebind, so the merged
+	 * request drops them and re-reads the committed projection instead. A request without
+	 * a publication revision (legacy or structural event) keeps the batch unconditional,
+	 * because its facts are not covered by the installed revision.
+	 */
+	private static RefreshRequest mergeRefresh(RefreshRequest pending, RefreshRequest request) {
+		long eventRevision = pending.eventRevision() < 0 || request.eventRevision() < 0 ? -1L
+				: Math.max(pending.eventRevision(), request.eventRevision());
+		return new RefreshRequest(Math.max(pending.generation(), request.generation()), eventRevision,
+				true, null);
+	}
+
+	private void runRefresh(RefreshRequest request) {
+		long generation = request.generation();
+		long eventRevision = request.eventRevision();
+		boolean reschedule = request.reschedule();
+		ObjectChange objectChange = request.objectChange();
+		if (closed || generation != bindingGeneration || !receiveEvents) return;
+		if (document instanceof Project project) {
+			try (var _ = project.getMutationState().begin()) {
+				if (closed || generation != bindingGeneration || !receiveEvents) return;
+				long revision = project.getMutationState().revision();
+				if (eventRevision >= 0 && eventRevision <= lastInstalledRevision) return;
+				ObjectChange change = objectChange;
+				boolean refreshSchedule = reschedule;
+				if (eventRevision >= 0 && eventRevision < revision) {
+					// A newer mutation committed before this callback was installed. Capture that
+					// current state as a fresh refresh; do not replay the old event facts.
+					change = null;
+					refreshSchedule = true;
 				}
-			} else if (objectChange == null) {
-				update(reschedule);
-			} else if (applyObjectChange(objectChange)) {
-				update(reschedule);
+				if (change == null) update(refreshSchedule);
+				else if (applyObjectChange(change)) update(refreshSchedule);
+				lastInstalledRevision = Math.max(lastInstalledRevision, revision);
 			}
-		};
-		if (SwingUtilities.isEventDispatchThread()) refresh.run();
-		else SwingUtilities.invokeLater(refresh);
+		} else if (objectChange == null) {
+			update(reschedule);
+		} else if (applyObjectChange(objectChange)) {
+			update(reschedule);
+		}
 	}
 
 	private boolean applyObjectChange(ObjectChange change) {
@@ -532,6 +554,9 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	}
 
 	private record ObjectChange(Object object, int eventType) { }
+
+	private record RefreshRequest(long generation, long eventRevision, boolean reschedule,
+			ObjectChange objectChange) { }
 	
 	
 	
