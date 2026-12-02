@@ -655,24 +655,27 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 	}
 
 	private void indentCoordinated(List<Node> nodes,int deltaLevel, NodeModel model,int actionType){
+		TaskOutdentPlan taskOutdentPlan = isTaskSelection(nodes) && deltaLevel == -1
+			? TaskOutdentPlan.create(this, nodes) : null;
     	boolean doTransaction = model.getDocument() != null;
     	int transactionId = 0;
 	Map<Node, NodeIndentEdit.Position> beforePositions = null;
 	Map<Schedule, Object> leafScheduleBackups = null;
 	if (model.getUndoableEditSupport()!=null&&isUndo(actionType)) {
     		beforePositions = createPositionMap();
-		leafScheduleBackups = backupFormerLeafSchedules(nodes);
+		leafScheduleBackups = backupFormerLeafSchedules(nodes, taskOutdentPlan);
 	}
 	Map<Object, Object[]> previousParentChildren = new java.util.IdentityHashMap<>();
 	if (isEvent(actionType)) {
-		for (Node node : nodes) {
+		List<Node> changedBefore = taskOutdentPlan == null ? nodes : taskOutdentPlan.changedNodes();
+		for (Node node : changedBefore) {
 			Node parent = node == null ? null : getParent(node);
 			if (parent != null) previousParentChildren.put(parent.getImpl(), getChildren(parent).toArray());
 		}
 	}
     	if (doTransaction)
     		transactionId = model.getDocument().fireMultipleTransaction(0,true);
-        List<Node> changedParents=internalIndent(nodes,deltaLevel,actionType,previousParentChildren);
+		List<Node> changedParents=internalIndent(nodes,deltaLevel,actionType,previousParentChildren,taskOutdentPlan);
 		if (!isEvent(actionType)) numberingKnownSequential = false;
        	if (doTransaction)
     		model.getDocument().fireMultipleTransaction(transactionId,false);
@@ -688,7 +691,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 	 * parent and the preceding siblings of each node. A summary that becomes a leaf again
 	 * takes its rolled-up span, so undo must put the original leaf schedule back.
 	 */
-	private Map<Schedule, Object> backupFormerLeafSchedules(List<Node> nodes) {
+	private Map<Schedule, Object> backupFormerLeafSchedules(List<Node> nodes, TaskOutdentPlan taskOutdentPlan) {
 		Map<Schedule, Object> backups = new java.util.IdentityHashMap<>();
 		for (Node node : nodes) {
 			Node parent = node == null ? null : getParent(node);
@@ -697,7 +700,19 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 			for (int i = parent.getIndex(node) - 1; i >= 0; i--)
 				addLeafScheduleBackup((Node) parent.getChildAt(i), backups);
 		}
+		if (taskOutdentPlan != null)
+			for (Node node : taskOutdentPlan.changedNodes())
+				addLeafScheduleBackup(node, backups);
 		return backups;
+	}
+
+	private boolean isTaskSelection(List<Node> nodes) {
+		return nodes != null && !nodes.isEmpty()
+			&& nodes.stream().allMatch(node -> node != null && node.getImpl() instanceof Task);
+	}
+
+	void setSubprojectLevelForMove(Node node, Node parent) {
+		setSubprojectLevel(node, getChildrenSubprojectLevel(parent));
 	}
 
 	private void addLeafScheduleBackup(Node node, Map<Schedule, Object> backups) {
@@ -734,8 +749,18 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 
 	//nodes have to be ordered from first to last
     private List<Node> internalIndent(List<Node> nodes,int deltaLevel,int actionType,
-			Map<Object, Object[]> previousParentChildren){
+			Map<Object, Object[]> previousParentChildren, TaskOutdentPlan taskOutdentPlan){
         if (deltaLevel!=1&&deltaLevel!=-1) return null;
+		if (taskOutdentPlan != null) {
+			if (taskOutdentPlan.isEmpty() || !taskOutdentPlan.isValid()) return List.of();
+			taskOutdentPlan.apply(this);
+			if (isEvent(actionType)) {
+				renumber();
+				fireNodesChanged(this, taskOutdentPlan.changedNodes().toArray(), null, actionType,
+					previousParentChildren);
+			}
+			return taskOutdentPlan.changedNodes();
+		}
 
         //Indent only parents
         LinkedList<Node> nodesToChange=new LinkedList<>();
