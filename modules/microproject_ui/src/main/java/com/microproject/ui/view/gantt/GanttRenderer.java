@@ -60,6 +60,7 @@ import javax.swing.JComponent;
 import com.microproject.ui.view.link_routing.GanttLinkRouting;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.TaskFontStyle;
+import com.microproject.ui.view.TexturedShapeRenderer;
 import com.microproject.ui.view.graph.GraphRenderer;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.GraphicDependency;
@@ -361,19 +362,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	}
 
 	private Shape drawConfiguredShape(TexturedShape shape, Graphics2D g2, double w, double h, double x, double y, Color fillColor, Color strokeColor, Rectangle2D bounds, boolean backgroundLayer) {
-		Paint oldPaint = shape.getPaint();
-		Color oldColor = shape.getColor();
-		try {
-			Paint paint = isTextureEnabled()
-					? createBarPaint(fillColor, bounds, backgroundLayer)
-					: palette.createBarPaint(fillColor, bounds, backgroundLayer, false);
-			shape.setPaint(paint);
-			shape.setColor(strokeColor);
-			return shape.draw(g2, w, h, x, y, isTextureEnabled());
-		} finally {
-			shape.setPaint(oldPaint);
-			shape.setColor(oldColor);
-		}
+		Paint paint = isTextureEnabled()
+				? createBarPaint(fillColor, bounds, backgroundLayer)
+				: palette.createBarPaint(fillColor, bounds, backgroundLayer, false);
+		return TexturedShapeRenderer.draw(shape, g2, w, h, x, y, paint, strokeColor, isTextureEnabled());
 	}
 
 	private void drawIndividualMilestoneShape(String shapeName, Graphics2D g2, double size, double x, double y,
@@ -983,15 +975,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 
 		private void drawLinkArrows(Dependency dep, AffineTransform transform, TexturedShape shape, double x, double y) {
-			Paint oldPaint = shape.getPaint();
-			Color oldEndColor = shape.getColor();
 			Color linkColor = dep.isCrossProject() ? palette.getExternalLinkColor() : palette.getDependencyLinkColor();
-			shape.setPaint(linkColor);
-			shape.setColor(linkColor);
 			g2.setColor(linkColor);
-			shape.draw(g2,x,y,transform,useTextures());
-			shape.setPaint(oldPaint);
-			shape.setColor(oldEndColor);
+			TexturedShapeRenderer.draw(shape, g2, shape.getShapeScaleX(), shape.getShapeScaleY(), x, y,
+					transform, linkColor, linkColor, useTextures());
 		}
 
 		/** Labels external connectors so equal task names stay understandable in the Gantt itself. */
@@ -1429,7 +1416,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				Calendar cal=DateTime.calendarInstance();
 
 				PredefinedPaint paint=(PredefinedPaint)calFormat.getMiddle().getPaint();//new PredefinedPaint(PredefinedPaint.DOT_LINE,Colors.VERY_LIGHT_GRAY,Color.WHITE);
-				paint.applyPaint(g2, useTextures());
+				TexturedShapeRenderer.applyPaint(g2, paint, useTextures());
 				// The stored non-working paint is a light pattern; on a dark chart it
 				// glares, so draw a subtle lifted surface tint instead (issue #798).
 				if (FlatUiSupport.isDarkTheme())
