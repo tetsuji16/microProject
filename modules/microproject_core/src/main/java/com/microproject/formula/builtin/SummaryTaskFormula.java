@@ -33,7 +33,8 @@ public class SummaryTaskFormula extends TaskFormula {
 		return Boolean.valueOf(object instanceof Project || Boolean.TRUE.equals(super.evaluate(object)));
 	}
 
-	public boolean evaluateTask(Task task){
+	@Override
+	public boolean evaluateTask(Task task) {
 		return task.isSummary();
 	}
 
