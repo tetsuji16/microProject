@@ -2199,8 +2199,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				changedChildrenByParent.put(newParentTask, newParentNode);
 		}
 		if (multipleTransactionDepth > 0) {
-			for (Map.Entry<Task, Node> entry : changedChildrenByParent.entrySet())
+			for (Map.Entry<Task, Node> entry : changedChildrenByParent.entrySet()) {
 				deferredHierarchyParentUpdates.put(entry.getKey(), new HierarchyParentUpdate(entry.getValue(), e.getSource()));
+				if (!transitionedToLeaf.isEmpty())
+					entry.getKey().setWbsChildrenNodes(taskOutlines.getDefaultOutline().getHierarchy().getChildren(entry.getValue()));
+			}
 		} else {
 			applyHierarchyParentUpdates(changedChildrenByParent, e.getSource());
 		}
