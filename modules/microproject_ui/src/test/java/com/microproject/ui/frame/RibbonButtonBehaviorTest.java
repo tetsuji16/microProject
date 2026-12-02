@@ -1388,6 +1388,9 @@ class RibbonButtonBehaviorTest {
 			harness.frame.showTaskInspector(true);
 			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
 				"opening the Task Inspector from an assignment row must show its owning task");
+			harness.frame.refreshTaskDiagnostics();
+			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
+				"diagnostic refresh must resolve the same owning task from the assignment row");
 			assertEquals(List.of(harness.assignment), harness.frame.getSelectedImpls(false),
 				"opening the Inspector must preserve the selected assignment row");
 
@@ -1398,6 +1401,9 @@ class RibbonButtonBehaviorTest {
 			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
 				"the Inspector must continue to follow direct task rows");
 			selectInspectorNode(harness, null);
+			harness.manager.setButtonState(null, harness.project);
+			assertFalse(harness.manager.getAction("RibbonTaskInspector").isEnabled(),
+				"Task Inspector must be disabled when the current selection has no task target");
 			assertNull(harness.frame.getTaskInspectorPanel().getTask(),
 				"the Inspector must clear its task when the selection has no target");
 			assertEquals(com.microproject.i18n.Messages.getString("TaskInspector.SelectTask"),

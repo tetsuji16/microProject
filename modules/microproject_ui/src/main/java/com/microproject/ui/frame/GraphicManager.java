@@ -1600,6 +1600,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return target;
 	}
 
+	private InformationTarget resolveTaskInspectorTarget(InformationSelection selection) {
+		return selection.targetFor(false, true, false, taskType, resourceType);
+	}
+
+	Task getTaskInspectorTarget() {
+		InformationTarget target = resolveTaskInspectorTarget(informationSelectionSnapshot());
+		return target == null ? null : target.task();
+	}
+
 	/** Canonical Information command: target snapshot, edit teardown, route, view. */
 	private void executeInformation(InformationTarget target, boolean notes) {
 		if (target == null)
@@ -6028,7 +6037,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Set actions=getActionSet();
 		InformationSelection informationSelection = informationSelectionSnapshot();
 		boolean infoEnabled = informationSelection.targetFor(true, true, true, taskType, resourceType) != null;
-		boolean taskInfoEnabled = informationSelection.targetFor(false, true, false, taskType, resourceType) != null;
+		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection) != null;
 		boolean resourceInfoEnabled = informationSelection.targetFor(false, false, true, taskType, resourceType) != null;
 		DocumentFrame editFrame = getCurrentFrame();
 		SpreadSheet editSheet = editFrame == null ? null : editFrame.getActiveSpreadSheet();
