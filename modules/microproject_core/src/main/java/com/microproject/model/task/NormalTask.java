@@ -1131,11 +1131,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public double getMostLoadedAssignmentUnits() {
-		double result = 0;
-		for (Association association : getAssignments())
-			result = Math.max(result, ((Assignment) association).getLaborUnits());
-
-		return result;
+		return TaskAssignmentRollup.mostLoadedLaborUnits(getAssignments());
 	}
 	public void adjustRemainingDuration(long newDuration, boolean doChildren) {
 //~~		setRawDuration(newDuration); // keep units
@@ -1256,12 +1252,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * @return
 	 */
 	public long getResume() {
-		long resume = Long.MAX_VALUE;
-		for (Association association : getAssignments()) {
-			Assignment assignment = (Assignment) association;
-			resume = Math.min(resume,assignment.getResume());
-		}
-		return resume;
+		return TaskAssignmentRollup.earliestResume(getAssignments());
 	}
 	/**
 	 * @param resume
@@ -2560,10 +2551,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				stop = Math.min(stop, schedule.getEarliestStop());
 			}
 		} else {
-			for (Association association : getAssignments()) {
-				Assignment assignment = (Assignment) association;
-				stop = Math.min(stop, assignment.getEarliestStop());
-			}
+			stop = TaskAssignmentRollup.earliestStop(getAssignments());
 		}
 		return stop;
 	}
