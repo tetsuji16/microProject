@@ -24,19 +24,25 @@
 package com.microproject.undo;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
+import com.microproject.util.DateTime;
 
 class NodeIndentEditTest {
 	@Test
@@ -64,7 +70,7 @@ class NodeIndentEditTest {
 			.map(task -> ((NormalTask) task).getName()).toList(), "outdent must preserve visible row order and IDs");
 		assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L), project.getTaskList().stream()
 			.map(task -> task.getId()).toList(), "outline IDs must continue to follow the unchanged row order");
-		assertEquals(uniqueIdsBefore, taskIds(everyNode, false), "outdent must preserve task identity");
+		assertEquals(uniqueIdsBefore, taskIds(everyNode, true), "outdent must preserve task identity");
 		assertEquals(first, children.get(0).getParent());
 		assertEquals(model.getHierarchy().getRoot(), children.get(1).getParent());
 		assertEquals(children.get(1), children.get(2).getParent());
@@ -77,6 +83,53 @@ class NodeIndentEditTest {
 		assertEquals(before, snapshot(everyNode), "one Undo must restore the original hierarchy and sibling positions");
 		assertDoesNotThrow(undo::redo);
 		assertEquals(after, snapshot(everyNode), "one Redo must restore the same promoted cohorts and order");
+	}
+
+	@Test
+	void outdentMixedDepthSelectionUsesThePlannedParentOfTheSelectedTaskParent() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("outdent-mixed-depth", undo), undo);
+		project.initialize(false, false);
+		NodeModel model = project.getTaskModel();
+		Node a = createNode(project, model, "A");
+		Node c = createNode(project, model, "C");
+		Node d = createNode(project, model, "D");
+		Node e = createNode(project, model, "E");
+		Node f = createNode(project, model, "F");
+		NormalTask promotedTask = (NormalTask) c.getImpl();
+		long originalStart = project.getEffectiveWorkCalendar().adjustInsideCalendar(DateTime.midnightToday(), false);
+		promotedTask.getCurrentSchedule().setStart(originalStart);
+		promotedTask.setDuration(Duration.getInstance(6.0d, TimeUnit.HOURS, project.getDurationDefaults()));
+		promotedTask.setPercentComplete(0.5d);
+		model.indent(List.of(e, f), 1, NodeModel.EVENT);
+		model.indent(List.of(c, d), 1, NodeModel.EVENT);
+		undo.clear();
+		List<Node> everyNode = List.of(a, c, d, e, f);
+		List<String> before = snapshot(everyNode);
+		long[] cLeafSchedule = leafSchedule(promotedTask);
+
+		model.indent(List.of(c, e), -1, NodeModel.EVENT | NodeModel.UNDO);
+
+		assertEquals(List.of("A", "C", "D", "E", "F"), project.getTaskList().stream()
+			.map(task -> ((NormalTask) task).getName()).toList());
+		assertEquals(model.getHierarchy().getRoot(), c.getParent());
+		assertEquals(c, d.getParent());
+		assertEquals(c, e.getParent());
+		assertEquals(e, f.getParent());
+		assertTrue(promotedTask.isWbsParent());
+		List<String> after = snapshot(everyNode);
+		assertDoesNotThrow(undo::undo);
+		assertEquals(before, snapshot(everyNode));
+		assertFalse(promotedTask.isWbsParent());
+		assertArrayEquals(cLeafSchedule, leafSchedule(promotedTask), "Undo restores the promoted task's original leaf schedule");
+		assertDoesNotThrow(undo::redo);
+		assertEquals(after, snapshot(everyNode));
+		assertTrue(promotedTask.isWbsParent());
+	}
+
+	private static long[] leafSchedule(NormalTask task) {
+		return new long[] {task.getStart(), task.getEnd(), Duration.millis(task.getRawDuration()),
+			Double.doubleToLongBits(task.getPercentComplete())};
 	}
 
 	@Test

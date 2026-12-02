@@ -29,6 +29,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectOutlineSnapshot;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.Task;
+import com.microproject.node.hierarchy.TaskOutdentPlan;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -137,10 +138,11 @@ public final class TaskCommandGateway {
 			return prepared.rejection();
 		if (!prepared.possible())
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "hierarchy-transition-rejected");
-		List<Node> locks = new ArrayList<>(prepared.nodes());
+		List<Node> locks = prepared.outdentPlan() == null
+			? new ArrayList<>(prepared.nodes()) : new ArrayList<>(prepared.outdentPlan().changedNodes());
 		if (prepared.anchor() != null && !locks.contains(prepared.anchor()))
 			locks.add(prepared.anchor());
-		if (!CollaborationHelper.tryLockNodes(null, locks, sheet, "move task"))
+		if (!CollaborationHelper.tryLockNodes(project, locks, sheet, "move task"))
 			return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
 		ProjectOutlineSnapshot before = ProjectOutlineSnapshot.capture(project);
 		progress.markApplied();
@@ -161,7 +163,14 @@ public final class TaskCommandGateway {
 			}
 			throw failure;
 		}
-		return TaskCommandResult.of(changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED);
+		List<Long> selectedIds = prepared.nodes().stream().filter(node -> node.getImpl() instanceof Task)
+			.map(node -> ((Task) node.getImpl()).getUniqueId()).toList();
+		List<Long> affectedIds = (prepared.outdentPlan() == null
+			? prepared.nodes().stream().filter(node -> node.getImpl() instanceof Task)
+				.map(node -> (Task) node.getImpl()).toList()
+			: prepared.outdentPlan().changedTasks()).stream().map(Task::getUniqueId).toList();
+		return new TaskCommandResult(changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED,
+			changed ? "" : "hierarchy-transition-rejected", "", selectedIds, affectedIds);
 	}
 
 	/**
@@ -527,6 +536,8 @@ public final class TaskCommandGateway {
 					"anchor-not-editable"));
 		}
 
+		TaskOutdentPlan outdentPlan = null;
+		TaskCommandResult hierarchyRejection = null;
 		boolean possible = switch (intent.operation()) {
 			case MOVE -> cache.canMoveNodes(graphicNodes, intent.direction());
 			case RELOCATE -> cache.canRelocateNodes(graphicNodes, anchor, intent.after());
@@ -537,21 +548,37 @@ public final class TaskCommandGateway {
 			// (filters are not documented; refusing them is a documentation-derived decision).
 			// Beyond that the outline model refuses an indent itself; an outdent needs an outline parent.
 			case INDENT -> cache.isTaskOrderEditable();
-			case OUTDENT -> cache.isTaskOrderEditable()
-				&& nodes.stream().anyMatch(TaskCommandGateway::hasOutlineParent);
+			case OUTDENT -> {
+				if (!cache.isTaskOrderEditable()) yield false;
+				outdentPlan = TaskOutdentPlan.create(cache.getModel().getHierarchy(), nodes);
+				Project project = cache.getModel().getDataFactory() instanceof Project currentProject
+					? currentProject : null;
+				hierarchyRejection = validateOutdentPlan(project, outdentPlan);
+				yield !outdentPlan.isEmpty();
+			}
 		};
-		return new PreparedHierarchyEdit(cache, graphicNodes, nodes, anchor, null, possible);
+		if (hierarchyRejection != null) return PreparedHierarchyEdit.rejected(hierarchyRejection);
+		return new PreparedHierarchyEdit(cache, graphicNodes, nodes, anchor, null, possible, outdentPlan);
 	}
 
-	private static boolean hasOutlineParent(Node node) {
-		return node != null && !node.isRoot() && node.getImpl() instanceof Task task
-			&& task.getWbsParentTask() != null;
+	private static TaskCommandResult validateOutdentPlan(Project project, TaskOutdentPlan plan) {
+		if (plan.isEmpty()) return null;
+		if (project == null)
+			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "hierarchy-edit-requires-project-model");
+		if (project.isReadOnly())
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
+		for (Task task : plan.changedTasks())
+			if (task.isReadOnly())
+				return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "task-read-only");
+		if (!plan.isValid())
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, plan.rejectionReason());
+		return null;
 	}
 
 	private record PreparedHierarchyEdit(NodeModelCache cache, List<GraphicNode> graphicNodes, List<Node> nodes,
-			Node anchor, TaskCommandResult rejection, boolean possible) {
+			Node anchor, TaskCommandResult rejection, boolean possible, TaskOutdentPlan outdentPlan) {
 		private static PreparedHierarchyEdit rejected(TaskCommandResult rejection) {
-			return new PreparedHierarchyEdit(null, List.of(), List.of(), null, rejection, false);
+		return new PreparedHierarchyEdit(null, List.of(), List.of(), null, rejection, false, null);
 		}
 	}
 
