@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -56,6 +57,8 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.model.task.Task;
 import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
 import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
@@ -960,6 +963,22 @@ class TaskCommandGatewayTest {
 		}
 	}
 
+	private static final class RejectingSpecificTaskSession extends CollaborationSession {
+		private final Task lockedTask;
+		private RejectingSpecificTaskSession(Project project, Task lockedTask) {
+			super(project, new java.io.File(System.getProperty("java.io.tmpdir"),
+				"microproject-specific-task-lock-test.mpo").getAbsolutePath(), "test-user");
+			this.lockedTask = lockedTask;
+		}
+		@Override
+		public Task tryAcquireTasks(Iterable<Task> tasks) {
+			for (Task task : tasks) if (task == lockedTask) return task;
+			return null;
+		}
+		@Override
+		public String describeLockOwner(Task task) { return "test-user"; }
+	}
+
 	@Test
 	void keyThatDoesNotBelongToTheCurrentProjectionIsPruned() throws Exception {
 		Fixture fixture = createFixture();
@@ -1053,6 +1072,115 @@ class TaskCommandGatewayTest {
 	}
 
 	@Test
+	void outdentKeepsTheFollowingTaskCohortInRowOrderAndOneUndoRedoRestoresIt() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask successor = hierarchyTarget(fixture);
+		NormalTask finalTask = fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance)
+			.map(NormalTask.class::cast).filter(task -> "Final task".equals(task.getName())).findFirst().orElseThrow();
+		prepareOutdentCohort(fixture, successor, finalTask);
+		fixture.project().getUndoController().clear();
+		List<Long> uniqueIds = fixture.project().getTaskList().stream().map(Task::getUniqueId).toList();
+		TaskHierarchyEditIntent outdent = hierarchyIntent(fixture, successor, TaskHierarchyEditIntent.Operation.OUTDENT);
+		List<String> undoBefore = undoNames(fixture.project());
+
+		assertTrue(TaskCommandGateway.canExecute(fixture.sheet(), outdent));
+		TaskCommandResult result = TaskCommandGateway.execute(fixture.sheet(), outdent);
+
+		assertEquals(TaskCommandResult.Status.CHANGED, result.status());
+		assertEquals(List.of("Before", "Successor", "Final task"), fixture.project().getTaskList().stream()
+			.map(Task::getName).toList());
+		assertEquals(List.of(1L, 2L, 3L), fixture.project().getTaskList().stream().map(Task::getId).toList());
+		assertEquals(uniqueIds, fixture.project().getTaskList().stream().map(Task::getUniqueId).toList());
+		assertEquals(fixture.project().getTaskModel().getHierarchy().getRoot(),
+			fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(successor, finalTask.getWbsParentTask());
+		assertEquals(undoBefore.size() + 1, undoNames(fixture.project()).size());
+		assertEquals(List.of(successor.getUniqueId(), finalTask.getUniqueId()), result.affectedTaskIds());
+
+		fixture.project().getUndoController().undo();
+		assertSame(fixture.project().getTaskModel().search(fixture.task()),
+			fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(fixture.task(), finalTask.getWbsParentTask());
+		fixture.project().getUndoController().redo();
+		assertEquals(fixture.project().getTaskModel().getHierarchy().getRoot(),
+			fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(successor, finalTask.getWbsParentTask());
+	}
+
+	@Test
+	void outdentRejectsReadOnlyFollowingTaskBeforeMutationOrUndo() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask successor = hierarchyTarget(fixture);
+		NormalTask finalTask = fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance)
+			.map(NormalTask.class::cast).filter(task -> "Final task".equals(task.getName())).findFirst().orElseThrow();
+		prepareOutdentCohort(fixture, successor, finalTask);
+		fixture.project().getUndoController().clear();
+		finalTask.setExternal(true);
+		Node successorParent = (Node) fixture.project().getTaskModel().search(successor).getParent();
+		List<String> undoBefore = undoNames(fixture.project());
+		long revisionBefore = fixture.project().getMutationState().revision();
+		TaskHierarchyEditIntent outdent = hierarchyIntent(fixture, successor, TaskHierarchyEditIntent.Operation.OUTDENT);
+
+		assertFalse(TaskCommandGateway.canExecute(fixture.sheet(), outdent));
+		TaskCommandResult result = TaskCommandGateway.execute(fixture.sheet(), outdent);
+
+		assertEquals(TaskCommandResult.Status.REJECTED, result.status());
+		assertEquals("task-read-only", result.reason());
+		assertEquals(successorParent, fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(fixture.task(), finalTask.getWbsParentTask());
+		assertEquals(undoBefore, undoNames(fixture.project()));
+		assertEquals(revisionBefore, fixture.project().getMutationState().revision());
+	}
+
+	@Test
+	void outdentLocksEveryTaskWhoseParentWillChange() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask successor = hierarchyTarget(fixture);
+		NormalTask finalTask = fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance)
+			.map(NormalTask.class::cast).filter(task -> "Final task".equals(task.getName())).findFirst().orElseThrow();
+		prepareOutdentCohort(fixture, successor, finalTask);
+		fixture.project().getUndoController().clear();
+		fixture.project().setCollaborationSession(new RejectingSpecificTaskSession(fixture.project(), finalTask));
+		Node successorParent = (Node) fixture.project().getTaskModel().search(successor).getParent();
+		List<String> undoBefore = undoNames(fixture.project());
+		TaskHierarchyEditIntent outdent = hierarchyIntent(fixture, successor, TaskHierarchyEditIntent.Operation.OUTDENT);
+
+		TaskCommandResult result = TaskCommandGateway.execute(fixture.sheet(), outdent);
+
+		assertEquals(TaskCommandResult.Status.LOCKED, result.status());
+		assertEquals(successorParent, fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(fixture.task(), finalTask.getWbsParentTask());
+		assertEquals(undoBefore, undoNames(fixture.project()));
+	}
+
+	@Test
+	void outdentRejectsNewAncestorDependencyAndPreservesLinkAndOutline() throws Exception {
+		Fixture fixture = createDependencyFixture();
+		NormalTask successor = hierarchyTarget(fixture);
+		NormalTask finalTask = fixture.project().getTaskList().stream().filter(NormalTask.class::isInstance)
+			.map(NormalTask.class::cast).filter(task -> "Final task".equals(task.getName())).findFirst().orElseThrow();
+		DependencyService.getInstance().newDependency(successor, finalTask, DependencyType.Kind.FS, 0L,
+			this, fixture.project());
+		prepareOutdentCohort(fixture, successor, finalTask);
+		fixture.project().getUndoController().clear();
+		Node successorParent = (Node) fixture.project().getTaskModel().search(successor).getParent();
+		List<String> undoBefore = undoNames(fixture.project());
+		long revisionBefore = fixture.project().getMutationState().revision();
+		TaskHierarchyEditIntent outdent = hierarchyIntent(fixture, successor, TaskHierarchyEditIntent.Operation.OUTDENT);
+
+		assertFalse(TaskCommandGateway.canExecute(fixture.sheet(), outdent));
+		TaskCommandResult result = TaskCommandGateway.execute(fixture.sheet(), outdent);
+
+		assertEquals(TaskCommandResult.Status.REJECTED, result.status());
+		assertEquals("outdent-creates-ancestor-dependency", result.reason());
+		assertEquals(successorParent, fixture.project().getTaskModel().search(successor).getParent());
+		assertSame(fixture.task(), finalTask.getWbsParentTask());
+		assertSame(finalTask, ((Dependency) successor.getSuccessorList().getFirst()).getSuccessor());
+		assertEquals(undoBefore, undoNames(fixture.project()));
+		assertEquals(revisionBefore, fixture.project().getMutationState().revision());
+	}
+
+	@Test
 	void outlineLevelCommandRejectsStaleProjectionAndRootOutdentWithoutMutationOrUndo() throws Exception {
 		Fixture fixture = createDependencyFixture();
 		RevisionedProjectionIndex projection = fixture.cache().getVisibleNodes().getProjectionIndex();
@@ -1103,7 +1231,7 @@ class TaskCommandGatewayTest {
 			lockedFixture.project().setCollaborationSession(new RejectingCollaborationSession(lockedFixture.project()));
 			TaskCommandResult lockedResult = TaskCommandGateway.execute(lockedFixture.sheet(),
 				hierarchyIntent(lockedFixture, lockedTarget, operation));
-			assertEquals(TaskCommandResult.Status.LOCKED, lockedResult.status(), operation.toString());
+			assertEquals(TaskCommandResult.Status.LOCKED, lockedResult.status(), operation + ": " + lockedResult.reason());
 			assertEquals(lockedParent, lockedFixture.cache().getModel().search(lockedTarget).getParent());
 			assertEquals(lockedUndo, undoNames(lockedFixture.project()));
 		}
@@ -1180,6 +1308,13 @@ class TaskCommandGatewayTest {
 		SwingUtilities.invokeAndWait(() -> result.set(TaskCommandGateway.execute(fixture.sheet(),
 			hierarchyIntent(fixture, task, TaskHierarchyEditIntent.Operation.INDENT))));
 		assertEquals(TaskCommandResult.Status.CHANGED, result.get().status());
+	}
+
+	private static void prepareOutdentCohort(Fixture fixture, NormalTask selected, NormalTask following) throws Exception {
+		prepareHierarchyOperation(fixture, selected, TaskHierarchyEditIntent.Operation.OUTDENT);
+		prepareHierarchyOperation(fixture, following, TaskHierarchyEditIntent.Operation.OUTDENT);
+		assertSame(fixture.task(), following.getWbsParentTask(),
+			"the following task must be a sibling of the selected task before outdent");
 	}
 
 	private static TaskHierarchyEditIntent hierarchyIntent(Fixture fixture, NormalTask task,
