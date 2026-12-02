@@ -24,7 +24,6 @@
 package com.microproject.view.configuration;
 
 import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
 import java.awt.Stroke;
@@ -123,10 +122,6 @@ public class TexturedShape {
 		this.stroke = stroke;
 	}
 
-	public Shape draw(Graphics2D g2, double w, double h, double dw, double dh, boolean texture) {
-		return draw(g2, w, h, dw, dh, null, texture);
-	}
-
 	public double getShapeScaleX() {
 		return shapeScaleX;
 	}
@@ -143,10 +138,6 @@ public class TexturedShape {
 		this.shapeScaleY = shapeScaleY;
 	}
 
-	public Shape draw(Graphics2D g2, double dw, double dh, AffineTransform transform, boolean texture) {
-		return draw(g2, shapeScaleX, shapeScaleY, dw, dh, transform, texture);
-	}
-
 	public GeneralPath toGeneralPath(double w, double h, double dw, double dh, AffineTransform transform) {
 		GeneralPath theShape = getShape().toGeneralPath(w - 1, h, dw, dh);// -1
 																			// to
@@ -157,62 +148,6 @@ public class TexturedShape {
 		if (transform != null)
 			theShape.transform(transform);
 		return theShape;
-	}
-
-	public Shape draw(Graphics2D g2, double w, double h, double dw, double dh, AffineTransform transform, boolean texture) {
-		Shape theShape = toGeneralPath(w, h, dw, dh, transform);
-		paintShape(g2, theShape, texture);
-		return theShape;
-	}
-
-	public void paintShape(Graphics2D g2, Shape theShape, boolean texture) {
-		Stroke oldStroke = null;
-		Paint oldPaint = null;
-		Color oldColor = null;
-
-		Paint myPaint = getPaint(); // can be null
-		Stroke myStroke = getStroke();
-		if (myPaint == null) { // if no paint, then just set color and draw
-								// using stroke
-			oldColor = g2.getColor();
-			g2.setColor(getColor()); // no paint, so just set color
-			if (myStroke != PredefinedStroke.SOLID) {
-				oldStroke = g2.getStroke();
-				g2.setStroke(myStroke);
-			}
-			g2.draw(theShape);
-		} else { // use paint
-			oldPaint = g2.getPaint();
-			applyPaint(g2, texture);
-			g2.fill(theShape);
-			if (myStroke != PredefinedStroke.SOLID) { // if also specified a
-														// stroke, use it too
-				oldColor = g2.getColor();
-				g2.setColor(getColor());
-				oldStroke = g2.getStroke();
-				g2.setStroke(myStroke);
-				g2.draw(theShape);
-			}
-		}
-		if (oldColor != null)
-			g2.setColor(oldColor);
-		if (oldPaint != null)
-			g2.setPaint(oldPaint);
-		if (oldStroke != null)
-			g2.setStroke(oldStroke);
-	}
-
-	protected void applyPaint(Graphics2D g2, boolean texture) {
-		// if ("SVGGraphics2D".equals(g2.getClass().getSimpleName()))
-		if (texture)
-			g2.setPaint(paint); // the paint already has the color set
-		else {
-			if (paint instanceof PredefinedPaint predefinedPaint) {
-				predefinedPaint.applyPaint(g2, texture);
-			} else
-				g2.setPaint(paint);
-		}
-
 	}
 
 }

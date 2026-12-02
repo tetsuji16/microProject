@@ -54,6 +54,7 @@ import com.microproject.field.Field;
 import com.microproject.field.FieldConverter;
 import com.microproject.view.configuration.BarFormat;
 import com.microproject.view.configuration.TexturedShape;
+import com.microproject.ui.view.TexturedShapeRenderer;
 import com.microproject.view.configuration.FormBox;
 import com.microproject.view.configuration.FormBoxLayout;
 import com.microproject.view.configuration.FormFormat;
@@ -345,10 +346,10 @@ public class FormComponent extends JPanel{
 			return;
 		}
 		if (!isDefaultDiagramFormat(format)) {
-			shape.draw(g2, width, height, x, y, useTexture);
+			TexturedShapeRenderer.draw(shape, g2, width, height, x, y, useTexture);
 			return;
 		}
-		themedShape(format, shape).draw(g2, width, height, x, y, useTexture);
+		TexturedShapeRenderer.draw(themedShape(format, shape), g2, width, height, x, y, useTexture);
 	}
 
 	/** The one outline of a restyled box: the chosen shape filled like the configured box and stroked in the chosen colour. */

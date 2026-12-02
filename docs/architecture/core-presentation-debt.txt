@@ -68,7 +68,6 @@ com/microproject/view/configuration/TexturedShape.java	com.microproject.view.con
 com/microproject/view/configuration/TexturedShape.java	com.microproject.view.configuration.shape.PredefinedShape
 com/microproject/view/configuration/TexturedShape.java	com.microproject.view.configuration.shape.PredefinedStroke
 com/microproject/view/configuration/TexturedShape.java	java.awt.Color
-com/microproject/view/configuration/TexturedShape.java	java.awt.Graphics2D
 com/microproject/view/configuration/TexturedShape.java	java.awt.Paint
 com/microproject/view/configuration/TexturedShape.java	java.awt.Shape
 com/microproject/view/configuration/TexturedShape.java	java.awt.Stroke
@@ -78,7 +77,6 @@ com/microproject/view/configuration/shape/Colors.java	com.microproject.view.conf
 com/microproject/view/configuration/shape/Colors.java	java.awt.Color
 com/microproject/view/configuration/shape/PredefinedPaint.java	com.microproject.view.configuration.shape
 com/microproject/view/configuration/shape/PredefinedPaint.java	java.awt.Color
-com/microproject/view/configuration/shape/PredefinedPaint.java	java.awt.Graphics2D
 com/microproject/view/configuration/shape/PredefinedPaint.java	java.awt.Rectangle
 com/microproject/view/configuration/shape/PredefinedPaint.java	java.awt.TexturePaint
 com/microproject/view/configuration/shape/PredefinedPaint.java	java.awt.image.BufferedImage
