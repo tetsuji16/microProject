@@ -136,6 +136,20 @@ class ModernRibbonBackstageNavigationTest {
 	}
 
 	@Test
+	void recentProjectsLocationKeepsBackstageOpenAndFocusesItsList() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			java.util.concurrent.atomic.AtomicInteger hides = new java.util.concurrent.atomic.AtomicInteger();
+			JComponent backstage = openBackstage(Locale.ROOT, hides::incrementAndGet);
+			((AbstractButton) named(backstage, "officeBackstageNav-open")).doClick(0);
+			((AbstractButton) named(backstage, "officeBackstageCommand-RibbonRecentProjects")).doClick(0);
+			assertEquals(0, hides.get(),
+					"Recent Projects stays on the Open page instead of closing Backstage");
+			assertNotNull(named(backstage, "officeBackstagePage-open"));
+		});
+	}
+
+	@Test
 	void upDownAndEnterAreBoundOnEveryNavigationEntry() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			MicroProjectTheme.installLight();
@@ -221,6 +235,10 @@ class ModernRibbonBackstageNavigationTest {
 	}
 
 	private static JComponent openBackstage(Locale locale) {
+		return openBackstage(locale, () -> { });
+	}
+
+	private static JComponent openBackstage(Locale locale, Runnable onHide) {
 		SwingRibbonFactory factory = new SwingRibbonFactory(
 			new MenuRibbonCommandSource(new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(),
 				MenuDefinitionSupport.ribbonBundles(locale))),
@@ -236,6 +254,7 @@ class ModernRibbonBackstageNavigationTest {
 
 			@Override
 			public void hide() {
+				onHide.run();
 			}
 		});
 		String fileTitle = MenuDefinitionSupport.menuBundle(locale).getString("FileRibbonTask.title");

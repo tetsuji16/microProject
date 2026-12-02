@@ -1116,6 +1116,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		showWelcomeDialog(true);
 	}
 
+	/** Opens one selected recent path through the same workflow used by the File menu action. */
+	public boolean openRecentProject(String fileName) {
+		setMeAsLastGraphicManager();
+		return loadLocalDocument(fileName, false);
+	}
+
 	private void showWelcomeDialog(boolean focusRecentProjects) {
 		WelcomeDialog instance = focusRecentProjects
 			? WelcomeDialog.getRecentProjectsInstance(getFrame(),getMenuManager())
@@ -2200,8 +2206,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			String requested = arg0 == null ? null : arg0.getActionCommand();
 			if (isRecentProjectPath(requested)) {
-				String path = requested;
-				executeExternalRibbonCommand("openProject", () -> loadLocalDocument(path, false));
+				executeExternalRibbonCommand("openProject", () -> openRecentProject(requested));
 			} else {
 				executeExternalRibbonCommand("openProject", GraphicManager.this::doRecentProjectsDialog);
 			}
