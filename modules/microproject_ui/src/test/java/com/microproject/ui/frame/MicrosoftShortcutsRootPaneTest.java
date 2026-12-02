@@ -712,15 +712,22 @@ class MicrosoftShortcutsRootPaneTest {
 			ShortcutTestFrame testFrame = allocate(ShortcutTestFrame.class);
 			testFrame.viewId = view.getName();
 			GraphicManager manager = new F3GraphicManager(testFrame);
-			JPanel shortcutHost = new JPanel();
+			DispatchPanel shortcutHost = new DispatchPanel();
 			InputMap inputMap = shortcutHost.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
 			ActionMap actionMap = shortcutHost.getActionMap();
 			manager.applyMicrosoftShortcuts(inputMap, actionMap);
 			Action clearFilter = actionMap.get(MenuActionConstants.ACTION_CLEAR_FILTER);
 			assertNotNull(clearFilter, "F3 must bind the clear-filter action");
+			KeyStroke f3Key = KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0);
+			Object f3ActionKey = inputMap.get(f3Key);
+			assertEquals(MenuActionConstants.ACTION_CLEAR_FILTER, f3ActionKey,
+				"F3 must be registered in the document root-pane shortcut map");
+			assertSame(clearFilter, actionMap.get(f3ActionKey), "F3 must resolve to the clear-filter action");
 			assertFalse(transform.isNoneFilter(), "the fixture must begin with an active filter");
 
-			clearFilter.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "F3"));
+			KeyEvent f3Event = new KeyEvent(shortcutHost, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+				0, KeyEvent.VK_F3, KeyEvent.CHAR_UNDEFINED);
+			assertTrue(shortcutHost.dispatch(f3Key, f3Event), "F3 must dispatch through the document root-pane map");
 
 			assertTrue(transform.isNoneFilter(), "F3 must clear the active view filter and show all tasks");
 		} finally {
