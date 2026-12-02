@@ -11,7 +11,7 @@
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\\.microproject(?:\\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
+if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
   throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
 }
 $gateLogs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Force -Path $gateLogs | Out-Null
 $primaryDisplay = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "GUI runner primary display bounds: $($primaryDisplay.Width)x$($primaryDisplay.Height)"
 if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: \`$($primaryDisplay.Width)x$($primaryDisplay.Height)\`\` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
+  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: `$($primaryDisplay.Width)x$($primaryDisplay.Height)`` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
 }
 
 function Initialize-JapaneseIme {
@@ -61,9 +61,10 @@ function Initialize-JapaneseIme {
     Write-Warning "Japanese IME initialization error: $($imeStatus.ErrorMessage)"
   }
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "- Japanese IME initialization: Success=\`$($imeStatus.Success)\`, ActiveProfile=\`$($imeStatus.ActiveProfile)\`, InputProfiles=\`$($imeStatus.InputProfiles.Count)\`, DurationMs=\`$($imeStatus.DurationMs)\`"
+    $imeSummary = "- Japanese IME initialization: Success=$($imeStatus.Success), ActiveProfile=$($imeStatus.ActiveProfile), InputProfiles=$($imeStatus.InputProfiles.Count), DurationMs=$($imeStatus.DurationMs)"
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $imeSummary
     if ($imeStatus.ErrorMessage) {
-      Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "  - Error: \`$($imeStatus.ErrorMessage)\`"
+      Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "  - Error: $($imeStatus.ErrorMessage)"
     }
   }
 
@@ -327,7 +328,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   }
   Write-Host "GUI gate results: $label tests=$testCount failures=$failureCount errors=$errorCount skipped=$skipCount"
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| \`$label\` | $testCount | $failureCount | $errorCount | $skipCount |"
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| `$label` | $testCount | $failureCount | $errorCount | $skipCount |"
   }
   # Alert.error/Alert.warn intentionally logs expected validation cases. Detect
   # uncaught failures in process logs and deferred EDT exceptions in test XML.
