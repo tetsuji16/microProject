@@ -24,7 +24,6 @@
 package com.microproject.view.configuration.shape;
 
 import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.TexturePaint;
 import java.awt.image.BufferedImage;
@@ -146,17 +145,14 @@ public class PredefinedPaint extends TexturePaint {
 	}
 
 
-	public void applyPaint(Graphics2D g2,boolean texture){
-		//if ("SVGGraphics2D".equals(g2.getClass().getSimpleName()))
-		if (texture) {
-			g2.setPaint(this); // the paint already has the color set
-		} else {
-			g2.setColor(new Color(bar(foreground.getRed(),background.getRed(),alphaValue),bar(foreground.getGreen(),background.getGreen(),alphaValue),bar(foreground.getBlue(),background.getBlue(),alphaValue)));
-		}
-		
+	public Color getFallbackColor() {
+		return new Color(blend(foreground.getRed(), background.getRed(), alphaValue),
+				blend(foreground.getGreen(), background.getGreen(), alphaValue),
+				blend(foreground.getBlue(), background.getBlue(), alphaValue));
 	}
-	private int bar(float a,float b,float w){
-		return Math.round(a*w+(1.0f-w)*b);
+
+	private int blend(float foregroundValue, float backgroundValue, float weight) {
+		return Math.round(foregroundValue * weight + (1.0f - weight) * backgroundValue);
 	}
 
     

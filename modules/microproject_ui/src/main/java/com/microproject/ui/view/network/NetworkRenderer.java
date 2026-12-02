@@ -55,6 +55,7 @@ import com.microproject.view.configuration.TexturedShape;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.MicroProjectThemeTokens;
+import com.microproject.ui.view.TexturedShapeRenderer;
 
 public abstract class NetworkRenderer extends GraphRenderer{
 	// Visual Studio's Fluent SystemFillSolidNeutral dark value; this is a product-theme choice, not an MSP-prescribed value.
@@ -187,19 +188,21 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			g.setFont(oldFont);
 		}
 		private void drawLinkArrows(Dependency dep, AffineTransform transform, TexturedShape shape, double x, double y) {
-			Color oldEndColor = format.getEnd().getColor();
-			if (dep != null && dep.isCrossProject())
-				shape.setPaint(GraphRenderer.EXTERNAL_LINK_COLOR);
-			g2.setColor(shape.getColor());
+			boolean external = dep != null && dep.isCrossProject();
+			Color color = shape.getColor();
+			g2.setColor(color);
 			LinkRouting routing=getRouting();
 			TexturedShape drawShape = shape;
 			if (isDefaultDarkLink(format) && (dep == null || !dep.isCrossProject())) {
 				drawShape = darkLinkArrowShapeCache.resolve(shape, defaultDarkLinkColor());
-				g2.setColor(defaultDarkLinkColor());
+				color = defaultDarkLinkColor();
+				g2.setColor(color);
 			}
-			drawShape.draw(g2,x,y,transform,useTextures());
-			if (dep != null && dep.isCrossProject())
-				shape.setPaint(oldEndColor);
+			TexturedShapeRenderer.draw(drawShape, g2, drawShape.getShapeScaleX(), drawShape.getShapeScaleY(),
+					x, y, transform, external ? GraphRenderer.EXTERNAL_LINK_COLOR : drawShape.getPaint(), color,
+					useTextures());
+			if (external)
+				shape.setPaint(format.getEnd().getColor());
 		}
 
 		private boolean isDefaultDarkLink(BarFormat format) {
