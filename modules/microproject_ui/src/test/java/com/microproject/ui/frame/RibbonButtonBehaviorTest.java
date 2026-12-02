@@ -1366,6 +1366,61 @@ class RibbonButtonBehaviorTest {
 	}
 
 	@Test
+	void taskInspectorFollowsAssignmentAndTaskSelectionsWithoutMutatingTheProject() throws Exception {
+		Harness harness = newHarness();
+		Assignment secondAssignment = Assignment.getInstance(harness.secondTask, harness.resource, 1.0, 0);
+		Node secondAssignmentNode = NodeFactory.getInstance().createNode(secondAssignment);
+		harness.project.recalculate();
+		harness.setTaskInformation(true, false);
+		AtomicReference<Throwable> failure = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			long taskStart = harness.task.getStart();
+			long taskEnd = harness.task.getEnd();
+			long secondTaskStart = harness.secondTask.getStart();
+			long secondTaskEnd = harness.secondTask.getEnd();
+			boolean dirtyBefore = harness.project.needsSaving();
+			boolean undoBefore = harness.project.getUndoController().canUndo();
+			harness.frame.activateView(MenuActionConstants.ACTION_TASK_USAGE_DETAIL);
+			selectInspectorNode(harness, harness.assignmentNode);
+			harness.manager.setButtonState(harness.assignment, harness.project);
+			assertTrue(harness.manager.getAction("RibbonTaskInspector").isEnabled(),
+				"the Task Inspector action must use the supported assignment-to-task resolution");
+			harness.frame.showTaskInspector(true);
+			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
+				"opening the Task Inspector from an assignment row must show its owning task");
+			assertEquals(List.of(harness.assignment), harness.frame.getSelectedImpls(false),
+				"opening the Inspector must preserve the selected assignment row");
+
+			selectInspectorNode(harness, secondAssignmentNode);
+			assertSame(harness.secondTask, harness.frame.getTaskInspectorPanel().getTask(),
+				"the Inspector must follow a different assignment row");
+			selectInspectorNode(harness, harness.taskNode);
+			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
+				"the Inspector must continue to follow direct task rows");
+			selectInspectorNode(harness, null);
+			assertNull(harness.frame.getTaskInspectorPanel().getTask(),
+				"the Inspector must clear its task when the selection has no target");
+			assertEquals(com.microproject.i18n.Messages.getString("TaskInspector.SelectTask"),
+				harness.frame.getTaskInspectorPanel().getTitleText(),
+				"the Inspector must show its selection prompt when there is no target");
+			assertEquals(taskStart, harness.task.getStart());
+			assertEquals(taskEnd, harness.task.getEnd());
+			assertEquals(secondTaskStart, harness.secondTask.getStart());
+			assertEquals(secondTaskEnd, harness.secondTask.getEnd());
+			assertEquals(dirtyBefore, harness.project.needsSaving(), "inspection must not change project save state");
+			assertEquals(undoBefore, harness.project.getUndoController().canUndo(), "inspection must not change Undo history");
+		});
+	}
+
+	private static void selectInspectorNode(Harness harness, Node node) {
+		List<Node> selectedNodes = node == null ? List.of() : List.of(node);
+		harness.frame.setSelection(selectedNodes);
+		harness.frame.selectionChanged(new com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent(
+			harness.frame, com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent.SELECTION_CHANGED,
+			selectedNodes, node, null));
+	}
+
+	@Test
 	void assignmentInformationActionDispatchesTheResolvedAssignmentToItsPresenter() throws Exception {
 		Harness harness = newHarness();
 		harness.setTaskInformation(true, true);
