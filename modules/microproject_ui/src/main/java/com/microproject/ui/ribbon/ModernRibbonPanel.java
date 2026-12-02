@@ -74,6 +74,7 @@ import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JList;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JPanel;
@@ -972,10 +973,36 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	/** Builds the Office-style Open page: location actions left, recent files right. */
 	private JComponent createBackstageOpenPage(BackstagePage page) {
-		AbstractButton recentItems = backstageCommandButton(page, "RibbonRecentProjects", "FileBackstage.open.recentItems");
+		AbstractAction focusRecentList = new AbstractAction(localized("FileBackstage.open.recentItems")) {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				if (!(event.getSource() instanceof Component source)) return;
+				for (Container parent = source.getParent(); parent != null; parent = parent.getParent()) {
+					if (parent instanceof BackstageOpenPage openPage && openPage.getRecentList() != null) {
+						openPage.getRecentList().requestFocusInWindow();
+						return;
+					}
+				}
+			}
+		};
+		AbstractButton recentItems = backstageRecentItemsButton(page, focusRecentList);
 		AbstractButton browse = backstageCommandButton(page, "RibbonOpenProject", "FileBackstage.open.browse");
-		return new BackstageOpenPage(new RecentProjectStore().entries(), recentItems, browse,
+		BackstageOpenPage openPage = new BackstageOpenPage(new RecentProjectStore().entries(), recentItems, browse,
 				this::openRecentFromBackstage, this::localized);
+		return openPage;
+	}
+
+	/** The Open page's Recent Projects location focuses its list instead of launching Welcome. */
+	private AbstractButton backstageRecentItemsButton(BackstagePage page, AbstractAction localAction) {
+		SwingRibbonModel.RibbonButton specification = page.commands().stream()
+				.filter(command -> "RibbonRecentProjects".equals(command.getId())).findFirst()
+				.orElseThrow(() -> new IllegalStateException("Open page is missing command: RibbonRecentProjects"));
+		AbstractButton button = createButton(specification, true, localAction);
+		button.setName("officeBackstageCommand-RibbonRecentProjects");
+		button.setText(localized("FileBackstage.open.recentItems"));
+		button.getAccessibleContext().setAccessibleName(button.getText());
+		commandSource.registerCommandControl("RibbonRecentProjects", button);
+		return button;
 	}
 
 	/**
@@ -1465,8 +1492,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		String restoreTab = closeBackstage(false);
 		SwingUtilities.invokeLater(() -> {
 			try {
-				commandSource.dispatch(new RibbonCommandInvocation("RibbonRecentProjects",
-						RibbonCommandInvocation.Origin.INPUT_CONTROL, this, entry.path().toString()));
+				java.awt.Window owner = SwingUtilities.getWindowAncestor(this);
+				GraphicManager manager = owner instanceof com.microproject.ui.frame.MainRibbonFrame mainFrame
+						? mainFrame.getGraphicManager() : GraphicManager.getInstance();
+				if (manager != null) manager.openRecentProject(entry.path().toString());
 			} finally {
 				requestTabFocusAfterBackstage(restoreTab);
 			}
@@ -2676,16 +2705,25 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	private AbstractButton createButton(SwingRibbonModel.RibbonButton specification, boolean register) {
+		return createButton(specification, register, null);
+	}
+
+	private AbstractButton createButton(SwingRibbonModel.RibbonButton specification, boolean register,
+			javax.swing.Action actionOverride) {
 		String buttonId = specification.getId();
 		AbstractButton button;
-		try {
-			button = register
-				? commandSource.createButton(buttonId)
-				: commandSource.createTransientButton(buttonId);
-		} catch (RuntimeException ex) {
-			throw ex;
-		} catch (Exception ex) {
-			throw new IllegalStateException("Unable to create ribbon button " + buttonId, ex);
+		if (actionOverride != null) {
+			button = new JButton(actionOverride);
+		} else {
+			try {
+				button = register
+					? commandSource.createButton(buttonId)
+					: commandSource.createTransientButton(buttonId);
+			} catch (RuntimeException ex) {
+				throw ex;
+			} catch (Exception ex) {
+				throw new IllegalStateException("Unable to create ribbon button " + buttonId, ex);
+			}
 		}
 		String text = getStringOrNull(buttonId + ".text");
 		Object dynamicName = button.getAction() == null ? null : button.getAction().getValue(javax.swing.Action.NAME);
