@@ -1,36 +1,33 @@
 ## Summary
 
-- Issue: #1755
-- Closes #1755
-- What changed and why: Recalculate dependency-linked automatic schedules after Duration edits for real assignments, while preserving the existing unassigned-task behavior.
-- Testing guidance: Clarify that scheduling regression fixtures must cover distinct automatic/manual and assigned/unassigned code paths, with serial runs and confirmed physical gesture targets.
+- Issue: #1754
+- Closes #1754
+- What changed and why: Recalculate linked automatic task schedules after a Gantt bar move, keep whole-bar Duration intact, and restore the full project snapshot on Undo/Redo.
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_core:test --tests "*TaskSheetScheduleWorkflowTest*" --console=plain` → BUILD SUCCESSFUL in 3s.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` → BUILD SUCCESSFUL in 51s.
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*TaskDurationGuiAcceptanceTest*" --console=plain` → BUILD SUCCESSFUL in 2m 37s; both GUI tests passed.
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` → BUILD SUCCESSFUL; 14 tests, 0 failures, 0 skips.
+- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
 - [x] `git diff --check` → no output.
 
 ## Completion criteria
 
-- [x] 自動スケジュールされた未割当タスクの Duration を変更すると、開始を保ったまま新しい期間とカレンダーに合う Finish が設定される（`TaskSheetScheduleWorkflowTest`）→ `durationEditRecalculatesSuccessorAsOneUndoableTransaction` and the existing manual-calendar cases passed.
-- [x] 自動スケジュールされた実割当タスクでも、Duration、Finish、後続タスクの日付が再計算される（`TaskSheetScheduleWorkflowTest`）→ `durationEditWithRealAssignmentRecalculatesFinishAndSuccessorAsOneUndoableTransaction` passed.
-- [x] 1回の Undo で期間・日付・依存先が編集前へ戻り、Redo で編集後へ戻る → Core regression asserts one Undo/Redo restores Duration, Start, Finish, and successor dates.
-- [x] Robot で Duration セル編集後にタスク表の Finish 表示が更新される（`TaskDurationGuiAcceptanceTest`）→ `f2DurationEditCommitsThroughTheVisibleSpreadsheetWithoutUnexpectedDialog` passed; Finish cell changed after physical edit.
-- [x] 文書から導いた互換判断と Microsoft の出典が回帰テストに記録されている → Core regression comment cites Microsoft's Duration support page and labels the rule document-derived.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` が成功する → BUILD SUCCESSFUL in 51s.
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*TaskDurationGuiAcceptanceTest*" --console=plain` が成功する → BUILD SUCCESSFUL in 2m 37s; both GUI tests passed.
+- [x] 自動スケジュールされた後続タスクを依存境界の前へドラッグしても、確定後の開始・終了が依存関係とカレンダーを満たし、リンクが残る（`GanttBarDateDragGuiAcceptanceTest`）→ `robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates` passed; dates remained at/after the FS boundary and the dependency remained attached.
+- [x] 同タスクを依存境界より後ろへドラッグすると、期間を保って移動できる → The Robot test moved the bar later and verified unchanged Duration.
+- [x] Robot 経路で表示、Undo/Redo、MPO 保存・再読込後の日時とリンクを確認する → The Robot test checked rendered dates, one Undo/Redo, and MPO reload of dates and dependency.
+- [x] 文書から導いた互換判断と Microsoft の出典が回帰テストに記録されている → Test rationale cites Microsoft's Project scheduling support page and labels the rule document-derived.
+- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` が成功する → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` が成功する → BUILD SUCCESSFUL; 14 GUI tests, 0 failures, 0 skips.
 - [ ] `build` と `GUI acceptance` が通る
 
 ## Command contract
 
-- Command ID and user routes: Task table Duration cell edit (`Field.duration` → `TaskSheetScheduleWorkflow.applyDuration`).
-- Selection / active-view / lock preconditions: One editable automatically scheduled task is selected in the task table; project is not read-only.
-- Model state before → after: Keep Start; update Duration and Finish from the task work calendar; recalculate automatically scheduled successors.
-- Visible state before → after: Duration and Finish cells display the committed model values after edit.
-- Undo/Redo and save/reload requirement: One undo/redo restores the full project schedule; MPO round-trip retains the dates.
-- Invalid-state feedback: Read-only or invalid edits remain rejected without changing project state.
+- Command ID and user routes: Gantt task bar drag (`GanttInteractor` interval drag).
+- Selection / active-view / lock preconditions: One editable automatically scheduled task is selected in the active Gantt view; task and project are not read-only.
+- Model state before → after: Keep dependency links; resolve violating requested dates using dependency and calendar rules while preserving task duration.
+- Visible state before → after: The dragged bar and linked task bars display the resolved model dates.
+- Undo/Redo and save/reload requirement: One undo and redo restore exact dates and links; MPO save/reload preserves them.
+- Invalid-state feedback: Read-only or invalid drag remains rejected without changing model state.
 
 ## Implementation
 
@@ -40,14 +37,14 @@
 
 ## Evidence
 
-- [x] Focused unit/contract test: `TaskSheetScheduleWorkflowTest` passed; unassigned and real-assignment cases covered.
-- [x] Real Robot route test: `TaskDurationGuiAcceptanceTest` passed; two tests.
-- [x] Undo/Redo verified: Core regression checks one-step restoration of model values and linked successor dates.
-- [x] Save/reload verified: Robot regression saves/reopens MPO and checks Finish, successor Start, and dependency.
+- [x] Focused unit/contract test: `TaskLinkAndBarScheduleTransitionsTest` passed; Core/UI suites passed.
+- [x] Real Robot route test: `GanttBarDateDragGuiAcceptanceTest` passed, 14 tests.
+- [x] Undo/Redo verified: The new Robot regression and existing schedule tests verify one-step restoration.
+- [x] Save/reload verified: The Robot regression saves and reloads MPO and checks dates and dependency.
 - [x] Japanese/English and 100/125/150% visual check: not applicable; no layout or rendering style changed.
 - [x] `git diff --check` and diff/status review completed.
 
 ## Risk / remaining work
 
-- Microsoft compatibility behavior is derived from the linked Microsoft support documentation; no Microsoft Project desktop measurement was performed.
+- Microsoft compatibility behavior is derived from linked Microsoft support documentation; no Microsoft Project desktop measurement was performed.
 - Required `build` and `GUI acceptance` checks remain for CI.

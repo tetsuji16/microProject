@@ -146,7 +146,14 @@ public class ScheduleService {
 	 * @param oldStart is the prior start for the bar.  It will be used to identify what bar changed
 	 */
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,EditSupport undoableEditSupport) {
-		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null);
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null, false);
+	}
+
+	/** Applies a whole-bar move while retaining a task's current duration. */
+	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
+			EditSupport undoableEditSupport, boolean preserveTaskDuration) {
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null,
+			preserveTaskDuration);
 	}
 
 	/**
@@ -157,6 +164,11 @@ public class ScheduleService {
 	 */
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
 			EditSupport undoableEditSupport, Object beforeEditDetailBackup) {
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, beforeEditDetailBackup, false);
+	}
+
+	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
+			EditSupport undoableEditSupport, Object beforeEditDetailBackup, boolean preserveTaskDuration) {
 		if (isReadOnly(schedule))
 			return false;
 		Object detailBackup=beforeEditDetailBackup;
@@ -176,7 +188,7 @@ public class ScheduleService {
 			boolean taskDirty = task.isDirty();
 			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
-				undoableEditSupport, () -> {
+				undoableEditSupport, preserveTaskDuration, () -> {
 					task.restoreDetail(eventSource, rollbackDetail, false);
 					task.setDirty(taskDirty);
 					project.restoreDirtyState(projectDirty);
@@ -194,7 +206,7 @@ public class ScheduleService {
 			boolean taskDirty = task.isDirty();
 			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
-				undoableEditSupport, () -> {
+				undoableEditSupport, false, () -> {
 					task.restoreDetail(eventSource, taskRollbackDetail, false);
 					assignment.restoreDetail(eventSource, assignmentRollbackDetail, false);
 					assignment.setDirty(assignmentDirty);
@@ -203,7 +215,10 @@ public class ScheduleService {
 				});
 			return true;
 		}
-		applyInterval(schedule, eventSource, start, end, interval);
+		if (preserveTaskDuration && schedule instanceof NormalTask task)
+			task.moveIntervalPreservingDuration(eventSource, start, end, interval, false);
+		else
+			applyInterval(schedule, eventSource, start, end, interval);
 		//Undo
 		if (detailBackup!=null){
 			undoableEditSupport.postEdit(new ScheduleEdit(schedule,detailBackup,start,end,interval,false,eventSource));
@@ -217,11 +232,15 @@ public class ScheduleService {
 	}
 
 	private void runAtomicIntervalEdit(Project project, Schedule schedule, Object eventSource, long start, long end,
-			ScheduleInterval interval, Object editDetail, EditSupport undoableEditSupport, Runnable rollback) {
+			ScheduleInterval interval, Object editDetail, EditSupport undoableEditSupport, boolean preserveTaskDuration,
+			Runnable rollback) {
 		project.runAtomicModelCommand(markApplied -> {
 			try {
 				markApplied.run();
-				applyInterval(schedule, eventSource, start, end, interval);
+				if (preserveTaskDuration && schedule instanceof NormalTask task)
+					task.moveIntervalPreservingDuration(eventSource, start, end, interval, false);
+				else
+					applyInterval(schedule, eventSource, start, end, interval);
 				if (editDetail != null)
 					undoableEditSupport.postEdit(new ScheduleEdit(schedule, editDetail, start, end, interval, false, eventSource));
 			} catch (RuntimeException | Error failure) {

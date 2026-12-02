@@ -103,11 +103,23 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	/** Posts one project-wide task-state edit through the normal compound/suppression path. */
 	public static void postProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
 			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source) {
+		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, false);
+	}
+
+	/** Posts a project snapshot edit whose undo/redo must restore exact calculated states. */
+	public static void postExactProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
+			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source) {
+		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true);
+	}
+
+	private static void postProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
+			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
+			boolean exactRestore) {
 		DataFactoryUndoController undoController = project.getUndoController();
 		EditSupport editSupport = undoController == null ? null : undoController.getEditSupport();
 		if (editSupport != null) {
 			editSupport.postEdit(new ProjectTaskSnapshotEdit(project, before,
-				beforeCalculationStates, afterCalculationStates, source));
+				beforeCalculationStates, afterCalculationStates, source, exactRestore));
 		}
 	}
 
@@ -120,15 +132,18 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		private final ProjectTaskSnapshot after;
 		private final Map<Task, Integer> afterCalculationStates;
 		private final Object source;
+		private final boolean exactRestore;
 
 		private ProjectTaskSnapshotEdit(Project project, ProjectTaskSnapshot before,
-				Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source) {
+				Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
+				boolean exactRestore) {
 			this.project = project;
 			this.before = before;
 			this.beforeCalculationStates = beforeCalculationStates;
 			this.after = ProjectTaskSnapshot.capture(project);
 			this.afterCalculationStates = afterCalculationStates;
 			this.source = source;
+			this.exactRestore = exactRestore;
 		}
 
 		@Override public void undo() throws CannotUndoException {
@@ -142,7 +157,10 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		}
 
 		private void restore(ProjectTaskSnapshot snapshot, Map<Task, Integer> calculationStates) {
-			snapshot.restore(project, source);
+			if (exactRestore)
+				snapshot.restoreExact(project, source);
+			else
+				snapshot.restore(project, source);
 			calculationStates.forEach(Task::setCalculationStateCount);
 		}
 	}

@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import java.util.IdentityHashMap;
 import java.util.Map;
 
 import com.microproject.datatype.Duration;
@@ -276,20 +275,13 @@ public final class TaskSheetScheduleWorkflow {
 	static void applyDuration(NormalTask task, long duration) {
 		Project project = task.getProject();
 		ProjectTaskSnapshot before = project == null ? null : ProjectTaskSnapshot.capture(project);
-		Map<Task, Integer> beforeCalculationStates = captureCalculationStates(project);
+		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
 		runAtomicScheduleEdit(task, () -> {
 			applyDurationMutation(task, duration);
 			if (project != null && project.getTasks().contains(task))
 				ScheduleEdit.postProjectSnapshotEdit(project, before, beforeCalculationStates,
-					captureCalculationStates(project), TaskSheetScheduleWorkflow.class);
+					ProjectTaskSnapshot.captureCalculationStates(project), TaskSheetScheduleWorkflow.class);
 		});
-	}
-
-	private static Map<Task, Integer> captureCalculationStates(Project project) {
-		Map<Task, Integer> states = new IdentityHashMap<>();
-		if (project != null)
-			for (Task affected : project.getTaskList()) states.put(affected, affected.getCalculationStateCount());
-		return states;
 	}
 
 	private static void applyDurationMutation(NormalTask task, long duration) {

@@ -8,6 +8,8 @@ import java.util.IdentityHashMap;
 import java.util.Collections;
 import java.util.Map;
 
+import com.microproject.schedule.ScheduleEvent;
+
 /** Captures the project-wide task state needed to roll back a schedule mutation. */
 public final class ProjectTaskSnapshot {
 	private final Project project;
@@ -32,7 +34,24 @@ public final class ProjectTaskSnapshot {
 		return new ProjectTaskSnapshot(java.util.Objects.requireNonNull(project, "project"));
 	}
 
+	/** Captures calculation generations for the same project-wide schedule edit. */
+	public static Map<Task, Integer> captureCalculationStates(Project project) {
+		Map<Task, Integer> states = new IdentityHashMap<>();
+		if (project != null)
+			for (Task task : project.getTaskList()) states.put(task, task.getCalculationStateCount());
+		return states;
+	}
+
 	public void restore(Project project, Object eventSource) {
+		restore(project, eventSource, true);
+	}
+
+	/** Restores a previously calculated state verbatim without rescheduling it. */
+	public void restoreExact(Project project, Object eventSource) {
+		restore(project, eventSource, false);
+	}
+
+	private void restore(Project project, Object eventSource, boolean recalculate) {
 		for (Map.Entry<Task, TaskState> entry : tasks.entrySet()) {
 			Task task = entry.getKey();
 			TaskState state = entry.getValue();
@@ -46,7 +65,8 @@ public final class ProjectTaskSnapshot {
 			if (task instanceof NormalTask normal)
 				normal.restoreImportedPercentCompleteOverride(state.importedPercentCompleteOverride());
 		}
-		project.recalculate();
+		if (recalculate) project.recalculate();
+		else project.fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE);
 		for (Map.Entry<Task, TaskState> entry : tasks.entrySet())
 			entry.getKey().setDirty(entry.getValue().dirty());
 		project.restoreDirtyState(projectDirtyState);

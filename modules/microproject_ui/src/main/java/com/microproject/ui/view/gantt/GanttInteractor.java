@@ -36,6 +36,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
@@ -73,8 +74,9 @@ import com.microproject.schedule.Schedule;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleService;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.Task;
-import com.microproject.undo.TaskConstraintEdit;
+import com.microproject.undo.ScheduleEdit;
 import com.microproject.util.Alert;
 import com.microproject.util.ClassUtils;
 import com.microproject.util.DateTime;
@@ -802,33 +804,46 @@ public class GanttInteractor extends GraphInteractor{
 		}
 		boolean updateConstraint = shouldUpdateTaskConstraint();
 		boolean preparedConstraint = false;
-		Object beforeIntervalDetailBackup = updateConstraint && undoSupport != null ? schedule.backupDetail() : null;
+		Project project = updateConstraint && task != null ? task.getProject() : null;
+		ProjectTaskSnapshot beforeProjectState = project == null ? null : ProjectTaskSnapshot.capture(project);
+		Map<Task, Integer> beforeCalculationStates = undoSupport == null ? Map.of()
+			: ProjectTaskSnapshot.captureCalculationStates(project);
 		ConstraintType.Kind targetConstraintType = updateConstraint ? getConstraintTypeForDrag() : ConstraintType.Kind.ASAP;
 		long requestedConstraintDate = updateConstraint ? getRequestedConstraintDate(start, end) : 0L;
-		if (updateConstraint && undoSupport != null) {
-			undoSupport.beginUpdate();
-		}
 		boolean scheduleChanged = false;
 		try {
 			if (updateConstraint && task != null) {
 				preparedConstraint = prepareConstraintForIntervalUpdate(task, targetConstraintType, requestedConstraintDate, originalConstraintType, originalConstraintDate);
 			}
 			scheduleChanged = ScheduleService.getInstance().setInterval(this, schedule, start, end, selectedInterval,
-				undoSupport, beforeIntervalDetailBackup);
+				updateConstraint ? null : undoSupport, state == BAR_MOVE);
 			if (!scheduleChanged) {
 				scheduleChanged = didScheduleChange(schedule, task, originalScheduleStart, originalScheduleEnd, originalTaskStart, originalTaskEnd);
 			}
 			if (updateConstraint) {
 				if (task != null && scheduleChanged) {
-					applyConstraintAfterDrag(task, targetConstraintType, getConstraintDateForDrag(task), originalConstraintType, originalConstraintTypeCode, originalConstraintDate, undoSupport);
+					applyConstraintAfterDrag(task, targetConstraintType, getConstraintDateForDrag(task));
+					// The requested SNET constraint and the moved interval must be
+					// resolved together with incoming dependency constraints. Without
+					// this pass, moving a linked task earlier commits dates that violate
+					// its predecessor even though the dependency remains attached.
+					if (project != null)
+						project.recalculate();
+					if (project != null && undoSupport != null)
+						ScheduleEdit.postExactProjectSnapshotEdit(project, beforeProjectState, beforeCalculationStates,
+							ProjectTaskSnapshot.captureCalculationStates(project), this);
 				} else if (task != null && preparedConstraint) {
 					task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);
 				}
 			}
-		} finally {
-			if (updateConstraint && undoSupport != null) {
-				undoSupport.endUpdate();
+		} catch (RuntimeException | Error failure) {
+			if (beforeProjectState != null) {
+				try { beforeProjectState.restore(project, this); }
+				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
+			} else if (preparedConstraint && task != null) {
+				task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);
 			}
+			throw failure;
 		}
 		return scheduleChanged;
     }
@@ -883,17 +898,11 @@ public class GanttInteractor extends GraphInteractor{
     	return true;
     }
 
-    private void applyConstraintAfterDrag(Task task, ConstraintType.Kind constraintType, long constraintDate, ConstraintType.Kind originalConstraintType, int originalConstraintTypeCode, long originalConstraintDate, EditSupport undoSupport) {
+	private void applyConstraintAfterDrag(Task task, ConstraintType.Kind constraintType, long constraintDate) {
     	if (task == null) {
     		return;
     	}
-    	if (originalConstraintType == constraintType && originalConstraintDate == constraintDate) {
-    		return;
-    	}
 		task.setScheduleConstraint(constraintType, constraintDate);
-	    if (undoSupport != null) {
-	    undoSupport.postEdit(new TaskConstraintEdit(task, originalConstraintTypeCode, originalConstraintDate, constraintType.code(), constraintDate, this));
-    	}
     }
 
     private boolean didScheduleChange(Schedule schedule, Task task, long originalScheduleStart, long originalScheduleEnd, long originalTaskStart, long originalTaskEnd) {
