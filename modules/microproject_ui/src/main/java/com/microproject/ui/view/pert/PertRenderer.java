@@ -39,13 +39,16 @@ public class PertRenderer extends NetworkRenderer {
 		super(graphInfo);
 		//setVertical(false);
 	}
-	protected GeneralPath getNonScaledShape(GraphicNode node){
+	@Override
+	protected GeneralPath getNonScaledShape(GraphicNode node) {
 		return node.getPertShape();
 	}
-	protected Point2D getNonScaledCenter(GraphicNode node){
+	@Override
+	protected Point2D getNonScaledCenter(GraphicNode node) {
 		return node.getPertCenter();
 	}
-	protected void translateNonScaledShape(GraphicNode node, double dx,double dy){
+	@Override
+	protected void translateNonScaledShape(GraphicNode node, double dx, double dy) {
 		node.translatePertShape(dx,dy);
 	}
 
