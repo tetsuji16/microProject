@@ -127,6 +127,25 @@ class NodeIndentEditTest {
 		assertTrue(promotedTask.isWbsParent());
 	}
 
+	@Test
+	void outdentLastChildKeepsTheExistingRowOrder() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("outdent-last-child", undo), undo);
+		project.initialize(false, false);
+		NodeModel model = project.getTaskModel();
+		Node parent = createNode(project, model, "Parent");
+		Node first = createNode(project, model, "First");
+		Node last = createNode(project, model, "Last");
+		model.indent(List.of(first, last), 1, NodeModel.EVENT);
+
+		model.indent(List.of(last), -1, NodeModel.EVENT);
+
+		assertEquals(List.of("Parent", "First", "Last"), project.getTaskList().stream()
+			.map(task -> ((NormalTask) task).getName()).toList());
+		assertEquals(model.getHierarchy().getRoot(), last.getParent());
+		assertEquals(parent, first.getParent());
+	}
+
 	private static long[] leafSchedule(NormalTask task) {
 		return new long[] {task.getStart(), task.getEnd(), Duration.millis(task.getRawDuration()),
 			Double.doubleToLongBits(task.getPercentComplete())};

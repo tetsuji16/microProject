@@ -142,7 +142,7 @@ public final class TaskCommandGateway {
 			? new ArrayList<>(prepared.nodes()) : new ArrayList<>(prepared.outdentPlan().changedNodes());
 		if (prepared.anchor() != null && !locks.contains(prepared.anchor()))
 			locks.add(prepared.anchor());
-		if (!CollaborationHelper.tryLockNodes(project, locks, sheet, "move task"))
+		if (!CollaborationHelper.tryLockNodes(null, locks, sheet, "move task"))
 			return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
 		ProjectOutlineSnapshot before = ProjectOutlineSnapshot.capture(project);
 		progress.markApplied();
@@ -163,14 +163,13 @@ public final class TaskCommandGateway {
 			}
 			throw failure;
 		}
+		TaskCommandResult.Status status = changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED;
+		if (prepared.outdentPlan() == null)
+			return TaskCommandResult.of(changed ? status : TaskCommandResult.Status.REJECTED);
 		List<Long> selectedIds = prepared.nodes().stream().filter(node -> node.getImpl() instanceof Task)
 			.map(node -> ((Task) node.getImpl()).getUniqueId()).toList();
-		List<Long> affectedIds = (prepared.outdentPlan() == null
-			? prepared.nodes().stream().filter(node -> node.getImpl() instanceof Task)
-				.map(node -> (Task) node.getImpl()).toList()
-			: prepared.outdentPlan().changedTasks()).stream().map(Task::getUniqueId).toList();
-		return new TaskCommandResult(changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED,
-			changed ? "" : "hierarchy-transition-rejected", "", selectedIds, affectedIds);
+		List<Long> affectedIds = prepared.outdentPlan().changedTasks().stream().map(Task::getUniqueId).toList();
+		return new TaskCommandResult(status, changed ? "" : "hierarchy-transition-rejected", "", selectedIds, affectedIds);
 	}
 
 	/**

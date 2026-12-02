@@ -1,44 +1,29 @@
 # Issue #1656 — preserve row order when outdenting a middle child
 
-State: IN PROGRESS
-Issue: https://github.com/tetsuji16/microProject/issues/1656
-Contract frozen at: 2026-12-02 updated issue body and both comments; latest product specification supersedes earlier blocked rationale
-Baseline HEAD: `9512d0bb4941287939826051b31d21d160555f7c`
-Baseline working tree: isolated worktree clean; main shared workspace has unrelated pre-existing modifications, untouched
+## Specification
 
-## Goal and scope
+The latest issue body and comments dated 2026-12-02 define the behavior. Keep the selected task's outline row and identity stable by moving the following unselected sibling cohort beneath it. Handle multiple and mixed-depth selections in original preorder. Reject read-only or collaboration-locked moved tasks and any change that creates an ancestor/descendant dependency. Apply the change atomically and preserve one-step Undo/Redo.
 
-Implement the finalized task outdent contract in the canonical hierarchy mutation and existing task command gateway. Preserve the same row/order via moving the following unselected sibling cohort under each selected task, with one undoable atomic change and explicit rejection for read-only/locked moved tasks or dependency links that become ancestor/descendant-invalid.
+## Implementation
 
-Out of scope: resource hierarchy behavior; existing filters/sorts/grouping contracts; POD/MPO wire format changes; new parallel UI command routes.
-Blockers: none currently; PR #1764 macOS build is still in progress as of intake, but parent authorized this prepared issue to proceed while it finishes.
+- `TaskOutdentPlan` computes one identity-based plan used by gateway preflight and the core hierarchy mutation.
+- The gateway locks and reports the directly reparented task cohort while retaining existing result and lock resolution for other operations.
+- The core edit records all changed parent/index positions and leaf schedule snapshots. Summary-to-leaf schedule restoration sees the final hierarchy snapshot.
+- Existing GUI journey was extended to exercise physical outdent, Undo/Redo, and MPO reload. No GUI test implementation was duplicated.
 
-## Acceptance
+## Evidence
 
-| ID | Required result/evidence | State | Evidence (SHA + link) |
-|---|---|---|---|
-| A1 | Middle child outdent preserves row and ID | open | Focused core regression pending |
-| A2 | Following sibling cohorts, multiple selection, and last child preserve order | open | Focused core regression pending |
-| A3 | Undo/Redo restores hierarchy and IDs | open | NodeIndentEdit focused regression pending |
-| A4 | Dependencies, summaries, and rejection for invalid links/read-only edits | open | Core + gateway regression pending |
-| A5 | Physical Outdent route, Undo/Redo, MPO reload | open | Parent-owned GUI test commit pending; exact GUI command later |
-| A6 | Core/UI test commands fail 0 | open | Pending |
-| A7 | PR build and GUI acceptance | open | CI pending; no PR yet |
+| Check | Result |
+|---|---|
+| Pre-fix reproduction | `NodeIndentEditTest.outdentMiddleChildKeepsRowAndMovesFollowingSiblingCohortWithMultipleSelection` failed before the fix: IDs were `[1,2,5,3,6,4]` instead of `[1,2,3,4,5,6]`. Log: `C:/tmp/microproject-luna-1656/pre-fix-node-indent-test.log`. |
+| Focused core | `NodeIndentEditTest`, `DefaultNodeModelTest`, and `ProjectHierarchyQueriesTest` passed. Log: `C:/tmp/microproject-luna-1656/final-focused-core.log`. Existing generic void-row outdent test passed. |
+| Gateway contract | `TaskCommandGatewayTest` passed, including cohort order, Undo/Redo, read-only rejection, moved-task locking, and ancestor-dependency rejection. Log: `C:/tmp/microproject-luna-1656/gateway-outdent-contract-tests.log`. |
+| Full core and UI | `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` passed; exit 0. Log: `C:/tmp/microproject-luna-1656/issue-core-ui-tests.log`. |
+| Inventory | `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` passed; exit 0. Log: `C:/tmp/microproject-luna-1656/source-inventory.log`. |
+| GUI Robot | Exact issue command `.\gradlew.bat :microproject_ui:guiTest --tests "*Indent*" --tests "*Outline*"` exited 1 after the desktop monitor detected foreground ChatGPT overlap (`GUI_ENVIRONMENT_CONTENDED`, PID 74112). This is environment contention, not passing GUI evidence. Log: `C:/tmp/microproject-luna-1656/issue-gui-robot.log`; report: `modules/microproject_ui/build/reports/tests/guiTest/index.html`. No app or display was manipulated. |
+| Whitespace | Staged source diff check passed at implementation commit; final candidate check pending. |
+| CI | No PR was opened; required build and GUI acceptance checks are pending. |
 
-## Current slice
+## Remaining work
 
-**Next slice:** Add focused failing test(s) and commit before source changes.
-**Done when:** Tests prove T1{T2,T3,T4} → T1{T2}, T3{T4}, stable visible ID/UID, multi-selected discontiguous cohort behavior, final-child boundary, invalid dependency ancestor pair rejection, read-only moved sibling rejection, one undo/redo.
-**Then:** Implement one immutable/pure plan shared by `TaskCommandGateway.canExecute/execute`; apply via canonical core hierarchy path, include all moved nodes in edit/event snapshots; integrate GUI test commit from parent.
-
-## Remaining blockers
-
-- Parent-owned GUI test commit not yet received.
-- Need exact candidate core/UI tests, issue GUI command, checklist, and final reviews.
-
-## Latest evidence
-
-- Baseline: `origin/master` exact SHA above; prepared branch `issue/1656-outdent-keep-row-order` in `C:/tmp/microproject-luna-1656`.
-- Tests/build: not run yet.
-- Physical GUI/manual: pending parent test commit and exact candidate.
-- CI: pending PR; do not push/open PR per current instruction.
+The physical GUI journey has not been verified because a foreground desktop window overlapped the Robot test window. Rerun the exact GUI command only when the desktop is clear. Do not close or minimize user applications to obtain a pass.

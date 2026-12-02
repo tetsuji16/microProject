@@ -42,26 +42,18 @@ import com.microproject.node.Node;
 public final class TaskOutdentPlan {
 	private final NodeHierarchy hierarchy;
 	private final List<Move> moves;
-	private final Map<Node, Node> resultingParents;
 	private final List<Node> changedNodes;
 	private final List<Task> changedTasks;
-	private final List<Task> affectedTasks;
 	private final Map<Task, Task> resultingTaskParents;
 	private final String rejectionReason;
 
-	private TaskOutdentPlan(NodeHierarchy hierarchy, List<Move> moves, Map<Node, Node> resultingParents,
-		List<Node> changedNodes, List<Task> changedTasks, List<Task> affectedTasks, String rejectionReason) {
+	private TaskOutdentPlan(NodeHierarchy hierarchy, List<Move> moves, List<Node> changedNodes,
+		List<Task> changedTasks, Map<Task, Task> resultingTaskParents, String rejectionReason) {
 		this.hierarchy = hierarchy;
 		this.moves = List.copyOf(moves);
-		this.resultingParents = Collections.unmodifiableMap(new IdentityHashMap<>(resultingParents));
 		this.changedNodes = List.copyOf(changedNodes);
 		this.changedTasks = List.copyOf(changedTasks);
-		this.affectedTasks = List.copyOf(affectedTasks);
-		Map<Task, Task> taskParents = new IdentityHashMap<>();
-		for (Move move : moves)
-			if (move.node().getImpl() instanceof Task task)
-				taskParents.put(task, move.parent().getImpl() instanceof Task parent ? parent : null);
-		this.resultingTaskParents = Collections.unmodifiableMap(taskParents);
+		this.resultingTaskParents = Collections.unmodifiableMap(new IdentityHashMap<>(resultingTaskParents));
 		this.rejectionReason = rejectionReason;
 	}
 
@@ -117,8 +109,12 @@ public final class TaskOutdentPlan {
 
 		List<Task> changedTasks = tasksIn(changedNodes, false, hierarchy);
 		List<Task> affectedTasks = tasksIn(changedNodes, true, hierarchy);
-		TaskOutdentPlan plan = new TaskOutdentPlan(hierarchy, moves, resultingParents,
-			changedNodes, changedTasks, affectedTasks, "");
+		Map<Task, Task> resultingTaskParents = new IdentityHashMap<>();
+		for (Move move : moves)
+			if (move.node().getImpl() instanceof Task task)
+				resultingTaskParents.put(task, move.parent().getImpl() instanceof Task parent ? parent : null);
+		TaskOutdentPlan plan = new TaskOutdentPlan(hierarchy, moves, changedNodes, changedTasks,
+			resultingTaskParents, "");
 		for (Move move : moves)
 			if (move.parent() != hierarchy.getRoot() && !move.node().canBeChildOf(move.parent()))
 				return plan.withRejection("invalid-outdent-parent");
@@ -134,11 +130,11 @@ public final class TaskOutdentPlan {
 	}
 
 	private static TaskOutdentPlan empty(NodeHierarchy hierarchy) {
-		return new TaskOutdentPlan(hierarchy, List.of(), Map.of(), List.of(), List.of(), List.of(), "");
+		return new TaskOutdentPlan(hierarchy, List.of(), List.of(), List.of(), Map.of(), "");
 	}
 
 	private TaskOutdentPlan withRejection(String reason) {
-		return new TaskOutdentPlan(hierarchy, moves, resultingParents, changedNodes, changedTasks, affectedTasks, reason);
+		return new TaskOutdentPlan(hierarchy, moves, changedNodes, changedTasks, resultingTaskParents, reason);
 	}
 
 	private static void addMove(List<Move> moves, Map<Node, Node> resultingParents, Set<Node> seen,
@@ -186,16 +182,10 @@ public final class TaskOutdentPlan {
 	public boolean isEmpty() { return changedNodes.isEmpty(); }
 	public List<Node> changedNodes() { return changedNodes; }
 	public List<Task> changedTasks() { return changedTasks; }
-	public List<Task> affectedTasks() { return affectedTasks; }
-	public Map<Node, Node> resultingParents() { return resultingParents; }
 	public boolean isValid() { return rejectionReason.isEmpty(); }
 	public String rejectionReason() { return rejectionReason; }
 
-	public Node resultingParent(Node node) {
-		return resultingParents.containsKey(node) ? resultingParents.get(node) : hierarchy.getParent(node);
-	}
-
-	public boolean createsAncestorRelation(Task first, Task second) {
+	private boolean createsAncestorRelation(Task first, Task second) {
 		boolean before = isTaskAncestorOrSelf(first, second, false) || isTaskAncestorOrSelf(second, first, false);
 		boolean after = isTaskAncestorOrSelf(first, second, true) || isTaskAncestorOrSelf(second, first, true);
 		return after && !before;
