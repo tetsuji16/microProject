@@ -25,6 +25,8 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +49,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.field.Field;
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.options.CalendarOption;
@@ -57,6 +60,9 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
@@ -84,6 +90,10 @@ class TaskDurationGuiAcceptanceTest {
 	void f2DurationEditCommitsThroughTheVisibleSpreadsheetWithoutUnexpectedDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture();
+		long startBefore = fixture.task.getStart();
+		long finishBefore = fixture.task.getEnd();
+		long successorStartBefore = fixture.successor.getStart();
+		Object visibleFinishBefore = fixture.sheet.getValueAt(fixture.taskRow, fixture.finishColumn);
 		dialogs = new DialogCapture();
 		dialogs.open();
 		showFixture(fixture);
@@ -126,6 +136,30 @@ class TaskDurationGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "Enter did not commit the edit");
 
 			assertEquals(3L * CalendarOption.getInstance().getMillisPerDay(), fixture.task.getRawDuration());
+			assertEquals(startBefore, fixture.task.getStart(), "an assigned automatic task keeps Start after Duration edit");
+			assertTrue(fixture.task.getEnd() > finishBefore, "Duration edit must move the assigned task's Finish");
+			assertTrue(fixture.successor.getStart() > successorStartBefore,
+				"Duration edit must recalculate the linked successor");
+			assertNotEquals(visibleFinishBefore, fixture.sheet.getValueAt(fixture.taskRow, fixture.finishColumn),
+				"the Finish cell must redraw after the physical duration edit");
+			long taskId = fixture.task.getUniqueId();
+			long successorId = fixture.successor.getUniqueId();
+			long committedFinish = fixture.task.getEnd();
+			long committedSuccessorStart = fixture.successor.getStart();
+			ByteArrayOutputStream saved = new ByteArrayOutputStream();
+			MpoFileImporter importer = new MpoFileImporter();
+			assertTrue(importer.saveProject(fixture.project, saved), "the edited duration schedule must save as MPO");
+			Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+			assertTrue(reopened != null, "MPO must reopen the edited duration schedule");
+			reopened.recalculate();
+			NormalTask reopenedTask = reopened.getTaskList().stream().map(NormalTask.class::cast)
+				.filter(candidate -> candidate.getUniqueId() == taskId).findFirst().orElseThrow();
+			NormalTask reopenedSuccessor = reopened.getTaskList().stream().map(NormalTask.class::cast)
+				.filter(candidate -> candidate.getUniqueId() == successorId).findFirst().orElseThrow();
+			assertEquals(committedFinish, reopenedTask.getEnd(), "MPO reload must preserve the edited Finish");
+			assertEquals(committedSuccessorStart, reopenedSuccessor.getStart(),
+				"MPO reload must preserve the dependent successor Start");
+			assertFalse(reopenedSuccessor.getPredecessorList().isEmpty(), "MPO reload must retain the FS dependency");
 			assertTrue(dialogs.messages().isEmpty(), "unexpected dialog: " + dialogs.messages());
 		} catch (AssertionError | RuntimeException failure) {
 			captureFailure(robot, failure);
@@ -226,6 +260,13 @@ class TaskDurationGuiAcceptanceTest {
 		NormalTask task = project.createScriptedTask();
 		task.setName("Duration edit");
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		var resource = resourcePool.newResourceInstance();
+		AssignmentService.getInstance().newAssignment(task, resource, 1.0d, 0L, project);
+		NormalTask successor = project.createScriptedTask();
+		successor.setName("Duration successor");
+		successor.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		DependencyService.getInstance().newDependency(task, successor, DependencyType.FS, 0L, project);
+		project.recalculate();
 		final Fixture[] fixture = new Fixture[1];
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = new SpreadSheet();
@@ -235,7 +276,10 @@ class TaskDurationGuiAcceptanceTest {
 			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.entry", true);
 			Node taskNode = (Node) cache.getModel().search(task);
 			int taskRow = ((SpreadSheetModel) sheet.getModel()).findGraphicNodeRow(cache.getGraphicNode(taskNode));
-			fixture[0] = new Fixture(sheet, task, taskRow, findDurationColumn(sheet));
+			int startColumn = findColumn(sheet, "Field.start");
+			int finishColumn = findColumn(sheet, "Field.finish");
+			fixture[0] = new Fixture(project, sheet, task, successor, taskRow, findDurationColumn(sheet),
+				startColumn, finishColumn);
 		});
 		return fixture[0];
 	}
@@ -347,7 +391,9 @@ class TaskDurationGuiAcceptanceTest {
 		tableColumn.setWidth(width);
 	}
 
-	private record Fixture(SpreadSheet sheet, NormalTask task, int taskRow, int durationColumn) { }
+	private record Fixture(Project project, SpreadSheet sheet, NormalTask task, NormalTask successor,
+		int taskRow, int durationColumn,
+		int startColumn, int finishColumn) { }
 	private record NewTaskFixture(Project project, SpreadSheet sheet, int newTaskRow, int nameColumn, int durationColumn,
 			int startColumn, int finishColumn) { }
 
