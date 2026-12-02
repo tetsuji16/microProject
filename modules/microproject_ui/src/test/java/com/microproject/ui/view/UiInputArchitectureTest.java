@@ -138,23 +138,31 @@ class UiInputArchitectureTest {
 	}
 
 	/**
-	 * #414: a corner popup is detected with isPopupTrigger() on press and release,
-	 * not with a right-button test, so release-triggering platforms and macOS
-	 * Ctrl+click reach the same single route.
+	 * #414: every spreadsheet popup surface — sheet body, row header, column header and
+	 * both corners — detects the popup with the shared PopupTriggerController on press
+	 * and release. A press-only right-button test misses release-triggering platforms
+	 * and macOS Ctrl+click; a surface that keeps its own test is how the duplicate
+	 * route grew back. GanttInteractor/GraphInteractor are the documented exception:
+	 * they keep a gesture-start test that selects the bar before the shared dispatch.
 	 */
 	@Test
-	void cornerPopupsUseTheSharedPopupTriggerController() throws Exception {
-		for (String corner : List.of("view/spreadsheet/common/SpreadSheetCorner.java",
+	void everyPopupSurfaceUsesTheSharedPopupTriggerController() throws Exception {
+		for (String surface : List.of("view/spreadsheet/SpreadSheet.java",
+				"view/spreadsheet/common/SpreadSheetRowHeader.java",
+				"view/spreadsheet/selection/event/HeaderMouseListener.java",
+				"view/spreadsheet/common/SpreadSheetCorner.java",
 				"view/chart/ChartCorner.java")) {
-			String source = readUiSource(corner);
-			assertTrue(source.contains("popupTriggers.mousePressed(e)"),
-				corner + " must ask the shared controller whether the press triggers the popup");
-			assertTrue(source.contains("popupTriggers.mouseReleased(e)"),
-				corner + " must also ask the shared controller on release");
+			String source = readUiSource(surface);
+			assertTrue(source.contains("new PopupTriggerController()"),
+				surface + " must own a shared popup-trigger controller");
+			assertTrue(source.contains(".mousePressed(e)"),
+				surface + " must ask the shared controller whether the press triggers the popup");
+			assertTrue(source.contains(".mouseReleased(e)"),
+				surface + " must also ask the shared controller on release");
 			assertTrue(source.contains("PopupTriggerController.ReleaseOutcome.SHOW"),
-				corner + " must act on the controller's SHOW outcome rather than on its own test");
+				surface + " must act on the controller's SHOW outcome rather than on its own test");
 			assertFalse(source.contains("isRightMouseButton"),
-				corner + " must not gate the popup on the right button; that misses Ctrl+click");
+				surface + " must not gate the popup on the right button; that misses Ctrl+click");
 		}
 	}
 
