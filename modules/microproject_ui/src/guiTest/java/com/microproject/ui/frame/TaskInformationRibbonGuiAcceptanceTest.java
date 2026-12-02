@@ -6337,7 +6337,16 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		DataFactoryUndoController undo = fixture.undo();
 		NormalTask predecessor = fixture.adjacentFirst();
 		NormalTask target = fixture.adjacentLast();
-		NormalTask outdentTarget = fixture.firstSibling();
+		NormalTask outdentTarget = (NormalTask) project.createLocalTaskNode(
+			project.getTaskModel().search(fixture.parent())).getImpl();
+		outdentTarget.setName("Outline middle child");
+		assertTrue(project.getTaskModel().relocate(List.of(project.getTaskModel().search(outdentTarget)),
+			project.getTaskModel().search(fixture.parent()), 1, com.microproject.node.model.NodeModel.NORMAL),
+			"the outdent regression fixture must place its selected task between two siblings");
+		project.recalculate();
+		NormalTask trailingSibling = fixture.lastSibling();
+		long outdentDisplayId = outdentTarget.getId();
+		long outdentUniqueId = outdentTarget.getUniqueId();
 		showProject(project);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
@@ -6420,15 +6429,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		press(robot, KeyEvent.VK_ALT, KeyEvent.VK_SHIFT, KeyEvent.VK_LEFT);
 		GuiAcceptanceSupport.await(() -> outdentTarget.getWbsParentTask() == null,
 				"Robot Alt+Shift+Left did not outdent the selected name row");
+		GuiAcceptanceSupport.await(() -> trailingSibling.getWbsParentTask() == outdentTarget,
+				"Outdent did not reparent the trailing sibling under the selected task");
 		GuiAcceptanceSupport.await(() -> isTaskVisibleInGantt(gantt, outdentTarget),
 				"Outdent shortcut removed the task from the Gantt projection");
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, outdentTarget) == rowForTask(sheet, fixture.firstSibling()) + 1,
+				"Outdent did not keep the selected task immediately after its former preceding sibling");
+		assertEquals(outdentDisplayId, outdentTarget.getId(), "Outdent must preserve the selected task's displayed ID");
+		assertEquals(outdentUniqueId, outdentTarget.getUniqueId(), "Outdent must preserve the selected task's identity");
+		assertEquals(rowForTask(sheet, outdentTarget) + 1, rowForTask(sheet, trailingSibling),
+				"the trailing sibling must immediately follow the selected task in outline order");
+		assertTrue(manager.getCurrentFrame().getSelectedImpls(false).contains(outdentTarget),
+				"Outdent shortcut lost the selected task identity");
 		assertSemanticCommandResult("Outdent", List.of(outdentTarget.getUniqueId()), List.of(outdentTarget.getUniqueId()));
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> outdentTarget.getWbsParentTask() == fixture.parent(),
 				"Ctrl+Z did not undo shortcut Outdent");
+		GuiAcceptanceSupport.await(() -> trailingSibling.getWbsParentTask() == fixture.parent(),
+				"Ctrl+Z did not restore the trailing sibling to the original summary");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> outdentTarget.getWbsParentTask() == null,
 				"Ctrl+Y did not redo shortcut Outdent");
+		GuiAcceptanceSupport.await(() -> trailingSibling.getWbsParentTask() == outdentTarget,
+				"Ctrl+Y did not redo trailing sibling reparenting");
 
 		ByteArrayOutputStream saved = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(project, saved),
@@ -6437,8 +6460,12 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertNotNull(taskNamed(reloaded, "Adjacent first"), "MPO reload lost the shortcut predecessor");
 		assertSame(taskNamed(reloaded, "Adjacent first"), taskNamed(reloaded, "Adjacent last").getWbsParentTask(),
 				"MPO reload lost the hierarchy from Alt+Shift+Right");
-		assertTrue(taskNamed(reloaded, "Outline first child").getWbsParentTask() == null,
-				"MPO reload retained the parent removed by Alt+Shift+Left");
+		NormalTask reloadedOutdent = taskNamed(reloaded, "Outline middle child");
+		assertNull(reloadedOutdent.getWbsParentTask(), "MPO reload retained the parent removed by Alt+Shift+Left");
+		assertSame(reloadedOutdent, taskNamed(reloaded, "Outline last child").getWbsParentTask(),
+				"MPO reload lost the trailing sibling reparented by Alt+Shift+Left");
+		assertEquals(outdentDisplayId, reloadedOutdent.getId(), "MPO reload changed the outdented task ID");
+		assertEquals(outdentUniqueId, reloadedOutdent.getUniqueId(), "MPO reload changed the outdented task identity");
 
 	}
 
