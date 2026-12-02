@@ -232,6 +232,52 @@ class GanttWheelZoomTest {
 				+ expectedLeft + ", actual " + newViewX + ")");
 	}
 
+	/**
+	 * #414: the Ctrl+wheel route must stop at both ends of the scale range instead of
+	 * walking past them. The core manager clamps, but nothing exercised the physical
+	 * wheel route at an end: the GUI fixtures deliberately pick a direction that is
+	 * available, so a wheel handler that ignored the clamp would still pass them.
+	 */
+	@Test
+	void ctrlWheelStopsAtBothScaleEndsWithoutChangingTheTimescale() {
+		onEdt(() -> {
+		Gantt gantt = newGantt();
+		try {
+			CoordinatesConverter coord = new CoordinatesConverter(gantt.getProject());
+			gantt.setCoord(coord);
+			JScrollPane chartPane = chartPaneForTest(gantt);
+			Synchronizer synchronizer = new Synchronizer();
+			synchronizer.addSynchro(chartPane, new JScrollPane(new JPanel()), ScrollPaneSynchronizer.HORIZONTAL);
+			var scales = coord.getTimescaleManager();
+
+			int steps = 0;
+			while (coord.canZoomOut() && steps++ < scales.getScaleCount() + 1)
+				dispatchCtrlWheel(chartPane, gantt, 10, 1);
+			assertFalse(coord.canZoomOut(), "repeated Ctrl+wheel down must reach the coarsest scale");
+			int coarsest = scales.getCurrentScaleIndex();
+			assertEquals(scales.getScaleCount() - 1, coarsest,
+				"the coarsest scale must be the last configured scale index");
+			java.awt.Point viewAtCoarsest = chartPane.getViewport().getViewPosition();
+			dispatchCtrlWheel(chartPane, gantt, 10, 1);
+			assertEquals(coarsest, scales.getCurrentScaleIndex(),
+				"Ctrl+wheel down at the coarsest scale must not move the timescale");
+			assertEquals(viewAtCoarsest, chartPane.getViewport().getViewPosition(),
+				"a zoom request the timescale rejects must not re-anchor the viewport");
+
+			steps = 0;
+			while (coord.canZoomIn() && steps++ < scales.getScaleCount() + 1)
+				dispatchCtrlWheel(chartPane, gantt, 10, -1);
+			assertFalse(coord.canZoomIn(), "repeated Ctrl+wheel up must reach the finest scale");
+			int finest = scales.getCurrentScaleIndex();
+			dispatchCtrlWheel(chartPane, gantt, 10, -1);
+			assertEquals(finest, scales.getCurrentScaleIndex(),
+				"Ctrl+wheel up at the finest scale must not move the timescale");
+		} finally {
+			gantt.cleanUp();
+		}
+		});
+	}
+
 	@Test
 	void plainWheelDoesNotZoomTheTimescale() {
 		onEdt(() -> {

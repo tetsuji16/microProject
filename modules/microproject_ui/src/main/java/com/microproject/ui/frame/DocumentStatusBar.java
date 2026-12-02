@@ -124,8 +124,12 @@ public class DocumentStatusBar extends JPanel {
 	 * used to infer a name: projects may supply a custom scale sequence.
 	 */
 	private static String formatScaleDescription(TimeScale scale) {
-		String parent = formatInterval(scale.getCalendarField2(), scale.getNumber2());
-		String child = formatInterval(scale.getCalendarField1(), scale.getNumber1());
+		return formatScaleHierarchy(scale.getCalendarField2(), scale.getNumber2(), scale.getCalendarField1(), scale.getNumber1());
+	}
+
+	static String formatScaleHierarchy(int upperField, int upperAmount, int lowerField, int lowerAmount) {
+		String parent = formatInterval(upperField, upperAmount);
+		String child = formatInterval(lowerField, lowerAmount);
 		return MessageFormat.format(Messages.getString("StatusBar.ScaleHierarchy"), parent, child);
 	}
 	private static String formatInterval(int field, int amount) {
