@@ -190,7 +190,9 @@ class MpoHistoricalFixtureTest {
 
 		// Synthetic probes: one removes the optional entry; the other keeps v1
 		// schedule values but omits only its calendar definitions/references.
-		assertFixedScheduleSemantics(load(writeEntries(missingEntry)));
+		Project importedWithoutScheduleEntry = load(writeEntries(missingEntry));
+		assertFixedScheduleSemantics(importedWithoutScheduleEntry);
+		assertNoDurationPins(importedWithoutScheduleEntry);
 		Map<String, byte[]> missingCalendarFields = new LinkedHashMap<>(original);
 		var json = new tools.jackson.databind.ObjectMapper();
 		var schedule = (tools.jackson.databind.node.ObjectNode) json.readTree(
@@ -204,7 +206,14 @@ class MpoHistoricalFixtureTest {
 		manifest = manifest.replaceAll("(<entry path=\"microproject/task-schedules\\.json\" sha256=\")[^\"]*(\"/>)",
 			"$1" + sha256(scheduleBytes).toLowerCase(java.util.Locale.ROOT) + "$2");
 		missingCalendarFields.put("META-INF/manifest.xml", manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-		assertFixedScheduleSemantics(load(writeEntries(missingCalendarFields)));
+		Project importedWithoutDurationPinFields = load(writeEntries(missingCalendarFields));
+		assertFixedScheduleSemantics(importedWithoutDurationPinFields);
+		assertNoDurationPins(importedWithoutDurationPinFields);
+	}
+
+	private static void assertNoDurationPins(Project project) {
+		assertTrue(project.getTaskList().stream().noneMatch(Task::isDurationPinnedByScheduleEdit),
+			"historical MPO tasks without a duration pin field must default to false");
 	}
 
 	private static Project load(byte[] bytes) throws Exception {

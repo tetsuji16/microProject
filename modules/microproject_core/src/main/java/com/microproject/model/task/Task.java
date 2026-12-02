@@ -118,8 +118,18 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
      */
     /*# com.microproject.model.assignment.Assignment lnkAssignment; */
 	transient Project project;
-	/** Runtime-only: true when Duration was the field last entered through the task sheet; not persisted. */
+	/** Runtime-only: true when Duration was last entered through the task sheet; native MPO may restore it. */
 	transient boolean durationPinnedByScheduleEdit;
+
+	/** Returns whether the next task-sheet Finish edit preserves Duration. */
+	public boolean isDurationPinnedByScheduleEdit() {
+		return durationPinnedByScheduleEdit;
+	}
+
+	/** Restores the pending task-sheet Finish rule saved by the native MPO schedule sidecar. */
+	public void restoreMpoDurationPin(boolean durationPinnedByScheduleEdit) {
+		this.durationPinnedByScheduleEdit = durationPinnedByScheduleEdit;
+	}
 	transient Project owningProject;
 	transient TaskSchedule currentSchedule = null;
 
