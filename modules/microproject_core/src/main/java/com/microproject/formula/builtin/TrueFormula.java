@@ -27,6 +27,7 @@ import com.microproject.field.InvalidFormulaException;
 import com.microproject.formula.Formula;
 
 public class TrueFormula extends Formula {
+	@Override
 	public Object evaluate(Object object) throws InvalidFormulaException {
 		return Boolean.TRUE;
 	}
