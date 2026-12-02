@@ -26,11 +26,10 @@ package com.microproject.ui.view.graph.event;
 import java.util.EventListener;
 
 
-/**
- *
- */
-public interface GraphListener extends EventListener{
-    public void updateGraph(GraphEvent e);
+/** Receives graph updates with the source and affected node list. */
+@FunctionalInterface
+public interface GraphListener extends EventListener {
+	void updateGraph(GraphEvent event);
 
 }
 

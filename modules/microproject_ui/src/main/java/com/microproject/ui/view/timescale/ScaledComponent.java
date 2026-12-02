@@ -24,11 +24,12 @@
 package com.microproject.ui.view.timescale;
 
 
-/**
- *
- */
+/** A component whose drawing coordinates follow a shared time scale. */
 public interface ScaledComponent {
-    public void setCoord(CoordinatesConverter coord);
-    public CoordinatesConverter getCoord();
+	/** Installs the converter used to map dates to component coordinates. */
+	void setCoord(CoordinatesConverter coord);
+
+	/** Returns the converter currently used by this component. */
+	CoordinatesConverter getCoord();
 }
 

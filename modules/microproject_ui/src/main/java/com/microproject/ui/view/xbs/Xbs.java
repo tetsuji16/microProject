@@ -40,7 +40,7 @@ public class Xbs extends Network {
 	public Xbs(Project project, String viewName) {
 		super(project, viewName);
 		((NetworkModel)getModel()).setNetworkLayout(new XbsLayout(this));
-		((NetworkRenderer)getUI().getGraphRenderer()).setVertical(true);
+		configureVerticalRenderer();
 	}
 
 	/**
@@ -49,8 +49,14 @@ public class Xbs extends Network {
 	 */
 	public Xbs(NetworkModel model, Project project) {
 		super(model, project);
-		((NetworkRenderer)getUI().getGraphRenderer()).setVertical(true);
+		configureVerticalRenderer();
 	}
+
+	private void configureVerticalRenderer() {
+		((NetworkRenderer) getUI().getGraphRenderer()).setVertical(true);
+	}
+
+	@Override
 	public void updateUI() {
 		setUI(new XbsUI(this));
 		invalidate();

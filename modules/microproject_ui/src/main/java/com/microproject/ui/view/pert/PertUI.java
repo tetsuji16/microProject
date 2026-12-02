@@ -32,14 +32,11 @@ import com.microproject.ui.view.network.NetworkUI;
 public class PertUI extends NetworkUI {
 	private static final long serialVersionUID = -6453623369099139094L;
 
-	/**
-	 * @param graph
-	 */
+	/** Creates the PERT network UI with its PERT renderer and interactor. */
 	public PertUI(Network graph) {
-		super(graph,new PertRenderer(graph));
-    	interactor=new PertInteractor(this);
+		super(graph, new PertRenderer(graph));
+		interactor = new PertInteractor(this);
 	}
-	
 
 }
 
