@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JMenuItem;
+import javax.swing.JComponent;
+import javax.swing.JSplitPane;
 import javax.swing.JToolTip;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -43,6 +45,7 @@ import javax.swing.MenuSelectionManager;
 import javax.swing.JFrame;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
+import javax.swing.KeyStroke;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -70,6 +73,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.resource.ResourcePool;
@@ -712,6 +716,102 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotDragAfterDurationEditKeepsAutomaticSuccessorDates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		long projectStart = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis();
+		Fixture fixture = createFixture(DependencyType.FS, true, false, projectStart, projectStart, true);
+		long oneDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long twoDays = 2L * oneDay;
+		long initialStart = fixture.successor.getStart();
+		long initialFinish = fixture.successor.getEnd();
+		long initialChildStart = fixture.dependent.getStart();
+		long initialChildFinish = fixture.dependent.getEnd();
+		long initialSummaryFinish = fixture.summary.calculateRollupSpan().getFinish();
+		showChainFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot);
+		int successorRow = findTaskRow(fixture.sheet, fixture.successor.getName());
+		int durationColumn = findColumn(fixture.sheet, "Field.duration");
+		clickCell(robot, fixture.sheet, successorRow, durationColumn);
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start successor duration editing");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_2);
+		robot.keyRelease(KeyEvent.VK_2);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "duration edit did not commit");
+		assertEquals(twoDays, com.microproject.datatype.Duration.millis(fixture.successor.getDuration()));
+		long durationEditedStart = fixture.successor.getStart();
+		long durationEditedFinish = fixture.successor.getEnd();
+		long durationEditedChildStart = fixture.dependent.getStart();
+		long durationEditedChildFinish = fixture.dependent.getEnd();
+		long durationEditedSummaryFinish = fixture.summary.calculateRollupSpan().getFinish();
+		assertTrue(!fixture.successor.isManuallyScheduled(), "duration edit must retain automatic mode");
+		assertEquals(utc("2026-06-11T08:00:00Z"), durationEditedStart);
+		assertEquals(utc("2026-06-12T17:00:00Z"), durationEditedFinish);
+		assertTrue(durationEditedChildStart > initialChildStart, "second FS successor must recalculate after duration edit");
+		assertEquals(durationEditedChildFinish, durationEditedSummaryFinish, "summary P must roll up the dependent C finish");
+		assertTrue(fixture.dependency.getDependencyType() == DependencyType.FS
+			&& fixture.childDependency.getDependencyType() == DependencyType.FS, "both task links must be FS");
+		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency)
+			&& fixture.dependent.getPredecessorList().contains(fixture.childDependency), "both FS links must remain attached");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedTableSchedule(fixture, fixture.dependent, null, null);
+		assertRenderedTableSchedule(fixture, fixture.summary, null, null);
+		assertGanttDateHitsTask(fixture, fixture.successor, durationEditedStart);
+		assertGanttDateHitsTask(fixture, fixture.dependent, durationEditedChildStart);
+		assertGanttDateHitsTask(fixture, fixture.summary, fixture.summary.calculateRollupSpan().getStart());
+		assertGanttDateHitsTask(fixture, fixture.summary, fixture.summary.calculateRollupSpan().getFinish());
+
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
+		assertEquals(initialStart, fixture.successor.getStart(), "one duration Undo must restore successor start");
+		assertEquals(initialFinish, fixture.successor.getEnd(), "one duration Undo must restore successor finish");
+		assertEquals(initialChildStart, fixture.dependent.getStart(), "one duration Undo must restore C");
+		assertEquals(initialChildFinish, fixture.dependent.getEnd(), "one duration Undo must restore C finish");
+		assertEquals(initialSummaryFinish, fixture.summary.calculateRollupSpan().getFinish(), "one duration Undo must restore P");
+		assertTrue(!fixture.successor.isManuallyScheduled(), "duration Undo must preserve automatic mode");
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
+		assertEquals(durationEditedStart, fixture.successor.getStart(), "one duration Redo must restore successor start");
+		assertEquals(durationEditedFinish, fixture.successor.getEnd(), "one duration Redo must restore successor finish");
+		assertEquals(durationEditedChildStart, fixture.dependent.getStart(), "one duration Redo must restore C");
+		assertEquals(durationEditedChildFinish, fixture.dependent.getEnd(), "one duration Redo must restore C finish");
+		assertEquals(durationEditedSummaryFinish, fixture.summary.calculateRollupSpan().getFinish(), "one duration Redo must restore P");
+		assertEquals(twoDays, com.microproject.datatype.Duration.millis(fixture.successor.getDuration()));
+
+		// Microsoft specifies that an automatic successor follows its predecessor and its duration
+		// remains intact as the predecessor moves. This is document-derived compatibility evidence.
+		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
+		dragBarAndAssertSuccessor(fixture, true, true);
+		assertEquals(twoDays, fixture.successor.getDuration(), "Gantt drag must retain edited duration");
+		assertTrue(!fixture.successor.isManuallyScheduled(), "Gantt drag must retain automatic mode");
+		assertTrue(fixture.successor.getStart() > durationEditedStart,
+			"moving the predecessor later must move the automatic FS successor");
+		assertTrue(fixture.successor.getEnd() > durationEditedFinish,
+			"moving the predecessor later must move the automatic FS finish");
+		assertTrue(fixture.dependent.getStart() > durationEditedChildStart,
+			"moving the predecessor later must propagate through B to C");
+		assertEquals(fixture.dependent.getEnd(), fixture.summary.calculateRollupSpan().getFinish(),
+			"summary P must roll up the recalculated C finish after the predecessor drag");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedTableSchedule(fixture, fixture.dependent, null, null);
+		assertRenderedTableSchedule(fixture, fixture.summary, null, null);
+		assertGanttDateHitsTask(fixture, fixture.successor, fixture.successor.getStart());
+		assertGanttDateHitsTask(fixture, fixture.successor, fixture.successor.getEnd());
+		assertGanttDateHitsTask(fixture, fixture.dependent, fixture.dependent.getStart());
+		assertGanttDateHitsTask(fixture, fixture.dependent, fixture.dependent.getEnd());
+		assertGanttDateHitsTask(fixture, fixture.summary, fixture.summary.calculateRollupSpan().getStart());
+		assertGanttDateHitsTask(fixture, fixture.summary, fixture.summary.calculateRollupSpan().getFinish());
+	}
+
+	@Test
 	void robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(DependencyType.FS, true, false,
@@ -1276,12 +1376,20 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	private void dragBarAndAssertSuccessor(Fixture fixture, boolean verifyDragFeedback) throws Exception {
+		dragBarAndAssertSuccessor(fixture, verifyDragFeedback, false);
+	}
+
+	private void dragBarAndAssertSuccessor(Fixture fixture, boolean verifyDragFeedback, boolean alreadyVisible)
+			throws Exception {
 		long oldStart = fixture.predecessor.getStart();
 		long oldEnd = fixture.predecessor.getEnd();
 		long oldDuration = fixture.predecessor.getDuration();
 		long oldSuccessorStart = fixture.successor.getStart();
 		long oldSuccessorEnd = fixture.successor.getEnd();
-		showFixture(fixture);
+		long oldDependentStart = fixture.dependent == null ? 0L : fixture.dependent.getStart();
+		long oldDependentEnd = fixture.dependent == null ? 0L : fixture.dependent.getEnd();
+		long oldSummaryFinish = fixture.summary == null ? 0L : fixture.summary.calculateRollupSpan().getFinish();
+		if (!alreadyVisible) showFixture(fixture);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		SwingUtilities.invokeAndWait(() -> {
@@ -1359,10 +1467,21 @@ class GanttBarDateDragGuiAcceptanceTest {
 					+ " predecessor=" + fixture.predecessor.getStart() + ".." + fixture.predecessor.getEnd());
 			assertEquals(fixture.successor.getEffectiveWorkCalendar().adjustInsideCalendar(expected, false),
 				fixture.successor.getStart(), "ASAP successor must start at the next valid calendar time");
+			if (fixture.dependent != null) {
+				assertChainState(fixture, "after predecessor drag");
+				assertRenderedBarMatchesTask(fixture, fixture.successor);
+				assertRenderedBarMatchesTask(fixture, fixture.dependent);
+				assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+				assertRenderedTableSchedule(fixture, fixture.dependent, null, null);
+				assertRenderedTableSchedule(fixture, fixture.summary, null, null);
+			}
 			long movedStart = fixture.predecessor.getStart();
 			long movedEnd = fixture.predecessor.getEnd();
 			long movedSuccessorStart = fixture.successor.getStart();
 			long movedSuccessorEnd = fixture.successor.getEnd();
+			long movedDependentStart = fixture.dependent == null ? 0L : fixture.dependent.getStart();
+			long movedDependentEnd = fixture.dependent == null ? 0L : fixture.dependent.getEnd();
+			long movedSummaryFinish = fixture.summary == null ? 0L : fixture.summary.calculateRollupSpan().getFinish();
 			Rectangle movedPredecessorBar = barBounds(fixture, fixture.predecessor);
 			Rectangle movedSuccessorBar = barBounds(fixture, fixture.successor);
 			long predecessorId = fixture.predecessor.getUniqueId();
@@ -1380,6 +1499,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 			assertEquals(oldEnd, fixture.predecessor.getEnd(), "one Undo must restore predecessor finish");
 			assertEquals(oldSuccessorStart, fixture.successor.getStart(), "one Undo must restore FS successor start");
 			assertEquals(oldSuccessorEnd, fixture.successor.getEnd(), "one Undo must restore FS successor finish");
+			if (fixture.dependent != null) {
+				assertEquals(oldDependentStart, fixture.dependent.getStart(), "one drag Undo must restore C start");
+				assertEquals(oldDependentEnd, fixture.dependent.getEnd(), "one drag Undo must restore C finish");
+				assertEquals(oldSummaryFinish, fixture.summary.calculateRollupSpan().getFinish(), "one drag Undo must restore P");
+			}
 			assertTrue(fixture.predecessor.getSuccessorList().contains(fixture.dependency),
 				"Undo of a date drag must keep the FS link attached to the predecessor");
 			assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
@@ -1395,11 +1519,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 				"redrawn predecessor bar must return to its original position after Undo");
 			assertEquals(oldSuccessorBar, barBounds(fixture, fixture.successor),
 				"redrawn FS successor bar must return to its original position after Undo");
+			if (fixture.dependent != null) assertRenderedBarMatchesTask(fixture, fixture.dependent);
 			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
 			assertEquals(movedStart, fixture.predecessor.getStart(), "one Redo must restore dragged predecessor start");
 			assertEquals(movedEnd, fixture.predecessor.getEnd(), "one Redo must restore dragged predecessor finish");
 			assertEquals(movedSuccessorStart, fixture.successor.getStart(), "one Redo must restore FS successor start");
 			assertEquals(movedSuccessorEnd, fixture.successor.getEnd(), "one Redo must restore FS successor finish");
+			if (fixture.dependent != null) {
+				assertEquals(movedDependentStart, fixture.dependent.getStart(), "one drag Redo must restore C start");
+				assertEquals(movedDependentEnd, fixture.dependent.getEnd(), "one drag Redo must restore C finish");
+				assertEquals(movedSummaryFinish, fixture.summary.calculateRollupSpan().getFinish(), "one drag Redo must restore P");
+				assertChainState(fixture, "after drag Redo");
+			}
 			assertTrue(fixture.predecessor.getSuccessorList().contains(fixture.dependency),
 				"Redo must retain the FS link attached to the predecessor");
 			assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
@@ -1415,6 +1546,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 				"redrawn predecessor bar must return to the dragged position after Redo");
 			assertEquals(movedSuccessorBar, barBounds(fixture, fixture.successor),
 				"redrawn FS successor bar must return to its recalculated position after Redo");
+			if (fixture.dependent != null) {
+				assertRenderedBarMatchesTask(fixture, fixture.dependent);
+				assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+				assertRenderedTableSchedule(fixture, fixture.dependent, null, null);
+				assertRenderedTableSchedule(fixture, fixture.summary, null, null);
+			}
 
 			ByteArrayOutputStream saved = new ByteArrayOutputStream();
 			MpoFileImporter importer = new MpoFileImporter();
@@ -1432,6 +1569,27 @@ class GanttBarDateDragGuiAcceptanceTest {
 			assertEquals(movedEnd, reopenedPredecessor.getEnd(), "MPO reload must preserve dragged predecessor finish");
 			assertEquals(movedSuccessorStart, reopenedSuccessor.getStart(), "MPO reload must preserve FS successor start");
 			assertEquals(movedSuccessorEnd, reopenedSuccessor.getEnd(), "MPO reload must preserve FS successor finish");
+			if (fixture.dependent != null) {
+				long dependentId = fixture.dependent.getUniqueId();
+				long summaryId = fixture.summary.getUniqueId();
+				NormalTask reopenedDependent = reopened.getTaskList().stream().map(NormalTask.class::cast)
+					.filter(task -> task.getUniqueId() == dependentId).findFirst().orElseThrow();
+				NormalTask reopenedSummary = reopened.getTaskList().stream().map(NormalTask.class::cast)
+					.filter(task -> task.getUniqueId() == summaryId).findFirst().orElseThrow();
+				assertEquals(movedDependentStart, reopenedDependent.getStart(), "MPO reload must preserve C start");
+				assertEquals(movedDependentEnd, reopenedDependent.getEnd(), "MPO reload must preserve C finish");
+				assertEquals(movedSummaryFinish, reopenedSummary.calculateRollupSpan().getFinish(), "MPO reload must preserve P");
+				assertEquals(summaryId, reopenedDependent.getWbsParentTask().getUniqueId(),
+					"MPO reload must preserve the C-to-P hierarchy");
+				assertTrue(!reopenedSuccessor.isManuallyScheduled() && !reopenedDependent.isManuallyScheduled(),
+					"MPO reload must preserve automatic schedule modes");
+				Dependency reopenedChildLink = reopenedDependent.getPredecessorList().stream().map(Dependency.class::cast)
+					.filter(link -> ((NormalTask) link.getPredecessor()).getUniqueId() == successorId)
+					.findFirst().orElseThrow();
+				assertEquals(DependencyType.FS, reopenedChildLink.getDependencyType(), "MPO reload must preserve B-to-C FS link");
+				assertTrue(reopenedSuccessor.getSuccessorList().contains(reopenedChildLink),
+					"MPO reload must retain the reciprocal B-to-C link");
+			}
 			Dependency reopenedLink = reopenedSuccessor.getPredecessorList().stream()
 				.map(Dependency.class::cast)
 				.filter(link -> ((NormalTask) link.getPredecessor()).getUniqueId() == predecessorId)
@@ -1548,6 +1706,140 @@ class GanttBarDateDragGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> projectWindow.isShowing() && document[0].isShowing(),
 			title + " window did not become visible");
 		return document[0];
+	}
+
+	private void showChainFixture(Fixture fixture) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			frame = new JFrame("Automatic schedule dependency chain");
+			JComponent rootPane = frame.getRootPane();
+			rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+				.put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "EditTaskCell");
+			rootPane.getActionMap().put("EditTaskCell", new AbstractAction() {
+				@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+					fixture.sheet.editActiveCell();
+				}
+			});
+			JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+				new JScrollPane(fixture.sheet), new JScrollPane(gantt));
+			split.setResizeWeight(0.36);
+			frame.add(split);
+			frame.setPreferredSize(new Dimension(1200, 720));
+			frame.pack();
+			Rectangle usableBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			frame.setSize(Math.min(frame.getWidth(), usableBounds.width), Math.min(frame.getHeight(), usableBounds.height));
+			frame.setLocation(usableBounds.x + (usableBounds.width - frame.getWidth()) / 2,
+				usableBounds.y + (usableBounds.height - frame.getHeight()) / 2);
+			frame.setAlwaysOnTop(true);
+			frame.setVisible(true);
+		});
+	}
+
+	private static void clickCell(Robot robot, SpreadSheet sheet, int row, int column) throws Exception {
+		Rectangle[] bounds = new Rectangle[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle cell = sheet.getCellRect(row, column, true);
+			Point location = sheet.getLocationOnScreen();
+			bounds[0] = new Rectangle(location.x + cell.x, location.y + cell.y, cell.width, cell.height);
+		});
+		robot.mouseMove(bounds[0].x + bounds[0].width / 2, bounds[0].y + bounds[0].height / 2);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+	}
+
+	private static int findColumn(SpreadSheet sheet, String fieldId) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		for (int column = 0; column < model.getColumnCount(); column++) {
+			var field = model.getFieldInColumn(column);
+			if (field != null && fieldId.equals(field.getId())) return sheet.convertColumnIndexToView(column);
+		}
+		throw new IllegalArgumentException("Missing task-table field " + fieldId);
+	}
+
+	private static int findTaskRow(SpreadSheet sheet, String name) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		int nameColumn = -1;
+		for (int column = 0; column < model.getColumnCount(); column++) {
+			var field = model.getFieldInColumn(column);
+			if (field != null && field.isNameField()) nameColumn = column;
+		}
+		assertTrue(nameColumn >= 0, "task table has no Name column");
+		for (int row = 0; row < sheet.getRowCount(); row++) {
+			try {
+				if (name.equals(String.valueOf(model.getValueAt(row, nameColumn)))) return row;
+			} catch (RuntimeException ignored) {
+				// reserved rows past the final task do not have a model node
+			}
+		}
+		throw new AssertionError("Task row not found in the task table: " + name);
+	}
+
+	private static String cellText(SpreadSheet sheet, int row, int column) throws Exception {
+		String[] text = new String[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Component renderer = sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column);
+			text[0] = renderer instanceof javax.swing.JLabel label ? label.getText() : String.valueOf(renderer);
+		});
+		return text[0];
+	}
+
+	private void assertRenderedTableSchedule(Fixture fixture, NormalTask task, String expectedStart, String expectedFinish)
+			throws Exception {
+		int row = findTaskRow(fixture.sheet, task.getName());
+		int startColumn = findColumn(fixture.sheet, "Field.start");
+		int finishColumn = findColumn(fixture.sheet, "Field.finish");
+		var model = (SpreadSheetModel) fixture.sheet.getModel();
+		var startField = model.getFieldInColumn(fixture.sheet.convertColumnIndexToModel(startColumn));
+		var finishField = model.getFieldInColumn(fixture.sheet.convertColumnIndexToModel(finishColumn));
+		String startText = startField.getFormat(task).format(new java.util.Date(task.getStart()));
+		String finishText = finishField.getFormat(task).format(new java.util.Date(task.getEnd()));
+		assertTrue(cellText(fixture.sheet, row, startColumn).contains(expectedStart == null ? startText : expectedStart),
+			"task table Start must match the model date for " + task.getName());
+		assertTrue(cellText(fixture.sheet, row, finishColumn).contains(expectedFinish == null ? finishText : expectedFinish),
+			"task table Finish must match the model date for " + task.getName());
+	}
+
+	private void assertRenderedBarMatchesTask(Fixture fixture, NormalTask task) throws Exception {
+		assertGanttDateHitsTask(fixture, task, task.getStart());
+		assertGanttDateHitsTask(fixture, task, task.getEnd());
+	}
+
+	private void assertGanttDateHitsTask(Fixture fixture, NormalTask task, long taskDate) throws Exception {
+		Point datePoint = screenPointForTaskDate(fixture, taskDate);
+		Rectangle taskHandle = barBounds(fixture, task);
+		int[] localX = new int[1];
+		boolean[] hitsTask = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Point ganttLocation = gantt.getLocationOnScreen();
+			localX[0] = datePoint.x - ganttLocation.x;
+			int localY = taskHandle.y + taskHandle.height / 2 - ganttLocation.y;
+			for (int offset = -4; offset <= 4; offset++) {
+				GraphZone hit = gantt.getUI().getNodeAt(localX[0] + offset, localY);
+				if (hit != null && hit.getObject() instanceof GraphicNode node && node.getNode().getImpl() == task) {
+					hitsTask[0] = true;
+					return;
+				}
+			}
+		});
+		assertTrue(hitsTask[0], "Gantt bar does not hit the task at its table/model date: task=" + task.getName()
+			+ " date=" + taskDate + " localX=" + localX[0] + " tolerance=4px");
+	}
+
+	private static void assertChainState(Fixture fixture, String stage) {
+		assertFalse(fixture.successor.isManuallyScheduled(), stage + ": B must remain automatic");
+		assertFalse(fixture.dependent.isManuallyScheduled(), stage + ": C must remain automatic");
+		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency), stage + ": A-to-B FS link must remain");
+		assertTrue(fixture.dependent.getPredecessorList().contains(fixture.childDependency), stage + ": B-to-C FS link must remain");
+		long boundary = fixture.childDependency.calcForwardDependencyDate(
+			fixture.successor.getStart(), fixture.successor.getEnd(), true);
+		assertEquals(fixture.dependent.getEffectiveWorkCalendar().adjustInsideCalendar(boundary, false),
+			fixture.dependent.getStart(), stage + ": C must follow B's FS boundary");
+		assertEquals(fixture.dependent.getEnd(), fixture.summary.calculateRollupSpan().getFinish(),
+			stage + ": summary P must roll up C Finish");
+	}
+
+	private static long utc(String value) {
+		return java.time.Instant.parse(value).toEpochMilli();
 	}
 
 	private void prepareOutcomeDocument(Fixture fixture) throws Exception {
@@ -2216,6 +2508,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 
 	private Fixture createFixture(int dependencyType, boolean includeDependency, boolean assignPredecessor,
 			Long projectStart, Long predecessorStartOverride) throws Exception {
+		return createFixture(dependencyType, includeDependency, assignPredecessor, projectStart,
+			predecessorStartOverride, false);
+	}
+
+	private Fixture createFixture(int dependencyType, boolean includeDependency, boolean assignPredecessor,
+			Long projectStart, Long predecessorStartOverride, boolean includeChain) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("gui-gantt-date-drag", undo);
 		Project project = Project.createProject(pool, undo);
@@ -2226,6 +2524,16 @@ class GanttBarDateDragGuiAcceptanceTest {
 		}
 		NormalTask predecessor = task(project, "Drag predecessor", 3L);
 		NormalTask successor = task(project, "Drag successor", 1L);
+		NormalTask dependent = includeChain ? task(project, "Drag dependent C", 1L) : null;
+		NormalTask summary = includeChain ? task(project, "Summary P", 0L) : null;
+		if (includeChain) {
+			var taskModel = project.getTaskModel();
+			var summaryNode = taskModel.search(summary);
+			assertTrue(taskModel.relocate(List.of(taskModel.search(dependent)), summaryNode, 0,
+				com.microproject.node.model.NodeModel.SILENT), "C must be placed under summary P in the task hierarchy");
+			dependent.setWbsParent(summary);
+			summary.setWbsChildrenNodes(taskModel.getHierarchy().getChildren(summaryNode));
+		}
 		long predecessorStart = predecessorStartOverride != null ? predecessorStartOverride
 			: DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis();
 		predecessor.getCurrentSchedule().setStart(predecessorStart);
@@ -2238,6 +2546,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		}
 		Dependency dependency = includeDependency
 			? DependencyService.getInstance().newDependency(predecessor, successor, dependencyType, 0L, project) : null;
+		Dependency childDependency = includeChain
+			? DependencyService.getInstance().newDependency(successor, dependent, DependencyType.FS, 0L, project) : null;
 		project.recalculate();
 		final Fixture[] result = new Fixture[1];
 		SwingUtilities.invokeAndWait(() -> {
@@ -2251,7 +2561,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			gantt.setCoord(new CoordinatesConverter(project));
 			gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, "standard"));
 			gantt.updateSize();
-			result[0] = new Fixture(project, predecessor, successor, dependency, cache, projectStart != null);
+			result[0] = new Fixture(project, predecessor, successor, dependency, cache, projectStart != null,
+				sheet, dependent, summary, childDependency);
 		});
 		return result[0];
 	}
@@ -2293,5 +2604,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	private record Fixture(Project project, NormalTask predecessor, NormalTask successor, Dependency dependency,
-		NodeModelCache cache, boolean fridayFsFixture) { }
+		NodeModelCache cache, boolean fridayFsFixture, SpreadSheet sheet, NormalTask dependent,
+		NormalTask summary, Dependency childDependency) { }
 }
