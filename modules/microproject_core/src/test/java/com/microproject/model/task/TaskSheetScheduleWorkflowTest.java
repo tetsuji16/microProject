@@ -360,6 +360,25 @@ class TaskSheetScheduleWorkflowTest {
 	}
 
 	@Test
+	void startTypedAsADateOnlyOnATaskWithoutADurationEndsTheSameDay() throws Exception {
+		for (boolean manual : new boolean[] {false, true}) {
+			Project project = createProject();
+			project.setStart(gmt(8, 3, 8));
+			NormalTask task = createTask(project);
+			task.setManuallyScheduled(manual);
+			Field start = Configuration.getFieldFromId("Field.start");
+			Field finish = Configuration.getFieldFromId("Field.finish");
+
+			// no duration was entered: the default one day ends Tue 8/11 17:00, not Wed 8/12 08:00
+			start.setText(task, start.getFormat(task).format(new Date(gmt(8, 11, 0))), taskSheetContext());
+			assertEquals(gmt(8, 11, 8), task.getStart(), "manual=" + manual);
+			assertEquals(gmt(8, 11, 17), task.getEnd(), "manual=" + manual);
+			assertEquals(finish.getFormat(task).format(new Date(gmt(8, 11, 0))),
+					finish.getFormat(task).format(new Date(task.getEnd())), "manual=" + manual);
+		}
+	}
+
+	@Test
 	void finishTypedAfterADurationEditStartsOnTheFirstWorkingDay() throws Exception {
 		for (boolean manual : new boolean[] {false, true}) {
 			Project project = createProject();
