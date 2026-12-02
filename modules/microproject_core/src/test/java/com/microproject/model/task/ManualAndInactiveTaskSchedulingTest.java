@@ -246,18 +246,27 @@ class ManualAndInactiveTaskSchedulingTest {
 		AssignmentService.getInstance().newAssignment(child, resource, 1d, 0L, this);
 		project.recalculate();
 		long plannedWork = summary.getWork(null);
+		long plannedRemainingWork = summary.getRemainingWork(null);
 		double plannedCost = summary.getCost(null);
 		assertTrue(plannedWork > 0L);
+		assertTrue(plannedRemainingWork > 0L);
 		assertTrue(plannedCost > 0d);
 
 		var change = new TaskInactivationService().inactivate(List.of(child)).change();
 		assertEquals(0L, summary.getWork(null));
+		assertEquals(0L, summary.getRemainingWork(null));
 		assertEquals(0d, summary.getCost(null), 0.00001d);
 		assertEquals(plannedWork, child.getWork(null), "inactive task row keeps its historical assignment data");
+		assertEquals(plannedRemainingWork, child.getRemainingWork(null), "inactive task row keeps its remaining work");
 		assertEquals(plannedCost, child.getCost(null), 0.00001d);
 		change.undo();
 		assertEquals(plannedWork, summary.getWork(null));
+		assertEquals(plannedRemainingWork, summary.getRemainingWork(null));
 		assertEquals(plannedCost, summary.getCost(null), 0.00001d);
+
+		new TaskInactivationService().inactivate(List.of(child));
+		new TaskInactivationService().inactivate(List.of(summary));
+		assertEquals(plannedRemainingWork, summary.getRemainingWork(null), "inactive summary remains reportable");
 	}
 
 	private Project project() {

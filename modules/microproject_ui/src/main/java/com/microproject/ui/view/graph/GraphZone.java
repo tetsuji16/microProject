@@ -23,14 +23,15 @@
  *******************************************************************************/
 package com.microproject.ui.view.graph;
 
-
+/** Identifies the object and hit-test zone at a point in a graph view. */
 public class GraphZone {
 	protected Object object;
 	protected int zoneId;
-	public GraphZone(){
+	public GraphZone() {
 	}
-	public GraphZone(Object object){
-		this.object=object;
+
+	public GraphZone(Object object) {
+		this.object = object;
 	}
 	public Object getObject() {
 		return object;

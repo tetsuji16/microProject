@@ -1321,7 +1321,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 	public long remainingWork(long start, long end) {
 		if (isParentWithoutAssignments())
-			return TimeDistributedDataConsolidator.remainingWork(start, end, rollupValues(), false);
+			return TimeDistributedDataConsolidator.remainingWork(start, end, activeRollupValues(), false);
 		return ((TaskSnapshot) getCurrentSnapshot()).remainingWork(start, end);
 	}
 
@@ -1807,10 +1807,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return (Collection<? extends HasTimeDistributedData>) childrenToRollup();
 	}
 
-	@SuppressWarnings("unchecked")
 	private Collection<? extends HasTimeDistributedData> activeRollupValues() {
 		if (isInactiveTask()) return rollupValues(); // retain historical task-row totals
-		return (Collection<? extends HasTimeDistributedData>) childrenToRollup().stream()
+		return rollupValues().stream()
 			.filter(value -> !(value instanceof Task child) || !child.isInactiveTask()).toList();
 	}
 
