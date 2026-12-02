@@ -105,7 +105,7 @@ non-overlapping gesture family, not a second path to the same command.
 | `GlobalPreferences` registrations are undone | `everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval` |
 | Enter has one owner per dialog | `everyFlatLafDialogBoxDeclaresItsEnterDefaultButton` |
 | Each data surface keeps its reviewed mouse-listener count | `everyDataSurfaceKeepsItsReviewedMouseListenerCount` |
-| Corner popups use the shared press/release route | `cornerPopupsUseTheSharedPopupTriggerController` |
+| Corner popups use the shared press/release route | `everyPopupSurfaceUsesTheSharedPopupTriggerController` |
 | Gantt keeps its gesture-start test and one dispatch | `ganttPopupGestureSelectsOnPressAndLeavesDispatchToTheSharedController` |
 | Escape and F1 are declared only in `AbstractDialog`, through the shared binder | `dialogEscapeAndHelpAreDeclaredOnlyInAbstractDialog` |
 | This document names only classes that exist, and names every owner | `documentedInputRouteOwnersExist` |
@@ -127,22 +127,26 @@ is real but is not executed by either gate on every pull request.
 | Single Swing `ModernRibbonPanel` renderer (ADR-0002) | policy, no test | — | — |
 | One Graph wheel owner, no recursive registration | `UiInputArchitectureTest.mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer`, `GanttWheelZoomTest` | yes | yes |
 | Zero production `KeyListener` for command dispatch | `UiInputArchitectureTest.productionUiHasNoKeyListenerInputPath` | yes | — |
-| Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest`, `SpreadSheetCornerLifecycleTest` | yes | exists |
+| Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest`, `SpreadSheetCornerLifecycleTest`, `GraphInteractorLifecycleTest`, `SplittedViewLifecycleTest`, `ViewNodeModelCacheLifecycleTest` | yes | exists |
 | Ribbon tab / Alt key tip / button / menu / toolbar run the action once | `RibbonTabGuiAcceptanceTest`, `ClassicMenuRootPaneShortcutGuiAcceptanceTest`, `RibbonDialogCommandGuiAcceptanceTest` | — | exists |
 | Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest`, `SpreadSheetEditingBindingsTest` | bindings | U26 |
-| Row/cell/header selection, double-click info, right-click popup, header sort | `TaskTableGanttGridGuiAcceptanceTest` (`physicalCellAndColumnHeaderClicks...`, `physicalHeaderRightClick...`, `physicalRowHeaderPopup...`, `physicalCornerPreset...`), `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | — | two of the grid cases |
-| Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `GanttWheelZoomTest` (Ctrl wheel in/out, plain wheel no zoom, anchor), `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiers...`, `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | wheel zoom | wheel/drag/dependency |
+| Row/cell/header selection, double-click info, right-click popup, header sort | `SpreadSheetMouseInteractionTest` (selection, double-click, body and row-header popup press *and* release), `UiInputArchitectureTest.everyPopupSurfaceUsesTheSharedPopupTriggerController`, `TaskTableGanttGridGuiAcceptanceTest`, `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | unit press/release | header sort, row popup |
+| Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `GanttWheelZoomTest` (Ctrl wheel in/out, plain wheel no zoom, anchor, **both scale ends**), `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiers...`, `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | wheel zoom and both scale ends | wheel/drag/dependency |
 | F1 help, title search focus, dialog Enter/Esc/default button | `RibbonCtrlF1GuiAcceptanceTest`, `OfficeChromeSearchGuiAcceptanceTest`, `FlatUiSupportDialogBindingsGuiAcceptanceTest` | — | exists |
 | Two documents do not cross shortcuts/selection/focus/listeners | `TwoDocumentShortcutIsolationGuiAcceptanceTest` | — | yes |
 | Selection/Gantt survive redraw and save/reload | `FreshProcessMpoRestartGuiAcceptanceTest`, `RevisionedProjectionIndexGuiAcceptanceTest` | — | exists |
 
 Deliberately still open, so it is not mistaken for finished:
 
-- Gantt timescale zoom **clamping at the scale ends** has no explicit assertion:
-  `GanttWheelZoomTest` proves Ctrl+wheel zooms in and out and that plain wheel
-  does not, but never drives `canZoomIn()`/`canZoomOut()` to false and checks
-  the no-op. (`TeamPlannerCanvasTest` covers the equivalent for the Team
-  Planner canvas, which is a different component.)
+- The zoom-boundary assertion pins the observable contract, not one guard:
+  `GanttWheelZoomTest.ctrlWheelStopsAtBothScaleEndsWithoutChangingTheTimescale`
+  drives the real wheel route at both ends, but *both*
+  `ScrollPaneSynchronizer.performZoomStep` and `TimeScaleManager` clamp, so no
+  single-point edit can reach it. The redundancy is the property under test.
+- The column-header popup has no behavioral press/release test: unlike the sheet
+  body and the row header it builds and shows `SpreadSheetColumnMenu` itself, so
+  a headless test cannot observe the dispatch without a window. It is covered by
+  the static route guard only.
 - The GUI acceptance job runs a 20-test smoke leg, so the `exists` rows are not
   exercised on every pull request. #414's own exit condition requires the
   complete physical-route and locale/DPI gates on one final head.
@@ -165,4 +169,7 @@ Measured with `git diff --numstat` against `master` for
 The net line count is positive because the corner popup body moved into one
 named method. #414's "more removed than added" criterion is not met by these
 two pull requests; it is evaluated once the remaining duplicates are gone.
+
+A third pull request adds only test and documentation coverage (scale-end
+boundary, popup-surface route guard), so it does not change these numbers.
 

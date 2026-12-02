@@ -151,8 +151,7 @@ public class TimeScaleComponent extends JPanel {
 			if (clipping) g2.draw(new Line2D.Double(x1,h/2,x1,h)); //when scrolling pixel by pixel both lines are needed
 			g2.draw(new Line2D.Double(x2,h/2,x2,h));
 
-			String text=alternateDayLabel(interval.getText1(), interval.getStart1(), interval.getEnd1(),
-				Locale.getDefault(Locale.Category.FORMAT));
+			String text=formatCalendarLabel(interval.getText1(), interval.getStart1(), interval.getEnd1(), false);
 			LineMetrics metrics=font.getLineMetrics(text,context);
 			double bottomLabelX = x1 + 2;
 			double bottomLabelWidth = font.getStringBounds(text, context).getWidth();
@@ -169,8 +168,7 @@ public class TimeScaleComponent extends JPanel {
 				g2.setColor(lineColor);
 				if (clipping) g2.draw(new Line2D.Double(X1,0,X1,h/2));//when scrolling pixel by pixel both lines are needed
 				g2.draw(new Line2D.Double(X2,0,X2,h/2));
-				text=alternateMonthLabel(interval.getText2(), interval.getStart2(), interval.getEnd2(),
-					Locale.getDefault(Locale.Category.FORMAT));
+				text=formatCalendarLabel(interval.getText2(), interval.getStart2(), interval.getEnd2(), true);
 				metrics=font.getLineMetrics(text,context);
 				double topLabelX = X1 + 2;
 				double topLabelWidth = font.getStringBounds(text, context).getWidth();
@@ -190,6 +188,11 @@ public class TimeScaleComponent extends JPanel {
 	/** Returns whether a timescale label can be painted without colliding with its predecessor. */
 	static boolean canPaintLabel(double x, double width, double previousEnd) {
 		return width > 0.0d && x >= previousEnd + 4.0d;
+	}
+
+	public static String formatCalendarLabel(String label, long start, long end, boolean upper) {
+		Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+		return upper ? alternateMonthLabel(label, start, end, locale) : alternateDayLabel(label, start, end, locale);
 	}
 
 	static String alternateMonthLabel(String isoLabel, long startMillis, long endMillis, Locale locale) {
