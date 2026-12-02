@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -37,6 +38,9 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.TimeUnit;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -144,6 +148,61 @@ class NodeIndentEditTest {
 			.map(task -> ((NormalTask) task).getName()).toList());
 		assertEquals(model.getHierarchy().getRoot(), last.getParent());
 		assertEquals(parent, first.getParent());
+	}
+
+	@Test
+	void outdentKeepsBothSummaryDatesAndValidFinishStartDependency() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("outdent-summary-dates", undo), undo);
+		project.initialize(false, false);
+		NodeModel model = project.getTaskModel();
+		Node a = createNode(project, model, "A");
+		Node b = createNode(project, model, "B");
+		Node c = createNode(project, model, "C");
+		Node d = createNode(project, model, "D");
+		NormalTask taskB = (NormalTask) b.getImpl();
+		NormalTask taskC = (NormalTask) c.getImpl();
+		NormalTask taskD = (NormalTask) d.getImpl();
+		model.indent(List.of(b, c, d), 1, NodeModel.EVENT);
+
+		long start = project.getEffectiveWorkCalendar().adjustInsideCalendar(DateTime.midnightToday(), false);
+		taskB.getCurrentSchedule().setStart(start);
+		taskB.setDuration(Duration.getInstance(2.0d, TimeUnit.HOURS, project.getDurationDefaults()));
+		taskC.getCurrentSchedule().setStart(project.getEffectiveWorkCalendar().add(start, 3L * 24 * 60 * 60 * 1000, false));
+		taskC.setDuration(Duration.getInstance(6.0d, TimeUnit.HOURS, project.getDurationDefaults()));
+		taskC.setPercentComplete(0.5d);
+		taskD.getCurrentSchedule().setStart(project.getEffectiveWorkCalendar().add(start, 2L * 24 * 60 * 60 * 1000, false));
+		taskD.setDuration(Duration.getInstance(3.0d, TimeUnit.HOURS, project.getDurationDefaults()));
+		Dependency dependency = DependencyService.getInstance().newDependency(taskB, taskD,
+			DependencyType.Kind.FS, 0L, this, project);
+		project.recalculate();
+		assertTrue(taskD.getStart() >= taskB.getEnd(), "the setup FS link must be calendar-valid");
+		undo.clear();
+		long[] cLeafSchedule = leafSchedule(taskC);
+
+		model.indent(List.of(c), -1, NodeModel.EVENT | NodeModel.UNDO);
+
+		assertSame(model.getHierarchy().getRoot(), c.getParent());
+		assertSame(c, d.getParent());
+		assertTrue(((NormalTask) a.getImpl()).isWbsParent());
+		assertTrue(taskC.isWbsParent());
+		assertEquals(taskB.getStart(), ((NormalTask) a.getImpl()).getStart(), "A's remaining-child summary start");
+		assertEquals(taskB.getEnd(), ((NormalTask) a.getImpl()).getEnd(), "A's remaining-child summary finish");
+		assertEquals(taskD.getStart(), taskC.getStart(), "C's promoted summary start");
+		assertEquals(taskD.getEnd(), taskC.getEnd(), "C's promoted summary finish");
+		assertSame(dependency, taskD.getPredecessorList().findLeft(taskB), "the valid FS dependency must remain linked");
+		assertTrue(taskD.getStart() >= taskB.getEnd(), "the FS calendar constraint must remain satisfied");
+
+		undo.undo();
+		assertSame(a, c.getParent());
+		assertSame(a, d.getParent());
+		assertFalse(taskC.isWbsParent());
+		assertArrayEquals(cLeafSchedule, leafSchedule(taskC), "Undo must restore C's original leaf dates and duration");
+		assertEquals(Math.min(taskB.getStart(), Math.min(taskC.getStart(), taskD.getStart())),
+			((NormalTask) a.getImpl()).getStart(), "Undo must recalculate A's start from its restored children");
+		assertEquals(Math.max(taskB.getEnd(), Math.max(taskC.getEnd(), taskD.getEnd())),
+			((NormalTask) a.getImpl()).getEnd(), "Undo must recalculate A's finish from its restored children");
+		assertSame(dependency, taskD.getPredecessorList().findLeft(taskB), "Undo must preserve the valid FS dependency");
 	}
 
 	private static long[] leafSchedule(NormalTask task) {
