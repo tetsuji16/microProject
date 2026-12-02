@@ -47,6 +47,7 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonTableHeader;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.theme.ThemeManager;
 
 class SpreadsheetSelectionAppearanceTest {
 	private static final class PlainTable extends JTable {
@@ -64,23 +65,49 @@ class SpreadsheetSelectionAppearanceTest {
 	}
 
 	@Test
-	void cellUtilityPrefersEditingThenActiveThenSelectionBorders() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			LineBorder editing = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(true, true, true));
-			LineBorder active = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(false, true, true));
-			assertEquals(2, editing.getThickness());
-			assertEquals(1, active.getThickness());
-			assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), editing.getLineColor());
-			assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), active.getLineColor());
-			assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveSelectionBackground(null));
-			assertEquals(FlatUiSupport.spreadsheetBodyBackground(), CellUtility.resolveTableBackground(null, 4, false));
-			Color softened = CellUtility.resolveTableBackground(new Color(0x19, 0x24, 0x33), 4, false);
-			assertTrue(softened.getRed() > 0x19);
-			assertTrue(softened.getGreen() > 0x24);
-			assertTrue(softened.getBlue() > 0x33);
-			assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveTableBackground(new Color(0x19, 0x24, 0x33), 4, true));
-		});
-	}
+		void cellUtilityPrefersEditingThenActiveThenSelectionBorders() throws Exception {
+			boolean originalDark = ThemeManager.isDark();
+			try {
+				// Test with light theme
+				ThemeManager.applyTheme(false);
+				SwingUtilities.invokeAndWait(() -> {
+					LineBorder editing = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(true, true, true));
+					LineBorder active = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(false, true, true));
+					assertEquals(2, editing.getThickness());
+					assertEquals(1, active.getThickness());
+					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), editing.getLineColor());
+					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), active.getLineColor());
+					assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveSelectionBackground(null));
+					assertEquals(FlatUiSupport.spreadsheetBodyBackground(), CellUtility.resolveTableBackground(null, 4, false));
+					Color inputColor = new Color(0x19, 0x24, 0x33);
+					Color lightBodyBg = FlatUiSupport.spreadsheetBodyBackground();
+					Color expectedLightSoftened = SpreadsheetAppearanceSupport.soften(inputColor);
+					Color actualLightSoftened = CellUtility.resolveTableBackground(inputColor, 4, false);
+					assertEquals(expectedLightSoftened, actualLightSoftened);
+					assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveTableBackground(inputColor, 4, true));
+				});
+
+				// Test with dark theme
+				ThemeManager.applyTheme(true);
+				SwingUtilities.invokeAndWait(() -> {
+					LineBorder editing = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(true, true, true));
+					LineBorder active = assertInstanceOf(LineBorder.class, CellUtility.resolveCellBorder(false, true, true));
+					assertEquals(2, editing.getThickness());
+					assertEquals(1, active.getThickness());
+					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), editing.getLineColor());
+					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor(), active.getLineColor());
+					assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveSelectionBackground(null));
+					assertEquals(FlatUiSupport.spreadsheetBodyBackground(), CellUtility.resolveTableBackground(null, 4, false));
+					Color inputColor = new Color(0x19, 0x24, 0x33);
+					Color expectedDarkSoftened = SpreadsheetAppearanceSupport.soften(inputColor);
+					Color actualDarkSoftened = CellUtility.resolveTableBackground(inputColor, 4, false);
+					assertEquals(expectedDarkSoftened, actualDarkSoftened);
+					assertEquals(FlatUiSupport.spreadsheetRangeSelectionBackground(), CellUtility.resolveTableBackground(inputColor, 4, true));
+				});
+			} finally {
+				ThemeManager.applyTheme(originalDark);
+			}
+		}
 
 	@Test
 	void rowHeaderRendererUsesSelectedHeaderBackgroundAndActiveOutline() throws Exception {
