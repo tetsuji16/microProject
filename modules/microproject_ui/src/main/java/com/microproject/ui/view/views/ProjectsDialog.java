@@ -24,45 +24,48 @@
 package com.microproject.ui.view.views;
 
 import java.awt.Dimension;
-import java.awt.Frame;
 
 import javax.swing.JComponent;
 
+import com.microproject.i18n.Messages;
+import com.microproject.model.task.Portfolio;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.ButtonPanel;
 import com.microproject.ui.frame.GraphicManager;
-import com.microproject.model.task.Portfolio;
-import com.microproject.i18n.Messages;
 
-public class ProjectsDialog extends AbstractDialog{
+public class ProjectsDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1234142818258607810L;
 
 	private static ProjectsDialog instance = null;
-	private GraphicManager graphicManager =null;
+	private GraphicManager graphicManager = null;
 	private ProjectView projectView;
+
 	public static void show(GraphicManager graphicManager) {
 		if (instance == null) {
 			instance = new ProjectsDialog(graphicManager);
+			instance.setPreferredSize(new Dimension(800, 250));
 			instance.pack();
 			instance.setModal(false);
-    	}
+		}
 		instance.setLocationRelativeTo(graphicManager.getFrame());
 		instance.setVisible(true);
 	}
+
 	private ProjectsDialog(GraphicManager graphicManager) {
 		super(graphicManager.getFrame(), Messages.getString("File.projects"), false);
 		this.graphicManager = graphicManager;
 	}
+
 	@Override
 	public JComponent createContentPanel() {
 		Portfolio portfolio = graphicManager.getProjectFactory().getPortfolio();
 		projectView = new ProjectView(portfolio.getNodeModel(), portfolio);
-		instance.setPreferredSize(new Dimension(800,250));
 		return projectView;
 	}
+
+	@Override
 	public ButtonPanel createButtonPanel() {
 		return null;
 	}
-
 }
 
