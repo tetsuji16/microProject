@@ -1,26 +1,50 @@
 ## Summary
 
-- Issue: Refs #1736
-- What changed and why: Make fresh/default task-table headers readable on one line while retaining saved user width and wrap choices.
+- Issue: #1754
+- Closes #1754
+- What changed and why: Recalculate linked automatic task schedules after a Gantt bar move, keep whole-bar Duration intact, and restore the full project snapshot on Undo/Redo.
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_ui:test --tests "*SpreadSheetColumnHeaderWrapTest" --tests "*WorkspaceV2Test" --console=plain` → passed (included `SpreadsheetViewSupportTest` regression too; 3 suites)
-- [x] `.\gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL
-- [ ] `.\gradlew.bat :microproject_ui:guiTest --tests "*TaskTableGanttGridGuiAcceptanceTest.productionTaskColumnsReportReadableLayoutAtCommonWindowSizes" --tests "*TaskTableGanttGridGuiAcceptanceTest.physicalHeaderWrapGrowsTheHeaderRowKeepsGanttAlignedAndCanBeSwitchedOffFromThePopup" -PguiTestSuite=full -PguiTestLocale=ja --max-workers=1 --console=plain` → parent-owned Robot run pending
-- [ ] `.\gradlew.bat :microproject_ui:guiTest --tests "*TaskTableGanttGridGuiAcceptanceTest.productionTaskColumnsReportReadableLayoutAtCommonWindowSizes" --tests "*TaskTableGanttGridGuiAcceptanceTest.physicalHeaderWrapGrowsTheHeaderRowKeepsGanttAlignedAndCanBeSwitchedOffFromThePopup" -PguiTestSuite=full -PguiTestLocale=en --max-workers=1 --console=plain` → parent-owned Robot run pending
-- [x] `:microproject_ui:compileGuiTestJava` → BUILD SUCCESSFUL (47 existing warnings)
-- [x] `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → exit 0
-- [x] `git diff --check` is empty.
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` → BUILD SUCCESSFUL; 14 tests, 0 failures, 0 skips.
+- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
+- [x] `git diff --check` → no output.
 
 ## Completion criteria
 
-- [ ] 新規のガント・タスク シートと既定列を使う文書で、既定の見出しが一行で表示され、その文字列が初期列幅に収まる → production GUI assertion added; physical locale checks pending
-- [ ] 日本語と英語の GUI で、見出しの手動折り返しと幅調整が機能し、保存した列レイアウトを MPO 再読込で復元できる → parent-owned Robot/MPO run pending
-- [x] 修正前に新規の一行表示の回帰テストが失敗し、修正後に通る → red on baseline (`SpreadsheetViewSupportTest.java:55`), green after fix in focused test run
-- [x] UI テスト、テストインベントリ、差分の検証が通る → `:microproject_ui:test` BUILD SUCCESSFUL; inventory exit 0; diff check empty
-- [ ] PR の `build` と `GUI acceptance` が通る
+- [x] 自動スケジュールされた後続タスクを依存境界の前へドラッグしても、確定後の開始・終了が依存関係とカレンダーを満たし、リンクが残る（`GanttBarDateDragGuiAcceptanceTest`）→ `robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates` passed; dates remained at/after the FS boundary and the dependency remained attached.
+- [x] 同タスクを依存境界より後ろへドラッグすると、期間を保って移動できる → The Robot test moved the bar later and verified unchanged Duration.
+- [x] Robot 経路で表示、Undo/Redo、MPO 保存・再読込後の日時とリンクを確認する → The Robot test checked rendered dates, one Undo/Redo, and MPO reload of dates and dependency.
+- [x] 文書から導いた互換判断と Microsoft の出典が回帰テストに記録されている → Test rationale cites Microsoft's Project scheduling support page and labels the rule document-derived.
+- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` が成功する → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` が成功する → BUILD SUCCESSFUL; 14 GUI tests, 0 failures, 0 skips.
+- [ ] `build` と `GUI acceptance` が通る
+
+## Command contract
+
+- Command ID and user routes: Gantt task bar drag (`GanttInteractor` interval drag).
+- Selection / active-view / lock preconditions: One editable automatically scheduled task is selected in the active Gantt view; task and project are not read-only.
+- Model state before → after: Keep dependency links; resolve violating requested dates using dependency and calendar rules while preserving task duration.
+- Visible state before → after: The dragged bar and linked task bars display the resolved model dates.
+- Undo/Redo and save/reload requirement: One undo and redo restore exact dates and links; MPO save/reload preserves them.
+- Invalid-state feedback: Read-only or invalid drag remains rejected without changing model state.
+
+## Implementation
+
+- [x] I searched menu, ribbon, popup, shortcut, `GraphicManager`, `DocumentFrame`, and the underlying service for equivalent routes.
+- [x] Equivalent routes use one canonical selection resolver and command/mutation/Undo path.
+- [x] This patch removes or avoids duplicated responsibility; it is not a one-entry-point workaround.
+
+## Evidence
+
+- [x] Focused unit/contract test: `TaskLinkAndBarScheduleTransitionsTest` passed; Core/UI suites passed.
+- [x] Real Robot route test: `GanttBarDateDragGuiAcceptanceTest` passed, 14 tests.
+- [x] Undo/Redo verified: The new Robot regression and existing schedule tests verify one-step restoration.
+- [x] Save/reload verified: The Robot regression saves and reloads MPO and checks dates and dependency.
+- [x] Japanese/English and 100/125/150% visual check: not applicable; no layout or rendering style changed.
+- [x] `git diff --check` and diff/status review completed.
 
 ## Risk / remaining work
 
-- Keep `Refs #1736` until the parent-owned Japanese/English physical GUI and MPO save/reload routes pass; then update the PR body and close the issue.
+- Microsoft compatibility behavior is derived from linked Microsoft support documentation; no Microsoft Project desktop measurement was performed.
+- Required `build` and `GUI acceptance` checks remain for CI.

@@ -2023,6 +2023,20 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		assignParentActualDatesFromChildren();
 	}
 
+	/** Moves a Gantt task bar by its requested start while retaining its work duration. */
+	public void moveIntervalPreservingDuration(Object eventSource, long start, long end,
+			ScheduleInterval oldInterval, boolean isChild) {
+		if (isChild || isMilestone() || isWbsParent() || isExternal() || isSubproject() || hasRealAssignments()) {
+			moveInterval(eventSource, start, end, oldInterval, isChild);
+			return;
+		}
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		long newStart = calendar.adjustInsideCalendar(start, false);
+		long duration = getDuration();
+		long newEnd = duration == 0L ? newStart : calendar.add(newStart, duration, true);
+		moveInterval(eventSource, newStart, newEnd, oldInterval, false);
+	}
+
 
 	public void split(Object eventSource, long from, long to) {
 		split(eventSource, from, to, false);

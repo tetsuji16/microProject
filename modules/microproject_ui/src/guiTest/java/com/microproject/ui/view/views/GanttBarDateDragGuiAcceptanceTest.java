@@ -712,6 +712,100 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(DependencyType.FS, true, false,
+			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
+		fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		fixture.project.recalculate();
+		long originalStart = fixture.successor.getStart();
+		long originalEnd = fixture.successor.getEnd();
+		long duration = fixture.successor.getDuration();
+		assertFalse(fixture.successor.isManuallyScheduled(), "fixture must use automatic scheduling");
+		long dependencyBoundary = fixture.dependency.calcForwardDependencyDate(
+			fixture.predecessor.getStart(), fixture.predecessor.getEnd(), true);
+		// Microsoft documents that automatically scheduled dates account for links and calendars.
+		// The drag expectation below is derived from that contract, not measured against MSP.
+		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot);
+		Rectangle originalBar = barBounds(fixture, fixture.successor);
+		Point dragStart = new Point(originalBar.x + originalBar.width / 2, originalBar.y + originalBar.height / 2);
+		long dragStartDate = fixture.successor.getStart()
+			+ (fixture.successor.getEnd() - fixture.successor.getStart()) / 2L;
+		assertRenderedDateMapping(fixture, fixture.successor, dragStartDate, dragStart,
+			"FS successor drag");
+		long targetStart = fixture.successor.getEffectiveWorkCalendar().add(fixture.successor.getStart(),
+			4L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), false);
+		int delta = (int) Math.round(gantt.getCoord().toX(targetStart) - gantt.getCoord().toX(fixture.successor.getStart()));
+		assertTrue(delta > 0, "Gantt date axis must map a later start to a positive pixel delta");
+		Point dragEnd = new Point(dragStart.x + delta, dragStart.y);
+		assertTrue(viewportScreenBounds((javax.swing.JViewport) SwingUtilities.getAncestorOfClass(
+			javax.swing.JViewport.class, gantt)).contains(dragEnd),
+			"the physical destination must remain in the Gantt viewport: " + dragEnd);
+		dragWholeBar(robot, fixture.successor, dragStart, dragEnd);
+
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() > originalStart,
+			"Gantt must commit the physically requested move of an automatically scheduled FS successor; requestedStart="
+				+ targetStart + " actualStart=" + fixture.successor.getStart() + " originalStart=" + originalStart
+				+ " press=" + dragStart + " release=" + dragEnd);
+		assertTrue(fixture.successor.getStart() >= dependencyBoundary,
+			"Gantt commit must not leave the automatically scheduled FS successor before its dependency boundary");
+		assertEquals(duration, fixture.successor.getDuration(), "whole-bar move must preserve duration");
+		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
+			"drag must preserve the FS dependency");
+		assertEquals(fixture.successor.getStart(), fixture.successor.getCurrentSchedule().getStart(),
+			"the visible bar must match the resolved schedule start");
+
+		long movedLaterStart = fixture.successor.getStart();
+		long movedLaterEnd = fixture.successor.getEnd();
+		Rectangle movedLaterBar = barBounds(fixture, fixture.successor);
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
+		assertEquals(originalStart, fixture.successor.getStart(), "one Undo must restore successor start");
+		assertEquals(originalEnd, fixture.successor.getEnd(), "one Undo must restore successor finish");
+		assertEquals(originalBar, barBounds(fixture, fixture.successor), "Undo must redraw the original successor bar");
+		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
+		assertEquals(movedLaterStart, fixture.successor.getStart(), "one Redo must restore successor start");
+		assertEquals(movedLaterEnd, fixture.successor.getEnd(), "one Redo must restore successor finish");
+		assertEquals(movedLaterBar, barBounds(fixture, fixture.successor), "Redo must redraw the moved successor bar");
+
+		Rectangle bar = barBounds(fixture, fixture.successor);
+		Point currentBarCenter = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
+		long currentCenterDate = fixture.successor.getStart()
+			+ (fixture.successor.getEnd() - fixture.successor.getStart()) / 2L;
+		long requestedEarlierCenter = dependencyBoundary
+			- 5L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		int earlierDelta = (int) Math.round(gantt.getCoord().toX(requestedEarlierCenter)
+			- gantt.getCoord().toX(currentCenterDate));
+		Point beforeBoundary = new Point(currentBarCenter.x + earlierDelta, currentBarCenter.y);
+		assertTrue(taskDateAt(beforeBoundary) < dependencyBoundary,
+			"second drag must request a date before the FS dependency boundary: mapped="
+				+ taskDateAt(beforeBoundary) + " boundary=" + dependencyBoundary + " target=" + requestedEarlierCenter
+				+ " point=" + beforeBoundary + " currentCenter=" + currentCenterDate);
+		dragWholeBar(robot, fixture.successor, currentBarCenter, beforeBoundary);
+		robot.waitForIdle();
+		assertTrue(fixture.successor.getStart() >= dependencyBoundary,
+			"a backward drag must resolve at or after the FS dependency boundary");
+		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
+			"backward drag must keep the FS dependency");
+
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		MpoFileImporter importer = new MpoFileImporter();
+		assertTrue(importer.saveProject(fixture.project, saved), "linked task dates must be serializable");
+		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		assertTrue(reopened != null, "MPO must reopen the moved linked task");
+		reopened.recalculate();
+		NormalTask reopenedSuccessor = reopened.getTaskList().stream().map(NormalTask.class::cast)
+			.filter(task -> task.getUniqueId() == fixture.successor.getUniqueId()).findFirst().orElseThrow();
+		assertEquals(fixture.successor.getStart(), reopenedSuccessor.getStart(), "MPO reload must preserve resolved start");
+		assertEquals(fixture.successor.getEnd(), reopenedSuccessor.getEnd(), "MPO reload must preserve resolved finish");
+		assertFalse(reopenedSuccessor.getPredecessorList().isEmpty(), "MPO reload must preserve the dependency");
+	}
+
+	@Test
 	void robotDragMovesBarAndRecalculatesFfSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(DependencyType.FF);
@@ -1184,6 +1278,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 	private void dragBarAndAssertSuccessor(Fixture fixture, boolean verifyDragFeedback) throws Exception {
 		long oldStart = fixture.predecessor.getStart();
 		long oldEnd = fixture.predecessor.getEnd();
+		long oldDuration = fixture.predecessor.getDuration();
 		long oldSuccessorStart = fixture.successor.getStart();
 		long oldSuccessorEnd = fixture.successor.getEnd();
 		showFixture(fixture);
@@ -1207,22 +1302,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long twoDays = 2L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
 		int delta = (int) Math.round(gantt.getCoord().toW(twoDays));
 		assertTrue(delta > 0, "Gantt scale must produce a positive drag distance");
-		robot.mouseMove(bar.x + Math.max(2, bar.width / 2), bar.y + bar.height / 2);
-		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-		int targetX = bar.x + Math.max(2, bar.width / 2) + delta;
-		int targetY = bar.y + bar.height / 2;
 		int startX = bar.x + Math.max(2, bar.width / 2);
-		try {
-			for (int step = 1; step <= 8; step++) {
-				robot.mouseMove(startX + (targetX - startX) * step / 8, targetY);
-				if (verifyDragFeedback && step == 4)
-					GuiAcceptanceSupport.await(GanttBarDateDragGuiAcceptanceTest::hasVisibleDragFeedback,
-						"moving a Gantt bar while pressed must show its localized start/finish tooltip");
-			}
-		} finally {
-			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-			robot.waitForIdle();
-		}
+		int targetX = startX + delta;
+		int targetY = bar.y + bar.height / 2;
+		dragWholeBar(robot, fixture.predecessor, new Point(startX, targetY), new Point(targetX, targetY),
+			verifyDragFeedback);
 		GuiAcceptanceSupport.await(() -> fixture.predecessor.getStart() > oldStart,
 			"Gantt bar drag did not move the predecessor: oldStart=" + oldStart
 				+ " actual=" + fixture.predecessor.getStart() + " delta=" + delta
@@ -1261,21 +1345,20 @@ class GanttBarDateDragGuiAcceptanceTest {
 					+ " fixtureLatestFinish=" + fixtureLatestFinish);
 		} else if (fixture.dependency.getDependencyType() == DependencyType.FS && fixture.fridayFsFixture) {
 			long expected = fixture.dependency.calcForwardDependencyDate(fixture.predecessor.getStart(), fixture.predecessor.getEnd(), true);
-			java.util.Calendar fridaySeventeen = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 12);
-			fridaySeventeen.set(java.util.Calendar.HOUR_OF_DAY, 17);
-			java.util.Calendar mondayEight = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 15);
-			mondayEight.set(java.util.Calendar.HOUR_OF_DAY, 8);
-			// Microsoft defines FS as a minimum start boundary; task calendars move
-			// an ASAP successor to the next available work time. Here Friday 17:00
-			// therefore schedules Monday 08:00. This is document-derived, not MSP-measured.
+			long expectedFinish = fixture.predecessor.getEffectiveWorkCalendar().add(
+				fixture.predecessor.getStart(), oldDuration, true);
+			// Microsoft defines whole-bar moves as preserving duration; FS is a
+			// minimum start boundary, then the successor calendar finds its next
+			// working instant. This is document-derived, not MSP-measured.
 			// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
-			assertEquals(fridaySeventeen.getTimeInMillis(), fixture.predecessor.getEnd(),
-				"dragged predecessor must finish Friday at the Standard workday end");
+			assertEquals(oldDuration, fixture.predecessor.getDuration(), "whole-bar drag must keep predecessor duration");
+			assertEquals(expectedFinish, fixture.predecessor.getEnd(),
+				"dragged predecessor Finish must follow its moved Start and preserved duration");
 			assertTrue(fixture.successor.getStart() >= expected,
 				"FS successor must not start before the predecessor finish: boundary=" + expected
 					+ " predecessor=" + fixture.predecessor.getStart() + ".." + fixture.predecessor.getEnd());
-			assertEquals(mondayEight.getTimeInMillis(), fixture.successor.getStart(),
-				"Standard-calendar ASAP successor must start Monday after Friday's finish boundary");
+			assertEquals(fixture.successor.getEffectiveWorkCalendar().adjustInsideCalendar(expected, false),
+				fixture.successor.getStart(), "ASAP successor must start at the next valid calendar time");
 			long movedStart = fixture.predecessor.getStart();
 			long movedEnd = fixture.predecessor.getEnd();
 			long movedSuccessorStart = fixture.successor.getStart();
@@ -1703,14 +1786,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	private Rectangle taskBarScreenBounds(Fixture fixture) throws Exception {
+		return taskBarScreenBounds(fixture, fixture.predecessor);
+	}
+
+	private Rectangle taskBarScreenBounds(Fixture fixture, NormalTask task) throws Exception {
 		Rectangle[] result = new Rectangle[1];
 		SwingUtilities.invokeAndWait(() -> {
 			var projection = fixture.cache.getVisibleNodes().getProjectionIndex();
 			for (int row = 0; row < projection.size(); row++) {
 				GraphicNode node = projection.nodeAt(row);
-				if (node.getNode().getImpl() != fixture.predecessor) continue;
-				int left = (int)Math.round(gantt.getCoord().toX(fixture.predecessor.getStart()));
-				int right = (int)Math.round(gantt.getCoord().toX(fixture.predecessor.getEnd()));
+				if (node.getNode().getImpl() != task) continue;
+				int left = (int)Math.round(gantt.getCoord().toX(task.getStart()));
+				int right = (int)Math.round(gantt.getCoord().toX(task.getEnd()));
 				int top = (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
 					+ node.getGanttShapeOffset());
 				int height = (int)Math.ceil(node.getGanttShapeHeight());
@@ -1730,6 +1817,40 @@ class GanttBarDateDragGuiAcceptanceTest {
 		for (int step = 1; step <= 8; step++)
 			robot.mouseMove(start.x + (end.x - start.x) * step / 8,
 				start.y + (end.y - start.y) * step / 8);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+	}
+
+	private void dragWholeBar(Robot robot, NormalTask expectedTask, Point start, Point end) throws Exception {
+		dragWholeBar(robot, expectedTask, start, end, false);
+	}
+
+	private void dragWholeBar(Robot robot, NormalTask expectedTask, Point start, Point end, boolean verifyDragFeedback)
+			throws Exception {
+		robot.mouseMove(start.x, start.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				Field stateField = GraphInteractor.class.getDeclaredField("state");
+				stateField.setAccessible(true);
+				Field barMoveField = GraphInteractor.class.getDeclaredField("BAR_MOVE");
+				barMoveField.setAccessible(true);
+				Object selected = gantt.getInteractor().getSelectedObject();
+				assertEquals(barMoveField.getInt(null), stateField.getInt(gantt.getInteractor()),
+					"the press must resolve to a whole-bar move, not a resize handle");
+				assertTrue(selected instanceof GraphicNode node && node.getNode().getImpl() == expectedTask,
+					"the pressed bar must belong to the intended task");
+			} catch (ReflectiveOperationException failure) {
+				throw new AssertionError("Could not inspect the Gantt drag target", failure);
+			}
+		});
+		for (int step = 1; step <= 8; step++) {
+			robot.mouseMove(start.x + (end.x - start.x) * step / 8, start.y);
+			if (verifyDragFeedback && step == 4)
+				GuiAcceptanceSupport.await(GanttBarDateDragGuiAcceptanceTest::hasVisibleDragFeedback,
+					"moving a Gantt bar while pressed must show its localized start/finish tooltip");
+		}
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 	}
@@ -1858,6 +1979,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 
 	private void assertRenderedDateMapping(Fixture fixture, long requestedDate, Point screenPoint, String gesture)
 			throws Exception {
+		assertRenderedDateMapping(fixture, fixture.predecessor, requestedDate, screenPoint, gesture);
+	}
+
+	private void assertRenderedDateMapping(Fixture fixture, NormalTask expectedTask, long requestedDate,
+			Point screenPoint, String gesture) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			Point local = new Point(screenPoint);
 			SwingUtilities.convertPointFromScreen(local, gantt);
@@ -1867,7 +1993,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 			for (int candidateRow = 0; candidateRow < cache.getSize(); candidateRow++) {
 				Object entry = cache.getElementAt(candidateRow);
 				if (!(entry instanceof GraphicNode candidate)) continue;
-				if (candidate.getNode().getImpl() == fixture.predecessor) {
+				if (candidate.getNode().getImpl() == expectedTask) {
 					target = candidate;
 					row = candidateRow;
 					break;
@@ -1875,20 +2001,20 @@ class GanttBarDateDragGuiAcceptanceTest {
 			}
 			GraphZone hit = gantt.getUI().getNodeAt(local.x, local.y);
 			GraphicNode hitNode = hit != null && hit.getObject() instanceof GraphicNode node ? node : null;
-			int left = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(fixture.predecessor.getStart()));
-			int right = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(fixture.predecessor.getEnd()));
+			int left = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getStart()));
+			int right = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getEnd()));
 			int top = target == null ? -1 : (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
 				+ target.getGanttShapeOffset());
 			int height = target == null ? 0 : (int)Math.ceil(target.getGanttShapeHeight());
 			Rectangle renderedBounds = target == null ? new Rectangle() : new Rectangle(left, top,
 				Math.max(1, right - left), Math.max(1, height));
-			boolean expectedTaskHit = hitNode != null && hitNode.getNode().getImpl() == fixture.predecessor;
-		if (target == null || !expectedTaskHit || !renderedBounds.contains(local))
+			boolean taskHit = hitNode != null && hitNode.getNode().getImpl() == expectedTask;
+			if (target == null || !taskHit || !renderedBounds.contains(local))
 				throw new AssertionError(gesture + " point must hit the rendered target task bar: date=" + requestedDate
 					+ " screen=" + screenPoint + " local=" + local + " hit=" + hit + " hitObject="
 					+ (hit == null ? null : hit.getObject()) + " hitTaskId="
 					+ (hitNode == null ? null : ((com.microproject.model.task.Task)hitNode.getNode().getImpl()).getUniqueId())
-					+ " expectedTaskId=" + fixture.predecessor.getUniqueId() + " row=" + row
+					+ " expectedTaskId=" + expectedTask.getUniqueId() + " row=" + row
 					+ " renderedBounds=" + renderedBounds);
 			long mappedDate = (long)gantt.getCoord().toTime(local.x);
 			long onePixelDuration = Math.max(1L, Math.round(gantt.getCoord().toDuration(1.0d)));
