@@ -47,6 +47,7 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
 import com.microproject.ui.view.views.CriticalChainGraphPanel;
 import com.microproject.model.resource.Resource;
@@ -54,9 +55,12 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.util.UiServices;
+import com.microproject.util.Environment;
 
 /**
  * Non-headless regression coverage for the CCPM result windows.  The analysis
@@ -105,7 +109,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		service.apply(project, null, settings);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
-		CriticalChainStatusDialogBox dialog = openStatusDialog(project, robot);
+		DockableProjectToolView dialog = openEmbeddedNetwork(project, robot, false);
 		click(robot, findButton(dialog, "CSV"));
 		GuiAcceptanceSupport.await(() -> visibleFileChooser() != null, "CCPM CSV export did not open the shared chooser");
 		Window csvChooser = visibleFileChooser();
@@ -148,11 +152,10 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		click(robot, findCancelButton(cancelledCsvChooser));
 		GuiAcceptanceSupport.await(() -> visibleFileChooser() == null, "CCPM CSV Cancel did not close the shared chooser");
 		assertFalse(Files.exists(exportDirectory.resolve("cancelled-report.csv")), "cancel must not create a CSV report");
-		SwingUtilities.invokeAndWait(dialog::dispose);
 	}
 
 	@Test
-	void appliedProjectShowsNetworkGraphAndBufferChartInVisibleDialogs() throws Exception {
+	void appliedProjectShowsNetworkInTheDocumentAndBufferChartInADialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM dialog coverage.");
 		Project project = newProjectWithTasks();
 		CriticalChainService service = new CriticalChainService();
@@ -161,7 +164,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		service.apply(project, null, settings);
 		assertFalse(service.analysis(project).criticalTaskIds().isEmpty(), "fixture must create a cached critical-chain analysis");
 
-		assertDialogShows(project, CriticalChainStatusDialogBox.Surface.NETWORK, CriticalChainGraphPanel.class);
+		assertCriticalChainNetworkUsesDocumentView(project, true);
 		assertDialogShows(project, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
 	}
 
@@ -181,51 +184,130 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			"reloaded MPO must retain enabled CCPM settings");
 		assertTrue(service.findBaseline(restored) != null, "reloaded MPO must retain the CCPM baseline");
 
-		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.NETWORK, CriticalChainGraphPanel.class);
+		assertCriticalChainNetworkUsesDocumentView(restored, false);
 		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
 	}
 
 	@Test
-	void unconfiguredNetworkOffersPhysicalRouteToCcpmSettings() throws Exception {
-		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM dialog coverage.");
+	void unconfiguredNetworkViewKeepsConfigureInTheDocumentAfterCancel() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM document-view coverage.");
 		Project project = newProjectWithTasks();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-		observer = new DialogObserver();
-		observer.open(project, robot);
-		observer.show(project, CriticalChainStatusDialogBox.Surface.NETWORK);
-		CriticalChainStatusDialogBox dialog = observer.awaitDialog();
-		GuiAcceptanceSupport.await(dialog::isActive, "CCPM result dialog did not become active");
-		SwingUtilities.invokeAndWait(() -> { dialog.setAlwaysOnTop(true); dialog.toFront(); dialog.requestFocus(); });
-		AbstractButton configure = findButton(dialog, UsabilityStrings.text("ccpm.configure"));
-		assertTrue(configure != null && configure.isShowing(),
-			"An unconfigured CCPM view must expose a visible settings/apply button");
+		DockableProjectToolView activeView = openEmbeddedNetwork(project, robot, false);
+		AbstractButton configure = findButton(activeView, UsabilityStrings.text("ccpm.configure"));
+		assertTrue(configure != null && configure.isShowing(), "unconfigured network must expose Configure in the document");
+		click(robot, configure);
+		GuiAcceptanceSupport.await(() -> findResourceLevelingDialog() != null, "Configure did not open CCPM settings");
+		ResourceLevelingDialogBox settings = findResourceLevelingDialog();
+		click(robot, findButton(settings, UsabilityStrings.text("common.close")));
+		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "closing CCPM settings did not return to the network view");
+		assertTrue(findButton(activeView, UsabilityStrings.text("ccpm.configure")).isShowing(),
+			"the unconfigured network must retain Configure after settings cancel");
+		assertTrue(labelVisible(activeView, UsabilityStrings.text("ccpm.noAppliedPlan")),
+			"the document view must continue to report that no Critical Chain plan is applied");
+		observer.close();
+		observer = null;
+	}
 
-		Rectangle bounds = new Rectangle();
+	private void assertCriticalChainNetworkUsesDocumentView(Project project, boolean viaRibbon) throws Exception {
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		DockableProjectToolView view = openEmbeddedNetwork(project, robot, viaRibbon);
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(view, CriticalChainGraphPanel.class),
+			"the embedded Critical Chain view did not render its graph");
+		assertEquals(MenuActionConstants.ACTION_CCPM_NETWORK, view.getViewName());
+		assertEquals(0, findVisibleStatusDialogCount(), "the network route must not open a floating status window");
+		assertTrue(view.getComponents().length > 0, "the active document must own the graph view");
+		if (viaRibbon)
+			click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonWBS"));
+		else
+			SwingUtilities.invokeAndWait(() -> frame.activateView(MenuActionConstants.ACTION_WBS));
+		assertEquals(MenuActionConstants.ACTION_WBS, getActiveViewName(frame), "WBS must remain reachable from the document");
+		SwingUtilities.invokeAndWait(() -> frame.activateView(MenuActionConstants.ACTION_GANTT));
+		assertEquals(MenuActionConstants.ACTION_GANTT, getActiveViewName(frame), "Gantt must remain reachable from the document");
+		if (viaRibbon)
+			assertNetworkAnalysisIsDocumentSpecific(frame, view);
+		observer.close();
+		observer = null;
+	}
+
+	private void assertNetworkAnalysisIsDocumentSpecific(DocumentFrame firstFrame, DockableProjectToolView firstView)
+			throws Exception {
+		Project secondProject = newProjectWithTasks();
+		AtomicReference<DocumentFrame> secondFrame = new AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
-			java.awt.Point location = configure.getLocationOnScreen();
-			bounds.setBounds(location.x, location.y, configure.getWidth(), configure.getHeight());
-			java.awt.Point local = new java.awt.Point(location);
-			SwingUtilities.convertPointFromScreen(local, dialog);
-			if (SwingUtilities.getDeepestComponentAt(dialog, local.x + configure.getWidth() / 2, local.y + configure.getHeight() / 2) != configure)
-				throw new AssertionError("CCPM configure button must be the physical hit target");
+			secondFrame.set(observer.graphicManager.addProjectFrame(secondProject));
+			secondFrame.get().activateView(MenuActionConstants.ACTION_CCPM_NETWORK);
 		});
-		robot.waitForIdle();
-		robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		robot.waitForIdle();
-		GuiAcceptanceSupport.await(() -> findResourceLevelingDialog() != null,
-			"CCPM settings must open from the empty network view");
-		ResourceLevelingDialogBox settingsDialog = findResourceLevelingDialog();
-		assertTrue(settingsDialog != null && settingsDialog.isVisible(),
-			"CCPM settings dialog must be visible after the physical click");
-		SwingUtilities.invokeAndWait(settingsDialog::dispose);
-		GuiAcceptanceSupport.await(() -> findVisibleStatusDialogCount() > 0,
-			"The original CCPM result surface must return after settings are closed");
+		DockableProjectToolView secondView = secondFrame.get().getCriticalChainNetworkView();
+		assertTrue(labelVisible(secondView, UsabilityStrings.text("ccpm.noAppliedPlan")),
+			"the second document must show its own unapplied state");
+		assertFalse(visibleComponentExists(secondView, CriticalChainGraphPanel.class),
+			"the second document must not display the first project's graph");
 		SwingUtilities.invokeAndWait(() -> {
-			for (Window window : Window.getWindows())
-				if (window instanceof CriticalChainStatusDialogBox) window.dispose();
+			observer.graphicManager.activateDocumentWindow(firstFrame);
+			firstFrame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK);
 		});
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(firstView, CriticalChainGraphPanel.class),
+			"returning to the first document must restore its own network");
+	}
+
+	private DockableProjectToolView openEmbeddedNetwork(Project project, Robot robot, boolean viaRibbon) throws Exception {
+		observer = new DialogObserver();
+		boolean previousRibbonUi = Environment.isRibbonUI();
+		try {
+			if (viaRibbon) Environment.setRibbonUI(true);
+			observer.open(project, robot);
+			if (viaRibbon) {
+				String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+				click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
+				click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonCCPMNetwork"));
+			} else {
+				robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+				robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+				robot.keyPress(java.awt.event.KeyEvent.VK_N);
+				robot.keyRelease(java.awt.event.KeyEvent.VK_N);
+				robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+				robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			}
+		} finally {
+			Environment.setRibbonUI(previousRibbonUi);
+		}
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		GuiAcceptanceSupport.await(() -> isDockableActive(frame),
+			"the Critical Chain command did not activate a view in the current document");
+		AtomicReference<DockableProjectToolView> view = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> view.set((DockableProjectToolView) frame.getActiveTopView()));
+		return view.get();
+	}
+
+	private static boolean isDockableActive(DocumentFrame frame) {
+		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(frame.getActiveTopView()
+				instanceof DockableProjectToolView));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the active document view", exception);
+		}
+		return result.get().booleanValue();
+	}
+
+	private static boolean labelVisible(java.awt.Container container, String text) {
+		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(findLabel(container, text)));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the Critical Chain view feedback", exception);
+		}
+		return result.get().booleanValue();
+	}
+
+	private static boolean findLabel(java.awt.Container container, String text) {
+		for (Component component : container.getComponents()) {
+			if (component instanceof javax.swing.JLabel label && text.equals(label.getText())) return true;
+			if (component instanceof java.awt.Container nested && findLabel(nested, text)) return true;
+		}
+		return false;
 	}
 
 	@Test
@@ -238,10 +320,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		CriticalChainService service = new CriticalChainService();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
-		observer = new DialogObserver();
-		observer.open(project, robot);
-		observer.show(project, CriticalChainStatusDialogBox.Surface.NETWORK);
-		CriticalChainStatusDialogBox network = observer.awaitDialog();
+		DockableProjectToolView network = openEmbeddedNetwork(project, robot, false);
 		GuiAcceptanceSupport.await(() -> findButton(network, UsabilityStrings.text("ccpm.configure")) != null,
 			"unconfigured network did not expose CCPM setup");
 		click(robot, findButton(network, UsabilityStrings.text("ccpm.configure")));
@@ -266,12 +345,10 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			"applied fixture must produce a non-empty critical chain");
 		click(robot, findButton(settings, UsabilityStrings.text("common.close")));
 		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "CCPM settings did not close");
-		GuiAcceptanceSupport.await(() -> findVisibleStatusDialogCount() > 0,
-			"the network result view did not return after CCPM settings closed");
-		SwingUtilities.invokeAndWait(() -> {
-			for (Window window : Window.getWindows())
-				if (window instanceof CriticalChainStatusDialogBox && window.isDisplayable()) window.dispose();
-		});
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(network, CriticalChainGraphPanel.class),
+			"the network result view did not refresh after CCPM settings closed");
+		assertTrue(findButton(network, "CSV").isShowing(), "the refreshed network must expose export");
+		assertEquals(0, findVisibleStatusDialogCount(), "the network must remain in the document after applying the plan");
 		observer.close();
 		observer = null;
 		CriticalChainStatusDialogBox buffer = openStatusDialog(project, robot);
@@ -299,7 +376,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		Project restored = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
 		assertTrue(service.findBaseline(restored) != null, "MPO reload lost the applied CCPM baseline");
 		assertFalse(service.analysis(restored).criticalTaskIds().isEmpty(), "MPO reload lost the generated critical chain");
-		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.NETWORK, CriticalChainGraphPanel.class);
+		assertCriticalChainNetworkUsesDocumentView(restored, false);
 		assertDialogShows(restored, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
 	}
 
@@ -341,7 +418,17 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		observer = null;
 	}
 
-	private static boolean visibleComponentExists(Window window, Class<? extends Component> expectedComponent) {
+	private static String getActiveViewName(DocumentFrame frame) {
+		AtomicReference<String> result = new AtomicReference<>();
+		try {
+			SwingUtilities.invokeAndWait(() -> result.set(frame.getActiveTopView().getViewName()));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not inspect the active document view", exception);
+		}
+		return result.get();
+	}
+
+	private static boolean visibleComponentExists(Component window, Class<? extends Component> expectedComponent) {
 		AtomicReference<Boolean> result = new AtomicReference<>(Boolean.FALSE);
 		try {
 			SwingUtilities.invokeAndWait(() -> {
@@ -454,6 +541,8 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			if (component instanceof AbstractButton button) {
 				String action = button.getActionCommand();
 				String text = button.getText();
+				String saveText = javax.swing.UIManager.getString("FileChooser.saveButtonText", chooser.getLocale());
+				if (command.equals("approve") && text != null && text.equals(saveText)) return button;
 				if (action != null && action.toLowerCase(java.util.Locale.ROOT).contains(command)) return button;
 				if (text != null && (command.equalsIgnoreCase(text.trim())
 					|| (command.equals("cancel") && (text.contains("取消") || text.contains("キャンセル")))

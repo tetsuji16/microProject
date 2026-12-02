@@ -23,8 +23,13 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
 
 import org.junit.jupiter.api.Test;
 
@@ -41,5 +46,43 @@ class SpreadsheetViewSupportTest {
 		SpreadSheetFieldArray projectFields = new SpreadSheetFieldArray();
 
 		assertSame(projectFields, SpreadsheetViewSupport.resolveTaskFields(projectFields));
+	}
+
+	@Test
+	void savedTaskLayoutKeepsItsWrapAndManualWidthChoices() {
+		SpreadSheetFieldArray projectFields = SpreadsheetViewSupport.getTaskFields().clone();
+		ArrayList<Boolean> wraps = new ArrayList<>();
+		ArrayList<Integer> widths = new ArrayList<>();
+		ArrayList<Boolean> manualWidths = new ArrayList<>();
+		for (int index = 0; index < projectFields.size(); index++) {
+			wraps.add(index == 0 ? Boolean.FALSE : Boolean.TRUE);
+			widths.add(index == 0 ? 222 : -1);
+			manualWidths.add(index == 0);
+		}
+		projectFields.setHeaderWraps(wraps);
+		projectFields.setWidths(widths);
+		projectFields.setManualWidths(manualWidths);
+
+		SpreadSheetFieldArray resolved = SpreadsheetViewSupport.resolveTaskFields(projectFields);
+
+		assertSame(projectFields, resolved);
+		assertFalse(resolved.isHeaderWrap(0));
+		assertTrue(resolved.isHeaderWrap(1));
+		assertTrue(resolved.isManualWidth(0));
+		assertEquals(222, resolved.getWidth(0));
+	}
+
+	@Test
+	void defaultTaskFieldsStartWithSingleLineHeadersWithoutChangingDictionaryDefinition() {
+		SpreadSheetFieldArray defaults = SpreadsheetViewSupport.getTaskFields();
+		SpreadSheetFieldArray fields = SpreadsheetViewSupport.resolveTaskFields(null);
+
+		assertNotNull(defaults);
+		assertNotNull(fields);
+		assertFalse(fields == defaults);
+		for (int index = 0; index < fields.size(); index++)
+			assertFalse(fields.isHeaderWrap(index), fields.get(index).getId());
+		for (int index = 0; index < defaults.size(); index++)
+			assertTrue(defaults.isHeaderWrap(index), defaults.get(index).getId());
 	}
 }

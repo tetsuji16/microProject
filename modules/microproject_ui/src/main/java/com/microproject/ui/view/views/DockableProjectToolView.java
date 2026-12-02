@@ -11,6 +11,7 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 
 import com.microproject.ui.dialog.TeamPlannerDialogBox;
+import com.microproject.ui.dialog.CriticalChainStatusDialogBox;
 import com.microproject.ui.dialog.ViewSettingsState;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -51,10 +52,21 @@ public final class DockableProjectToolView extends JPanel implements BaseView {
 	@Override public String getViewName() { return viewName; }
 	@Override public boolean showsTasks() { return true; }
 	@Override public boolean showsResources() { return true; }
-	@Override public void onActivate(boolean activate) { }
+	@Override public void onActivate(boolean activate) {
+		CriticalChainStatusDialogBox dialog = criticalChainNetwork();
+		if (activate && dialog != null) dialog.refreshEmbeddedNetwork();
+	}
 	@Override public boolean isPrintable() { return false; }
-	@Override public void cleanUp() { removeAll(); }
+	@Override public void cleanUp() {
+		CriticalChainStatusDialogBox dialog = criticalChainNetwork();
+		if (dialog != null) dialog.closeEmbeddedNetwork();
+		removeAll();
+	}
 	@Override public NodeModelCache getCache() { return null; }
+
+	private CriticalChainStatusDialogBox criticalChainNetwork() {
+		return content instanceof JPanel panel ? CriticalChainStatusDialogBox.embeddedNetwork(panel) : null;
+	}
 	/** The embedded Team Planner, when this tool view hosts one; the other tools have no timescale to zoom. */
 	private TeamPlannerDialogBox teamPlanner() {
 		return content != null
