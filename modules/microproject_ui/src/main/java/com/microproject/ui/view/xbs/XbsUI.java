@@ -33,18 +33,19 @@ import com.microproject.ui.view.network.NetworkUI;
 public class XbsUI extends NetworkUI {
 	private static final long serialVersionUID = -1735326941165127519L;
 
-	/**
-	 * @param graph
-	 */
+	/** Creates the XBS network UI with its XBS renderer and interactor. */
 	public XbsUI(Network graph) {
-		super(graph,new XbsRenderer(graph));
-    	interactor=new XbsInteractor(this);
+		super(graph, new XbsRenderer(graph));
+		interactor = new XbsInteractor(this);
 	}
 
-    public GraphZone getLinkAt(double x,double y){
-    	return getLinkAt(x, y, ((XbsRenderer)graphRenderer).getDependenciesIterator());
-    }
+	public GraphZone getLinkAt(double x, double y) {
+		return getLinkAt(x, y, xbsRenderer().getDependenciesIterator());
+	}
 
+	private XbsRenderer xbsRenderer() {
+		return (XbsRenderer) graphRenderer;
+	}
 
 
 }

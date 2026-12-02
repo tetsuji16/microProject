@@ -28,24 +28,25 @@ import java.awt.Graphics;
 import com.microproject.ui.view.graph.GraphParams;
 
 public abstract class Renderer {
+	/** Parameters shared by renderers attached to a graph view. */
 	protected GraphParams graphInfo;
-	
-	public Renderer(GraphParams graphInfo){
-		this.graphInfo=graphInfo;
+
+	public Renderer(GraphParams graphInfo) {
+		this.graphInfo = graphInfo;
 	}
-	public Renderer(){
+
+	public Renderer() {
 	}
-	
-    
+
 	public GraphParams getGraphInfo() {
 		return graphInfo;
 	}
-
 
 	public void setGraphInfo(GraphParams graphInfo) {
 		this.graphInfo = graphInfo;
 	}
 
-    public abstract void paint(Graphics g);
+	/** Paints this renderer into the supplied graphics context. */
+	public abstract void paint(Graphics g);
 }
 
