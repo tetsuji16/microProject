@@ -109,24 +109,46 @@ class BackstageOpenPageTest {
 	@Test
 	void rowClickAndEnterOpenTheSelectedProject() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
-			RecentProjectStore.Entry entry = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			RecentProjectStore.Entry selected = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			RecentProjectStore.Entry clicked = entry("Budget.mpo", "C:/work/projects/Budget.mpo");
 			List<RecentProjectStore.Entry> opened = new ArrayList<>();
 			Consumer<RecentProjectStore.Entry> openAction = opened::add;
-			BackstageOpenPage page = new BackstageOpenPage(List.of(entry), new JButton(), new JButton(), openAction,
+			BackstageOpenPage page = new BackstageOpenPage(List.of(selected, clicked), new JButton(), new JButton(), openAction,
 					LABELS::get);
 			JList<RecentProjectStore.Entry> list = page.getRecentList();
 			list.setSelectedIndex(0);
+			list.setSize(240, 104);
 
 			list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
-					0, 5, 10, 1, false, MouseEvent.BUTTON1));
-			assertEquals(List.of(entry), opened, "a row click opens that project");
+					0, 5, 60, 1, false, MouseEvent.BUTTON1));
+			assertEquals(List.of(clicked), opened, "a row click opens the row under the pointer");
 
 			Object binding = list.getInputMap(JComponent.WHEN_FOCUSED).get(
 					KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
 			assertNotNull(binding);
 			list.getActionMap().get(binding).actionPerformed(
 					new ActionEvent(list, ActionEvent.ACTION_PERFORMED, "enter"));
-			assertEquals(List.of(entry, entry), opened, "Enter opens the selected project");
+			assertEquals(List.of(clicked, selected), opened, "Enter opens the selected project");
+		});
+	}
+
+	@Test
+	void blankSpaceAndRightClickDoNotOpenTheSelectedProject() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			RecentProjectStore.Entry entry = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			List<RecentProjectStore.Entry> opened = new ArrayList<>();
+			BackstageOpenPage page = new BackstageOpenPage(List.of(entry), new JButton(), new JButton(), opened::add,
+					LABELS::get);
+			JList<RecentProjectStore.Entry> list = page.getRecentList();
+			list.setSelectedIndex(0);
+			list.setSize(240, 104);
+
+			list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					0, 5, 80, 1, false, MouseEvent.BUTTON1));
+			list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					0, 5, 10, 1, false, MouseEvent.BUTTON3));
+
+			assertTrue(opened.isEmpty(), "clicks outside a row and right-clicks do not open the selection");
 		});
 	}
 
