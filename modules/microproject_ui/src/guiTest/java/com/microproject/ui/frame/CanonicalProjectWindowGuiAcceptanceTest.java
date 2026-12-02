@@ -13,7 +13,10 @@ import java.awt.Component;
 import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.event.KeyEvent;
+import java.awt.im.InputContext;
 import java.awt.image.BufferedImage;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
@@ -316,6 +320,111 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
 		SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
+	}
+
+	@Test
+	void robotTypesANewJapaneseTaskNameAndSurvivesMpoReload() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Assumptions.assumeTrue(System.getProperty("os.name", "").startsWith("Windows"),
+			"This journey drives the Windows Japanese IME.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		file = Files.createTempFile("ime-new-input-", ".mpo");
+		Project project = project("IME new input", file.toRealPath().toString());
+		NormalTask task = project.createScriptedTask();
+		task.setName("");
+		DocumentFrame[] document = new DocumentFrame[1];
+		SpreadSheet[] sheets = new SpreadSheet[1];
+		int[] cell = new int[2];
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject — IME new input GUI acceptance", null);
+			graphicManager = new GraphicManager(window);
+			window.setGraphicManager(graphicManager);
+			graphicManager.initView();
+			document[0] = graphicManager.addProjectFrame(project);
+			window.setSize(920, 560);
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+		});
+		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
+		SwingUtilities.invokeAndWait(() -> {
+			sheets[0] = document[0].getActiveSpreadSheet();
+			cell[0] = findTaskRow(sheets[0], task);
+			cell[1] = findNameColumn(sheets[0]);
+		});
+		GuiAcceptanceSupport.await(() -> sheets[0].isShowing(), "task spreadsheet did not become visible");
+		assertTrue(cell[0] >= 0 && cell[1] >= 0, "fixture task Name cell was not visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(60);
+		Rectangle[] bounds = new Rectangle[1];
+		SwingUtilities.invokeAndWait(() -> bounds[0] = sheets[0].getCellRect(cell[0], cell[1], true));
+		java.awt.Point origin = sheets[0].getLocationOnScreen();
+		robot.mouseMove(origin.x + bounds[0].x + Math.max(2, bounds[0].width / 2), origin.y + bounds[0].y + bounds[0].height / 2);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		pressKey(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical F2 did not start cell editing");
+		Assumptions.assumeTrue(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
+			"A Japanese IME must be active to type new Japanese text.");
+
+		InputContext context = sheets[0].getInputContext();
+		boolean wasOpen = context.isCompositionEnabled();
+		try {
+			context.setCompositionEnabled(true);
+			pressKey(robot, KeyEvent.VK_HIRAGANA);
+			// VK_HIRAGANA selects the kana layout on this IME, where S+E reads as
+			// とい. The committed candidate is asserted to be Japanese rather than
+			// a fixed reading, so a romaji-mode IME also passes.
+			for (int key : new int[] { KeyEvent.VK_S, KeyEvent.VK_E })
+				pressKey(robot, key);
+			awaitComposition(true, "physical IME typing did not start a composition");
+			pressKey(robot, KeyEvent.VK_SPACE);
+			robot.delay(500);
+			pressKey(robot, KeyEvent.VK_ENTER);
+			awaitComposition(false, "Enter did not commit the new Japanese input");
+		} finally {
+			context.setCompositionEnabled(wasOpen);
+		}
+		String[] typed = new String[1];
+		SwingUtilities.invokeAndWait(() -> typed[0] = ((JTextField) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()).getText());
+		assertTrue(typed[0].chars().anyMatch(CanonicalProjectWindowGuiAcceptanceTest::isJapanese),
+			"the committed text is not Japanese: " + typed[0]);
+		pressKey(robot, KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "Enter did not end cell editing");
+		GuiAcceptanceSupport.await(() -> typed[0].equals(task.getName()), "the new Japanese name did not reach the model");
+		SwingUtilities.invokeAndWait(() -> assertEquals(typed[0], sheets[0].getValueAt(cell[0], cell[1]), "rendered value differs"));
+		capture(robot, "ime-new-input.png");
+		Path textEvidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"), "ime-new-input.txt");
+		Files.writeString(textEvidence, typed[0] + System.lineSeparator());
+
+		Path saved = Files.createTempFile("ime-new-input-reload-", ".mpo");
+		try {
+			try (OutputStream out = Files.newOutputStream(saved)) {
+				new MpoFileImporter().saveProject(project, out);
+			}
+			Project reloaded;
+			try (InputStream in = Files.newInputStream(saved)) {
+				reloaded = new MpoFileImporter().loadProject(in);
+			}
+			long uniqueId = task.getUniqueId();
+			String reloadedName = reloaded.getTaskList().stream()
+				.filter(candidate -> candidate.getUniqueId() == uniqueId)
+				.map(candidate -> candidate.getName())
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("the reloaded project lost task " + uniqueId));
+			assertEquals(typed[0], reloadedName, "MPO reload did not preserve the new Japanese name");
+		} finally {
+			Files.deleteIfExists(saved);
+		}
+	}
+
+	private static boolean isJapanese(int codePoint) {
+		Character.UnicodeScript script = Character.UnicodeScript.of(codePoint);
+		return script == Character.UnicodeScript.HIRAGANA || script == Character.UnicodeScript.KATAKANA
+			|| script == Character.UnicodeScript.HAN;
 	}
 
 	private static final String RECONVERSION_TEXT = "東京";
