@@ -8,6 +8,7 @@ package com.microproject.exchange;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +37,41 @@ class MpoProjectDatesRoundTripTest {
 
 	@TempDir
 	Path temp;
+
+	@Test
+	void durationPinIsStoredPerSerializedTaskUidAndRestored() throws Exception {
+		Project project = load(SAMPLE);
+		java.util.List<Task> tasks = java.util.stream.StreamSupport.stream(
+			java.util.Spliterators.spliteratorUnknownSize(project.getTaskOutlineIterator(), 0), false)
+			.filter(task -> task instanceof NormalTask).limit(2).toList();
+		assertEquals(2, tasks.size());
+		setDurationPin(tasks.get(0), true);
+		setDurationPin(tasks.get(1), false);
+
+		Path out = temp.resolve("duration-pin.mpo");
+		try (FileOutputStream output = new FileOutputStream(out.toFile())) {
+			assertTrue(new MpoFileImporter().saveProject(project, output));
+		}
+		try (ZipFile archive = new ZipFile(out.toFile())) {
+			var mapper = new tools.jackson.databind.ObjectMapper();
+			var json = mapper.readTree(
+				archive.getInputStream(archive.getEntry("microproject/task-schedules.json")));
+			var identities = mapper.readTree(
+				archive.getInputStream(archive.getEntry("changes/task-identities.json")));
+			var records = json.path("tasks");
+			long firstSerializedUid = identities.path(Long.toString(tasks.get(0).getUniqueId())).longValue();
+			long secondSerializedUid = identities.path(Long.toString(tasks.get(1).getUniqueId())).longValue();
+			var firstRecord = findScheduleRecord(records, firstSerializedUid);
+			var secondRecord = findScheduleRecord(records, secondSerializedUid);
+			assertTrue(firstRecord.has("durationPinnedByScheduleEdit"));
+			assertTrue(firstRecord.path("durationPinnedByScheduleEdit").asBoolean());
+			assertTrue(secondRecord.has("durationPinnedByScheduleEdit"));
+			assertFalse(secondRecord.path("durationPinnedByScheduleEdit").asBoolean());
+		}
+		Project reopened = load(out);
+		assertTrue(durationPin(reopened.findByUniqueId(tasks.get(0).getUniqueId())));
+		assertFalse(durationPin(reopened.findByUniqueId(tasks.get(1).getUniqueId())));
+	}
 
 	@Test
 	void ccpmSampleKeepsProjectDatesAcrossSaveAndReload() throws Exception {
@@ -165,6 +202,26 @@ class MpoProjectDatesRoundTripTest {
 			new MpoFileImporter().saveProject(project, output);
 		}
 		return load(out);
+	}
+
+	private static void setDurationPin(Task task, boolean value) throws Exception {
+		var field = Task.class.getDeclaredField("durationPinnedByScheduleEdit");
+		field.setAccessible(true);
+		field.setBoolean(task, value);
+	}
+
+	private static boolean durationPin(Task task) throws Exception {
+		var field = Task.class.getDeclaredField("durationPinnedByScheduleEdit");
+		field.setAccessible(true);
+		return field.getBoolean(task);
+	}
+
+	private static tools.jackson.databind.JsonNode findScheduleRecord(
+		tools.jackson.databind.JsonNode records, long serializedUid) {
+		for (tools.jackson.databind.JsonNode record : records) {
+			if (record.path("taskUid").longValue() == serializedUid) return record;
+		}
+		throw new AssertionError("No task schedule record for serialized uid=" + serializedUid);
 	}
 
 	private static Project load(Path file) throws Exception {
