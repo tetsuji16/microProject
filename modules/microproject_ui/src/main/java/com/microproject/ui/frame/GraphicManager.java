@@ -1560,6 +1560,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!isDocumentActive() || getCurrentFrame() == null)
 			return InformationSelection.empty(InformationSelectionKind.NONE);
 		DocumentFrame frame = getCurrentFrame();
+		return informationSelectionSnapshot(frame);
+	}
+
+	private InformationSelection informationSelectionSnapshot(DocumentFrame frame) {
+		if (frame == null)
+			return InformationSelection.empty(InformationSelectionKind.NONE);
 		SpreadSheet activeSheet = frame.getActiveSpreadSheet();
 		if (activeSheet != null && activeSheet.isHeaderColumnSelectionActive())
 			return InformationSelection.empty(InformationSelectionKind.HEADER);
@@ -1600,12 +1606,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return target;
 	}
 
-	private InformationTarget resolveTaskInspectorTarget(InformationSelection selection) {
-		return selection.targetFor(false, true, false, taskType, resourceType);
+	private InformationTarget resolveTaskInspectorTarget(InformationSelection selection, boolean taskMode) {
+		return selection.targetFor(false, true, false, taskMode, false);
 	}
 
-	Task getTaskInspectorTarget() {
-		InformationTarget target = resolveTaskInspectorTarget(informationSelectionSnapshot());
+	Task getTaskInspectorTarget(DocumentFrame frame) {
+		BaseView activeTopView = frame == null ? null : frame.getActiveTopView();
+		boolean frameTaskType = frame == getCurrentFrame() ? taskType
+			: activeTopView != null && activeTopView.showsTasks();
+		InformationTarget target = resolveTaskInspectorTarget(informationSelectionSnapshot(frame), frameTaskType);
 		return target == null ? null : target.task();
 	}
 
@@ -6037,7 +6046,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Set actions=getActionSet();
 		InformationSelection informationSelection = informationSelectionSnapshot();
 		boolean infoEnabled = informationSelection.targetFor(true, true, true, taskType, resourceType) != null;
-		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection) != null;
+		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection, taskType) != null;
 		boolean resourceInfoEnabled = informationSelection.targetFor(false, false, true, taskType, resourceType) != null;
 		DocumentFrame editFrame = getCurrentFrame();
 		SpreadSheet editSheet = editFrame == null ? null : editFrame.getActiveSpreadSheet();

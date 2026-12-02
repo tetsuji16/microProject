@@ -7619,7 +7619,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cellOnScreen(usageSheet, successorTaskRow, 0));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).contains(successor),
 			"the Task Usage click did not select the direct task row");
-		GuiAcceptanceSupport.await(() -> manager.getTaskInspectorTarget() == successor,
+		GuiAcceptanceSupport.await(() -> manager.getTaskInspectorTarget(manager.getCurrentFrame()) == successor,
 			"the shared task selection resolver did not accept the selected Task Usage task row");
 		GuiAcceptanceSupport.await(() -> taskInspectorTitleContains("Inspector successor"),
 			"the open Inspector did not follow a direct task row after an assignment row");

@@ -2560,14 +2560,14 @@ public class DocumentFrame extends NamedFrame implements
 			((SelectionNodeListener) bottom).selectionChanged(e);
 		graphicManager.selectionChanged(e);
 		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
-			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget());
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 	}
 
 	public void showTaskInspector(boolean show) {
 		if (taskInspectorPanel == null || taskInspectorSplit == null) return;
 		taskInspectorPanel.setVisible(show);
 		if (show) {
-			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget());
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 			taskInspectorSplit.setDividerSize(6);
 			taskInspectorSplit.setDividerLocation(300);
 		} else {
@@ -2631,7 +2631,7 @@ public class DocumentFrame extends NamedFrame implements
 	/** Repaints the sheets and refreshes the inspector after warnings, suggestions or Ignore Warnings change. */
 	void refreshTaskDiagnostics() {
 		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
-			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget());
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 		repaint();
 	}
 

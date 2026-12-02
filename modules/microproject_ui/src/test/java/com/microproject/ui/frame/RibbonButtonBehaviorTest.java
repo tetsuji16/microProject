@@ -1418,6 +1418,35 @@ class RibbonButtonBehaviorTest {
 		});
 	}
 
+	@Test
+	void taskInspectorRefreshUsesOwningDocumentSelection() throws Exception {
+		Harness harness = newHarness();
+		harness.setTaskInformation(true, false);
+		SwingUtilities.invokeAndWait(() -> {
+			DataFactoryUndoController undoController = new DataFactoryUndoController();
+			ResourcePool pool = ResourcePool.createRourcePool("Second Ribbon Test Pool", undoController);
+			pool.setLocal(true);
+			Project secondProject = Project.createProject(pool, undoController);
+			secondProject.setName("Second Ribbon Test Project");
+			Task secondProjectTask = secondProject.createScriptedTask();
+			secondProjectTask.setName("Second Project Task");
+			TestDocumentFrame secondFrame = new TestDocumentFrame(harness.manager, secondProject);
+			secondFrame.activateView(MenuActionConstants.ACTION_GANTT);
+			secondFrame.setSelection(List.of(NodeFactory.getInstance().createNode(secondProjectTask)));
+			harness.selectSingle(harness.taskNode);
+			harness.frame.showTaskInspector(true);
+			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask());
+			secondFrame.showTaskInspector(true);
+			assertSame(secondProjectTask, secondFrame.getTaskInspectorPanel().getTask(),
+				"an inactive document must resolve its Inspector target from its own selection");
+			secondFrame.refreshTaskDiagnostics();
+			assertSame(secondProjectTask, secondFrame.getTaskInspectorPanel().getTask(),
+				"refreshing diagnostics in an inactive document must retain its own Inspector target");
+			assertSame(harness.task, harness.frame.getTaskInspectorPanel().getTask(),
+				"refreshing another document must not replace the active document's Inspector target");
+		});
+	}
+
 	private static void selectInspectorNode(Harness harness, Node node) {
 		List<Node> selectedNodes = node == null ? List.of() : List.of(node);
 		harness.frame.setSelection(selectedNodes);
