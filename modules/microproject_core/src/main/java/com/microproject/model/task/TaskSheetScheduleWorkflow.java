@@ -141,9 +141,7 @@ public final class TaskSheetScheduleWorkflow {
 			return;
 		}
 		ProjectTaskSnapshot snapshot = ProjectTaskSnapshot.capture(project);
-		java.util.Map<Task, Integer> calculationStates = new java.util.IdentityHashMap<>();
-		for (Task affected : project.getTaskList())
-			calculationStates.put(affected, affected.getCalculationStateCount());
+		Map<Task, Integer> calculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
 		project.runAtomicModelCommand(markApplied -> {
 			markApplied.run();
 			try {
@@ -151,8 +149,7 @@ public final class TaskSheetScheduleWorkflow {
 			} catch (RuntimeException | Error failure) {
 				try {
 					snapshot.restore(project, TaskSheetScheduleWorkflow.class);
-					for (var entry : calculationStates.entrySet())
-						entry.getKey().setCalculationStateCount(entry.getValue());
+					calculationStates.forEach(Task::setCalculationStateCount);
 				} catch (RuntimeException | Error rollbackFailure) {
 					failure.addSuppressed(rollbackFailure);
 				}
@@ -260,10 +257,17 @@ public final class TaskSheetScheduleWorkflow {
 		long duration = Duration.millis(task.getDuration());
 		long normalizedStart = (duration == 0L) ? normalizedFinish : calculateStartFromFinish(calendar, normalizedFinish, duration);
 		if (!hasAssignedWork(normalTask)) {
-			normalTask.setManualDates(normalizedStart, normalizedFinish);
-			normalTask.setRawDuration(Duration.setAsEstimated(duration, normalTask.isEstimated()));
-			normalTask.markAllDependentTasksAsNeedingRecalculation(true);
-			normalTask.assignParentActualDatesFromChildren();
+			if (normalTask.isManuallyScheduled()) {
+				normalTask.setManualDates(normalizedStart, normalizedFinish);
+				normalTask.setRawDuration(Duration.setAsEstimated(duration, normalTask.isEstimated()));
+				normalTask.markAllDependentTasksAsNeedingRecalculation(true);
+				normalTask.assignParentActualDatesFromChildren();
+			} else {
+				updateFinishConstraint(task, normalizedFinish);
+				normalTask.markAllDependentTasksAsNeedingRecalculation(true);
+				task.getProject().recalculate();
+				return;
+			}
 		} else {
 			updateFinishConstraint(task, normalizedFinish);
 			normalTask.moveScheduleKeepingAssignmentDelays(task, normalizedStart, normalizedFinish);
@@ -298,7 +302,7 @@ public final class TaskSheetScheduleWorkflow {
 		// is updated by setDuration(), but the manual schedule can subsequently
 		// retain its old zero-length interval.  Keep the task-table fields as one
 		// atomic schedule edit: Duration changes Finish from the current Start.
-		if (!hasAssignedWork(task)) {
+		if (!hasAssignedWork(task) && task.isManuallyScheduled()) {
 			WorkCalendar calendar = task.getEffectiveWorkCalendar();
 			long start = task.getCurrentSchedule().getStart();
 			if (start == 0L)
