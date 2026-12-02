@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import java.util.ArrayList;
+
 import com.microproject.configuration.Dictionary;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -53,8 +55,15 @@ final class SpreadsheetViewSupport {
 	}
 
 	static SpreadSheetFieldArray resolveTaskFields(SpreadSheetFieldArray projectFields) {
-		SpreadSheetFieldArray fields = projectFields != null ? projectFields : getTaskFields();
-		return fields != null ? fields : new SpreadSheetFieldArray();
+		if (projectFields != null)
+			return projectFields;
+		SpreadSheetFieldArray defaults = getTaskFields();
+		SpreadSheetFieldArray fields = defaults != null ? defaults.clone() : new SpreadSheetFieldArray();
+		ArrayList<Boolean> headerWraps = new ArrayList<>(fields.size());
+		for (int index = 0; index < fields.size(); index++)
+			headerWraps.add(Boolean.FALSE);
+		fields.setHeaderWraps(headerWraps);
+		return fields;
 	}
 
 	static void cleanup(SpreadSheet spreadSheet) {
