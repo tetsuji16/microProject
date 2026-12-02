@@ -98,6 +98,78 @@ class TaskSheetScheduleWorkflowTest {
 		assertTrue(Duration.millis(task.getDuration()) > Duration.millis(oldDuration));
 	}
 
+
+	@Test
+	void finishCellHistoryRestoresDurationRuleAndCalculatedSchedule() throws Exception {
+		Project project = createProject();
+		long monday = gmt(6, 8, 8);
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		NormalTask task = project.createScriptedTask();
+		task.setManualDates(monday, gmt(6, 8, 17));
+		NormalTask successor = project.createScriptedTask();
+		successor.setDuration(day());
+		var link = DependencyService.getInstance().newDependency(task, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		task.setDuration(2L * day(), taskSheetContext());
+		long beforeFinish = task.getEnd();
+		long beforeSuccessorStart = successor.getStart();
+		long beforeProjectEnd = project.getEnd();
+		long beforeConstraintDate = task.getConstraintDate();
+		var beforeConstraintType = task.getConstraintTypeKind();
+		var model = project.getTaskModel();
+		var node = model.search(task);
+		var finish = Configuration.getFieldFromId("Field.finish");
+		var value = new Date(gmt(6, 15, 0));
+
+		project.runModelCommand(markApplied -> {
+			markApplied.run();
+			model.setFieldValue(finish, node, this, value, taskSheetContext(), com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, ignored -> true);
+		assertEquals(gmt(6, 12, 8), task.getStart());
+		assertEquals(gmt(6, 15, 17), task.getEnd());
+		assertEquals(2L * day(), Duration.millis(task.getDuration()));
+		assertFalse(task.durationPinnedByScheduleEdit);
+		long afterSuccessorStart = successor.getStart();
+		long afterProjectEnd = project.getEnd();
+		assertTrue(afterSuccessorStart > beforeSuccessorStart);
+		assertTrue(afterProjectEnd > beforeProjectEnd);
+		long afterConstraintDate = task.getConstraintDate();
+		var afterConstraintType = task.getConstraintTypeKind();
+
+		var undo = project.getUndoController();
+		undo.undo();
+		assertEquals(monday, task.getStart());
+		assertEquals(beforeFinish, task.getEnd());
+		assertEquals(2L * day(), Duration.millis(task.getDuration()));
+		assertEquals(beforeSuccessorStart, successor.getStart());
+		assertEquals(beforeProjectEnd, project.getEnd());
+		assertEquals(beforeConstraintDate, task.getConstraintDate());
+		assertEquals(beforeConstraintType, task.getConstraintTypeKind());
+		assertTrue(task.durationPinnedByScheduleEdit);
+		assertTrue(task.isManuallyScheduled());
+		assertTrue(successor.getPredecessorList().contains(link));
+
+		undo.redo();
+		assertEquals(gmt(6, 12, 8), task.getStart());
+		assertEquals(gmt(6, 15, 17), task.getEnd());
+		assertEquals(afterSuccessorStart, successor.getStart());
+		assertEquals(afterProjectEnd, project.getEnd());
+		assertEquals(afterConstraintDate, task.getConstraintDate());
+		assertEquals(afterConstraintType, task.getConstraintTypeKind());
+		assertFalse(task.durationPinnedByScheduleEdit);
+		undo.undo();
+		project.runModelCommand(markApplied -> {
+			markApplied.run();
+			model.setFieldValue(finish, node, this, value, taskSheetContext(), com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, ignored -> true);
+		assertEquals(gmt(6, 12, 8), task.getStart());
+		assertEquals(gmt(6, 15, 17), task.getEnd());
+		assertEquals(2L * day(), Duration.millis(task.getDuration()));
+		assertTrue(successor.getPredecessorList().contains(link));
+	}
 	@Test
 	void durationEditRecalculatesSuccessorAsOneUndoableTransaction() throws Exception {
 		Project project = createProject();

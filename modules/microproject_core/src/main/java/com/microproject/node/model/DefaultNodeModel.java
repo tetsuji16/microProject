@@ -68,10 +68,12 @@ import com.microproject.model.resource.ResourceFieldMutationService;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskLinkReference;
 import com.microproject.model.task.TaskLinkReferenceImpl;
+import com.microproject.model.task.TaskSheetScheduleWorkflow;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.ModelFieldEdit;
 import com.microproject.undo.NodeCreationEdit;
@@ -81,6 +83,7 @@ import com.microproject.undo.NodeImplChangeEdit;
 import com.microproject.undo.NodePasteEdit;
 import com.microproject.undo.NodeRelocationEdit;
 import com.microproject.undo.NodeUndoInfo;
+import com.microproject.undo.ScheduleEdit;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Environment;
 
@@ -856,6 +859,21 @@ public class DefaultNodeModel implements NodeModel {
 
 	private void setFieldValueDirect(Field field, Node node, Object eventSource, Object value, FieldContext context,
 		int actionType, boolean changedOnlyUndo) throws FieldParseException {
+		// A Finish edit can change the schedule of other tasks and the rule for the next edit.
+		// Capture the result after Field has published the update and the scheduler has run.
+		if (isUndo(actionType) && getUndoableEditSupport() != null
+				&& node != null && node.getImpl() instanceof NormalTask task && !task.isWbsParent()
+				&& TaskSheetScheduleWorkflow.FINISH_FIELD_ID.equals(field.getId())
+				&& FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
+				&& task.getProject() != null && task.getProject().getTasks().contains(task)) {
+			Project project = task.getProject();
+			ProjectTaskSnapshot before = ProjectTaskSnapshot.capture(project);
+			var beforeStates = ProjectTaskSnapshot.captureCalculationStates(project);
+			field.setValue(node, this, eventSource, value, context);
+			ScheduleEdit.postExactProjectSnapshotEdit(project, before, beforeStates,
+				ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
+			return;
+		}
 		Object oldValue=field.getValue(node,this,context);
 
 //		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont

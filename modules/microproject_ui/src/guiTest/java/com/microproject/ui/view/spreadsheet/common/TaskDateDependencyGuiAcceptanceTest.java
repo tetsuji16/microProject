@@ -430,6 +430,78 @@ class TaskDateDependencyGuiAcceptanceTest {
 			|| Messages.getString("Title.ApplicationError").equals(title);
 	}
 
+
+	@Test
+	void robotFinishHistoryRestoresScheduleForRedoAndReentry() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(DependencyType.FS, 0L, Calendar.JUNE, 8);
+		NormalTask task = fixture.predecessor;
+		SwingUtilities.invokeAndWait(() -> {
+			task.setManualDates(utc("2026-06-08T08:00:00Z"), utc("2026-06-08T17:00:00Z"));
+			fixture.project.recalculate();
+		});
+		try (var window = com.microproject.ui.testsupport.GuiProjectWindow.open(fixture.project)) {
+			SpreadSheet sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
+			Robot robot = window.robot();
+			int row = findTaskRow(sheet, task.getName());
+			editScheduleCell(robot, sheet, row, "Field.duration", "2");
+			assertRenderedSchedule(task, sheet, row, "2026/06/08", "2026/06/09");
+			long successorBefore = fixture.successor.getStart();
+			editScheduleCell(robot, sheet, row, "Field.finish", "2026/06/15");
+			assertRenderedSchedule(task, sheet, row, "2026/06/12", "2026/06/15");
+			long successorAfter = fixture.successor.getStart();
+
+			pressControl(robot, KeyEvent.VK_Z);
+			assertRenderedSchedule(task, sheet, row, "2026/06/08", "2026/06/09");
+			assertEquals(successorBefore, fixture.successor.getStart());
+			pressControl(robot, KeyEvent.VK_Y);
+			assertRenderedSchedule(task, sheet, row, "2026/06/12", "2026/06/15");
+			assertEquals(successorAfter, fixture.successor.getStart());
+
+			pressControl(robot, KeyEvent.VK_Z);
+			assertRenderedSchedule(task, sheet, row, "2026/06/08", "2026/06/09");
+			editScheduleCell(robot, sheet, row, "Field.finish", "2026/06/15");
+			assertRenderedSchedule(task, sheet, row, "2026/06/12", "2026/06/15");
+			assertEquals(successorAfter, fixture.successor.getStart());
+			assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency));
+		}
+	}
+
+	private static void editScheduleCell(Robot robot, SpreadSheet sheet, int row, String fieldId, String value) throws Exception {
+		int column = findColumn(sheet, fieldId);
+		SwingUtilities.invokeAndWait(() -> sheet.scrollRectToVisible(sheet.getCellRect(row, column, true)));
+		clickCell(robot, sheet, row, column);
+		key(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not edit " + fieldId);
+		assertEquals(column, sheet.getEditingColumn());
+		selectAllInEditor(robot);
+		type(robot, value);
+		if ("Field.finish".equals(fieldId)) assertEquals(value, editorText(sheet));
+		key(robot, KeyEvent.VK_ENTER);
+		robot.waitForIdle();
+		assertTrue(!sheet.isEditing(), "Enter did not commit " + fieldId);
+	}
+
+	private static void pressControl(Robot robot, int keyCode) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		key(robot, keyCode);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
+	}
+
+	private static void assertRenderedSchedule(NormalTask task, SpreadSheet sheet, int row, String start, String finish)
+			throws Exception {
+		assertEquals(utc(start.replace('/', '-') + "T08:00:00Z"), task.getStart());
+		assertEquals(utc(finish.replace('/', '-') + "T17:00:00Z"), task.getEnd());
+		assertEquals(2L * CalendarOption.getInstance().getMillisPerDay(),
+			com.microproject.datatype.Duration.millis(task.getDuration()));
+		assertTrue(task.isManuallyScheduled());
+		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.start")).contains(start));
+		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.finish")).contains(finish));
+		// This class uses a Japanese date fixture and the renderer displays a localized duration.
+		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.duration")).startsWith("2"));
+	}
+
 	private void runRobotDateEdit(int type, long lagDays) throws Exception {
 		runRobotDateEdit(type, lagDays, "2026/06/09");
 	}
