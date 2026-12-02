@@ -4,14 +4,14 @@
   [string]$TestFilter,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
-  [ValidateSet('1.0', '1.25')]
+  [ValidateSet('1.0', '1.25', '1.5')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate
 )
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
+if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\\.microproject(?:\\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
   throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
 }
 $gateLogs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
@@ -24,7 +24,51 @@ New-Item -ItemType Directory -Force -Path $gateLogs | Out-Null
 $primaryDisplay = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "GUI runner primary display bounds: $($primaryDisplay.Width)x$($primaryDisplay.Height)"
 if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: ``$($primaryDisplay.Width)x$($primaryDisplay.Height)`` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
+  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: \`$($primaryDisplay.Width)x$($primaryDisplay.Height)\`\` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
+}
+
+function Initialize-JapaneseIme {
+  if (-not $script:isGitHubActions) { return }
+  if ($script:imeInitialized) { return }
+  $script:imeInitialized = $true
+
+  $imeScript = Join-Path $PSScriptRoot 'setup-japanese-ime.ps1'
+  if (-not (Test-Path -LiteralPath $imeScript -PathType Leaf)) {
+    Write-Warning "Japanese IME setup script not found at $imeScript; skipping IME initialization"
+    return
+  }
+
+  $imeLog = Join-Path $script:gateLogs 'japanese-ime-setup.log'
+  $argumentLine = '-NoProfile -NonInteractive -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
+  Write-Host "Initializing Japanese IME for hosted runner..."
+  $imeProcess = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden -Wait
+  $imeExitCode = $imeProcess.ExitCode
+
+  # Read the status JSON
+  $statusJsonPath = Join-Path $script:gateLogs 'ime-setup-status.json'
+  $imeStatus = @{ Success = $false; InputProfiles = @(); ActiveProfile = $null; ErrorMessage = $null; DurationMs = 0 }
+  if (Test-Path -LiteralPath $statusJsonPath) {
+    try {
+      $imeStatus = Get-Content -LiteralPath $statusJsonPath -Raw | ConvertFrom-Json
+    } catch {
+      Write-Warning "Failed to parse IME setup status JSON: $_"
+    }
+  }
+
+  # Log the IME initialization status
+  Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), ActiveProfile=$($imeStatus.ActiveProfile), Profiles=$($imeStatus.InputProfiles.Count), DurationMs=$($imeStatus.DurationMs)"
+  if ($imeStatus.ErrorMessage) {
+    Write-Warning "Japanese IME initialization error: $($imeStatus.ErrorMessage)"
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "- Japanese IME initialization: Success=\`$($imeStatus.Success)\`, ActiveProfile=\`$($imeStatus.ActiveProfile)\`, InputProfiles=\`$($imeStatus.InputProfiles.Count)\`, DurationMs=\`$($imeStatus.DurationMs)\`"
+    if ($imeStatus.ErrorMessage) {
+      Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "  - Error: \`$($imeStatus.ErrorMessage)\`"
+    }
+  }
+
+  # Store status for later reference
+  $script:imeStatus = $imeStatus
 }
 
 function Start-HostedWarningWatcher {
@@ -283,7 +327,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   }
   Write-Host "GUI gate results: $label tests=$testCount failures=$failureCount errors=$errorCount skipped=$skipCount"
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| ``$label`` | $testCount | $failureCount | $errorCount | $skipCount |"
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| \`$label\` | $testCount | $failureCount | $errorCount | $skipCount |"
   }
   # Alert.error/Alert.warn intentionally logs expected validation cases. Detect
   # uncaught failures in process logs and deferred EDT exceptions in test XML.
@@ -429,6 +473,7 @@ foreach ($testSelector in $visualTests) {
 try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
+  Initialize-JapaneseIme
   if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
     $safeFilter = ($TestFilter -replace '[^A-Za-z0-9_.-]', '_')
     $safeScale = $Scale.Replace('.', '-')
