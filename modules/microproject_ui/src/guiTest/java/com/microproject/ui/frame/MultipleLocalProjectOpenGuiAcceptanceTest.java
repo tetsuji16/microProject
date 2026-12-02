@@ -462,25 +462,47 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Project existingProject = existing.getProject();
 		existingProject.setDirty(true);
 
-		SwingUtilities.invokeLater(() -> manager.new RecentProjectsAction().actionPerformed(null));
-		GuiAcceptanceSupport.await(() -> findVisibleListForPath(secondFile) != null,
-				"Recent Projects did not show the recorded project");
-		JList<?> recentList = findVisibleListForPath(secondFile);
-		SwingUtilities.invokeAndWait(() -> {
-			recentList.setSelectedValue(new RecentProjectStore().entries().stream()
-				.filter(entry -> entry.path().equals(secondFile.toAbsolutePath())).findFirst().orElseThrow(), true);
-			recentList.dispatchEvent(new java.awt.event.KeyEvent(recentList,
-				java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
-				java.awt.event.KeyEvent.VK_ENTER, '\n'));
-		});
-		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
-				"Recent selection did not open the selected project");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		Component fileTab = findNamedComponent(window.getRootPane(), "microProjectRibbonTab-FileRibbonTask");
+		click(robot, fileTab);
+		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageHomeRecentList") != null,
+				"File > Home did not show its recent projects list");
+		JList<?> homeRecentList = findVisibleListForPath(secondFile);
+		clickRecentRow(robot, homeRecentList, secondFile);
+		try {
+			com.microproject.ui.testsupport.TestAwait.awaitTrue(
+					() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
+					java.time.Duration.ofSeconds(20), "Home recent row did not open the selected project");
+		} catch (AssertionError failure) {
+			String[] frameFiles = manager.getFrameManager().getDocumentFrames().stream()
+					.map(frame -> frame.getProject() == null ? "null-project" : frame.getProject().getFileName())
+					.toArray(String[]::new);
+			throw new AssertionError(failure.getMessage() + "; expected=" + secondFile + "; opened=" + java.util.Arrays.toString(frameFiles), failure);
+		}
 		assertTrue(manager.findFrameForProjectFile(firstFile.toString()) != null,
-				"Recent selection must not close the existing project");
+				"Home recent selection must not close the existing project");
 		assertTrue(existingProject.needsSaving(), "Recent selection must preserve the existing dirty state");
 		assertEquals(2, frames.getAllFrames().size(), "Recent selection must add a document frame");
+
+		click(robot, fileTab);
+		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null,
+				"File tab did not reopen Backstage");
+		click(robot, findNamedComponent(window.getRootPane(), "officeBackstageNav-open"));
+		Component recentLocation = findNamedComponent(window.getRootPane(), "officeBackstageCommand-RibbonRecentProjects");
+		click(robot, recentLocation);
+		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null
+				&& findNamedComponent(window.getRootPane(), "officeBackstageOpenRecentList") != null,
+				"Recent Projects location opened another dialog instead of focusing the Open list");
+		JList<?> openRecentList = findVisibleListForPath(secondFile);
+		GuiAcceptanceSupport.await(openRecentList::isFocusOwner, "Recent Projects did not focus the Open list");
+		clickRecentRow(robot, openRecentList, secondFile);
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
+				"Open recent row did not select the existing project");
+		assertEquals(2, frames.getAllFrames().size(), "Open recent row must not duplicate the already open document");
+		assertTrue(existingProject.needsSaving(), "Open recent selection must preserve the other dirty document");
 		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
-		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-recent-project-keeps-existing-document.png");
+		capture(robot, "msp-recent-project-keeps-existing-document.png");
 	}
 
 	private static JList<?> findVisibleListForPath(Path path) {
@@ -493,6 +515,42 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			}
 		}
 		return null;
+	}
+
+	private static Component findNamedComponent(java.awt.Container container, String name) {
+		for (Component component : container.getComponents()) {
+			if (name.equals(component.getName())) return component;
+			if (component instanceof java.awt.Container child) {
+				Component found = findNamedComponent(child, name);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private static void clickRecentRow(Robot robot, JList<?> list, Path path) throws Exception {
+		java.awt.Point[] point = new java.awt.Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			int index = -1;
+			for (int candidate = 0; candidate < list.getModel().getSize(); candidate++) {
+				Object value = list.getModel().getElementAt(candidate);
+				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) {
+					index = candidate;
+					break;
+				}
+			}
+			if (index < 0) throw new AssertionError("recent row not found: " + path);
+			list.ensureIndexIsVisible(index);
+			java.awt.Rectangle bounds = list.getCellBounds(index, index);
+			if (bounds == null) throw new AssertionError("recent row has no bounds: " + path);
+			java.awt.Point location = list.getLocationOnScreen();
+			point[0] = new java.awt.Point(location.x + bounds.x + bounds.width / 2,
+					location.y + bounds.y + bounds.height / 2);
+		});
+		robot.mouseMove(point[0].x, point[0].y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
 	}
 
 	private static JList<?> findList(java.awt.Container container) {

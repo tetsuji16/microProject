@@ -29,6 +29,7 @@ import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -179,7 +180,11 @@ public final class BackstageOpenPage extends JPanel {
 			list.setOpaque(false);
 			list.addMouseListener(new MouseAdapter() {
 				@Override public void mouseClicked(MouseEvent event) {
-					if (event.getButton() == MouseEvent.BUTTON1) openSelected(list, openAction);
+					if (event.getButton() != MouseEvent.BUTTON1) return;
+					int index = list.locationToIndex(event.getPoint());
+					Rectangle row = list.getCellBounds(index, index);
+					if (row != null && row.contains(event.getPoint()))
+						openAction.accept(list.getModel().getElementAt(index));
 				}
 			});
 			list.getInputMap(JComponent.WHEN_FOCUSED).put(
