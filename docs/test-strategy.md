@@ -65,6 +65,16 @@ defaults, and selects the same tagged journeys as `journeys`.
 | Shared layout, theme, scaling, or window shell | L2 assertions; `visual` or `full` CI dispatch | — |
 | Release | `full` and the visual matrix (release workflow) | — |
 
+For scheduling behavior, the fixture must represent every input state that
+selects a different production path. In particular, distinguish auto/manual
+tasks and real assignments/no assignments; add links when the contract concerns
+dependent dates. A test of an unassigned task does not stand in for a task with
+real assignments, even when both use the same task-table field. Assert the
+committed model dates and rendered values, and use a fixed calendar/dependency
+oracle rather than deriving the expected result from the same scheduling call
+under test. For Gantt changes, assert that the physical gesture selected the
+intended bar and committed a date change before checking dependency resolution.
+
 Rules for agents and contributors:
 
 - Do not run the full `guiTest` locally for an ordinary change. CI runs the
@@ -77,6 +87,10 @@ Rules for agents and contributors:
   Write that reason in the test's Javadoc.
 - A GUI bug still needs a regression test that fails before the fix. Put it at
   the lowest layer that reproduces the defect.
+- Run related tests serially. Do not start a second Gradle test or GUI run until
+  the first process exits; concurrent GUI runs share one desktop and can make
+  input evidence ambiguous. A focused pass is only local evidence: after it,
+  run the owning test class and module before treating the change as verified.
 
 ## Migration
 

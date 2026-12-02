@@ -25,6 +25,7 @@ import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
@@ -124,6 +125,42 @@ class TaskSheetScheduleWorkflowTest {
 		assertEquals(oldFinish, predecessor.getEnd());
 		assertEquals(oldSuccessorStart, successor.getStart());
 		undo.redo();
+		assertEquals(start, predecessor.getStart());
+		assertTrue(predecessor.getEnd() > oldFinish);
+		assertTrue(successor.getStart() > oldSuccessorStart);
+	}
+
+	@Test
+	// Document-derived MSP rule: changing an automatically scheduled task's Duration recalculates Finish and linked dates.
+	// https://support.microsoft.com/en-us/project/change-a-task-duration
+	void durationEditWithRealAssignmentRecalculatesFinishAndSuccessorAsOneUndoableTransaction() throws Exception {
+		Project project = createProject();
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		long day = day();
+		predecessor.setDuration(day);
+		successor.setDuration(day);
+		var resource = project.getResourcePool().newResourceInstance();
+		AssignmentService.getInstance().newAssignment(predecessor, resource, 1.0d, 0L, this);
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		long start = predecessor.getStart();
+		long oldFinish = predecessor.getEnd();
+		long oldSuccessorStart = successor.getStart();
+
+		predecessor.setDuration(2L * day, taskSheetContext());
+
+		assertEquals(start, predecessor.getStart(), "Duration edit must keep the assigned task's Start");
+		assertTrue(predecessor.getEnd() > oldFinish, "Duration edit must extend the assigned task's Finish");
+		assertTrue(successor.getStart() > oldSuccessorStart, "the FS successor must move after the assigned task's new Finish");
+		var undo = project.getUndoController();
+		undo.undo();
+		assertEquals(day, predecessor.getDuration());
+		assertEquals(start, predecessor.getStart());
+		assertEquals(oldFinish, predecessor.getEnd());
+		assertEquals(oldSuccessorStart, successor.getStart());
+		undo.redo();
+		assertEquals(2L * day, predecessor.getDuration());
 		assertEquals(start, predecessor.getStart());
 		assertTrue(predecessor.getEnd() > oldFinish);
 		assertTrue(successor.getStart() > oldSuccessorStart);
