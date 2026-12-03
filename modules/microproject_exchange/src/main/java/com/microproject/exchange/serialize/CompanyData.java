@@ -25,7 +25,8 @@ package com.microproject.exchange.serialize;
 
 import com.microproject.persistence.data.DataObjectConstants;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
+
+import java.util.function.Supplier;
 
 
 
@@ -40,11 +41,7 @@ import com.microproject.persistence.data.SerializedDataObjectFactory;
 public class CompanyData extends SerializedDataObject {
 	static final long serialVersionUID = 26373748392111L;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new CompanyData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = CompanyData::new;
     
     
     public int getType(){

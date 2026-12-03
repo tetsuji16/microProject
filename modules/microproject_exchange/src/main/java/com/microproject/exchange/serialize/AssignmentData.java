@@ -24,12 +24,12 @@
 package com.microproject.exchange.serialize;
 
 import com.microproject.persistence.data.DataObjectConstants;
-import com.microproject.persistence.data.IDGenerator;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 import java.util.Date;
 import java.util.Map;
+import java.util.function.LongUnaryOperator;
+import java.util.function.Supplier;
 
 import com.microproject.model.assignment.timesheet.AssignmentWorkflowState;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
@@ -55,11 +55,7 @@ public class AssignmentData extends SerializedDataObject {
     protected long duration;
     protected transient Map<String, Object> attributes;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new AssignmentData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = AssignmentData::new;
 
     public EnterpriseResourceData getResource() {
         return resource;
@@ -187,9 +183,9 @@ public class AssignmentData extends SerializedDataObject {
 	public void setAttributes(Map<String, Object> attributes) {
 		this.attributes = attributes;
 	}
-	public void renumber(IDGenerator idGenerator){
-    	super.renumber(idGenerator);
-    	setTaskId(idGenerator.getId(getTaskId()));
+	public void renumber(LongUnaryOperator idGenerator){
+	super.renumber(idGenerator);
+	setTaskId(idGenerator.applyAsLong(getTaskId()));
     }
 
 }

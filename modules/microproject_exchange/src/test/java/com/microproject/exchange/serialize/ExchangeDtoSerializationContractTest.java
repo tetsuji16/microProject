@@ -51,7 +51,7 @@ class ExchangeDtoSerializationContractTest {
 		assertShape(CompanyData.class, 26373748392111L, fields());
 		CompanyData restored = assertInstanceOf(CompanyData.class, roundTrip(new CompanyData()));
 		assertEquals(new CompanyData().getType(), restored.getType());
-		assertNotNull(CompanyData.FACTORY.createSerializedDataObject());
+		assertNotNull(CompanyData.FACTORY.get());
 	}
 
 	@Test

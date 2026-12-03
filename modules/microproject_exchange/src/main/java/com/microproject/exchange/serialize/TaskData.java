@@ -26,11 +26,11 @@ package com.microproject.exchange.serialize;
 import com.microproject.persistence.data.CalendarData;
 import com.microproject.persistence.data.DataObjectConstants;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.apache.commons.lang3.builder.ToStringBuilder;
 
@@ -67,11 +67,7 @@ public class TaskData extends SerializedDataObject {
     protected String notes;
     protected transient Map<String, Object> attributes;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new TaskData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = TaskData::new;
 
     public Collection<AssignmentData> getAssignments() {
         return assignments;
