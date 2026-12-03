@@ -333,7 +333,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 			ganttViewportY[0] = ganttViewport.getViewPosition().y;
 			initialStart[0] = fixture.predecessor.getStart();
 			initialEnd[0] = fixture.predecessor.getEnd();
-			view[0].getGantt().requestFocusInWindow();
 			assertTrue(projectManager.isDocumentActive(), "project document must be the active frame");
 			assertEquals(document[0], projectManager.getCurrentFrame());
 			var divide = javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_DIVIDE, InputEvent.CTRL_DOWN_MASK);
@@ -397,19 +396,44 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(projectWindow::isActive, "Gantt project window did not become the active native window");
-		java.awt.Point ganttLocation = view[0].getGantt().getLocationOnScreen();
-		robot.mouseMove(ganttLocation.x + Math.max(20, view[0].getGantt().getWidth() / 2),
-			ganttLocation.y + Math.max(20, view[0].getGantt().getHeight() / 2));
+		Rectangle[] visibleGanttArea = new Rectangle[1];
+		Point[] ganttClickPoint = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.JViewport ganttViewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(
+				javax.swing.JViewport.class, view[0].getGantt());
+			assertTrue(ganttViewport != null, "Gantt must remain hosted by a visible viewport");
+			Rectangle viewportBounds = new Rectangle(ganttViewport.getLocationOnScreen(), ganttViewport.getSize());
+			Rectangle ganttBounds = new Rectangle(view[0].getGantt().getLocationOnScreen(), view[0].getGantt().getSize());
+			Rectangle windowBounds = new Rectangle(projectWindow.getLocationOnScreen(), projectWindow.getSize());
+			Rectangle screenBounds = projectWindow.getGraphicsConfiguration().getBounds();
+			visibleGanttArea[0] = viewportBounds.intersection(ganttBounds).intersection(windowBounds).intersection(screenBounds);
+			assertTrue(visibleGanttArea[0].width > 0 && visibleGanttArea[0].height > 0,
+				"Gantt has no visible on-screen viewport area: viewport=" + viewportBounds + ", gantt="
+					+ ganttBounds + ", window=" + windowBounds + ", screen=" + screenBounds);
+			ganttClickPoint[0] = new Point(visibleGanttArea[0].x + visibleGanttArea[0].width / 2,
+				visibleGanttArea[0].y + visibleGanttArea[0].height / 2);
+			assertTrue(visibleGanttArea[0].contains(ganttClickPoint[0]),
+				"Gantt focus click must be inside visible viewport area: point=" + ganttClickPoint[0]
+					+ ", visible=" + visibleGanttArea[0]);
+		});
+		robot.mouseMove(ganttClickPoint[0].x, ganttClickPoint[0].y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-		SwingUtilities.invokeAndWait(() -> {
-			view[0].getGantt().requestFocus();
-			view[0].getGantt().requestFocusInWindow();
-		});
-		GuiAcceptanceSupport.await(() -> projectWindow.isActive()
-			&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != null,
-			"Gantt project window did not acquire a keyboard focus owner");
+		try {
+			GuiAcceptanceSupport.await(() -> projectWindow.isActive()
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == view[0].getGantt(),
+				"Gantt did not acquire keyboard focus from the physical viewport click");
+		} catch (AssertionError failure) {
+			String[] focusState = new String[1];
+			SwingUtilities.invokeAndWait(() -> {
+				Component focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+				focusState[0] = "active=" + projectWindow.isActive() + ", showing=" + projectWindow.isShowing()
+					+ ", focusOwner=" + (focusOwner == null ? "null" : focusOwner.getClass().getName())
+					+ ", visibleGantt=" + visibleGanttArea[0] + ", click=" + ganttClickPoint[0];
+			});
+			throw new AssertionError("Gantt focus acquisition failed after physical click: " + focusState[0], failure);
+		}
 		robot.keyPress(KeyEvent.VK_CONTROL);
 		robot.keyPress(KeyEvent.VK_DIVIDE);
 		robot.keyRelease(KeyEvent.VK_DIVIDE);
