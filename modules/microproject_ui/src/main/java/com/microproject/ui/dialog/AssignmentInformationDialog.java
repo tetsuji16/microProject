@@ -26,7 +26,7 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.application.AssignmentInformationEditService;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.contour.ContourTypes;
-import com.microproject.i18n.Messages;
+import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.util.PopupDialogSupport;
 
 /** Assignment-scoped editing surface for usage views. Values are committed together on OK. */
@@ -43,7 +43,7 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 	private boolean notesChanged;
 
 	public AssignmentInformationDialog(Frame owner, Assignment assignment) {
-		super(owner, Messages.getString("AssignmentInformationDialog.title"), false);
+		super(owner, MenuManager.getMenuString("AssignmentInformationDialog.title"), false);
 		this.assignment = java.util.Objects.requireNonNull(assignment);
 		this.readOnly = assignment.isReadOnly();
 		this.originalNotes = assignment.getNotes();
@@ -57,7 +57,7 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 		});
 		String taskName = assignment.getTask() == null ? "" : assignment.getTask().getName();
 		String resourceName = assignment.getResource() == null ? "" : assignment.getResource().getName();
-		setTitle(Messages.getString("AssignmentInformationDialog.title") + " - " + taskName + " / " + resourceName);
+		setTitle(MenuManager.getMenuString("AssignmentInformationDialog.title") + " - " + taskName + " / " + resourceName);
 		addDocHelp("Assignment_Information_Dialog");
 	}
 
@@ -74,7 +74,7 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 				int index, boolean selected, boolean focused) {
 				super.getListCellRendererComponent(list, value, index, selected, focused);
 				setText(value instanceof ContourTypes.Kind kind
-					? Messages.getString("AssignmentInformationDialog.contour." + kind.name()) : "");
+					? MenuManager.getMenuString("AssignmentInformationDialog.contour." + kind.name()) : "");
 				return this;
 			}
 		});
@@ -88,13 +88,13 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 		DefaultFormBuilder builder = new DefaultFormBuilder(new FormLayout("right:pref, 8dlu, 280dlu:grow", "pref, 6dlu, pref, 6dlu, fill:180dlu:grow"));
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
-		builder.addLabel(Messages.getString("AssignmentInformationDialog.units"), cc.xy(1, 1));
+		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.units"), cc.xy(1, 1));
 		builder.add(units, cc.xy(3, 1));
-		builder.addLabel(Messages.getString("AssignmentInformationDialog.workContour"), cc.xy(1, 3));
+		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.workContour"), cc.xy(1, 3));
 		builder.add(contour, cc.xy(3, 3));
 		JPanel notesPanel = new JPanel(new BorderLayout(0, 4));
 		notesPanel.add(new JScrollPane(notes), BorderLayout.CENTER);
-		builder.addLabel(Messages.getString("AssignmentInformationDialog.notes"), cc.xy(1, 5, CellConstraints.DEFAULT, CellConstraints.TOP));
+		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.notes"), cc.xy(1, 5, CellConstraints.DEFAULT, CellConstraints.TOP));
 		builder.add(notesPanel, cc.xy(3, 5));
 		return builder.getPanel();
 	}
@@ -113,17 +113,17 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 			}
 			selectedUnits /= 100.0;
 			if (!Double.isFinite(selectedUnits) || selectedUnits < 0 || selectedUnits > 100.0)
-				throw new IllegalArgumentException(Messages.getString("AssignmentInformationDialog.validation.units"));
+				throw new IllegalArgumentException(MenuManager.getMenuString("AssignmentInformationDialog.validation.units"));
 			String selectedNotes = notesChanged ? notes.getText() : originalNotes;
 			ContourTypes.Kind selectedContour = (ContourTypes.Kind) contour.getSelectedItem();
-			if (selectedContour == null) throw new IllegalArgumentException(Messages.getString("AssignmentInformationDialog.validation.contour"));
+			if (selectedContour == null) throw new IllegalArgumentException(MenuManager.getMenuString("AssignmentInformationDialog.validation.contour"));
 			AssignmentInformationEditService.apply(assignment, selectedUnits, selectedContour, selectedNotes, this);
 			super.onOk();
 		} catch (Exception failure) {
 			String message = failure instanceof AssignmentInformationEditService.AssignmentReadOnlyException
-				? Messages.getString("AssignmentInformationDialog.readOnly") : failure.getMessage();
+				? MenuManager.getMenuString("AssignmentInformationDialog.readOnly") : failure.getMessage();
 			PopupDialogSupport.showMessageDialog(this, message == null ? failure.toString() : message,
-				Messages.getString("AssignmentInformationDialog.title"), javax.swing.JOptionPane.ERROR_MESSAGE);
+				MenuManager.getMenuString("AssignmentInformationDialog.title"), javax.swing.JOptionPane.ERROR_MESSAGE);
 		}
 	}
 }

@@ -16,6 +16,7 @@ import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
@@ -54,6 +55,7 @@ import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
@@ -68,6 +70,7 @@ import com.microproject.model.task.Task;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
@@ -145,17 +148,17 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		selectedWithoutExtension.delete();
 		File target = new File(selectedWithoutExtension.getAbsolutePath() + ".mpo");
 		target.deleteOnExit();
-		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
-			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
-				return save ? selectedWithoutExtension.getAbsolutePath() : null;
-			}
-		});
 		showRuntimeMaster(sourceMaster);
 		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(sourceMaster.getAbsolutePath()) != null,
 				"the source master did not open before Save as MPO");
 		Project runtimeMaster = graphicManager.findFrameForProjectFile(sourceMaster.getAbsolutePath()).getProject();
 		GuiAcceptanceSupport.await(() -> hasTaskNamed(runtimeMaster, "Child survives explicit MPO save"),
 				"the source master did not materialize its child before Save as MPO");
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				return save ? selectedWithoutExtension.getAbsolutePath() : null;
+			}
+		});
 		SwingUtilities.invokeAndWait(() -> assertTrue(graphicManager.saveMasterAsMpo(),
 				"the explicit MPO save route did not accept the selected target"));
 		GuiAcceptanceSupport.await(target::isFile, "Save as MPO did not create the .mpo target");
@@ -259,15 +262,17 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 
 	private void assertExpandCollapseKeepsMasterRowsStable(String parentName, String childName) throws Exception {
 		final int[] counts = new int[2];
+		SpreadSheet[] visibleSheet = new SpreadSheet[1];
+		int[] outlineCell = new int[2];
 		SwingUtilities.invokeAndWait(() -> {
-			SpreadSheet visibleSheet = graphicManager.getCurrentFrame().getTopSpreadSheet();
-			assertNotNull(visibleSheet, "the opened master must expose a task spreadsheet");
-			assertTrue(visibleSheet.getModel() instanceof SpreadSheetModel,
+			visibleSheet[0] = graphicManager.getCurrentFrame().getTopSpreadSheet();
+			assertNotNull(visibleSheet[0], "the opened master must expose a task spreadsheet");
+			assertTrue(visibleSheet[0].getModel() instanceof SpreadSheetModel,
 					"the opened master spreadsheet must use the outline model");
-			SpreadSheetModel model = (SpreadSheetModel) visibleSheet.getModel();
+			SpreadSheetModel model = (SpreadSheetModel) visibleSheet[0].getModel();
 			int nameColumn = -1;
-			for (int column = 0; column < visibleSheet.getColumnCount(); column++) {
-				if (visibleSheet.isNameFieldColumn(column)) {
+			for (int column = 0; column < visibleSheet[0].getColumnCount(); column++) {
+				if (visibleSheet[0].isNameFieldColumn(column)) {
 					nameColumn = column;
 					break;
 				}
@@ -282,12 +287,20 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 				}
 			}
 			assertTrue(parentRow >= 0, "the embedded child placeholder must be visible before collapse");
-			visibleSheet.changeSelection(parentRow, nameColumn, false, false);
+			visibleSheet[0].changeSelection(parentRow, nameColumn, false, false);
+			outlineCell[0] = parentRow;
+			outlineCell[1] = nameColumn;
 			counts[0] = model.getRowCount();
-			visibleSheet.executeNameCellCollapseExpand(false);
+		});
+		clickOutlineGlyph(visibleSheet[0], outlineCell[0], outlineCell[1]);
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheetModel model = (SpreadSheetModel) visibleSheet[0].getModel();
 			counts[1] = model.getRowCount();
 			assertTrue(counts[1] < counts[0], "collapsing the embedded child must hide its projected task rows");
-			visibleSheet.executeNameCellCollapseExpand(true);
+		});
+		clickOutlineGlyph(visibleSheet[0], outlineCell[0], outlineCell[1]);
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheetModel model = (SpreadSheetModel) visibleSheet[0].getModel();
 			assertEquals(counts[0], model.getRowCount(), "re-expanding must restore the original row count");
 			boolean childVisible = false;
 			for (int row = 0; row < model.getRowCount(); row++) {
@@ -299,6 +312,35 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 			}
 			assertTrue(childVisible, "re-expanding must restore the embedded child task row");
 		});
+	}
+
+	private void clickOutlineGlyph(SpreadSheet sheet, int row, int column) throws Exception {
+		Point[] screenPoint = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle cellBounds = sheet.getCellRect(row, column, false);
+			Component rendered = sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column);
+			assertTrue(rendered instanceof NameCellComponent,
+					"the task name cell must render through NameCellComponent");
+			NameCellComponent nameCell = (NameCellComponent) rendered;
+			nameCell.setSize(cellBounds.getSize());
+			nameCell.doLayout();
+			Rectangle iconBounds = nameCell.getIconLabel().getBounds();
+			Point cellPoint = new Point(cellBounds.x + iconBounds.x + iconBounds.width / 2,
+					cellBounds.y + iconBounds.y + iconBounds.height / 2);
+			int level = ((SpreadSheetModel) sheet.getModel()).getCache()
+					.getLevel(((SpreadSheetModel) sheet.getModel()).getNode(row));
+			assertTrue(NameCellComponent.isOnIcon(
+					new Point(cellPoint.x - cellBounds.x, cellPoint.y - cellBounds.y),
+					cellBounds.getSize(), level), "the selected screen point must hit the name-cell glyph");
+			SwingUtilities.convertPointToScreen(cellPoint, sheet);
+			screenPoint[0] = cellPoint;
+		});
+		GuiRobot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		robot.mouseMove(screenPoint[0].x, screenPoint[0].y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
 	}
 
 	/** GUI-MSP-WINDOW-04: master, two independent files, and an opened child are all navigable documents. */

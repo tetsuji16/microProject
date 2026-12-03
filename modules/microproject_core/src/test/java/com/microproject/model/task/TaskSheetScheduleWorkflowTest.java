@@ -331,6 +331,117 @@ class TaskSheetScheduleWorkflowTest {
 	}
 
 	@Test
+	// Document-derived MSP rule: automatic Finish entries set a forward or backward constraint
+	// according to the project's scheduling direction, not its current calculated end date.
+	// https://support.microsoft.com/en-gb/project/finish-task-field
+	void automaticFinishConstraintFollowsProjectDirection() {
+		for (boolean forward : new boolean[] {true, false}) {
+			Project project = createProject();
+			project.setForward(forward);
+			project.setStart(gmt(8, 3, 8));
+			project.setStartConstraint(gmt(8, 3, 8));
+			NormalTask task = project.createScriptedTask();
+			task.setDuration(day());
+			project.recalculate();
+			long finish = forward ? gmt(8, 5, 17) : gmt(8, 4, 17);
+
+			TaskSheetScheduleWorkflow.applyFinish(task, finish);
+
+			assertEquals(forward ? ConstraintType.Kind.FNET : ConstraintType.Kind.FNLT,
+				task.getConstraintTypeKind(), "forward=" + forward);
+		}
+	}
+
+	@Test
+	void assignedAutomaticFinishConstraintUsesProjectDirection() {
+		Project project = createProject();
+		project.setStart(gmt(8, 3, 8));
+		project.setStartConstraint(gmt(8, 3, 8));
+		NormalTask task = project.createScriptedTask();
+		task.setDuration(day());
+		var resource = project.getResourcePool().newResourceInstance();
+		AssignmentService.getInstance().newAssignment(task, resource, 1.0d, 0L, this);
+		project.recalculate();
+		task.durationPinnedByScheduleEdit = true;
+
+		TaskSheetScheduleWorkflow.applyFinish(task, gmt(8, 5, 17));
+
+		assertEquals(ConstraintType.Kind.FNET, task.getConstraintTypeKind());
+	}
+
+	@Test
+	// A finish constraint on an FS successor must not move it before its predecessor or inflate its duration.
+	void tooEarlyFinishOnForwardFsSuccessorKeepsLinkAndOneDayDurationOnCorrectionUndoRedo() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(3, 4, 8));
+		project.setStartConstraint(gmt(3, 4, 8));
+		NormalTask predecessor = project.createScriptedTask();
+		predecessor.setDuration(7L * day());
+		NormalTask successor = project.createScriptedTask();
+		successor.setDuration(day());
+		var link = DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(gmt(3, 12, 17), predecessor.getEnd());
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		var undo = project.getUndoController();
+		ConstraintType.Kind originalConstraint = successor.getConstraintTypeKind();
+		long originalConstraintDate = successor.getConstraintDate();
+
+		setFinishField(project, successor, gmt(3, 2, 0));
+
+		assertEquals(ConstraintType.Kind.FNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(3, 2, 17), successor.getConstraintDate());
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		assertEquals(day(), successor.getDuration());
+		assertTrue(successor.getPredecessorList().contains(link));
+		long correctedFinish = gmt(3, 13, 0);
+		setFinishField(project, successor, correctedFinish);
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		assertEquals(day(), successor.getDuration());
+		assertEquals(ConstraintType.Kind.FNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(3, 13, 17), successor.getConstraintDate());
+
+		undo.undo();
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		assertEquals(day(), successor.getDuration());
+		assertTrue(successor.getPredecessorList().contains(link));
+		assertEquals(ConstraintType.Kind.FNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(3, 2, 17), successor.getConstraintDate());
+		undo.undo();
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		assertEquals(day(), successor.getDuration());
+		assertTrue(successor.getPredecessorList().contains(link));
+		assertEquals(originalConstraint, successor.getConstraintTypeKind());
+		assertEquals(originalConstraintDate, successor.getConstraintDate());
+
+		undo.redo();
+		undo.redo();
+		assertEquals(gmt(3, 13, 8), successor.getStart());
+		assertEquals(gmt(3, 13, 17), successor.getEnd());
+		assertEquals(day(), successor.getDuration());
+		assertTrue(successor.getPredecessorList().contains(link));
+		assertEquals(ConstraintType.Kind.FNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(3, 13, 17), successor.getConstraintDate());
+	}
+
+	private void setFinishField(Project project, NormalTask task, long value) throws Exception {
+		var model = project.getTaskModel();
+		var node = model.search(task);
+		Field finish = Configuration.getFieldFromId("Field.finish");
+		project.runModelCommand(markApplied -> {
+			markApplied.run();
+			model.setFieldValue(finish, node, this, new Date(value), taskSheetContext(),
+				com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, ignored -> true);
+	}
+
+	@Test
 	// Document-derived MSP rule: changing an automatically scheduled task's Duration recalculates Finish and linked dates.
 	// https://support.microsoft.com/en-us/project/change-a-task-duration
 	void durationEditWithRealAssignmentRecalculatesFinishAndSuccessorAsOneUndoableTransaction() throws Exception {

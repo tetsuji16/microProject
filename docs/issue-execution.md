@@ -37,6 +37,11 @@ especially after GUI failure. After two failed fix attempts against the same
 failure, review root-cause evidence and establish a reproducer or diagnostic
 before another fix attempt; do not continue guessed patches.
 
+Before closing a defect, inspect sibling callers, settings, and variants that
+share the confirmed cause. Record the search scope and results in the issue or
+pull request. Track independent confirmed defects in existing or new linked
+issues.
+
 For repeated cases on one code path, define the matrix as one finite slice and
 resolve expected calendar/date outcomes before expanding cases. Run focused
 checks while iterating, then run the broad suite once after the matrix or

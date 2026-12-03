@@ -22,6 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.AbstractButton;
 import javax.swing.Action;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JSpinner;
 
 import org.junit.jupiter.api.Assumptions;
@@ -29,8 +32,10 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.i18n.Messages;
 import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
@@ -44,6 +49,7 @@ import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
+import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Verifies the real selected-assignment ribbon route, edit, undo and cancellation. */
@@ -137,8 +143,8 @@ class AssignmentInformationGuiAcceptanceTest {
 				captureRouteFailure(frame, manager, sheet, assignment, info);
 				throw failure;
 			}
-			assertTrue(dialog.getTitle().startsWith(Messages.getString("AssignmentInformationDialog.title")),
-				"The dialog title must use the active locale");
+			assertLocalizedAssignmentInformationDialog(dialog);
+			DialogScreenshotArtifacts.capture(dialog, "issue-1798-task-usage-assignment-information");
 			DialogLayoutAssertions.assertTextControlsAtPreferredHeight(dialog.getContentPane(), "Task Usage assignment information");
 			JSpinner spinner = (JSpinner) named(dialog, "assignmentUnits");
 			javax.swing.JFormattedTextField unitsField = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
@@ -198,6 +204,8 @@ class AssignmentInformationGuiAcceptanceTest {
 			}
 			DialogLayoutAssertions.assertTextControlsAtPreferredHeight(resourceDialog.getContentPane(),
 				"Resource Usage assignment information");
+			assertLocalizedAssignmentInformationDialog(resourceDialog);
+			DialogScreenshotArtifacts.capture(resourceDialog, "issue-1798-resource-usage-assignment-information");
 			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
 			GuiAcceptanceSupport.await(() -> !resourceDialog.isShowing(), "Escape must cancel the dialog");
@@ -211,6 +219,48 @@ class AssignmentInformationGuiAcceptanceTest {
 				if (cleanupFrame != null) cleanupFrame.dispose();
 			});
 		}
+	}
+
+	private static void assertLocalizedAssignmentInformationDialog(AssignmentInformationDialog dialog) throws Exception {
+		String expectedTitle = MenuManager.getMenuString("AssignmentInformationDialog.title");
+		String expectedUnits = MenuManager.getMenuString("AssignmentInformationDialog.units");
+		String expectedWorkContour = MenuManager.getMenuString("AssignmentInformationDialog.workContour");
+		String expectedNotes = MenuManager.getMenuString("AssignmentInformationDialog.notes");
+		String[] actualTitle = new String[1];
+		boolean[] actualLabels = new boolean[3];
+		java.util.Map<ContourTypes.Kind, String> actualContours = new java.util.EnumMap<>(ContourTypes.Kind.class);
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			actualTitle[0] = dialog.getTitle();
+			actualLabels[0] = containsLabel(dialog.getContentPane(), expectedUnits);
+			actualLabels[1] = containsLabel(dialog.getContentPane(), expectedWorkContour);
+			actualLabels[2] = containsLabel(dialog.getContentPane(), expectedNotes);
+			@SuppressWarnings("unchecked")
+			JComboBox<ContourTypes.Kind> contour = (JComboBox<ContourTypes.Kind>) named(dialog, "assignmentWorkContour");
+			for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
+				Component rendered = contour.getRenderer().getListCellRendererComponent(new JList<>(), kind,
+					kind.ordinal(), false, false);
+				actualContours.put(kind, ((JLabel) rendered).getText());
+			}
+		});
+		assertTrue(actualTitle[0].startsWith(expectedTitle),
+			() -> "Expected localized title " + expectedTitle + " but was " + actualTitle[0]);
+		assertTrue(actualLabels[0], "The units label must use the active locale");
+		assertTrue(actualLabels[1], "The work contour label must use the active locale");
+		assertTrue(actualLabels[2], "The notes label must use the active locale");
+		for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
+			assertEquals(MenuManager.getMenuString("AssignmentInformationDialog.contour." + kind.name()),
+				actualContours.get(kind), "Every work contour must use the active locale");
+		}
+	}
+
+	private static boolean containsLabel(Container root, String text) {
+		for (Component component : root.getComponents()) {
+			if (component instanceof JLabel label && text.equals(label.getText()))
+				return true;
+			if (component instanceof Container child && containsLabel(child, text))
+				return true;
+		}
+		return false;
 	}
 
 	private static AssignmentInformationDialog awaitDialog() throws Exception {
