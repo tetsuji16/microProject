@@ -30,6 +30,9 @@ import com.microproject.field.FieldContext;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ConstraintType;
+import com.microproject.schedule.ScheduleService;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.undo.EditSupport;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.util.DateTime;
 
@@ -354,12 +357,17 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	private static void updateStartConstraint(Task task, long start) {
-		long projectStart = task.getProject().getStart();
-		if (projectStart > start) {
-			task.setScheduleConstraint(ConstraintType.Kind.SNLT, start);
-		} else {
-			task.setScheduleConstraint(ConstraintType.Kind.SNET, start);
-		}
+		// Document-derived compatibility rule (Microsoft Project, "Start fields"): a typed Start on
+		// an automatic task is Start No Earlier Than in a forward project and Start No Later Than in
+		// a backward one.  The project start date does not choose the kind.
+		// https://support.microsoft.com/en-us/project/start-fields
+		// The constraint is recorded through the service so that Undo restores it together with
+		// the schedule change made by the same typed Start.
+		Project project = task.getProject();
+		ConstraintType.Kind kind = project.isForward() ? ConstraintType.Kind.SNET : ConstraintType.Kind.SNLT;
+		DataFactoryUndoController undo = project.getUndoController();
+		EditSupport editSupport = undo == null ? null : undo.getEditSupport();
+		ScheduleService.getInstance().setConstraint(TaskSheetScheduleWorkflow.class, task, kind, start, editSupport);
 	}
 
 	private static void updateFinishConstraint(Task task, long finish) {

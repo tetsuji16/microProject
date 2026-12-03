@@ -429,6 +429,18 @@ class TaskSheetScheduleWorkflowTest {
 		assertEquals(gmt(3, 13, 17), successor.getConstraintDate());
 	}
 
+	private void setStartField(Project project, NormalTask task, long value) throws Exception {
+		var model = project.getTaskModel();
+		var node = model.search(task);
+		Field start = Configuration.getFieldFromId("Field.start");
+		project.runModelCommand(markApplied -> {
+			markApplied.run();
+			model.setFieldValue(start, node, this, new Date(value), taskSheetContext(),
+				com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, ignored -> true);
+	}
+
 	private void setFinishField(Project project, NormalTask task, long value) throws Exception {
 		var model = project.getTaskModel();
 		var node = model.search(task);
@@ -741,8 +753,8 @@ class TaskSheetScheduleWorkflowTest {
 		Project project = createProject();
 		project.setStart(gmt(8, 10, 8));
 		project.setStartConstraint(gmt(8, 10, 8));
-		NormalTask predecessor = createTask(project);
-		NormalTask successor = createTask(project);
+		NormalTask predecessor = project.createScriptedTask();
+		NormalTask successor = project.createScriptedTask();
 		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
 		successor.setDuration(2L * day());
 		var link = DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
@@ -753,10 +765,8 @@ class TaskSheetScheduleWorkflowTest {
 		long linkedEnd = successor.getEnd();
 		ConstraintType.Kind originalConstraint = successor.getConstraintTypeKind();
 		long originalConstraintDate = successor.getConstraintDate();
-		Field start = Configuration.getFieldFromId("Field.start");
 
-		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 5, 0))), taskSheetContext());
-		project.recalculate();
+		setStartField(project, successor, gmt(8, 5, 0));
 
 		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
 		assertEquals(gmt(8, 5, 8), successor.getConstraintDate());
