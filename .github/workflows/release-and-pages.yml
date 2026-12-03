@@ -131,10 +131,8 @@ jobs:
             modules/**/build/test-results/test/*.xml
             modules/**/build/reports/tests/test/**
 
-  release:
-    needs: unix-packages
-    if: ${{ always() && !cancelled() && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
-    name: Build and publish Windows release
+  windows-release:
+    name: Build and verify Windows release
     runs-on: windows-latest
     # Stable full GUI acceptance stays on the native desktop image used by PR smoke.
     # Stable candidates run the full GUI locale/DPI matrix once, at publication.
@@ -143,6 +141,7 @@ jobs:
       release_version: ${{ steps.version.outputs.release_version }}
       release_tag: ${{ steps.version.outputs.release_tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      notes_path: ${{ steps.assets.outputs.notes_path }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -310,6 +309,67 @@ jobs:
             Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Stage release assets
+        id: assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.version.outputs.release_version }}'
+          New-Item -ItemType Directory -Path windows-assets | Out-Null
+          $msiCandidates = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi' -ErrorAction SilentlyContinue)
+          if ($msiCandidates.Count -ne 1) { throw "Expected exactly one MSI in build/releases/v$version/msi, found $($msiCandidates.Count)" }
+          $msi = $msiCandidates[0]
+          $zip = Get-Item "docs/downloads/microProject-$version-app-image.zip" -ErrorAction SilentlyContinue
+          if ($null -eq $zip) { throw "The Windows app-image ZIP was not produced for v$version." }
+          if ('${{ steps.version.outputs.prerelease }}' -ne 'true') {
+            # Stable names stay fixed so /releases/latest/download/ links keep working.
+            Copy-Item $msi.FullName "windows-assets/microProject-latest.msi"
+            Copy-Item $zip.FullName "windows-assets/microProject-latest-app-image.zip"
+            $tag = '${{ steps.version.outputs.release_tag }}'
+            if ($tag -notmatch '^v(\d+\.\d+\.\d+)(?:\.\d+)?$') { throw "Invalid stable release tag: $tag" }
+            $notes = "docs/releases/stable-$($Matches[1]).md"
+            if (-not (Test-Path -LiteralPath $notes)) { throw "Stable release notes are required: $notes" }
+            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            Copy-Item $msi.FullName "windows-assets/microProject-$version.msi"
+            Copy-Item $zip.FullName "windows-assets/microProject-$version-app-image.zip"
+            $tag = '${{ steps.version.outputs.release_tag }}'
+            $base = [regex]::Match($tag, '^v(\d+\.\d+\.\d+)-beta\.\d+$').Groups[1].Value
+            $sequence = [regex]::Match($tag, '-beta\.(\d+)$').Groups[1].Value
+            $notes = "docs/releases/beta-$base-$sequence.md"
+            if (-not (Test-Path -LiteralPath $notes)) { $notes = "docs/releases/beta-$base.md" }
+            if (-not (Test-Path -LiteralPath $notes)) { throw "Beta release notes are required: $notes" }
+            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+
+      - name: Upload Windows package artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release-assets-${{ github.run_id }}
+          path: windows-assets/*
+          if-no-files-found: error
+
+  release:
+    needs: [windows-release, unix-packages]
+    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    name: Publish verified release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download verified Windows packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release-assets-${{ github.run_id }}
+          path: windows-assets
+
       - name: Download Linux and macOS packages
         if: ${{ needs.unix-packages.result == 'success' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -320,13 +380,26 @@ jobs:
 
       - name: Stage release assets
         id: assets
-        if: ${{ success() }}
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.windows-release.outputs.release_version }}
+          PRERELEASE: ${{ needs.windows-release.outputs.prerelease }}
+          UNIX_RESULT: ${{ needs.unix-packages.result }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.release_version }}'
+          $version = $env:RELEASE_VERSION
+          $expectedWindowsAssets = if ($env:PRERELEASE -eq 'true') {
+            @("microProject-$version.msi", "microProject-$version-app-image.zip") | Sort-Object
+          } else {
+            @('microProject-latest.msi', 'microProject-latest-app-image.zip') | Sort-Object
+          }
+          $actualWindowsAssets = @(Get-ChildItem -LiteralPath windows-assets -File | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($actualWindowsAssets -join "`n") -cne ($expectedWindowsAssets -join "`n")) {
+            throw "Expected exactly two Windows release assets [$($expectedWindowsAssets -join ', ')], found [$($actualWindowsAssets -join ', ')]"
+          }
           New-Item -ItemType Directory -Path release-assets | Out-Null
-          if ('${{ needs.unix-packages.result }}' -eq 'success') {
+          Get-ChildItem -LiteralPath windows-assets -File | Copy-Item -Destination release-assets
+          if ($env:UNIX_RESULT -eq 'success') {
             foreach ($platform in @('linux-x64', 'macos-aarch64')) {
               $packageDir = Join-Path $PWD "unix-packages/package-$platform"
               $package = @(Get-ChildItem -LiteralPath $packageDir -File -Filter "microProject-$version-$platform.zip" -ErrorAction SilentlyContinue)
@@ -334,43 +407,34 @@ jobs:
               Copy-Item $package[0].FullName "release-assets/$($package[0].Name)"
             }
           }
-          $msiCandidates = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi' -ErrorAction SilentlyContinue)
-          if ($msiCandidates.Count -ne 1) { throw "Expected exactly one MSI in build/releases/v$version/msi, found $($msiCandidates.Count)" }
-          $msi = $msiCandidates[0]
-          $zip = Get-Item "docs/downloads/microProject-$version-app-image.zip" -ErrorAction SilentlyContinue
-          if ($null -eq $zip) { throw "The Windows app-image ZIP was not produced for v$version." }
-          if ('${{ steps.version.outputs.prerelease }}' -ne 'true') {
-            # Stable names stay fixed so /releases/latest/download/ links keep working.
-            Copy-Item $msi.FullName "release-assets/microProject-latest.msi"
-            Copy-Item $zip.FullName "release-assets/microProject-latest-app-image.zip"
-            $tag = '${{ steps.version.outputs.release_tag }}'
-            if ($tag -notmatch '^v(\d+\.\d+\.\d+)(?:\.\d+)?$') { throw "Invalid stable release tag: $tag" }
-            $notes = "docs/releases/stable-$($Matches[1]).md"
-            if (-not (Test-Path -LiteralPath $notes)) { throw "Stable release notes are required: $notes" }
-            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            Copy-Item $msi.FullName "release-assets/microProject-$version.msi"
-            Copy-Item $zip.FullName "release-assets/microProject-$version-app-image.zip"
-            $tag = '${{ steps.version.outputs.release_tag }}'
-            $base = [regex]::Match($tag, '^v(\d+\.\d+\.\d+)-beta\.\d+$').Groups[1].Value
-            $sequence = [regex]::Match($tag, '-beta\.(\d+)$').Groups[1].Value
-            $notes = "docs/releases/beta-$base-$sequence.md"
-            if (-not (Test-Path -LiteralPath $notes)) { $notes = "docs/releases/beta-$base.md" }
-            if (-not (Test-Path -LiteralPath $notes)) { throw "Beta release notes are required: $notes" }
-            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
+
+      - name: Recheck the stable candidate and open work
+        if: ${{ needs.windows-release.outputs.prerelease != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $bugs = gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length
+          if ($LASTEXITCODE -ne 0 -or $bugs -ne '0') { throw 'Stable publication requires zero open bugs.' }
+          $pullRequests = gh api "repos/$repo/pulls?state=open&per_page=1" --jq length
+          if ($LASTEXITCODE -ne 0 -or $pullRequests -ne '0') { throw 'Stable publication requires zero open pull requests.' }
+          $master = gh api "repos/$repo/git/ref/heads/master" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $master -ne $env:CANDIDATE_SHA) { throw 'Stable publication requires the current master commit.' }
+          Write-Host "Stable candidate verified against master: $master"
 
       - name: Create GitHub release
-        if: ${{ success() }}
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          tag_name: ${{ steps.version.outputs.release_tag }}
-          name: microProject ${{ steps.version.outputs.release_tag }}
-          prerelease: ${{ steps.version.outputs.prerelease }}
-          make_latest: ${{ steps.version.outputs.prerelease == 'true' && 'false' || 'true' }}
-          generate_release_notes: ${{ steps.version.outputs.prerelease != 'true' }}
+          tag_name: ${{ needs.windows-release.outputs.release_tag }}
+          name: microProject ${{ needs.windows-release.outputs.release_tag }}
+          prerelease: ${{ needs.windows-release.outputs.prerelease }}
+          make_latest: ${{ needs.windows-release.outputs.prerelease == 'true' && 'false' || 'true' }}
+          generate_release_notes: ${{ needs.windows-release.outputs.prerelease != 'true' }}
           target_commitish: ${{ github.sha }}
-          body_path: ${{ steps.assets.outputs.notes_path }}
+          body_path: ${{ needs.windows-release.outputs.notes_path }}
           files: release-assets/*
 
   pages:

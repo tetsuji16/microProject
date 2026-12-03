@@ -112,3 +112,18 @@ task argument):
 ```powershell
 $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot'; $env:PATH="$env:JAVA_HOME\bin;$env:PATH"; .\gradlew.bat :microproject_ui:guiTest '-PguiTestSuite=full' '-PguiTestLocale=ja' '-PguiTestUiScale=1.25' --tests 'com.microproject.model.graphic.frames.TaskInformationRibbonGuiAcceptanceTest.markOnTrackRibbonIsDisabledWithoutTaskSelection' --console=plain
 ```
+
+## Dependency edit and stable release audit (2026-12-03)
+
+| Finding | Evidence and response |
+|---|---|
+| A passing predecessor edit did not cover a successor being placed before its link boundary. | [#1754](https://github.com/tetsuji16/microProject/issues/1754) documented this gap for Gantt dragging. [#1698](https://github.com/tetsuji16/microProject/issues/1698) documented a linked successor start edited directly in the task table. [#1684](https://github.com/tetsuji16/microProject/issues/1684) addressed FF/SF when a calendar has no working time. Track endpoint, direction, type, lag, and calendar in the same coverage matrix. [#1785](https://github.com/tetsuji16/microProject/issues/1785) found a one-workday error in FF lag when schedule and diagnostics normalized a finish to the following work start. Share the boundary computation across those consumers. |
+| Tests can accidentally supply the missing user action or model update. | At `8c9f37087`, the task-table dependency test injected date text and invoked project recalculation. The Gantt successor Undo/Redo and MPO test exercised FS only. Prove physical entry, check the published update, and preserve the shared link and calendar invariants for FS, SS, FF, and SF. |
+| A green PR smoke run did not cover a release-only environment prerequisite. | [Release run 46862915039](https://github.com/tetsuji16/microProject/actions/runs/46862915039) reached the unexplained Japanese IME skip after the 47-minute functional GUI leg. The same skipped test was reproducible in about two minutes with the [focused job](https://github.com/tetsuji16/microProject/actions/runs/46924238919/job/143614310184). Issue [#1781](https://github.com/tetsuji16/microProject/issues/1781) tracks obtaining a physical IME pass on the hosted desktop. |
+| Unix packages previously delayed the Windows build and GUI start. | [Successful release run 46561993965](https://github.com/tetsuji16/microProject/actions/runs/46561993965) took 71m16s. Windows started about five minutes after Linux and macOS. Separately, the failed run's functional JUnit files recorded 2,532 seconds across 389 tests. The 12-minute responsiveness soak accounted for 730 seconds. Independent runners can overlap these jobs while publication still requires all evidence for the same candidate. |
+
+MPXJ's CPM scheduler is a useful comparison for simple forward scheduling.
+Use Microsoft Project documentation and independent fixture expectations as
+the contract. The MPXJ implementation documents limits for finish-date
+scheduling, split and recurring tasks, constrained summary tasks, and resource
+leveling. [MPXJ CPM scheduler documentation](https://www.mpxj.org/howto-use-cpm/)
