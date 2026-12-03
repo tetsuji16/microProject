@@ -8,6 +8,7 @@ $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ime-setup-test-' + [gu
 $global:JapaneseImeSetupTestLanguages = $null
 $global:JapaneseImeSetupTestInputTip = $null
 $global:JapaneseImeSetupTestCapabilityState = 'NotPresent'
+$global:JapaneseImeSetupTestNormalizeTag = $false
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $env:GITHUB_ACTIONS = 'true'
 
@@ -29,7 +30,11 @@ function Set-WinUserLanguageList {
 	param($LanguageList, [switch]$Force)
 	$persistedLanguages = New-Object 'System.Collections.Generic.List[Microsoft.InternationalSettings.Commands.WinUserLanguage]'
 	foreach ($language in $LanguageList) {
-		$persistedLanguage = (New-WinUserLanguageList -Language $language.LanguageTag)[0]
+		$persistedLanguageTag = [string]$language.LanguageTag
+		if ($global:JapaneseImeSetupTestNormalizeTag -and $persistedLanguageTag -eq 'ja-JP') {
+			$persistedLanguageTag = 'ja'
+		}
+		$persistedLanguage = (New-WinUserLanguageList -Language $persistedLanguageTag)[0]
 		$persistedLanguage.InputMethodTips.Clear()
 		foreach ($inputMethodTip in $language.InputMethodTips) {
 			[void]$persistedLanguage.InputMethodTips.Add([string]$inputMethodTip)
@@ -77,6 +82,17 @@ try {
 	Write-Host 'PASS: adds the Japanese Microsoft IME profile to an English-only list.'
 
 	$global:JapaneseImeSetupTestLanguages = New-WinUserLanguageList -Language 'en-US'
+	$global:JapaneseImeSetupTestNormalizeTag = $true
+	Assert-JapaneseImeSetup 'accepts-normalized-japanese-tag'
+	$normalizedJapaneseLanguage = @($global:JapaneseImeSetupTestLanguages | Where-Object LanguageTag -eq 'ja') | Select-Object -First 1
+	if ($null -eq $normalizedJapaneseLanguage -or
+		$normalizedJapaneseLanguage.InputMethodTips -notcontains $expectedTip) {
+		throw 'The persisted ja language tag did not retain the Japanese Microsoft IME profile.'
+	}
+	Write-Host 'PASS: accepts Windows normalization from ja-JP to ja while verifying the Japanese IME profile.'
+	$global:JapaneseImeSetupTestNormalizeTag = $false
+
+	$global:JapaneseImeSetupTestLanguages = New-WinUserLanguageList -Language 'en-US'
 	$japaneseLanguage = (New-WinUserLanguageList -Language 'ja-JP')[0]
 	$japaneseLanguage.InputMethodTips.Clear()
 	[void]$global:JapaneseImeSetupTestLanguages.Add($japaneseLanguage)
@@ -94,5 +110,6 @@ try {
 	Remove-Variable JapaneseImeSetupTestLanguages -Scope Global -ErrorAction SilentlyContinue
 	Remove-Variable JapaneseImeSetupTestInputTip -Scope Global -ErrorAction SilentlyContinue
 	Remove-Variable JapaneseImeSetupTestCapabilityState -Scope Global -ErrorAction SilentlyContinue
+	Remove-Variable JapaneseImeSetupTestNormalizeTag -Scope Global -ErrorAction SilentlyContinue
 	Remove-Item -LiteralPath $testRoot -Recurse -Force
 }

@@ -70,7 +70,7 @@ try {
 			(@($japaneseDefault.InputMethodTips) -join ', '))
 	}
 
-	$language = @($languageList | Where-Object LanguageTag -eq 'ja-JP') | Select-Object -First 1
+	$language = @($languageList | Where-Object { @('ja', 'ja-JP') -contains [string]$_.LanguageTag }) | Select-Object -First 1
 	$languageListChanged = $false
 	if ($null -eq $language) {
 		[void]$languageList.Add($japaneseDefault)
@@ -83,7 +83,7 @@ try {
 	if ($languageListChanged) {
 		Set-WinUserLanguageList -LanguageList $languageList -Force
 		$languageList = Get-WinUserLanguageList
-		$language = @($languageList | Where-Object LanguageTag -eq 'ja-JP') | Select-Object -First 1
+		$language = @($languageList | Where-Object { @('ja', 'ja-JP') -contains [string]$_.LanguageTag }) | Select-Object -First 1
 		Write-ImeLog ('Persisted user language list: {0}' -f
 			(@($languageList | ForEach-Object { [string]$_.LanguageTag }) -join ', '))
 	}
