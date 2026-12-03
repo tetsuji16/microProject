@@ -11,6 +11,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		cls.gui = (REPO_ROOT / ".github" / "workflows" / "gui-acceptance.yml").read_text(encoding="utf-8")
 		cls.build = (REPO_ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
 		cls.release = (REPO_ROOT / ".github" / "workflows" / "release-and-pages.yml").read_text(encoding="utf-8")
+		cls.gui_build = (REPO_ROOT / "modules" / "microproject_ui" / "build.gradle.kts").read_text(encoding="utf-8")
 
 	def test_build_tests_every_release_os_and_keeps_test_reports(self):
 		self.assertRegex(self.build, r"(?ms)^  workflow_dispatch:\n    inputs:\n      runner_os:.*?default: ubuntu-latest\n        type: choice\n        options:\n          - ubuntu-latest\n          - windows-latest\n          - macos-latest")
@@ -65,7 +66,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		self.assertNotRegex(windows_job, r"(?m)^    needs:")
-		self.assertIn("needs: [windows-release, unix-packages]", publish_job)
+		self.assertIn("needs: [windows-release, windows-responsiveness-soak, unix-packages]", publish_job)
 		self.assertIn("needs.windows-release.result == 'success'", publish_job)
 		self.assertIn("needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped'", publish_job)
 		self.assertIn("windows-release-assets-${{ github.run_id }}", windows_job)
@@ -74,6 +75,40 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("target_commitish: ${{ github.sha }}", publish_job)
 		self.assertIn("needs.windows-release.outputs.release_tag", publish_job)
 		self.assertIn("needs.windows-release.outputs.notes_path", publish_job)
+
+	def test_stable_responsiveness_soak_runs_on_its_own_exact_sha_runner_and_gates_publish(self):
+		soak_job = re.search(r"(?ms)^  windows-responsiveness-soak:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		self.assertIn("release_channel == 'stable'", soak_job)
+		self.assertIn("startsWith(github.ref_name, 'release/stable-')", soak_job)
+		self.assertIn("runs-on: windows-latest", soak_job)
+		self.assertIn("ref: ${{ github.sha }}", soak_job)
+		self.assertIn("run-gui-acceptance.ps1", soak_job)
+		self.assertIn("-TestFilter com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest", soak_job)
+		self.assertNotIn("ViewResponsivenessSoakGuiAcceptanceTest.", soak_job)
+		self.assertIn("gui-responsiveness-soak-${{ github.run_id }}", soak_job)
+		self.assertIn("if-no-files-found: error", soak_job)
+		self.assertIn("modules/microproject_ui/build/test-results/guiTest", soak_job)
+		self.assertIn("modules/microproject_ui/build/reports/guiTest-artifacts", soak_job)
+		self.assertIn("windows-responsiveness-soak", publish_job)
+		self.assertIn("needs.windows-responsiveness-soak.result == 'success'", publish_job)
+		self.assertIn("needs.windows-release.outputs.prerelease == 'true'", publish_job)
+		self.assertIn("needs.windows-responsiveness-soak.result == 'skipped'", publish_job)
+
+	def test_only_stable_release_full_suite_excludes_the_separately_required_soak_class(self):
+		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
+		self.assertIn("if ($StableReleaseGate) {\n      $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'", runner)
+		self.assertIn("if ($testCount -lt 1)", runner)
+		self.assertIn("-StableReleaseGate", self.release)
+		self.assertIn('providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false")', self.gui_build)
+		self.assertIn('excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")', self.gui_build)
+		self.assertIn("if (onlyClass == null && excludeResponsivenessSoak)", self.gui_build)
+		self.assertNotIn("guiTestExcludeResponsivenessSoak", self.gui)
+		self.assertNotIn("-PguiTestExcludeResponsivenessSoak=true", self.release.split("  windows-responsiveness-soak:", 1)[1].split("\n  release:", 1)[0])
+		soak_source = (REPO_ROOT / "modules" / "microproject_ui" / "src" / "guiTest" / "java" /
+			"com" / "microproject" / "ui" / "frame" / "ViewResponsivenessSoakGuiAcceptanceTest.java").read_text(encoding="utf-8")
+		self.assertIn("@Test", soak_source)
+		self.assertIn("void mpoViewsStayResponsiveDuringLongSession(", soak_source)
 
 
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):
