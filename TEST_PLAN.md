@@ -262,8 +262,8 @@ issue の「検証」と PR の説明には、変更の種類に合う行のコ�
 | B-06 | 異常 | JAVA_HOME 未設定/不正 | package task | 既定 JDK 25 fallback または明確な失敗 |
 | B-07 | 異常 | WiX なし | MSI/EXE package | 原因が分かる失敗、途中成果物破損なし |
 | B-08 | 境界 | docs downloads 既存巨大 part | publish split exe | 古い part 削除、新 part/rebuild bat 生成 |
-| B-09 | リリース前GUIゲート | Windows release runner、clean checkout、生成済み `installDist` | `:microproject_ui:guiTest -PguiTestSuite=smoke --max-workers=1` を実行する（`smoke` は宣言済み入力機構ごとに1本の `@GuiJourney` を選ぶ）。全体スイートは定期／手動監査で `-PguiTestSuite=full` を実行 | headless unit testだけでは合格にしない。全ての代表 journey が成功し、失敗時は `guiTest-artifacts` の画面とログを成果物として残す。release jobはこのゲート失敗時に公開処理へ進まない |
-| B-10 | GUIゲート実装の強制性 | Windows release runner、現行commit、fresh `installDist`、日本語/英語、100/125% | B-09の機能ゲートに加え、日英×2倍率の視覚／代表Robot行列を実行する。各レッグを個別に記録し、外側のプロセス watchdog でEDT・モーダル・非daemon AWT停止を検出し、失敗時はjcmd・Window/Process一覧・JUnit XML・画面証跡を保存する。予期しないエラー画面、ダイアログ、EDT/AWT例外、未捕捉stderr/XMLスタックトレースは、テストが成功を返しても失敗扱いにする。期待される入力拒否のAlertログは、メッセージ・閉じる操作・モデル保持を確認したうえで例外と区別する。ゲート開始時に前回XMLを削除し、終了後に新しいJUnit XMLのskipを解析する。 |
+| B-09 | リリース前GUIゲート | Windows release runner、候補SHAの clean checkout、生成済み `installDist` | 安定版は日本語100%で `full` の機能テストを実行する。PR は日本語100%の `smoke` を使い、宣言済み入力機構ごとに1本の `@GuiJourney` を選ぶ。 | 安定版候補の全件 GUI が成功し、失敗時は `guiTest-artifacts` の画面とログを成果物として残す。失敗した候補は公開へ進まない。 |
+| B-10 | GUIゲート実装の強制性 | Windows release runner、現行commit、fresh `installDist`、日本語/英語、各workflowの指定倍率 | 安定版は B-09 に加えて英語100%の視覚テストを実行する。定期の全件監査は日本語100%の機能テストと、日本語125%・英語100%・英語125%の視覚テストを実行する。各レッグを個別に記録し、外側のプロセス watchdog でEDT・モーダル・非daemon AWT停止を検出し、失敗時はjcmd・Window/Process一覧・JUnit XML・画面証跡を保存する。予期しないエラー画面、ダイアログ、EDT/AWT例外、未捕捉stderr/XMLスタックトレースは、テストが成功を返しても失敗扱いにする。期待される入力拒否のAlertログは、メッセージ・閉じる操作・モデル保持を確認したうえで例外と区別する。ゲート開始時に前回XMLを削除し、終了後に新しいJUnit XMLのskipを解析する。 |
 
 ## 4. テスト環境・前提条件
 
