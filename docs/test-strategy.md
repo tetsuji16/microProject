@@ -75,6 +75,22 @@ oracle rather than deriving the expected result from the same scheduling call
 under test. For Gantt changes, assert that the physical gesture selected the
 intended bar and committed a date change before checking dependency resolution.
 
+For dependency regressions, record a compact coverage matrix in the issue or
+PR. Record the edited endpoint and whether the operation targets the
+predecessor or successor. Include FS, SS, FF and SF at L1 with zero lag, a lead
+and a positive lag. Exercise each affected production path with the calendar,
+constraint, scheduling mode, actuals and assignment states that change its
+outcome. Cover the binding link when multiple predecessors compete. Use
+independent fixture dates or endpoint inequalities from the documented rule.
+
+At L2, cover each changed task-table or Gantt command route and verify
+its model and rendered projection. Use the existing physical journeys to cover
+keyboard commit and bar drag. In a physical route test, verify the outcome as
+published by the user action. Calling the action directly, injecting the editor
+value, or recalculating the project proves a narrower contract. Make that
+boundary explicit in the evidence. For mutations, check one Undo and one Redo,
+then compare linked tasks and dates after reopening the saved project.
+
 Rules for agents and contributors:
 
 - Do not run the full `guiTest` locally for an ordinary change. CI runs the
