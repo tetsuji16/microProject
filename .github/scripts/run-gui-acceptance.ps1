@@ -4,7 +4,7 @@
   [string]$TestFilter,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
-  [ValidateSet('1.0', '1.25', '1.5')]
+  [ValidateSet('1.0', '1.25')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate
 )
@@ -44,9 +44,13 @@ function Initialize-JapaneseIme {
   $imeProcess = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden -Wait
   $imeExitCode = $imeProcess.ExitCode
 
+  if ($imeProcess.ExitCode -ne 0) {
+    throw "Japanese IME setup failed with exit code $($imeProcess.ExitCode). See $imeLog."
+  }
+
   # Read the status JSON
   $statusJsonPath = Join-Path $script:gateLogs 'ime-setup-status.json'
-  $imeStatus = @{ Success = $false; InputProfiles = @(); ActiveProfile = $null; ErrorMessage = $null; DurationMs = 0 }
+  $imeStatus = $null
   if (Test-Path -LiteralPath $statusJsonPath) {
     try {
       $imeStatus = Get-Content -LiteralPath $statusJsonPath -Raw | ConvertFrom-Json
@@ -54,18 +58,16 @@ function Initialize-JapaneseIme {
       Write-Warning "Failed to parse IME setup status JSON: $_"
     }
   }
+  if ($null -eq $imeStatus -or -not $imeStatus.Success) {
+    $errorMessage = if ($imeStatus) { $imeStatus.ErrorMessage } else { 'Status file is missing or invalid.' }
+    throw "Japanese IME setup did not verify the input profile. $errorMessage See $imeLog."
+  }
 
   # Log the IME initialization status
-  Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), ActiveProfile=$($imeStatus.ActiveProfile), Profiles=$($imeStatus.InputProfiles.Count), DurationMs=$($imeStatus.DurationMs)"
-  if ($imeStatus.ErrorMessage) {
-    Write-Warning "Japanese IME initialization error: $($imeStatus.ErrorMessage)"
-  }
+  Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-    $imeSummary = "- Japanese IME initialization: Success=$($imeStatus.Success), ActiveProfile=$($imeStatus.ActiveProfile), InputProfiles=$($imeStatus.InputProfiles.Count), DurationMs=$($imeStatus.DurationMs)"
+    $imeSummary = "- Japanese IME initialized: InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $imeSummary
-    if ($imeStatus.ErrorMessage) {
-      Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "  - Error: $($imeStatus.ErrorMessage)"
-    }
   }
 
   # Store status for later reference
@@ -474,7 +476,13 @@ foreach ($testSelector in $visualTests) {
 try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
-  Initialize-JapaneseIme
+  $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
+  $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
+    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')
+  if ($requiresJapaneseIme) {
+    & (Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1')
+    Initialize-JapaneseIme
+  }
   if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
     $safeFilter = ($TestFilter -replace '[^A-Za-z0-9_.-]', '_')
     $safeScale = $Scale.Replace('.', '-')
