@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +27,46 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.session.SaveOptions;
 
 class ProjectFactorySubprojectReplacementTest {
+	@Test
+	void openingRegisteredSubprojectPublishesAfterRevisionedAttachment() {
+		ProjectFactory factory = ProjectFactory.getInstance();
+		Portfolio originalPortfolio = factory.portfolio;
+		factory.portfolio = new Portfolio(factory);
+		Project[] fixtureProjects = new Project[2];
+		try {
+			Project master = fixtureProjects[0] = newProject("registered master");
+			Project child = fixtureProjects[1] = newProject("registered child");
+			NormalTask childTask = child.createScriptedTask();
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			Node referenceNode = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, referenceNode);
+			factory.getPortfolio().addProject(master, false, false);
+			factory.getPortfolio().addProject(child, false, false);
+			master.setInitialized(true);
+			long initialRevision = master.getMutationState().revision();
+			AtomicInteger notifications = new AtomicInteger();
+			AtomicLong callbackRevision = new AtomicLong(-1);
+			AtomicBoolean callbackAttached = new AtomicBoolean();
+			master.addObjectListener(event -> {
+				notifications.incrementAndGet();
+				callbackRevision.set(event.getPublicationRevision());
+				callbackAttached.set(reference.isSubprojectOpen()
+						&& referenceNode.getChildCount() == 1
+						&& ((Node) referenceNode.getChildAt(0)).getImpl() == childTask
+						&& master.getTaskOutline().search(childTask).getParent() == referenceNode);
+			});
+			assertSame(child, factory.openSubproject(master, referenceNode, false));
+			assertEquals(1, notifications.get());
+			assertEquals(initialRevision + 1, callbackRevision.get());
+			assertTrue(callbackAttached.get(), "listener must observe the attached OPEN child");
+			assertEquals(initialRevision + 1, master.getMutationState().revision());
+		} finally {
+			factory.portfolio = originalPortfolio;
+			for (Project project : fixtureProjects)
+				if (project != null) project.getResourcePool().removeProject(project);
+		}
+	}
+
 	@Test
 	void restoresSharedPoolResolutionWhenLinkedReplacementFailsAfterResolution() {
 		ProjectFactory factory = ProjectFactory.getInstance();
