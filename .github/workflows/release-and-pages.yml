@@ -355,6 +355,10 @@ jobs:
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -403,6 +407,23 @@ jobs:
               Copy-Item $package[0].FullName "release-assets/$($package[0].Name)"
             }
           }
+
+      - name: Recheck the stable candidate and open work
+        if: ${{ needs.windows-release.outputs.prerelease != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $bugs = gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length
+          if ($LASTEXITCODE -ne 0 -or $bugs -ne '0') { throw 'Stable publication requires zero open bugs.' }
+          $pullRequests = gh api "repos/$repo/pulls?state=open&per_page=1" --jq length
+          if ($LASTEXITCODE -ne 0 -or $pullRequests -ne '0') { throw 'Stable publication requires zero open pull requests.' }
+          $master = gh api "repos/$repo/git/ref/heads/master" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $master -ne $env:CANDIDATE_SHA) { throw 'Stable publication requires the current master commit.' }
+          Write-Host "Stable candidate verified against master: $master"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4

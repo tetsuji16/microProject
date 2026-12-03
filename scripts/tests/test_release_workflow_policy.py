@@ -75,6 +75,19 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("needs.windows-release.outputs.release_tag", publish_job)
 		self.assertIn("needs.windows-release.outputs.notes_path", publish_job)
 
+
+	def test_stable_publication_rechecks_latest_master_and_open_work(self):
+		publisher = self.release.split("\n  release:\n", 1)[1]
+		guard = publisher.index("- name: Recheck the stable candidate and open work")
+		publication = publisher.index("- name: Create GitHub release")
+		self.assertLess(guard, publication)
+		preflight = publisher[guard:publication]
+		self.assertIn("needs.windows-release.outputs.prerelease != 'true'", preflight)
+		self.assertIn("issues?state=open&labels=bug&per_page=1", preflight)
+		self.assertIn("pulls?state=open&per_page=1", preflight)
+		self.assertIn("git/ref/heads/master", preflight)
+		self.assertIn("$master -ne $env:CANDIDATE_SHA", preflight)
+
 	def test_release_assets_follow_unix_job_result_not_dispatch_event(self):
 		download = re.search(
 			r"(?ms)^      - name: Download Linux and macOS packages\r?\n(.*?)(?=^      - name: )",

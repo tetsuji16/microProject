@@ -49,7 +49,7 @@ Windows runnerの表示領域は1024x768です。150%では約683x512 logical pi
 
 ## 安定版を一度だけ実行
 
-open の `bug` issue と未マージ PR がともに 0 件であることを確認し、公開候補を取る直前にリモートの最新 `master` を取得します。最新のレビュー済み SHA を候補にします。以下はstable branchをローカルに作らず、`origin/master`のそのSHAを新規または既存stable branchへfast-forwardでpushする例です。まず同branchのrun一覧を確認し、queued/in-progressのReleaseがあれば新しい実行を開始しないでください。pushと手動dispatchを両方行うと二重run・異なるrun番号のversionになるため、どちらか一方だけ選びます。同じSHAが既にbranchにありpushで更新が起きない場合、再実行はpushではなく手動dispatchを使います。
+open の `bug` issue と未マージ PR がともに 0 件であることを確認し、公開候補を取る直前にリモートの最新 `master` を取得します。最新のレビュー済み SHA を候補にします。公開直前にも workflow が同じ条件を確認します。以下はstable branchをローカルに作らず、`origin/master`のそのSHAを新規または既存stable branchへfast-forwardでpushする例です。まず同branchのrun一覧を確認し、queued/in-progressのReleaseがあれば新しい実行を開始しないでください。pushと手動dispatchを両方行うと二重run・異なるrun番号のversionになるため、どちらか一方だけ選びます。同じSHAが既にbranchにありpushで更新が起きない場合、再実行はpushではなく手動dispatchを使います。
 
 ```powershell
 $branch = 'release/stable-0.0.25'
