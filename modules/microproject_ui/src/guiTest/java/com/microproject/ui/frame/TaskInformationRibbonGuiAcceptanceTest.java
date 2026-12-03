@@ -3877,14 +3877,24 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(pane.hasRows(), "timesheet spreadsheet did not expose the fixture assignment");
 		assertTrue(pane.getSpreadSheet().getModel().getRowCount() > 0,
 			"timesheet spreadsheet model did not expose assignment rows");
+		List<String> actualColumnIds = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> {
+			actualColumnIds.addAll(pane.getSpreadSheet().getFieldArray().stream().map(Field::getId).toList());
+			for (int row = 0; row < pane.getSpreadSheet().getModel().getRowCount(); row++) {
+				for (int column = 0; column < pane.getSpreadSheet().getModel().getColumnCount(); column++)
+					pane.getSpreadSheet().getModel().getValueAt(row, column);
+			}
+			pane.getSpreadSheet().repaint();
+			pane.getSpreadSheet().paintImmediately(0, 0, pane.getSpreadSheet().getWidth(), pane.getSpreadSheet().getHeight());
+		});
+		robot.waitForIdle();
 		assertEquals(
 			List.of("Field.assignmentResourceName", "Field.assignmentTaskName", "Field.assignmentProjectName",
 				"Field.actualWork", "Field.remainingWork", "Field.percentComplete", "Field.timesheetStatus",
 				"Field.lastTimesheetUpdate"),
-			pane.getSpreadSheet().getFieldArray().stream().map(Field::getId).toList(),
+			actualColumnIds,
 			"timesheet spreadsheet columns must match Spreadsheet.Timesheet.completion in order");
-		pane.getSpreadSheet().repaint();
-		pane.getSpreadSheet().paintImmediately(0, 0, pane.getSpreadSheet().getWidth(), pane.getSpreadSheet().getHeight());
+		DialogScreenshotArtifacts.capture(dialog, "issue-1796-timesheet-completion-columns");
 		assertTrue(timesheetFieldErrors.isEmpty(),
 			() -> "timesheet cell rendering logged Field exceptions: " + timesheetFieldErrors.stream()
 				.map(record -> record.getMessage() + " (" + record.getThrown() + ")").toList());
