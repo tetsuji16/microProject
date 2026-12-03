@@ -508,8 +508,7 @@ public class ProjectFactory {
 			}
 			if (subprojectTask.getSubprojectFile() != null && !subprojectTask.getSubprojectFile().isBlank())
 				openSubproject.setFileName(subprojectTask.getSubprojectFile());
-			parent.getSubprojectHandler().addSubproject(openSubproject, subprojectNode,creating, true);
-			parent.fireUpdateEvent(this, subprojectTask);
+			attachSubproject(parent, subprojectNode, subprojectTask, openSubproject, creating, true);
 			portfolio.handleExternalTasks(openSubproject,true, false);  // resolve external links if any
 			return openSubproject;
 		}
@@ -615,14 +614,23 @@ public class ProjectFactory {
 		}
 		if (requestedReadOnly)
 			subproject.setReadOnly(true);
-		parent.getSubprojectHandler().addSubproject(subproject, subprojectNode, creating, false);
-		parent.fireUpdateEvent(this, subprojectTask);
+		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false);
 		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null)
 			addProject(subproject, false, true);
 		portfolio.handleExternalTasks(subproject, true, false);
 		subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
 		if (subproject.isReadOnly())
 			Alert.warn(MessageFormat.format(Messages.getString("Message.readOnlySubproject"), new Object[]{subproject.getName()}));
+	}
+
+	private void attachSubproject(Project parent, Node subprojectNode, SubProj subprojectTask,
+			Project subproject, boolean creating, boolean currentlyOpen) {
+		parent.runModelMutation(markApplied -> {
+			parent.getSubprojectHandler().addSubproject(subproject, subprojectNode, creating, currentlyOpen);
+			markApplied.run();
+			parent.fireUpdateEvent(this, subprojectTask);
+			return parent.isInitialized();
+		});
 	}
 
 	/** Maps loader failures onto stable, repairable master-reference states. */

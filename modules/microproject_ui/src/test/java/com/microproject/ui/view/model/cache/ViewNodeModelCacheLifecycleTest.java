@@ -233,6 +233,56 @@ class ViewNodeModelCacheLifecycleTest {
 		reference.close();
 	}
 
+	@Test
+	void deletionListenersNeverSeeNewTopologyWithAnUncommittedModelRevision() throws Exception {
+		Project project = createProject();
+		createTask(project, "Retained");
+		NormalTask deleted = createTask(project, "Deleted");
+		ReferenceNodeModelCache reference = NodeModelCacheFactory.createTaskNodeModelCache(project,
+				project.getTaskModel());
+		ViewNodeModelCache table = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "delete-revision-table", null);
+		ViewNodeModelCache gantt = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "delete-revision-gantt", null);
+		Node deletedNode = project.getTaskModel().search(deleted);
+		long revisionBeforeDeletion = project.getMutationState().revision();
+		AtomicInteger notifications = new AtomicInteger();
+		AtomicInteger deletionNotifications = new AtomicInteger();
+		AtomicInteger prematureNotifications = new AtomicInteger();
+		java.util.List<String> observations = new java.util.ArrayList<>();
+		java.util.function.Consumer<ViewNodeModelCache> observe = view -> {
+			notifications.incrementAndGet();
+			RevisionedProjectionIndex projection = view.getVisibleNodes().getProjectionIndex();
+			boolean containsDeletedTask = projection.nodes().stream()
+					.anyMatch(node -> node.getNode() == deletedNode);
+			observations.add(view.getViewName() + ": model=" + projection.modelRevision() + ", project="
+					+ project.getMutationState().revision() + ", containsDeleted=" + containsDeletedTask);
+			if (!containsDeletedTask) {
+				deletionNotifications.incrementAndGet();
+				if (projection.modelRevision() <= revisionBeforeDeletion)
+					prematureNotifications.incrementAndGet();
+			}
+		};
+		table.addNodeModelListener(event -> observe.accept(table));
+		gantt.addNodeModelListener(event -> observe.accept(gantt));
+
+		SwingUtilities.invokeAndWait(() -> table.deleteNodes(java.util.List.of(deletedNode)));
+
+		assertTrue(notifications.get() > 0, "deletion must publish to bound view listeners");
+		assertTrue(deletionNotifications.get() > 0,
+				"a listener must observe the deleted task absent from its projection");
+		assertTrue(project.getMutationState().revision() > revisionBeforeDeletion,
+				"normal deletion must commit a newer model revision");
+		assertProjectionsAgree(table, gantt, "Retained");
+		assertEquals(project.getMutationState().revision(),
+				table.getVisibleNodes().getProjectionIndex().modelRevision());
+		assertTrue(table.getVisibleNodes().getProjectionIndex().topologyRevision() > 0);
+		assertEquals(0, prematureNotifications.get(), "listener observations: " + observations);
+		table.close();
+		gantt.close();
+		reference.close();
+	}
+
 	private static void assertProjectionsAgree(ViewNodeModelCache table, ViewNodeModelCache gantt,
 			String... expectedTaskNames) {
 		RevisionedProjectionIndex left = table.getVisibleNodes().getProjectionIndex();
