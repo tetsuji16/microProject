@@ -119,6 +119,8 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	useJUnitPlatform()
 	val guiTestSuite = providers.gradleProperty("guiTestSuite").orElse("full").get()
 	inputs.property("guiTestSuite", guiTestSuite)
+	val excludeResponsivenessSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
+	inputs.property("guiTestExcludeResponsivenessSoak", excludeResponsivenessSoak)
 	val guiTestJavaDir = file("src/guiTest/java")
 	val journeyAnnotation = Regex("""@GuiJourney\(InputMechanism\.(\w+)\)""")
 	val journeyJavaFiles = fileTree(guiTestJavaDir) { include("**/*.java") }.files
@@ -154,6 +156,12 @@ fun Test.configureGuiRun(onlyClass: String?) {
 		useJUnitPlatform { includeTags("gui-journey") }
 	} else require(guiTestSuite == "full") {
 		"guiTestSuite must be 'full', 'smoke' or 'journeys'"
+	}
+	if (onlyClass == null && excludeResponsivenessSoak) {
+		// Stable release runs this complete acceptance class on its own Windows runner.
+		filter {
+			excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")
+		}
 	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
 	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")

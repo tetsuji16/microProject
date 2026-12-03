@@ -313,6 +313,10 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     Save-GuiFailureScreenshot $label
     throw "GUI gate failed: $label exit=$gradleExitCode"
   }
+  if ($testCount -lt 1) {
+    Save-GuiFailureScreenshot $label
+    throw "GUI gate completed without running any tests: $label"
+  }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
     [xml]$resultXml = Get-Content -LiteralPath $resultFile.FullName -Raw
@@ -453,6 +457,9 @@ try {
       foreach ($testClass in $visualTests) { $functionalArgs += @('--tests', $testClass) }
     } else {
       $functionalArgs += "-PguiTestSuite=$Suite"
+    }
+    if ($StableReleaseGate) {
+      $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'
     }
     Invoke-GuiGate "functional-$Suite-ja-100" $functionalArgs $functionalTimeoutSeconds
   } catch {
