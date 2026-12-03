@@ -1282,19 +1282,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!(treeObject instanceof GraphicNode graphicNode)) {
 			return null;
 		}
-		if (graphicNode.isLazyParent()) {
-			if (!graphicNode.isFetched()) {
-				return IconManager.getIcon("spreadsheet.unfetchedLazy.icon");
-			}
-			return graphicNode.isCollapsed()
-				? IconManager.getIcon("spreadsheet.fetchedLazyCollapsed.icon")
-				: IconManager.getIcon("spreadsheet.fetchedLazyExpanded.icon");
-		}
-		if (graphicNode.isComposite()) {
-			return graphicNode.isCollapsed()
-				? IconManager.getIcon("spreadsheet.collapsed.icon")
-				: IconManager.getIcon("spreadsheet.expanded.icon");
-		}
+		if (graphicNode.isLazyParent() && !graphicNode.isFetched())
+			return NameCellComponent.getOutlineIcon(true);
+		if (graphicNode.isLazyParent() || graphicNode.isComposite())
+			return NameCellComponent.getOutlineIcon(graphicNode.isCollapsed());
 		return graphicNode.isVoid()
 			? IconManager.getIcon("spreadsheet.emptyleaf.icon")
 			: IconManager.getIcon("spreadsheet.leaf.icon");
