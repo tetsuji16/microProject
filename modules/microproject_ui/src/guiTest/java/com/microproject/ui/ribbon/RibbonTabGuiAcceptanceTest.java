@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.prefs.Preferences;
 
 import javax.accessibility.AccessibleState;
 import javax.imageio.ImageIO;
@@ -60,6 +61,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.preference.GlobalPreferences;
@@ -73,6 +75,7 @@ import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ribbon.CommandId;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiPhysicalRouteAdapter;
+import com.microproject.ui.testsupport.InMemoryPreferencesFactory;
 import com.microproject.ui.testsupport.RibbonGuiEnvironment;
 import com.microproject.ui.shell.MicroProjectShell;
 import com.microproject.util.Environment;
@@ -84,6 +87,7 @@ class RibbonTabGuiAcceptanceTest {
 	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousShellDisplayMode;
+	private Path recentProjectFixture;
 
 	@BeforeEach
 	void configureRibbonEnvironment() {
@@ -94,18 +98,39 @@ class RibbonTabGuiAcceptanceTest {
 
 	@AfterEach
 	void closeWindow() throws Exception {
-		if (frame != null) {
-			SwingUtilities.invokeAndWait(() -> {
-				frame.dispose();
-				frame = null;
-			});
+		try {
+			if (frame != null) {
+				SwingUtilities.invokeAndWait(() -> {
+					frame.dispose();
+					frame = null;
+				});
+			}
+		} finally {
+			try {
+				if (recentProjectFixture != null) {
+					Path fixture = recentProjectFixture;
+					try {
+						new RecentProjectStore().remove(fixture);
+					} finally {
+						try {
+							Files.deleteIfExists(fixture);
+						} finally {
+							recentProjectFixture = null;
+						}
+					}
+				}
+			} finally {
+				try {
+					if (previousShellDisplayMode != null) {
+						RibbonDisplayPreferences.save(previousShellDisplayMode);
+						previousShellDisplayMode = null;
+					}
+				} finally {
+					Environment.setRibbonUI(previousRibbonUi);
+					Environment.setNewLook(previousNewLook);
+				}
+			}
 		}
-		if (previousShellDisplayMode != null) {
-			RibbonDisplayPreferences.save(previousShellDisplayMode);
-			previousShellDisplayMode = null;
-		}
-		Environment.setRibbonUI(previousRibbonUi);
-		Environment.setNewLook(previousNewLook);
 	}
 
 	@Test
@@ -208,6 +233,14 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Assumptions.assumeTrue(uiScale() <= 1.0d,
 			"Direct command sweep requires a full-width desktop; high-DPI layout is covered by the dedicated visual matrix.");
+		assertEquals(InMemoryPreferencesFactory.class.getName() + "$MemoryNode",
+			Preferences.userRoot().getClass().getName(), "GUI acceptance must use process-local preferences");
+		RecentProjectStore recentProjects = new RecentProjectStore();
+		assertTrue(recentProjects.entries().isEmpty(), "the isolated recent-project history must start empty");
+		recentProjectFixture = Files.createTempFile("microproject-ribbon-recent-", ".mpo");
+		recentProjects.recordOpened(recentProjectFixture.toString());
+		assertEquals(List.of(recentProjectFixture.toAbsolutePath()), recentProjects.entries().stream()
+			.map(RecentProjectStore.Entry::path).toList(), "the command sweep must register only its own recent project");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
 		MainRibbonFrame applicationFrame = new MainRibbonFrame("Ribbon command GUI acceptance", "");
