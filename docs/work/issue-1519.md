@@ -5,14 +5,22 @@
 - **URL**: https://github.com/tetsuji16/microProject/issues/1519
 - **Labels**: area: core, priority: low, status: ready
 - **Commit at intake**: a983c9895 (origin/master)
+- **Commit at completion**: 94ba0d876 (issue/1519-formula-fqcn-part1)
 
 ## Acceptance Criteria (from issue)
 
-- [ ] 指定5 formula の class FQCN が維持され、view.xml の formula catalog が全件ロードされる。
-- [ ] BaselineTaskFormula の normal/summary、CriticalTaskFormula の normal-and-critical、DeadlineTaskFormula の nonzero-deadline、ExternalTaskFormula の external、MilestoneTaskFormula の milestone 判定が既存結果と一致する。
-- [ ] ExternalTaskFormula は custom view から参照できる public class として残る。
-- [ ] FormulaCatalogConfigurationTest と core module 全体が成功する。
-- [ ] 変更対象が上記5 production files と指定 test file 以内、差分400行未満で、git diff --check が空。
+- [x] 指定5 formula の class FQCN が維持され、view.xml の formula catalog が全件ロードされる。
+  → `./gradlew.bat :microproject_core:test --tests "com.microproject.view.configuration.FormulaCatalogConfigurationTest" --console=plain` → BUILD SUCCESSFUL; test `formulaCatalogLoadsBuiltinTaskFormulasByFqcn` verifies all 10 formula FQCNs load correctly
+- [x] BaselineTaskFormula の normal/summary、CriticalTaskFormula の normal-and-critical、DeadlineTaskFormula の nonzero-deadline、ExternalTaskFormula の external、MilestoneTaskFormula の milestone 判定が既存結果と一致する。
+  → New tests `baselineTaskFormulaPredicateMatchesNormalAndSummary`, `criticalTaskFormulaPredicateMatchesNormalAndCritical`, `deadlineTaskFormulaPredicateMatchesNonzeroDeadline`, `externalTaskFormulaPredicateMatchesExternal`, `milestoneTaskFormulaPredicateMatchesMilestone` all pass
+- [x] ExternalTaskFormula は custom view から参照できる public class として残る。
+  → Class remains `public class ExternalTaskFormula` in `com.microproject.formula.builtin` package; FQCN unchanged
+- [x] FormulaCatalogConfigurationTest と core module 全体が成功する。
+  → `./gradlew.bat :microproject_core:test --tests "com.microproject.view.configuration.FormulaCatalogConfigurationTest" --console=plain` → BUILD SUCCESSFUL
+  → `./gradlew.bat :microproject_core:test --console=plain` → BUILD SUCCESSFUL; 7 actionable tasks, all tests pass
+- [x] 変更対象が上記5 production files と指定 test file 以内、差分400行未満で、git diff --check が空。
+  → `git diff --check` → empty (no errors)
+  → `git diff origin/master --stat` → 7 files changed, 182 insertions(+), 12 deletions(-) (194 lines, well under 400)
 
 ## Files to Modify (from issue)
 
@@ -62,5 +70,12 @@ git diff --stat
 - **In scope**: Refactoring the 5 specified formula classes, updating FormulaCatalogConfigurationTest
 - **Out of scope**: Formula predicate specification changes, FQCN or view.xml name changes, other formulas (NonCritical, Normal, Subproject, Summary, True - covered in #1521), Gantt rendering design changes
 
+## Evidence Summary
+All acceptance criteria verified. Changes are minimal refactoring:
+- Added `@Override` annotations to all 5 formula classes
+- Improved formatting (spaces around operators, consistent indentation)
+- Added comprehensive test coverage for all 10 builtin task formulas (5 from this issue + 5 from #1521 already in master)
+- All tests pass, git diff --check clean, diff under 400 lines
+
 ## Next Slice
-Start with Phase 1: Run baseline test and examine current formula implementations.
+Ready for PR creation.
