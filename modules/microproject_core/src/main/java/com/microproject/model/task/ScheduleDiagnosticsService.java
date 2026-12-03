@@ -27,8 +27,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import com.microproject.model.calendar.WorkCalendar;
-import com.microproject.datatype.Duration;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.ConstraintType;
@@ -189,13 +187,11 @@ public final class ScheduleDiagnosticsService {
 		Objects.requireNonNull(dependency, "dependency");
 		Task predecessor = (Task) dependency.getPredecessor();
 		Task successor = (Task) dependency.getSuccessor();
-		WorkCalendar calendar = dependency.getEffectiveWorkCalendar();
-		return switch (dependency.getDependencyKind()) {
-			case FS -> new DependencyBoundary(false, requiredDate(calendar, predecessor.getEnd(), dependency, successor));
-			case SS -> new DependencyBoundary(false, requiredDate(calendar, predecessor.getStart(), dependency, successor));
-			case FF -> new DependencyBoundary(true, requiredDate(calendar, predecessor.getEnd(), dependency, successor));
-			case SF -> new DependencyBoundary(true, requiredDate(calendar, predecessor.getStart(), dependency, successor));
-		};
+		DependencyType.Kind kind = dependency.getDependencyKind();
+		boolean finish = kind == DependencyType.Kind.FF || kind == DependencyType.Kind.SF;
+		long requiredDate = dependency.calcForwardDependencyBoundary(
+			predecessor.getStart(), predecessor.getEnd(), !successor.isMilestone());
+		return new DependencyBoundary(finish, requiredDate);
 	}
 
 	public record DependencyBoundary(boolean finish, long requiredDate) { }
@@ -219,13 +215,6 @@ public final class ScheduleDiagnosticsService {
 		scheduledDate = boundary.finish() ? successor.getEnd() : successor.getStart();
 		return scheduledDate < requiredDate;
 	}
-
-	private static long requiredDate(WorkCalendar calendar, long predecessorDate, Dependency dependency, Task successor) {
-		long lag = dependency.getLeadValue();
-		return Duration.millis(lag) == 0L ? predecessorDate
-			: calendar.add(predecessorDate, lag, successor.isMilestone());
-	}
-
 
 	private static boolean isHardConstraint(ConstraintType.Kind type) {
 		return type != ConstraintType.Kind.ASAP && type != ConstraintType.Kind.ALAP;
