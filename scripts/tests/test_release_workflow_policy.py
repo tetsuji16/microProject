@@ -110,6 +110,41 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("@Test", soak_source)
 		self.assertIn("void mpoViewsStayResponsiveDuringLongSession(", soak_source)
 
+	def test_stable_japanese_ime_journey_runs_on_its_own_exact_sha_runner_and_gates_publish(self):
+		ime_job = re.search(r"(?ms)^  windows-japanese-ime:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		journey = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload"
+		self.assertIn("release_channel == 'stable'", ime_job)
+		self.assertIn("startsWith(github.ref_name, 'release/stable-')", ime_job)
+		self.assertIn("runs-on: windows-latest", ime_job)
+		self.assertNotRegex(ime_job, r"(?m)^    needs:")
+		self.assertIn("ref: ${{ github.sha }}", ime_job)
+		self.assertIn("run-gui-acceptance.ps1", ime_job)
+		self.assertIn(f"-TestFilter {journey}", ime_job)
+		self.assertIn("-Locale ja -Scale 1.0", ime_job)
+		self.assertIn("gui-japanese-ime-${{ github.run_id }}", ime_job)
+		self.assertIn("windows-japanese-ime", publish_job)
+		self.assertIn("needs.windows-japanese-ime.result == 'success'", publish_job)
+		self.assertIn("needs.windows-release.outputs.prerelease == 'true'", publish_job)
+		self.assertIn("needs.windows-japanese-ime.result == 'skipped'", publish_job)
+		self.assertIn("-StableReleaseGate -SkipJapaneseImeJourney", windows_job)
+
+	def test_stable_main_excludes_only_the_ime_journey_and_scheduled_full_keeps_it(self):
+		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
+		journey = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload"
+		self.assertIn("if ($SkipJapaneseImeJourney -and -not $StableReleaseGate)", runner)
+		self.assertIn("if ($StableReleaseGate -and $SkipJapaneseImeJourney)", runner)
+		self.assertIn("-PguiTestExcludeJapaneseImeJourney=true", runner)
+		self.assertIn(f"$japaneseImeJourney = '{journey}'", runner)
+		self.assertIn("$requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or", runner)
+		self.assertIn('providers.gradleProperty("guiTestExcludeJapaneseImeJourney").orElse("false")', self.gui_build)
+		self.assertIn(f'excludeTestsMatching("{journey}")', self.gui_build)
+		gui_workflow = self.gui
+		self.assertIn("if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }", gui_workflow)
+		self.assertIn("run-gui-acceptance.ps1 -Suite $requestedSuite", gui_workflow)
+		self.assertNotIn("SkipJapaneseImeJourney", gui_workflow)
+
 
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):
 		publisher = self.release.split("\n  release:\n", 1)[1]
