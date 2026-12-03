@@ -182,7 +182,7 @@ jobs:
             modules/microproject_ui/build/reports/guiTest-artifacts
 
   gui-monkey:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.issue_967_fresh_process && !inputs.gui_test_filter) }}
     name: GUI monkey
     runs-on: windows-latest
     timeout-minutes: 120

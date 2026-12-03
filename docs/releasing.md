@@ -10,7 +10,7 @@ GUI-observableな挙動を変える修正では、PR段階で変更経路のfocu
 
 full gateが失敗したら、同じ未修正SHAでfullを繰り返さず、該当artifactで原因を絞ります。修正後にfocused testを通し、新しい候補SHAでfullを一度実行します。
 
-GUI Acceptance workflowの手動入力で、失敗したtest methodとlocale/scaleを再実行できます。入力値はworkflow定義に従います。次は日本語150%の例です。
+GUI Acceptance workflowの手動入力で、失敗したtest methodとlocale/scaleを再実行できます。入力値はworkflow定義に従います。次は日本語125%の例です。
 
 ```powershell
 $branch = 'fix/calendar-exception-physical-routes'
@@ -19,7 +19,7 @@ gh workflow run gui-acceptance.yml --ref $branch `
   -f gui_suite=smoke `
   -f gui_test_filter=$test `
   -f gui_test_locale=ja `
-  -f gui_test_scale=1.5
+  -f gui_test_scale=1.25
 gh run list --workflow gui-acceptance.yml --branch $branch --limit 5
 ```
 
@@ -43,13 +43,13 @@ if ($LASTEXITCODE -ne 0) { throw "Could not download GUI evidence for run $runId
 Get-ChildItem $snapshot -Recurse -File | Select-Object FullName,LastWriteTime
 ```
 
-Release workflowのGUI artifact名は`gui-acceptance-evidence-$runId`、単独GUI workflowは`gui-audit-evidence-$runId`です。安定版full gateは日本語100%機能baseline（現在241件）と、ja/en・100/125/150%の5 visual legs（現在各65件）です。各JUnitで失敗・errorがないこと、skipがある場合はgateが許可する理由に該当することを確認します。PR smokeや一部focused runをfull結果として扱わないでください。
+Release workflowのGUI artifact名は`gui-acceptance-evidence-$runId`、単独GUI workflowは`gui-audit-evidence-$runId`です。安定版では、日本語100%の全機能テストと英語100%の視覚テストを候補SHAで実行します。定期の全件監査は日本語100%の全機能テストに加えて、日本語125%と英語100%・125%の視覚テストを実行します。各実行の件数はworkflowのsummaryとJUnitで確認します。失敗・errorがゼロで、skipがある場合はゲートが許可した理由に該当することを確認します。公開候補の全件テストが落ちた場合は、対象メソッドを個別に通してから、新しい候補SHAで再実行してください。PR smokeや個別テストは対応する経路の証跡です。
 
 Windows runnerの表示領域は1024x768です。150%では約683x512 logical pixels、実用縦幅は約480pxです。既存calendar journeyは親dialogを650x480、子dialogを636x415に制約します。nested viewportでは20回の物理wheelで180pxしか動かず、必要な250pxに届かなかったため、bounded上限を40回にしています。解像度を変えず、物理経路・assertionをskipまたは弱めないでください。通常unit suiteにはmacOS F2 root shortcut ownershipとtimezone間のcalendar GMT変換の回帰テストも含まれます。
 
 ## 安定版を一度だけ実行
 
-masterに統合したレビュー済みSHAを候補にします。以下はstable branchをローカルに作らず、`origin/master`のそのSHAを新規または既存stable branchへfast-forwardでpushする例です。まず同branchのrun一覧を確認し、queued/in-progressのReleaseがあれば新しい実行を開始しないでください。pushと手動dispatchを両方行うと二重run・異なるrun番号のversionになるため、どちらか一方だけ選びます。同じSHAが既にbranchにありpushで更新が起きない場合、再実行はpushではなく手動dispatchを使います。
+open の `bug` issue と未マージ PR がともに 0 件であることを確認し、公開候補を取る直前にリモートの最新 `master` を取得します。最新のレビュー済み SHA を候補にします。公開直前にも workflow が同じ条件を確認します。以下はstable branchをローカルに作らず、`origin/master`のそのSHAを新規または既存stable branchへfast-forwardでpushする例です。まず同branchのrun一覧を確認し、queued/in-progressのReleaseがあれば新しい実行を開始しないでください。pushと手動dispatchを両方行うと二重run・異なるrun番号のversionになるため、どちらか一方だけ選びます。同じSHAが既にbranchにありpushで更新が起きない場合、再実行はpushではなく手動dispatchを使います。
 
 ```powershell
 $branch = 'release/stable-0.0.25'
