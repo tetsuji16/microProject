@@ -24,7 +24,62 @@ New-Item -ItemType Directory -Force -Path $gateLogs | Out-Null
 $primaryDisplay = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "GUI runner primary display bounds: $($primaryDisplay.Width)x$($primaryDisplay.Height)"
 if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: ``$($primaryDisplay.Width)x$($primaryDisplay.Height)`` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
+  Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: `$($primaryDisplay.Width)x$($primaryDisplay.Height)`` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
+}
+
+function Initialize-JapaneseIme {
+  if (-not $script:isGitHubActions) { return }
+  if ($script:imeInitialized) { return }
+  $script:imeInitialized = $true
+
+  $imeScript = Join-Path $PSScriptRoot 'setup-japanese-ime.ps1'
+  if (-not (Test-Path -LiteralPath $imeScript -PathType Leaf)) {
+    Write-Warning "Japanese IME setup script not found at $imeScript; skipping IME initialization"
+    return
+  }
+
+  $imeLog = Join-Path $script:gateLogs 'japanese-ime-setup.log'
+  $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+  if (-not (Test-Path -LiteralPath $windowsPowerShell -PathType Leaf)) {
+    throw "Windows PowerShell 5.1 was not found at $windowsPowerShell."
+  }
+  $argumentLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
+  Write-Host "Initializing Japanese IME for hosted runner..."
+  $imeProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
+  if (-not $imeProcess.WaitForExit(900000)) {
+    Stop-Process -Id $imeProcess.Id -Force -ErrorAction SilentlyContinue
+    throw 'Japanese IME setup exceeded its 15-minute timeout.'
+  }
+  $imeExitCode = $imeProcess.ExitCode
+
+  if ($imeProcess.ExitCode -ne 0) {
+    throw "Japanese IME setup failed with exit code $imeExitCode. See $imeLog."
+  }
+
+  # Read the status JSON
+  $statusJsonPath = Join-Path $script:gateLogs 'ime-setup-status.json'
+  $imeStatus = $null
+  if (Test-Path -LiteralPath $statusJsonPath) {
+    try {
+      $imeStatus = Get-Content -LiteralPath $statusJsonPath -Raw | ConvertFrom-Json
+    } catch {
+      Write-Warning "Failed to parse IME setup status JSON: $_"
+    }
+  }
+  if ($null -eq $imeStatus -or -not $imeStatus.Success) {
+    $errorMessage = if ($imeStatus) { $imeStatus.ErrorMessage } else { 'Status file is missing or invalid.' }
+    throw "Japanese IME setup did not verify the input profile. $errorMessage See $imeLog."
+  }
+
+  # Log the IME initialization status
+  Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
+  if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
+    $imeSummary = "- Japanese IME initialized: InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $imeSummary
+  }
+
+  # Store status for later reference
+  $script:imeStatus = $imeStatus
 }
 
 function Start-HostedWarningWatcher {
@@ -283,7 +338,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   }
   Write-Host "GUI gate results: $label tests=$testCount failures=$failureCount errors=$errorCount skipped=$skipCount"
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| ``$label`` | $testCount | $failureCount | $errorCount | $skipCount |"
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| `$label` | $testCount | $failureCount | $errorCount | $skipCount |"
   }
   # Alert.error/Alert.warn intentionally logs expected validation cases. Detect
   # uncaught failures in process logs and deferred EDT exceptions in test XML.
@@ -433,6 +488,23 @@ foreach ($testSelector in $visualTests) {
 try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
+  $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
+  $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
+    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')
+  if ($requiresJapaneseIme) {
+    $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $testArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $imeTestScript
+    $testProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $testArguments -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
+    if (-not $testProcess.WaitForExit(60000)) {
+      Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+      throw 'Japanese IME setup tests exceeded their 60-second timeout.'
+    }
+    if ($testProcess.ExitCode -ne 0) {
+      throw "Japanese IME setup tests failed with exit code $($testProcess.ExitCode)."
+    }
+    Initialize-JapaneseIme
+  }
   if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
     $safeFilter = ($TestFilter -replace '[^A-Za-z0-9_.-]', '_')
     $safeScale = $Scale.Replace('.', '-')
