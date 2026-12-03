@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
@@ -367,10 +368,13 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		pressKey(robot, KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical F2 did not start cell editing");
-		Assumptions.assumeTrue(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
-			"A Japanese IME must be active to type new Japanese text.");
-
 		InputContext context = sheets[0].getInputContext();
+		boolean[] japaneseInputSelected = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> japaneseInputSelected[0] = context.selectInputMethod(Locale.JAPANESE));
+		assertTrue(japaneseInputSelected[0], "the task editor could not select a Japanese input method");
+		GuiAcceptanceSupport.await(
+			() -> com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
+			"the task editor did not activate a Japanese IME after selecting Japanese input");
 		boolean wasOpen = context.isCompositionEnabled();
 		try {
 			context.setCompositionEnabled(true);
