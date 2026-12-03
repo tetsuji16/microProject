@@ -12,8 +12,8 @@
 **Out of scope**: Command boundary redesign, network edit semantics, TimeSpreadSheet row header integration, other #1444 targets
 
 **Files to change** (max 10 source/test files, diff ≤ 400 lines):
-- 8 production files listed above
-- Up to 2 test files if needed for verification
+- 7 production files listed above
+- `NetworkLayoutListenerLifecycleTest.java` covers listener add/remove/dispatch, passing on both baseline and refactor head
 
 ## Acceptance Criteria
 
@@ -42,11 +42,11 @@ git diff --check
 
 | Criterion | Command | Result | Notes |
 |-----------|---------|--------|-------|
-| Focused tests pass (baseline) | See above | ✅ BUILD SUCCESSFUL | 4 tests passed |
-| Full UI test suite | `./gradlew.bat :microproject_ui:test --console=plain` | ✅ BUILD SUCCESSFUL | All tests passed |
-| Test source inventory | `python scripts/test_source_inventory.py --check` | ✅ Exit code 0 | Passed |
+| Focused tests pass (baseline) | `:microproject_ui:test --tests "...NetworkLayoutListenerLifecycleTest"` | ✅ 1 test passed at `8c9f37087` and PR head | Listener registration, dispatch, event source, and removal checked |
+| Full UI test suite | `./gradlew.bat :microproject_ui:test --console=plain` | ✅ BUILD SUCCESSFUL | 2,116 tests, 0 failures, 4 skipped |
+| Test source inventory | `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` | ✅ Exit code 0 | Passed including the added contract test |
 | git diff --check | `git diff --check` | ✅ Exit code 0 | No whitespace errors (LF→CRLF warning only) |
-| File/diff limits | `git diff --stat` | ✅ 7 files, 181 lines | Within limits (≤10 files, ≤400 lines) |
+| File/diff limits | `git diff --stat` | ✅ 8 source/test files | Within 10 source/test files; review total diff before commit |
 | View-observable behavior | N/A | N/A | No view-observable changes made |
 
 ## Changes Made
@@ -58,9 +58,9 @@ Refactored 7 production files with code style improvements:
 4. `CommonSpreadSheetAction.java` - Removed redundant `public` modifiers, improved formatting
 5. `KeyboardFocusable.java` - Removed redundant `public` modifier
 6. `FieldArrayListener.java` - Removed empty Javadoc, removed redundant `public` modifier
-7. `Util.java` - Made class `final` with private constructor, added generics, improved formatting and control flow
+7. `Util.java` - Added generic type parameters and improved formatting while retaining its public constructible class contract
 
-All changes are purely stylistic/formatting with no behavioral modifications.
+The added listener lifecycle test passed at baseline `8c9f37087` and refactor head `936ec61b6`. `Util` retains its public class and implicit public no-argument constructor. Active routes, event delivery, and listener lifecycle were not changed.
 
 ## Next Steps
 

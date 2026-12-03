@@ -26,10 +26,7 @@ package com.microproject.ui.view.swing;
 import javax.swing.JList;
 import javax.swing.ListModel;
 
-public final class Util {
-
-	private Util() {
-	}
+public class Util {
 
 	public static int indexOf(JList<?> jList, Object obj) {
 		ListModel<?> model = jList.getModel();
