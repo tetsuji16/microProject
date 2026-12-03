@@ -26,6 +26,7 @@ package com.microproject.persistence.data;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.ImageLink;
@@ -89,11 +90,7 @@ public class ProjectData extends DocumentData implements HasName,DelegatesFields
 	//protected transient long externalId=-1L;
 	protected transient Map<String, Object> attributes;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new ProjectData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = ProjectData::new;
 
     public CalendarData getCalendar() {
         return calendar;

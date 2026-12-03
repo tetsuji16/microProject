@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.persistence.data;
 
+import java.util.function.Supplier;
+
 /**
  *
  */
@@ -32,11 +34,7 @@ public class CalendarData extends SerializedDataObject{
     protected CalendarData baseCalendar;
     protected long baseCalendarId=-1;
     
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new CalendarData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = CalendarData::new;
     
     public CalendarData getBaseCalendar() {
         return baseCalendar;

@@ -26,7 +26,6 @@ package com.microproject.exchange.serialize;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.persistence.data.DataObjectConstants;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -36,6 +35,7 @@ import java.io.ObjectOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import java.util.function.Supplier;
 
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.resource.EnterpriseResource;
@@ -65,8 +65,8 @@ public class SerializeUtil {
         }
     }
 
-    public static SerializedDataObject serialize(DataObject data, SerializedDataObjectFactory factory) throws IOException{
-        SerializedDataObject r=factory.createSerializedDataObject();
+    public static SerializedDataObject serialize(DataObject data, Supplier<SerializedDataObject> factory) throws IOException{
+        SerializedDataObject r=factory.get();
         r.setUniqueId(data.getUniqueId());
         r.setName(data.getName());
         r.setDirty(data.isDirty());

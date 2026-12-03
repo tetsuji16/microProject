@@ -26,6 +26,8 @@ package com.microproject.persistence.data;
 import com.microproject.model.key.uniqueid.UniqueIdException;
 import com.microproject.session.SessionFactory;
 
+import java.util.function.LongUnaryOperator;
+
 /**
  *
  */
@@ -64,7 +66,7 @@ public class CommonDataObject implements DataObject{
 	}
 
     public String toString(){
-    	return name;
+	return name;
     }
 
 	public boolean equals(Object obj){
@@ -83,11 +85,11 @@ public class CommonDataObject implements DataObject{
         return uniqueId<1000000000L;
     }
     public static void makeGlobal(DataObject data) throws UniqueIdException{
-		if (isLocal(data)) data.setUniqueId(SessionFactory.getInstance().getLocalSession().getId());
+	if (isLocal(data)) data.setUniqueId(SessionFactory.getInstance().getLocalSession().getId());
     }
 
-    public void renumber(IDGenerator idGenerator){
-    	/*if (getUniqueId()>0)*/ setUniqueId(idGenerator.getId(getUniqueId()));
+    public void renumber(LongUnaryOperator idGenerator){
+	/*if (getUniqueId()>0)*/ setUniqueId(idGenerator.applyAsLong(getUniqueId()));
     }
 
 }
