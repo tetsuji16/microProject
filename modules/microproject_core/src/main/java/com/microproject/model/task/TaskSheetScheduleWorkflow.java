@@ -363,12 +363,14 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	private static void updateFinishConstraint(Task task, long finish) {
-		long projectFinish = task.getProject().getEnd();
-		if (projectFinish != 0L && projectFinish < finish) {
-			task.setScheduleConstraint(ConstraintType.Kind.FNET, finish);
-		} else {
-			task.setScheduleConstraint(ConstraintType.Kind.FNLT, finish);
+		if (!task.isManuallyScheduled()) {
+			task.setScheduleConstraint(task.getProject().isForward()
+					? ConstraintType.Kind.FNET : ConstraintType.Kind.FNLT, finish);
+			return;
 		}
+		long projectFinish = task.getProject().getEnd();
+		task.setScheduleConstraint(projectFinish != 0L && projectFinish < finish
+				? ConstraintType.Kind.FNET : ConstraintType.Kind.FNLT, finish);
 	}
 
 }
