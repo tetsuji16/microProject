@@ -26,9 +26,9 @@ package com.microproject.exchange.serialize;
 import com.microproject.persistence.data.CalendarData;
 import com.microproject.persistence.data.DataObjectConstants;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 import com.microproject.algorithm.buffer.GroupedCalculatedValues;
+import java.util.function.Supplier;
 
 
 /**
@@ -42,11 +42,7 @@ public class EnterpriseResourceData extends SerializedDataObject {
     protected long childPosition;
     protected long parentResourceId=-1;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new EnterpriseResourceData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = EnterpriseResourceData::new;
 
     public long getChildPosition() {
         return childPosition;
