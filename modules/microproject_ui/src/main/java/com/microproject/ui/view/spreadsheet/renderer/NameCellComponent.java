@@ -64,9 +64,6 @@ public class NameCellComponent extends JPanel {
 	protected ImageIcon icon = null;
 	protected boolean lazy = false;
 	protected boolean fetched = true;
-	protected ImageIcon unfetchedLazyIcon = null;
-	protected ImageIcon fetchedLazyExpandedIcon = null;
-	protected ImageIcon fetchedLazyCollapsedIcon = null;
 	protected boolean offline;
 	/**
 	 *
@@ -93,13 +90,8 @@ public class NameCellComponent extends JPanel {
 			removeAll();
 		leafIcon = IconManager.getIcon("spreadsheet.leaf.icon");
 		emptyLeafIcon = IconManager.getIcon("spreadsheet.emptyleaf.icon");
-		collapsedIcon = IconManager.getIcon("spreadsheet.collapsed.icon");
-		expandedIcon = IconManager.getIcon("spreadsheet.expanded.icon");
-
-		unfetchedLazyIcon = IconManager.getIcon("spreadsheet.unfetchedLazy.icon");
-		fetchedLazyExpandedIcon = IconManager.getIcon("spreadsheet.fetchedLazyExpanded.icon");
-		fetchedLazyCollapsedIcon = IconManager.getIcon("spreadsheet.fetchedLazyCollapsed.icon");
-
+		collapsedIcon = getOutlineIcon(true);
+		expandedIcon = getOutlineIcon(false);
 		filler = (Box.Filler) Box
 				.createHorizontalStrut(Math.max(leafIcon.getIconWidth() - 2, 2));
 		add(filler);
@@ -165,26 +157,23 @@ public class NameCellComponent extends JPanel {
 	}
 
 	public void setCollapsed(boolean value) {
-		ImageIcon askedIcon = null;
-		if (isLazy()) {
-			if (isFetched())
-				askedIcon = (value) ? fetchedLazyCollapsedIcon : fetchedLazyExpandedIcon;
-			else
-				askedIcon = unfetchedLazyIcon;
-		} else {
-			askedIcon =(value) ? collapsedIcon : expandedIcon;
-		}
+		boolean collapsed = (isLazy() && !isFetched()) || value;
+		ImageIcon askedIcon = collapsed ? collapsedIcon : expandedIcon;
 		if (icon == askedIcon)
 			return;
 		icon = askedIcon;
 		iconLabel.setIcon(icon);
 	}
 
+	public static ImageIcon getOutlineIcon(boolean collapsed) {
+		return IconManager.getIcon(collapsed ? "spreadsheet.collapsed.icon" : "spreadsheet.expanded.icon");
+	}
+
 	public boolean isLeaf() {
 		return (icon == leafIcon);
 	}
 	public boolean isCollapsed() {
-		return (icon == collapsedIcon  || icon == unfetchedLazyIcon || icon == fetchedLazyCollapsedIcon);
+		return icon == collapsedIcon;
 	}
 	public void setLevel(int level) {
 		setLevel(level, false);
