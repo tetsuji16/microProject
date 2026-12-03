@@ -167,9 +167,10 @@ fun Test.configureGuiRun(onlyClass: String?) {
 		}
 	}
 	if (onlyClass == null && excludeJapaneseImeJourney) {
-		// Stable release runs this physical Japanese input route on its own Windows runner.
+		// Stable release runs these physical Japanese IME routes on their own Windows runner.
 		filter {
 			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload")
+			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes")
 		}
 	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.

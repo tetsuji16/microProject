@@ -417,12 +417,12 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat installDist --console=plain
 
-      - name: Run the physical Japanese IME route
+      - name: Run both physical Japanese IME routes
         shell: pwsh
         timeout-minutes: 25
         run: >-
           .\.github\scripts\run-gui-acceptance.ps1
-          -TestFilter com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload
+          -TestFilter 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload;com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes'
           -Locale ja -Scale 1.0
 
       - name: Capture GUI failure diagnostics

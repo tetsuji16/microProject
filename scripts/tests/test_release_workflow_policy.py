@@ -115,13 +115,14 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		journey = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload"
+		reconversion = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes"
 		self.assertIn("release_channel == 'stable'", ime_job)
 		self.assertIn("startsWith(github.ref_name, 'release/stable-')", ime_job)
 		self.assertIn("runs-on: windows-latest", ime_job)
 		self.assertNotRegex(ime_job, r"(?m)^    needs:")
 		self.assertIn("ref: ${{ github.sha }}", ime_job)
 		self.assertIn("run-gui-acceptance.ps1", ime_job)
-		self.assertIn(f"-TestFilter {journey}", ime_job)
+		self.assertIn(f"-TestFilter '{journey};{reconversion}'", ime_job)
 		self.assertIn("-Locale ja -Scale 1.0", ime_job)
 		self.assertIn("gui-japanese-ime-${{ github.run_id }}", ime_job)
 		self.assertIn("windows-japanese-ime", publish_job)
@@ -133,6 +134,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 	def test_stable_main_excludes_only_the_ime_journey_and_scheduled_full_keeps_it(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
 		journey = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload"
+		reconversion = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes"
 		self.assertIn("$requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or", runner)
 		self.assertIn("-not $StableReleaseGate", runner)
 		self.assertIn("-PguiTestExcludeJapaneseImeJourney=true", runner)
@@ -140,6 +142,13 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("$requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or", runner)
 		self.assertIn('providers.gradleProperty("guiTestExcludeJapaneseImeJourney").orElse("false")', self.gui_build)
 		self.assertIn(f'excludeTestsMatching("{journey}")', self.gui_build)
+		self.assertIn(f'excludeTestsMatching("{reconversion}")', self.gui_build)
+		self.assertIn("$japaneseImeReconversionJourney = '" + reconversion + "'", runner)
+		self.assertIn("$testFilters -contains $japaneseImeJourney -or $testFilters -contains $japaneseImeReconversionJourney", runner)
+		self.assertIn("foreach ($testFilter in $testFilters) { $focusedArgs += @('--tests', $testFilter) }", runner)
+		self.assertIn("$testFilters.Count -eq 2 -and", runner)
+		self.assertIn("{ 2 } else { 0 }", runner)
+		self.assertIn('expected=$expectedTestCount actual=$testCount', runner)
 		gui_workflow = self.gui
 		self.assertIn("if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }", gui_workflow)
 		self.assertIn("run-gui-acceptance.ps1 -Suite $requestedSuite", gui_workflow)

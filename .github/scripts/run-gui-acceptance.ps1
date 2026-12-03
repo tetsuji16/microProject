@@ -11,8 +11,11 @@
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
-  throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
+$testFilters = @($TestFilter -split ';' | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+foreach ($testFilter in $testFilters) {
+  if ($testFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
+    throw 'Each TestFilter entry must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
+  }
 }
 $gateLogs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
 $gateFailures = [System.Collections.Generic.List[string]]::new()
@@ -267,7 +270,7 @@ namespace MicroProject {
   }
 }
 
-function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds) {
+function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [int]$expectedTestCount = 0) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
     Minimize-HostedRunnerConsole
@@ -371,6 +374,10 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($testCount -lt 1) {
     Save-GuiFailureScreenshot $label
     throw "GUI gate completed without running any tests: $label"
+  }
+  if ($expectedTestCount -gt 0 -and $testCount -ne $expectedTestCount) {
+    Save-GuiFailureScreenshot $label
+    throw "GUI gate ran an unexpected number of tests: $label expected=$expectedTestCount actual=$testCount"
   }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
@@ -489,8 +496,9 @@ try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
   $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
+  $japaneseImeReconversionJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes'
   $requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
-    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')) -and -not $StableReleaseGate
+    (($testFilters -contains $japaneseImeJourney -or $testFilters -contains $japaneseImeReconversionJourney) -and $Locale -eq 'ja')) -and -not $StableReleaseGate
   if ($requiresJapaneseIme) {
     $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -505,16 +513,22 @@ try {
     }
     Initialize-JapaneseIme
   }
-  if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
-    $safeFilter = ($TestFilter -replace '[^A-Za-z0-9_.-]', '_')
+  if ($testFilters.Count -gt 0) {
+    $safeFilter = if ($testFilters.Count -eq 1) {
+      $testFilters[0] -replace '[^A-Za-z0-9_.-]', '_'
+    } else {
+      "multiple-$($testFilters.Count)-filters"
+    }
     $safeScale = $Scale.Replace('.', '-')
-    Write-Host "Run targeted GUI test filter: $TestFilter (locale=$Locale, scale=$Scale). This run is not full GUI acceptance coverage."
+    Write-Host "Run targeted GUI test filters: $($testFilters -join ', ') (locale=$Locale, scale=$Scale). This run is not full GUI acceptance coverage."
     $focusedArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
-      "-PguiTestLocale=$Locale", "-PguiTestUiScale=$Scale", '-PguiTestSuite=full',
-      '--tests', $TestFilter
+      "-PguiTestLocale=$Locale", "-PguiTestUiScale=$Scale", '-PguiTestSuite=full'
     )
-    Invoke-GuiGate "focused-$safeFilter-$Locale-$safeScale" $focusedArgs 1200
+    foreach ($testFilter in $testFilters) { $focusedArgs += @('--tests', $testFilter) }
+    $expectedTestCount = if ($testFilters.Count -eq 2 -and
+      $testFilters -contains $japaneseImeJourney -and $testFilters -contains $japaneseImeReconversionJourney) { 2 } else { 0 }
+    Invoke-GuiGate "focused-$safeFilter-$Locale-$safeScale" $focusedArgs 1200 $expectedTestCount
     return
   }
 
