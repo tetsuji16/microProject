@@ -74,7 +74,7 @@ class TaskStartEditFullWindowGuiAcceptanceTest {
 	/** typed start, expected stored start and constraint date; the predecessor finishes Fri 2030/03/08. */
 	private static final String[][] STEPS = {
 		// before the project start (Mon 3/4) and the predecessor finish: still Start No Earlier Than
-		{ "2030/03/02", "2030/03/11", "2030/03/02" },
+		{ "2030/03/01", "2030/03/11", "2030/03/01" },
 		// before the predecessor finish: the link keeps the task on Mon 3/11
 		{ "2030/03/06", "2030/03/11", "2030/03/06" },
 		// after it: the task starts where it was typed
