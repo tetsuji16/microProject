@@ -87,6 +87,7 @@ tasks.test {
     enabled = true
     useJUnitPlatform()
     systemProperty("java.awt.headless", "true")
+    systemProperty("java.util.prefs.PreferencesFactory", "com.microproject.ui.testsupport.InMemoryPreferencesFactory")
     // UiInputArchitectureTest reads the input-route inventory, so an edit to the
     // document must re-run the static checks that keep it honest.
     inputs.file(rootProject.file("docs/ui-input-routes.md"))
@@ -177,6 +178,7 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	// test-order accident. Keep each GUI command family in its own JVM.
 	forkEvery = 1
 	systemProperty("java.awt.headless", "false")
+	systemProperty("java.util.prefs.PreferencesFactory", "com.microproject.ui.testsupport.InMemoryPreferencesFactory")
 	systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
 	// A modal dialog, stale native window, or non-daemon AWT helper must fail
 	// the owning acceptance method instead of hanging the Gradle worker.

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
+import com.microproject.ui.testsupport.InMemoryPreferencesFactory;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +50,7 @@ class ApplicationCloseGuiAcceptanceTest {
 		Path log = temp.resolve("application.log");
 		Process application = new ProcessBuilder(
 			ProcessHandle.current().info().command().orElseThrow(), "--enable-native-access=ALL-UNNAMED",
+			"-Djava.util.prefs.PreferencesFactory=" + InMemoryPreferencesFactory.class.getName(),
 			"-cp", System.getProperty("java.class.path"), "com.microproject.ui.app.Main", mpo.toString())
 			.redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		try {
