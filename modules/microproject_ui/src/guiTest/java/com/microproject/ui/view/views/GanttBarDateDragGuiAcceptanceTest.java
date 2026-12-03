@@ -50,6 +50,8 @@ import javax.swing.KeyStroke;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.configuration.Dictionary;
@@ -835,10 +837,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertGanttDateHitsTask(fixture, fixture.summary, fixture.summary.calculateRollupSpan().getFinish());
 	}
 
-	@Test
-	void robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates() throws Exception {
+	@ParameterizedTest(name = "dragging a successor across its {0} dependency boundary")
+	@ValueSource(ints = { DependencyType.FS, DependencyType.SS, DependencyType.FF, DependencyType.SF })
+	void robotDraggingSuccessorAcrossDependencyBoundaryKeepsCalculatedDates(int dependencyType) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		Fixture fixture = createFixture(DependencyType.FS, true, false,
+		Fixture fixture = createFixture(dependencyType, true, false,
 			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
 		fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
 		fixture.project.recalculate();
@@ -860,7 +863,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long dragStartDate = fixture.successor.getStart()
 			+ (fixture.successor.getEnd() - fixture.successor.getStart()) / 2L;
 		assertRenderedDateMapping(fixture, fixture.successor, dragStartDate, dragStart,
-			"FS successor drag");
+			DependencyType.toLongString(dependencyType) + " successor drag");
 		long targetStart = fixture.successor.getEffectiveWorkCalendar().add(fixture.successor.getStart(),
 			4L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), false);
 		int delta = (int) Math.round(gantt.getCoord().toX(targetStart) - gantt.getCoord().toX(fixture.successor.getStart()));
@@ -871,30 +874,41 @@ class GanttBarDateDragGuiAcceptanceTest {
 			"the physical destination must remain in the Gantt viewport: " + dragEnd);
 		dragWholeBar(robot, fixture.successor, dragStart, dragEnd);
 
-		robot.waitForIdle();
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "later successor drag");
 		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() > originalStart,
-			"Gantt must commit the physically requested move of an automatically scheduled FS successor; requestedStart="
+			"Gantt must commit the physically requested move of an automatically scheduled successor; requestedStart="
 				+ targetStart + " actualStart=" + fixture.successor.getStart() + " originalStart=" + originalStart
 				+ " press=" + dragStart + " release=" + dragEnd);
-		assertTrue(fixture.successor.getStart() >= dependencyBoundary,
-			"Gantt commit must not leave the automatically scheduled FS successor before its dependency boundary");
+		assertDependencyBoundary(fixture, dependencyType);
 		assertEquals(duration, fixture.successor.getDuration(), "whole-bar move must preserve duration");
 		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
-			"drag must preserve the FS dependency");
+			"drag must preserve the dependency");
 		assertEquals(fixture.successor.getStart(), fixture.successor.getCurrentSchedule().getStart(),
 			"the visible bar must match the resolved schedule start");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
 
 		long movedLaterStart = fixture.successor.getStart();
 		long movedLaterEnd = fixture.successor.getEnd();
 		Rectangle movedLaterBar = barBounds(fixture, fixture.successor);
 		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "successor Undo repaint");
+		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() == originalStart
+			&& fixture.successor.getEnd() == originalEnd, "Undo must settle the linked successor model");
 		assertEquals(originalStart, fixture.successor.getStart(), "one Undo must restore successor start");
 		assertEquals(originalEnd, fixture.successor.getEnd(), "one Undo must restore successor finish");
 		assertEquals(originalBar, barBounds(fixture, fixture.successor), "Undo must redraw the original successor bar");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "successor Redo repaint");
+		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() == movedLaterStart
+			&& fixture.successor.getEnd() == movedLaterEnd, "Redo must settle the linked successor model");
 		assertEquals(movedLaterStart, fixture.successor.getStart(), "one Redo must restore successor start");
 		assertEquals(movedLaterEnd, fixture.successor.getEnd(), "one Redo must restore successor finish");
 		assertEquals(movedLaterBar, barBounds(fixture, fixture.successor), "Redo must redraw the moved successor bar");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
 
 		Rectangle bar = barBounds(fixture, fixture.successor);
 		Point currentBarCenter = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
@@ -906,27 +920,34 @@ class GanttBarDateDragGuiAcceptanceTest {
 			- gantt.getCoord().toX(currentCenterDate));
 		Point beforeBoundary = new Point(currentBarCenter.x + earlierDelta, currentBarCenter.y);
 		assertTrue(taskDateAt(beforeBoundary) < dependencyBoundary,
-			"second drag must request a date before the FS dependency boundary: mapped="
+			"second drag must request an endpoint before the dependency boundary: mapped="
 				+ taskDateAt(beforeBoundary) + " boundary=" + dependencyBoundary + " target=" + requestedEarlierCenter
 				+ " point=" + beforeBoundary + " currentCenter=" + currentCenterDate);
 		dragWholeBar(robot, fixture.successor, currentBarCenter, beforeBoundary);
-		robot.waitForIdle();
-		assertTrue(fixture.successor.getStart() >= dependencyBoundary,
-			"a backward drag must resolve at or after the FS dependency boundary");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "earlier successor drag");
+		assertDependencyBoundary(fixture, dependencyType);
+		assertTrue(fixture.successor.getStart() < movedLaterStart,
+			"a backward drag before the valid boundary must move earlier than the later valid drag");
+		assertRenderedTableSchedule(fixture, fixture.successor, null, null);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
-			"backward drag must keep the FS dependency");
+			"backward drag must keep the dependency");
 
 		ByteArrayOutputStream saved = new ByteArrayOutputStream();
 		MpoFileImporter importer = new MpoFileImporter();
 		assertTrue(importer.saveProject(fixture.project, saved), "linked task dates must be serializable");
 		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
 		assertTrue(reopened != null, "MPO must reopen the moved linked task");
-		reopened.recalculate();
 		NormalTask reopenedSuccessor = reopened.getTaskList().stream().map(NormalTask.class::cast)
 			.filter(task -> task.getUniqueId() == fixture.successor.getUniqueId()).findFirst().orElseThrow();
 		assertEquals(fixture.successor.getStart(), reopenedSuccessor.getStart(), "MPO reload must preserve resolved start");
 		assertEquals(fixture.successor.getEnd(), reopenedSuccessor.getEnd(), "MPO reload must preserve resolved finish");
-		assertFalse(reopenedSuccessor.getPredecessorList().isEmpty(), "MPO reload must preserve the dependency");
+		Dependency reopenedLink = reopenedSuccessor.getPredecessorList().stream().map(Dependency.class::cast)
+			.filter(link -> ((NormalTask) link.getPredecessor()).getUniqueId() == fixture.predecessor.getUniqueId())
+			.findFirst().orElseThrow();
+		assertEquals(dependencyType, reopenedLink.getDependencyType(), "MPO reload must preserve the dependency type");
+		NormalTask reopenedPredecessor = (NormalTask) reopenedLink.getPredecessor();
+		assertTrue(reopenedPredecessor.getSuccessorList().contains(reopenedLink), "MPO reload must preserve reciprocal link ownership");
 	}
 
 	@Test
@@ -935,6 +956,20 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Fixture fixture = createFixture(DependencyType.FF);
 		prepareOutcomeDocument(fixture);
 		dragBarAndAssertSuccessor(fixture);
+	}
+
+	private static void assertDependencyBoundary(Fixture fixture, int dependencyType) {
+		long boundary = switch (dependencyType) {
+			case DependencyType.FS -> fixture.predecessor.getEnd();
+			case DependencyType.SS -> fixture.predecessor.getStart();
+			case DependencyType.FF -> fixture.predecessor.getEnd();
+			case DependencyType.SF -> fixture.predecessor.getStart();
+			default -> throw new AssertionError("Unexpected dependency type " + dependencyType);
+		};
+		long dependentEndpoint = dependencyType == DependencyType.FS || dependencyType == DependencyType.SS
+			? fixture.successor.getStart() : fixture.successor.getEnd();
+		assertTrue(dependentEndpoint >= boundary,
+			DependencyType.toLongString(dependencyType) + " successor endpoint must honor its minimum dependency boundary");
 	}
 
 	@Test
