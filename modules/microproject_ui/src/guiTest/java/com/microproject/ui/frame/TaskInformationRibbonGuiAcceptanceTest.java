@@ -2826,6 +2826,28 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return -1;
 	}
 
+	private static int rowForUsageAssignment(UsageDetailView view, Assignment assignment) {
+		if (!(view.getSpreadSheet().getModel() instanceof SpreadSheetModel model))
+			return -1;
+		for (int row = 0; row < model.getRowCount(); row++) {
+			Node node = model.getNodeForDisplayRow(row);
+			if (node != null && !node.isVoid() && node.getImpl() == assignment)
+				return row;
+		}
+		return -1;
+	}
+
+	private static int rowForUsageDirectTask(UsageDetailView view, NormalTask task) {
+		if (!(view.getSpreadSheet().getModel() instanceof SpreadSheetModel model))
+			return -1;
+		for (int row = 0; row < model.getRowCount(); row++) {
+			Node node = model.getNodeForDisplayRow(row);
+			if (node != null && !node.isVoid() && node.getImpl() == task)
+				return row;
+		}
+		return -1;
+	}
+
 	@Test
 	void robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
@@ -7631,6 +7653,12 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		predecessor.setName("Inspector predecessor");
 		successor.setName("Inspector successor");
 		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		Resource inspectorResource = project.getResourcePool().createScriptedResource();
+		inspectorResource.setName("Inspector audit assignment");
+		Assignment predecessorAssignment = AssignmentService.getInstance().newAssignment(
+			predecessor, inspectorResource, 1D, 0L, this);
+		Assignment successorAssignment = AssignmentService.getInstance().newAssignment(
+			successor, inspectorResource, 1D, 0L, this);
 		project.recalculate();
 		showProject(project);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1320, 760));
@@ -7651,7 +7679,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		JSplitPane inspectorSplit = manager.getCurrentFrame().getTaskInspectorSplit();
 		assertTrue(inspectorSplit.getDividerLocation() > 0, "the Inspector must appear to the left of project information");
 		assertTrue(inspectorSplit.getLeftComponent().isVisible(), "the Inspector pane must remain visible");
-		inspectorSplit.setDividerLocation(300);
+		SwingUtilities.invokeAndWait(() -> inspectorSplit.setDividerLocation(300));
 		long predecessorStart = predecessor.getStart();
 		long successorStart = successor.getStart();
 		boolean dirtyBefore = project.needsSaving();
@@ -7685,6 +7713,62 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, rowForTask(sheet, successor), nameColumn(sheet));
 		GuiAcceptanceSupport.await(() -> taskInspectorTitleContains("Inspector successor"),
 			"the Inspector did not update when selection returned to the successor");
+		boolean assignmentDirtyBefore = project.needsSaving();
+		boolean assignmentUndoBefore = project.getUndoController().canUndo();
+		long[] assignmentScheduleBefore = { predecessor.getStart(), predecessor.getEnd(),
+			successor.getStart(), successor.getEnd() };
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
+		GuiAcceptanceSupport.await(() -> !manager.getCurrentFrame().taskInspectorVisible(),
+			"the existing Task Inspector must close before opening it from an assignment row");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame()
+			.activateView(MenuActionConstants.ACTION_TASK_USAGE_DETAIL));
+		UsageDetailView usageView = (UsageDetailView)manager.getCurrentFrame().getActiveTopView();
+		SpreadSheet usageSheet = usageView.getSpreadSheet();
+		GuiAcceptanceSupport.await(() -> rowForUsageAssignment(usageView, successorAssignment) >= 0
+				&& rowForUsageAssignment(usageView, predecessorAssignment) >= 0,
+			"Task Usage did not expose both Inspector fixture assignment rows");
+		click(robot, cellOnScreen(usageSheet, rowForUsageAssignment(usageView, successorAssignment), 0));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).contains(successorAssignment),
+			"the physical Task Usage click did not retain the selected assignment row");
+		clickAndAwaitSelected(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("TaskRibbonTask.title")), "Robot click did not select the Task ribbon tab for an assignment row");
+		AbstractButton inspectorButton = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
+		GuiAcceptanceSupport.await(inspectorButton::isEnabled,
+			"Task Inspector must remain enabled for a selected Task Usage assignment");
+		click(robot, inspectorButton);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
+				&& taskInspectorTitleContains("Inspector successor"),
+			"Task Inspector did not resolve the selected assignment row to its owning task");
+		assertTrue(manager.getCurrentFrame().getSelectedImpls(false).contains(successorAssignment),
+			"opening Task Inspector must preserve the Task Usage assignment row selection");
+		assertTrue(taskInspectorContainsText(Messages.getString("TaskInspector.TaskDates")),
+			"the assignment Inspector must display its task date section");
+		String expectedInspectorDates = java.text.DateFormat.getDateTimeInstance()
+			.format(new java.util.Date(successor.getStart())) + " – "
+			+ java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(successor.getEnd()));
+		assertTrue(taskInspectorContainsText(expectedInspectorDates),
+			"the assignment Inspector must display the selected task's start and finish");
+		assertNotNull(inspectorPredecessorButton("Inspector predecessor"),
+			"the assignment Inspector must display the existing predecessor link");
+		click(robot, cellOnScreen(usageSheet, rowForUsageAssignment(usageView, predecessorAssignment), 0));
+		GuiAcceptanceSupport.await(() -> taskInspectorTitleContains("Inspector predecessor"),
+			"the open Inspector did not follow a different selected assignment row");
+		int successorTaskRow = rowForUsageDirectTask(usageView, successor);
+		assertTrue(successorTaskRow >= 0, "Task Usage must expose the task row separately from its assignment row");
+		click(robot, cellOnScreen(usageSheet, successorTaskRow, 0));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).contains(successor),
+			"the Task Usage click did not select the direct task row");
+		GuiAcceptanceSupport.await(() -> manager.getTaskInspectorTarget(manager.getCurrentFrame()) == successor,
+			"the shared task selection resolver did not accept the selected Task Usage task row");
+		GuiAcceptanceSupport.await(() -> taskInspectorTitleContains("Inspector successor"),
+			"the open Inspector did not follow a direct task row after an assignment row");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+		GuiAcceptanceSupport.await(() -> taskInspectorTitleContains("Inspector successor"),
+			"switching back to Gantt must preserve the selected task in the open Inspector");
+		assertArrayEquals(assignmentScheduleBefore, new long[] { predecessor.getStart(), predecessor.getEnd(),
+			successor.getStart(), successor.getEnd() }, "Task Inspector must not alter task schedules");
+		assertEquals(assignmentDirtyBefore, project.needsSaving(), "Task Inspector must not alter save state");
+		assertEquals(assignmentUndoBefore, project.getUndoController().canUndo(), "Task Inspector must not alter Undo history");
 		int[] hiddenCount = new int[1];
 		SwingUtilities.invokeAndWait(() -> hiddenCount[0] = TaskVisibilityService.hideTasks(
 			project, List.of(predecessor), project.getUndoController()));
@@ -7743,6 +7827,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			throw new IllegalStateException("could not read Inspector title on the EDT", failure);
 		}
 		return title[0];
+	}
+
+	private boolean taskInspectorContainsText(String text) throws Exception {
+		boolean[] contains = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> contains[0] = UiComponentWalker.flatten(
+			manager.getCurrentFrame().getTaskInspectorPanel()).stream().anyMatch(component ->
+				component instanceof JLabel label && label.getText() != null && label.getText().contains(text)
+				|| component instanceof javax.swing.JTextArea area && area.getText().contains(text)));
+		return contains[0];
 	}
 
 	private String inspectorNavigationDiagnostics(SpreadSheet sheet, Task expected, Node expectedNode) {
