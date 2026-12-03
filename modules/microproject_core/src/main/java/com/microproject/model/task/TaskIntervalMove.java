@@ -1,0 +1,97 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *******************************************************************************/
+package com.microproject.model.task;
+
+import java.util.function.LongSupplier;
+
+import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.options.CalendarOption;
+import com.microproject.schedule.ScheduleInterval;
+
+/**
+ * Side-effect-free decision for a Gantt bar move: normalizes the requested span inside the calendar
+ * and selects which update path the task aggregate must run. The aggregate still performs the
+ * schedule mutation, recalculation, and parent-date propagation for the returned plan.
+ */
+final class TaskIntervalMove {
+	enum Kind {
+		/** The request resolves to the current schedule; no mutation is needed. */
+		NO_CHANGE,
+		/** Milestone or zero-length bar: both start and finish land on the requested start. */
+		MILESTONE,
+		/** Leaf task without real assignments: start and finish move to the requested span. */
+		LEAF_SCHEDULE,
+		/** The first assignment bar was dragged, so the whole task shifts and keeps its duration. */
+		TASK_SHIFT,
+		/** A non-first bar was resized; assignments move individually. */
+		ASSIGNMENT_DRAG
+	}
+
+	record Plan(Kind kind, long start, long end) {
+	}
+
+	private TaskIntervalMove() {
+	}
+
+	static Plan plan(long requestedStart, long requestedEnd, ScheduleInterval oldInterval, long taskStart,
+			long taskEnd, boolean milestone, boolean leafWithoutAssignments,
+			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
+		boolean requestedZeroDuration = requestedStart == requestedEnd;
+		boolean requestedCrossedInterval = requestedStart > requestedEnd;
+		long start = calendar.adjustInsideCalendar(requestedStart, false);
+		long end = requestedZeroDuration ? start : CalendarOption.getInstance().makeValidEnd(requestedEnd, false);
+		if (requestedCrossedInterval) {
+			if (calendar.compare(requestedStart, oldInterval.getStart(), false) != 0) {
+				end = start;
+			} else {
+				start = end;
+			}
+		}
+		if (milestone || oldInterval.getStart() == oldInterval.getEnd()) {
+			if (calendar.compare(start, taskStart, false) == 0) return new Plan(Kind.NO_CHANGE, start, start);
+			return new Plan(Kind.MILESTONE, start, start);
+		}
+		if (leafWithoutAssignments) {
+			long newStart = start;
+			long newEnd = end;
+			if (newEnd < newStart) {
+				if (calendar.compare(start, oldInterval.getStart(), false) != 0) newEnd = newStart;
+				else newStart = newEnd;
+			}
+			if (newStart == taskStart && newEnd == taskEnd) return new Plan(Kind.NO_CHANGE, newStart, newEnd);
+			return new Plan(Kind.LEAF_SCHEDULE, newStart, newEnd);
+		}
+		boolean shifting = calendar.compare(start, oldInterval.getStart(), false) != 0;
+		long assignmentStart = earliestAssignmentStart.getAsLong();
+		// possible that they are not the same but there is no working time between them
+		long amountFromStart = calendar.compare(oldInterval.getStart(), assignmentStart, false);
+		if (shifting && amountFromStart == 0L) {
+			// see if first bar shifted - the first bar is drawn from the first assignment, not the task start
+			long shift = calendar.compare(start, assignmentStart, false);
+			return new Plan(Kind.TASK_SHIFT, calendar.add(taskStart, shift, false), calendar.add(taskEnd, shift, false));
+		}
+		if (calendar.compare(end, oldInterval.getEnd(), false) == 0) return new Plan(Kind.NO_CHANGE, start, end);
+		return new Plan(Kind.ASSIGNMENT_DRAG, start, end);
+	}
+}

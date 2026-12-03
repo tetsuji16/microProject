@@ -21,6 +21,7 @@ import com.microproject.model.gantt.GanttDrawings;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.TaskSplitInterval;
+import com.microproject.model.task.TaskSplitIntervalSet;
 import com.microproject.model.task.Task;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.BaselineAssignmentProfile;
@@ -526,7 +527,7 @@ final class MpoSidecarJson {
 				if (manualNodes != null) readTaskSplitIntervals(manualNodes, manualIntervals, "manualIntervals");
 				if (levelingNodes != null) readTaskSplitIntervals(levelingNodes, levelingIntervals, "levelingIntervals");
 				if (importedNodes != null) readTaskSplitIntervals(importedNodes, importedIntervals, "importedIntervals");
-				if (!NormalTask.unionTaskSplitIntervals(manualIntervals, levelingIntervals, importedIntervals).equals(intervals))
+				if (!TaskSplitIntervalSet.of(manualIntervals, levelingIntervals, importedIntervals).intervals().equals(intervals))
 					throw new IOException("MPO task split provenance does not match task split intervals");
 			}
 			if (normalTask != null) normalTask.restoreTaskSplitProvenance(manualIntervals, levelingIntervals, importedIntervals);
