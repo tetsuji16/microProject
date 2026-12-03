@@ -29,9 +29,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release-and-pages-${{ github.ref }}
@@ -352,7 +350,7 @@ jobs:
   # The full soak stays required for stable publication, but runs on a separate
   # hosted Windows desktop so it cannot stall or contend with the functional leg.
   windows-responsiveness-soak:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_channel == 'stable') || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
     name: Run isolated Windows responsiveness soak
     runs-on: windows-latest
     timeout-minutes: 35
@@ -403,7 +401,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       issues: read
       pull-requests: read
     steps:
@@ -473,6 +471,7 @@ jobs:
           Write-Host "Stable candidate verified against master: $master"
 
       - name: Create GitHub release
+        if: ${{ false }}
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.windows-release.outputs.release_tag }}
