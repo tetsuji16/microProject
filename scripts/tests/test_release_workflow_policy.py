@@ -66,7 +66,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		self.assertNotRegex(windows_job, r"(?m)^    needs:")
-		self.assertIn("needs: [windows-release, windows-responsiveness-soak, unix-packages]", publish_job)
+		self.assertIn("needs: [windows-release, windows-responsiveness-soak, windows-japanese-ime, unix-packages]", publish_job)
 		self.assertIn("needs.windows-release.result == 'success'", publish_job)
 		self.assertIn("needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped'", publish_job)
 		self.assertIn("windows-release-assets-${{ github.run_id }}", windows_job)
@@ -128,13 +128,13 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("needs.windows-japanese-ime.result == 'success'", publish_job)
 		self.assertIn("needs.windows-release.outputs.prerelease == 'true'", publish_job)
 		self.assertIn("needs.windows-japanese-ime.result == 'skipped'", publish_job)
-		self.assertIn("-StableReleaseGate -SkipJapaneseImeJourney", windows_job)
+		self.assertIn("-StableReleaseGate", windows_job)
 
 	def test_stable_main_excludes_only_the_ime_journey_and_scheduled_full_keeps_it(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
 		journey = "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload"
-		self.assertIn("if ($SkipJapaneseImeJourney -and -not $StableReleaseGate)", runner)
-		self.assertIn("if ($StableReleaseGate -and $SkipJapaneseImeJourney)", runner)
+		self.assertIn("$requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or", runner)
+		self.assertIn("-not $StableReleaseGate", runner)
 		self.assertIn("-PguiTestExcludeJapaneseImeJourney=true", runner)
 		self.assertIn(f"$japaneseImeJourney = '{journey}'", runner)
 		self.assertIn("$requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or", runner)
@@ -143,7 +143,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		gui_workflow = self.gui
 		self.assertIn("if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }", gui_workflow)
 		self.assertIn("run-gui-acceptance.ps1 -Suite $requestedSuite", gui_workflow)
-		self.assertNotIn("SkipJapaneseImeJourney", gui_workflow)
+		self.assertNotIn("-StableReleaseGate", gui_workflow)
 
 
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):

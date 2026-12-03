@@ -489,8 +489,8 @@ try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
   $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
-  $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
-    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')
+  $requiresJapaneseIme = (($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
+    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')) -and -not $StableReleaseGate
   if ($requiresJapaneseIme) {
     $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -532,6 +532,7 @@ try {
     }
     if ($StableReleaseGate) {
       $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'
+      $functionalArgs += '-PguiTestExcludeJapaneseImeJourney=true'
     }
     Invoke-GuiGate "functional-$Suite-ja-100" $functionalArgs $functionalTimeoutSeconds
   } catch {

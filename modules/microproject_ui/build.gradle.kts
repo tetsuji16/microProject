@@ -122,6 +122,8 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	inputs.property("guiTestSuite", guiTestSuite)
 	val excludeResponsivenessSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
 	inputs.property("guiTestExcludeResponsivenessSoak", excludeResponsivenessSoak)
+	val excludeJapaneseImeJourney = providers.gradleProperty("guiTestExcludeJapaneseImeJourney").orElse("false").get().toBooleanStrict()
+	inputs.property("guiTestExcludeJapaneseImeJourney", excludeJapaneseImeJourney)
 	val guiTestJavaDir = file("src/guiTest/java")
 	val journeyAnnotation = Regex("""@GuiJourney\(InputMechanism\.(\w+)\)""")
 	val journeyJavaFiles = fileTree(guiTestJavaDir) { include("**/*.java") }.files
@@ -162,6 +164,12 @@ fun Test.configureGuiRun(onlyClass: String?) {
 		// Stable release runs this complete acceptance class on its own Windows runner.
 		filter {
 			excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")
+		}
+	}
+	if (onlyClass == null && excludeJapaneseImeJourney) {
+		// Stable release runs this physical Japanese input route on its own Windows runner.
+		filter {
+			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload")
 		}
 	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
