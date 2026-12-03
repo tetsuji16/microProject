@@ -48,9 +48,12 @@ import org.jfree.chart.ChartPanel;
 import org.jfree.chart.ChartRenderingInfo;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.NumberAxis;
+import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.labels.CustomXYToolTipGenerator;
+import org.jfree.chart.plot.XYPlot;
 import org.jfree.data.xy.XYDataset;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.datatype.Money;
@@ -73,6 +76,56 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 		this.chartInfo = chartInfo;
 		setMaximumDrawWidth(4000);
 		setMaximumDrawHeight(1000);
+		updateChartTheme();
+	}
+
+	@Override
+	public void updateUI() {
+		super.updateUI();
+		updateChartTheme();
+	}
+
+	@Override
+	public void addNotify() {
+		super.addNotify();
+		updateChartTheme();
+	}
+
+	@Override
+	public void setChart(JFreeChart chart) {
+		applyChartTheme(chart);
+		super.setChart(chart);
+	}
+
+	private void updateChartTheme() {
+		applyChartTheme(getChart());
+	}
+
+	private static void applyChartTheme(JFreeChart chart) {
+		if (chart == null)
+			return;
+		Color background = FlatUiSupport.dataSurfaceBackground();
+		Color foreground = FlatUiSupport.labelForeground();
+		Color grid = FlatUiSupport.spreadsheetGridColor();
+		Color border = FlatUiSupport.borderColor();
+		chart.setBackgroundPaint(background);
+		if (!(chart.getPlot() instanceof XYPlot plot))
+			return;
+		plot.setBackgroundPaint(background);
+		plot.setOutlinePaint(border);
+		plot.setDomainGridlinePaint(grid);
+		plot.setRangeGridlinePaint(grid);
+		applyAxisTheme(plot.getDomainAxis(), foreground, border);
+		applyAxisTheme(plot.getRangeAxis(), foreground, border);
+	}
+
+	private static void applyAxisTheme(ValueAxis axis, Color foreground, Color border) {
+		if (axis == null)
+			return;
+		axis.setLabelPaint(foreground);
+		axis.setTickLabelPaint(foreground);
+		axis.setAxisLinePaint(border);
+		axis.setTickMarkPaint(border);
 	}
 
 	// protected JScrollPane scrollPane;
