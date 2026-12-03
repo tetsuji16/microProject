@@ -107,13 +107,7 @@ public class SpreadSheetUtils {
 //													,boolean local
 //													,boolean master
 													) {
-		NodeModel nodeModel = NodeModelFactory.getInstance().createNodeModelFromCollection(collection,dataFactory);
-//    	nodeModel.setLocal(local);
-//    	nodeModel.setMaster(master);
-		nodeModel.getHierarchy().setNbEndVoidNodes(nbVoidNodes);
-		NodeModelCache cache = NodeModelCacheFactory.getInstance().createDefaultCache(nodeModel, null,
-				((leftAssociation) ? NodeModelCache.TASK_TYPE : NodeModelCache.RESOURCE_TYPE) | NodeModelCache.ASSIGNMENT_TYPE,
-				Messages.getString(viewId), null);
+		NodeModelCache cache = createCollectionCache(collection, viewId, leftAssociation, dataFactory, nbVoidNodes);
 		setFieldsAndContext(ss,cache,spreadSheetCategory,spreadSheetId,leftAssociation);
 
 	}
@@ -121,17 +115,21 @@ public class SpreadSheetUtils {
 	public static void createCollectionSpreadSheet(SpreadSheet ss
 													,Collection collection
 													,String viewId
-													,String spreadSheetCategory
 													,SpreadSheetFieldArray fields
 													,boolean leftAssociation
 													,NodeModelDataFactory dataFactory
 													,int nbVoidNodes) {
-		NodeModel nodeModel = NodeModelFactory.getInstance().createNodeModelFromCollection(collection,dataFactory);
+		NodeModelCache cache = createCollectionCache(collection, viewId, leftAssociation, dataFactory, nbVoidNodes);
+		setFieldsAndContext(ss, cache, fields, leftAssociation);
+	}
+
+	private static NodeModelCache createCollectionCache(Collection collection, String viewId, boolean leftAssociation,
+			NodeModelDataFactory dataFactory, int nbVoidNodes) {
+		NodeModel nodeModel = NodeModelFactory.getInstance().createNodeModelFromCollection(collection, dataFactory);
 		nodeModel.getHierarchy().setNbEndVoidNodes(nbVoidNodes);
-		NodeModelCache cache = NodeModelCacheFactory.getInstance().createDefaultCache(nodeModel, null,
+		return NodeModelCacheFactory.getInstance().createDefaultCache(nodeModel, null,
 				((leftAssociation) ? NodeModelCache.TASK_TYPE : NodeModelCache.RESOURCE_TYPE) | NodeModelCache.ASSIGNMENT_TYPE,
 				Messages.getString(viewId), null);
-		setFieldsAndContext(ss, cache, fields, leftAssociation);
 	}
 	public static void updateCollectionSpreadSheet(	SpreadSheet ss
 			,Collection collection

@@ -131,7 +131,6 @@ public class TimesheetEntryPane extends JScrollPane {
 				spreadSheet,
 				timesheetAssignments,
 				"Text.Timesheet",
-				spreadsheetCategory,
 				timesheetFieldArray,
 				false,
 				(NodeModelDataFactory) project,
