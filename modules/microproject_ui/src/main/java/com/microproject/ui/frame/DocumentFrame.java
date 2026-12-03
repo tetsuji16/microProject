@@ -2559,19 +2559,15 @@ public class DocumentFrame extends NamedFrame implements
 		if (bottom != null && bottom instanceof SelectionNodeListener)
 			((SelectionNodeListener) bottom).selectionChanged(e);
 		graphicManager.selectionChanged(e);
-		if (taskInspectorPanel != null && taskInspectorPanel.isVisible()) {
-			Object selected = e.getCurrentNode() == null ? null : e.getCurrentNode().getImpl();
-			taskInspectorPanel.showTask(selected instanceof Task task ? task : null);
-		}
+		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 	}
 
 	public void showTaskInspector(boolean show) {
 		if (taskInspectorPanel == null || taskInspectorSplit == null) return;
 		taskInspectorPanel.setVisible(show);
 		if (show) {
-			Object selected = lastSelectionEvent == null || lastSelectionEvent.getCurrentNode() == null
-				? null : lastSelectionEvent.getCurrentNode().getImpl();
-			taskInspectorPanel.showTask(selected instanceof Task task ? task : null);
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 			taskInspectorSplit.setDividerSize(6);
 			taskInspectorSplit.setDividerLocation(300);
 		} else {
@@ -2634,10 +2630,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Repaints the sheets and refreshes the inspector after warnings, suggestions or Ignore Warnings change. */
 	void refreshTaskDiagnostics() {
-		if (taskInspectorPanel != null && taskInspectorPanel.isVisible() && lastSelectionEvent != null
-				&& lastSelectionEvent.getCurrentNode() != null
-				&& lastSelectionEvent.getCurrentNode().getImpl() instanceof Task selected)
-			taskInspectorPanel.showTask(selected);
+		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
+			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 		repaint();
 	}
 
