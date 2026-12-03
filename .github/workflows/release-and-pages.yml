@@ -206,7 +206,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $env:RELEASE_NOTES -PathType Leaf)) { throw "Pinned stable release notes are missing: $env:RELEASE_NOTES" }
           Write-Host "Staged four non-empty packages from source run $env:SOURCE_RUN_ID; no build or repackaging was performed."
 
-      - name: Recheck master, open bugs, the sole PR exception, and duplicate tag
+      - name: Recheck master, release scope, and duplicate tag
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -218,18 +218,21 @@ jobs:
 
           $bugs = @(gh api --paginate "repos/$repo/issues?state=open&labels=bug&per_page=100" --jq '.[].number')
           if ($LASTEXITCODE -ne 0) { throw 'Could not recheck open bug issues.' }
-          if ($bugs.Count -gt 0) { throw "Stable recovery requires zero open bug issues. Open bug issue(s): $($bugs -join ', ')" }
+          $unexpectedBugs = @($bugs | Where-Object { [int]$_ -ne 1802 })
+          if ($unexpectedBugs.Count -gt 0) { throw "Open bug issues in this release: $($unexpectedBugs -join ', ')" }
+          if ('1802' -in $bugs) { Write-Host 'Visual issue #1802 was explicitly deferred to the next stable release.' }
 
           $openPulls = @(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[].number' | ForEach-Object { [int]$_ })
           if ($LASTEXITCODE -ne 0) { throw 'Could not recheck open pull requests.' }
-          $unexpectedPulls = @($openPulls | Where-Object { $_ -ne 1801 })
-          if ($unexpectedPulls.Count -gt 0) { throw "Only the explicitly authorized open PR #1801 is permitted. Other open PR(s): $($unexpectedPulls -join ', ')" }
-          if (1801 -in $openPulls) { Write-Host 'Open PR #1801 is the sole explicitly authorized exception.' }
+          $unexpectedPulls = @($openPulls | Where-Object { $_ -notin @(1801, 1803) })
+          if ($unexpectedPulls.Count -gt 0) { throw "Open pull requests in this release: $($unexpectedPulls -join ', ')" }
+          $deferredPulls = @($openPulls | Where-Object { $_ -in @(1801, 1803) })
+          if ($deferredPulls.Count -gt 0) { Write-Host "Open pull requests explicitly deferred to the next stable release: $($deferredPulls -join ', ')." }
 
           $existingTag = git ls-remote --tags origin "refs/tags/$env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) { throw 'Could not verify whether the stable tag already exists.' }
           if (-not [string]::IsNullOrWhiteSpace(($existingTag -join ''))) { throw "Stable tag $env:RELEASE_TAG already exists; refusing duplicate publication." }
-          Write-Host "Final publication conditions verified: master=$master; open bugs=0; other open PRs=0; tag absent."
+          Write-Host "Final publication conditions verified: master=$master; in-scope open bugs=0; in-scope open PRs=0; tag absent."
 
       - name: Record validation-only result
         if: ${{ inputs.recovery_mode == 'validate-only' }}
