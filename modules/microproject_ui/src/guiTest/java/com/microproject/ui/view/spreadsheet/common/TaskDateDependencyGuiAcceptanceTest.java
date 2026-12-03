@@ -415,6 +415,14 @@ class TaskDateDependencyGuiAcceptanceTest {
 		throw new IllegalArgumentException("Missing field " + fieldId);
 	}
 
+	private static boolean cellContains(SpreadSheet sheet, int row, String fieldId, String expected) {
+		try {
+			return cellText(sheet, row, findColumn(sheet, fieldId)).contains(expected);
+		} catch (Exception exception) {
+			throw new AssertionError("Could not read rendered " + fieldId + " cell", exception);
+		}
+	}
+
 	private static JFrame showSheet(SpreadSheet sheet) throws Exception {
 		JFrame[] result = new JFrame[1];
 		SwingUtilities.invokeAndWait(() -> {
@@ -669,18 +677,12 @@ class TaskDateDependencyGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		activate(fixture);
-		clickCell(robot, fixture.sheet, fixture.predecessorRow, fixture.startColumn);
-		dispatchF2(fixture.sheet);
-		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start date editing");
-		assertEquals(fixture.startColumn, fixture.sheet.getEditingColumn(), "F2 must edit the start-date cell");
-		assertEquals(fixture.predecessorRow, fixture.sheet.getEditingRow(), "F2 must edit the predecessor task row");
-		SwingUtilities.invokeAndWait(() -> {
-			DateEditor.ExtDateField editor = (DateEditor.ExtDateField) fixture.sheet.getEditorComponent();
-			editor.getTextField().setText(editedDate);
-			assertTrue(fixture.sheet.getCellEditor().stopCellEditing(), "date editor rejected a valid date");
-		});
-		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "date edit did not commit");
-		SwingUtilities.invokeAndWait(fixture.project::recalculate);
+		long expectedPredecessorStart = "2026/06/13".equals(editedDate)
+			? utc("2026-06-15T08:00:00Z") : utc("2026-06-09T08:00:00Z");
+		editScheduleCell(robot, fixture.sheet, fixture.predecessorRow, "Field.start", editedDate);
+		GuiAcceptanceSupport.await(() -> fixture.predecessor.getStart() == expectedPredecessorStart,
+			"physical task-table edit must resolve the predecessor start without an external recalculation: expected="
+				+ expectedPredecessorStart + " actual=" + fixture.predecessor.getStart());
 		long requiredSuccessorStart = fixture.dependency.calcForwardDependencyDate(
 			fixture.predecessor.getStart(), fixture.predecessor.getEnd(), true);
 		long rawLinkBoundary = switch (type) {
@@ -718,7 +720,7 @@ class TaskDateDependencyGuiAcceptanceTest {
 					assertTrue(fixture.successor.getEnd() >= rawLinkBoundary,
 						"FF successor must not finish before the predecessor finishes");
 					assertEquals(rawLinkBoundary, fixture.successor.getEnd(),
-						"the one-workday FF fixture finishes at the fixed Monday 17:00 boundary");
+						"the one-workday FF fixture finishes at the fixed Tuesday 17:00 boundary");
 				}
 				case DependencyType.SF -> {
 					assertEquals(utc("2026-06-09T08:00:00Z"), rawLinkBoundary,
@@ -727,12 +729,12 @@ class TaskDateDependencyGuiAcceptanceTest {
 					assertTrue(fixture.successor.getEnd() >= rawLinkBoundary,
 						"SF successor must not finish before the predecessor starts");
 					assertEquals(utc("2026-06-09T17:00:00Z"), fixture.successor.getEnd(),
-						"the one-workday SF fixture finishes at its fixed Monday 17:00 slot");
+						"the one-workday SF fixture finishes at its fixed Tuesday 17:00 slot");
 				}
 				default -> throw new AssertionError("Unexpected dependency type " + type);
 			}
 		}
-		assertEquals(editedDate.equals("2026/06/09") ? utc("2026-06-09T08:00:00Z") : fixture.predecessor.getStart(), fixture.predecessor.getStart(), "typed date must set the predecessor start");
+		assertEquals(expectedPredecessorStart, fixture.predecessor.getStart(), "typed date must set the expected working start");
 		assertTrue(fixture.predecessor.getStart() > fixture.originalStart, "predecessor start must move after GUI edit");
 		if ("2026/06/13".equals(editedDate)) {
 			Calendar moved = DateTime.calendarInstance();
@@ -742,6 +744,13 @@ class TaskDateDependencyGuiAcceptanceTest {
 			assertNotEquals(Calendar.SUNDAY, moved.get(Calendar.DAY_OF_WEEK),
 				"calendar must not leave a task on Sunday (" + moved.getTime() + ")");
 		}
+		String renderedSuccessorStart = com.microproject.configuration.FieldDictionary.getInstance()
+			.getFieldFromId("Field.start").getFormat(fixture.successor)
+			.format(new java.util.Date(expectedSuccessorStart));
+		long resolvedSuccessorStart = expectedSuccessorStart;
+		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() == resolvedSuccessorStart
+			&& cellContains(fixture.sheet, fixture.successorRow, "Field.start", renderedSuccessorStart),
+			"task table must render the recalculated successor start: expected=" + renderedSuccessorStart);
 		assertEquals(expectedSuccessorStart, fixture.successor.getStart(),
 			"successor must honor the link boundary at a valid calendar time after GUI edit; required="
 				+ requiredSuccessorStart + " expected=" + expectedSuccessorStart + " predecessor="
