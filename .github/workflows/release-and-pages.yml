@@ -379,10 +379,20 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.windows-release.outputs.release_version }}
+          PRERELEASE: ${{ needs.windows-release.outputs.prerelease }}
           UNIX_RESULT: ${{ needs.unix-packages.result }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = $env:RELEASE_VERSION
+          $expectedWindowsAssets = if ($env:PRERELEASE -eq 'true') {
+            @("microProject-$version.msi", "microProject-$version-app-image.zip") | Sort-Object
+          } else {
+            @('microProject-latest.msi', 'microProject-latest-app-image.zip') | Sort-Object
+          }
+          $actualWindowsAssets = @(Get-ChildItem -LiteralPath windows-assets -File | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($actualWindowsAssets -join "`n") -cne ($expectedWindowsAssets -join "`n")) {
+            throw "Expected exactly two Windows release assets [$($expectedWindowsAssets -join ', ')], found [$($actualWindowsAssets -join ', ')]"
+          }
           New-Item -ItemType Directory -Path release-assets | Out-Null
           Get-ChildItem -LiteralPath windows-assets -File | Copy-Item -Destination release-assets
           if ($env:UNIX_RESULT -eq 'success') {

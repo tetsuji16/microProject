@@ -35,6 +35,13 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("else { $requestedSuite = 'smoke' }", self.gui)
 		self.assertNotIn("codex/stable-", self.gui)
 
+	def test_gui_monkey_is_limited_to_unfiltered_manual_runs_and_schedules(self):
+		monkey_job = re.search(r"(?ms)^  gui-monkey:\r?\n(.*)\Z", self.gui).group(1)
+		self.assertIn("github.event_name == 'schedule'", monkey_job)
+		self.assertIn("github.event_name == 'workflow_dispatch'", monkey_job)
+		self.assertIn("!inputs.issue_967_fresh_process", monkey_job)
+		self.assertIn("!inputs.gui_test_filter", monkey_job)
+
 	def test_stable_release_has_one_full_gate_and_no_stable_tag_trigger(self):
 		self.assertRegex(self.release, r"(?ms)^  push:\n.*?^    tags: \['v\*-beta\.\*'\]")
 		self.assertNotRegex(self.release, r"(?m)^    tags: \['v\*'\]")
@@ -101,6 +108,10 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 			set(re.findall(r'"windows-assets/([^"]+)"', windows_stage)),
 		)
 		self.assertIn("Get-ChildItem -LiteralPath windows-assets -File | Copy-Item -Destination release-assets", stage)
+		self.assertIn("$env:PRERELEASE -eq 'true'", stage)
+		self.assertIn("$actualWindowsAssets -join", stage)
+		self.assertIn("-cne ($expectedWindowsAssets -join", stage)
+		self.assertIn("Expected exactly two Windows release assets", stage)
 		self.assertIn("files: release-assets/*", self.release)
 		for retired in ("SHA256SUMS", "configuration.xml", "generateUpdateConfiguration", "*.jar"):
 			self.assertNotIn(retired, self.release)
