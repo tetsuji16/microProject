@@ -26,8 +26,9 @@ package com.microproject.formula.builtin;
 import com.microproject.model.task.Task;
 
 public class CriticalTaskFormula extends TaskFormula {
-	public boolean evaluateTask(Task task){
-		return task.isNormal()&&task.isCritical();
+	@Override
+	public boolean evaluateTask(Task task) {
+		return task.isNormal() && task.isCritical();
 	}
 
 }

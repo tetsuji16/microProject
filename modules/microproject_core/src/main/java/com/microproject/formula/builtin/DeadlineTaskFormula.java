@@ -26,8 +26,9 @@ package com.microproject.formula.builtin;
 import com.microproject.model.task.Task;
 
 public class DeadlineTaskFormula extends TaskFormula {
-	public boolean evaluateTask(Task task){
-		return task.getDeadline()!=0;
+	@Override
+	public boolean evaluateTask(Task task) {
+		return task.getDeadline() != 0;
 	}
 
 }
