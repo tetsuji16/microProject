@@ -14,6 +14,7 @@ import java.awt.Robot;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.prefs.Preferences;
 
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.testsupport.InMemoryPreferencesFactory;
 
 /** Visible regression coverage for Welcome-dialog recent project rows. */
 class WelcomeDialogGuiAcceptanceTest {
@@ -48,6 +50,9 @@ class WelcomeDialogGuiAcceptanceTest {
 	@Test
 	void welcomeDialogVisiblyShowsExistingRecentProjectAndOmitsDeletedEntries() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
+		assertEquals(InMemoryPreferencesFactory.class.getName() + "$MemoryNode",
+			Preferences.userRoot().getClass().getName(), "GUI acceptance must use process-local preferences");
+		assertTrue(new RecentProjectStore().entries().isEmpty(), "the default recent-project store must start empty");
 		projectFile = Files.createTempFile("microproject-welcome-recent-", ".mpo");
 		RecentProjectStore store = new RecentProjectStore();
 		store.recordOpened(projectFile.toString());
