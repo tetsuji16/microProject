@@ -541,16 +541,23 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	
 	
 	public void nodesChanged(HierarchyEvent e) {
-	    if (receiveEvents&&!e.isConsumed()) dispatchCacheRefresh(bindingGeneration, -1L, false, null);
+		hierarchyChanged(e);
 	}
 	public void nodesInserted(HierarchyEvent e) {
-		if (receiveEvents&&!e.isConsumed()) dispatchCacheRefresh(bindingGeneration, -1L, false, null);
+		hierarchyChanged(e);
 	}
 	public void nodesRemoved(HierarchyEvent e) {
-		if (receiveEvents&&!e.isConsumed()) dispatchCacheRefresh(bindingGeneration, -1L, false, null);
+		hierarchyChanged(e);
 	}
 	public void structureChanged(HierarchyEvent e) {
-		if (receiveEvents&&!e.isConsumed()) dispatchCacheRefresh(bindingGeneration, -1L, false, null);
+		hierarchyChanged(e);
+	}
+
+	private void hierarchyChanged(HierarchyEvent event) {
+		if (!receiveEvents || event.isConsumed()) return;
+		long generation = bindingGeneration;
+		if (document instanceof Project project && project.deferHierarchyRefresh()) return;
+		dispatchCacheRefresh(generation, -1L, false, null);
 	}
 
 	private record ObjectChange(Object object, int eventType) { }

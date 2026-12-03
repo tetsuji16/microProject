@@ -145,17 +145,17 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		selectedWithoutExtension.delete();
 		File target = new File(selectedWithoutExtension.getAbsolutePath() + ".mpo");
 		target.deleteOnExit();
-		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
-			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
-				return save ? selectedWithoutExtension.getAbsolutePath() : null;
-			}
-		});
 		showRuntimeMaster(sourceMaster);
 		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(sourceMaster.getAbsolutePath()) != null,
 				"the source master did not open before Save as MPO");
 		Project runtimeMaster = graphicManager.findFrameForProjectFile(sourceMaster.getAbsolutePath()).getProject();
 		GuiAcceptanceSupport.await(() -> hasTaskNamed(runtimeMaster, "Child survives explicit MPO save"),
 				"the source master did not materialize its child before Save as MPO");
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				return save ? selectedWithoutExtension.getAbsolutePath() : null;
+			}
+		});
 		SwingUtilities.invokeAndWait(() -> assertTrue(graphicManager.saveMasterAsMpo(),
 				"the explicit MPO save route did not accept the selected target"));
 		GuiAcceptanceSupport.await(target::isFile, "Save as MPO did not create the .mpo target");
