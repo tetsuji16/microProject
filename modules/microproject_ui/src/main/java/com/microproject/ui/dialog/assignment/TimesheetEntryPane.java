@@ -60,6 +60,7 @@ public class TimesheetEntryPane extends JScrollPane {
 
 	private final CommonAssignmentDialog dialog;
 	private final Project project;
+	private final SpreadSheetFieldArray timesheetFieldArray;
 	private final List<Resource> selectedResources = new ArrayList<>();
 	private final List<TimesheetAssignment> timesheetAssignments = new ArrayList<>();
 	private SpreadSheet spreadSheet;
@@ -95,7 +96,8 @@ public class TimesheetEntryPane extends JScrollPane {
 		super();
 		this.dialog = dialog;
 		this.project = project;
-		this.editableTimesheetFields = createEditableTimesheetFields();
+		this.timesheetFieldArray = TimesheetOption.getInstance().getTimesheetFieldArray();
+		this.editableTimesheetFields = createEditableTimesheetFields(timesheetFieldArray);
 	}
 
 	public void setSelectedResources(List<? extends Resource> resources) {
@@ -129,8 +131,7 @@ public class TimesheetEntryPane extends JScrollPane {
 				spreadSheet,
 				timesheetAssignments,
 				"Text.Timesheet",
-				spreadsheetCategory,
-				TimesheetOption.getInstance().getTimesheetFieldArrayName(),
+				timesheetFieldArray,
 				false,
 				(NodeModelDataFactory) project,
 				0);
@@ -220,9 +221,8 @@ public class TimesheetEntryPane extends JScrollPane {
 		return timesheetSnapshot;
 	}
 
-	private Collection<Field> createEditableTimesheetFields() {
+	private Collection<Field> createEditableTimesheetFields(SpreadSheetFieldArray fieldArray) {
 		List<Field> fields = new LinkedList<>();
-		SpreadSheetFieldArray fieldArray = TimesheetOption.getInstance().getTimesheetFieldArray();
 		for (Field field : asFields(fieldArray)) {
 			if (!field.isReadOnly()) {
 				fields.add(field);

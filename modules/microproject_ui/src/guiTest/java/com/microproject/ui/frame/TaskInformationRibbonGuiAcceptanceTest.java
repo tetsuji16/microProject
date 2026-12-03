@@ -234,6 +234,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	private Logger graphicManagerDiagnosticsLogger;
 	private Handler graphicManagerDiagnosticsHandler;
 	private Level previousGraphicManagerDiagnosticsLevel;
+	private Logger timesheetFieldLogger;
+	private Handler timesheetFieldHandler;
+	private Level previousTimesheetFieldLoggerLevel;
+	private final List<LogRecord> timesheetFieldErrors = new CopyOnWriteArrayList<>();
 	private ViewConfiguration taskSortViewToRestore;
 	private TaskSortSpec previousTaskSortSpec;
 	private ViewConfiguration taskFilterViewToRestore;
@@ -312,6 +316,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			graphicManagerDiagnosticsLogger.removeHandler(graphicManagerDiagnosticsHandler);
 		if (graphicManagerDiagnosticsLogger != null)
 			graphicManagerDiagnosticsLogger.setLevel(previousGraphicManagerDiagnosticsLevel);
+		if (timesheetFieldLogger != null && timesheetFieldHandler != null)
+			timesheetFieldLogger.removeHandler(timesheetFieldHandler);
+		if (timesheetFieldLogger != null)
+			timesheetFieldLogger.setLevel(previousTimesheetFieldLoggerLevel);
 		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
@@ -3827,6 +3835,21 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Object priorTopView = manager.getCurrentFrame().getActiveTopView();
 		boolean canUndoBeforeDialog = task.getOwningProject().getUndoController().canUndo();
 		long assignmentWorkBeforeDialog = assignment.getWork(null);
+		timesheetFieldLogger = Logger.getLogger(Field.class.getName());
+		previousTimesheetFieldLoggerLevel = timesheetFieldLogger.getLevel();
+		timesheetFieldLogger.setLevel(Level.ALL);
+		timesheetFieldHandler = new Handler() {
+			@Override
+			public void publish(LogRecord record) {
+				if (record != null && record.getLevel().intValue() >= Level.SEVERE.intValue())
+					timesheetFieldErrors.add(record);
+			}
+
+			@Override public void flush() { }
+			@Override public void close() { }
+		};
+		timesheetFieldHandler.setLevel(Level.ALL);
+		timesheetFieldLogger.addHandler(timesheetFieldHandler);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		activateWindow(robot, window);
@@ -3854,6 +3877,27 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(pane.hasRows(), "timesheet spreadsheet did not expose the fixture assignment");
 		assertTrue(pane.getSpreadSheet().getModel().getRowCount() > 0,
 			"timesheet spreadsheet model did not expose assignment rows");
+		List<String> actualColumnIds = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> {
+			actualColumnIds.addAll(pane.getSpreadSheet().getFieldArray().stream().map(Field::getId).toList());
+			for (int row = 0; row < pane.getSpreadSheet().getModel().getRowCount(); row++) {
+				for (int column = 0; column < pane.getSpreadSheet().getModel().getColumnCount(); column++)
+					pane.getSpreadSheet().getModel().getValueAt(row, column);
+			}
+			pane.getSpreadSheet().repaint();
+			pane.getSpreadSheet().paintImmediately(0, 0, pane.getSpreadSheet().getWidth(), pane.getSpreadSheet().getHeight());
+		});
+		robot.waitForIdle();
+		assertEquals(
+			List.of("Field.assignmentResourceName", "Field.assignmentTaskName", "Field.assignmentProjectName",
+				"Field.actualWork", "Field.remainingWork", "Field.percentComplete", "Field.timesheetStatus",
+				"Field.lastTimesheetUpdate"),
+			actualColumnIds,
+			"timesheet spreadsheet columns must match Spreadsheet.Timesheet.completion in order");
+		DialogScreenshotArtifacts.capture(dialog, "issue-1796-timesheet-completion-columns");
+		assertTrue(timesheetFieldErrors.isEmpty(),
+			() -> "timesheet cell rendering logged Field exceptions: " + timesheetFieldErrors.stream()
+				.map(record -> record.getMessage() + " (" + record.getThrown() + ")").toList());
 		assertEquals(assignmentWorkBeforeDialog, assignment.getWork(null),
 			"opening Timesheet must not mutate assignment work");
 

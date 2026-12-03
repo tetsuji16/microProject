@@ -47,7 +47,7 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | Offline print/export completion→renderer/cache detach | NetworkSVGRendererLifecycleTest, ExportJobSchedulerTest: renderer listener解除、filtered cache close、safe print copy、chooser/job cancelを確認 |
 | Task row-header popup の物理経路 | TaskTableGanttGridGuiAcceptanceTest.physicalRowHeaderPopupSelectsTheClickedTaskAndOpensOnce: 通常 JTable UI delegate、未選択行、task ID、全行選択、popup対象行とinvoker、popup 1回を Robot で確認 |
 | Usage Detail の左右ビュー生成 | TaskInformationRibbonGuiAcceptanceTest.usageDetailViewRouteConstructsWithoutRuntimeFailure: 割当済み1日タスクからTask/Resource Usageの左右モデルと行を確認 |
-| Timesheet 初期化とキャンセル | TaskInformationRibbonGuiAcceptanceTest.timesheetRouteConstructsItsDedicatedSpreadsheet: 実割当行、モデル作業量不変、Escape終了、既存ビューとUndo状態維持をRobot確認 |
+| Timesheet 初期化とキャンセル | TaskInformationRibbonGuiAcceptanceTest.timesheetRouteConstructsItsDedicatedSpreadsheet: 完了列セットの既定8列を宣言順で表示し、セル描画時の Field 重大ログが0件。実割当行、モデル作業量不変、Escape終了、既存ビューとUndo状態維持をRobot確認 |
 | Resource Pool 作成と初期ビュー | ResourcePoolInitialViewGuiAcceptanceTest.physicalCreateResourcePoolCommandOpensUsableResourceView: 物理Resource ribbonコマンドから作成しResourceView/Sheetを確認（現GUI実行は未通過、後述の環境・表示問題を切り分け中） |
 | 表の期間・進捗・日付、階層・依存、バー変更 | 入力機構ごとの `@GuiJourney`（`smoke` はその別名）。モデル、Undo/Redo、MPO 再読込は headless L1/L2 テストで確認 |
 | CCPM Configure/Apply→Undo/Redo→MPO→network/buffer | CriticalChainStatusDialogGuiAcceptanceTest の統合旅程 |

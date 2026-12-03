@@ -26,6 +26,7 @@ package com.microproject.model.assignment.timesheet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -54,6 +55,22 @@ class TimesheetInfrastructureTest {
 		assertNotNull(findField(fieldArray, "Field.percentComplete"));
 		assertNotNull(findField(fieldArray, "Field.timesheetStatus"));
 		assertNotNull(findField(fieldArray, "Field.lastTimesheetUpdate"));
+	}
+
+	@Test
+	void timesheetOptionResolvesIdsAndDisplayNamesAndFallsBackForUnknownNames() {
+		TimesheetOption option = new TimesheetOption();
+		SpreadSheetFieldArray defaultFieldArray = option.getTimesheetFieldArray();
+		assertNotNull(defaultFieldArray);
+
+		option.setTimesheetFieldArrayName("Spreadsheet.Timesheet.completion");
+		assertSame(defaultFieldArray, option.getTimesheetFieldArray());
+
+		option.setTimesheetFieldArrayName(defaultFieldArray.getName());
+		assertSame(defaultFieldArray, option.getTimesheetFieldArray());
+
+		option.setTimesheetFieldArrayName("removed-timesheet-field-array");
+		assertSame(defaultFieldArray, option.getTimesheetFieldArray());
 	}
 
 	@Test
