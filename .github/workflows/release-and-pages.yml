@@ -349,9 +349,56 @@ jobs:
           path: windows-assets/*
           if-no-files-found: error
 
+  # The full soak stays required for stable publication, but runs on a separate
+  # hosted Windows desktop so it cannot stall or contend with the functional leg.
+  windows-responsiveness-soak:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_channel == 'stable') || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
+    name: Run isolated Windows responsiveness soak
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run the complete responsiveness soak class
+        shell: pwsh
+        timeout-minutes: 25
+        run: >-
+          .\.github\scripts\run-gui-acceptance.ps1
+          -TestFilter com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest
+          -Locale ja -Scale 1.0
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload responsiveness soak evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-responsiveness-soak-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+
   release:
-    needs: [windows-release, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    needs: [windows-release, windows-responsiveness-soak, unix-packages]
+    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
