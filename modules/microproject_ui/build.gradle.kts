@@ -193,6 +193,9 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	// the owning acceptance method instead of hanging the Gradle worker.
 	systemProperty("junit.jupiter.execution.timeout.mode", "enabled")
 	systemProperty("junit.jupiter.execution.timeout.default", "120s")
+	val requireImeReconversion = providers.gradleProperty("guiTestRequireImeReconversion").orElse("false").get().toBooleanStrict()
+	inputs.property("guiTestRequireImeReconversion", requireImeReconversion)
+	systemProperty("microproject.gui.requireImeReconversion", requireImeReconversion)
 	testLogging {
 		events("started", "passed", "failed", "skipped")
 		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
