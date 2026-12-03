@@ -54,6 +54,7 @@ import com.microproject.undo.DataFactoryUndoController;
 /** Named schedule transitions for task links, bar edits, and task-sheet dates. */
 class TaskLinkAndBarScheduleTransitionsTest {
 	private record LinkCase(int type, int lagDays) {}
+	private record FinishLagCase(int lagDays, int expectedStartDay) {}
 	private record CalendarLagCase(int type, long predecessorStart, long predecessorDuration,
 		long expectedPredecessorFinish, long successorDuration, long expectedInitialSuccessorFinish,
 		long expectedSuccessorStart, long expectedSuccessorFinish) {}
@@ -77,6 +78,47 @@ class TaskLinkAndBarScheduleTransitionsTest {
 			DynamicTest.dynamicTest(id("LINK", 13), this::verifyThreeTaskChainPropagation),
 			DynamicTest.dynamicTest(id("LINK", 15), this::verifyLinkRemovalDisconnectsBothTasks));
 		return Stream.concat(typeAndLagCases, structuralCases);
+	}
+
+	@TestFactory
+	Stream<DynamicTest> finishToFinishWorkingDayLagUsesFixedEndpoints() {
+		// Microsoft defines an FF dependency as a minimum finish boundary and a
+		// one-day duration as eight working hours. These fixed dates encode the
+		// earliest one-day successor that meets predecessor finish plus lag.
+		// https://support.microsoft.com/en-us/project/link-tasks-in-a-project
+		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
+		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
+		return Stream.of(new FinishLagCase(-1, 3), new FinishLagCase(0, 4), new FinishLagCase(1, 5))
+			.map(c -> DynamicTest.dynamicTest("FF lag=" + c.lagDays + "d ends at expected workday", () -> {
+				Fixture fixture = createFixture();
+				Project project = fixture.project;
+				long mondayEight = timestamp(2030, Calendar.JUNE, 3, 8);
+				long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
+				long tuesdaySeventeen = timestamp(2030, Calendar.JUNE, 4, 17);
+				long oneDay = day();
+				setProjectStart(project, mondayEight);
+				NormalTask predecessor = createTask(project, "Fixed FF predecessor", 2);
+				NormalTask successor = createTask(project, "Fixed FF successor", 1);
+				successor.setManualDates(mondayEight, mondaySeventeen);
+				successor.setManuallyScheduled(false);
+				project.recalculate();
+				fixture.undo.clear();
+
+				long lag = c.lagDays * oneDay;
+				Dependency dependency = DependencyService.getInstance().newDependency(
+					predecessor, successor, DependencyType.FF, lag, this);
+				project.recalculate();
+
+				long expectedStart = timestamp(2030, Calendar.JUNE, c.expectedStartDay, 8);
+				long expectedFinish = timestamp(2030, Calendar.JUNE, c.expectedStartDay, 17);
+				assertEquals(DependencyType.FF, dependency.getDependencyType());
+				assertEquals(lag, dependency.getLag());
+				assertEquals(oneDay, successor.getDuration());
+				assertEquals(mondayEight, predecessor.getStart());
+				assertEquals(tuesdaySeventeen, predecessor.getEnd());
+				assertEquals(expectedStart, successor.getStart());
+				assertEquals(expectedFinish, successor.getEnd());
+			}));
 	}
 
 	@TestFactory
