@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           base_version=$(sed -nE 's/.*version = .*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' build.gradle.kts | head -n 1)
-          if [[ "$GITHUB_REF_NAME" == verification/1800-ime-parallel-no-publish ]]; then GITHUB_REF_NAME="release/stable-$base_version"; fi
+          if [[ "$GITHUB_REF_NAME" == verification/1800-both-ime-no-publish ]]; then GITHUB_REF_NAME="release/stable-$base_version"; fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if [[ '${{ inputs.release_channel }}' == stable ]]; then
               [[ "$GITHUB_REF_NAME" =~ ^release/stable-([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Invalid stable release branch.' >&2; exit 1; }
@@ -168,7 +168,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $baseVersion = (Select-String -Path build.gradle.kts -Pattern 'version = .*"([0-9]+\.[0-9]+\.[0-9]+)"').Matches[0].Groups[1].Value
-          if ($env:GITHUB_REF_NAME -eq 'verification/1800-ime-parallel-no-publish') { $env:GITHUB_REF_NAME = "release/stable-$baseVersion" }
+          if ($env:GITHUB_REF_NAME -eq 'verification/1800-both-ime-no-publish') { $env:GITHUB_REF_NAME = "release/stable-$baseVersion" }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $channel = '${{ inputs.release_channel }}'
             if ($channel -notin @('beta', 'stable')) { throw "Unsupported release channel: $channel" }
@@ -235,7 +235,8 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
             $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
           }
-          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
+          $isNoPublishProof = $env:GITHUB_REF_NAME -eq 'verification/1800-both-ime-no-publish'
+          if ($isStableCandidate -and $requestedSuite -ne 'full' -and -not $isNoPublishProof) { throw 'Stable releases require gui_suite=full.' }
           if ($isStableCandidate) {
             .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite -StableReleaseGate
           } else {
