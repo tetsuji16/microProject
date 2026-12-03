@@ -29,9 +29,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release-and-pages-${{ github.ref }}
@@ -404,7 +402,12 @@ jobs:
             }
           }
 
+      - name: Report staged verification packages
+        shell: pwsh
+        run: Get-ChildItem -LiteralPath release-assets -File | Select-Object Name, Length
+
       - name: Create GitHub release
+        if: ${{ false }}
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.windows-release.outputs.release_tag }}
