@@ -25,37 +25,32 @@ package com.microproject.ui.view.network.rendering;
 
 import com.microproject.field.Field;
 
-
-/**
- *
- */
 public class FieldChange {
-		Field field;
-		Object value;
-		
-		public FieldChange() {
-		}
-		
-	/**
-	 * @param field
-	 * @param value
-	 */
+
+	private Field field;
+	private Object value;
+
+	public FieldChange() {
+	}
+
 	public FieldChange(Field field, Object value) {
-		super();
 		this.field = field;
 		this.value = value;
 	}
-		public Field getField() {
-			return field;
-		}
-		public void setField(Field field) {
-			this.field = field;
-		}
-		public Object getValue() {
-			return value;
-		}
-		public void setValue(Object value) {
-			this.value = value;
-		}
-}
 
+	public Field getField() {
+		return field;
+	}
+
+	public void setField(Field field) {
+		this.field = field;
+	}
+
+	public Object getValue() {
+		return value;
+	}
+
+	public void setValue(Object value) {
+		this.value = value;
+	}
+}

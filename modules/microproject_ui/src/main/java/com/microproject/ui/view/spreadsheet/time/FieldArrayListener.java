@@ -25,10 +25,8 @@ package com.microproject.ui.view.spreadsheet.time;
 
 import java.util.EventListener;
 
-/**
- *
- */
-public interface FieldArrayListener extends EventListener{
-     public void fieldArrayChanged(FieldArrayEvent e);
+public interface FieldArrayListener extends EventListener {
+
+	void fieldArrayChanged(FieldArrayEvent e);
 }
 

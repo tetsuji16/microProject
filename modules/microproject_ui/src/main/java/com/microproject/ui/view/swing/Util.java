@@ -27,19 +27,22 @@ import javax.swing.JList;
 import javax.swing.ListModel;
 
 public class Util {
-	public static int indexOf(JList jList, Object obj) {
-		ListModel model =jList.getModel();
-		int i;
-		for (i =model.getSize() -1; i>=0; i--)
-			if (model.getElementAt(i) == obj)
-				break;
-		return i;
+
+	public static int indexOf(JList<?> jList, Object obj) {
+		ListModel<?> model = jList.getModel();
+		for (int i = model.getSize() - 1; i >= 0; i--) {
+			if (model.getElementAt(i) == obj) {
+				return i;
+			}
+		}
+		return -1;
 	}
-	
-	public static void setSelectedValues(JList jList, Object[] values) {
+
+	public static void setSelectedValues(JList<?> jList, Object[] values) {
 		int[] indices = new int[values.length];
-		for (int i = 0; i < values.length; i++)
-			indices[i] = indexOf(jList,values[i]);
+		for (int i = 0; i < values.length; i++) {
+			indices[i] = indexOf(jList, values[i]);
+		}
 		jList.setSelectedIndices(indices);
 	}
 }
