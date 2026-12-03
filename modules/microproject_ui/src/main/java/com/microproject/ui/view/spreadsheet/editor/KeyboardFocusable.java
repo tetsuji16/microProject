@@ -24,7 +24,7 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 public interface KeyboardFocusable {
-	public void selectAll(boolean keyboard);
 
+	void selectAll(boolean keyboard);
 }
 

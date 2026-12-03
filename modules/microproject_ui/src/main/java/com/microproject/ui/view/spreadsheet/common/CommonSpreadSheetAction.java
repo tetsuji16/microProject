@@ -26,10 +26,11 @@ package com.microproject.ui.view.spreadsheet.common;
 import javax.swing.Action;
 
 public interface CommonSpreadSheetAction extends Action {
-	public CommonSpreadSheet getSpreadSheet();
 
-	public void setSpreadSheet(CommonSpreadSheet spreadSheet);
+	CommonSpreadSheet getSpreadSheet();
 
-	public void execute();
+	void setSpreadSheet(CommonSpreadSheet spreadSheet);
+
+	void execute();
 }
 

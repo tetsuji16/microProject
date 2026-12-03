@@ -25,10 +25,7 @@ package com.microproject.ui.view.network.layout;
 
 import java.util.EventListener;
 
-/**
- *
- */
-public interface NetworkLayoutListener extends EventListener{
-	public void layoutChanged(NetworkLayoutEvent e);
+public interface NetworkLayoutListener extends EventListener {
+	void layoutChanged(NetworkLayoutEvent e);
 }
 
