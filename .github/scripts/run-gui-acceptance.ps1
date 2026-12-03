@@ -39,13 +39,21 @@ function Initialize-JapaneseIme {
   }
 
   $imeLog = Join-Path $script:gateLogs 'japanese-ime-setup.log'
-  $argumentLine = '-NoProfile -NonInteractive -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
+  $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+  if (-not (Test-Path -LiteralPath $windowsPowerShell -PathType Leaf)) {
+    throw "Windows PowerShell 5.1 was not found at $windowsPowerShell."
+  }
+  $argumentLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
   Write-Host "Initializing Japanese IME for hosted runner..."
-  $imeProcess = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden -Wait
+  $imeProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
+  if (-not $imeProcess.WaitForExit(900000)) {
+    Stop-Process -Id $imeProcess.Id -Force -ErrorAction SilentlyContinue
+    throw 'Japanese IME setup exceeded its 15-minute timeout.'
+  }
   $imeExitCode = $imeProcess.ExitCode
 
   if ($imeProcess.ExitCode -ne 0) {
-    throw "Japanese IME setup failed with exit code $($imeProcess.ExitCode). See $imeLog."
+    throw "Japanese IME setup failed with exit code $imeExitCode. See $imeLog."
   }
 
   # Read the status JSON
@@ -480,7 +488,17 @@ try {
   $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
     ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')
   if ($requiresJapaneseIme) {
-    & (Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1')
+    $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $testArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $imeTestScript
+    $testProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $testArguments -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
+    if (-not $testProcess.WaitForExit(60000)) {
+      Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+      throw 'Japanese IME setup tests exceeded their 60-second timeout.'
+    }
+    if ($testProcess.ExitCode -ne 0) {
+      throw "Japanese IME setup tests failed with exit code $($testProcess.ExitCode)."
+    }
     Initialize-JapaneseIme
   }
   if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {

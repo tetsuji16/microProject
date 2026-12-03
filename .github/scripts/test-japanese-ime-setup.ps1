@@ -27,7 +27,16 @@ function Get-WinUserLanguageList { return ,$global:JapaneseImeSetupTestLanguages
 
 function Set-WinUserLanguageList {
 	param($LanguageList, [switch]$Force)
-	$global:JapaneseImeSetupTestLanguages = $LanguageList
+	$persistedLanguages = New-Object 'System.Collections.Generic.List[Microsoft.InternationalSettings.Commands.WinUserLanguage]'
+	foreach ($language in $LanguageList) {
+		$persistedLanguage = (New-WinUserLanguageList -Language $language.LanguageTag)[0]
+		$persistedLanguage.InputMethodTips.Clear()
+		foreach ($inputMethodTip in $language.InputMethodTips) {
+			[void]$persistedLanguage.InputMethodTips.Add([string]$inputMethodTip)
+		}
+		[void]$persistedLanguages.Add($persistedLanguage)
+	}
+	$global:JapaneseImeSetupTestLanguages = $persistedLanguages
 }
 
 function Set-WinDefaultInputMethodOverride {

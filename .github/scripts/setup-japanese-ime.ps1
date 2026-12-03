@@ -27,7 +27,7 @@ function Write-ImeLog([string]$message) {
 }
 
 try {
-	if (-not $IsWindows) {
+	if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
 		throw 'Japanese IME setup is supported only on Windows.'
 	}
 	if (-not $env:GITHUB_ACTIONS) {
@@ -58,6 +58,8 @@ try {
 	}
 
 	$languageList = Get-WinUserLanguageList
+	Write-ImeLog ('Current user language list after capability check: {0}' -f
+		(@($languageList | ForEach-Object { [string]$_.LanguageTag }) -join ', '))
 	$japaneseDefault = (New-WinUserLanguageList -Language 'ja-JP')[0]
 	$inputProfile = @($japaneseDefault.InputMethodTips |
 		ForEach-Object { [string]$_ } |
@@ -82,6 +84,8 @@ try {
 		Set-WinUserLanguageList -LanguageList $languageList -Force
 		$languageList = Get-WinUserLanguageList
 		$language = @($languageList | Where-Object LanguageTag -eq 'ja-JP') | Select-Object -First 1
+		Write-ImeLog ('Persisted user language list: {0}' -f
+			(@($languageList | ForEach-Object { [string]$_.LanguageTag }) -join ', '))
 	}
 	if ($null -eq $language) {
 		throw 'Japanese was not added to the current user language list.'
@@ -89,6 +93,9 @@ try {
 
 	$inputProfiles = @($language.InputMethodTips | ForEach-Object { [string]$_ })
 	Write-ImeLog ('Japanese language profiles: {0}' -f ($inputProfiles -join ', '))
+	if ($inputProfiles -notcontains $inputProfile) {
+		throw ("Japanese IME profile was not persisted to the user language list: {0}" -f $inputProfile)
+	}
 	Set-WinDefaultInputMethodOverride -InputTip $inputProfile
 	$defaultProfile = [string](Get-WinDefaultInputMethodOverride).InputMethodTip
 	if ($defaultProfile -ne $inputProfile) {
