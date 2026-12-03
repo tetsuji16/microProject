@@ -1649,6 +1649,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public void fireScheduleChanged(Object source, String type, Object object) {
 		scheduleEventManager.fire(source,type,object);
 	}
+	/** Defers hierarchy projection refreshes into the active committed observer batch when possible. */
+	public boolean deferHierarchyRefresh() {
+		if (!getMutationState().hasActiveScopeForCurrentThread()) return false;
+		synchronized (this) {
+			if (eventBatchDepth == 0) return false;
+			if (scheduleEventManager.pendingEventCount() == 0)
+				scheduleEventManager.fire(this, ScheduleEvent.SCHEDULE);
+			return true;
+		}
+	}
 	/** Starts a project-local observer batch for an atomic model transaction. */
 	public void beginEventBatch() {
 		beginEventBatch(List.of());
