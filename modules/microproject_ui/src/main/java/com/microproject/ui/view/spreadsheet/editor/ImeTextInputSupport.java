@@ -107,6 +107,11 @@ public final class ImeTextInputSupport {
 		return WindowsImeReconversion.isJapaneseImeActive();
 	}
 
+	/** Whether the active Japanese IME advertises IMM32 reconversion support. */
+	public static boolean isJapaneseImeReconversionSupported() {
+		return WindowsImeReconversion.isJapaneseImeReconversionSupported();
+	}
+
 	static ReconversionResult requestReconversion(JComponent editor, Supplier<InputContext> inputContextSupplier,
 			Consumer<String> unsupportedHandler) {
 		ReconversionResult result = reconvert(editor, inputContextSupplier);
