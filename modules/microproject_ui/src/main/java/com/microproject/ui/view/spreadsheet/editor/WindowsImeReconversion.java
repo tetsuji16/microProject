@@ -84,6 +84,7 @@ final class WindowsImeReconversion {
 	 * {@code onFailure} later runs on the EDT if no reconversion could start.
 	 */
 	static void request(JTextComponent editor, String text, int start, int end, Runnable onFailure) {
+		trace("request received; textPresent=" + (text != null) + "; selectionPresent=" + (end > start));
 		Request previous = pending.get();
 		if (previous != null)
 			finish(previous, false);
@@ -97,10 +98,14 @@ final class WindowsImeReconversion {
 		editor.addInputMethodListener(activeGuard);
 		try {
 			long focus = focusedWindowOfThisProcess();
+			trace("focused window available=" + (focus != 0));
 			if (focus != 0) {
 				int thread = (int) Native.GET_WINDOW_THREAD_PROCESS_ID.invokeExact(focus, MemorySegment.NULL);
 				activeHook.set((long) Native.SET_WINDOWS_HOOK_EX.invokeExact(WH_GETMESSAGE, Native.HOOK_STUB, 0L, thread));
-				if (activeHook.get() != 0 && (int) Native.POST_MESSAGE.invokeExact(focus, Native.REQUEST_MESSAGE, 0L, 0L) != 0) {
+				trace("message hook installed=" + (activeHook.get() != 0));
+				int postResult = activeHook.get() == 0 ? 0 : (int) Native.POST_MESSAGE.invokeExact(focus, Native.REQUEST_MESSAGE, 0L, 0L);
+				trace("request message posted=" + (postResult != 0));
+				if (activeHook.get() != 0 && postResult != 0) {
 					timeout.start();
 					return;
 				}
@@ -128,6 +133,10 @@ final class WindowsImeReconversion {
 			activeGuard.editor.removeInputMethodListener(activeGuard);
 			activeGuard = null;
 		}
+	}
+
+	private static void trace(String stage) {
+		System.err.println("[ime-reconversion] " + stage);
 	}
 
 	private static void unhook() {
@@ -166,11 +175,13 @@ final class WindowsImeReconversion {
 				if (message.get(ValueLayout.JAVA_INT, MSG_MESSAGE_OFFSET) == Native.REQUEST_MESSAGE) {
 					message.set(ValueLayout.JAVA_INT, MSG_MESSAGE_OFFSET, WM_NULL);
 					boolean started = startOnToolkitThread(request, message.get(ValueLayout.JAVA_LONG, 0));
+					trace("IMM32 reconversion started=" + started);
 					unhook();
 					SwingUtilities.invokeLater(() -> finish(request, !started));
 				}
 			}
 		} catch (Throwable failure) {
+			trace("message hook processing failed=" + failure.getClass().getSimpleName());
 			SwingUtilities.invokeLater(() -> finish(request, true));
 		}
 		try {
@@ -182,13 +193,18 @@ final class WindowsImeReconversion {
 
 	private static boolean startOnToolkitThread(Request request, long window) throws Throwable {
 		long context = (long) Native.IMM_GET_CONTEXT.invokeExact(window);
+		trace("input context available=" + (context != 0));
 		if (context == 0)
 			return false;
 		try (Arena arena = Arena.ofConfined()) {
-			boolean wasOpen = (int) Native.IMM_GET_OPEN_STATUS.invokeExact(context) != 0;
+			int openStatus = (int) Native.IMM_GET_OPEN_STATUS.invokeExact(context);
+			boolean wasOpen = openStatus != 0;
+			trace("IME open before request=" + wasOpen);
 			int ignored;
-			if (!wasOpen)
+			if (!wasOpen) {
 				ignored = (int) Native.IMM_SET_OPEN_STATUS.invokeExact(context, 1);
+				trace("IME open request accepted=" + (ignored != 0));
+			}
 			byte[] utf16 = request.text().getBytes(StandardCharsets.UTF_16LE);
 			int size = RECONVERT_HEADER_SIZE + utf16.length + Character.BYTES;
 			MemorySegment reconvert = arena.allocate(size, 8);
@@ -197,8 +213,10 @@ final class WindowsImeReconversion {
 			int[] header = { size, 0, request.text().length(), RECONVERT_HEADER_SIZE, length, offset, length, offset };
 			MemorySegment.copy(header, 0, reconvert, ValueLayout.JAVA_INT, 0, header.length);
 			MemorySegment.copy(utf16, 0, reconvert, ValueLayout.JAVA_BYTE, RECONVERT_HEADER_SIZE, utf16.length);
-			boolean started = (int) Native.IMM_SET_COMPOSITION_STRING.invokeExact(context, SCS_QUERYRECONVERTSTRING,
-				reconvert, size, MemorySegment.NULL, 0) != 0;
+			int queryResult = (int) Native.IMM_SET_COMPOSITION_STRING.invokeExact(context, SCS_QUERYRECONVERTSTRING,
+				reconvert, size, MemorySegment.NULL, 0);
+			boolean started = queryResult != 0;
+			trace("reconversion query accepted=" + started);
 			if (started) {
 				// The composition replaces the editor's selection, so it must be exactly
 				// the range the IME settled on before the IME starts composing.
@@ -208,11 +226,15 @@ final class WindowsImeReconversion {
 					if (request.text().equals(request.editor().getText()))
 						request.editor().select(composedStart, composedEnd);
 				});
-				started = (int) Native.IMM_SET_COMPOSITION_STRING.invokeExact(context, SCS_SETRECONVERTSTRING,
-					reconvert, size, MemorySegment.NULL, 0) != 0;
+				int setResult = (int) Native.IMM_SET_COMPOSITION_STRING.invokeExact(context, SCS_SETRECONVERTSTRING,
+					reconvert, size, MemorySegment.NULL, 0);
+				started = setResult != 0;
+				trace("reconversion set accepted=" + started);
 			}
-			if (!started && !wasOpen)
-				ignored = (int) Native.IMM_SET_OPEN_STATUS.invokeExact(context, 0);
+			if (!started && !wasOpen) {
+				int resetResult = (int) Native.IMM_SET_OPEN_STATUS.invokeExact(context, 0);
+				trace("IME open reset accepted=" + (resetResult != 0));
+			}
 			return started;
 		} finally {
 			int ignored = (int) Native.IMM_RELEASE_CONTEXT.invokeExact(window, context);
@@ -240,6 +262,8 @@ final class WindowsImeReconversion {
 
 		@Override
 		public void inputMethodTextChanged(InputMethodEvent event) {
+			trace("composition callback; composing=" + ImeTextInputSupport.isComposing(event)
+				+ "; committedCharacters=" + event.getCommittedCharacterCount());
 			if (event.getCommittedCharacterCount() > 0) {
 				editor.removeInputMethodListener(this);
 			} else if (ImeTextInputSupport.isComposing(event)) {

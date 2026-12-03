@@ -92,6 +92,8 @@ public final class ImeTextInputSupport {
 	}
 
 	private static ReconversionResult requestWindowsReconversion(JTextComponent text, Consumer<String> report) {
+		System.err.println("[ime-reconversion] editor request; compositionActive=" + isCompositionActive(text)
+			+ "; editorTextPresent=" + (text != null && !text.getText().isEmpty()));
 		if (isCompositionActive(text))
 			return ReconversionResult.REQUESTED;
 		String value = text.getText();
