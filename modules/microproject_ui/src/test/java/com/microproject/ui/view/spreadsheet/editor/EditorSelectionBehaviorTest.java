@@ -50,6 +50,13 @@ import com.microproject.ui.view.ChangeAwareTextField;
 
 class EditorSelectionBehaviorTest {
 	@Test
+	void reconversionCapabilityRequiresTheNativeSetReconvertStringFlag() {
+		assertTrue(WindowsImeReconversion.hasReconversionCapability(0x00000004));
+		assertTrue(WindowsImeReconversion.hasReconversionCapability(0x00000005));
+		assertFalse(WindowsImeReconversion.hasReconversionCapability(0x00000003));
+	}
+
+	@Test
 	void programmaticClearCanBeCommittedAfterEditorInitialization() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			ChangeAwareTextField field = new ChangeAwareTextField();

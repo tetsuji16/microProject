@@ -296,31 +296,55 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			return focus instanceof JTextField field && RECONVERSION_TEXT.equals(field.getSelectedText());
 		}, "could not physically select the existing Japanese text in the active spreadsheet editor");
-		if (com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive()) {
-			assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0]);
-			return;
-		}
-		robot.keyPress(KeyEvent.VK_CONVERT);
-		robot.keyRelease(KeyEvent.VK_CONVERT);
-		String expected = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
-		GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "editor-route unsupported IME feedback did not appear in the document status bar");
-		assertUnsupportedReconversionKeptText(task, sheets[0], cell, "editor route");
+		boolean strictReconversion = Boolean.getBoolean("microproject.gui.requireImeReconversion");
+		java.awt.im.InputContext reconversionInputContext = sheets[0].getInputContext();
+		java.util.Locale[] previousImeLocale = new java.util.Locale[1];
+		boolean[] japaneseInputSelected = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> {
+			previousImeLocale[0] = reconversionInputContext.getLocale();
+			japaneseInputSelected[0] = reconversionInputContext.selectInputMethod(java.util.Locale.JAPANESE);
+		});
+		try {
+			if (japaneseInputSelected[0])
+				GuiAcceptanceSupport.await(
+					() -> com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
+					"selected Japanese input method did not become active");
+			boolean japaneseImeActive = com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive();
+			boolean reconversionSupported = com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeReconversionSupported();
+			System.err.println("[ime-reconversion-test] japaneseSelected=" + japaneseInputSelected[0]
+				+ "; japaneseActive=" + japaneseImeActive + "; reconversionSupported=" + reconversionSupported);
+			if (strictReconversion)
+				assertTrue(japaneseInputSelected[0] && japaneseImeActive && reconversionSupported,
+					"strict IME reconversion acceptance requires a Japanese IME advertising SCS_CAP_SETRECONVERTSTRING");
+			if (reconversionSupported) {
+				assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0]);
+				return;
+			}
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
+			String expected = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
+			GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "editor-route unsupported IME feedback did not appear in the document status bar");
+			assertUnsupportedReconversionKeptText(task, sheets[0], cell, "editor route");
 
-		// Route 2: Convert on a selected, non-editing cell starts editing, selects the
-		// committed text and must reach the same reconversion outcome.
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
-		SwingUtilities.invokeAndWait(() -> document[0].showStatusMessage(""));
-		robot.keyPress(KeyEvent.VK_CONVERT);
-		robot.keyRelease(KeyEvent.VK_CONVERT);
-		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
-		GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "cell-route unsupported IME feedback did not appear in the document status bar");
-		assertUnsupportedReconversionKeptText(task, sheets[0], cell, "selected-cell route");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
-		SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
+			// Route 2: Convert on a selected, non-editing cell starts editing, selects the
+			// committed text and must reach the same reconversion outcome.
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
+			SwingUtilities.invokeAndWait(() -> document[0].showStatusMessage(""));
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
+			GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
+			GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "cell-route unsupported IME feedback did not appear in the document status bar");
+			assertUnsupportedReconversionKeptText(task, sheets[0], cell, "selected-cell route");
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
+			SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
+		} finally {
+			if (previousImeLocale[0] != null)
+				SwingUtilities.invokeAndWait(() -> reconversionInputContext.selectInputMethod(previousImeLocale[0]));
+		}
 	}
 
 	@Test

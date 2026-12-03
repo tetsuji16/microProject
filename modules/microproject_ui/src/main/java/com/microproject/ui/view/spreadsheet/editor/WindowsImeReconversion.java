@@ -37,6 +37,8 @@ final class WindowsImeReconversion {
 	private static final int SCS_SETRECONVERTSTRING = 0x00010000;
 	private static final int SCS_QUERYRECONVERTSTRING = 0x00020000;
 	private static final int LANG_JAPANESE = 0x0411;
+	private static final int IGP_SETCOMPSTR = 0x00000014;
+	private static final int SCS_CAP_SETRECONVERTSTRING = 0x00000004;
 	private static final int GUI_THREAD_INFO_SIZE = 72;
 	private static final long GUI_THREAD_INFO_FOCUS_OFFSET = 16;
 	private static final long MSG_SIZE = 48;
@@ -67,15 +69,34 @@ final class WindowsImeReconversion {
 		if (!isWindows())
 			return false;
 		try {
-			long focus = focusedWindowOfThisProcess();
-			if (focus == 0)
-				return false;
-			int thread = (int) Native.GET_WINDOW_THREAD_PROCESS_ID.invokeExact(focus, MemorySegment.NULL);
-			long layout = (long) Native.GET_KEYBOARD_LAYOUT.invokeExact(thread);
-			return (layout & 0xFFFF) == LANG_JAPANESE && (int) Native.IMM_IS_IME.invokeExact(layout) != 0;
+			return focusedJapaneseImeLayout() != 0;
 		} catch (Throwable unavailable) {
 			return false;
 		}
+	}
+
+	static boolean isJapaneseImeReconversionSupported() {
+		if (!isWindows())
+			return false;
+		try {
+			long layout = focusedJapaneseImeLayout();
+			return layout != 0 && hasReconversionCapability((int) Native.IMM_GET_PROPERTY.invokeExact(layout, IGP_SETCOMPSTR));
+		} catch (Throwable unavailable) {
+			return false;
+		}
+	}
+
+	static boolean hasReconversionCapability(int properties) {
+		return (properties & SCS_CAP_SETRECONVERTSTRING) != 0;
+	}
+
+	private static long focusedJapaneseImeLayout() throws Throwable {
+		long focus = focusedWindowOfThisProcess();
+		if (focus == 0)
+			return 0;
+		int thread = (int) Native.GET_WINDOW_THREAD_PROCESS_ID.invokeExact(focus, MemorySegment.NULL);
+		long layout = (long) Native.GET_KEYBOARD_LAYOUT.invokeExact(thread);
+		return (layout & 0xFFFF) == LANG_JAPANESE && (int) Native.IMM_IS_IME.invokeExact(layout) != 0 ? layout : 0;
 	}
 
 	/**
@@ -276,6 +297,7 @@ final class WindowsImeReconversion {
 		static final MethodHandle UNHOOK_WINDOWS_HOOK_EX = user32("UnhookWindowsHookEx", FunctionDescriptor.of(INT, HANDLE));
 		static final MethodHandle POST_MESSAGE = user32("PostMessageW", FunctionDescriptor.of(INT, HANDLE, INT, HANDLE, HANDLE));
 		static final MethodHandle IMM_IS_IME = imm32("ImmIsIME", FunctionDescriptor.of(INT, HANDLE));
+		static final MethodHandle IMM_GET_PROPERTY = imm32("ImmGetProperty", FunctionDescriptor.of(INT, HANDLE, INT));
 		static final MethodHandle IMM_GET_CONTEXT = imm32("ImmGetContext", FunctionDescriptor.of(HANDLE, HANDLE));
 		static final MethodHandle IMM_RELEASE_CONTEXT = imm32("ImmReleaseContext", FunctionDescriptor.of(INT, HANDLE, HANDLE));
 		static final MethodHandle IMM_GET_OPEN_STATUS = imm32("ImmGetOpenStatus", FunctionDescriptor.of(INT, HANDLE));
