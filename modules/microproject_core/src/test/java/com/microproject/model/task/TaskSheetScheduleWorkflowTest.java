@@ -737,6 +737,71 @@ class TaskSheetScheduleWorkflowTest {
 	}
 
 	@Test
+	void startTypedBeforeTheProjectStartOnAForwardFsSuccessorSetsSnetAndKeepsTheLink() throws Exception {
+		Project project = createProject();
+		project.setStart(gmt(8, 10, 8));
+		project.setStartConstraint(gmt(8, 10, 8));
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		TaskSheetScheduleWorkflow.applyDuration(predecessor, 5L * day());
+		successor.setDuration(2L * day());
+		var link = DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(gmt(8, 14, 17), predecessor.getEnd());
+		long linkedStart = successor.getStart();
+		assertEquals(gmt(8, 17, 8), linkedStart);
+		long linkedEnd = successor.getEnd();
+		ConstraintType.Kind originalConstraint = successor.getConstraintTypeKind();
+		long originalConstraintDate = successor.getConstraintDate();
+		Field start = Configuration.getFieldFromId("Field.start");
+
+		start.setText(successor, start.getFormat(successor).format(new Date(gmt(8, 5, 0))), taskSheetContext());
+		project.recalculate();
+
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 5, 8), successor.getConstraintDate());
+		assertEquals(linkedStart, successor.getStart());
+		assertEquals(linkedEnd, successor.getEnd());
+		assertEquals(2.0, durationDays(successor));
+		assertTrue(successor.getPredecessorList().contains(link));
+
+		var undo = project.getUndoController();
+		undo.undo();
+		assertEquals(linkedStart, successor.getStart());
+		assertEquals(linkedEnd, successor.getEnd());
+		assertEquals(originalConstraint, successor.getConstraintTypeKind());
+		assertEquals(originalConstraintDate, successor.getConstraintDate());
+		assertTrue(successor.getPredecessorList().contains(link));
+
+		undo.redo();
+		assertEquals(ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
+		assertEquals(gmt(8, 5, 8), successor.getConstraintDate());
+		assertEquals(linkedStart, successor.getStart());
+		assertEquals(linkedEnd, successor.getEnd());
+		assertTrue(successor.getPredecessorList().contains(link));
+	}
+
+	@Test
+	void startTypedOnABackwardAutomaticTaskAlwaysSetsSnlt() throws Exception {
+		for (long typed : new long[] { gmt(8, 5, 0), gmt(8, 20, 0) }) {
+			Project project = createProject();
+			project.setForward(false);
+			project.setStart(gmt(8, 3, 8));
+			project.setStartConstraint(gmt(8, 3, 8));
+			NormalTask task = createTask(project);
+			task.setDuration(2L * day());
+			project.recalculate();
+			Field start = Configuration.getFieldFromId("Field.start");
+
+			start.setText(task, start.getFormat(task).format(new Date(typed)), taskSheetContext());
+			project.recalculate();
+
+			assertEquals(ConstraintType.Kind.SNLT, task.getConstraintTypeKind(), "typed=" + new Date(typed));
+			assertEquals(typed + 8L * 60L * 60L * 1000L, task.getConstraintDate(), "typed=" + new Date(typed));
+		}
+	}
+
+	@Test
 	void startTypedAfterThePredecessorFinishStartsOnThatDay() throws Exception {
 		Project project = createProject();
 		project.setStart(gmt(8, 3, 8));
