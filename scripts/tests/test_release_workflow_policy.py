@@ -35,6 +35,13 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("else { $requestedSuite = 'smoke' }", self.gui)
 		self.assertNotIn("codex/stable-", self.gui)
 
+	def test_gui_monkey_is_limited_to_unfiltered_manual_runs_and_schedules(self):
+		monkey_job = re.search(r"(?ms)^  gui-monkey:\r?\n(.*)\Z", self.gui).group(1)
+		self.assertIn("github.event_name == 'schedule'", monkey_job)
+		self.assertIn("github.event_name == 'workflow_dispatch'", monkey_job)
+		self.assertIn("!inputs.issue_967_fresh_process", monkey_job)
+		self.assertIn("!inputs.gui_test_filter", monkey_job)
+
 	def test_stable_release_has_one_full_gate_and_no_stable_tag_trigger(self):
 		self.assertRegex(self.release, r"(?ms)^  push:\n.*?^    tags: \['v\*-beta\.\*'\]")
 		self.assertNotRegex(self.release, r"(?m)^    tags: \['v\*'\]")
@@ -54,36 +61,70 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertNotIn("release/beta-", condition)
 		self.assertNotIn("github.ref_type == 'tag'", condition)
 
+	def test_windows_build_runs_in_parallel_and_publish_waits_for_required_jobs(self):
+		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		self.assertNotRegex(windows_job, r"(?m)^    needs:")
+		self.assertIn("needs: [windows-release, unix-packages]", publish_job)
+		self.assertIn("needs.windows-release.result == 'success'", publish_job)
+		self.assertIn("needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped'", publish_job)
+		self.assertIn("windows-release-assets-${{ github.run_id }}", windows_job)
+		self.assertIn("windows-release-assets-${{ github.run_id }}", publish_job)
+		self.assertIn("ref: ${{ github.sha }}", publish_job)
+		self.assertIn("target_commitish: ${{ github.sha }}", publish_job)
+		self.assertIn("needs.windows-release.outputs.release_tag", publish_job)
+		self.assertIn("needs.windows-release.outputs.notes_path", publish_job)
+
+
+	def test_stable_publication_rechecks_latest_master_and_open_work(self):
+		publisher = self.release.split("\n  release:\n", 1)[1]
+		guard = publisher.index("- name: Recheck the stable candidate and open work")
+		publication = publisher.index("- name: Create GitHub release")
+		self.assertLess(guard, publication)
+		preflight = publisher[guard:publication]
+		self.assertIn("needs.windows-release.outputs.prerelease != 'true'", preflight)
+		self.assertIn("issues?state=open&labels=bug&per_page=1", preflight)
+		self.assertIn("pulls?state=open&per_page=1", preflight)
+		self.assertIn("git/ref/heads/master", preflight)
+		self.assertIn("$master -ne $env:CANDIDATE_SHA", preflight)
+
 	def test_release_assets_follow_unix_job_result_not_dispatch_event(self):
 		download = re.search(
 			r"(?ms)^      - name: Download Linux and macOS packages\r?\n(.*?)(?=^      - name: )",
 			self.release,
 		).group(1)
 		stage = re.search(
-			r"(?ms)^      - name: Stage release assets\r?\n(.*?)(?=^      - name: )",
-			self.release,
+			r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release
 		).group(1)
 		self.assertIn("if: ${{ needs.unix-packages.result == 'success' }}", download)
-		self.assertIn("if ('${{ needs.unix-packages.result }}' -eq 'success')", stage)
+		self.assertIn("UNIX_RESULT: ${{ needs.unix-packages.result }}", stage)
+		self.assertIn("if ($env:UNIX_RESULT -eq 'success')", stage)
 		self.assertNotIn("inputs.build_unix_packages", download + stage)
-		release_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
-		self.assertIn("needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped'", release_job)
 
 	def test_release_publishes_only_distribution_packages(self):
 		stage = re.search(
 			r"(?ms)^      - name: Stage release assets\r?\n(.*?)(?=^      - name: )",
-			self.release,
+			re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1),
+		).group(1)
+		windows_stage = re.search(
+			r"(?ms)^      - name: Stage release assets\r?\n(.*?)(?=^      - name: )",
+			re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1),
 		).group(1)
 		self.assertEqual(
 			{
-				"microProject-latest.msi",
-				"microProject-latest-app-image.zip",
-				"microProject-$version.msi",
-				"microProject-$version-app-image.zip",
 				"$($package[0].Name)",
 			},
 			set(re.findall(r'"release-assets/([^"]+)"', stage)),
 		)
+		self.assertEqual(
+			{"microProject-latest.msi", "microProject-latest-app-image.zip", "microProject-$version.msi", "microProject-$version-app-image.zip"},
+			set(re.findall(r'"windows-assets/([^"]+)"', windows_stage)),
+		)
+		self.assertIn("Get-ChildItem -LiteralPath windows-assets -File | Copy-Item -Destination release-assets", stage)
+		self.assertIn("$env:PRERELEASE -eq 'true'", stage)
+		self.assertIn("$actualWindowsAssets -join", stage)
+		self.assertIn("-cne ($expectedWindowsAssets -join", stage)
+		self.assertIn("Expected exactly two Windows release assets", stage)
 		self.assertIn("files: release-assets/*", self.release)
 		for retired in ("SHA256SUMS", "configuration.xml", "generateUpdateConfiguration", "*.jar"):
 			self.assertNotIn(retired, self.release)
