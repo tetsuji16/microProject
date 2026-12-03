@@ -49,6 +49,7 @@ import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
+import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Verifies the real selected-assignment ribbon route, edit, undo and cancellation. */
@@ -143,6 +144,7 @@ class AssignmentInformationGuiAcceptanceTest {
 				throw failure;
 			}
 			assertLocalizedAssignmentInformationDialog(dialog);
+			DialogScreenshotArtifacts.capture(dialog, "issue-1798-task-usage-assignment-information");
 			DialogLayoutAssertions.assertTextControlsAtPreferredHeight(dialog.getContentPane(), "Task Usage assignment information");
 			JSpinner spinner = (JSpinner) named(dialog, "assignmentUnits");
 			javax.swing.JFormattedTextField unitsField = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
@@ -203,6 +205,7 @@ class AssignmentInformationGuiAcceptanceTest {
 			DialogLayoutAssertions.assertTextControlsAtPreferredHeight(resourceDialog.getContentPane(),
 				"Resource Usage assignment information");
 			assertLocalizedAssignmentInformationDialog(resourceDialog);
+			DialogScreenshotArtifacts.capture(resourceDialog, "issue-1798-resource-usage-assignment-information");
 			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
 			GuiAcceptanceSupport.await(() -> !resourceDialog.isShowing(), "Escape must cancel the dialog");
@@ -218,22 +221,35 @@ class AssignmentInformationGuiAcceptanceTest {
 		}
 	}
 
-	private static void assertLocalizedAssignmentInformationDialog(AssignmentInformationDialog dialog) {
-		assertTrue(dialog.getTitle().startsWith(MenuManager.getMenuString("AssignmentInformationDialog.title")),
-			"The dialog title must use the active locale");
-		assertTrue(containsLabel(dialog.getContentPane(), MenuManager.getMenuString("AssignmentInformationDialog.units")),
-			"The units label must use the active locale");
-		assertTrue(containsLabel(dialog.getContentPane(), MenuManager.getMenuString("AssignmentInformationDialog.workContour")),
-			"The work contour label must use the active locale");
-		assertTrue(containsLabel(dialog.getContentPane(), MenuManager.getMenuString("AssignmentInformationDialog.notes")),
-			"The notes label must use the active locale");
-		@SuppressWarnings("unchecked")
-		JComboBox<ContourTypes.Kind> contour = (JComboBox<ContourTypes.Kind>) named(dialog, "assignmentWorkContour");
+	private static void assertLocalizedAssignmentInformationDialog(AssignmentInformationDialog dialog) throws Exception {
+		String expectedTitle = MenuManager.getMenuString("AssignmentInformationDialog.title");
+		String expectedUnits = MenuManager.getMenuString("AssignmentInformationDialog.units");
+		String expectedWorkContour = MenuManager.getMenuString("AssignmentInformationDialog.workContour");
+		String expectedNotes = MenuManager.getMenuString("AssignmentInformationDialog.notes");
+		String[] actualTitle = new String[1];
+		boolean[] actualLabels = new boolean[3];
+		java.util.Map<ContourTypes.Kind, String> actualContours = new java.util.EnumMap<>(ContourTypes.Kind.class);
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			actualTitle[0] = dialog.getTitle();
+			actualLabels[0] = containsLabel(dialog.getContentPane(), expectedUnits);
+			actualLabels[1] = containsLabel(dialog.getContentPane(), expectedWorkContour);
+			actualLabels[2] = containsLabel(dialog.getContentPane(), expectedNotes);
+			@SuppressWarnings("unchecked")
+			JComboBox<ContourTypes.Kind> contour = (JComboBox<ContourTypes.Kind>) named(dialog, "assignmentWorkContour");
+			for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
+				Component rendered = contour.getRenderer().getListCellRendererComponent(new JList<>(), kind,
+					kind.ordinal(), false, false);
+				actualContours.put(kind, ((JLabel) rendered).getText());
+			}
+		});
+		assertTrue(actualTitle[0].startsWith(expectedTitle),
+			() -> "Expected localized title " + expectedTitle + " but was " + actualTitle[0]);
+		assertTrue(actualLabels[0], "The units label must use the active locale");
+		assertTrue(actualLabels[1], "The work contour label must use the active locale");
+		assertTrue(actualLabels[2], "The notes label must use the active locale");
 		for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
-			Component rendered = contour.getRenderer().getListCellRendererComponent(new JList<>(), kind,
-				kind.ordinal(), false, false);
 			assertEquals(MenuManager.getMenuString("AssignmentInformationDialog.contour." + kind.name()),
-				((JLabel) rendered).getText(), "Every work contour must use the active locale");
+				actualContours.get(kind), "Every work contour must use the active locale");
 		}
 	}
 
