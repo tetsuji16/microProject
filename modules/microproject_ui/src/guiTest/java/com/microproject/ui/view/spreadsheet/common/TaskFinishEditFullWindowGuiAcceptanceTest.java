@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
 import java.awt.Robot;
@@ -118,6 +119,9 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 			clickCell(row, FINISH);
 			type("2030/03/01");
 			commit();
+			if (row == 2) {
+				assertFsSuccessorRemainsAfterPredecessor();
+			}
 			clickCell(row, FINISH);
 			key(KeyEvent.VK_F2);
 			GuiAcceptanceSupport.await(sheet::isEditing, "editing " + row);
@@ -180,6 +184,17 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 		onEdt(() -> stored[0] = DAY.format(new Date(task(row).getEnd())));
 		assertEquals(expected, stored[0], "stored finish of row " + row);
 		assertEquals(expected, cellText(row), "drawn finish of row " + row);
+	}
+
+	private void assertFsSuccessorRemainsAfterPredecessor() throws Exception {
+		onEdt(() -> {
+			Task predecessor = task(1);
+			Task successor = task(2);
+			assertEquals(1, successor.getPredecessorList().size(), "FS link after too-early Finish entry");
+			assertTrue(successor.getStart() > predecessor.getEnd(), "successor must remain after predecessor Finish");
+			assertEquals(com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), successor.getDuration(),
+				"one-day successor duration after too-early Finish entry");
+		});
 	}
 
 	interface Act { void run() throws Exception; }
