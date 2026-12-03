@@ -170,7 +170,7 @@ class OfficeChromePanelVisualSmokeTest {
 	@Test
 	void rendersEveryTabAtOfficeReferenceWidthsInEnglishAndJapanese() throws IOException {
 		for (Locale locale : List.of(Locale.ROOT, Locale.JAPAN)) {
-			for (int width : List.of(320, 480, 720, 760, 944, 1024, 1200, 1440)) {
+			for (int width : List.of(320, 480, 720, 760, 900, 944, 1024, 1200, 1440)) {
 				renderTabContactSheet(locale, width);
 			}
 		}
