@@ -30,10 +30,7 @@ import com.microproject.field.FieldContext;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ConstraintType;
-import com.microproject.undo.DataFactoryUndoController;
-import com.microproject.undo.EditSupport;
 import com.microproject.undo.ScheduleEdit;
-import com.microproject.undo.TaskConstraintEdit;
 import com.microproject.util.DateTime;
 
 public final class TaskSheetScheduleWorkflow {
@@ -134,7 +131,15 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	static void applyStart(Task task, long start) {
-		runAtomicScheduleEdit(task, () -> applyStartMutation(task, start));
+		Project project = task.getProject();
+		ProjectTaskSnapshot before = project == null ? null : ProjectTaskSnapshot.capture(project);
+		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
+		runAtomicScheduleEdit(task, () -> {
+			applyStartMutation(task, start);
+			if (project != null && project.getTasks().contains(task))
+				ScheduleEdit.postProjectSnapshotEdit(project, before, beforeCalculationStates,
+					ProjectTaskSnapshot.captureCalculationStates(project), TaskSheetScheduleWorkflow.class);
+		});
 	}
 
 	private static void runAtomicScheduleEdit(Task task, Runnable edit) {
@@ -361,20 +366,8 @@ public final class TaskSheetScheduleWorkflow {
 		// an automatic task is Start No Earlier Than in a forward project and Start No Later Than in
 		// a backward one.  The project start date does not choose the kind.
 		// https://support.microsoft.com/en-us/project/start-fields
-		// The constraint change is recorded as its own undoable edit so that Undo restores it
-		// together with the schedule change made by the same typed Start.  The cell edit is
-		// already publishing its own field events; firing a second field event here would
-		// restart the open spreadsheet transaction and drop the typed value.
-		Project project = task.getProject();
-		ConstraintType.Kind kind = project.isForward() ? ConstraintType.Kind.SNET : ConstraintType.Kind.SNLT;
-		int oldType = task.getConstraintType();
-		long oldDate = task.getConstraintDate();
-		task.setScheduleConstraint(kind, start);
-		DataFactoryUndoController undo = project.getUndoController();
-		EditSupport editSupport = undo == null ? null : undo.getEditSupport();
-		if (editSupport != null && (oldType != kind.code() || oldDate != start))
-			editSupport.postEdit(new TaskConstraintEdit(task, oldType, oldDate, kind.code(), start,
-				TaskSheetScheduleWorkflow.class));
+		task.setScheduleConstraint(task.getProject().isForward()
+				? ConstraintType.Kind.SNET : ConstraintType.Kind.SNLT, start);
 	}
 
 	private static void updateFinishConstraint(Task task, long finish) {
