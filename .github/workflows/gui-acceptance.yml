@@ -57,7 +57,7 @@ concurrency:
 jobs:
   gui-acceptance:
     name: GUI acceptance
-    runs-on: windows-latest
+    runs-on: windows-2022
     # A full GUI run has a 45-minute functional watchdog plus five additional
     # 20-minute visual legs; Japanese 100% visual coverage is in the full run.
     # Leave time outside the GUI step for build/setup and failure evidence upload.
