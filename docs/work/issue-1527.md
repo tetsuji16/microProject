@@ -4,7 +4,7 @@
 
 **Goal**: Refactor network and spreadsheet contract types while preserving layout notifications, field edit payloads, keyboard focus, and existing Swing actions. APIs used by active routes must not change route behavior, command dispatch, or edit contents.
 
-**Scope**: 
+**Scope**:
 - `NetworkParams.java` + `NetworkLayoutListener.java` - preserve layout/listener lifecycle
 - `FieldChange.java` - preserve exact Field/value payload through editor→interactor→consumer
 - `CommonSpreadSheetAction.java`, `KeyboardFocusable.java`, `FieldArrayListener.java`, `Util.java` - preserve action routes, focus behavior, time-field callbacks, ChartLegend helper behavior
