@@ -39,6 +39,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -192,7 +193,8 @@ class TaskFinishEditFullWindowGuiAcceptanceTest {
 			Task successor = task(2);
 			assertEquals(1, successor.getPredecessorList().size(), "FS link after too-early Finish entry");
 			assertTrue(successor.getStart() > predecessor.getEnd(), "successor must remain after predecessor Finish");
-			assertEquals(com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), successor.getDuration(),
+			assertEquals(com.microproject.options.CalendarOption.getInstance().getMillisPerDay(),
+				Duration.millis(successor.getDuration()),
 				"one-day successor duration after too-early Finish entry");
 		});
 	}
