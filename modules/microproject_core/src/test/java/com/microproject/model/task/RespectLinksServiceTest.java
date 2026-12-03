@@ -7,6 +7,7 @@ package com.microproject.model.task;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourcePool;
@@ -141,6 +142,29 @@ class RespectLinksServiceTest {
 	}
 
 	@Test
+	void diagnosticsUsesFixedFinishToFinishLagBoundary() throws Exception {
+		Project project = project();
+		long mondayEight = timestamp(2030, Calendar.JUNE, 3, 8);
+		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
+		long tuesdaySeventeen = timestamp(2030, Calendar.JUNE, 4, 17);
+		long wednesdaySeventeen = timestamp(2030, Calendar.JUNE, 5, 17);
+		project.setStart(mondayEight);
+		project.setStartConstraint(mondayEight);
+		NormalTask predecessor = task(project, "Fixed FF predecessor", 2);
+		NormalTask successor = task(project, "Fixed FF successor", 1);
+		successor.setManualDates(mondayEight, mondaySeventeen);
+		Dependency dependency = DependencyService.getInstance().newDependency(
+			predecessor, successor, DependencyType.Kind.FF, day(), this);
+		project.recalculate();
+
+		ScheduleDiagnosticsService.DependencyBoundary boundary = ScheduleDiagnosticsService.requiredBoundary(dependency);
+		assertTrue(boundary.finish());
+		assertEquals(wednesdaySeventeen, boundary.requiredDate());
+		assertEquals(mondayEight, predecessor.getStart());
+		assertEquals(tuesdaySeventeen, predecessor.getEnd());
+	}
+
+	@Test
 	void elapsedLagFromMondayEveningResolvesToTuesdayMorningThroughSchedule() throws Exception {
 		Project project = project();
 		NormalTask predecessor = task(project, "Predecessor", 1);
@@ -223,9 +247,11 @@ class RespectLinksServiceTest {
 						case FS, FF -> predecessor.getEnd();
 						case SS, SF -> predecessor.getStart();
 					};
+					boolean useSooner = successor.isMilestone()
+						|| (kind == DependencyType.Kind.FF && !Duration.isElapsed(lag));
 					long required = Duration.millis(lag) == 0L ? predecessorAnchor
 						: Duration.isElapsed(lag) ? predecessorAnchor + Duration.millis(lag)
-						: dependency.getEffectiveWorkCalendar().add(predecessorAnchor, lag, false);
+						: dependency.getEffectiveWorkCalendar().add(predecessorAnchor, lag, useSooner);
 					if (Duration.isElapsed(lag)) {
 						assertEquals(4L * hour, Duration.millis(lag));
 						assertEquals(lag, dependency.getLeadValue());
@@ -413,6 +439,12 @@ class RespectLinksServiceTest {
 
 	private static long day() {
 		return com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+	}
+
+	private static long timestamp(int year, int month, int dayOfMonth, int hourOfDay) {
+		Calendar calendar = DateTime.calendarInstance(year, month, dayOfMonth);
+		calendar.set(Calendar.HOUR_OF_DAY, hourOfDay);
+		return calendar.getTimeInMillis();
 	}
 
 	private static long finish(Project project, long start, long duration) {

@@ -359,6 +359,23 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 				: calcReverseDependencyDate(begin,end,hasDuration);
 	}
 
+	/** Returns the working-time boundary imposed by this link before successor duration is applied. */
+	public long calcForwardDependencyBoundary(long begin, long end, boolean hasDuration) {
+		return calcForwardDependencyBoundary(begin, end, hasDuration, getDependencyKind(), getLeadValue());
+	}
+
+	private long calcForwardDependencyBoundary(long begin, long end, boolean hasDuration,
+		DependencyType.Kind kind, long lead) {
+		long predecessorAnchor = switch (kind) {
+			case FS, FF -> end;
+			case SS, SF -> begin;
+		};
+		// FF keeps a 17:00 finish boundary (`useSooner`); later normalization rolls it to next-day 08:00.
+		boolean useSooner = !hasDuration || (kind == DependencyType.Kind.FF && !Duration.isElapsed(lead));
+		return Duration.millis(lead) == 0L ? predecessorAnchor
+			: getEffectiveWorkCalendar().add(predecessorAnchor, lead, useSooner);
+	}
+
 	/**
 	 * Calc the date that this dependency will cause its successor task (if forward scheduling) or predecessor (if reverse scheduling)
 	 * @param begin
@@ -369,29 +386,11 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 	public long calcForwardDependencyDate(long begin, long end, boolean hasDuration) {
 		if (disabled)
 			return earlyDate;
-		long t = 0;
-
-		boolean finishLink = getDependencyKind() == DependencyType.Kind.FF
-			|| getDependencyKind() == DependencyType.Kind.SF;
-		boolean finishBoundary = !hasDuration;
-		long predecessorAnchor = 0L;
-		switch (DependencyType.Kind.fromCode(dependencyType)) {
-			case FS:
-				predecessorAnchor = end;
-				break;
-			case SS:
-				predecessorAnchor = begin;
-				break;
-			case FF:
-				predecessorAnchor = end;
-				break;
-			case SF:
-				predecessorAnchor = begin;
-			break;
-		}
+		DependencyType.Kind kind = getDependencyKind();
 		long lead = getLeadValue();
-		long requiredDate = Duration.millis(lead) == 0L ? predecessorAnchor
-			: getEffectiveWorkCalendar().add(predecessorAnchor, lead, finishBoundary);
+		boolean finishLink = kind == DependencyType.Kind.FF || kind == DependencyType.Kind.SF;
+		long t = 0;
+		long requiredDate = calcForwardDependencyBoundary(begin, end, hasDuration, kind, lead);
 		if (finishLink) {
 			Task successorTask = (Task) successor;
 			long successorDurationMillis = Duration.millis(successorTask.getDurationMillis());
