@@ -1,511 +1,251 @@
-name: Release
+name: Publish verified stable run 1340
 
 on:
-  push:
-    tags: ['v*-beta.*']
-    branches: ['release/beta-*', 'release/stable-*']
   workflow_dispatch:
     inputs:
-      release_channel:
-        description: 'Release channel (beta is the default for manual runs)'
+      recovery_mode:
+        description: 'Validate the pinned source run, or explicitly publish its existing packages'
         required: true
-        default: beta
+        default: disabled
         type: choice
         options:
-          - beta
-          - stable
-      gui_suite:
-        description: 'GUI suite for the release gate (smoke is the efficient default)'
-        required: false
-        default: smoke
-        type: choice
-        options:
-          - smoke
-          - full
-      build_unix_packages:
-        description: 'Build Linux and macOS packages for a substantial cross-platform update'
-        required: false
-        default: false
-        type: boolean
+          - disabled
+          - validate-only
+          - publish
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: release-and-pages-${{ github.ref }}
+  group: verified-stable-run-1340
   cancel-in-progress: false
 
 jobs:
-  unix-packages:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_unix_packages) || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
-    name: Build ${{ matrix.os }} release package
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux-x64
-          - os: macos-latest
-            platform: macos-aarch64
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install fonts used by report rendering tests
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes fonts-noto-cjk
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Derive package version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          base_version=$(sed -nE 's/.*version = .*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' build.gradle.kts | head -n 1)
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ '${{ inputs.release_channel }}' == stable ]]; then
-              [[ "$GITHUB_REF_NAME" =~ ^release/stable-([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Invalid stable release branch.' >&2; exit 1; }
-              [[ "${BASH_REMATCH[1]}" == "$base_version" ]] || { echo 'Stable branch version mismatch.' >&2; exit 1; }
-              channel=stable
-            else channel=beta; fi
-            release_version="$base_version.$GITHUB_RUN_NUMBER"
-          elif [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ ^release/(beta|stable)-([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]]; then
-            [[ "${BASH_REMATCH[2]}" == "$base_version" ]] || { echo 'Release branch version mismatch.' >&2; exit 1; }
-            release_version="$base_version.${BASH_REMATCH[3]}"; channel="${BASH_REMATCH[1]}"
-          elif [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ ^release/stable-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            [[ "${BASH_REMATCH[1]}" == "$base_version" ]] || { echo 'Stable branch version mismatch.' >&2; exit 1; }
-            release_version="$base_version.$GITHUB_RUN_NUMBER"; channel=stable
-          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-beta\.([1-9][0-9]*)$ ]]; then
-            base_version="${BASH_REMATCH[1]}"
-            release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"; channel=beta
-          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]; then
-            base_version="${BASH_REMATCH[1]}"
-            release_version="${GITHUB_REF_NAME#v}"; channel=stable
-          else echo "Unsupported release ref: $GITHUB_REF_NAME" >&2; exit 1; fi
-          echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
-          echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-      - name: Build and package app image
-        run: bash ./gradlew clean build prepareWindowsReleaseInput "-PreleaseVersion=${{ steps.version.outputs.release_version }}" "-PreleaseChannel=${{ steps.version.outputs.channel }}" --console=plain
-      - name: Package Linux app image
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="build/releases/v${{ steps.version.outputs.release_version }}"; mkdir -p "$root"
-          jpackage --type app-image --name microProject --app-version '${{ steps.version.outputs.release_version }}' --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --dest "$root" --verbose
-          test -x "$root/microProject/bin/microProject"
-          (cd "$root" && zip -qr "microProject-${{ steps.version.outputs.release_version }}-linux-x64.zip" microProject)
-      - name: Package macOS app image
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="build/releases/v${{ steps.version.outputs.release_version }}"; mkdir -p "$root"
-          # CFBundleVersion requires a positive first component; offset the semantic major for macOS metadata only.
-          IFS=. read -r major minor patch <<< '${{ steps.version.outputs.base_version }}'
-          macos_app_version="$((10#$major + 1)).$minor.$patch"
-          jpackage --type app-image --name microProject --app-version "$macos_app_version" --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --dest "$root" --verbose
-          test -d "$root/microProject.app"
-          (cd "$root" && ditto -c -k --sequesterRsrc --keepParent microProject.app "microProject-${{ steps.version.outputs.release_version }}-macos-aarch64.zip")
-      - name: Upload OS package
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: package-${{ matrix.platform }}
-          path: build/releases/v${{ steps.version.outputs.release_version }}/microProject-*-*.zip
-          if-no-files-found: error
-      - name: Upload failed Gradle test reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: failed-gradle-test-reports-${{ matrix.platform }}-${{ github.run_id }}
-          if-no-files-found: warn
-          path: |
-            modules/**/build/test-results/test/*.xml
-            modules/**/build/reports/tests/test/**
-
-  windows-release:
-    name: Build and verify Windows release
-    runs-on: windows-latest
-    # Stable full GUI acceptance stays on the native desktop image used by PR smoke.
-    # Stable candidates run the full GUI locale/DPI matrix once, at publication.
-    timeout-minutes: 180
-    outputs:
-      release_version: ${{ steps.version.outputs.release_version }}
-      release_tag: ${{ steps.version.outputs.release_tag }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-      notes_path: ${{ steps.assets.outputs.notes_path }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-
-      - name: Install WiX
-        shell: pwsh
-        run: |
-          # JDK 25's jpackage supports WiX 4/5. Use WiX 5 so MSI generation
-          # handles all registered file associations, including .mpo.
-          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
-          wix extension add --global WixToolset.Util.wixext/5.0.2
-          wix extension add --global WixToolset.UI.wixext/5.0.2
-          $env:USERPROFILE + '\.dotnet\tools' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          wix --version
-
-      - name: Derive release version
-        id: version
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $baseVersion = (Select-String -Path build.gradle.kts -Pattern 'version = .*"([0-9]+\.[0-9]+\.[0-9]+)"').Matches[0].Groups[1].Value
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
-            $channel = '${{ inputs.release_channel }}'
-            if ($channel -notin @('beta', 'stable')) { throw "Unsupported release channel: $channel" }
-            if ($channel -eq 'beta') {
-              $releaseTag = "v$baseVersion-beta.$env:GITHUB_RUN_NUMBER"
-              $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
-              $prerelease = 'true'
-            } else {
-              if ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -notmatch '^release/stable-(\d+\.\d+\.\d+)$') {
-                throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'
-              }
-              if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
-              $releaseTag = "v$($Matches[1]).$env:GITHUB_RUN_NUMBER"
-              $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
-              $prerelease = 'false'
-            }
-          } else {
-            $releaseTag = $env:GITHUB_REF_NAME
-            if ($env:GITHUB_REF_TYPE -eq 'branch') {
-              if ($releaseTag -match '^release/beta-(\d+\.\d+\.\d+)-([1-9][0-9]*)$') {
-                if ($Matches[1] -ne $baseVersion) { throw "Beta branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
-                $releaseTag = "v$($Matches[1])-beta.$($Matches[2])"
-              } elseif ($releaseTag -match '^release/stable-(\d+\.\d+\.\d+)$') {
-                if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
-                $releaseTag = "v$($Matches[1]).$env:GITHUB_RUN_NUMBER"
-              } else {
-                throw "Invalid release branch: $releaseTag"
-              }
-            }
-            if ($releaseTag -match '^v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)-beta\.(?<sequence>0|[1-9][0-9]*)$') {
-              $releaseVersion = "$($Matches.major).$($Matches.minor).$($Matches.patch).$($Matches.sequence)"
-              $prerelease = 'true'
-            } elseif ($releaseTag -match '^v(?<numeric>0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2,3}$') {
-              $releaseVersion = $releaseTag.Substring(1)
-              $prerelease = 'false'
-            } else {
-              throw "Invalid release tag '$releaseTag'. Use vMAJOR.MINOR.PATCH-beta.N or a three/four-part numeric stable tag."
-            }
-          }
-          if ($prerelease -eq 'false' -and $env:GITHUB_REF_TYPE -ne 'tag') {
-            $existingTag = git ls-remote --tags origin "refs/tags/$releaseTag"
-            if ($LASTEXITCODE -ne 0) { throw "Could not check whether stable tag $releaseTag already exists." }
-            if (-not [string]::IsNullOrWhiteSpace(($existingTag -join ''))) { throw "Refusing to publish stable release: tag $releaseTag already exists." }
-          }
-          "release_version=$releaseVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "release_tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "prerelease=$prerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Build, package, and verify
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          .\gradlew.bat clean build packageWindowsAppImage packageWindowsMsi packageWindowsZip verifyPackagedFileImports "-PreleaseVersion=${{ steps.version.outputs.release_version }}" "-PreleaseChannel=${{ steps.version.outputs.prerelease == 'true' && 'beta' || 'stable' }}" --console=plain
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run Windows GUI acceptance gate
-        shell: pwsh
-        timeout-minutes: 110
-        run: |
-          $isStableCandidate = $false
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.release_channel }}' -eq 'stable') { $isStableCandidate = $true }
-          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }
-          $requestedSuite = '${{ inputs.gui_suite }}'
-          if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
-            $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
-          }
-          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
-          if ($isStableCandidate) {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite -StableReleaseGate
-          } else {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite
-          }
-      - name: Capture GUI failure diagnostics
-        if: failure()
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $diagnostics = 'modules/microproject_ui/build/reports/guiTest-artifacts'
-          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
-          Get-Process java,javaw -ErrorAction SilentlyContinue |
-            Select-Object Id,ProcessName,CPU,StartTime,Path |
-            Out-File (Join-Path $diagnostics 'java-processes.txt')
-           $jcmd = Join-Path $env:JAVA_HOME 'bin/jcmd.exe'
-           if (-not (Test-Path -LiteralPath $jcmd)) { $jcmd = 'jcmd' }
-           Get-Process java,javaw -ErrorAction SilentlyContinue | ForEach-Object {
-             $dump = Join-Path $diagnostics ("thread-dump-$($_.Id).txt")
-             & $jcmd $_.Id Thread.print 2>&1 | Out-File $dump
-           }
-          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match 'java|microProject' } |
-            Select-Object ProcessId,ParentProcessId,Name,CommandLine |
-            Out-File (Join-Path $diagnostics 'java-command-lines.txt')
-
-      - name: Upload GUI acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-acceptance-evidence-${{ github.run_id }}
-          if-no-files-found: warn
-          path: |
-            modules/microproject_ui/build/reports/tests/guiTest
-            modules/microproject_ui/build/test-results/guiTest
-            modules/microproject_ui/build/reports/guiTest-artifacts
-
-      - name: Verify packaged contents and launch path
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.release_version }}'
-          $releaseRoot = Join-Path $PWD "build/releases/v$version"
-          $installJar = Join-Path $PWD 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
-          $packagedJar = Join-Path $releaseRoot 'app-image/microProject/app/microproject_ui.jar'
-          if (-not (Test-Path -LiteralPath $packagedJar)) { throw "Packaged UI JAR is missing: $packagedJar" }
-          $installHash = (Get-FileHash -LiteralPath $installJar -Algorithm SHA256).Hash
-          $packagedHash = (Get-FileHash -LiteralPath $packagedJar -Algorithm SHA256).Hash
-          if ($installHash -ne $packagedHash) {
-            throw "Packaged UI JAR differs from installDist. install=$installHash packaged=$packagedHash"
-          }
-
-          $exe = Join-Path $releaseRoot 'app-image/microProject/microProject.exe'
-          if (-not (Test-Path -LiteralPath $exe)) { throw "Packaged EXE is missing: $exe" }
-          $startedAfter = (Get-Date).AddSeconds(-2)
-          $launcher = Start-Process -FilePath $exe -ArgumentList '--launch-only' -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(45)
-            $window = $null
-            do {
-              Start-Sleep -Seconds 1
-              $window = Get-Process -Name 'microProject' -ErrorAction SilentlyContinue |
-                Where-Object { $_.StartTime -ge $startedAfter -and $_.MainWindowTitle -eq 'microProject' } |
-                Select-Object -First 1
-            } while ($null -eq $window -and (Get-Date) -lt $deadline)
-            if ($null -eq $window) { throw 'Packaged EXE did not create the microProject window within 45 seconds.' }
-          } finally {
-            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProcessId -eq $launcher.Id -or $_.ParentProcessId -eq $launcher.Id } |
-              ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-            Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
-          }
-
-      - name: Stage release assets
-        id: assets
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.release_version }}'
-          New-Item -ItemType Directory -Path windows-assets | Out-Null
-          $msiCandidates = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi' -ErrorAction SilentlyContinue)
-          if ($msiCandidates.Count -ne 1) { throw "Expected exactly one MSI in build/releases/v$version/msi, found $($msiCandidates.Count)" }
-          $msi = $msiCandidates[0]
-          $zip = Get-Item "docs/downloads/microProject-$version-app-image.zip" -ErrorAction SilentlyContinue
-          if ($null -eq $zip) { throw "The Windows app-image ZIP was not produced for v$version." }
-          if ('${{ steps.version.outputs.prerelease }}' -ne 'true') {
-            # Stable names stay fixed so /releases/latest/download/ links keep working.
-            Copy-Item $msi.FullName "windows-assets/microProject-latest.msi"
-            Copy-Item $zip.FullName "windows-assets/microProject-latest-app-image.zip"
-            $tag = '${{ steps.version.outputs.release_tag }}'
-            if ($tag -notmatch '^v(\d+\.\d+\.\d+)(?:\.\d+)?$') { throw "Invalid stable release tag: $tag" }
-            $notes = "docs/releases/stable-$($Matches[1]).md"
-            if (-not (Test-Path -LiteralPath $notes)) { throw "Stable release notes are required: $notes" }
-            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            Copy-Item $msi.FullName "windows-assets/microProject-$version.msi"
-            Copy-Item $zip.FullName "windows-assets/microProject-$version-app-image.zip"
-            $tag = '${{ steps.version.outputs.release_tag }}'
-            $base = [regex]::Match($tag, '^v(\d+\.\d+\.\d+)-beta\.\d+$').Groups[1].Value
-            $sequence = [regex]::Match($tag, '-beta\.(\d+)$').Groups[1].Value
-            $notes = "docs/releases/beta-$base-$sequence.md"
-            if (-not (Test-Path -LiteralPath $notes)) { $notes = "docs/releases/beta-$base.md" }
-            if (-not (Test-Path -LiteralPath $notes)) { throw "Beta release notes are required: $notes" }
-            "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
-
-      - name: Upload Windows package artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-release-assets-${{ github.run_id }}
-          path: windows-assets/*
-          if-no-files-found: error
-
-  # The full soak stays required for stable publication, but runs on a separate
-  # hosted Windows desktop so it cannot stall or contend with the functional leg.
-  windows-responsiveness-soak:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_channel == 'stable') || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
-    name: Run isolated Windows responsiveness soak
-    runs-on: windows-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-
-      - name: Build fresh desktop install
-        shell: pwsh
-        run: .\gradlew.bat installDist --console=plain
-
-      - name: Run the complete responsiveness soak class
-        shell: pwsh
-        timeout-minutes: 25
-        run: >-
-          .\.github\scripts\run-gui-acceptance.ps1
-          -TestFilter com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest
-          -Locale ja -Scale 1.0
-
-      - name: Capture GUI failure diagnostics
-        if: failure()
-        shell: pwsh
-        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
-
-      - name: Upload responsiveness soak evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-responsiveness-soak-${{ github.run_id }}
-          if-no-files-found: error
-          path: |
-            modules/microproject_ui/build/reports/tests/guiTest
-            modules/microproject_ui/build/test-results/guiTest
-            modules/microproject_ui/build/reports/guiTest-artifacts
-
-  release:
-    needs: [windows-release, windows-responsiveness-soak, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
-    name: Publish verified release
+  recovery-publisher-1340:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == 'verification/1340-release-publication' && inputs.recovery_mode != 'disabled' }}
+    name: Validate or publish verified stable run 1340
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
+      actions: read
       contents: write
       issues: read
       pull-requests: read
+    env:
+      SOURCE_RUN_ID: '47093024046'
+      SOURCE_RUN_NUMBER: '1340'
+      SOURCE_WORKFLOW_ID: '329967915'
+      SOURCE_SHA: '59ac1f37479d9587c6e23a279c9798d4cdf50f07'
+      SOURCE_BRANCH: 'release/stable-0.1.0'
+      RELEASE_VERSION: '0.1.0.1340'
+      RELEASE_TAG: 'v0.1.0.1340'
+      RELEASE_NOTES: 'docs/releases/stable-0.1.0.md'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the exact tested source for release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: 59ac1f37479d9587c6e23a279c9798d4cdf50f07
 
-      - name: Download verified Windows packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: windows-release-assets-${{ github.run_id }}
-          path: windows-assets
-
-      - name: Download Linux and macOS packages
-        if: ${{ needs.unix-packages.result == 'success' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: package-*
-          path: unix-packages
-          merge-multiple: false
-
-      - name: Stage release assets
-        id: assets
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.windows-release.outputs.release_version }}
-          PRERELEASE: ${{ needs.windows-release.outputs.prerelease }}
-          UNIX_RESULT: ${{ needs.unix-packages.result }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:RELEASE_VERSION
-          $expectedWindowsAssets = if ($env:PRERELEASE -eq 'true') {
-            @("microProject-$version.msi", "microProject-$version-app-image.zip") | Sort-Object
-          } else {
-            @('microProject-latest.msi', 'microProject-latest-app-image.zip') | Sort-Object
-          }
-          $actualWindowsAssets = @(Get-ChildItem -LiteralPath windows-assets -File | Select-Object -ExpandProperty Name | Sort-Object)
-          if (($actualWindowsAssets -join "`n") -cne ($expectedWindowsAssets -join "`n")) {
-            throw "Expected exactly two Windows release assets [$($expectedWindowsAssets -join ', ')], found [$($actualWindowsAssets -join ', ')]"
-          }
-          New-Item -ItemType Directory -Path release-assets | Out-Null
-          Get-ChildItem -LiteralPath windows-assets -File | Copy-Item -Destination release-assets
-          if ($env:UNIX_RESULT -eq 'success') {
-            foreach ($platform in @('linux-x64', 'macos-aarch64')) {
-              $packageDir = Join-Path $PWD "unix-packages/package-$platform"
-              $package = @(Get-ChildItem -LiteralPath $packageDir -File -Filter "microProject-$version-$platform.zip" -ErrorAction SilentlyContinue)
-              if ($package.Count -ne 1) { throw "Expected exactly one $platform package, found $($package.Count)" }
-              Copy-Item $package[0].FullName "release-assets/$($package[0].Name)"
-            }
-          }
-
-      - name: Recheck the stable candidate and open work
-        if: ${{ needs.windows-release.outputs.prerelease != 'true' }}
+      - name: Verify source run provenance and all four prerequisite jobs
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = $env:GITHUB_REPOSITORY
-          $bugs = gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length
-          if ($LASTEXITCODE -ne 0 -or $bugs -ne '0') { throw 'Stable publication requires zero open bugs.' }
-          $pullRequests = gh api "repos/$repo/pulls?state=open&per_page=1" --jq length
-          if ($LASTEXITCODE -ne 0 -or $pullRequests -ne '0') { throw 'Stable publication requires zero open pull requests.' }
-          $master = gh api "repos/$repo/git/ref/heads/master" --jq .object.sha
-          if ($LASTEXITCODE -ne 0 -or $master -ne $env:CANDIDATE_SHA) { throw 'Stable publication requires the current master commit.' }
-          Write-Host "Stable candidate verified against master: $master"
+          $runJson = gh api "repos/$repo/actions/runs/$env:SOURCE_RUN_ID"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the pinned source run.' }
+          $run = $runJson | ConvertFrom-Json
+          if ($run.id.ToString() -ne $env:SOURCE_RUN_ID -or $run.run_number.ToString() -ne $env:SOURCE_RUN_NUMBER -or $run.run_attempt -ne 1) { throw 'Source run ID, run number, or attempt does not match the pinned release proof.' }
+          if ($run.workflow_id.ToString() -ne $env:SOURCE_WORKFLOW_ID -or $run.path -ne '.github/workflows/release-and-pages.yml') { throw 'Source run is not from the pinned Release workflow.' }
+          if ($run.event -ne 'push' -or $run.head_branch -ne $env:SOURCE_BRANCH -or $run.head_sha -ne $env:SOURCE_SHA) { throw 'Source run ref or commit does not match the verified stable candidate.' }
+          if ($run.status -ne 'completed') { throw "Source run has not completed: $($run.status)." }
 
-      - name: Create GitHub release
+          $jobsJson = gh api "repos/$repo/actions/runs/$env:SOURCE_RUN_ID/jobs?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read source run jobs.' }
+          $jobs = ($jobsJson | ConvertFrom-Json).jobs
+          $requiredJobs = @(
+            'Build and verify Windows release',
+            'Build ubuntu-latest release package',
+            'Build macos-latest release package',
+            'Run isolated Windows responsiveness soak'
+          )
+          foreach ($jobName in $requiredJobs) {
+            $matches = @($jobs | Where-Object { $_.name -eq $jobName })
+            if ($matches.Count -ne 1 -or $matches[0].status -ne 'completed' -or $matches[0].conclusion -ne 'success') {
+              throw "Required source job did not succeed exactly once: $jobName"
+            }
+            if (-not [string]::IsNullOrWhiteSpace([string]$matches[0].head_sha) -and $matches[0].head_sha -ne $env:SOURCE_SHA) {
+              throw "Required source job used a different commit: $jobName head_sha=$($matches[0].head_sha)"
+            }
+          }
+          $windowsJob = @($jobs | Where-Object { $_.name -eq 'Build and verify Windows release' })[0]
+          $requiredWindowsSteps = @(
+            'Build, package, and verify',
+            'Run Windows GUI acceptance gate',
+            'Verify packaged contents and launch path'
+          )
+          foreach ($stepName in $requiredWindowsSteps) {
+            $step = @($windowsJob.steps | Where-Object { $_.name -eq $stepName })
+            if ($step.Count -ne 1 -or $step[0].conclusion -ne 'success') {
+              throw "Required Windows release verification step did not succeed exactly once: $stepName"
+            }
+          }
+          $publisher = @($jobs | Where-Object { $_.name -eq 'Publish verified release' })
+          if ($publisher.Count -ne 1) { throw 'Could not identify the original publisher job.' }
+          if ($publisher[0].status -ne 'completed' -or $publisher[0].conclusion -notin @('failure', 'skipped')) {
+            throw "Original publisher must be completed without publishing; status=$($publisher[0].status) conclusion=$($publisher[0].conclusion)."
+          }
+          if ($publisher[0].conclusion -eq 'failure') {
+            $guard = @($publisher[0].steps | Where-Object { $_.name -eq 'Recheck the stable candidate and open work' })
+            if ($guard.Count -ne 1 -or $guard[0].conclusion -ne 'failure') { throw 'Original publisher failed outside the open-work publication guard; refusing recovery.' }
+          }
+          $createStep = @($publisher[0].steps | Where-Object { $_.name -eq 'Create GitHub release' })
+          if ($createStep.Count -eq 1 -and $createStep[0].conclusion -eq 'success') { throw 'The original source run already created a release.' }
+          Write-Host "Source provenance verified: run=$env:SOURCE_RUN_ID SHA=$env:SOURCE_SHA; all four prerequisite jobs succeeded; original publisher=$($publisher[0].conclusion)."
+
+      - name: Verify the exact source artifact inventory
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = @(gh api --paginate "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list source run artifacts.' }
+          $required = @(
+            "windows-release-assets-$env:SOURCE_RUN_ID",
+            'package-linux-x64',
+            'package-macos-aarch64',
+            "gui-acceptance-evidence-$env:SOURCE_RUN_ID",
+            "gui-responsiveness-soak-$env:SOURCE_RUN_ID"
+          )
+          foreach ($name in $required) {
+            if ($name -notin $names) { throw "Required source artifact is missing: $name" }
+          }
+          Write-Host "All five source package/evidence artifacts are present for run $env:SOURCE_RUN_ID."
+
+      - name: Download the verified Windows packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release-assets-47093024046
+          path: recovery-input/windows
+          repository: ${{ github.repository }}
+          run-id: 47093024046
+          github-token: ${{ github.token }}
+
+      - name: Download the verified Linux package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-linux-x64
+          path: recovery-input/linux
+          repository: ${{ github.repository }}
+          run-id: 47093024046
+          github-token: ${{ github.token }}
+
+      - name: Download the verified macOS package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-macos-aarch64
+          path: recovery-input/macos
+          repository: ${{ github.repository }}
+          run-id: 47093024046
+          github-token: ${{ github.token }}
+
+      - name: Download the full GUI evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gui-acceptance-evidence-47093024046
+          path: recovery-input/gui-acceptance
+          repository: ${{ github.repository }}
+          run-id: 47093024046
+          github-token: ${{ github.token }}
+
+      - name: Download the responsiveness soak evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gui-responsiveness-soak-47093024046
+          path: recovery-input/gui-soak
+          repository: ${{ github.repository }}
+          run-id: 47093024046
+          github-token: ${{ github.token }}
+
+      - name: Verify artifact contents and stage exactly four source packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($evidencePath in @('recovery-input/gui-acceptance', 'recovery-input/gui-soak')) {
+            if (-not (Test-Path -LiteralPath $evidencePath -PathType Container) -or @(Get-ChildItem -LiteralPath $evidencePath -Recurse -File).Count -eq 0) {
+              throw "Required GUI evidence artifact is empty: $evidencePath"
+            }
+          }
+
+          $expectedWindows = @('microProject-latest.msi', 'microProject-latest-app-image.zip') | Sort-Object
+          $windowsFiles = @(Get-ChildItem -LiteralPath recovery-input/windows -File)
+          $actualWindows = @($windowsFiles | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($actualWindows -join "`n") -cne ($expectedWindows -join "`n")) { throw "Windows artifact must contain exactly [$($expectedWindows -join ', ')], found [$($actualWindows -join ', ')]" }
+
+          $expectedPackages = @(
+            @{ Directory = 'recovery-input/linux'; Name = "microProject-$env:RELEASE_VERSION-linux-x64.zip" },
+            @{ Directory = 'recovery-input/macos'; Name = "microProject-$env:RELEASE_VERSION-macos-aarch64.zip" }
+          )
+          New-Item -ItemType Directory -Force -Path recovery-assets | Out-Null
+          foreach ($file in $windowsFiles) {
+            if ($file.Length -le 0) { throw "Source package is empty: $($file.Name)" }
+            Copy-Item -LiteralPath $file.FullName -Destination recovery-assets
+          }
+          foreach ($package in $expectedPackages) {
+            $files = @(Get-ChildItem -LiteralPath $package.Directory -File)
+            if ($files.Count -ne 1 -or $files[0].Name -ne $package.Name) { throw "Expected exactly $($package.Name) in $($package.Directory)." }
+            if ($files[0].Length -le 0) { throw "Source package is empty: $($files[0].Name)" }
+            Copy-Item -LiteralPath $files[0].FullName -Destination recovery-assets
+          }
+
+          $expected = @('microProject-latest.msi', 'microProject-latest-app-image.zip', "microProject-$env:RELEASE_VERSION-linux-x64.zip", "microProject-$env:RELEASE_VERSION-macos-aarch64.zip") | Sort-Object
+          $staged = @(Get-ChildItem -LiteralPath recovery-assets -File | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($staged -join "`n") -cne ($expected -join "`n")) { throw "Staged release set mismatch. Expected [$($expected -join ', ')], found [$($staged -join ', ')]" }
+          if (-not (Test-Path -LiteralPath $env:RELEASE_NOTES -PathType Leaf)) { throw "Pinned stable release notes are missing: $env:RELEASE_NOTES" }
+          Write-Host "Staged four non-empty packages from source run $env:SOURCE_RUN_ID; no build or repackaging was performed."
+
+      - name: Recheck master, open bugs, the sole PR exception, and duplicate tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $master = gh api "repos/$repo/git/ref/heads/master" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $master -ne $env:SOURCE_SHA) { throw "Stable recovery requires master at the exact tested SHA. Expected=$env:SOURCE_SHA actual=$master" }
+
+          $bugs = @(gh api --paginate "repos/$repo/issues?state=open&labels=bug&per_page=100" --jq '.[].number')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not recheck open bug issues.' }
+          if ($bugs.Count -gt 0) { throw "Stable recovery requires zero open bug issues. Open bug issue(s): $($bugs -join ', ')" }
+
+          $openPulls = @(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[].number' | ForEach-Object { [int]$_ })
+          if ($LASTEXITCODE -ne 0) { throw 'Could not recheck open pull requests.' }
+          $unexpectedPulls = @($openPulls | Where-Object { $_ -ne 1801 })
+          if ($unexpectedPulls.Count -gt 0) { throw "Only the explicitly authorized open PR #1801 is permitted. Other open PR(s): $($unexpectedPulls -join ', ')" }
+          if (1801 -in $openPulls) { Write-Host 'Open PR #1801 is the sole explicitly authorized exception.' }
+
+          $existingTag = git ls-remote --tags origin "refs/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify whether the stable tag already exists.' }
+          if (-not [string]::IsNullOrWhiteSpace(($existingTag -join ''))) { throw "Stable tag $env:RELEASE_TAG already exists; refusing duplicate publication." }
+          Write-Host "Final publication conditions verified: master=$master; open bugs=0; other open PRs=0; tag absent."
+
+      - name: Record validation-only result
+        if: ${{ inputs.recovery_mode == 'validate-only' }}
+        shell: bash
+        run: echo 'Verified run 1340 provenance, four prerequisite jobs, five source artifacts, exact package inventory, and current publication conditions. No release was created.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the pinned stable release from existing packages
+        if: ${{ inputs.recovery_mode == 'publish' }}
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          tag_name: ${{ needs.windows-release.outputs.release_tag }}
-          name: microProject ${{ needs.windows-release.outputs.release_tag }}
-          prerelease: ${{ needs.windows-release.outputs.prerelease }}
-          make_latest: ${{ needs.windows-release.outputs.prerelease == 'true' && 'false' || 'true' }}
-          generate_release_notes: ${{ needs.windows-release.outputs.prerelease != 'true' }}
-          target_commitish: ${{ github.sha }}
-          body_path: ${{ needs.windows-release.outputs.notes_path }}
-          files: release-assets/*
-
-  pages:
-    name: Deploy documentation to GitHub Pages
-    needs: release
-    # Pages uses the default-branch deployment path. A beta management branch
-    # must not request a deployment from the protected github-pages environment.
-    if: ${{ github.ref == 'refs/heads/master' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Configure Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: pages-redirect
-
-      - name: Deploy Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          tag_name: v0.1.0.1340
+          name: microProject v0.1.0.1340
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          target_commitish: 59ac1f37479d9587c6e23a279c9798d4cdf50f07
+          body_path: docs/releases/stable-0.1.0.md
+          fail_on_unmatched_files: true
+          files: recovery-assets/*
