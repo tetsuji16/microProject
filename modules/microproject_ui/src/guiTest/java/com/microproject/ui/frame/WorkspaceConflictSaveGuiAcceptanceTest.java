@@ -209,6 +209,10 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		project = initial.getProject();
 		long projectId = project.getUniqueId();
 		GanttView initialView = awaitLaidOutGantt(initial);
+		Task selectedTask = onEdt(() -> project.getTaskList().stream()
+			.filter(candidate -> "viewport successor".equals(candidate.getName())).findFirst().orElseThrow());
+		selectTaskRow(robot, initial, selectedTask);
+		long persistedSelectionId = selectedTask.getUniqueId();
 		List<TaskScheduleSnapshot> taskScheduleBeforeViewport = onEdt(() -> taskSchedule(project));
 		List<DependencySnapshot> dependenciesBeforeViewport = onEdt(() -> dependencySnapshot(project));
 		UndoHistorySnapshot undoBeforeViewport = onEdt(() -> undoHistory(project));
@@ -298,6 +302,13 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		project = reopened.getProject();
 		GanttView reopenedView = awaitLaidOutGantt(reopened);
 		awaitStableViewport(robot, reopenedView);
+		SpreadSheet reopenedSheet = onEdt(reopened::getTopSpreadSheet);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> reopened.getSelectedTaskIds().contains(persistedSelectionId)),
+			"the MPO reopen must restore the task selection persisted in the workspace");
+		Task reopenedSelectedTask = onEdt(() -> project.getTaskList().stream()
+			.filter(candidate -> candidate.getUniqueId() == persistedSelectionId).findFirst().orElseThrow());
+		assertTrue(onEdt(() -> reopenedSheet.isRowSelected(rowForTask(reopenedSheet, reopenedSelectedTask))),
+			"the restored task selection must be visible in the reopened spreadsheet");
 		assertEquals(originalWindowSize, onEdt(window::getSize), "the File/Open comparison must use the same window size");
 		double reopenedLeftDate = onEdt(() -> reopened.getCoord().toTime(ganttPane(reopenedView).getViewport().getViewPosition().x));
 		double reopenedOnePixel = onEdt(() -> {
@@ -548,6 +559,21 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 	private record DependencySnapshot(long predecessorId, long successorId, DependencyType.Kind kind, long lag) { }
 	private record UndoHistorySnapshot(List<String> editNames, List<String> undoNames, List<String> redoNames,
 		String nextUndo, String nextRedo, boolean canUndo, boolean canRedo) { }
+
+	private void selectTaskRow(Robot robot, DocumentFrame frame, Task task) throws Exception {
+		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
+		int[] cell = onEdt(() -> new int[] { rowForTask(sheet, task), nameColumn(sheet) });
+		SwingUtilities.invokeAndWait(window::toFront);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(window::isActive), "application window did not activate for task selection");
+		Point point = onEdt(() -> cellCenterOnScreen(sheet, cell[0], cell[1]));
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical task row selection");
+		assertEquals(cell[0], onEdt(sheet::getSelectedRow), "Robot must select the task row");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> frame.getSelectedTaskIds().contains(task.getUniqueId())),
+			"the physical task-row selection did not reach the document selection");
+	}
 
 	private void editTaskName(Robot robot, DocumentFrame frame, Task task, String value) throws Exception {
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
