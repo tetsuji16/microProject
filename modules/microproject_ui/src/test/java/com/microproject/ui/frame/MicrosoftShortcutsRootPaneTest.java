@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -35,27 +36,34 @@ import java.util.ResourceBundle;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
+import javax.swing.ActionMap;
 import javax.swing.JComponent;
 import javax.swing.InputMap;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import com.microproject.ui.view.spreadsheet.SpreadSheet;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Dictionary;
+import com.microproject.model.task.Project;
+import com.microproject.node.transform.ViewConfiguration;
+import com.microproject.node.transform.ViewTransformer;
+import com.microproject.ui.frame.workspace.FrameManager;
+import com.microproject.ui.frame.workspace.NamedFrame;
+import com.microproject.ui.frame.workspace.Workspace;
 import com.microproject.ui.menu.ExtToolBarFactory;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuRibbonCommandSource;
 import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
-import com.microproject.ui.frame.workspace.FrameManager;
-import com.microproject.ui.frame.workspace.NamedFrame;
-import com.microproject.ui.frame.workspace.Workspace;
 import com.microproject.ui.ribbon.SwingRibbonFactory;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.workspace.WorkspaceSetting;
+
+import sun.misc.Unsafe;
 
 /**
  * Regression coverage for issue #47: the Microsoft Project keyboard shortcuts must
@@ -690,6 +698,113 @@ class MicrosoftShortcutsRootPaneTest {
 			assertNotNull(harness.panel.getActionMap().get("DeleteRow"),
 					"Ctrl+Minus must keep its row-delete action separate from Delete");
 		});
+	}
+
+	@Test
+	void f3ClearsTheActiveViewFilterThroughTheDocumentShortcutAction() throws Exception {
+		ViewConfiguration view = new ViewConfiguration();
+		view.setName("F3.ClearFilter.Acceptance");
+		ViewTransformer transform = new ViewTransformer();
+		transform.setUserFilterId("Filter.IncompleteTasks");
+		view.setTransform(transform);
+		Dictionary.add(view, true);
+		try {
+			ShortcutTestFrame testFrame = allocate(ShortcutTestFrame.class);
+			testFrame.viewId = view.getName();
+			GraphicManager manager = new F3GraphicManager(testFrame);
+			DispatchPanel shortcutHost = new DispatchPanel();
+			InputMap inputMap = shortcutHost.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+			ActionMap actionMap = shortcutHost.getActionMap();
+			manager.applyMicrosoftShortcuts(inputMap, actionMap);
+			Action clearFilter = actionMap.get(MenuActionConstants.ACTION_CLEAR_FILTER);
+			assertNotNull(clearFilter, "F3 must bind the clear-filter action");
+			KeyStroke f3Key = KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0);
+			Object f3ActionKey = inputMap.get(f3Key);
+			assertEquals(MenuActionConstants.ACTION_CLEAR_FILTER, f3ActionKey,
+				"F3 must be registered in the document root-pane shortcut map");
+			assertSame(clearFilter, actionMap.get(f3ActionKey), "F3 must resolve to the clear-filter action");
+			assertFalse(transform.isNoneFilter(), "the fixture must begin with an active filter");
+
+			KeyEvent f3Event = new KeyEvent(shortcutHost, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+				0, KeyEvent.VK_F3, KeyEvent.CHAR_UNDEFINED);
+			assertTrue(shortcutHost.dispatch(f3Key, f3Event), "F3 must dispatch through the document root-pane map");
+
+			assertTrue(transform.isNoneFilter(), "F3 must clear the active view filter and show all tasks");
+		} finally {
+			Dictionary.remove(view);
+		}
+	}
+
+	@Test
+	void shiftF5DispatchesTheFindRouteOnce() throws Exception {
+		ShortcutTestFrame frame = allocate(ShortcutTestFrame.class);
+		java.util.List<String> calls = new java.util.ArrayList<>();
+		FindGraphicManager manager = new FindGraphicManager(frame, calls);
+		DispatchPanel panel = new DispatchPanel();
+		manager.applyMicrosoftShortcuts(
+			panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW), panel.getActionMap());
+		KeyStroke findKey = KeyStroke.getKeyStroke(KeyEvent.VK_F5, InputEvent.SHIFT_DOWN_MASK);
+
+		boolean dispatched = panel.dispatch(findKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+			System.currentTimeMillis(), InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_F5, KeyEvent.CHAR_UNDEFINED));
+
+		assertTrue(dispatched, "Shift+F5 must reach the document root-pane Find action");
+		assertEquals(java.util.List.of("find"), calls, "one Shift+F5 must open the find entry point once");
+	}
+
+	private static final class FindGraphicManager extends GraphicManager {
+		private final DocumentFrame frame;
+		private final java.util.List<String> calls;
+
+		private FindGraphicManager(DocumentFrame frame, java.util.List<String> calls) {
+			super(new JPanel());
+			this.frame = frame;
+			this.calls = calls;
+			getMenuManager();
+		}
+
+		@Override public boolean isDocumentActive() { return true; }
+		@Override public DocumentFrame getCurrentFrame() { return frame; }
+
+		@Override public void doFind(com.microproject.ui.view.views.Searchable searchable,
+				com.microproject.field.Field field, String initialQuery) {
+			calls.add("find");
+		}
+	}
+
+	private static final class F3GraphicManager extends GraphicManager {
+		private final DocumentFrame frame;
+
+		private F3GraphicManager(DocumentFrame frame) {
+			super(new JPanel());
+			this.frame = frame;
+			// The shortcut action lookup reads the lazily created MenuManager.
+			getMenuManager();
+		}
+
+		@Override public boolean isDocumentActive() { return true; }
+		@Override public DocumentFrame getCurrentFrame() { return frame; }
+		@Override void setButtonState(Object currentImpl, Project project) { }
+	}
+
+	private static final class ShortcutTestFrame extends DocumentFrame {
+		private static final long serialVersionUID = 1L;
+		private String viewId;
+
+		private ShortcutTestFrame() {
+			super(null, null, "f3-shortcut-test");
+			throw new UnsupportedOperationException();
+		}
+
+		@Override String getTopViewId() {
+			return viewId;
+		}
+	}
+
+	private static <T> T allocate(Class<T> type) throws Exception {
+		Field field = Unsafe.class.getDeclaredField("theUnsafe");
+		field.setAccessible(true);
+		return type.cast(((Unsafe) field.get(null)).allocateInstance(type));
 	}
 
 	@Test
