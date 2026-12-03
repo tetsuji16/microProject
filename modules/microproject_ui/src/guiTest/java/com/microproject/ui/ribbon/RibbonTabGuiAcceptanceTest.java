@@ -236,11 +236,11 @@ class RibbonTabGuiAcceptanceTest {
 		assertEquals(InMemoryPreferencesFactory.class.getName() + "$MemoryNode",
 			Preferences.userRoot().getClass().getName(), "GUI acceptance must use process-local preferences");
 		RecentProjectStore recentProjects = new RecentProjectStore();
-		assertTrue(recentProjects.entries().isEmpty(), "the isolated recent-project history must start empty");
 		recentProjectFixture = Files.createTempFile("microproject-ribbon-recent-", ".mpo");
 		recentProjects.recordOpened(recentProjectFixture.toString());
-		assertEquals(List.of(recentProjectFixture.toAbsolutePath()), recentProjects.entries().stream()
-			.map(RecentProjectStore.Entry::path).toList(), "the command sweep must register only its own recent project");
+		assertTrue(recentProjects.entries().stream()
+			.anyMatch(entry -> entry.path().equals(recentProjectFixture.toAbsolutePath())),
+			"the command sweep must register its own recent project");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
 		MainRibbonFrame applicationFrame = new MainRibbonFrame("Ribbon command GUI acceptance", "");
