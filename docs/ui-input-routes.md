@@ -108,6 +108,7 @@ non-overlapping gesture family, not a second path to the same command.
 | Corner popups use the shared press/release route | `everyPopupSurfaceUsesTheSharedPopupTriggerController` |
 | Gantt keeps its gesture-start test and one dispatch | `ganttPopupGestureSelectsOnPressAndLeavesDispatchToTheSharedController` |
 | Escape and F1 are declared only in `AbstractDialog`, through the shared binder | `dialogEscapeAndHelpAreDeclaredOnlyInAbstractDialog` |
+| Menu, toolbar, ribbon button and Alt KeyTip run one canonical `Action` once | `RibbonCommandConvergenceTest` |
 | This document names only classes that exist, and names every owner | `documentedInputRouteOwnersExist` |
 
 GUI acceptance evidence for the physical routes lives in the Robot fixtures
@@ -128,13 +129,13 @@ is real but is not executed by either gate on every pull request.
 | One Graph wheel owner, no recursive registration | `UiInputArchitectureTest.mouseWheelListenersAreOwnedOnlyByTheScrollPaneSynchronizer`, `GanttWheelZoomTest` | yes | yes |
 | Zero production `KeyListener` for command dispatch | `UiInputArchitectureTest.productionUiHasNoKeyListenerInputPath` | yes | — |
 | Listener registration/removal symmetry | `UiInputArchitectureTest.everyGlobalPreferencesListenerRegistrationHasAMatchingRemoval`, `ProjectCloseReleaseTest`, `SpreadSheetCornerLifecycleTest`, `GraphInteractorLifecycleTest`, `SplittedViewLifecycleTest`, `ViewNodeModelCacheLifecycleTest` | yes | exists |
-| Ribbon tab / Alt key tip / button / menu / toolbar run the action once | `RibbonTabGuiAcceptanceTest`, `ClassicMenuRootPaneShortcutGuiAcceptanceTest`, `RibbonDialogCommandGuiAcceptanceTest` | — | exists |
-| Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest`, `SpreadSheetEditingBindingsTest` | bindings | U26 |
+| Ribbon tab / Alt key tip / button / menu / toolbar run the action once | `RibbonCommandConvergenceTest` (five routes, one canonical `Action`, one execution each), `RibbonTabGuiAcceptanceTest`, `ClassicMenuRootPaneShortcutGuiAcceptanceTest`, `RibbonDialogCommandGuiAcceptanceTest` | convergence | exists |
+| Spreadsheet first-character/IME, F2, F3, Tab, Esc, clipboard, insert, find, indent | `TaskTextInputGuiAcceptanceTest`, `U26SpreadsheetInputTransactionGuiAcceptanceTest`, `SpreadSheetEditingBindingsTest`, `MicrosoftShortcutsRootPaneTest.f3ClearsTheActiveViewFilterThroughTheDocumentShortcutAction`, `MicrosoftShortcutsRootPaneTest.shiftF5DispatchesTheFindRouteOnce`, `MicrosoftShortcutsRootPaneTest.microsoftShortcutKeyPressInvokesRoutedAction`, `NodeListTransferablePasteFailureTest.copiedTaskRowsPasteAboveSelectionAndCanBePastedRepeatedly` | F3, find, clipboard dispatch | U26 |
 | Row/cell/header selection, double-click info, right-click popup, header sort | `SpreadSheetMouseInteractionTest` (selection, double-click, body and row-header popup press *and* release), `UiInputArchitectureTest.everyPopupSurfaceUsesTheSharedPopupTriggerController`, `TaskTableGanttGridGuiAcceptanceTest`, `TaskInformationRibbonGuiAcceptanceTest`, `ResourceHeaderSortingGuiAcceptanceTest`, `ResourceSheetRowPopupGuiAcceptanceTest` | unit press/release | header sort, row popup |
 | Gantt plain/Shift/Ctrl wheel, drag, autoscroll, dependency, zoom boundary | `GanttWheelZoomTest` (Ctrl wheel in/out, plain wheel no zoom, anchor, **both scale ends**), `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiers...`, `GanttBarDateDragGuiAcceptanceTest`, `PertInteractionGuiAcceptanceTest` | wheel zoom and both scale ends | wheel/drag/dependency |
 | F1 help, title search focus, dialog Enter/Esc/default button | `RibbonCtrlF1GuiAcceptanceTest`, `OfficeChromeSearchGuiAcceptanceTest`, `FlatUiSupportDialogBindingsGuiAcceptanceTest` | — | exists |
 | Two documents do not cross shortcuts/selection/focus/listeners | `TwoDocumentShortcutIsolationGuiAcceptanceTest` | — | yes |
-| Selection/Gantt survive redraw and save/reload | `FreshProcessMpoRestartGuiAcceptanceTest`, `RevisionedProjectionIndexGuiAcceptanceTest` | — | exists |
+| Selection/Gantt survive redraw and save/reload | `WorkspaceConflictSaveGuiAcceptanceTest.physicalGanttZoomAndScrollSurviveMpoWorkspaceReload` (physical row selection survives the MPO close/File-Open round trip), `CommonSpreadSheetWorkspaceV2Test`, `FreshProcessMpoRestartGuiAcceptanceTest`, `RevisionedProjectionIndexGuiAcceptanceTest` | selection serialization | full GUI |
 
 Deliberately still open, so it is not mistaken for finished:
 
