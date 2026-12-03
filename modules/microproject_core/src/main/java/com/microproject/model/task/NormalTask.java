@@ -1935,82 +1935,41 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void moveInterval(Object eventSource, long start, long end, ScheduleInterval oldInterval, boolean isChild) {
 		WorkCalendar cal = getEffectiveWorkCalendar();
-		long requestedStart = start;
-		long requestedEnd = end;
-		boolean requestedZeroDuration = requestedStart == requestedEnd;
-		boolean requestedCrossedInterval = requestedStart > requestedEnd;
-		start = cal.adjustInsideCalendar(start,false);
-		end = requestedZeroDuration ? start : CalendarOption.getInstance().makeValidEnd(end, false);
-		if (requestedCrossedInterval) {
-			if (cal.compare(requestedStart, oldInterval.getStart(), false) != 0) {
-				end = start;
-			} else {
-				start = end;
-			}
-		}
-		if (isMilestone() || oldInterval.getStart() == oldInterval.getEnd()) {
-			if (cal.compare(start, getStart(), false) == 0) {
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, end, oldInterval, getStart(), getEnd(),
+			isMilestone(), !isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments(),
+			this::getEarliestAssignmentStart, cal);
+		switch (plan.kind()) {
+			case NO_CHANGE:
 				return;
-			}
-			setCurrentScheduleStart(start);
-			setCurrentScheduleFinish(start);
-			setRawDuration(0L);
-			recalculate(eventSource);
-			assignParentActualDatesFromChildren();
-			return;
-		}
-		if (!isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments()) {
-			long originalStart = getStart();
-			long originalEnd = getEnd();
-			long newStart = start;
-			long newEnd = end;
-
-			if (newEnd < newStart) {
-				if (cal.compare(start, oldInterval.getStart(), false) != 0) {
-					newEnd = newStart;
-				} else {
-					newStart = newEnd;
+			case MILESTONE:
+				setCurrentScheduleStart(plan.start());
+				setCurrentScheduleFinish(plan.start());
+				setRawDuration(0L);
+				recalculate(eventSource);
+				assignParentActualDatesFromChildren();
+				return;
+			case LEAF_SCHEDULE:
+				setCurrentScheduleStart(plan.start());
+				setDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
+				setCurrentScheduleFinish(plan.end());
+				// A direct Gantt move changes the predecessor without going through
+				// the field-edit path. Invalidate every dependent task so FF/SF
+				// successors are recalculated from the new finish/start boundary.
+				markAllDependentTasksAsNeedingRecalculation(true);
+				assignParentActualDatesFromChildren();
+				return;
+			case TASK_SHIFT:
+				moveScheduleKeepingAssignmentDelays(eventSource, plan.start(), plan.end());
+				return;
+			case ASSIGNMENT_DRAG:
+				for (Association association : getAssignments()) {
+					Assignment assignment = (Assignment) association;
+					assignment.moveInterval(eventSource, plan.start(), plan.end(), oldInterval, true);
 				}
-			}
-			if (newStart == originalStart && newEnd == originalEnd) {
-				return;
-			}
-
-			setCurrentScheduleStart(newStart);
-			setDuration(Duration.setAsEstimated(cal.compare(newEnd, newStart, false), estimated));
-			setCurrentScheduleFinish(newEnd);
-			// A direct Gantt move changes the predecessor without going through
-			// the field-edit path. Invalidate every dependent task so FF/SF
-			// successors are recalculated from the new finish/start boundary.
-			markAllDependentTasksAsNeedingRecalculation(true);
-			assignParentActualDatesFromChildren();
-			return;
+				setRawDuration(getDurationMillis()); // this fixes all sorts of pbs
+				recalculate(eventSource); // need to recalculate
+				assignParentActualDatesFromChildren();
 		}
-		boolean shifting = cal.compare(start,oldInterval.getStart(),false) != 0;
-		long assignmentStart = getEarliestAssignmentStart();
-		long amountFromStart = cal.compare(oldInterval.getStart(),assignmentStart,false); // possible that they are not the same but there is no working time between them
-		if (shifting && amountFromStart == 0L) { // see if first bar shifted -The first bar is drawn from the first assignment and not from the task start.
-			long shift = cal.compare(start,assignmentStart,false);
-			long newTaskStart = cal.add(getStart(),shift,false);
-			long newTaskEnd = cal.add(getEnd(),shift,false);
-			// Assignment starts are the task start plus their own delays, so moving the task
-			// moves the assignment bars too; shifting them again would double the drag.
-			moveScheduleKeepingAssignmentDelays(eventSource, newTaskStart, newTaskEnd);
-			return;
-		} else {
-			long amount =cal.compare(end,oldInterval.getEnd(),false);
-			if (amount == 0L) // skip if nothing moved
-				return;
-
-			for (Association association : getAssignments()) {
-				Assignment assignment = (Assignment) association;
-				assignment.moveInterval(eventSource,start,end,oldInterval, true);
-			}
-		}
-		setRawDuration(getDurationMillis()); // this fixes all sorts of pbs
-
-		recalculate(eventSource); // need to recalculate
-		assignParentActualDatesFromChildren();
 	}
 
 	/** Moves a Gantt task bar by its requested start while retaining its work duration. */
@@ -2048,22 +2007,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (to <= from) return;
 		TaskSplitInterval added = new TaskSplitInterval(from - getStart(), to - getStart());
 		initializeSplitProvenance();
-		ArrayList<TaskSplitInterval> sourceIntervals = levelingGenerated ? levelingTaskSplitIntervals : manualTaskSplitIntervals;
-		for (TaskSplitInterval existing : sourceIntervals) {
-			if (existing.startOffset() <= added.startOffset() && existing.endOffset() >= added.endOffset()) return;
-		}
-		long originalSplitLength = totalTaskSplitLength(taskSplitIntervals);
-		ArrayList<TaskSplitInterval> proposedManual = new ArrayList<>(manualTaskSplitIntervals);
-		ArrayList<TaskSplitInterval> proposedLeveling = new ArrayList<>(levelingTaskSplitIntervals);
-		(levelingGenerated ? proposedLeveling : proposedManual).add(added);
-		ArrayList<TaskSplitInterval> merged = new ArrayList<>(unionTaskSplitIntervals(proposedManual, proposedLeveling,
-			importedTaskSplitIntervals));
-		long addedGapLength = totalTaskSplitLength(merged) - originalSplitLength;
+		TaskSplitIntervalSet current = splitIntervals();
+		if (current.covers(added, levelingGenerated)) return;
+		TaskSplitIntervalSet updated = current.withInterval(added, levelingGenerated);
+		long addedGapLength = updated.totalLength() - current.totalLength();
 		if (addedGapLength < 0L) throw new IllegalStateException("Adding split provenance reduced task split coverage");
 		long updatedFinish = addedGapLength == 0L ? originalEnd : Math.addExact(originalEnd, addedGapLength);
-		manualTaskSplitIntervals = proposedManual;
-		levelingTaskSplitIntervals = proposedLeveling;
-		taskSplitIntervals = merged;
+		applySplitIntervals(updated);
 		if (addedGapLength > 0L) getCurrentSchedule().setFinish(updatedFinish);
 		setDirty(true);
 		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
@@ -2072,16 +2022,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public boolean clearLevelingGeneratedSplits(Object eventSource) {
 		initializeSplitProvenance();
-		if (levelingTaskSplitIntervals.isEmpty()) return false;
+		TaskSplitIntervalSet current = splitIntervals();
+		if (current.levelingGenerated().isEmpty()) return false;
 		long originalEnd = getEnd();
-		long previousLength = totalTaskSplitLength(taskSplitIntervals);
-		ArrayList<TaskSplitInterval> manual = new ArrayList<>(manualTaskSplitIntervals);
-		ArrayList<TaskSplitInterval> merged = new ArrayList<>(unionTaskSplitIntervals(manual,
-			java.util.List.of(), importedTaskSplitIntervals));
-		long removedLength = previousLength - totalTaskSplitLength(merged);
+		TaskSplitIntervalSet updated = current.withoutLevelingGenerated();
+		long removedLength = current.totalLength() - updated.totalLength();
 		if (removedLength > 0L) getCurrentSchedule().setFinish(Math.subtractExact(originalEnd, removedLength));
-		taskSplitIntervals = merged;
-		levelingTaskSplitIntervals.clear();
+		applySplitIntervals(updated);
 		setDirty(true);
 		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
 		return removedLength > 0L;
@@ -2093,36 +2040,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (importedTaskSplitIntervals == null) importedTaskSplitIntervals = new ArrayList<>();
 	}
 
-	public static java.util.List<TaskSplitInterval> unionTaskSplitIntervals(
-		java.util.List<TaskSplitInterval> first, java.util.List<TaskSplitInterval> second) {
-		return unionTaskSplitIntervals(first, second, java.util.List.of());
+	private TaskSplitIntervalSet splitIntervals() {
+		return TaskSplitIntervalSet.of(manualTaskSplitIntervals, levelingTaskSplitIntervals,
+			importedTaskSplitIntervals);
 	}
 
-	public static java.util.List<TaskSplitInterval> unionTaskSplitIntervals(
-		java.util.List<TaskSplitInterval> first, java.util.List<TaskSplitInterval> second,
-		java.util.List<TaskSplitInterval> third) {
-		ArrayList<TaskSplitInterval> sorted = new ArrayList<>(first.size() + second.size() + third.size());
-		sorted.addAll(first);
-		sorted.addAll(second);
-		sorted.addAll(third);
-		sorted.sort(java.util.Comparator.comparingLong(TaskSplitInterval::startOffset));
-		ArrayList<TaskSplitInterval> merged = new ArrayList<>(sorted.size());
-		for (TaskSplitInterval interval : sorted) {
-			if (merged.isEmpty() || merged.getLast().endOffset() < interval.startOffset()) {
-				merged.add(interval);
-			} else {
-				TaskSplitInterval last = merged.removeLast();
-				merged.add(new TaskSplitInterval(last.startOffset(), Math.max(last.endOffset(), interval.endOffset())));
-			}
-		}
-		return java.util.List.copyOf(merged);
-	}
-
-	private static long totalTaskSplitLength(java.util.List<TaskSplitInterval> intervals) {
-		long total = 0L;
-		for (TaskSplitInterval interval : intervals)
-			total = Math.addExact(total, interval.endOffset() - interval.startOffset());
-		return total;
+	private void applySplitIntervals(TaskSplitIntervalSet intervals) {
+		manualTaskSplitIntervals = new ArrayList<>(intervals.manual());
+		levelingTaskSplitIntervals = new ArrayList<>(intervals.levelingGenerated());
+		importedTaskSplitIntervals = new ArrayList<>(intervals.imported());
+		taskSplitIntervals = new ArrayList<>(intervals.intervals());
 	}
 
 	public java.util.List<TaskSplitInterval> getTaskSplitIntervals() {
@@ -2130,20 +2057,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void restoreTaskSplitIntervals(Object eventSource, java.util.List<TaskSplitInterval> intervals) {
-		taskSplitIntervals = new ArrayList<>(intervals);
-		taskSplitIntervals.sort(java.util.Comparator.comparingLong(TaskSplitInterval::startOffset));
-		manualTaskSplitIntervals = new ArrayList<>(taskSplitIntervals);
-		levelingTaskSplitIntervals = new ArrayList<>();
-		importedTaskSplitIntervals = new ArrayList<>();
+		applySplitIntervals(TaskSplitIntervalSet.of(intervals, java.util.List.of(), java.util.List.of()));
 	}
 
 	/** Restores work gaps imported from an external project file, separate from user and leveling edits. */
 	public void restoreImportedTaskSplitIntervals(java.util.List<TaskSplitInterval> intervals) {
 		initializeSplitProvenance();
-		importedTaskSplitIntervals = new ArrayList<>(intervals);
-		importedTaskSplitIntervals.sort(java.util.Comparator.comparingLong(TaskSplitInterval::startOffset));
-		taskSplitIntervals = new ArrayList<>(unionTaskSplitIntervals(manualTaskSplitIntervals,
-			levelingTaskSplitIntervals, importedTaskSplitIntervals));
+		applySplitIntervals(splitIntervals().withImported(intervals));
 	}
 
 	public java.util.List<TaskSplitInterval> getManualTaskSplitIntervals() {
@@ -2168,11 +2088,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void restoreTaskSplitProvenance(java.util.List<TaskSplitInterval> manual,
 		java.util.List<TaskSplitInterval> levelingGenerated, java.util.List<TaskSplitInterval> imported) {
-		manualTaskSplitIntervals = new ArrayList<>(manual);
-		levelingTaskSplitIntervals = new ArrayList<>(levelingGenerated);
-		importedTaskSplitIntervals = new ArrayList<>(imported);
-		taskSplitIntervals = new ArrayList<>(unionTaskSplitIntervals(manualTaskSplitIntervals,
-			levelingTaskSplitIntervals, importedTaskSplitIntervals));
+		applySplitIntervals(TaskSplitIntervalSet.of(manual, levelingGenerated, imported));
 	}
 
 	/** Restores the native MPO snapshot after MSPDI assignments have been reconstructed. */
