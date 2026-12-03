@@ -36,6 +36,7 @@ import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -57,6 +58,8 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
@@ -95,6 +98,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLightLaf;
@@ -6612,7 +6617,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		ByteArrayOutputStream saved = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(project, saved),
 				"MPO save rejected the hierarchy from the physical indent shortcuts");
-		Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		byte[] savedMpo = saved.toByteArray();
+		long persistedOutdentUid = persistedTaskUid(savedMpo, outdentUniqueId);
+		assertTrue(persistedOutdentUid > 0L, "the serialized task UID must be positive");
+		Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(savedMpo));
 		assertNotNull(taskNamed(reloaded, "Adjacent first"), "MPO reload lost the shortcut predecessor");
 		assertSame(taskNamed(reloaded, "Adjacent first"), taskNamed(reloaded, "Adjacent last").getWbsParentTask(),
 				"MPO reload lost the hierarchy from Alt+Shift+Right");
@@ -6621,8 +6629,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertSame(reloadedOutdent, taskNamed(reloaded, "Outline last child").getWbsParentTask(),
 				"MPO reload lost the trailing sibling reparented by Alt+Shift+Left");
 		assertEquals(outdentDisplayId, reloadedOutdent.getId(), "MPO reload changed the outdented task ID");
-		assertEquals(outdentUniqueId, reloadedOutdent.getUniqueId(), "MPO reload changed the outdented task identity");
+		assertEquals(persistedOutdentUid, reloadedOutdent.getUniqueId(),
+			"MPO reload changed the outdented task's serialized UID");
+		assertSame(reloadedOutdent, reloaded.findByUniqueId(persistedOutdentUid),
+			"the task-identity entry must identify the reloaded outdent target");
+	}
 
+	private static long persistedTaskUid(byte[] mpoArchive, long sourceUid) throws IOException {
+		JsonNode taskIdentities = null;
+		try (ZipInputStream archive = new ZipInputStream(new ByteArrayInputStream(mpoArchive))) {
+			ZipEntry entry;
+			while ((entry = archive.getNextEntry()) != null) {
+				if ("changes/task-identities.json".equals(entry.getName())) {
+					taskIdentities = new ObjectMapper().readTree(archive.readAllBytes());
+					break;
+				}
+			}
+		}
+		assertNotNull(taskIdentities, "the saved MPO must contain its task identity map");
+		JsonNode persistedUid = taskIdentities.get(Long.toString(sourceUid));
+		assertNotNull(persistedUid, "the MPO task identity map must contain source UID " + sourceUid);
+		assertTrue(persistedUid.isIntegralNumber() && persistedUid.canConvertToLong(),
+			"the serialized task UID must be an integer");
+		return persistedUid.longValue();
 	}
 
 	@Test
