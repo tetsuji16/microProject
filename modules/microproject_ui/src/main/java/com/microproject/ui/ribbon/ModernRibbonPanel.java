@@ -2174,22 +2174,24 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// Office collapses only as many command groups as necessary.  Replacing
 		// every group with a proxy wasted the available ribbon width and could leave
 		// a single lonely button visible.  Preserve the left-hand groups and replace
-		// trailing groups one at a time until the row fits.
+		// trailing groups one at a time until the row fits.  A group that declares a
+		// keep rank is kept on purpose, so before the first of them collapses, the
+		// remaining groups shed their secondary commands; otherwise a wide kept group
+		// would push another kept group's primary command off the ribbon.
+		boolean secondaryCommandsReduced = false;
 		for (int index : collapseOrder(tab.getBands())) {
 			if (availableBandWidth <= 0 || fitsInWidth(bandPanels, availableBandWidth, bandRow)) break;
+			if (!secondaryCommandsReduced && tab.getBands().get(index).getKeepRank() > 0) {
+				secondaryCommandsReduced = true;
+				bandPanels = reduceSecondaryCommands(bandRow, bandConstraints, tab.getBands(), presentations,
+					bandPanels, availableBandWidth);
+				if (fitsInWidth(bandPanels, availableBandWidth, bandRow)) break;
+			}
 			presentations.set(index, RibbonDensity.COLLAPSED);
 			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
 		}
-		// If a remaining primary group is still too wide, reduce only that group's
-		// secondary commands.  Never apply this to every group at once: that was
-		// the source of the row of icon-and-ellipsis placeholders.
-		for (int index = tab.getBands().size() - 1;
-			index >= 0 && availableBandWidth > 0 && !fitsInWidth(bandPanels, availableBandWidth, bandRow);
-			index--) {
-			if (presentations.get(index) == RibbonDensity.COLLAPSED) continue;
-			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
-			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
-		}
+		bandPanels = reduceSecondaryCommands(bandRow, bandConstraints, tab.getBands(), presentations,
+			bandPanels, availableBandWidth);
 		// At an extremely narrow width no direct group can remain usable.  Collapse
 		// the left-most group only as the final fallback; RibbonBandViewport keeps
 		// the resulting group menus reachable from the visible left edge.
@@ -2251,6 +2253,26 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			order.add(firstRanked, 0);
 		}
 		return order;
+	}
+
+	/**
+	 * If a remaining primary group is still too wide, reduce that group's secondary
+	 * commands, right to left, only until the row fits.  Never apply this to every
+	 * group at once: that was the source of the row of icon-and-ellipsis placeholders.
+	 */
+	private List<RibbonBandPanel> reduceSecondaryCommands(JPanel row, GridBagConstraints constraints,
+		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations,
+		List<RibbonBandPanel> bandPanels, int availableWidth) {
+		List<RibbonBandPanel> result = bandPanels;
+		for (int index = bands.size() - 1;
+			index >= 0 && availableWidth > 0 && !fitsInWidth(result, availableWidth, row);
+			index--) {
+			RibbonDensity current = presentations.get(index);
+			if (current == RibbonDensity.COLLAPSED || current == RibbonDensity.PRIORITY_COMPACT) continue;
+			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
+			result = rebuildBands(row, constraints, bands, presentations, result);
+		}
+		return result;
 	}
 
 	private static boolean fitsInWidth(List<RibbonBandPanel> bandPanels, int availableWidth, Container container) {
