@@ -450,7 +450,7 @@ $taskInformationVisualMethods = @(
   'robotCalendarOptionsRibbonRouteOpensUsableDialog',
   'robotChangeWorkingTimeProjectRibbonRouteOpensAndCancels',
   'robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix',
-  'robotCalendarCommandOpensUsableCalendarDialog',
+  'robotCalendarCommandSwitchesTheTopViewToCalendar',
   'robotNetworkAndWbsRibbonRoutesRenderTheirDedicatedViews',
   'calendarDependencyMarkerOpensTheLinkDialogAndCanRemoveTheLink',
   'timesheetRouteConstructsItsDedicatedSpreadsheet',
