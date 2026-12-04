@@ -157,6 +157,23 @@ class UpdateCheckerTest {
 	}
 
 	@Test
+	void noNetworkCheckStartsWhenTheRuntimeImageHasNoHttpTransport() throws Exception {
+		Path updates = Files.createDirectories(temporaryDirectory.resolve("updates"));
+		Path leftover = Files.createFile(updates.resolve("microProject-update-old.msi"));
+
+		Thread check = UpdateChecker.checkInBackground(new GlobalPreferences(), false, updates, () -> false);
+
+		assertNull(check, "a runtime image without java.net.http must not start an update check");
+		assertFalse(Files.exists(leftover), "leftover cleanup must still run without the HTTP transport");
+	}
+
+	@Test
+	void httpTransportIsAvailableInAFullJdk() {
+		assertTrue(UpdateChecker.isHttpTransportAvailable(),
+			"the JDK that runs the tests always provides java.net.http");
+	}
+
+	@Test
 	void cleanupDeletesEveryLeftoverInstallerFileRegardlessOfAge() throws Exception {
 		Path updates = Files.createDirectories(temporaryDirectory.resolve("updates"));
 		Path fresh = Files.createFile(updates.resolve("microProject-update-fresh.msi.part"));

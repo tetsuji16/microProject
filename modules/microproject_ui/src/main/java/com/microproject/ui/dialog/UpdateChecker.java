@@ -54,11 +54,18 @@ public final class UpdateChecker {
 	/** Name prefix of every file earlier versions wrote to the update folder. */
 	private static final String STAGED_FILE_PREFIX = "microProject-update-";
 
-	/** Shared HTTP client with connection timeout and manual redirect handling. */
-	private static final HttpClient HTTP = HttpClient.newBuilder()
-			.connectTimeout(Duration.ofMillis(TIMEOUT_MILLIS))
-			.followRedirects(HttpClient.Redirect.NEVER)
-			.build();
+	/**
+	 * Lazily created HTTP client. The client lives in a nested holder so that
+	 * loading {@link UpdateChecker} never links {@code java.net.http}: a packaged
+	 * runtime image built without that module must not fail class initialization
+	 * during startup. The update check is optional, startup is not.
+	 */
+	private static final class Transport {
+		static final HttpClient HTTP = HttpClient.newBuilder()
+				.connectTimeout(Duration.ofMillis(TIMEOUT_MILLIS))
+				.followRedirects(HttpClient.Redirect.NEVER)
+				.build();
+	}
 
 	private UpdateChecker() {
 	}
@@ -73,14 +80,34 @@ public final class UpdateChecker {
 		checkInBackground(preferences, isStoreDistribution(), stagingDirectory());
 	}
 
+	/** Whether this runtime image provides {@code java.net.http}; a jlink image may omit it. */
+	static boolean isHttpTransportAvailable() {
+		try {
+			Class.forName("java.net.http.HttpClient");
+			return true;
+		} catch (ClassNotFoundException | LinkageError unavailable) {
+			return false;
+		}
+	}
+
 	/**
 	 * Testable variant. Returns the started check thread, or null when no network
-	 * request is made (Store distribution, preference off, development build, headless).
+	 * request is made (Store distribution, preference off, runtime image without
+	 * java.net.http, development build, headless).
 	 */
 	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory) {
+		return checkInBackground(preferences, store, leftoverDirectory, UpdateChecker::isHttpTransportAvailable);
+	}
+
+	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory,
+			java.util.function.BooleanSupplier httpTransportAvailable) {
 		cleanupStaleArtifacts(leftoverDirectory);
 		if (store) return null;
 		if (preferences == null || !preferences.isCheckForUpdates()) return null;
+		if (!httpTransportAvailable.getAsBoolean()) {
+			logger.fine("Skipping update check: this runtime image has no java.net.http module");
+			return null;
+		}
 		if (!isUpdateCheckEnabled()) {
 			logger.fine("Skipping update check for a local development build");
 			return null;
@@ -94,7 +121,7 @@ public final class UpdateChecker {
 				if (current == null || isNewer(latest.trim(), current.trim())) {
 					SwingUtilities.invokeLater(() -> offerUpgrade(current, latest.trim()));
 				}
-			} catch (Exception e) {
+			} catch (Exception | LinkageError e) {
 				logger.log(Level.FINE, "Update check skipped", e);
 			}
 		});
@@ -114,12 +141,16 @@ public final class UpdateChecker {
 			SwingUtilities.invokeLater(() -> Alert.warn(UsabilityStrings.text("update.developmentBuild")));
 			return;
 		}
+		if (!isHttpTransportAvailable()) {
+			SwingUtilities.invokeLater(() -> Alert.warn(UsabilityStrings.text("update.checkFailed")));
+			return;
+		}
 		Thread.ofPlatform().name("update-check-now").daemon(true).start(() -> {
 			final String current = VersionUtils.getVersion();
 			String latest = null;
 			try {
 				latest = fetchLatestVersion();
-			} catch (Exception e) {
+			} catch (Exception | LinkageError e) {
 				logger.log(Level.FINE, "Manual update check failed", e);
 			}
 			final String found = latest == null ? null : latest.trim();
@@ -158,7 +189,7 @@ public final class UpdateChecker {
 	 * Sends an HTTP request with a deadline, converting common exceptions to IOExceptions.
 	 */
 	private static <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler, Duration deadline) throws IOException {
-		java.util.concurrent.CompletableFuture<HttpResponse<T>> future = HTTP.sendAsync(request, handler);
+		java.util.concurrent.CompletableFuture<HttpResponse<T>> future = Transport.HTTP.sendAsync(request, handler);
 		try {
 			return future.get(deadline.toMillis(), TimeUnit.MILLISECONDS);
 		} catch (TimeoutException e) {
