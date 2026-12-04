@@ -130,39 +130,68 @@ class EditorSelectionBehaviorTest {
 	}
 
 	@Test
-	void cancelledReconversionRestoresTheTextAnImeDoesNotCommitBack() throws Exception {
+	void aDroppedCompositionRestoresTheTextAndReportsTheDecline() throws Exception {
 		JTextField[] field = new JTextField[1];
-		int[] started = new int[1];
+		WindowsImeReconversion.CancelGuard[] guard = new WindowsImeReconversion.CancelGuard[1];
+		int[] reconverted = new int[1];
+		int[] declined = new int[1];
 		SwingUtilities.invokeAndWait(() -> {
 			field[0] = new JTextField("abc");
-			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 1, 3, () -> started[0]++));
+			guard[0] = new WindowsImeReconversion.CancelGuard(field[0], "abc", 1, 3, () -> reconverted[0]++, () -> declined[0]++);
+			field[0].addInputMethodListener(guard[0]);
 			field[0].select(1, 3);
 			field[0].dispatchEvent(imeEvent(field[0], "x", 0));
 			assertEquals("ax", field[0].getText(), "the composition replaces the selection");
-			assertEquals(1, started[0], "the first composition event must end the request timeout");
+			assertTrue(guard[0].isComposing(), "an open composition is what the request settles on");
+			assertEquals(0, reconverted[0], "an open composition is not a finished reconversion");
+			assertEquals(0, declined[0]);
 			field[0].dispatchEvent(imeEvent(field[0], null, 0));
 		});
 		SwingUtilities.invokeAndWait(() -> {
 			assertEquals("abc", field[0].getText());
 			assertEquals("bc", field[0].getSelectedText());
-			assertEquals(1, started[0], "later events must not report a new start");
+			assertEquals(0, reconverted[0]);
+			assertEquals(1, declined[0], "a composition the IME drops must be reported as a decline");
 		});
 	}
 
 	@Test
 	void committedReconversionKeepsTheCommittedText() throws Exception {
 		JTextField[] field = new JTextField[1];
-		int[] started = new int[1];
+		int[] reconverted = new int[1];
+		int[] declined = new int[1];
 		SwingUtilities.invokeAndWait(() -> {
 			field[0] = new JTextField("abc");
-			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 0, 3, () -> started[0]++));
+			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 0, 3, () -> reconverted[0]++, () -> declined[0]++));
 			field[0].selectAll();
 			field[0].dispatchEvent(imeEvent(field[0], "x", 0));
 			field[0].dispatchEvent(imeEvent(field[0], "y", 1));
-			assertEquals(1, started[0], "a commit without a composition event must also end the timeout");
-			field[0].dispatchEvent(imeEvent(field[0], null, 0));
 		});
-		SwingUtilities.invokeAndWait(() -> assertEquals("y", field[0].getText()));
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("y", field[0].getText());
+			assertEquals(1, reconverted[0], "a commit that changed the text ends the request as a reconversion");
+			assertEquals(0, declined[0]);
+		});
+	}
+
+	@Test
+	void committedOriginalTextIsASilentDecline() throws Exception {
+		JTextField[] field = new JTextField[1];
+		int[] reconverted = new int[1];
+		int[] declined = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			field[0] = new JTextField("abc");
+			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 0, 3, () -> reconverted[0]++, () -> declined[0]++));
+			field[0].selectAll();
+			// An IME that accepts the request and commits the same text back has not
+			// reconverted anything; the request must stay armed for the timeout.
+			field[0].dispatchEvent(imeEvent(field[0], "abc", 3));
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("abc", field[0].getText());
+			assertEquals(0, reconverted[0], "committing the original text is not proof of a reconversion");
+			assertEquals(0, declined[0], "the decline is reported by the request timeout, not the guard");
+		});
 	}
 
 	private static java.awt.event.InputMethodEvent imeEvent(JTextField field, String text, int committed) {
