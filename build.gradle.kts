@@ -758,6 +758,7 @@ val windowsRuntimeModules = listOf(
     "java.logging",
     "java.management",
     "java.naming",
+    "java.net.http",
     "java.prefs",
     "java.scripting",
     "java.sql",
