@@ -19,6 +19,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import javax.imageio.ImageIO;
@@ -296,12 +298,20 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			return focus instanceof JTextField field && RECONVERSION_TEXT.equals(field.getSelectedText());
 		}, "could not physically select the existing Japanese text in the active spreadsheet editor");
-		if (com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive()) {
-			assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0]);
-			return;
-		}
+		// The desktop decides the oracle by the result of the physical request, not by the
+		// keyboard layout alone: a host can expose a Japanese layout whose IME declines the
+		// reconversion, and the product must then report that and keep the text (#1809).
 		robot.keyPress(KeyEvent.VK_CONVERT);
 		robot.keyRelease(KeyEvent.VK_CONVERT);
+		Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"),
+			"ime-reconversion.txt");
+		Files.createDirectories(evidence.getParent());
+		List<String> candidates = new ArrayList<>();
+		if (awaitReconversionStarted(document[0])) {
+			assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0], candidates);
+			Files.writeString(evidence, "reconverted: " + String.join(", ", candidates) + System.lineSeparator());
+			return;
+		}
 		String expected = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
 		GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "editor-route unsupported IME feedback did not appear in the document status bar");
 		assertUnsupportedReconversionKeptText(task, sheets[0], cell, "editor route");
@@ -321,6 +331,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
 		SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
+		Files.writeString(evidence, "unsupported: both routes kept " + RECONVERSION_TEXT + System.lineSeparator());
 	}
 
 	@Test
@@ -433,7 +444,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 
 	private static final String RECONVERSION_TEXT = "東京";
 
-	private static void assertImeReconversionJourney(Robot robot, NormalTask task, SpreadSheet sheet, int[] cell, Rectangle bounds) throws Exception {
+	private static void assertImeReconversionJourney(Robot robot, NormalTask task, SpreadSheet sheet, int[] cell, Rectangle bounds,
+			List<String> candidates) throws Exception {
 		java.awt.im.InputContext context = sheet.getInputContext();
 		boolean wasOpen = context.isCompositionEnabled();
 		try {
@@ -449,7 +461,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			pressKey(robot, KeyEvent.VK_END);
 			robot.keyRelease(KeyEvent.VK_SHIFT);
 			pressKey(robot, KeyEvent.VK_CONVERT);
-			assertReconversionCommitsWithUndo(robot, task, sheet, cell, "editor route");
+			assertReconversionCommitsWithUndo(robot, task, sheet, cell, "editor route", candidates);
 
 			// Route 2: Convert on a selected, non-editing cell, cancelled and then committed.
 			java.awt.Point origin = sheet.getLocationOnScreen();
@@ -466,14 +478,15 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "physical Escape did not end cell editing");
 			pressKey(robot, KeyEvent.VK_CONVERT);
 			GuiAcceptanceSupport.await(sheet::isEditing, "cell route: second Convert did not start editing");
-			assertReconversionCommitsWithUndo(robot, task, sheet, cell, "cell route");
+			assertReconversionCommitsWithUndo(robot, task, sheet, cell, "cell route", candidates);
 		} finally {
 			context.setCompositionEnabled(wasOpen);
 		}
 	}
 
 	/** Selects the next candidate, commits it, and proves model, rendered value and Undo/Redo. */
-	private static void assertReconversionCommitsWithUndo(Robot robot, NormalTask task, SpreadSheet sheet, int[] cell, String route) throws Exception {
+	private static void assertReconversionCommitsWithUndo(Robot robot, NormalTask task, SpreadSheet sheet, int[] cell, String route,
+			List<String> candidates) throws Exception {
 		awaitComposition(true, route + ": Convert did not start a composition");
 		pressKey(robot, KeyEvent.VK_SPACE);
 		robot.delay(500);
@@ -482,6 +495,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		String[] committed = new String[1];
 		SwingUtilities.invokeAndWait(() -> committed[0] = ((JTextField) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()).getText());
 		assertTrue(!committed[0].isEmpty() && !RECONVERSION_TEXT.equals(committed[0]), route + ": the next candidate was not committed: " + committed[0]);
+		candidates.add(committed[0]);
 		pressKey(robot, KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), route + ": Enter did not end cell editing");
 		GuiAcceptanceSupport.await(() -> committed[0].equals(task.getName()), route + ": the committed candidate did not reach the model");
@@ -501,6 +515,20 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			robot.delay(400);
 		}
 		awaitComposition(false, "Escape did not end the composition");
+	}
+
+	/** Waits for the physical Convert to start a composition or to report that the IME declined it. */
+	private static boolean awaitReconversionStarted(DocumentFrame document) throws Exception {
+		String unsupported = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(6);
+		while (System.nanoTime() < deadline) {
+			if (isEditorComposing())
+				return true;
+			if (unsupported.equals(statusMessage(document)))
+				return false;
+			Thread.sleep(50);
+		}
+		throw new AssertionError("Convert neither started a composition nor reported unsupported IME feedback");
 	}
 
 	private static void awaitComposition(boolean active, String failure) throws Exception {
