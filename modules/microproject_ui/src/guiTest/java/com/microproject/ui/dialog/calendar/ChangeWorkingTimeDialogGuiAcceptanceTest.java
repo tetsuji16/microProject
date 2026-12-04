@@ -32,7 +32,6 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.TimeZone;
@@ -186,7 +185,7 @@ class ChangeWorkingTimeDialogGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> fileChooser.setSelectedFile(importFixture.toFile()));
 		click(robot, findChooserApprove(approvedChooser));
 		GuiAcceptanceSupport.await(() -> visibleFileChooser() == null, "calendar import approval did not close the chooser");
-		long importedDate = LocalDate.of(2026, 10, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+		long importedDate = LocalDate.of(2026, 10, 5).atStartOfDay(DateTime.calendarInstance().getTimeZone().toZoneId()).toInstant().toEpochMilli();
 		GuiAcceptanceSupport.await(() -> containsNonWorkingException(importedDate),
 			"approved CSV import did not add October 5 as a non-working exception");
 		assertEquals(exceptionsBefore[0] + 1, exceptionCount(),
