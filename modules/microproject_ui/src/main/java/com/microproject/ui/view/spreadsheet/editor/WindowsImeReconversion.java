@@ -43,6 +43,7 @@ final class WindowsImeReconversion {
 	private static final long MSG_MESSAGE_OFFSET = 8;
 	/** RECONVERTSTRING: eight DWORDs followed by the UTF-16 string. */
 	private static final int RECONVERT_HEADER_SIZE = 32;
+	/** Covers the message hook, the IMM32 call and the IME's first composition event. */
 	private static final int REQUEST_TIMEOUT_MILLIS = 2000;
 
 	private record Request(JTextComponent editor, String text, int start, int end, Runnable onFailure, Timer timeout) { }
@@ -93,7 +94,7 @@ final class WindowsImeReconversion {
 		Request request = new Request(editor, text, start, end, onFailure, timeout);
 		timeout.addActionListener(event -> finish(request, true));
 		pending.set(request);
-		activeGuard = new CancelGuard(editor, text, start, end);
+		activeGuard = new CancelGuard(editor, text, start, end, () -> finish(request, false));
 		editor.addInputMethodListener(activeGuard);
 		try {
 			long focus = focusedWindowOfThisProcess();
@@ -167,7 +168,12 @@ final class WindowsImeReconversion {
 					message.set(ValueLayout.JAVA_INT, MSG_MESSAGE_OFFSET, WM_NULL);
 					boolean started = startOnToolkitThread(request, message.get(ValueLayout.JAVA_LONG, 0));
 					unhook();
-					SwingUtilities.invokeLater(() -> finish(request, !started));
+					// A TRUE result only means the IME accepted the request; the
+					// composition is proven by its InputMethodEvent. Keep the timeout
+					// armed until CancelGuard sees that event, so a silent decline is
+					// still reported instead of doing nothing (#1826).
+					if (!started)
+						SwingUtilities.invokeLater(() -> finish(request, true));
 				}
 			}
 		} catch (Throwable failure) {
@@ -229,20 +235,34 @@ final class WindowsImeReconversion {
 		private final String text;
 		private final int start;
 		private final int end;
+		private final Runnable onCompositionStarted;
 		private boolean composing;
+		private boolean started;
 
-		CancelGuard(JTextComponent editor, String text, int start, int end) {
+		CancelGuard(JTextComponent editor, String text, int start, int end, Runnable onCompositionStarted) {
 			this.editor = editor;
 			this.text = text;
 			this.start = start;
 			this.end = end;
+			this.onCompositionStarted = onCompositionStarted;
+		}
+
+		/** Reports the first proof that the IME accepted the reconversion, exactly once. */
+		private void reportStarted() {
+			if (started)
+				return;
+			started = true;
+			onCompositionStarted.run();
 		}
 
 		@Override
 		public void inputMethodTextChanged(InputMethodEvent event) {
 			if (event.getCommittedCharacterCount() > 0) {
 				editor.removeInputMethodListener(this);
+				// A commit is also proof that the IME accepted the reconversion.
+				reportStarted();
 			} else if (ImeTextInputSupport.isComposing(event)) {
+				reportStarted();
 				composing = true;
 			} else if (composing) {
 				editor.removeInputMethodListener(this);

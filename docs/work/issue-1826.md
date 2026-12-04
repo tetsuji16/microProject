@@ -8,38 +8,42 @@ Baseline working tree: clean apart from untracked scratch files
 
 ## Goal and scope
 
-Make the two full-suite failures deterministic without changing product code:
-the native title-bar close click must verify the pointer before dispatch, and
-the IME reconversion probe must press Convert with the IME closed so the
-product's explicit reopen route runs.
+Make the two full-suite failures deterministic: the native title-bar close
+click verifies the pointer before dispatch, the IME probe presses Convert with
+the IME closed, and a reconversion that the IME accepts but never starts is
+reported instead of silently doing nothing.
 
-Out of scope: reconversion product behavior (#991, #1809), the separate IME
-job (#1800), and the one-off failures seen only in the earlier run.
+Out of scope: reconversion product behavior beyond the missing report (#991,
+#1809), the separate IME job (#1800), and the one-off monkey stall.
 Blockers: none.
 
 ## Acceptance
 
 | ID | Required result/evidence | State | Evidence |
 |---|---|---|---|
-| A1 | `clickNativeTitleButton` reads the button bounds again and verifies the pointer is inside before pressing | Pass | `clickComponent` reuse; `DefaultFrameManagerGuiAcceptanceTest` passed |
-| A2 | The reconversion probe closes the IME, then observes a composition or the unsupported message, and restores the IME state | Pass | `CanonicalProjectWindowGuiAcceptanceTest` passed; `ime-reconversion.txt` = `reconverted: トウキョウ, トウキョウ` |
-| A3 | Both classes pass together; product code unchanged | Pass | `guiTest` run 2026-12-04; `git diff --stat origin/master -- 'modules/*/src/main'` empty |
-| A4 | Full GUI suite on the branch no longer fails these two tests | Pending | |
-| A5 | PR `build` and `GUI acceptance` | Pending | |
+| A1 | `clickNativeTitleButton` verifies the pointer and re-reads the bounds before pressing | Pass | full run 47347321562: `DefaultFrameManagerGuiAcceptanceTest` passed |
+| A2 | The reconversion probe closes the IME, then observes a composition or the unsupported message | Pass | `japaneseIme=true; compositionEnabled=true` diagnostic proved the request reached the product |
+| A3 | A `TRUE` IMM32 result without a composition event reports the unsupported message and keeps the text | Pass | `WindowsImeReconversion` timeout stays armed; `EditorSelectionBehaviorTest` passed |
+| A4 | Both classes pass together | Pass | local `guiTest` 2026-12-04 |
+| A5 | Full GUI suite on the branch no longer fails these two tests | Pending | second dispatch |
+| A6 | PR `build` and `GUI acceptance` | Pending | |
 
 ## Current slice
 
-**Implemented:** the title-button click uses the hover-verified click helper;
-the reconversion probe owns the IME open state and reports its state if the
-probe observes neither outcome.
+**Implemented:** hover-verified title-button clicks, a closed-IME probe with
+state diagnostics, and the timeout that survives an accepted-but-silent
+reconversion request.
 
-**Then:** dispatch the full GUI suite on this branch and record the result.
+**Then:** dispatch the full suite again and record both classes.
 
 ## Remaining blockers
 
-- Full-suite evidence and PR checks.
+- Full-suite evidence for the IME fix and the PR checks.
 
 ## Latest evidence
 
-- `./gradlew.bat :microproject_ui:guiTest --tests "com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest" --tests "com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest" -PguiTestLocale=ja -PguiTestUiScale=1.0 --max-workers=1` → BUILD SUCCESSFUL.
-- `git diff --check` → empty.
+- Full run 47347321562 (`a33d900c2`): frame test passed; IME failed with
+  `japaneseIme=true; compositionEnabled=true; editing=true; status='準備完了'`,
+  proving the request reached the product and the silent-success path.
+- `./gradlew.bat :microproject_ui:test --tests "...EditorSelectionBehaviorTest"` → BUILD SUCCESSFUL.
+- `./gradlew.bat :microproject_ui:guiTest --tests "...CanonicalProjectWindowGuiAcceptanceTest"` → BUILD SUCCESSFUL; `ime-reconversion.txt` = `reconverted: トウキョウ, トウキョウ`.

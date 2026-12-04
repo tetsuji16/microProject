@@ -132,29 +132,34 @@ class EditorSelectionBehaviorTest {
 	@Test
 	void cancelledReconversionRestoresTheTextAnImeDoesNotCommitBack() throws Exception {
 		JTextField[] field = new JTextField[1];
+		int[] started = new int[1];
 		SwingUtilities.invokeAndWait(() -> {
 			field[0] = new JTextField("abc");
-			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 1, 3));
+			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 1, 3, () -> started[0]++));
 			field[0].select(1, 3);
 			field[0].dispatchEvent(imeEvent(field[0], "x", 0));
 			assertEquals("ax", field[0].getText(), "the composition replaces the selection");
+			assertEquals(1, started[0], "the first composition event must end the request timeout");
 			field[0].dispatchEvent(imeEvent(field[0], null, 0));
 		});
 		SwingUtilities.invokeAndWait(() -> {
 			assertEquals("abc", field[0].getText());
 			assertEquals("bc", field[0].getSelectedText());
+			assertEquals(1, started[0], "later events must not report a new start");
 		});
 	}
 
 	@Test
 	void committedReconversionKeepsTheCommittedText() throws Exception {
 		JTextField[] field = new JTextField[1];
+		int[] started = new int[1];
 		SwingUtilities.invokeAndWait(() -> {
 			field[0] = new JTextField("abc");
-			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 0, 3));
+			field[0].addInputMethodListener(new WindowsImeReconversion.CancelGuard(field[0], "abc", 0, 3, () -> started[0]++));
 			field[0].selectAll();
 			field[0].dispatchEvent(imeEvent(field[0], "x", 0));
 			field[0].dispatchEvent(imeEvent(field[0], "y", 1));
+			assertEquals(1, started[0], "a commit without a composition event must also end the timeout");
 			field[0].dispatchEvent(imeEvent(field[0], null, 0));
 		});
 		SwingUtilities.invokeAndWait(() -> assertEquals("y", field[0].getText()));

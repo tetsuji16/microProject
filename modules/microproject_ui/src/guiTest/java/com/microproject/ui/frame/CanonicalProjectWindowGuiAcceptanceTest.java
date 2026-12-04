@@ -330,6 +330,9 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			robot.keyRelease(KeyEvent.VK_ESCAPE);
 			GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
 			SwingUtilities.invokeAndWait(() -> document[0].showStatusMessage(""));
+			// The failed request may have opened the IME; route 2 must start from the
+			// same closed state so the physical Convert reaches the spreadsheet.
+			context.setCompositionEnabled(false);
 			robot.keyPress(KeyEvent.VK_CONVERT);
 			robot.keyRelease(KeyEvent.VK_CONVERT);
 			GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
