@@ -67,7 +67,7 @@ class CalendarExceptionImporterTest {
 		WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
 		LocalDate holiday = LocalDate.of(2026, 5, 6);
 
-		assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday));
+		assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday)));
 		assertFalse(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday)).isWorking());
 	}
 
@@ -79,7 +79,7 @@ class CalendarExceptionImporterTest {
 			WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
 			LocalDate holiday = LocalDate.of(2026, 5, 6);
 
-			assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday));
+			assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday)));
 
 			assertFalse(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday)).isWorking());
 			assertTrue(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday.minusDays(1))).isWorking());
