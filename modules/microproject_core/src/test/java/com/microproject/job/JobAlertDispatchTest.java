@@ -6,12 +6,13 @@
 package com.microproject.job;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.SwingUtilities;
 
@@ -60,9 +61,11 @@ class JobAlertDispatchTest {
 	void nonWaitingDispatchReturnsTheDefaultAndStillSchedulesOnTheEdt() throws InterruptedException {
 		CountDownLatch dispatched = new CountDownLatch(1);
 		AtomicBoolean ranOnEdt = new AtomicBoolean();
+		AtomicReference<Thread> alertThread = new AtomicReference<>();
 
 		String result = Job.dispatchAlert(() -> {
 			ranOnEdt.set(SwingUtilities.isEventDispatchThread());
+			alertThread.set(Thread.currentThread());
 			dispatched.countDown();
 			return "later";
 		}, false, "default");
@@ -70,6 +73,6 @@ class JobAlertDispatchTest {
 		assertEquals("default", result);
 		assertTrue(dispatched.await(2, TimeUnit.SECONDS));
 		assertTrue(ranOnEdt.get());
-		assertFalse(SwingUtilities.isEventDispatchThread());
+		assertNotSame(Thread.currentThread(), alertThread.get(), "the alert must not run on the calling thread");
 	}
 }

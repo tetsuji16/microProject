@@ -457,15 +457,31 @@ class CriticalChainServiceTest {
 
 	@Test
 	void resourceBufferRemainingWorkUsesGreenAmberRedThresholds() {
-		assertEquals(CriticalChainService.BufferStatus.GREEN,
-			new CriticalChainService.Buffer(100L, 0L, 100L, 0D, CriticalChainService.BufferStatus.GREEN,
-				CriticalChainService.BufferKind.RESOURCE).status());
-		assertEquals(CriticalChainService.BufferStatus.AMBER,
-			new CriticalChainService.Buffer(100L, 50L, 50L, 0.5D, CriticalChainService.BufferStatus.AMBER,
-				CriticalChainService.BufferKind.RESOURCE).status());
-		assertEquals(CriticalChainService.BufferStatus.RED,
-			new CriticalChainService.Buffer(100L, 100L, 0L, 1D, CriticalChainService.BufferStatus.RED,
-				CriticalChainService.BufferKind.RESOURCE).status());
+		Fixture fixture = fixture();
+		ResourceImpl amber = fixture.resource().getResourcePool().newResourceInstance();
+		amber.setName("Amber engineer");
+		ResourceImpl red = fixture.resource().getResourcePool().newResourceInstance();
+		red.setName("Red engineer");
+		double[] progress = { 0D, 0.5D, 1D };
+		ResourceImpl[] resources = { fixture.resource(), amber, red };
+		for (int i = 0; i < resources.length; i++) {
+			NormalTask task = task(fixture.project(), "Resource buffer " + i);
+			AssignmentService.getInstance().newAssignment(task, resources[i], 1D, 0L, this);
+			task.setPercentComplete(progress[i]);
+		}
+		CriticalChainService.Analysis analysis = new CriticalChainService().preview(fixture.project(), List.of(resources));
+		CriticalChainService.Buffer green = analysis.resourceBuffers().get(Long.valueOf(fixture.resource().getUniqueId()));
+		CriticalChainService.Buffer amberBuffer = analysis.resourceBuffers().get(Long.valueOf(amber.getUniqueId()));
+		CriticalChainService.Buffer redBuffer = analysis.resourceBuffers().get(Long.valueOf(red.getUniqueId()));
+		assertNotNull(green);
+		assertNotNull(amberBuffer);
+		assertNotNull(redBuffer);
+		assertEquals(CriticalChainService.BufferStatus.GREEN, green.status());
+		assertEquals(CriticalChainService.BufferStatus.AMBER, amberBuffer.status());
+		assertEquals(CriticalChainService.BufferStatus.RED, redBuffer.status());
+		assertEquals(green.plannedMillis(), green.remainingMillis());
+		assertEquals(0L, redBuffer.remainingMillis());
+		assertTrue(amberBuffer.remainingMillis() > 0L && amberBuffer.remainingMillis() < amberBuffer.plannedMillis());
 	}
 
 	@Test

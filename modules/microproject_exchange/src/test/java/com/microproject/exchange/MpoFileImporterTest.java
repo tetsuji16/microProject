@@ -6553,7 +6553,9 @@ class MpoFileImporterTest {
 	void updateProjectRequestStateSurvivesMpoRoundTrip() throws Exception {
 		Project original = projectForRoundTrip();
 		Task task = firstTask(original);
+		original.setStatusDate(task.getStart());
 		boolean statusDateWasSet = original.isStatusDateSet();
+		assertTrue(statusDateWasSet, "the explicit Status Date must be set so the check below always runs");
 		long originalStatusDate = original.getStatusDate();
 		long statusDate = task.getEnd() + 86_400_000L;
 		UpdateProjectRequest request = new UpdateProjectRequest(statusDate, true, false, true);
@@ -6566,8 +6568,9 @@ class MpoFileImporterTest {
 			"Update Project uses its target date without changing the project Status Date setting");
 		assertEquals(statusDateWasSet, restored.isStatusDateSet(),
 			"MPO reload must preserve the unchanged Status Date setting");
-		if (statusDateWasSet)
-			assertEquals(originalStatusDate, restored.getStatusDate());
+		assertEquals(originalStatusDate, original.getStatusDate(),
+			"Update Project must not move the project Status Date");
+		assertEquals(originalStatusDate, restored.getStatusDate());
 		assertEquals(1D, firstTask(restored).getPercentComplete(), 0.00001D,
 			"Update Project actual progress must survive MPO reload");
 	}

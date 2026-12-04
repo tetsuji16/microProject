@@ -24,7 +24,9 @@
 package com.microproject.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.text.ParsePosition;
 import java.util.Date;
@@ -51,8 +53,8 @@ class FullWidthInputTest {
 	@Test
 	void isNullSafeAndReturnsSameInstanceWhenUnchanged() {
 		assertNull(FullWidthInput.normalize(null));
-		String plain = "3d";
-		assertEquals(plain, FullWidthInput.normalize(plain));
+		String plain = new String("3d");
+		assertSame(plain, FullWidthInput.normalize(plain));
 	}
 
 	@Test
@@ -73,9 +75,20 @@ class FullWidthInputTest {
 	@Test
 	void specialDateParsesFullWidth() {
 		java.text.DateFormat format = SpecialDateFormat.getSpecialInstance();
-		Date half = format.parse("2026/11/12 9:00", new ParsePosition(0));
-		Date full = format.parse("２０２６／１１／１２　９：００", new ParsePosition(0));
-		assertEquals(half, full);
+		// Format with the same instance so the text matches the running locale's date pattern.
+		Date expected = new Date(1794474000000L);
+		String halfText = format.format(expected);
+		Date half = format.parse(halfText, new ParsePosition(0));
+		Date full = format.parse(toFullWidth(halfText), new ParsePosition(0));
+		assertEquals(expected, half, "the half-width date must parse");
+		assertEquals(expected, full);
+	}
+
+	private static String toFullWidth(String text) {
+		StringBuilder out = new StringBuilder(text.length());
+		for (char c : text.toCharArray())
+			out.append(c == ' ' ? '\u3000' : c >= '!' && c <= '~' ? (char) (c + 0xFEE0) : c);
+		return out.toString();
 	}
 
 	private static Object parse(DurationFormat format, String text) {
