@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import com.microproject.field.InvalidFormulaException;
 import com.microproject.formula.Formula;
 import com.microproject.formula.FormulaFactory;
+import com.microproject.formula.builtin.BaselineTaskFormula;
+import com.microproject.formula.builtin.CriticalTaskFormula;
+import com.microproject.formula.builtin.DeadlineTaskFormula;
+import com.microproject.formula.builtin.ExternalTaskFormula;
+import com.microproject.formula.builtin.MilestoneTaskFormula;
 import com.microproject.formula.builtin.NonCriticalTaskFormula;
 import com.microproject.formula.builtin.NormalTaskFormula;
 import com.microproject.formula.builtin.SubprojectTaskFormula;
@@ -79,19 +84,111 @@ class FormulaCatalogConfigurationTest {
 	}
 
 	@Test
-	void formulaCatalogLoadsBuiltinTaskFormulasByFqcnPart2() {
-		Formula nonCritical = FormulaFactory.addNormal(
-				"com.microproject.formula.builtin.NonCriticalTaskFormula", "test");
+	void formulaCatalogLoadsBuiltinTaskFormulasByFqcn() {
+		// Verify each builtin task formula FQCN from view.xml loads as a Formula subclass
+		Formula baseline = FormulaFactory.addNormal("com.microproject.formula.builtin.BaselineTaskFormula", "test");
+		Formula critical = FormulaFactory.addNormal("com.microproject.formula.builtin.CriticalTaskFormula", "test");
+		Formula deadline = FormulaFactory.addNormal("com.microproject.formula.builtin.DeadlineTaskFormula", "test");
+		Formula external = FormulaFactory.addNormal("com.microproject.formula.builtin.ExternalTaskFormula", "test");
+		Formula milestone = FormulaFactory.addNormal("com.microproject.formula.builtin.MilestoneTaskFormula", "test");
+		Formula nonCritical = FormulaFactory.addNormal("com.microproject.formula.builtin.NonCriticalTaskFormula", "test");
 		Formula normal = FormulaFactory.addNormal("com.microproject.formula.builtin.NormalTaskFormula", "test");
 		Formula subproject = FormulaFactory.addNormal("com.microproject.formula.builtin.SubprojectTaskFormula", "test");
 		Formula summary = FormulaFactory.addNormal("com.microproject.formula.builtin.SummaryTaskFormula", "test");
 		Formula trueFormula = FormulaFactory.addNormal("com.microproject.formula.builtin.TrueFormula", "test");
 
+		assertNotNull(baseline, "BaselineTaskFormula must load");
+		assertNotNull(critical, "CriticalTaskFormula must load");
+		assertNotNull(deadline, "DeadlineTaskFormula must load");
+		assertNotNull(external, "ExternalTaskFormula must load");
+		assertNotNull(milestone, "MilestoneTaskFormula must load");
+		assertNotNull(nonCritical, "NonCriticalTaskFormula must load");
+		assertNotNull(normal, "NormalTaskFormula must load");
+		assertNotNull(subproject, "SubprojectTaskFormula must load");
+		assertNotNull(summary, "SummaryTaskFormula must load");
+		assertNotNull(trueFormula, "TrueFormula must load");
+
+		// Verify concrete types
+		assertEquals(BaselineTaskFormula.class, baseline.getClass());
+		assertEquals(CriticalTaskFormula.class, critical.getClass());
+		assertEquals(DeadlineTaskFormula.class, deadline.getClass());
+		assertEquals(ExternalTaskFormula.class, external.getClass());
+		assertEquals(MilestoneTaskFormula.class, milestone.getClass());
 		assertEquals(NonCriticalTaskFormula.class, nonCritical.getClass());
 		assertEquals(NormalTaskFormula.class, normal.getClass());
 		assertEquals(SubprojectTaskFormula.class, subproject.getClass());
 		assertEquals(SummaryTaskFormula.class, summary.getClass());
 		assertEquals(TrueFormula.class, trueFormula.getClass());
+	}
+
+	@Test
+	void baselineTaskFormulaPredicateMatchesNormalAndSummary() {
+		BaselineTaskFormula formula = new BaselineTaskFormula();
+
+		// Normal task (not summary, not milestone, not external)
+		NormalTask normalTask = createNormalTask();
+		assertTrue(formula.evaluateTask(normalTask), "normal task matches");
+
+		// Summary task (has children)
+		NormalTask summaryTask = createNormalTask();
+		NormalTask child = createNormalTask();
+		summaryTask.setWbsChildrenNodes(java.util.Collections.singletonList(com.microproject.node.NodeFactory.getInstance().createNode(child)));
+		assertTrue(formula.evaluateTask(summaryTask), "summary task matches");
+	}
+
+	@Test
+	void criticalTaskFormulaPredicateMatchesNormalAndCritical() {
+		CriticalTaskFormula formula = new CriticalTaskFormula();
+
+		// Normal non-critical task (default state) - ensure slack > threshold
+		com.microproject.options.CalculationOption.getInstance().setCriticalSlackThreshold(-1L);
+		NormalTask normalNonCriticalTask = createNormalTask();
+		assertTrue(!formula.evaluateTask(normalNonCriticalTask), "normal non-critical task does not match");
+
+		// Summary task (not normal, so not critical even if conditions met)
+		NormalTask summaryTask = createNormalTask();
+		NormalTask child = createNormalTask();
+		summaryTask.setWbsChildrenNodes(java.util.Collections.singletonList(com.microproject.node.NodeFactory.getInstance().createNode(child)));
+		assertTrue(!formula.evaluateTask(summaryTask), "summary task does not match");
+	}
+
+	@Test
+	void deadlineTaskFormulaPredicateMatchesNonzeroDeadline() {
+		DeadlineTaskFormula formula = new DeadlineTaskFormula();
+
+		NormalTask taskWithDeadline = createNormalTask();
+		taskWithDeadline.setDeadline(1000L);
+		assertTrue(formula.evaluateTask(taskWithDeadline), "task with deadline matches");
+
+		NormalTask taskWithoutDeadline = createNormalTask();
+		taskWithoutDeadline.setDeadline(0L);
+		assertTrue(!formula.evaluateTask(taskWithoutDeadline), "task without deadline does not match");
+	}
+
+	@Test
+	void externalTaskFormulaPredicateMatchesExternal() {
+		ExternalTaskFormula formula = new ExternalTaskFormula();
+
+		NormalTask externalTask = createNormalTask();
+		externalTask.setExternal(true);
+		assertTrue(formula.evaluateTask(externalTask), "external task matches");
+
+		NormalTask normalTask = createNormalTask();
+		normalTask.setExternal(false);
+		assertTrue(!formula.evaluateTask(normalTask), "normal task does not match");
+	}
+
+	@Test
+	void milestoneTaskFormulaPredicateMatchesMilestone() {
+		MilestoneTaskFormula formula = new MilestoneTaskFormula();
+
+		NormalTask milestoneTask = createNormalTask();
+		milestoneTask.setMarkTaskAsMilestone(true);
+		assertTrue(formula.evaluateTask(milestoneTask), "milestone task matches");
+
+		NormalTask normalTask = createNormalTask();
+		normalTask.setMarkTaskAsMilestone(false);
+		assertTrue(!formula.evaluateTask(normalTask), "normal task does not match");
 	}
 
 	@Test
@@ -151,7 +248,9 @@ class FormulaCatalogConfigurationTest {
 	}
 
 	private NormalTask createNormalTask() {
-		Project project = createProject();
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("test", undoController);
+		Project project = Project.createProject(pool, undoController);
 		NormalTask task = project.newNormalTaskInstance();
 		task.setOwningProject(project);
 		return task;

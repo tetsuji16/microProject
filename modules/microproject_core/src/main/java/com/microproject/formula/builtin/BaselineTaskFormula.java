@@ -26,8 +26,9 @@ package com.microproject.formula.builtin;
 import com.microproject.model.task.Task;
 
 public class BaselineTaskFormula extends TaskFormula {
-	public boolean evaluateTask(Task task){
-		return task.isNormal()||task.isSummary();
+	@Override
+	public boolean evaluateTask(Task task) {
+		return task.isNormal() || task.isSummary();
 	}
 
 }

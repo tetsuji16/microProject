@@ -26,7 +26,8 @@ package com.microproject.formula.builtin;
 import com.microproject.model.task.Task;
 
 public class ExternalTaskFormula extends TaskFormula {
-	public boolean evaluateTask(Task task){
+	@Override
+	public boolean evaluateTask(Task task) {
 		return task.isExternal();
 	}
 
