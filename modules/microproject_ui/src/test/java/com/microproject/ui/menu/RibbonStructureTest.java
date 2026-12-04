@@ -232,7 +232,7 @@ class RibbonStructureTest {
 					"RibbonTextStyles", "RibbonLayout",
 					// the table-view Format tabs share the Gantt Columns, Show/Hide and usage Details commands
 					"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
-					"RibbonHideColumn", "RibbonFieldSettings", "RibbonOutlineNumbers", "RibbonSummaryTasks",
+					"RibbonHideColumn", "RibbonFieldSettings", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks",
 					"RibbonUsageDetailWork", "RibbonUsageDetailActualWork", "RibbonUsageDetailCost", "RibbonUsageDetailsAdd", "RibbonSheetGridlines",
 					"RibbonUsageDetailCumulativeWork", "RibbonNetworkLayoutNow",
 					"RibbonNetworkBoxFieldsCollapsed", "RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels",
