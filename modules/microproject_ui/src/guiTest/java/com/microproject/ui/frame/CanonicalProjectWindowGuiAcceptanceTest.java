@@ -394,9 +394,21 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		pressKey(robot, KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical F2 did not start cell editing");
 		InputContext context = sheets[0].getInputContext();
-		boolean[] japaneseInputSelected = new boolean[1];
-		SwingUtilities.invokeAndWait(() -> japaneseInputSelected[0] = context.selectInputMethod(Locale.JAPANESE));
-		assertTrue(japaneseInputSelected[0], "the task editor could not select a Japanese input method");
+		// Windows registers the Japanese input method lazily, so the first selection
+		// of a fresh session can report that none is available.  Retry inside the
+		// usual wait so a cold runner and a warm desktop use the same oracle (#1826).
+		GuiAcceptanceSupport.await(() -> {
+			boolean[] selected = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> selected[0] = context.selectInputMethod(Locale.JAPANESE));
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			} catch (java.lang.reflect.InvocationTargetException failure) {
+				throw new IllegalStateException("selecting Japanese input failed on the EDT", failure.getCause());
+			}
+			return selected[0];
+		}, "the task editor could not select a Japanese input method");
 		GuiAcceptanceSupport.await(
 			() -> com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
 			"the task editor did not activate a Japanese IME after selecting Japanese input");
