@@ -31,7 +31,6 @@ import com.microproject.persistence.data.DistributionData;
 import com.microproject.persistence.data.DocumentData;
 import com.microproject.persistence.data.ProjectData;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
 
 import com.microproject.util.DataUtils;
 
@@ -55,6 +54,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.function.Supplier;
 
 
 import com.microproject.exchange.serialize.linker.Linker;
@@ -1259,14 +1259,14 @@ public class Serializer {
 			logger.log(Level.WARNING, "Failed to write temp serialization file", e);
 		}
     }
-    public DataObject serialize(DataObject obj,SerializedDataObjectFactory factory,Count count) throws IOException{
+    public DataObject serialize(DataObject obj,Supplier<SerializedDataObject> factory,Count count) throws IOException{
         SerializedDataObject data=SerializeUtil.serialize(obj,factory);
         if (TMP_FILES) writeTmpFile(data,count);
         byte[] bytes=data.getSerialized();
         if (count!=null) count.add((bytes==null)?0:bytes.length);
         return data;
     }
-    public static DataObject serializeSingle(DataObject obj,SerializedDataObjectFactory factory,Count count) throws IOException{
+    public static DataObject serializeSingle(DataObject obj,Supplier<SerializedDataObject> factory,Count count) throws IOException{
         SerializedDataObject data=SerializeUtil.serialize(obj,factory);
         byte[] bytes=data.getSerialized();
         if (count!=null) count.add((bytes==null)?0:bytes.length);
@@ -1277,7 +1277,7 @@ public class Serializer {
     public static DataObject deserialize(DataObject obj,Session reindex) throws IOException, ClassNotFoundException{
         return SerializeUtil.deserialize((SerializedDataObject)obj,reindex);
     }
-    protected Collection<DataObject> serialize(Collection<? extends DataObject> objs,SerializedDataObjectFactory factory) throws IOException{
+    protected Collection<DataObject> serialize(Collection<? extends DataObject> objs,Supplier<SerializedDataObject> factory) throws IOException{
     	if (objs == null)
     		return new ArrayList<>(); // a user crashed here due to null objs.
 

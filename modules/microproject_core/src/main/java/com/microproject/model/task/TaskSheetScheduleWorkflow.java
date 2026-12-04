@@ -131,7 +131,15 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	static void applyStart(Task task, long start) {
-		runAtomicScheduleEdit(task, () -> applyStartMutation(task, start));
+		Project project = task.getProject();
+		ProjectTaskSnapshot before = project == null ? null : ProjectTaskSnapshot.capture(project);
+		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
+		runAtomicScheduleEdit(task, () -> {
+			applyStartMutation(task, start);
+			if (project != null && project.getTasks().contains(task))
+				ScheduleEdit.postProjectSnapshotEdit(project, before, beforeCalculationStates,
+					ProjectTaskSnapshot.captureCalculationStates(project), TaskSheetScheduleWorkflow.class);
+		});
 	}
 
 	private static void runAtomicScheduleEdit(Task task, Runnable edit) {
@@ -354,21 +362,23 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	private static void updateStartConstraint(Task task, long start) {
-		long projectStart = task.getProject().getStart();
-		if (projectStart > start) {
-			task.setScheduleConstraint(ConstraintType.Kind.SNLT, start);
-		} else {
-			task.setScheduleConstraint(ConstraintType.Kind.SNET, start);
-		}
+		// Document-derived compatibility rule (Microsoft Project, "Start fields"): a typed Start on
+		// an automatic task is Start No Earlier Than in a forward project and Start No Later Than in
+		// a backward one.  The project start date does not choose the kind.
+		// https://support.microsoft.com/en-us/project/start-fields
+		task.setScheduleConstraint(task.getProject().isForward()
+				? ConstraintType.Kind.SNET : ConstraintType.Kind.SNLT, start);
 	}
 
 	private static void updateFinishConstraint(Task task, long finish) {
-		long projectFinish = task.getProject().getEnd();
-		if (projectFinish != 0L && projectFinish < finish) {
-			task.setScheduleConstraint(ConstraintType.Kind.FNET, finish);
-		} else {
-			task.setScheduleConstraint(ConstraintType.Kind.FNLT, finish);
+		if (!task.isManuallyScheduled()) {
+			task.setScheduleConstraint(task.getProject().isForward()
+					? ConstraintType.Kind.FNET : ConstraintType.Kind.FNLT, finish);
+			return;
 		}
+		long projectFinish = task.getProject().getEnd();
+		task.setScheduleConstraint(projectFinish != 0L && projectFinish < finish
+				? ConstraintType.Kind.FNET : ConstraintType.Kind.FNLT, finish);
 	}
 
 }

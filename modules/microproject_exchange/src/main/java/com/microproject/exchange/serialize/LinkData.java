@@ -24,9 +24,10 @@
 package com.microproject.exchange.serialize;
 
 import com.microproject.persistence.data.DataObjectConstants;
-import com.microproject.persistence.data.IDGenerator;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
+
+import java.util.function.LongUnaryOperator;
+import java.util.function.Supplier;
 
 
 /**
@@ -38,11 +39,7 @@ public class LinkData extends SerializedDataObject {
     protected TaskData successor;
     protected long predecessorId=-1L;
 
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new LinkData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = LinkData::new;
 
     public TaskData getPredecessor() {
         return predecessor;
@@ -102,9 +99,9 @@ public class LinkData extends SerializedDataObject {
 	}
 
 
-    public void renumber(IDGenerator idGenerator){
-    	super.renumber(idGenerator);
-    	setPredecessorId(idGenerator.getId(getPredecessorId()));
+    public void renumber(LongUnaryOperator idGenerator){
+	super.renumber(idGenerator);
+	setPredecessorId(idGenerator.applyAsLong(getPredecessorId()));
     }
 
 

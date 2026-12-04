@@ -25,7 +25,8 @@ package com.microproject.exchange.serialize;
 
 import com.microproject.persistence.data.DataObjectConstants;
 import com.microproject.persistence.data.SerializedDataObject;
-import com.microproject.persistence.data.SerializedDataObjectFactory;
+
+import java.util.function.Supplier;
 
 /**
  * Resource record of a persisted enterprise data stream, including its enterprise and
@@ -44,11 +45,7 @@ public class ResourceData extends SerializedDataObject {
     protected long parentResourceId=-1;
     protected int role;
     
-    public static final SerializedDataObjectFactory FACTORY=new SerializedDataObjectFactory(){
-        public SerializedDataObject createSerializedDataObject(){
-            return new ResourceData();
-        }
-    };
+    public static final Supplier<SerializedDataObject> FACTORY = ResourceData::new;
     
     public EnterpriseResourceData getEnterpriseResource() {
         return enterpriseResource;
