@@ -1092,6 +1092,95 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
+	void primaryViewCommandsStayDirectAtReferenceWidthsAndOpenTheirViews() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Assumptions.assumeTrue(uiScale() == 1.0d, "Reference widths are defined for the Windows 100% display scale.");
+		String locale = Locale.JAPAN.equals(Locale.getDefault()) ? "ja" : "en";
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			frame = fixture.window;
+			Robot robot = fixture.robot;
+			robot.setAutoDelay(40);
+			List<Integer> referenceWidths = List.of(900, 1024);
+			for (int width : referenceWidths) {
+				Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				int height = Math.min(700, usable.height);
+				onEdt(() -> {
+					frame.setBounds(usable.x, usable.y, width, height);
+					frame.setAlwaysOnTop(true);
+					frame.toFront();
+					frame.requestFocus();
+					return null;
+				});
+				GuiAcceptanceSupport.await(() -> frame.isShowing() && frame.getWidth() == width,
+					"the application window did not reach the reference width " + width);
+				fixture.activateWindow();
+
+				for (String tabId : List.of("TaskRibbonTask", "ResourceRibbonTask", "ViewRibbonTask")) {
+					assertTrue(fixture.selectTab(tabId), tabId + " must remain directly selectable");
+					String image = "ribbon-" + locale + "-" + width + "-" + tabId + ".png";
+					captureVisibleRibbon(robot, image, width - 24);
+				}
+			}
+
+			String[][] views = {
+				{"RibbonTaskUsageDetail", com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_USAGE_DETAIL},
+				{"RibbonNetwork", com.microproject.ui.menu.MenuActionConstants.ACTION_NETWORK},
+				{"RibbonCalendarView", com.microproject.ui.menu.MenuActionConstants.ACTION_CALENDAR_VIEW},
+				{"RibbonGantt", com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT}
+			};
+			String[][] secondaryViews = {
+				{"RibbonTaskSheet", com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET},
+				{"RibbonResources", com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES}
+			};
+			for (int width : referenceWidths) {
+				Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				onEdt(() -> {
+					frame.setBounds(usable.x, usable.y, width, Math.min(700, usable.height));
+					frame.toFront();
+					frame.requestFocus();
+					return null;
+				});
+				GuiAcceptanceSupport.await(() -> frame.isShowing() && frame.getWidth() == width,
+					"the application window did not return to reference width " + width);
+				fixture.activateWindow();
+				assertTrue(fixture.selectTab("TaskRibbonTask"));
+				assertNotNull(findAttachedButtonByCommand(frame, "RibbonTaskViewGantt"),
+					"Task tab must preserve its primary Gantt entry at " + width + "px");
+				assertTrue(fixture.selectTab("ResourceRibbonTask"));
+				assertNotNull(findAttachedButtonByCommand(frame, "RibbonResourceViews"),
+					"Resource tab must preserve its primary view entry at " + width + "px");
+				assertTrue(fixture.selectTab("ViewRibbonTask"));
+				for (String[] view : views) {
+					AbstractButton button = findAttachedButtonByCommand(frame, view[0]);
+					assertNotNull(button, view[0] + " must be a direct View-tab command at " + width + "px");
+					assertTrue(button.isEnabled(), view[0] + " must be enabled for the active project");
+					clickCommand(robot, button);
+					GuiAcceptanceSupport.await(() -> isActiveView(fixture, view[1]),
+						view[0] + " did not open its corresponding view " + view[1] + " at " + width + "px");
+					assertTrue(fixture.selectTab("ViewRibbonTask"), "View tab must remain reachable after changing views");
+				}
+				for (String[] view : secondaryViews) {
+					assertTrue(fixture.selectTab("ViewRibbonTask"));
+					AbstractButton button = fixture.command(view[0]);
+					assertNotNull(button, view[0] + " must remain reachable from the View ribbon");
+					clickCommand(robot, button);
+					GuiAcceptanceSupport.await(() -> isActiveView(fixture, view[1]),
+						view[0] + " did not open from the View ribbon or its group menu at " + width + "px");
+				}
+			}
+		}
+		frame = null;
+	}
+
+	private static boolean isActiveView(RibbonCommandGuiFixture fixture, String expectedView) {
+		try {
+			return expectedView.equals(onEdt(fixture.manager::getTopViewId));
+		} catch (Exception failure) {
+			throw new AssertionError("Could not read the active view after a ribbon click", failure);
+		}
+	}
+
+	@Test
 	void narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());

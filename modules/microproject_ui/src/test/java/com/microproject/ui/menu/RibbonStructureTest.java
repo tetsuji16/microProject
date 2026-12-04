@@ -55,11 +55,14 @@ class RibbonStructureTest {
 	}
 
 	@Test
-	void viewDataGroupKeepsSortAsFirstLargeControlAndStaysDirectBeforeResourceViews() {
+	void primaryViewGroupOutlastsSecondaryGroupsInCompactLayout() {
 		assertEquals("RibbonChooseSort.TOP", menuInternalBundle().getString("ViewDataRibbonBand").split("\s+")[0]);
 		assertEquals("gallery", menuInternalBundle().getString("RibbonChooseSort.control"));
-		// At the 1120 px reference window the group holding Sort must outlast the wider Resource views group.
-		assertEquals("1", menuInternalBundle().getString("ViewDataRibbonBand.keepRank"));
+		// Keep the main task views direct while secondary groups collapse in the narrow ribbon.
+		assertEquals("2", menuInternalBundle().getString("ViewTaskRibbonBand.keepRank"));
+		assertEquals("3", menuInternalBundle().getString("ViewDataRibbonBand.keepRank"));
+		for (String command : List.of("RibbonGantt", "RibbonTaskUsageDetail", "RibbonNetwork", "RibbonCalendarView", "RibbonChooseSort"))
+			assertEquals("100", menuInternalBundle().getString(command + ".collapsePriority"), command);
 	}
 
 	@Test

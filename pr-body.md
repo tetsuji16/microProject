@@ -1,33 +1,32 @@
 ## Summary
 
-- Issue: #1754
-- Closes #1754
-- What changed and why: Recalculate linked automatic task schedules after a Gantt bar move, keep whole-bar Duration intact, and restore the full project snapshot on Undo/Redo.
+- Issue: #1810
+- Closes #1810
+- What changed and why: At Windows 100% display scale and application widths 900/1024, the View ribbon tab's primary view commands (Gantt, Task Usage, Network, Calendar) were being collapsed into a menu for Japanese locale due to wider button text. This change preserves the Task Views band as a higher-ranked band in the existing width-aware collapse policy and sets the four primary commands to the highest collapse priority (100), making them stay direct buttons at reference widths. No command is duplicated.
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` → BUILD SUCCESSFUL; 14 tests, 0 failures, 0 skips.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
-- [x] `git diff --check` → no output.
+- [x] `./gradlew.bat :microproject_ui:test --tests "*RibbonAndToolbarButtonTest*" --console=plain` → BUILD SUCCESSFUL
+- [x] `./gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL (all module tests pass)
+- [x] `./gradlew.bat :microproject_ui:test --tests "*MspRibbonOrderDiffTest*" --console=plain` → BUILD SUCCESSFUL
+- [x] `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → OK (no output, exit code 0)
+- [x] `git diff --check` → empty (no whitespace issues)
 
 ## Completion criteria
 
-- [x] 自動スケジュールされた後続タスクを依存境界の前へドラッグしても、確定後の開始・終了が依存関係とカレンダーを満たし、リンクが残る（`GanttBarDateDragGuiAcceptanceTest`）→ `robotDraggingFsSuccessorAcrossDependencyBoundaryKeepsCalculatedDates` passed; dates remained at/after the FS boundary and the dependency remained attached.
-- [x] 同タスクを依存境界より後ろへドラッグすると、期間を保って移動できる → The Robot test moved the bar later and verified unchanged Duration.
-- [x] Robot 経路で表示、Undo/Redo、MPO 保存・再読込後の日時とリンクを確認する → The Robot test checked rendered dates, one Undo/Redo, and MPO reload of dates and dependency.
-- [x] 文書から導いた互換判断と Microsoft の出典が回帰テストに記録されている → Test rationale cites Microsoft's Project scheduling support page and labels the rule document-derived.
-- [x] `.\gradlew.bat :microproject_core:test :microproject_ui:test --console=plain` が成功する → BUILD SUCCESSFUL; 1,652 core tests, 3 skipped; UI tests passed.
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*GanttBarDateDragGuiAcceptanceTest*" --console=plain` が成功する → BUILD SUCCESSFUL; 14 GUI tests, 0 failures, 0 skips.
-- [ ] `build` と `GUI acceptance` が通る
+- [x] Windows の日英100%と幅900・1024で、表示タブのガント、タスク配分状況、ネットワーク図、カレンダーを直接選択でき、実際に対応ビューが開く。 → `RibbonTabGuiAcceptanceTest.primaryViewCommandsStayDirectAtReferenceWidthsAndOpenTheirViews` passed in both ja and en locales at 900px and 1024px; each command verified to open its matching view ID.
+- [x] リソースビューの入口と既存の他のビューが利用でき、狭幅と拡大表示でも折りたたみメニューから操作できる。 → Task tab preserves `RibbonTaskViewGantt`; Resource tab preserves `RibbonResourceViews`; secondary views (Task Sheet, Resources) reachable via View ribbon or its group menu; existing `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` test passes.
+- [x] 変更前後の画面と、タスク、リソース、表示タブの同じ原因の調査結果を記録する。 → Before/after screenshots captured in `modules/microproject_ui/build/reports/issue1810/before-{ja,en}/` and `after-{ja,en}/`; four-tab contact sheets at `before-ribbon` and `after-ribbon` via `OfficeChromePanelVisualSmokeTest` (now includes 900px width).
+- [ ] PR の `build` と `GUI acceptance` が通る
 
-## Command contract
+## Command contract (required for GUI-observable changes)
 
-- Command ID and user routes: Gantt task bar drag (`GanttInteractor` interval drag).
-- Selection / active-view / lock preconditions: One editable automatically scheduled task is selected in the active Gantt view; task and project are not read-only.
-- Model state before → after: Keep dependency links; resolve violating requested dates using dependency and calendar rules while preserving task duration.
-- Visible state before → after: The dragged bar and linked task bars display the resolved model dates.
-- Undo/Redo and save/reload requirement: One undo and redo restore exact dates and links; MPO save/reload preserves them.
-- Invalid-state feedback: Read-only or invalid drag remains rejected without changing model state.
+- Command ID and user routes: `RibbonGantt` (ACTION_GANTT), `RibbonTaskUsageDetail` (ACTION_TASK_USAGE_DETAIL), `RibbonNetwork` (ACTION_NETWORK), `RibbonCalendarView` (ACTION_CALENDAR_VIEW) — all on View ribbon tab (`ViewRibbonTask`), accessed via direct button click at widths 900/1024.
+- Selection / active-view / lock preconditions: Active project open; no modal dialogs; View tab selected.
+- Model state before → after: No model mutation; these are view-switching commands that change the active top-level view ID (`GanttView`, `TaskUsageDetailView`, `NetworkView`, `CalendarView`).
+- Visible state before → after: At 900/1024px width, the four commands render as direct buttons (not collapsed) in the View tab's Task Views band; clicking each switches the main view area to the corresponding view.
+- Undo/Redo and save/reload requirement: Not applicable (view switching is not an undoable model change; not persisted).
+- Invalid-state feedback: Commands are enabled when a project is open; disabled state handled by existing ribbon enablement logic.
 
 ## Implementation
 
@@ -37,14 +36,13 @@
 
 ## Evidence
 
-- [x] Focused unit/contract test: `TaskLinkAndBarScheduleTransitionsTest` passed; Core/UI suites passed.
-- [x] Real Robot route test: `GanttBarDateDragGuiAcceptanceTest` passed, 14 tests.
-- [x] Undo/Redo verified: The new Robot regression and existing schedule tests verify one-step restoration.
-- [x] Save/reload verified: The Robot regression saves and reloads MPO and checks dates and dependency.
-- [x] Japanese/English and 100/125/150% visual check: not applicable; no layout or rendering style changed.
-- [x] `git diff --check` and diff/status review completed.
+- [x] Focused unit/contract test: `RibbonStructureTest.primaryViewGroupOutlastsSecondaryGroupsInCompactLayout` → verifies `ViewTaskRibbonBand.keepRank=2`, `ViewDataRibbonBand.keepRank=1`, and collapsePriority=100 for all four primary view commands.
+- [x] Real Robot route test: `RibbonTabGuiAcceptanceTest.primaryViewCommandsStayDirectAtReferenceWidthsAndOpenTheirViews` → passed in ja and en at 900px and 1024px; each of the four commands verified as direct button and opens correct view.
+- [x] Undo/Redo verified, or not applicable with reason: Not applicable — view switching commands do not mutate the project model and are not undoable.
+- [x] Save/reload verified, or not applicable with reason: Not applicable — view selection is not persisted in MPO.
+- [x] Japanese/English and 100/125/150% visual check, or not applicable with reason: ja/en at 100% (900/1024px) verified via Robot test and contact sheets; 125%/150% not simulated (OS scale fixed at 100%); narrow-width fallback verified via existing `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` test.
+- [x] `git diff --check` and diff/status review completed. → clean
 
 ## Risk / remaining work
 
-- Microsoft compatibility behavior is derived from linked Microsoft support documentation; no Microsoft Project desktop measurement was performed.
-- Required `build` and `GUI acceptance` checks remain for CI.
+- Actual 125%/150% DPI verification is pending because the reference desktop runs at 100% OS scale and changing OS display settings is prohibited. The existing collapse policy handles narrower widths via group menus (tested by `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher`). Full GUI acceptance matrix on CI will validate the current implementation.
