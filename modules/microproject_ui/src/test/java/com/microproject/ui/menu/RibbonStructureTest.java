@@ -61,7 +61,7 @@ class RibbonStructureTest {
 		// Keep the main task views direct while secondary groups collapse in the narrow ribbon.
 		assertEquals("2", menuInternalBundle().getString("ViewTaskRibbonBand.keepRank"));
 		assertEquals("3", menuInternalBundle().getString("ViewDataRibbonBand.keepRank"));
-		for (String command : List.of("RibbonGantt", "RibbonTaskUsageDetail", "RibbonNetwork", "RibbonCalendarView"))
+		for (String command : List.of("RibbonGantt", "RibbonTaskUsageDetail", "RibbonNetwork", "RibbonCalendarView", "RibbonChooseSort"))
 			assertEquals("100", menuInternalBundle().getString(command + ".collapsePriority"), command);
 	}
 
