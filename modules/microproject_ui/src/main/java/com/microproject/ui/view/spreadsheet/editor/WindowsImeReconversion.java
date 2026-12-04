@@ -43,7 +43,7 @@ final class WindowsImeReconversion {
 	private static final long MSG_MESSAGE_OFFSET = 8;
 	/** RECONVERTSTRING: eight DWORDs followed by the UTF-16 string. */
 	private static final int RECONVERT_HEADER_SIZE = 32;
-	/** Covers the message hook, the IMM32 call and the IME's first composition event. */
+	/** Settle window for the message hook, the IMM32 call and a visible composition. */
 	private static final int REQUEST_TIMEOUT_MILLIS = 2000;
 
 	private record Request(JTextComponent editor, String text, int start, int end, Runnable onFailure, Timer timeout) { }
