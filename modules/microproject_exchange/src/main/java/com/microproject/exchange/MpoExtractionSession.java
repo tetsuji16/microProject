@@ -58,6 +58,7 @@ public final class MpoExtractionSession implements AutoCloseable {
 			Files.writeString(part, session.manifestContents("open"),
 					java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 			SafeFileReplace.replaceDurably(part, session.manifest, false);
+			com.microproject.model.task.LinkedSubprojectPathPolicy.trustExtractionFolder(directory.toString());
 			return session;
 		} catch (IOException | RuntimeException exception) {
 			deleteWithRetry(part);
@@ -95,6 +96,7 @@ public final class MpoExtractionSession implements AutoCloseable {
 	public synchronized void close() {
 		if (closed) return;
 		closed = true;
+		com.microproject.model.task.LinkedSubprojectPathPolicy.forgetExtractionFolder(directory.toString());
 		markClosed();
 		deleteTree(directory);
 		deleteWithRetry(manifest);

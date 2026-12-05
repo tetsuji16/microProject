@@ -349,6 +349,9 @@ public class MpoFileImporter extends FileImporter {
 		// The embedded MSP project XML may contain an effective date even when the
 		// user selected NA, so clear the delegate's value before applying it.
 		project.restoreStatusDate(manifestData.statusDate() == null ? 0L : manifestData.statusDate().longValue());
+		// The shared resource pool path is stored as a reference only; nothing opens it automatically
+		// when the sharer opens (reviewed for #1879). Linked subproject paths go through
+		// LinkedSubprojectPathPolicy in ProjectFactory.restoreLinkedLocalSubprojects.
 		if (manifestData.sharedResourcePoolPath() != null && !manifestData.sharedResourcePoolPath().isBlank())
 			project.setSharedResourcePoolFile(manifestData.sharedResourcePoolPath());
 		if (manifestData.sharedResourcePoolProjectId() != null && manifestData.sharedResourcePoolProjectId().longValue() != 0L)
