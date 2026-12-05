@@ -39,6 +39,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.microproject.schedule.ConstraintType;
 
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
@@ -228,6 +231,43 @@ class ResourceLevelingServiceTest {
 		assertTrue(plan.changes().isEmpty());
 		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason().contains("priority 1000")));
 		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason().contains("In-progress")));
+	}
+
+	/**
+	 * Issue #1902: Microsoft Project leveling never delays tasks with a Must Start On or Must Finish On
+	 * constraint, As Late As Possible tasks in a project scheduled from the start, or As Soon As Possible
+	 * tasks in a project scheduled from the finish. Source:
+	 * https://support.microsoft.com/en-us/office/resource-leveling-dialog-box-8b8f7b28-0d6b-4c24-a7d6-ae1d6ef4a4c4
+	 * The fixed task keeps its dates and the other overlapping task is delayed instead.
+	 */
+	@ParameterizedTest(name = "{0} forward={1}")
+	@CsvSource({ "MSO, true, ASAP", "MFO, true, ASAP", "ALAP, true, ASAP", "ASAP, false, ALAP" })
+	void levelingDoesNotDelayTasksWhoseConstraintFixesTheirDates(ConstraintType.Kind fixedKind, boolean forward,
+			ConstraintType.Kind movableKind) {
+		Fixture fixture = fixture();
+		fixture.project.setForward(forward);
+		NormalTask movable = task(fixture.project, "Movable", 1L);
+		NormalTask fixed = task(fixture.project, "Fixed by constraint", 1L);
+		AssignmentService.getInstance().newAssignment(movable, fixture.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(fixed, fixture.resource, 1D, 0L, this);
+		// Constraints are set without an update event so both tasks keep overlapping dates.
+		long start = fixture.project.getStart();
+		movable.setScheduleConstraint(movableKind, 0L);
+		fixed.setScheduleConstraint(fixedKind, fixedKind == ConstraintType.Kind.MFO
+			? start + CalendarOption.getInstance().getMillisPerDay() : start);
+		movable.getCurrentSchedule().setStart(start);
+		fixed.getCurrentSchedule().setStart(start);
+		assertEquals(movable.getStart(), fixed.getStart(), "fixture tasks must overlap");
+		var options = new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false, true,
+			Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false);
+
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+			List.of(fixture.resource), options);
+
+		assertTrue(plan.changes().stream().noneMatch(change -> change.task() == fixed),
+			fixedKind + " must not receive a leveling delay: " + plan.changes());
+		assertTrue(plan.changes().stream().anyMatch(change -> change.task() == movable
+			&& change.addedDelayMillis() > 0L), "the movable task is delayed instead: " + plan.changes());
 	}
 
 	@Test
