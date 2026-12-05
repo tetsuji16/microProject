@@ -13,6 +13,8 @@ import java.awt.Rectangle;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.view.views.RowHeights;
+
 class GanttRendererVisibilityTest {
 	@Test
 	void clipsAreBoundedToVisibleRowsBeforeCreatingAnIterator() {
@@ -37,5 +39,14 @@ class GanttRendererVisibilityTest {
 
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(3, 3, 24, clip));
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(9, 9, 24, clip));
+	}
+
+	@Test
+	void progressLineEndUsesTheLastIncludedRowHeightNotTheTrailingRow() {
+		RowHeights heights = new RowHeights(24, 5);
+		heights.setRowHeight(4, 100);
+		double lastY = heights.yOf(2) + 12;
+
+		assertEquals(lastY + 12, GanttRenderer.progressLineEndY(heights, 2, lastY), 0.0001);
 	}
 }
