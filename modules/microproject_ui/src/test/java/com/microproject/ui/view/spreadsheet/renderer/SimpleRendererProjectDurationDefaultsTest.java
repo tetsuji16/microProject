@@ -118,7 +118,10 @@ class SimpleRendererProjectDurationDefaultsTest {
 		project.initialize(false, false);
 		NormalTask task = project.createScriptedTask();
 		task.setName("Twelve hours");
-		task.setDuration(Duration.getInstance(12.0D, TimeUnit.HOURS, defaults));
+		// Twelve working hours, entered in the project's duration-entry unit.
+		task.setDuration(defaults.durationEnteredIn() == TimeUnit.HOURS
+			? Duration.getInstance(12.0D, TimeUnit.HOURS, defaults)
+			: Duration.getInstance(12.0D * 60.0D / defaults.minutesPerDay(), TimeUnit.DAYS, defaults));
 		if (assigned) {
 			Resource resource = project.getResourcePool().newResourceInstance();
 			resource.setName("Worker");
