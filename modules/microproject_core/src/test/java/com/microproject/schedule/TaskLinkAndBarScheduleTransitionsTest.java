@@ -1822,10 +1822,11 @@ class TaskLinkAndBarScheduleTransitionsTest {
 				verifySnetAndSfBoundary(timestamp(2030, Calendar.JUNE, 3, 8),
 					timestamp(2030, Calendar.JUNE, 4, 8), timestamp(2030, Calendar.JUNE, 3, 17),
 					timestamp(2030, Calendar.JUNE, 4, 8), timestamp(2030, Calendar.JUNE, 4, 17))),
+			// Tuesday 08:00 as a finish boundary is Monday 17:00, so the SNET Monday start already meets SF.
 			DynamicTest.dynamicTest("SNET-SF-predecessor-starts-after-constraint", () ->
 				verifySnetAndSfBoundary(timestamp(2030, Calendar.JUNE, 4, 8),
 					timestamp(2030, Calendar.JUNE, 3, 8), timestamp(2030, Calendar.JUNE, 4, 17),
-					timestamp(2030, Calendar.JUNE, 4, 8), timestamp(2030, Calendar.JUNE, 4, 17))));
+					timestamp(2030, Calendar.JUNE, 3, 8), timestamp(2030, Calendar.JUNE, 3, 17))));
 	}
 
 	private void verifySnetAndSfBoundary(long predecessorStart, long snet, long expectedPredecessorFinish,

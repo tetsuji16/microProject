@@ -291,7 +291,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.delay(300);
 		GuiAcceptanceSupport.await(() -> tableScroll.getVerticalScrollBar().getValue() > 0,
-			"mouse wheel must scroll the 20-task table");
+			"clicking the vertical scrollbar must scroll the 20-task table");
 		assertTrue(tableScroll.getVerticalScrollBar().getValue() > 0, "table must remain scrollable with 20 tasks");
 	}
 
@@ -2178,9 +2178,10 @@ class TaskTableGanttGridGuiAcceptanceTest {
 	}
 
 	/**
-	 * Microsoft Project "Header Wrapping" (Table Definition): a heading that does not fit wraps by default and
-	 * the header row grows to the tallest wrapped heading; the Gantt timescale header, the row-header corner and
-	 * the first rows of both halves stay aligned; the switch is on the column popup, undoable and saved in MPO.
+	 * Microsoft Project "Header Wrapping" (Table Definition): the default task layout keeps every heading unwrapped
+	 * and on one line; once the column popup turns wrapping on, a heading that does not fit wraps and the header row
+	 * grows to the tallest wrapped heading; the Gantt timescale header, the row-header corner and the first rows of
+	 * both halves stay aligned; the switch is undoable and saved in MPO.
 	 */
 	@Test
 	void physicalHeaderWrapGrowsTheHeaderRowKeepsGanttAlignedAndCanBeSwitchedOffFromThePopup() throws Exception {
