@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
@@ -101,7 +102,19 @@ public final class UpdateChecker {
 
 	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory,
 			java.util.function.BooleanSupplier httpTransportAvailable) {
-		cleanupStaleArtifacts(leftoverDirectory);
+		return checkInBackground(preferences, store, leftoverDirectory, httpTransportAvailable,
+			UpdateChecker::startBackgroundCleanup);
+	}
+
+	/**
+	 * Startup calls this on the event dispatch thread, so the leftover cleanup
+	 * (folder listing and deletes) is handed to {@code cleanupExecutor} instead of
+	 * running on the calling thread (issue #1893).
+	 */
+	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory,
+			java.util.function.BooleanSupplier httpTransportAvailable, Executor cleanupExecutor) {
+		if (leftoverDirectory != null)
+			cleanupExecutor.execute(() -> cleanupStaleArtifacts(leftoverDirectory));
 		if (store) return null;
 		if (preferences == null || !preferences.isCheckForUpdates()) return null;
 		if (!httpTransportAvailable.getAsBoolean()) {
@@ -213,6 +226,17 @@ public final class UpdateChecker {
 		if (localAppData != null && !localAppData.isBlank()) return Path.of(localAppData, "microProject", "updates");
 		String userHome = System.getProperty("user.home", ".");
 		return Path.of(userHome, "AppData", "Local", "microProject", "updates");
+	}
+
+	/** Runs the leftover cleanup on its own daemon thread; returns that thread. */
+	static Thread startBackgroundCleanup(Runnable cleanup) {
+		return Thread.ofPlatform().name("update-cleanup").daemon(true).start(() -> {
+			try {
+				cleanup.run();
+			} catch (RuntimeException e) {
+				logger.log(Level.FINE, "Leftover update cleanup skipped", e);
+			}
+		});
 	}
 
 	/**

@@ -124,7 +124,7 @@ public class DependencyFormat extends AssociationFormat {
 		Duration duration = new Duration(dependency.getLag()); // use duration format to format duration
 		if (hasLag) {
 			details.append(((DurationFormat) DurationFormat.getSignedInstance()).format(duration, new StringBuffer(),
-				new FieldPosition(0), durationDefaults(task)));
+				new FieldPosition(0), durationDefaults(parameters.getThisObject())));
 		}
 		if (details.length() != 0) {
 			if (parameters.isEncloseInBrackets())
@@ -137,7 +137,9 @@ public class DependencyFormat extends AssociationFormat {
 	}
 
 	/**
-	 * Lags are shown and entered in the owning project's day length, as in the dependency dialog. The
+	 * Lags are shown and entered in the day length of the project that owns the row's task, for both display
+	 * and parsing, so a displayed lag typed back keeps its milliseconds even when the linked task belongs to
+	 * a project with a different day length. The
 	 * defaults are resolved from the task each time, so a project's changed day length is used at once.
 	 * Without a project, null keeps the application-wide setting.
 	 */

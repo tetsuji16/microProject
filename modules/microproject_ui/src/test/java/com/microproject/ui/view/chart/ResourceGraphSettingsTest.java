@@ -98,7 +98,7 @@ class ResourceGraphSettingsTest {
 	void outOfRangeTextSizesAreClampedToTheTextStyleDialogRange() {
 		ResourceGraphSettings s = new ResourceGraphSettings();
 		s.restoreSettings("text=48,false");
-		assertEquals(ResourceGraphSettings.MAX_TEXT_SIZE, s.getTextStyle().size());
+		assertEquals(TextStyle.MAX_SIZE, s.getTextStyle().size());
 		s.restoreSettings("text=-5,true");
 		assertEquals(0, s.getTextStyle().size());
 		assertTrue(s.getTextStyle().bold());
