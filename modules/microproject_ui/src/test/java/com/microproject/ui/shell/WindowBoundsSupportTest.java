@@ -6,9 +6,15 @@
 package com.microproject.ui.shell;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.event.WindowEvent;
 
+import javax.swing.JFrame;
+
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class WindowBoundsSupportTest {
@@ -69,5 +75,29 @@ class WindowBoundsSupportTest {
 		snapshot.stateChanged(true);
 		snapshot.stateChanged(false);
 		assertEquals(restored, snapshot.settled(false, maximized));
+	}
+
+	@Test
+	void windowClosedDetachesGuardListeners() {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		JFrame frame = new JFrame();
+		try {
+			int components = frame.getComponentListeners().length;
+			int windows = frame.getWindowListeners().length;
+			int states = frame.getWindowStateListeners().length;
+
+			WindowBoundsSupport.installResizeGuard(frame);
+			assertEquals(components + 1, frame.getComponentListeners().length);
+			assertTrue(frame.getWindowListeners().length > windows);
+			assertTrue(frame.getWindowStateListeners().length > states);
+
+			frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSED));
+
+			assertEquals(components, frame.getComponentListeners().length);
+			assertEquals(windows, frame.getWindowListeners().length);
+			assertEquals(states, frame.getWindowStateListeners().length);
+		} finally {
+			frame.dispose();
+		}
 	}
 }

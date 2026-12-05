@@ -8,9 +8,7 @@ package com.microproject.ui.dialog;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -41,6 +39,7 @@ import com.microproject.ui.ribbon.RibbonCustomization;
 import com.microproject.ui.ribbon.RibbonCustomizationCatalog;
 import com.microproject.ui.ribbon.RibbonCustomizationDraft;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.layout.GridBagSupport;
 
 /**
  * The Customize Ribbon page of the preferences dialog: canonical commands on the left, the tabs, groups and commands
@@ -183,16 +182,7 @@ final class RibbonCustomizationPanel extends CustomizeSupport.Page {
 	}
 
 	private void place(Component component, int x, int y, double weightx, double weighty, int width) {
-		GridBagConstraints constraints = new GridBagConstraints();
-		constraints.gridx = x;
-		constraints.gridy = y;
-		constraints.gridwidth = width;
-		constraints.weightx = weightx;
-		constraints.weighty = weighty;
-		constraints.insets = new Insets(2, 4, 2, 4);
-		constraints.anchor = GridBagConstraints.NORTHWEST;
-		constraints.fill = weighty > 0 ? GridBagConstraints.BOTH : GridBagConstraints.HORIZONTAL;
-		add(component, constraints);
+		GridBagSupport.place(this, component, x, y, weightx, weighty, width);
 	}
 
 	// ----- tree -----
