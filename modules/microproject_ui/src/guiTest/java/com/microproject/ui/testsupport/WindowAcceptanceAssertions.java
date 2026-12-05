@@ -280,13 +280,13 @@ public final class WindowAcceptanceAssertions {
 		captureDesktop(robot, frame, "native-title-button-" + accessibleName + "-hover");
 	}
 
+	/**
+	 * Physically clicks a FlatLaf title-bar button only after the pointer is over
+	 * that button. The bounds are read again on every pass because a window that
+	 * was just moved can still be settling when the first snapshot is taken.
+	 */
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
-		Rectangle bounds = boundsOnScreen(findFlatLafTitleButton(frame, accessibleName));
-		Point target = robotPointFor(bounds);
-		robot.mouseMove(target.x, target.y);
-		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		robot.waitForIdle();
+		clickComponent(robot, findFlatLafTitleButton(frame, accessibleName));
 	}
 
 	public static Point robotPointFor(Rectangle bounds) {

@@ -127,6 +127,69 @@ fun moduleDocumentationDrift(configured: Set<String>, readmeText: String, adrTex
     return problems
 }
 
+// Blanks comments, string/char literals and text blocks, keeping line breaks so
+// that line numbers still match the source.
+fun javaCodeOnly(text: String): String {
+    val out = StringBuilder(text.length)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        val next = if (i + 1 < text.length) text[i + 1] else '\u0000'
+        when {
+            c == '/' && next == '/' -> {
+                while (i < text.length && text[i] != '\n') { out.append(' '); i++ }
+            }
+            c == '/' && next == '*' -> {
+                out.append("  "); i += 2
+                while (i < text.length && !(text[i] == '*' && i + 1 < text.length && text[i + 1] == '/')) {
+                    out.append(if (text[i] == '\n') '\n' else ' '); i++
+                }
+                if (i < text.length) { out.append("  "); i += 2 }
+            }
+            text.startsWith("\"\"\"", i) -> {
+                out.append("   "); i += 3
+                while (i < text.length && !text.startsWith("\"\"\"", i)) {
+                    if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
+                    out.append(if (text[i] == '\n') '\n' else ' '); i++
+                }
+                if (i < text.length) { out.append("   "); i += 3 }
+            }
+            c == '"' || c == '\'' -> {
+                out.append(' '); i++
+                while (i < text.length && text[i] != c && text[i] != '\n') {
+                    if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
+                    out.append(' '); i++
+                }
+                if (i < text.length && text[i] == c) { out.append(' '); i++ }
+            }
+            else -> { out.append(c); i++ }
+        }
+    }
+    return out.toString()
+}
+
+// Leaf packages must not refer to higher-level packages in code (imports or
+// fully qualified names). Literals are ignored: resource bundle base names
+// such as "com.microproject.configuration.meta" are data, not type references.
+fun packageLayerViolations(sourceFile: File, forbiddenPackages: List<String>): List<String> {
+    val originalLines = sourceFile.readLines()
+    return javaCodeOnly(sourceFile.readText().replace("\r\n", "\n")).split('\n').mapIndexedNotNull { index, code ->
+        forbiddenPackages.firstOrNull { forbidden ->
+            Regex("(?<![A-Za-z0-9_$])${Regex.escape(forbidden)}(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
+                .containsMatchIn(code)
+        }?.let { forbidden ->
+            "${sourceFile}:${index + 1}: forbidden package '$forbidden': ${originalLines.getOrElse(index) { "" }}"
+        }
+    }
+}
+
+// Core infrastructure packages that must stay leaves of the core package graph (#1869).
+val coreLeafPackages = listOf("util", "datatype", "i18n")
+val coreLeafForbiddenPackages = listOf(
+    "com.microproject.model", "com.microproject.schedule", "com.microproject.field",
+    "com.microproject.node", "com.microproject.configuration"
+)
+
 // Match internal names and resource keys, while leaving display text and historical
 // license/attribution lines untouched. Open-project commands are a separate concept.
 fun legacyNameReference(path: String, line: String, properties: Boolean): String? {
@@ -339,6 +402,16 @@ tasks.register("verifyArchitectureBoundaries") {
         }
 
         val coreSourceRoot = project(":microproject_core").projectDir.resolve("src/main/java")
+        val leafViolations = coreLeafPackages.flatMap { leaf ->
+            fileTree(coreSourceRoot.resolve("com/microproject/$leaf")) { include("**/*.java") }
+                .flatMap { sourceFile -> packageLayerViolations(sourceFile, coreLeafForbiddenPackages) }
+        }
+        require(leafViolations.isEmpty()) {
+            "Core leaf packages ${coreLeafPackages} must not depend on higher-level packages " +
+                "${coreLeafForbiddenPackages}; move the type down, move the code to the caller, or pass a value:\n" +
+                leafViolations.joinToString("\n")
+        }
+
         val presentationDebtFile = layout.projectDirectory.file("docs/architecture/core-presentation-debt.txt").asFile
         val debt = corePresentationDebt(presentationDebtFile)
         require(debt.undocumented.isEmpty()) {
@@ -460,6 +533,33 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             val detected = architectureSourceBoundaryViolations(fixture, listOf("com.microproject.exchange"))
             require(detected.size == 2) {
                 "Architecture boundary fixture must reject both direct and reflective FQNs; detected=$detected"
+            }
+
+            val leafFixture = fixtureRoot.resolve("LeafReachesUp.java")
+            leafFixture.writeText(
+                "package com.microproject.util;\n" +
+                    "import com.microproject.model.task.Task;\n" +
+                    "// com.microproject.node.Node in a comment is ignored\n" +
+                    "class LeafReachesUp {\n" +
+                    "  String bundle = \"com.microproject.configuration.meta\";\n" +
+                    "  String text = \"\"\"\n" +
+                    "    com.microproject.schedule.Schedule in a text block\n" +
+                    "    \"\"\";\n" +
+                    "  /* com.microproject.field.Field\n" +
+                    "     spans lines */\n" +
+                    "  Object v = com.microproject.field.Field.MULTIPLE_VALUES;\n" +
+                    "}\n"
+            )
+            val leafDetected = packageLayerViolations(leafFixture, coreLeafForbiddenPackages)
+            require(leafDetected.size == 2 &&
+                leafDetected[0].contains("LeafReachesUp.java:2:") &&
+                leafDetected[1].contains("LeafReachesUp.java:11:")) {
+                "Leaf package fixture must reject an upward import and a fully qualified reference, " +
+                    "and ignore comments and literals; detected=$leafDetected"
+            }
+            leafFixture.writeText("package com.microproject.util;\nimport com.microproject.modelling.X;\nimport com.microproject.util.Y;\nclass Ok {}\n")
+            require(packageLayerViolations(leafFixture, listOf("com.microproject.model")).size == 1) {
+                "Leaf package fixture treats com.microproject.model as a prefix, matching model* packages."
             }
 
             val presentationFixture = fixtureRoot.resolve("NewPresentationDependency.java")

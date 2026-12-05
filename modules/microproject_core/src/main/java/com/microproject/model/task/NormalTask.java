@@ -77,6 +77,7 @@ import com.microproject.model.assignment.timesheet.TimesheetHelper;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.costing.Accrual;
 import com.microproject.model.costing.EarnedValueCalculator;
 import com.microproject.model.costing.EarnedValueFields;
@@ -2001,7 +2002,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		WorkCalendar calendar = getEffectiveWorkCalendar();
 		from = calendar.adjustInsideCalendar(from, false);
 		to = calendar.adjustInsideCalendar(to, false);
-		if (from == to) to = calendar.add(from, CalendarOption.getInstance().getMillisPerDay(), false);
+		if (from == to) {
+			WorkDay workDay = calendar.getConcreteInstance().getWorkDay(from);
+			to = calendar.add(from, workDay.getDuration(), false);
+		}
 		from = Math.max(from, getStart());
 		to = Math.min(to, getEnd());
 		if (to <= from) return;

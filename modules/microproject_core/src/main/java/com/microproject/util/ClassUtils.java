@@ -41,7 +41,6 @@ import com.microproject.datatype.Money;
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.datatype.Work;
-import com.microproject.field.Field;
 
 
 /**
@@ -355,8 +354,11 @@ public class ClassUtils {
 		public static boolean isObjectReadOnly(Object object){
 			return invokeReadOnly(object, new Class<?>[0]);
 		}
-		public static boolean isObjectFieldReadOnly(Object object,Field field){
-			return invokeReadOnly(object, new Class<?>[] {Field.class}, field);
+		/**
+		 * Calls {@code isReadOnly(argumentType)} on the object when it declares one.
+		 */
+		public static boolean isObjectReadOnly(Object object, Class<?> argumentType, Object argument){
+			return invokeReadOnly(object, new Class<?>[] {argumentType}, argument);
 		}
 
 		private static boolean invokeReadOnly(Object object, Class<?>[] parameterTypes, Object... arguments) {
