@@ -28,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -64,7 +65,9 @@ import com.microproject.datatype.DurationDefaults;
 import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.MspdiProjectBoundary;
 import com.microproject.exchange.BoundedInput;
+import com.microproject.i18n.Messages;
 import com.microproject.node.Node;
+import com.microproject.util.Alert;
 import com.microproject.node.NodeFactory;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkCalendar;
@@ -100,6 +103,7 @@ public class MspImporter {
 	protected long earliestTaskStart=-1L;
 	protected org.mpxj.Task mpxRootTask=null;
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
+	private final List<String> importWarnings = new ArrayList<>();
 	private final List<ImportedAssignmentScheduleDelays> importedAssignmentScheduleDelays = new ArrayList<>();
 	private boolean importTaskWorkSplits = true;
 
@@ -274,6 +278,7 @@ public class MspImporter {
 	}
 
 	private void resetRawMspdiInputState() {
+		importWarnings.clear();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		mpxProjectFile = null;
 		reader = null;
@@ -301,6 +306,17 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselines(rawData.assignmentBaselines());
 		state.setRawMspdiTaskBaselines(rawData.taskBaselines());
 		state.setRawMspdiResourceRates(rawData.resourceRates());
+		if (!rawData.droppedAssignmentFieldIds().isEmpty()) {
+			String warning = MessageFormat.format(Messages.getString("Message.mspdiAssignmentCustomFieldsNotImported"),
+				String.join(", ", rawData.droppedAssignmentFieldIds()));
+			importWarnings.add(warning);
+			Alert.warn(warning);
+		}
+	}
+
+	/** Values of the file that this import could not keep, as the messages already shown to the user. */
+	public List<String> getImportWarnings() {
+		return List.copyOf(importWarnings);
 	}
 
 	private AbstractProjectReader createReader(String extension) {
@@ -346,14 +362,15 @@ public class MspImporter {
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiCostInterval>>> assignmentBaselineCost,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines,
-		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates) { }
+		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates,
+		List<String> droppedAssignmentFieldIds) { }
 
 	private RawMspdiData parseRawMspdiData(byte[] xml)
 			throws Exception {
 		org.w3c.dom.Document document = MspdiProjectBoundary.parseSecureDocument(xml);
 		MspdiProjectBoundary.Declarations projectBoundary = MspdiProjectBoundary.declarations(document);
 		String namespace = document.getDocumentElement().getNamespaceURI();
-		com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
+		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
 			.validateMspdiValues(document, namespace);
 		DurationDefaults durationDefaults = rawDurationDefaults(document.getDocumentElement(), namespace);
 		org.w3c.dom.NodeList assignments = document.getElementsByTagNameNS(namespace, "Assignment");
@@ -512,7 +529,7 @@ public class MspImporter {
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
-			Map.copyOf(resourceRates));
+			Map.copyOf(resourceRates), droppedAssignmentFieldIds);
 	}
 
 	private static DurationDefaults rawDurationDefaults(org.w3c.dom.Element project, String namespace) {
