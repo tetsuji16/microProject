@@ -725,11 +725,12 @@ class TaskDateDependencyGuiAcceptanceTest {
 				case DependencyType.SF -> {
 					assertEquals(utc("2026-06-09T08:00:00Z"), rawLinkBoundary,
 						"SF raw boundary is the predecessor's Tuesday 08:00 start");
-					expectedSuccessorStart = utc("2026-06-09T08:00:00Z");
-					assertTrue(fixture.successor.getEnd() >= rawLinkBoundary,
-						"SF successor must not finish before the predecessor starts");
-					assertEquals(utc("2026-06-09T17:00:00Z"), fixture.successor.getEnd(),
-						"the one-workday SF fixture finishes at its fixed Tuesday 17:00 slot");
+					// A finish at Monday 17:00 meets the Tuesday 08:00 start: no working time lies between them.
+					expectedSuccessorStart = utc("2026-06-08T08:00:00Z");
+					assertEquals(0L, fixture.successor.getEffectiveWorkCalendar().compare(rawLinkBoundary,
+						fixture.successor.getEnd(), false), "SF successor finishes when the predecessor starts");
+					assertEquals(utc("2026-06-08T17:00:00Z"), fixture.successor.getEnd(),
+						"the one-workday SF fixture finishes at the end of Monday, before the Tuesday 08:00 start");
 				}
 				default -> throw new AssertionError("Unexpected dependency type " + type);
 			}
