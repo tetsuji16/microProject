@@ -16,7 +16,6 @@ import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.util.MarkupEscape;
 
 /**
 	* Reads, writes and validates the MPOF v1.0 container manifest, its meta and
@@ -57,32 +56,41 @@ final class MpoManifest {
 	static String manifestFor(byte[] projectXml, String documentId, Long projectUniqueId,
 			String sharedResourcePoolPath, java.util.List<EmbeddedProject> embeddedProjects,
 			java.util.Map<String, byte[]> archiveEntries, long sharedResourcePoolProjectId, long statusDate) {
-		StringBuilder manifest = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest format=\"mpof\" formatVersion=\"")
-			.append(MpoFileImporter.FORMAT_VERSION).append("\" projectEntry=\"").append(MpoFileImporter.PROJECT_ENTRY).append("\" projectSha256=\"").append(MpoFileImporter.sha256(projectXml)).append("\"");
-		if (documentId != null) manifest.append(" documentId=\"").append(MarkupEscape.escape(documentId)).append("\"");
-		if (documentId != null && projectUniqueId != null) manifest.append(" projectUniqueId=\"").append(projectUniqueId.longValue()).append("\"");
-		if (sharedResourcePoolPath != null && !sharedResourcePoolPath.isBlank())
-			manifest.append(" sharedResourcePoolPath=\"").append(MarkupEscape.escape(sharedResourcePoolPath)).append("\"");
-		if (sharedResourcePoolProjectId != 0L)
-			manifest.append(" sharedResourcePoolProjectId=\"").append(sharedResourcePoolProjectId).append("\"");
-		if (statusDate > 0L)
-			manifest.append(" statusDate=\"").append(statusDate).append("\"");
+		boolean hasEmbedded = embeddedProjects != null && !embeddedProjects.isEmpty();
 		boolean hasArchiveChecksums = archiveEntries != null && !archiveEntries.isEmpty();
-		if ((embeddedProjects == null || embeddedProjects.isEmpty()) && !hasArchiveChecksums) return manifest.append("/>\n").toString();
-		manifest.append(">\n");
-		if (embeddedProjects != null) for (EmbeddedProject embedded : embeddedProjects) {
-			manifest.append("  <embeddedProject entry=\"").append(MarkupEscape.escape(embedded.entryName())).append("\" sourcePath=\"")
-				.append(MarkupEscape.escape(embedded.sourcePath())).append("\" sha256=\"").append(MpoFileImporter.sha256(embedded.contents())).append("\"");
-			if (embedded.referenceId() != null && !embedded.referenceId().isBlank())
-				manifest.append(" referenceId=\"").append(MarkupEscape.escape(embedded.referenceId())).append("\"");
-			manifest.append("/>\n");
-		}
-		if (archiveEntries != null) for (java.util.Map.Entry<String, byte[]> entry : archiveEntries.entrySet()) {
-			if (MpoFileImporter.MANIFEST_ENTRY.equals(entry.getKey())) continue;
-			manifest.append("  <entry path=\"").append(MarkupEscape.escape(entry.getKey())).append("\" sha256=\"")
-				.append(MpoFileImporter.sha256(entry.getValue())).append("\"/>\n");
-		}
-		return manifest.append("</manifest>\n").toString();
+		return MpoXml.document(writer -> {
+			if (hasEmbedded || hasArchiveChecksums) writer.writeStartElement("manifest");
+			else writer.writeEmptyElement("manifest");
+			writer.writeAttribute("format", "mpof");
+			writer.writeAttribute("formatVersion", MpoFileImporter.FORMAT_VERSION);
+			writer.writeAttribute("projectEntry", MpoFileImporter.PROJECT_ENTRY);
+			writer.writeAttribute("projectSha256", MpoFileImporter.sha256(projectXml));
+			if (documentId != null) writer.writeAttribute("documentId", documentId);
+			if (documentId != null && projectUniqueId != null) MpoXml.attribute(writer, "projectUniqueId", projectUniqueId.longValue());
+			if (sharedResourcePoolPath != null && !sharedResourcePoolPath.isBlank())
+				writer.writeAttribute("sharedResourcePoolPath", sharedResourcePoolPath);
+			if (sharedResourcePoolProjectId != 0L) MpoXml.attribute(writer, "sharedResourcePoolProjectId", sharedResourcePoolProjectId);
+			if (statusDate > 0L) MpoXml.attribute(writer, "statusDate", statusDate);
+			if (!hasEmbedded && !hasArchiveChecksums) return;
+			if (embeddedProjects != null) for (EmbeddedProject embedded : embeddedProjects) {
+				writer.writeCharacters("\n  ");
+				writer.writeEmptyElement("embeddedProject");
+				writer.writeAttribute("entry", embedded.entryName());
+				writer.writeAttribute("sourcePath", embedded.sourcePath());
+				writer.writeAttribute("sha256", MpoFileImporter.sha256(embedded.contents()));
+				if (embedded.referenceId() != null && !embedded.referenceId().isBlank())
+					writer.writeAttribute("referenceId", embedded.referenceId());
+			}
+			if (archiveEntries != null) for (java.util.Map.Entry<String, byte[]> entry : archiveEntries.entrySet()) {
+				if (MpoFileImporter.MANIFEST_ENTRY.equals(entry.getKey())) continue;
+				writer.writeCharacters("\n  ");
+				writer.writeEmptyElement("entry");
+				writer.writeAttribute("path", entry.getKey());
+				writer.writeAttribute("sha256", MpoFileImporter.sha256(entry.getValue()));
+			}
+			writer.writeCharacters("\n");
+			writer.writeEndElement();
+		});
 	}
 	static void requireReadableFormatVersion(String value) throws IOException {
 		if (value == null || value.isBlank()) throw new IOException("MPOF manifest is missing formatVersion");
@@ -177,10 +185,14 @@ final class MpoManifest {
 	}
 	static String metaXml() {
 		String version = com.microproject.util.VersionUtils.getVersion();
-		return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<meta formatVersion=\"1.0\" generator=\"microProject\"" +
-			" " + MpoFileImporter.LEVELING_DELAY_UNIT_ATTRIBUTE + "=\"" + MpoFileImporter.LEVELING_DELAY_UNIT_MINUTES + "\"" +
-			" " + MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_ATTRIBUTE + "=\"" + MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_HUNDREDTHS + "\"" +
-			(version == null ? "" : " applicationVersion=\"" + MarkupEscape.escape(version) + "\"") + "/>\n";
+		return MpoXml.document(writer -> {
+			writer.writeEmptyElement("meta");
+			writer.writeAttribute("formatVersion", "1.0");
+			writer.writeAttribute("generator", "microProject");
+			writer.writeAttribute(MpoFileImporter.LEVELING_DELAY_UNIT_ATTRIBUTE, MpoFileImporter.LEVELING_DELAY_UNIT_MINUTES);
+			writer.writeAttribute(MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_ATTRIBUTE, MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_HUNDREDTHS);
+			if (version != null) writer.writeAttribute("applicationVersion", version);
+		});
 	}
 	static boolean isLegacyMicroprojectAssignmentBaselineCost(byte[] xmlBytes) throws IOException {
 		try {
@@ -268,38 +280,66 @@ final class MpoManifest {
 		catch (Exception exception) { throw new IOException("Invalid meta.xml", exception); }
 	}
 	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline, Project project) {
-		StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<settings schemaVersion=\"1\">");
 		com.microproject.model.task.ProgressLineSettings progress = project == null ? null : project.getProgressLineSettings();
-		if (progress != null) {
-			xml.append("<progressLines showCurrentLine=\"").append(progress.showCurrentLine())
-				.append("\" referenceDate=\"").append(progress.referenceDate())
-				.append("\" showRecurringLines=\"").append(progress.showRecurringLines())
-				.append("\" recurringInterval=\"").append(progress.recurringInterval())
-				.append("\" recurringIntervalUnit=\"").append(progress.recurringIntervalUnit()).append("\"/>");
-		}
-		if (settings != null) {
-			xml.append("<ccpm enabled=\"").append(settings.isEnabled()).append("\" bufferFraction=\"").append(settings.getBufferFraction())
-				.append("\" levelingOrder=\"").append(settings.getLevelingOrder()).append("\" onlyWithinAvailableSlack=\"").append(settings.isOnlyWithinAvailableSlack())
-				.append("\" allowTaskSplits=\"").append(settings.isAllowTaskSplits())
-				.append("\" levelAssignments=\"").append(settings.isLevelAssignments())
-				.append("\" includeProposedResources=\"").append(settings.isIncludeProposedResources())
-				.append("\" levelManuallyScheduledTasks=\"").append(settings.isLevelManuallyScheduledTasks())
-				.append("\" sensitivity=\"").append(settings.getSensitivity()).append("\">");
-			if (baseline != null) {
-				xml.append("<baseline projectFinishMillis=\"").append(baseline.projectFinishMillis()).append("\" projectBufferMillis=\"").append(baseline.projectBufferMillis())
-					.append("\" bufferFraction=\"").append(baseline.bufferFraction()).append("\" allResources=\"").append(baseline.allResources()).append("\"><criticalTaskIds>");
-				for (Long id : baseline.criticalTaskIds()) xml.append("<id>").append(id).append("</id>");
-				xml.append("</criticalTaskIds><feedingTaskStartMillis>");
-				for (java.util.Map.Entry<Long, Long> entry : baseline.feedingTaskStartMillis().entrySet()) xml.append("<value taskId=\"").append(entry.getKey()).append("\">").append(entry.getValue()).append("</value>");
-				xml.append("</feedingTaskStartMillis><feedingBufferMillis>");
-				for (java.util.Map.Entry<Long, Long> entry : baseline.feedingBufferMillis().entrySet()) xml.append("<value taskId=\"").append(entry.getKey()).append("\">").append(entry.getValue()).append("</value>");
-				xml.append("</feedingBufferMillis><resourceIds>");
-				for (Long id : baseline.resourceIds()) xml.append("<id>").append(id).append("</id>");
-				xml.append("</resourceIds></baseline>");
+		return MpoXml.document(writer -> {
+			writer.writeStartElement("settings");
+			writer.writeAttribute("schemaVersion", "1");
+			if (progress != null) {
+				writer.writeEmptyElement("progressLines");
+				MpoXml.attribute(writer, "showCurrentLine", progress.showCurrentLine());
+				MpoXml.attribute(writer, "referenceDate", progress.referenceDate());
+				MpoXml.attribute(writer, "showRecurringLines", progress.showRecurringLines());
+				MpoXml.attribute(writer, "recurringInterval", progress.recurringInterval());
+				MpoXml.attribute(writer, "recurringIntervalUnit", progress.recurringIntervalUnit());
 			}
-			xml.append("</ccpm>");
+			if (settings != null) {
+				writer.writeStartElement("ccpm");
+				MpoXml.attribute(writer, "enabled", settings.isEnabled());
+				MpoXml.attribute(writer, "bufferFraction", settings.getBufferFraction());
+				MpoXml.attribute(writer, "levelingOrder", settings.getLevelingOrder());
+				MpoXml.attribute(writer, "onlyWithinAvailableSlack", settings.isOnlyWithinAvailableSlack());
+				MpoXml.attribute(writer, "allowTaskSplits", settings.isAllowTaskSplits());
+				MpoXml.attribute(writer, "levelAssignments", settings.isLevelAssignments());
+				MpoXml.attribute(writer, "includeProposedResources", settings.isIncludeProposedResources());
+				MpoXml.attribute(writer, "levelManuallyScheduledTasks", settings.isLevelManuallyScheduledTasks());
+				MpoXml.attribute(writer, "sensitivity", settings.getSensitivity());
+				if (baseline != null) {
+					writer.writeStartElement("baseline");
+					MpoXml.attribute(writer, "projectFinishMillis", baseline.projectFinishMillis());
+					MpoXml.attribute(writer, "projectBufferMillis", baseline.projectBufferMillis());
+					MpoXml.attribute(writer, "bufferFraction", baseline.bufferFraction());
+					MpoXml.attribute(writer, "allResources", baseline.allResources());
+					writeIds(writer, "criticalTaskIds", baseline.criticalTaskIds());
+					writeTaskValues(writer, "feedingTaskStartMillis", baseline.feedingTaskStartMillis());
+					writeTaskValues(writer, "feedingBufferMillis", baseline.feedingBufferMillis());
+					writeIds(writer, "resourceIds", baseline.resourceIds());
+					writer.writeEndElement();
+				}
+				writer.writeEndElement();
+			}
+			writer.writeEndElement();
+		});
+	}
+	private static void writeIds(javax.xml.stream.XMLStreamWriter writer, String name, java.util.List<Long> ids)
+			throws javax.xml.stream.XMLStreamException {
+		writer.writeStartElement(name);
+		for (Long id : ids) {
+			writer.writeStartElement("id");
+			writer.writeCharacters(String.valueOf(id));
+			writer.writeEndElement();
 		}
-		return xml.append("</settings>\n").toString();
+		writer.writeEndElement();
+	}
+	private static void writeTaskValues(javax.xml.stream.XMLStreamWriter writer, String name, java.util.Map<Long, Long> values)
+			throws javax.xml.stream.XMLStreamException {
+		writer.writeStartElement(name);
+		for (java.util.Map.Entry<Long, Long> entry : values.entrySet()) {
+			writer.writeStartElement("value");
+			MpoXml.attribute(writer, "taskId", entry.getKey());
+			writer.writeCharacters(String.valueOf(entry.getValue()));
+			writer.writeEndElement();
+		}
+		writer.writeEndElement();
 	}
 	static void applySettings(CriticalChainService.Settings target, CriticalChainService.Settings settings) {
 		target.setEnabled(settings.isEnabled());

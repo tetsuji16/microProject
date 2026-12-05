@@ -68,6 +68,7 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 	private SpreadSheet sheet;
 	private Robot robot;
 	private Project project;
+	private String evidence = "";
 
 	@AfterEach
 	void close() throws Exception {
@@ -83,15 +84,17 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 		type(offered);
 		commit();
 		assertEquals(1, taskCount(), "task created by the start date");
-		assertEquals(offered, storedStart(0), "stored start of row 0");
-		assertEquals(offered, cellText(0, START), "drawn start of row 0");
+		// a start typed on a non-working day (today may be a weekend) is scheduled at the next working time
+		String start = scheduledStartFor(offered);
+		assertEquals(start, storedStart(0), "stored start of row 0 (" + evidence + ")");
+		assertEquals(start, cellText(0, START), "drawn start of row 0");
 
 		clickCell(1, FINISH);
 		type("2030/03/13");
 		commit();
 		assertEquals(2, taskCount(), "task created by the finish date of the next row");
-		assertEquals(offered, storedStart(0), "row 0 is unchanged");
-		assertEquals(offered, cellText(0, START), "row 0 is still drawn unchanged");
+		assertEquals(start, storedStart(0), "row 0 is unchanged");
+		assertEquals(start, cellText(0, START), "row 0 is still drawn unchanged");
 		assertEquals("2030/03/13", storedFinish(1), "stored finish of row 1");
 		assertEquals("2030/03/13", cellText(1, FINISH), "drawn finish of row 1");
 	}
@@ -130,6 +133,19 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 		onEdt(() -> {
 			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
 			t[0] = DAY.format(DateFieldSupport.defaultDateFor(model.getFieldInViewColumn(col(fieldId))));
+		});
+		return t[0];
+	}
+
+	private String scheduledStartFor(String typedDay) throws Exception {
+		String[] t = new String[1];
+		onEdt(() -> {
+			long typed = DAY.parse(typedDay).getTime();
+			long entered = com.microproject.options.CalendarOption.getInstance().makeValidStart(typed, false);
+			long scheduled = project.getEffectiveWorkCalendar().adjustInsideCalendar(entered, false);
+			t[0] = DAY.format(new Date(scheduled));
+			evidence = "typed=" + typed + " entered=" + entered + " scheduled=" + scheduled
+				+ " calendar=" + project.getEffectiveWorkCalendar() + " zone=" + TimeZone.getDefault().getID();
 		});
 		return t[0];
 	}

@@ -51,6 +51,16 @@ class GanttRendererVisibilityTest {
 	}
 
 	@Test
+	void endRowIncludesPartialBottomRowForScreenAndOutputPaths() {
+		RowHeights heights = new RowHeights(24, 10);
+		// maxY = 60 lies inside row 2 (48..72); that row must be painted, so end is 3.
+		assertEquals(3, GanttRenderer.endRowExclusive(heights, 60));
+		heights.setRowHeight(0, 100);
+		assertEquals(1, GanttRenderer.endRowExclusive(heights, 99));
+		assertEquals(2, GanttRenderer.endRowExclusive(heights, 110));
+	}
+
+	@Test
 	void usesCumulativeRowHeightsWhenRowsHaveOverrides() {
 		RowHeights heights = new RowHeights(24, 20);
 		heights.setRowHeight(0, 240);
