@@ -23,8 +23,10 @@
  *******************************************************************************/
 package com.microproject.model.calendar;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -102,5 +104,34 @@ class WorkingHoursTest {
 
 		assertEquals(original, copy);
 		assertEquals(original.hashCode(), copy.hashCode());
+	}
+
+	@Test
+	void validateRejectsPartiallyOverlappingRanges() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		hours.setInterval(1, WorkingHours.hourTime(11), WorkingHours.hourTime(13));
+		assertThrows(WorkRangeException.class, hours::validate);
+	}
+
+	@Test
+	void validateRejectsNestedRanges() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		hours.setInterval(1, WorkingHours.hourTime(10), WorkingHours.hourTime(11));
+		assertThrows(WorkRangeException.class, hours::validate);
+	}
+
+	@Test
+	void validateAcceptsAdjacentAndDisjointRanges() throws WorkRangeException {
+		WorkingHours adjacent = new WorkingHours();
+		adjacent.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		adjacent.setInterval(1, WorkingHours.hourTime(12), WorkingHours.hourTime(13));
+		assertDoesNotThrow(adjacent::validate);
+
+		WorkingHours disjoint = new WorkingHours();
+		disjoint.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		disjoint.setInterval(1, WorkingHours.hourTime(13), WorkingHours.hourTime(17));
+		assertDoesNotThrow(disjoint::validate);
 	}
 }
