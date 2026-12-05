@@ -649,6 +649,7 @@ public class Serializer {
     	//project.setExternalId(projectData.getExternalId());
     	boolean fixCorruption=false;
 	List<String> failedAssignments=new ArrayList<>();
+	List<String> failedTasks=new ArrayList<>();
 
 
     	WorkCalendar calendar=project.getWorkCalendar();
@@ -760,10 +761,19 @@ public class Serializer {
      						}
 
 //  						task=new Subproject(project,taskData.getSubprojectId());
-						task.setUniqueId(taskData.getUniqueId());
-						task.setName(taskData.getName());
-						((SubProj)task).setSubprojectFieldValues(taskData.getSubprojectFieldValues());
-						((SubProj)task).setReferenceId(taskData.getSubprojectReferenceId());
+						if (task == null) {
+							// Both the stored data and the migration fallback failed. Keep the
+							// task's place with a plain task and tell the user, as for assignments.
+							task = new NormalTask(project);
+							task.setUniqueId(taskData.getUniqueId());
+							task.setName(taskData.getName());
+							failedTasks.add(String.valueOf(taskData.getName()));
+						} else {
+							task.setUniqueId(taskData.getUniqueId());
+							task.setName(taskData.getName());
+							((SubProj)task).setSubprojectFieldValues(taskData.getSubprojectFieldValues());
+							((SubProj)task).setReferenceId(taskData.getSubprojectReferenceId());
+						}
     					}
      					else{
     						logger.log(Level.WARNING, "Failed to deserialize task", e);
@@ -785,8 +795,7 @@ public class Serializer {
     				task.setOwningProject(project);
     				task.setProjectId(projectId);
     			}
-			if (taskData.isSubproject()) {
-				SubProj sub = (SubProj)task;
+			if (taskData.isSubproject() && task instanceof SubProj sub) {
 				// Negative IDs are retained only for legacy unresolved placeholders;
 				// the public setter deliberately rejects newly assigned negative IDs.
 				if (taskData.getSubprojectId() >= 0L)
@@ -1022,6 +1031,7 @@ public class Serializer {
     		project.setForceNonIncrementalDistributions(true);
     	}
     	project.setVersion(Project.CURRENT_VERSION);
+	addTaskRestoreWarning(project,failedTasks);
 	addAssignmentRestoreWarning(project,failedAssignments);
 
     	return project;
@@ -1029,6 +1039,16 @@ public class Serializer {
 
 
     private static final int MAX_LISTED_ASSIGNMENT_FAILURES=10;
+	/** Tells the user which tasks were replaced by plain tasks because they could not be restored. */
+	private static void addTaskRestoreWarning(Project project,List<String> failedTasks){
+		if (failedTasks.isEmpty()) return;
+		StringBuilder message=new StringBuilder(Messages.format("Message.tasksNotRestored",failedTasks.size()));
+		int listed=Math.min(failedTasks.size(),MAX_LISTED_ASSIGNMENT_FAILURES);
+		for (int i=0;i<listed;i++) message.append('\n').append(failedTasks.get(i));
+		if (failedTasks.size()>listed)
+			message.append('\n').append(Messages.format("Message.assignmentsNotRestoredMore",failedTasks.size()-listed));
+		project.addLoadWarning(message.toString());
+	}
     /** Tells the user which assignments were replaced by defaults because they could not be restored. */
     private static void addAssignmentRestoreWarning(Project project,List<String> failedAssignments){
 	if (failedAssignments.isEmpty()) return;
