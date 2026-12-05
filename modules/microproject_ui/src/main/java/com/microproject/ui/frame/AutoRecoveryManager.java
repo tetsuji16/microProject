@@ -25,7 +25,11 @@ package com.microproject.ui.frame;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import java.util.Set;
@@ -187,6 +191,16 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		} catch (RejectedExecutionException ex) { javax.swing.SwingUtilities.invokeLater(() -> completed.accept(false)); }
 	}
 
+	/** Shows a recovery snapshot's save time in the user's own zone and locale, not as a UTC ISO instant. */
+	static String formatSavedAt(Instant savedAt) {
+		return formatSavedAt(savedAt, Locale.getDefault(), ZoneId.systemDefault());
+	}
+
+	static String formatSavedAt(Instant savedAt, Locale locale, ZoneId zone) {
+		return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+			.withLocale(locale).withZone(zone).format(savedAt);
+	}
+
 	record OfferCandidate(AutoRecoveryStore.Entry entry, AutoRecoveryStore.OfferLease lease) { }
 	/** One startup scan, with bounded refresh when a scanned generation disappeared. */
 	static final class OfferQueue {
@@ -219,7 +233,8 @@ final class AutoRecoveryManager implements AutoSaveControl {
 				AutoRecoveryStore.OfferLease lease = candidate.lease();
 				javax.swing.SwingUtilities.invokeLater(() -> {
 					String title = entry.displayName() == null ? UsabilityStrings.text("recovery.untitled") : entry.displayName();
-					String message = java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), title, entry.savedAt());
+					String message = java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), title,
+						formatSavedAt(entry.savedAt()));
 					Object[] options = { withMnemonic(UsabilityStrings.text("recovery.recover"), KeyEvent.VK_R),
 						withMnemonic(UsabilityStrings.text("recovery.discard"), KeyEvent.VK_D),
 						withMnemonic(UsabilityStrings.text("recovery.later"), KeyEvent.VK_L) };
