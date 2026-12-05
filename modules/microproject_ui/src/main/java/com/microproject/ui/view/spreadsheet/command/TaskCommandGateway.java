@@ -20,6 +20,7 @@ import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.field.Field;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.dependency.Dependency;
@@ -116,6 +117,34 @@ public final class TaskCommandGateway {
 		return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
 	}
 
+	/**
+	 * Applies a field edit to a task node that a multi-cell command resolved before its first write.
+	 * Earlier writes in the same command can hide or re-sort the row, so the node identity, not a
+	 * projection row, addresses the task; a task removed from the model since then is reported missing.
+	 */
+	public static TaskCommandResult executeOnResolvedTask(SpreadSheetModel sheetModel, Node node, Field field,
+			Object value, Object eventSource) throws FieldParseException {
+		Objects.requireNonNull(sheetModel, "sheetModel");
+		Objects.requireNonNull(field, "field");
+		if (sheetModel.getCache() == null)
+			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "missing-task-projection");
+		if (!(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
+			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-edit-requires-project-model");
+		return withProjectMutation(project, progress -> {
+			if (node == null || node.isVoid() || !(node.getImpl() instanceof Task task)
+					|| sheetModel.getCache().getModel().search(task) == null)
+				return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "task-not-editable");
+			Object currentValue = field.getValue(node, sheetModel.getCache().getWalkersModel(),
+				sheetModel.getFieldContext());
+			if (value != null && Objects.deepEquals(currentValue, value))
+				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+			progress.markApplied();
+			sheetModel.getCache().getModel().setFieldValue(field, node, eventSource, value,
+				sheetModel.getFieldContext(), NodeModel.NORMAL);
+			return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+		});
+	}
+
 	/** Applies move/row-drag edits only after resolving every task occurrence in the captured projection. */
 	public static boolean canExecute(SpreadSheet sheet, TaskHierarchyEditIntent intent) {
 		PreparedHierarchyEdit prepared = prepare(sheet, intent);
@@ -136,7 +165,7 @@ public final class TaskCommandGateway {
 		PreparedHierarchyEdit prepared = prepare(sheet, intent);
 		if (prepared.rejection() != null)
 			return prepared.rejection();
-		if (!prepared.possible())
+		if (!prepared.possible() || isIndentOfFirstChildrenOnly(prepared, intent.operation()))
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "hierarchy-transition-rejected");
 		List<Node> locks = prepared.outdentPlan() == null
 			? new ArrayList<>(prepared.nodes()) : new ArrayList<>(prepared.outdentPlan().changedNodes());
@@ -170,6 +199,27 @@ public final class TaskCommandGateway {
 			.map(node -> ((Task) node.getImpl()).getUniqueId()).toList();
 		List<Long> affectedIds = prepared.outdentPlan().changedTasks().stream().map(Task::getUniqueId).toList();
 		return new TaskCommandResult(status, changed ? "" : "hierarchy-transition-rejected", "", selectedIds, affectedIds);
+	}
+
+	/**
+	 * Reports an indent whose tasks are all first children: none has a previous
+	 * sibling to become its parent, so the outline cannot change.  Rejecting it
+	 * before the outline mutation keeps the mutation's transaction from ending in a
+	 * schedule recalculation whose events would be reported as a change (#1889).
+	 */
+	private static boolean isIndentOfFirstChildrenOnly(PreparedHierarchyEdit prepared,
+			TaskHierarchyEditIntent.Operation operation) {
+		if (operation != TaskHierarchyEditIntent.Operation.INDENT)
+			return false;
+		for (Node node : prepared.nodes()) {
+			if (!(node.getImpl() instanceof Task task))
+				return false;
+			Node modelNode = prepared.cache().getModel().search(task);
+			if (modelNode == null || modelNode.getParent() == null
+					|| modelNode.getParent().getIndex(modelNode) != 0)
+				return false;
+		}
+		return !prepared.nodes().isEmpty();
 	}
 
 	/**

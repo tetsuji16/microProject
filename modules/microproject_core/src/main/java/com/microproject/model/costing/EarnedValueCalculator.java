@@ -88,6 +88,8 @@ public class EarnedValueCalculator {
 			if (getDivideByZeroValue() == 0)// prevent divide by 0
 				return 0;
 			bcwp = ev.cost(start,end); // use cost for bcwp in case no bcwp
+			if (bcwp == 0.0D) // the substitute is zero too, so the ratio below would divide by 0
+				return getDivideByZeroValue();
 		}
 		double acwp = ev.acwp(start,end);
 		if (acwp == 0) {
