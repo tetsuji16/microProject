@@ -556,6 +556,6 @@ public class MpxAssignmentConverter {
 		if (d == null) return 0L;
 		org.mpxj.TimeUnitDefaultsContainer defaults = state.getMpxProjectFile() == null ? null
 			: state.getMpxProjectFile().getProjectProperties();
-		return com.microproject.datatype.Duration.millis(MpxUtils.toMillis(d, defaults));
+		return com.microproject.datatype.Duration.millis(MpxUtils.toDelayMillis(d, defaults));
 	}
 }
