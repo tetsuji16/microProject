@@ -21,6 +21,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
+import com.microproject.util.temporary.DeleteRetryMarker;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
 import com.microproject.util.temporary.ProcessIdentity;
 import com.microproject.util.temporary.TemporaryRoot;
@@ -35,7 +36,7 @@ public final class TemporaryWorkspace implements AutoCloseable {
 	public static final Duration DEFAULT_RETENTION = Duration.ofDays(7);
 	private static final String FILE_PREFIX = "microProject-temp-";
 	private static final String MANIFEST_SUFFIX = ".manifest";
-	private static final String RETRY_SUFFIX = ".delete";
+	private static final String RETRY_SUFFIX = DeleteRetryMarker.SUFFIX;
 	private static final String MPOF_DIRECTORY_PREFIX = FILE_PREFIX + "mpof-";
 	private static final String MPOF_PURPOSE = "mpof-extraction";
 	private static final long MPOF_MANIFEST_MAX_BYTES = 16L * 1024L;
@@ -370,24 +371,7 @@ public final class TemporaryWorkspace implements AutoCloseable {
 	}
 
 	private static void deleteQuietly(Path path, String description) {
-		if (path == null) return;
-		Path marker = path.resolveSibling(path.getFileName() + RETRY_SUFFIX);
-		try {
-			if (!Files.deleteIfExists(path)) {
-				Files.deleteIfExists(marker);
-				return;
-			}
-			Files.deleteIfExists(marker);
-		} catch (IOException ex) {
-			LOGGER.log(Level.FINE, "Unable to delete " + description + " " + path, ex);
-			if (path.getFileName().toString().endsWith(RETRY_SUFFIX)) return;
-			try {
-				Files.writeString(marker, "retryAt=" + Instant.now() + '\n', StandardCharsets.UTF_8,
-						StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-			} catch (IOException markerFailure) {
-				LOGGER.log(Level.FINE, "Unable to persist cleanup retry marker " + marker, markerFailure);
-			}
-		}
+		DeleteRetryMarker.deleteOrMark(path, description);
 	}
 
 	/** A workspace-owned artifact; closing it is idempotent and deletes its files. */

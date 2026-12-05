@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import com.microproject.util.DataUtils;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;

@@ -5,9 +5,7 @@
  ******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +19,7 @@ import javax.swing.JPanel;
 
 import com.microproject.ui.ribbon.RibbonCustomizationCatalog;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.layout.GridBagSupport;
 
 /**
  * The Quick Access Toolbar page of the preferences dialog: canonical commands on the left, the toolbar commands in
@@ -106,16 +105,7 @@ final class QuickAccessCustomizationPanel extends CustomizeSupport.Page {
 	}
 
 	private void place(java.awt.Component component, int x, int y, double weightx, double weighty, int width) {
-		GridBagConstraints constraints = new GridBagConstraints();
-		constraints.gridx = x;
-		constraints.gridy = y;
-		constraints.gridwidth = width;
-		constraints.weightx = weightx;
-		constraints.weighty = weighty;
-		constraints.insets = new Insets(2, 4, 2, 4);
-		constraints.anchor = GridBagConstraints.NORTHWEST;
-		constraints.fill = weighty > 0 ? GridBagConstraints.BOTH : GridBagConstraints.HORIZONTAL;
-		add(component, constraints);
+		GridBagSupport.place(this, component, x, y, weightx, weighty, width);
 	}
 
 	private void addSelected() {

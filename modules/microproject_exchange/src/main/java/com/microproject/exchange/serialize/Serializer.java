@@ -32,11 +32,7 @@ import com.microproject.persistence.data.DocumentData;
 import com.microproject.persistence.data.ProjectData;
 import com.microproject.persistence.data.SerializedDataObject;
 
-import com.microproject.util.DataUtils;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -118,7 +114,6 @@ public class Serializer {
 			}
 		});
 	}
-    public static final boolean TMP_FILES=false;
     private static final Logger logger = Logger.getLogger(Serializer.class.getName());
 
     protected Linker resourceLinker=new ResourceLinker(){
@@ -474,7 +469,6 @@ public class Serializer {
 		// backward calculation. Ordinary task reads can defer the backward pass.
 		if (project.getSchedulingAlgorithm() instanceof CriticalPath criticalPath)
 			criticalPath.ensureLateDatesCurrent();
-    	if (TMP_FILES) initTmpDir();
     	if (project.isForceNonIncremental()) incremental=false;
     	boolean incrementalDistributions=incremental&&!project.isForceNonIncrementalDistributions();
 
@@ -1196,16 +1190,16 @@ public class Serializer {
     	for (Object value : getTaskDataCollection(project)){
     		TaskData t=(TaskData)value;
     		c.accept(t);
-    		DataUtils.forAllDo(t.getAssignments().iterator(), c);
-    		DataUtils.forAllDo(t.getPredecessors().iterator(), c);
+    		t.getAssignments().iterator().forEachRemaining(c);
+    		t.getPredecessors().iterator().forEachRemaining(c);
     		//calendars?
     	}
     }
     public static void forProjectDataReversedDo(ProjectData project,Consumer<Object> c){
     	for (Object value : getTaskDataCollection(project)){
     		TaskData t=(TaskData)value;
-    		DataUtils.forAllDo(t.getAssignments().iterator(), c);
-    		DataUtils.forAllDo(t.getPredecessors().iterator(), c);
+    		t.getAssignments().iterator().forEachRemaining(c);
+    		t.getPredecessors().iterator().forEachRemaining(c);
     		c.accept(t);
     		//calendars?
     	}
@@ -1262,26 +1256,8 @@ public class Serializer {
     	}
     }
 
-    protected File tmpDir=null;
-    protected void initTmpDir() throws IOException{
-		tmpDir=new File(System.getProperty("user.home"),"microproject_tmp");
-    	if (tmpDir.isDirectory()){
-    		File[] files=tmpDir.listFiles();
-    		if (files!=null) for (int i=0;i<files.length;i++) files[i].delete();
-    	}
-    	else if (!tmpDir.exists()) tmpDir.mkdir();
-    }
-    protected void writeTmpFile(SerializedDataObject data,Count count) throws IOException{
-    	if (tmpDir!=null&&count!=null)
-    	try (FileOutputStream out = new FileOutputStream(new File(tmpDir,data.getPrefix()+"_"+count.count))) {
-			if (data.getSerialized()!=null) out.write(data.getSerialized());
-		} catch (FileNotFoundException e) {
-			logger.log(Level.WARNING, "Failed to write temp serialization file", e);
-		}
-    }
     public DataObject serialize(DataObject obj,Supplier<SerializedDataObject> factory,Count count) throws IOException{
         SerializedDataObject data=SerializeUtil.serialize(obj,factory);
-        if (TMP_FILES) writeTmpFile(data,count);
         byte[] bytes=data.getSerialized();
         if (count!=null) count.add((bytes==null)?0:bytes.length);
         return data;

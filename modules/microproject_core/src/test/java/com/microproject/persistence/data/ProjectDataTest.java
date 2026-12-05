@@ -26,11 +26,27 @@ package com.microproject.persistence.data;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ProjectDataTest {
+	private Locale originalLocale;
+
+	@BeforeEach
+	void pinLocale() {
+		originalLocale = Locale.getDefault();
+		Locale.setDefault(Locale.ENGLISH);
+	}
+
+	@AfterEach
+	void restoreLocale() {
+		Locale.setDefault(originalLocale);
+	}
+
 	@Test
 	void budgetStatusIndicatorUsesCpiLabel() {
 		ProjectData data = new ProjectData();
