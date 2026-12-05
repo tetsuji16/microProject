@@ -131,8 +131,8 @@ class TaskDateDependencyGuiAcceptanceTest {
 		assertEquals(utc("2026-06-10T17:00:00Z"), editedFinish);
 		assertEquals(3L * CalendarOption.getInstance().getMillisPerDay(), fixture.predecessor.getDuration());
 		assertEquals(utc("2026-06-11T08:00:00Z"), editedSuccessorStart);
-		assertEquals(com.microproject.schedule.ConstraintType.Kind.FNLT, editedConstraintKind,
-			"an unpinned Finish edit must keep the entered finish as an upper bound after extending the project end");
+		assertEquals(com.microproject.schedule.ConstraintType.Kind.FNET, editedConstraintKind,
+			"a Finish typed for an automatic task in a forward-scheduled project sets Finish No Earlier Than");
 		assertTrue(!fixture.predecessor.isManuallyScheduled(), "finish edit must preserve automatic scheduling");
 		assertTrue(cellText(fixture.sheet, fixture.predecessorRow, finishColumn).contains("2026/06/10"),
 			"task table must display the entered Finish");

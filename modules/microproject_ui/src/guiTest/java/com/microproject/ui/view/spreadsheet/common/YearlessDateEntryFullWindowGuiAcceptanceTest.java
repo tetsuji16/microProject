@@ -103,6 +103,10 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		robot = window.robot();
 		sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
 		GuiAcceptanceSupport.await(() -> sheet.isShowing() && sheet.getWidth() > 0, "sheet");
+		// the project starts on the day the test runs unless it is fixed; a task cannot be scheduled
+		// before the project start, so the dates below need a project that starts before them
+		onEdt(() -> project.setStartDate(java.time.LocalDate.of(2026, 1, 1).atTime(8, 0)
+			.toInstant(java.time.ZoneOffset.UTC).toEpochMilli()));
 		for (int row = 0; row < 4; row++) {
 			clickCell(row, "Field.name");
 			type("T" + row);

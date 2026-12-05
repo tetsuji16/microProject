@@ -873,6 +873,11 @@ public class XlsxSupportTest {
 
 		ProjectFile reloaded = new MicroProjectXlsxReader().read(new ByteArrayInputStream(out.toByteArray()));
 		assertNotNull(reloaded);
+		assertEquals(java.util.List.of("Bad UID", "Good"),
+			reloaded.getTasks().stream().map(org.mpxj.Task::getName).toList(),
+			"the rows with non-numeric cells must still import after the bad cells are skipped");
+		assertTrue(reloaded.getTasks().stream().allMatch(task -> task.getPercentageComplete() == null),
+			"non-numeric % Complete text must be skipped rather than imported");
 	}
 
 	private static File findSample(String name) {

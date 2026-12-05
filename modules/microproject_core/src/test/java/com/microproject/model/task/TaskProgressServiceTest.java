@@ -235,9 +235,11 @@ class TaskProgressServiceTest {
 		assertThrows(IllegalArgumentException.class,
 				() -> service.setStatusDate(project, 0L));
 
+		service.setPercentComplete(project, List.of(task), 0.5D);
+		assertEquals(0.5D, task.getPercentComplete(), 0.00001D);
 		service.setStatusDate(project, task.getStart() - 86_400_000L);
 		service.markOnTrack(project, List.of(task));
-		assertEquals(0D, task.getPercentComplete(), 0.00001D);
+		assertEquals(0D, task.getPercentComplete(), 0.00001D, "a status date before the start clamps progress to 0%");
 		service.setStatusDate(project, task.getEnd());
 		service.markOnTrack(project, List.of(task));
 		assertEquals(1D, task.getPercentComplete(), 0.00001D);

@@ -36,7 +36,6 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
@@ -460,7 +459,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 			return;
 		try (Reader reader = Files.newBufferedReader(java.nio.file.Path.of(selectedFile))) {
 			int imported = CalendarExceptionImporter.applyNonWorkingDates(form.getCalendar(),
-				CalendarExceptionImporter.readNonWorkingDates(reader), ZoneId.systemDefault());
+				CalendarExceptionImporter.readNonWorkingDates(reader));
 			if (imported > 0) {
 				markCalendarEdited();
 				updateView();
