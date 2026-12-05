@@ -29,7 +29,7 @@ import java.text.NumberFormat;
 import java.text.ParsePosition;
 import java.util.Locale;
 
-import com.microproject.configuration.Settings;
+import com.microproject.i18n.Symbols;
 import com.microproject.options.ScheduleOption;
 import com.microproject.util.ClassUtils;
 
@@ -134,7 +134,7 @@ public class RateFormat extends Format implements TimeUnit {
 		
 		// at this point, we have the number and are now focusing on the suffix
 		int type = TimeUnit.NON_TEMPORAL;
-		int slashIndex = durationPart.indexOf(Settings.SLASH);
+		int slashIndex = durationPart.indexOf(Symbols.SLASH);
 		if (slashIndex == -1) { // if no slash
 			if (timeUnitLabel == null && temporal) // temporal types use default
 				type = getDefaultType();
@@ -183,7 +183,7 @@ public class RateFormat extends Format implements TimeUnit {
 			}
 	
 			if (type != TimeUnit.NON_TEMPORAL) { // if value is expressed in duration
-				toAppendTo.append(Settings.SLASH);
+				toAppendTo.append(Symbols.SLASH);
 				String unit = DurationFormat.formatTypeUnit(type);
 				toAppendTo.append(unit);
 			} 
