@@ -23,6 +23,7 @@
  */
 package com.microproject.ui.menu;
 
+import com.microproject.util.MarkupEscape;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.Comparator;
@@ -103,20 +104,16 @@ public final class ShortcutHints {
 			return null;
 		StringBuilder html = new StringBuilder("<html>");
 		if (hasName) {
-			html.append("<b>").append(escapeHtml(name)).append("</b>");
+			html.append("<b>").append(MarkupEscape.escapeHtml(name)).append("</b>");
 			if (key != null)
-				html.append(" (").append(escapeHtml(describe(key))).append(')');
+				html.append(" (").append(MarkupEscape.escapeHtml(describe(key))).append(')');
 		}
 		if (hasDescription) {
 			if (hasName)
 				html.append("<br>");
-			html.append(escapeHtml(description));
+			html.append(MarkupEscape.escapeHtml(description));
 		}
 		return html.append("</html>").toString();
-	}
-
-	private static String escapeHtml(String text) {
-		return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
 
 	private static int modifiers(KeyStroke key) {
