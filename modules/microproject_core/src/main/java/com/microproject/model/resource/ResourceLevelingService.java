@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.microproject.schedule.ConstraintType;
 import com.microproject.datatype.Duration;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.availability.Availability;
@@ -969,7 +970,30 @@ public final class ResourceLevelingService {
 
 	private static boolean isFixedConstraint(Task task, Set<Task> selectedTasks, Options options) {
 		return (selectedTasks != null && !selectedTasks.contains(task))
-			|| (task.isManuallyScheduled() && !options.levelManuallyScheduledTasks());
+			|| (task.isManuallyScheduled() && !options.levelManuallyScheduledTasks())
+			|| constraintPreventsLeveling(task);
+	}
+
+	/**
+	 * Microsoft Project leveling never delays a task whose constraint fixes its dates (#1902):
+	 * <pre>
+	 * constraint   scheduled from start   scheduled from finish
+	 * MSO / MFO    not delayed            not delayed
+	 * ALAP         not delayed            may be delayed
+	 * ASAP         may be delayed         not delayed
+	 * other        may be delayed         may be delayed
+	 * </pre>
+	 * Priority 1000 is handled by {@link #canMove}. Such a task is placed first, like other fixed
+	 * work, so the overlapping tasks are delayed around it; giving it no leveling delay is enough
+	 * because the scheduler then keeps resolving its dates from the constraint alone.
+	 * Source: https://support.microsoft.com/en-us/office/resource-leveling-dialog-box-8b8f7b28-0d6b-4c24-a7d6-ae1d6ef4a4c4
+	 */
+	static boolean constraintPreventsLeveling(Task task) {
+		ConstraintType.Kind kind = task.getConstraintTypeKind();
+		if (kind == ConstraintType.Kind.MSO || kind == ConstraintType.Kind.MFO)
+			return true;
+		boolean forward = task.getProject() == null || task.getProject().isForward();
+		return forward ? kind == ConstraintType.Kind.ALAP : kind == ConstraintType.Kind.ASAP;
 	}
 
 	private static boolean canMove(Task task, Options options, long existingAdded,
