@@ -42,7 +42,7 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class ManualAndInactiveTaskSchedulingTest {
 	@Test
-	void newTasksDefaultToAutomaticSchedulingLikeMicrosoftProject() {
+	void newTasksDefaultToAutomaticScheduling() {
 		Project project = project();
 
 		assertFalse(project.newNormalTaskInstance().isManuallyScheduled());
