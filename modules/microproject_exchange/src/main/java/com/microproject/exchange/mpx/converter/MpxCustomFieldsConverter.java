@@ -24,8 +24,11 @@
 package com.microproject.exchange.mpx.converter;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Set;
+import java.util.TreeSet;
 import java.math.BigDecimal;
 
 import com.microproject.datatype.DurationDefaults;
@@ -55,18 +58,40 @@ public final class MpxCustomFieldsConverter {
 	}
 
 	/**
-	 * Fails closed for MSPDI custom-field values that this model cannot represent.
+	 * Fails closed for MSPDI task and resource custom-field values that this model cannot represent.
 	 * FieldID is the stable identity; aliases and display names are definition metadata
 	 * and are not persisted by the current custom-field model. ValueGUID lookup values
 	 * also need a value-list model, which is not implemented yet.
+	 * <p>
+	 * Assignment custom fields (Assignment Text1 and the other indexed assignment fields) have no
+	 * place in the assignment model, so they cannot be read or written. Failing the whole import for
+	 * them would keep every other value of a valid Microsoft Project file out of reach (#1900), so
+	 * their FieldIDs are returned instead and the caller tells the user that those values were not
+	 * imported. Export writes no assignment custom fields, so a round trip cannot fail on them.
+	 *
+	 * @return the distinct assignment custom FieldIDs (as written in the file) that were not imported
 	 */
-	public static void validateMspdiValues(org.w3c.dom.Document document, String namespace) {
+	public static List<String> validateMspdiValues(org.w3c.dom.Document document, String namespace) {
 		CustomFieldsMapper mapper = CustomFieldsMapper.getInstance();
 		Map<Integer, ValueType> taskFields = fieldTypes(mapper.taskMaps);
 		Map<Integer, ValueType> resourceFields = fieldTypes(mapper.resourceMaps);
 		validateElements(document, namespace, "Task", taskFields);
 		validateElements(document, namespace, "Resource", resourceFields);
-		validateElements(document, namespace, "Assignment", Map.of());
+		return unsupportedAssignmentFieldIds(document, namespace);
+	}
+
+	private static List<String> unsupportedAssignmentFieldIds(org.w3c.dom.Document document, String namespace) {
+		Set<String> fieldIds = new TreeSet<>();
+		org.w3c.dom.NodeList elements = document.getElementsByTagNameNS(namespace, "Assignment");
+		for (int i = 0; i < elements.getLength(); i++) {
+			for (org.w3c.dom.Node child = elements.item(i).getFirstChild(); child != null; child = child.getNextSibling()) {
+				if (!(child instanceof org.w3c.dom.Element extended)
+						|| !"ExtendedAttribute".equals(extended.getLocalName())) continue;
+				String rawFieldId = childText(extended, "FieldID", namespace);
+				fieldIds.add(rawFieldId == null || rawFieldId.isBlank() ? "?" : rawFieldId.trim());
+			}
+		}
+		return List.copyOf(fieldIds);
 	}
 
 	private enum ValueType { COST, DATE, DURATION, FINISH, FLAG, NUMBER, START, TEXT }
