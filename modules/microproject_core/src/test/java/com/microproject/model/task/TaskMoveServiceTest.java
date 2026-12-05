@@ -164,4 +164,32 @@ class TaskMoveServiceTest {
 	private static long day() {
 		return CalendarOption.getInstance().getMillisPerDay();
 	}
+
+	// Issue #1956: a working day moves to the same time into the next working day, even when the days differ in length.
+	@Test
+	void movingWorkingDaysKeepsTheTimeIntoTheDayOnACalendarWithAShortDay() throws Exception {
+		long hour = 60L * 60L * 1000L;
+		Project project = project();
+		WorkingCalendar calendar = WorkingCalendar.getInstanceBasedOn(project.getWorkCalendar());
+		calendar.setName("Short Tuesday");
+		for (int weekDay = 1; weekDay <= 3; weekDay++) {
+			WorkingHours hours = new WorkingHours();
+			hours.setInterval(0, WorkingHours.hourTime(9), WorkingHours.hourTime(weekDay == 2 ? 13 : 17));
+			WorkDay workDay = new WorkDay();
+			workDay.setWorkingHours(hours);
+			calendar.setWeekDay(weekDay, workDay);
+		}
+		long monday = com.microproject.util.DateTime.calendarInstance(2030, java.util.Calendar.JUNE, 3).getTimeInMillis();
+		long tuesday = monday + 24L * hour;
+		long wednesday = tuesday + 24L * hour;
+
+		assertEquals(tuesday + 10L * hour, TaskMoveService.moveWorkingDays(calendar, monday + 10L * hour, 1));
+		assertEquals(wednesday + 10L * hour, TaskMoveService.moveWorkingDays(calendar, monday + 10L * hour, 2));
+		assertEquals(tuesday + 10L * hour, TaskMoveService.moveWorkingDays(calendar, wednesday + 10L * hour, -1));
+		assertEquals(monday + 10L * hour, TaskMoveService.moveWorkingDays(calendar, wednesday + 10L * hour, -2));
+		assertEquals(wednesday + 15L * hour, TaskMoveService.moveWorkingDays(calendar, monday + 15L * hour, 2),
+			"15:00 (six working hours in) moves to 15:00 two working days later");
+		assertEquals(tuesday + 9L * hour, TaskMoveService.moveWorkingDays(calendar, monday + 15L * hour, 1),
+			"a four-hour Tuesday has no 15:00, so the move lands at the start of Tuesday, not on Wednesday");
+	}
 }

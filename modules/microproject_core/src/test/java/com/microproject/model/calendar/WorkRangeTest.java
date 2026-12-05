@@ -10,11 +10,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.util.DateTime;
+
 class WorkRangeTest {
 	@Test
 	void constructorPreservesOvertimeFlag() throws WorkRangeException {
 		assertTrue(new WorkRange(8, 10, true).isOvertime());
 		assertFalse(new WorkRange(8, 10, false).isOvertime());
+	}
+
+	@Test
+	void midnightEndMeansNextMidnightInsteadOfAnInvalidRange() throws WorkRangeException {
+		WorkRange range = new WorkRange(WorkingHours.hourTime(23), 0);
+
+		assertEquals(DateTime.hour24(), range.getEnd());
 	}
 
 	@Test

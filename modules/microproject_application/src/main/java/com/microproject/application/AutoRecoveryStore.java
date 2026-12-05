@@ -52,6 +52,7 @@ public final class AutoRecoveryStore {
 	private static final String SNAPSHOT_SUFFIX = ".recovery.pod";
 	private static final String MPO_SNAPSHOT_SUFFIX = ".recovery.mpo";
 	private static final String METADATA_SUFFIX = ".recovery.properties";
+	private static final String LEASE_SUFFIX = ".lease";
 	private static final String SNAPSHOT_FORMAT_PROPERTY = "snapshotFormat";
 	private static final String SNAPSHOT_FILE_PROPERTY = "snapshotFile";
 	private static final Logger LOGGER = Logger.getLogger(AutoRecoveryStore.class.getName());
@@ -345,7 +346,7 @@ public final class AutoRecoveryStore {
 	}
 
 	private static Path leasePath(Path snapshot) {
-		return snapshot.resolveSibling(snapshot.getFileName() + ".lease");
+		return snapshot.resolveSibling(snapshot.getFileName() + LEASE_SUFFIX);
 	}
 
 	public boolean claimOffered(Entry candidate) throws IOException {
@@ -353,10 +354,6 @@ public final class AutoRecoveryStore {
 			if (lease == null) return false;
 			lease.complete(); return true;
 		}
-	}
-	public void markOffered(long projectId) throws IOException {
-		ReadResult result = read(metadataPath(projectId));
-		if (result.entry() != null) claimOffered(result.entry());
 	}
 
 	/** Removes only an unleased generation owned by this instance. */
@@ -422,8 +419,8 @@ public final class AutoRecoveryStore {
 				for (Path file : files) {
 					if (!Files.exists(file)) continue;
 					String name = file.getFileName().toString();
-					boolean leaseFile = name.endsWith(".lease");
-					Path snapshot = leaseFile ? file.resolveSibling(name.substring(0, name.length() - 6)) : file;
+					boolean leaseFile = name.endsWith(LEASE_SUFFIX);
+					Path snapshot = leaseFile ? file.resolveSibling(nameWithoutLease(name)) : file;
 					Long id = recoveryFileId(snapshot);
 					if (id == null || protectedIds.contains(id) || current.contains(snapshot)
 							|| !validSnapshotName(id, snapshot.getFileName().toString())
@@ -458,15 +455,14 @@ public final class AutoRecoveryStore {
 		}
 	}
 
-	public void discard(long projectId) throws IOException {
-		Files.deleteIfExists(snapshotFile(projectId, false));
-		Files.deleteIfExists(snapshotFile(projectId, true));
-		Files.deleteIfExists(metadataPath(projectId));
-		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
-			for (Path file : files) {
-				if (validSnapshotName(projectId, file.getFileName().toString())) Files.deleteIfExists(file);
-			}
-		}
+	/** True for a lease whose snapshot belongs to {@code projectId}. */
+	private static boolean belongsToLease(long projectId, String name) {
+		return name.endsWith(LEASE_SUFFIX)
+			&& validSnapshotName(projectId, nameWithoutLease(name));
+	}
+
+	private static String nameWithoutLease(String name) {
+		return name.substring(0, name.length() - LEASE_SUFFIX.length());
 	}
 
 	public void cleanup(Instant now, Duration retention) throws IOException {
@@ -591,11 +587,6 @@ public final class AutoRecoveryStore {
 			throw new IOException("Invalid recovery snapshot path: " + snapshot);
 		String suffix = name.endsWith(MPO_SNAPSHOT_SUFFIX) ? MPO_SNAPSHOT_SUFFIX : SNAPSHOT_SUFFIX;
 		return directory.resolve(name.substring(0, name.length() - suffix.length()) + METADATA_SUFFIX);
-	}
-
-	private Path metadataPath(long projectId) throws IOException {
-		Files.createDirectories(directory);
-		return directory.resolve(safeId(projectId) + METADATA_SUFFIX);
 	}
 
 	private Path snapshotFile(long projectId, boolean mpo) {

@@ -13,6 +13,8 @@ import java.awt.Rectangle;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.view.views.RowHeights;
+
 class GanttRendererVisibilityTest {
 	@Test
 	void clipsAreBoundedToVisibleRowsBeforeCreatingAnIterator() {
@@ -37,5 +39,28 @@ class GanttRendererVisibilityTest {
 
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(3, 3, 24, clip));
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(9, 9, 24, clip));
+	}
+
+	@Test
+	void usesCumulativeRowHeightsWhenRowsHaveOverrides() {
+		RowHeights heights = new RowHeights(24, 20);
+		heights.setRowHeight(0, 240);
+		heights.setRowHeight(1, 240);
+		// Rows 5..6 start at y = 480 + 3 * 24 = 552, inside this clip.
+		Rectangle clip = new Rectangle(0, 560, 800, 100);
+
+		assertFalse(GanttRenderer.isDependencyPotentiallyVisible(5, 6, 24, clip));
+		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(5, 6, heights, clip));
+		assertFalse(GanttRenderer.isDependencyPotentiallyVisible(0, 0, heights, new Rectangle(0, 900, 800, 100)));
+	}
+
+	@Test
+	void rowHeightsOverloadMatchesDefaultHeightBehaviourWithoutOverrides() {
+		RowHeights heights = new RowHeights(24, 20);
+		Rectangle clip = new Rectangle(0, 100, 800, 120);
+
+		assertFalse(GanttRenderer.isDependencyPotentiallyVisible(0, 1, heights, clip));
+		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(5, 7, heights, clip));
+		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(30, 30, heights, new Rectangle(0, 700, 800, 100)));
 	}
 }

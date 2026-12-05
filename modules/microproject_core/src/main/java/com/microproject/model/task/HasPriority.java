@@ -27,23 +27,36 @@ package com.microproject.model.task;
  *
  * <p>{@code priority} backs {@code Field.priority}, declared in
  * {@code configuration.xml} with {@code range minimum="0" maximum="1000" step="20"}.
- * Tasks and projects default to {@code 500}. The setter stores the value unchanged and
- * neither clamps nor rounds it. The declared range applies to the configuration field;
- * callers that use the setter directly must validate values themselves when they require
- * that range.
+ * Tasks and projects default to {@code 500}. The setter clamps a value outside
+ * {@link #MIN_PRIORITY}..{@link #MAX_PRIORITY} to the nearest bound and does not round
+ * values inside it (#1903). Microsoft Project only accepts priorities from 0 to 1000 and
+ * gives 1000 the "never level" meaning; values that reach the setter from a file or a program
+ * are clamped rather than rejected so a slightly malformed file still opens, and an
+ * out-of-range value cannot take on or lose the 1000 meaning by accident. The field editor
+ * keeps its own declared range.
  *
  * <p>Resource leveling reads the value. A task at {@code 1000} is never delayed by
  * leveling; the priority-based order protects higher-priority work ahead of lower-priority
  * work. Setting a priority does not change dates by itself.
  */
 public interface HasPriority {
+	/** The lowest Microsoft Project priority. */
+	int MIN_PRIORITY = 0;
+	/** The highest Microsoft Project priority; a task at this priority is never leveled. */
+	int MAX_PRIORITY = 1000;
+
+	/** Clamps {@code priority} to {@link #MIN_PRIORITY}..{@link #MAX_PRIORITY}. */
+	static int clampPriority(int priority) {
+		return Math.max(MIN_PRIORITY, Math.min(MAX_PRIORITY, priority));
+	}
+
 	/**
 	 * @return the stored priority, {@code 500} by default
 	 */
 	int getPriority();
 
 	/**
-	 * @param priority the priority to store; stored unchanged
+	 * @param priority the priority to store; clamped to 0..1000
 	 */
 	void setPriority(int priority);
 }
