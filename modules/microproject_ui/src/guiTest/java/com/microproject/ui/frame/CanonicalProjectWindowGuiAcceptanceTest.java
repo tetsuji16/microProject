@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -169,6 +170,21 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 				frame.getActiveSpreadSheet().getColumnModel().getColumn(lastColumn).setPreferredWidth(75);
 				frame.getActiveSpreadSheet().getColumnModel().getColumn(lastColumn).setWidth(75);
 			}
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = graphicManager.getCurrentFrame().getActiveSpreadSheet();
+			assertNotNull(sheet, "the task sheet must be active");
+			int nameColumn = findNameColumn(sheet);
+			assertTrue(nameColumn >= 0, "the name column must be visible");
+			int before = findTaskRow(sheet, tasks[8]);
+			int empty = findTaskRow(sheet, tasks[9]);
+			int after = findTaskRow(sheet, tasks[10]);
+			assertTrue(before >= 0, "the task before the empty row must be listed");
+			assertEquals(before + 1, empty, "the empty task must keep its own row between its neighbours");
+			assertEquals(empty + 1, after, "the task after the empty row must follow it directly");
+			assertEquals("Submit monthly reports", sheet.getValueAt(before, nameColumn));
+			assertEquals("", sheet.getValueAt(empty, nameColumn), "the empty task row must render a blank name");
+			assertEquals("Long Lead Procurement", sheet.getValueAt(after, nameColumn));
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);

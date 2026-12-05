@@ -5,6 +5,7 @@
  ******************************************************************************/
 package com.microproject.ui.dialog;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,7 +115,14 @@ class CustomReportDialogBoxChooserGuiAcceptanceTest {
 		clickExport(robot);
 		GuiAcceptanceSupport.await(() -> requestedOptions.size() == 2, "Custom Report did not route its second export through the shared chooser");
 		assertEquals(requestedOptions.get(0), requestedOptions.get(1), "repeated export must preserve the shared CSV filter and defaults");
-		assertFalse(Files.exists(cancelled), "a chooser cancellation must not create an output file");
+		assertEquals(2, requestedOptions.size(), "the cancelled export must have reached the chooser");
+		assertEquals(selection.get(), 2, "the chooser must have been asked exactly twice");
+		assertArrayEquals(content, Files.readAllBytes(csv), "a chooser cancellation must not rewrite the earlier export");
+		try (var files = Files.list(exportDirectory)) {
+			assertEquals(List.of(csv), files.toList(), "a chooser cancellation must not create an output file");
+		}
+		assertFalse(Files.exists(cancelled), "a chooser cancellation must not create the cancelled file");
+		assertTrue(dialog.isShowing(), "the dialog must stay open after a cancelled export");
 	}
 
 	@Test
