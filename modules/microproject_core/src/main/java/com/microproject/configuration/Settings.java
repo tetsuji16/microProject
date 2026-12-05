@@ -32,6 +32,7 @@ import java.util.Properties;
 import java.util.StringTokenizer;
 
 import com.microproject.i18n.Messages;
+import com.microproject.i18n.Symbols;
 
 /**
  * Stores global constants related to the application settings. Some are also read in from config
@@ -49,11 +50,11 @@ public class Settings {
 	public static int numBaselines() {return NUM_ARRAY_BASELINES + 2;}// "baseline" + basline1-10 + timesheet
 	public static int numHierarchies() {return NUM_HIERARCHIES;}// "wbs" + hierachy 1-10
 	public static int numGanttBaselines() {return NUM_ARRAY_BASELINES + 1;}// "baseline" + basline1-10
-	public static String LIST_SEPARATOR = Messages.getString("Symbol.listSeparator"); //; for example
+	public static String LIST_SEPARATOR = Symbols.LIST_SEPARATOR; //; for example
 	public static String LEFT_BRACKET = Messages.getString("Symbol.leftBracket"); //[ for example
 	public static String RIGHT_BRACKET = Messages.getString("Symbol.rightBracket"); //] for example	
 	public static String PERCENT = Messages.getString("Symbol.percent"); //] for example
-	public static String SLASH = Messages.getString("Symbol.slash"); // / for example
+	public static String SLASH = Symbols.SLASH; // / for example
 	public static String ELLIPSIS = Messages.getString("Symbol.ellipsis"); // / for example ...
 	public static int STRING_LIST_LIMIT = 20; // maximum item names shown in multi-selection messages
     public static boolean SHOW_HELP_LINKS = true;

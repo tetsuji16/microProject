@@ -31,6 +31,7 @@ import java.util.List;
 
 import com.microproject.view.configuration.BarFormat;
 import com.microproject.schedule.Schedule;
+import com.microproject.schedule.ScheduleDisplay;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.util.DisplayMath;
 
@@ -128,7 +129,7 @@ final class GanttBarSupport {
 	}
 
 	static ScheduleInterval mergeIntervalsForDisplay(Iterable<ScheduleInterval> intervals) {
-		return DisplayMath.mergeIntervals(intervals);
+		return ScheduleDisplay.mergeIntervals(intervals);
 	}
 
 	static List<ScheduleInterval> displayIntervals(BarFormat format, Iterable<ScheduleInterval> generatedIntervals,
@@ -221,6 +222,6 @@ final class GanttBarSupport {
 	}
 
 	static double progressRatioForSchedule(Schedule schedule) {
-		return DisplayMath.clampProgressRatio(schedule);
+		return ScheduleDisplay.clampProgressRatio(schedule);
 	}
 }
