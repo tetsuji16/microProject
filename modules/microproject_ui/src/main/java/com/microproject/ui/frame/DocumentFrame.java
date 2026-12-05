@@ -145,7 +145,6 @@ import com.microproject.undo.UndoController;
 import com.microproject.undo.EditListener;
 import com.microproject.undo.ProjectStartDateEdit;
 import com.microproject.util.Alert;
-import com.microproject.util.ArrayUtils;
 import com.microproject.util.ClassUtils;
 import com.microproject.node.NodeSelections;
 import com.microproject.util.Environment;
@@ -3097,53 +3096,61 @@ public class DocumentFrame extends NamedFrame implements
     	jobQueue =null;
 		project = null;
 		coord = null;
+		// Second reset kept from the original close sequence: job threads stop
+		// asynchronously after cancel(), and the lazy view getters recreate a view
+		// when asked, so the views are dropped again after the queue is gone.
 		resetViews();
 	}
 
 	void resetViews() {
-		ganttView = null;
-		taskUsageDetailView = null;
-		resourceUsageDetailView = null;
-		pertView = null;
-		wbsView = null;
-		rbsView = null;
-		chartView = null;
-		histogramView = null;
-		resourceView = null;
-		projectView = null;
-		taskUsageView = null;
-		resourceUsageView = null;
-		timelineView = null;
-		calendarView = null;
-		teamPlannerView = null;
-		criticalChainNetworkView = null;
-		reportView = null;
+		for (HostedViewSlot slot : hostedViewSlots())
+			slot.clear().run();
 		activeTopView = null;
 		activeBottomView = null;
 		lastBottomButton = ACTION_NO_SUB_WINDOW;
 		lastBottomViewName = null;
 	}
 	private void forAllViews(Consumer<Object> c) {
-		Object[] views = {
-			ganttView,
-			taskUsageDetailView,
-			resourceUsageDetailView,
-			pertView,
-			wbsView,
-			rbsView,
-			chartView,
-			histogramView,
-			resourceView,
-			projectView,
-			taskUsageView,
-			resourceUsageView,
-			reportView,
-			timelineView,
-			calendarView,
-			teamPlannerView,
-			criticalChainNetworkView
-		};
-		ArrayUtils.forAllDo(views,c);
+		for (Object view : hostedViews())
+			c.accept(view);
+	}
+
+	/** Current value of every hosted view field, in close order; entries may be null. */
+	List<Object> hostedViews() {
+		List<Object> views = new ArrayList<>();
+		for (HostedViewSlot slot : hostedViewSlots())
+			views.add(slot.view().get());
+		return views;
+	}
+
+	/** One hosted view field: how to read it and how to drop it. */
+	private record HostedViewSlot(java.util.function.Supplier<Object> view, Runnable clear) {
+	}
+
+	/**
+	 * The only list of hosted view fields (#1928). {@link #cleanUp()} closes them in
+	 * this order and {@link #resetViews()} clears them, so a new view field added
+	 * here is both cleaned up and dropped on close.
+	 */
+	private List<HostedViewSlot> hostedViewSlots() {
+		return List.of(
+			new HostedViewSlot(() -> ganttView, () -> ganttView = null),
+			new HostedViewSlot(() -> taskUsageDetailView, () -> taskUsageDetailView = null),
+			new HostedViewSlot(() -> resourceUsageDetailView, () -> resourceUsageDetailView = null),
+			new HostedViewSlot(() -> pertView, () -> pertView = null),
+			new HostedViewSlot(() -> wbsView, () -> wbsView = null),
+			new HostedViewSlot(() -> rbsView, () -> rbsView = null),
+			new HostedViewSlot(() -> chartView, () -> chartView = null),
+			new HostedViewSlot(() -> histogramView, () -> histogramView = null),
+			new HostedViewSlot(() -> resourceView, () -> resourceView = null),
+			new HostedViewSlot(() -> projectView, () -> projectView = null),
+			new HostedViewSlot(() -> taskUsageView, () -> taskUsageView = null),
+			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
+			new HostedViewSlot(() -> reportView, () -> reportView = null),
+			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
+			new HostedViewSlot(() -> calendarView, () -> calendarView = null),
+			new HostedViewSlot(() -> teamPlannerView, () -> teamPlannerView = null),
+			new HostedViewSlot(() -> criticalChainNetworkView, () -> criticalChainNetworkView = null));
 	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
