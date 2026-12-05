@@ -54,6 +54,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private Path file;
 	private boolean previousRibbonUi;
 	private boolean previousNewLook;
+	private com.microproject.node.transform.filtering.NodeFilter savedHiddenFilter;
 
 	@AfterEach
 	void closeWindow() throws Exception {
@@ -62,6 +63,29 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		if (file != null) Files.deleteIfExists(file);
 		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
+		if (savedHiddenFilter != null) {
+			SwingUtilities.invokeAndWait(() -> {
+				com.microproject.node.transform.ViewTransformer transformer = getViewTransformer();
+				if (transformer != null) {
+					transformer.setHiddenFilter(savedHiddenFilter);
+				}
+			});
+			savedHiddenFilter = null;
+		}
+	}
+
+	private com.microproject.node.transform.ViewTransformer getViewTransformer() {
+		if (graphicManager == null) return null;
+		DocumentFrame frame = graphicManager.getCurrentFrame();
+		if (frame == null) return null;
+		com.microproject.ui.view.spreadsheet.SpreadSheet sheet = frame.getActiveSpreadSheet();
+		if (sheet == null) return null;
+		com.microproject.ui.view.model.cache.VisibleNodes visibleNodes = sheet.getCache().getVisibleNodes();
+		if (visibleNodes == null) return null;
+		com.microproject.ui.view.model.transform.NodeCacheTransformer transformer =
+				(com.microproject.ui.view.model.transform.NodeCacheTransformer) visibleNodes.getTransformer();
+		if (transformer == null) return null;
+		return transformer.getTransformer();
 	}
 
 	@Test
@@ -183,7 +207,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		task.setName("Clear with Ctrl Delete");
 		DocumentFrame[] document = new DocumentFrame[1];
 		SpreadSheet[] sheets = new SpreadSheet[1];
-		int[] taskCell = new int[2];
+		final int[] taskCell = new int[2];
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — Ctrl Delete GUI acceptance", null);
 			graphicManager = new GraphicManager(window);
@@ -196,13 +220,13 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			taskCell[0] = findTaskRow(sheets[0], task);
-			taskCell[1] = findNameColumn(sheets[0]);
-		});
+		SwingUtilities.invokeAndWait(() -> sheets[0] = document[0].getActiveSpreadSheet());
 		GuiAcceptanceSupport.await(() -> sheets[0] != null && sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(taskCell[0] >= 0 && taskCell[1] >= 0, "fixture task Name cell was not visible");
+		int[] foundCell = awaitTaskNameCell(sheets[0], task);
+		taskCell[0] = foundCell[0];
+		taskCell[1] = foundCell[1];
+		// Save the hidden filter before any test actions that might modify it
+		SwingUtilities.invokeAndWait(() -> savedHiddenFilter = getViewTransformer() != null ? getViewTransformer().getHiddenFilter() : null);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		Rectangle[] bounds = new Rectangle[1];
@@ -257,7 +281,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		task.setName(RECONVERSION_TEXT);
 		DocumentFrame[] document = new DocumentFrame[1];
 		SpreadSheet[] sheets = new SpreadSheet[1];
-		int[] cell = new int[2];
+		final int[] cell = new int[2];
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — IME reconversion GUI acceptance", null);
 			graphicManager = new GraphicManager(window);
@@ -270,13 +294,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			cell[0] = findTaskRow(sheets[0], task);
-			cell[1] = findNameColumn(sheets[0]);
-		});
+		SwingUtilities.invokeAndWait(() -> sheets[0] = document[0].getActiveSpreadSheet());
 		GuiAcceptanceSupport.await(() -> sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(cell[0] >= 0 && cell[1] >= 0, "fixture task Name cell was not visible");
+		int[] foundCell = awaitTaskNameCell(sheets[0], task);
+		cell[0] = foundCell[0];
+		cell[1] = foundCell[1];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		Rectangle[] bounds = new Rectangle[1];
@@ -363,7 +385,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		task.setName("");
 		DocumentFrame[] document = new DocumentFrame[1];
 		SpreadSheet[] sheets = new SpreadSheet[1];
-		int[] cell = new int[2];
+		final int[] cell = new int[2];
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — IME new input GUI acceptance", null);
 			graphicManager = new GraphicManager(window);
@@ -376,13 +398,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			cell[0] = findTaskRow(sheets[0], task);
-			cell[1] = findNameColumn(sheets[0]);
-		});
+		SwingUtilities.invokeAndWait(() -> sheets[0] = document[0].getActiveSpreadSheet());
 		GuiAcceptanceSupport.await(() -> sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(cell[0] >= 0 && cell[1] >= 0, "fixture task Name cell was not visible");
+		int[] foundCell = awaitTaskNameCell(sheets[0], task);
+		cell[0] = foundCell[0];
+		cell[1] = foundCell[1];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(60);
 		Rectangle[] bounds = new Rectangle[1];
@@ -611,6 +631,52 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private static String statusMessage(DocumentFrame frame) {
 		Component[] components = frame.statusBar.getComponents();
 		return components.length > 2 && components[2] instanceof JLabel label ? label.getText() : "";
+	}
+
+	/**
+	 * Waits for the task's Name cell to become visible in the spreadsheet.
+	 * Returns the [row, column] indices of the Name cell for the given task.
+	 * Fails with a detailed message including table state if the cell is not found.
+	 */
+	private static int[] awaitTaskNameCell(SpreadSheet sheet, NormalTask task) throws Exception {
+		int[] cell = new int[2];
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+		while (System.nanoTime() < deadline) {
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			boolean found = false;
+			for (int row = 0; row < model.getRowCount(); row++) {
+				if (model.getNodeForDisplayRow(row) != null && model.getNodeForDisplayRow(row).getImpl() == task) {
+					cell[0] = row;
+					for (int col = 0; col < sheet.getColumnCount(); col++) {
+						if (sheet.isNameFieldColumn(col)) {
+							cell[1] = col;
+							found = true;
+							break;
+						}
+					}
+					if (found) break;
+				}
+			}
+			if (found) {
+				return cell;
+			}
+			Thread.sleep(50);
+		}
+		// Build detailed failure message
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		StringBuilder sb = new StringBuilder("fixture task Name cell was not visible");
+		sb.append("; table rows=").append(model.getRowCount());
+		sb.append("; columns=").append(sheet.getColumnCount());
+		sb.append("; first rows: ");
+		for (int row = 0; row < Math.min(5, model.getRowCount()); row++) {
+			var node = model.getNodeForDisplayRow(row);
+			if (node != null && !node.isVoid() && node.getImpl() instanceof com.microproject.model.task.Task t) {
+				sb.append("row ").append(row).append("=").append(t.getName()).append("; ");
+			} else {
+				sb.append("row ").append(row).append("=void; ");
+			}
+		}
+		throw new AssertionError(sb.toString());
 	}
 
 	private static int findTaskRow(SpreadSheet sheet, NormalTask task) {
