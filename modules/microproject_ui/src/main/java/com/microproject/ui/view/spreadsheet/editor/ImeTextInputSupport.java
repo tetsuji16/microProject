@@ -59,9 +59,49 @@ public final class ImeTextInputSupport {
 		return component != null && Boolean.TRUE.equals(component.getClientProperty(COMPOSITION_PROPERTY));
 	}
 
+	/**
+	 * Tells a Convert key whose press the input method consumed from one that was delivered.
+	 * A Windows IME handles the Convert press itself (to open) and AWT then delivers only the
+	 * release, so the editor binding on the press never runs; the release alone is the request.
+	 * A delivered press has already been handled, so its release must do nothing.
+	 */
+	public static final class ConvertKeyTracker {
+		private boolean pressDelivered;
+
+		/** Feeds every key event of one component; true when this is a release whose press was not delivered. */
+		public boolean releaseWithoutPress(KeyEvent event) {
+			if (event == null || event.getKeyCode() != KeyEvent.VK_CONVERT)
+				return false;
+			if (event.getID() == KeyEvent.KEY_PRESSED) {
+				pressDelivered = true;
+				return false;
+			}
+			if (event.getID() != KeyEvent.KEY_RELEASED)
+				return false;
+			boolean missed = !pressDelivered && !event.isControlDown() && !event.isAltDown() && !event.isMetaDown();
+			pressDelivered = false;
+			return missed;
+		}
+	}
+
+	private static final String CONVERT_TRACKER_KEY = "microproject.input.convertKeyListener";
+
 	/** Installs only an editor-local Convert binding; no document-wide key is consumed. */
 	public static void installReconversionAction(JComponent editor) {
 		if (editor == null) return;
+		if (editor.getClientProperty(CONVERT_TRACKER_KEY) == null) {
+			ConvertKeyTracker tracker = new ConvertKeyTracker();
+			editor.putClientProperty(CONVERT_TRACKER_KEY, tracker);
+			editor.addKeyListener(new java.awt.event.KeyAdapter() {
+				@Override public void keyPressed(KeyEvent event) {
+					tracker.releaseWithoutPress(event);
+				}
+				@Override public void keyReleased(KeyEvent event) {
+					if (tracker.releaseWithoutPress(event) && !isCompositionActive(editor))
+						requestReconversion(editor);
+				}
+			});
+		}
 		editor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_CONVERT, 0), RECONVERT_ACTION_KEY);
 		editor.getActionMap().put(RECONVERT_ACTION_KEY, new AbstractAction() {
 			private static final long serialVersionUID = 1L;

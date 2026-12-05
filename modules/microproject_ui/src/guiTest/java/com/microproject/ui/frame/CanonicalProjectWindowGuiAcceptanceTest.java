@@ -372,8 +372,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			// The desktop decides the oracle by the result of the physical request, not by the
 			// keyboard layout alone: a host can expose a Japanese layout whose IME declines the
 			// reconversion, and the product must then report that and keep the text (#1809).
-			String unsupportedFeedback = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
-			pressConvertUntilObserved(robot, sheets[0], () -> isEditorComposing() || unsupportedFeedback.equals(statusMessage(document[0])));
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
 			Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"),
 				"ime-reconversion.txt");
 			Files.createDirectories(evidence.getParent());
@@ -396,7 +396,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			// The failed request may have opened the IME; route 2 must start from the
 			// same closed state so the physical Convert reaches the spreadsheet.
 			context.setCompositionEnabled(false);
-			pressConvertUntilObserved(robot, sheets[0], () -> sheets[0].isEditing());
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
 			GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
 			GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "cell-route unsupported IME feedback did not appear in the document status bar");
 			assertUnsupportedReconversionKeptText(task, sheets[0], cell, "selected-cell route");
@@ -600,28 +601,6 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			robot.delay(400);
 		}
 		awaitComposition(false, "Escape did not end the composition");
-	}
-
-	/**
-	 * A closed Japanese IME consumes the first physical Convert press only to open itself (the AWT then sees
-	 * just the release), so the request never reaches the editor. Convert is then pressed once more, with the
-	 * IME open, and the outcome is still judged by the same oracle.
-	 */
-	private static void pressConvertUntilObserved(Robot robot, SpreadSheet sheet, java.util.function.BooleanSupplier observed) throws Exception {
-		for (int attempt = 0; attempt < 2; attempt++) {
-			KEY_TRACE.clear();
-			robot.keyPress(KeyEvent.VK_CONVERT);
-			robot.keyRelease(KeyEvent.VK_CONVERT);
-			long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(attempt == 0 ? 3 : 1);
-			while (System.nanoTime() < deadline) {
-				if (observed.getAsBoolean())
-					return;
-				Thread.sleep(50);
-			}
-			boolean pressSeen = KEY_TRACE.stream().anyMatch(key -> key.endsWith("/" + KeyEvent.KEY_PRESSED));
-			if (pressSeen || !sheet.getInputContext().isCompositionEnabled())
-				return;
-		}
 	}
 
 	/** Waits for the physical Convert to start a composition or to report that the IME declined it. */
