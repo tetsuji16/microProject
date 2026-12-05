@@ -21,6 +21,9 @@ dependencies {
 	implementation(libs.forms)
 	implementation(libs.flatlaf)
 	implementation(libs.flatlaf.extras)
+	// Approved exception to the dependency policy (issue #1978): the date
+	// popup uses the maintained calendar panel instead of a hand-drawn grid.
+	implementation(libs.lgooddatepicker)
 	implementation(libs.openpdf)
 	implementation(libs.jfreechart)
 	implementation(libs.org.netbeans.swing.outline)
