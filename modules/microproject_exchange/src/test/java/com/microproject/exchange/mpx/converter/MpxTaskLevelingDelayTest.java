@@ -68,6 +68,12 @@ class MpxTaskLevelingDelayTest {
 			"saving and reopening must keep the elapsed leveling delay");
 	}
 
+	@Test
+	void percentLevelingDelayDoesNotFailTheImport() {
+		assertEquals(0L, importLevelingDelay(Duration.getInstance(50, TimeUnit.PERCENT)).getLevelingDelay());
+		assertEquals(0L, importLevelingDelay(Duration.getInstance(50, TimeUnit.ELAPSED_PERCENT)).getLevelingDelay());
+	}
+
 	private static NormalTask importLevelingDelay(Duration delay) {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
