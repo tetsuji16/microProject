@@ -36,7 +36,7 @@ import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.configuration.Settings;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
-import com.microproject.util.DataUtils;
+import com.microproject.node.NodeSelections;
 
 /**
  *
@@ -74,7 +74,7 @@ public final class UpdateTaskDialog extends FieldDialog {
 
 	public JComponent createContentPanel() {
 		taskNames = new JLabel();
-		String names = DataUtils.stringListWithMaxAndMessage(getCollection(),Settings.STRING_LIST_LIMIT,Messages.getString("Message.tooManyTasksSelectedToList.mf")); //$NON-NLS-1$
+		String names = NodeSelections.stringListWithMaxAndMessage(getCollection(),Settings.STRING_LIST_LIMIT,Messages.getString("Message.tooManyTasksSelectedToList.mf")); //$NON-NLS-1$
 		taskNames.setText(Messages.format("Format.labelValue", Messages.getString("Text.Tasks"), names)); //$NON-NLS-1$
 
 		

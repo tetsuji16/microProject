@@ -24,6 +24,7 @@
 package com.microproject.exchange;
 
 import com.microproject.persistence.PodFormatIdentifiers;
+import java.nio.charset.StandardCharsets;
 import com.microproject.persistence.FileImporter;
 
 import java.io.BufferedInputStream;
@@ -109,8 +110,8 @@ public class LocalFileImporter extends FileImporter {
 				//using xml
 				logger.info("Trying to recover with XML...");
 				fin=new FileInputStream(f);
-				byte[] keyBuf=PodFormatIdentifiers.EMBEDDED_XML_SEPARATOR.getBytes();
-				byte[] startXmlKeyBuf=XML_FILE_START.getBytes();
+				byte[] keyBuf=PodFormatIdentifiers.EMBEDDED_XML_SEPARATOR.getBytes(StandardCharsets.US_ASCII);
+				byte[] startXmlKeyBuf=XML_FILE_START.getBytes(StandardCharsets.US_ASCII);
 				int bufSize=100;
 				if (bufSize<keyBuf.length) bufSize=keyBuf.length;
 				byte[] buf= new byte[bufSize];
@@ -257,7 +258,7 @@ public class LocalFileImporter extends FileImporter {
 					// POD document above is complete and remains directly readable.
 					logger.info("Skipping optional MSPDI recovery payload for an empty project");
 				} else {
-					bout.write(PodFormatIdentifiers.EMBEDDED_XML_SEPARATOR.getBytes());
+					bout.write(PodFormatIdentifiers.EMBEDDED_XML_SEPARATOR.getBytes(StandardCharsets.US_ASCII));
 					bout.flush();
 					com.microproject.port.SessionImporter importer=LocalSession.getImporter(LocalSession.MICROSOFT_PROJECT_IMPORTER);
 					if (importer == null) {
