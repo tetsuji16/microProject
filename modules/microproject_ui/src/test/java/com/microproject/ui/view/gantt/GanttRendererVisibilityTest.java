@@ -13,6 +13,8 @@ import java.awt.Rectangle;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.view.views.RowHeights;
+
 class GanttRendererVisibilityTest {
 	@Test
 	void clipsAreBoundedToVisibleRowsBeforeCreatingAnIterator() {
@@ -37,5 +39,15 @@ class GanttRendererVisibilityTest {
 
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(3, 3, 24, clip));
 		assertTrue(GanttRenderer.isDependencyPotentiallyVisible(9, 9, 24, clip));
+	}
+
+	@Test
+	void endRowIncludesPartialBottomRowForScreenAndOutputPaths() {
+		RowHeights heights = new RowHeights(24, 10);
+		// maxY = 60 lies inside row 2 (48..72); that row must be painted, so end is 3.
+		assertEquals(3, GanttRenderer.endRowExclusive(heights, 60));
+		heights.setRowHeight(0, 100);
+		assertEquals(1, GanttRenderer.endRowExclusive(heights, 99));
+		assertEquals(2, GanttRenderer.endRowExclusive(heights, 110));
 	}
 }
