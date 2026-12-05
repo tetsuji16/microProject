@@ -18,6 +18,21 @@ view as an optional integration point.
 and round-trip behavior for MPP, POD, XML, XLSX, and related formats. It must
 not depend on UI, application workflow, or report classes.
 
+## Package direction inside a module
+
+`verifyArchitectureBoundaries` also checks the direction between packages of
+one module, because a module boundary alone does not stop a package cycle:
+
+- core `util`, `datatype` and `i18n` must not reach `model.*`, `schedule`,
+  `field`, `node*` or `configuration` (#1869).
+- reports `model` and `text` must not reach `reports.render`, and `text` must
+  not reach `reports.adapter` or `reports.model`; exchange `mpxj` and
+  `converter.type` must not reach `mpx.converter`, `serialize` or `xlsx`
+  (#2023).
+
+The measured cycles and the remaining edges are listed in
+[`package-cycle-inventory.md`](package-cycle-inventory.md).
+
 ## Compatibility rule
 
 Legacy package names (`com.projectlibre1.*`, `com.projectlibre.*`) and file-format
