@@ -34,9 +34,6 @@ import com.microproject.persistence.data.SerializedDataObject;
 
 import com.microproject.util.DataUtils;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -118,7 +115,6 @@ public class Serializer {
 			}
 		});
 	}
-    public static final boolean TMP_FILES=false;
     private static final Logger logger = Logger.getLogger(Serializer.class.getName());
 
     protected Linker resourceLinker=new ResourceLinker(){
@@ -474,7 +470,6 @@ public class Serializer {
 		// backward calculation. Ordinary task reads can defer the backward pass.
 		if (project.getSchedulingAlgorithm() instanceof CriticalPath criticalPath)
 			criticalPath.ensureLateDatesCurrent();
-    	if (TMP_FILES) initTmpDir();
     	if (project.isForceNonIncremental()) incremental=false;
     	boolean incrementalDistributions=incremental&&!project.isForceNonIncrementalDistributions();
 
@@ -654,6 +649,7 @@ public class Serializer {
     	//project.setExternalId(projectData.getExternalId());
     	boolean fixCorruption=false;
 	List<String> failedAssignments=new ArrayList<>();
+	List<String> failedTasks=new ArrayList<>();
 
 
     	WorkCalendar calendar=project.getWorkCalendar();
@@ -765,10 +761,19 @@ public class Serializer {
      						}
 
 //  						task=new Subproject(project,taskData.getSubprojectId());
-						task.setUniqueId(taskData.getUniqueId());
-						task.setName(taskData.getName());
-						((SubProj)task).setSubprojectFieldValues(taskData.getSubprojectFieldValues());
-						((SubProj)task).setReferenceId(taskData.getSubprojectReferenceId());
+						if (task == null) {
+							// Both the stored data and the migration fallback failed. Keep the
+							// task's place with a plain task and tell the user, as for assignments.
+							task = new NormalTask(project);
+							task.setUniqueId(taskData.getUniqueId());
+							task.setName(taskData.getName());
+							failedTasks.add(String.valueOf(taskData.getName()));
+						} else {
+							task.setUniqueId(taskData.getUniqueId());
+							task.setName(taskData.getName());
+							((SubProj)task).setSubprojectFieldValues(taskData.getSubprojectFieldValues());
+							((SubProj)task).setReferenceId(taskData.getSubprojectReferenceId());
+						}
     					}
      					else{
     						logger.log(Level.WARNING, "Failed to deserialize task", e);
@@ -790,8 +795,7 @@ public class Serializer {
     				task.setOwningProject(project);
     				task.setProjectId(projectId);
     			}
-			if (taskData.isSubproject()) {
-				SubProj sub = (SubProj)task;
+			if (taskData.isSubproject() && task instanceof SubProj sub) {
 				// Negative IDs are retained only for legacy unresolved placeholders;
 				// the public setter deliberately rejects newly assigned negative IDs.
 				if (taskData.getSubprojectId() >= 0L)
@@ -1027,6 +1031,7 @@ public class Serializer {
     		project.setForceNonIncrementalDistributions(true);
     	}
     	project.setVersion(Project.CURRENT_VERSION);
+	addTaskRestoreWarning(project,failedTasks);
 	addAssignmentRestoreWarning(project,failedAssignments);
 
     	return project;
@@ -1034,6 +1039,16 @@ public class Serializer {
 
 
     private static final int MAX_LISTED_ASSIGNMENT_FAILURES=10;
+	/** Tells the user which tasks were replaced by plain tasks because they could not be restored. */
+	private static void addTaskRestoreWarning(Project project,List<String> failedTasks){
+		if (failedTasks.isEmpty()) return;
+		StringBuilder message=new StringBuilder(Messages.format("Message.tasksNotRestored",failedTasks.size()));
+		int listed=Math.min(failedTasks.size(),MAX_LISTED_ASSIGNMENT_FAILURES);
+		for (int i=0;i<listed;i++) message.append('\n').append(failedTasks.get(i));
+		if (failedTasks.size()>listed)
+			message.append('\n').append(Messages.format("Message.assignmentsNotRestoredMore",failedTasks.size()-listed));
+		project.addLoadWarning(message.toString());
+	}
     /** Tells the user which assignments were replaced by defaults because they could not be restored. */
     private static void addAssignmentRestoreWarning(Project project,List<String> failedAssignments){
 	if (failedAssignments.isEmpty()) return;
@@ -1242,26 +1257,8 @@ public class Serializer {
     	}
     }
 
-    protected File tmpDir=null;
-    protected void initTmpDir() throws IOException{
-		tmpDir=new File(System.getProperty("user.home"),"microproject_tmp");
-    	if (tmpDir.isDirectory()){
-    		File[] files=tmpDir.listFiles();
-    		if (files!=null) for (int i=0;i<files.length;i++) files[i].delete();
-    	}
-    	else if (!tmpDir.exists()) tmpDir.mkdir();
-    }
-    protected void writeTmpFile(SerializedDataObject data,Count count) throws IOException{
-    	if (tmpDir!=null&&count!=null)
-    	try (FileOutputStream out = new FileOutputStream(new File(tmpDir,data.getPrefix()+"_"+count.count))) {
-			if (data.getSerialized()!=null) out.write(data.getSerialized());
-		} catch (FileNotFoundException e) {
-			logger.log(Level.WARNING, "Failed to write temp serialization file", e);
-		}
-    }
     public DataObject serialize(DataObject obj,Supplier<SerializedDataObject> factory,Count count) throws IOException{
         SerializedDataObject data=SerializeUtil.serialize(obj,factory);
-        if (TMP_FILES) writeTmpFile(data,count);
         byte[] bytes=data.getSerialized();
         if (count!=null) count.add((bytes==null)?0:bytes.length);
         return data;
