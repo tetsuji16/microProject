@@ -463,6 +463,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		});
 	}
 
+	private final ImeTextInputSupport.ConvertKeyTracker convertKeyTracker = new ImeTextInputSupport.ConvertKeyTracker();
+
 	private void startEditingForReconversion(KeyEvent e) {
 		EditableCellTarget target = resolveEditableCellTarget();
 		if (target == null)
@@ -527,6 +529,13 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@Override
 	protected void processKeyEvent(KeyEvent e) {
+		// An IME that consumed the Convert press still lets the release through (#2019).
+		boolean convertPressMissed = convertKeyTracker.releaseWithoutPress(e);
+		if (convertPressMissed && !isEditing()) {
+			startEditingForReconversion(e);
+			e.consume();
+			return;
+		}
 		if (e != null && e.getID() == KeyEvent.KEY_TYPED && shouldTreatAsReceivedText(e) && !shouldSuppressReceivedText(e)) {
 			insertReceivedText(String.valueOf(e.getKeyChar()));
 			e.consume();
