@@ -1146,6 +1146,32 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return maxY >= clipMinY && minY <= clipMaxY;
 	}
 
+	/**
+	 * Same test as {@link #isDependencyPotentiallyVisible(int, int, int, Rectangle)}
+	 * but the band is computed from the cumulative row heights, so rows with a
+	 * height override (for example wrapped text) are positioned where the bars are.
+	 */
+	static boolean isDependencyPotentiallyVisible(int fromRow, int toRow, RowHeights rowHeights, Rectangle clipBounds) {
+		if (clipBounds == null || rowHeights == null || rowHeights.getDefaultHeight() <= 0 || fromRow < 0 || toRow < 0) {
+			return true;
+		}
+		long minY = rowTop(rowHeights, Math.min(fromRow, toRow) - 1);
+		long maxY = rowTop(rowHeights, Math.max(fromRow, toRow) + 2);
+		long clipMinY = clipBounds.y;
+		long clipMaxY = (long) clipBounds.y + clipBounds.height;
+		return maxY >= clipMinY && minY <= clipMaxY;
+	}
+
+	private static long rowTop(RowHeights rowHeights, int row) {
+		int count = rowHeights.getRowCount();
+		int defaultHeight = rowHeights.getDefaultHeight();
+		if (row < 0)
+			return (long) row * defaultHeight;
+		if (row > count)
+			return (long) rowHeights.yOf(count) + (long) (row - count) * defaultHeight;
+		return rowHeights.yOf(row);
+	}
+
 	private void paintChartBackground(Graphics2D g2, Rectangle bounds) {
 		if (g2 == null || bounds == null)
 			return;
@@ -1588,7 +1614,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int predecessorRow = projection.rowForNode(predecessor);
 			int successorRow = projection.rowForNode(successor);
 			if (isDependencyPotentiallyVisible(predecessorRow, successorRow,
-					rowHeights.getDefaultHeight(), clipBounds))
+					rowHeights, clipBounds))
 				paintLink(g2,dependency,projection);
 		}
 

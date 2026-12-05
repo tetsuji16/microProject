@@ -31,6 +31,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.options.CalendarOption;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.undo.DataFactoryUndoController;
 
 class MpoProjectDatesRoundTripTest {
@@ -270,5 +271,95 @@ class MpoProjectDatesRoundTripTest {
 		importer.setFileName(file.toString());
 		importer.importFile();
 		return importer.getProject();
+	}
+
+	@Test
+	void nonStandardDurationDefaultsArePreservedAcrossMpoSaveAndReload() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("DurationDefaults test", undo), undo);
+		project.initialize(false, false);
+
+		// Set non-standard duration defaults (e.g., 7.5 hour day = 450 minutes)
+		DurationDefaults customDefaults = new DurationDefaults(450.0, 2250.0, 20.0, com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.TimeUnit.HOURS);
+		project.setDurationDefaults(customDefaults);
+
+		// Add a task to verify duration calculations use the custom defaults
+		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setUniqueId(1001L);
+		task.setDuration((long) (2L * customDefaults.minutesPerDay() * 60_000L)); // 2 days in milliseconds
+
+		Path out = temp.resolve("duration-defaults.mpo");
+		try (FileOutputStream output = new FileOutputStream(out.toFile())) {
+			assertTrue(new MpoFileImporter().saveProject(project, output));
+		}
+
+		// Verify the duration defaults entry exists in the MPO
+		try (ZipFile archive = new ZipFile(out.toFile())) {
+			var entry = archive.getEntry("microproject/duration-defaults.json");
+			assertTrue(entry != null, "duration-defaults.json entry should exist in MPO");
+		}
+
+		// Reload and verify duration defaults are preserved
+		Project reloaded = load(out);
+		DurationDefaults reloadedDefaults = reloaded.getDurationDefaults();
+		assertEquals(customDefaults.minutesPerDay(), reloadedDefaults.minutesPerDay(), 0.001, "minutesPerDay should be preserved");
+		assertEquals(customDefaults.minutesPerWeek(), reloadedDefaults.minutesPerWeek(), 0.001, "minutesPerWeek should be preserved");
+		assertEquals(customDefaults.daysPerMonth(), reloadedDefaults.daysPerMonth(), 0.001, "daysPerMonth should be preserved");
+		assertEquals(customDefaults.durationEnteredIn(), reloadedDefaults.durationEnteredIn(), "durationEnteredIn should be preserved");
+		assertEquals(customDefaults.workUnit(), reloadedDefaults.workUnit(), "workUnit should be preserved");
+
+		// Verify duration calculation uses the custom defaults
+		NormalTask reloadedTask = (NormalTask) reloaded.findByUniqueId(task.getUniqueId());
+		assertEquals((long) (2L * customDefaults.minutesPerDay() * 60_000L), com.microproject.datatype.Duration.millis(reloadedTask.getDuration()), "Task duration should use custom defaults");
+	}
+
+	@Test
+	void oldMpoWithoutDurationDefaultsLoadsWithProductDefaults() throws Exception {
+		// Create a project with product defaults (no custom duration defaults)
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("Product defaults test", undo), undo);
+		project.initialize(false, false);
+
+		Path out = temp.resolve("product-defaults.mpo");
+		try (FileOutputStream output = new FileOutputStream(out.toFile())) {
+			assertTrue(new MpoFileImporter().saveProject(project, output));
+		}
+
+		// Manually remove the duration-defaults.json entry AND its manifest checksum to simulate an old MPO
+		Path modified = temp.resolve("product-defaults-modified.mpo");
+		try (ZipFile archive = new ZipFile(out.toFile())) {
+			var entries = new java.util.LinkedHashMap<String, byte[]>();
+			java.util.Enumeration<?> e = archive.entries();
+			while (e.hasMoreElements()) {
+				java.util.zip.ZipEntry ze = (java.util.zip.ZipEntry) e.nextElement();
+				String name = ze.getName();
+				if (!"microproject/duration-defaults.json".equals(name)) {
+					try (var is = archive.getInputStream(ze)) {
+						entries.put(name, is.readAllBytes());
+					}
+				}
+			}
+			// Also remove the manifest checksum for the removed entry
+			if (entries.containsKey("META-INF/manifest.xml")) {
+				String manifest = new String(entries.get("META-INF/manifest.xml"), java.nio.charset.StandardCharsets.UTF_8);
+				// Remove the checksum line for duration-defaults.json
+				manifest = manifest.replaceAll("(?m)^.*duration-defaults\\.json.*\\n", "");
+				entries.put("META-INF/manifest.xml", manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+			try (var fos = new FileOutputStream(modified.toFile());
+				 var zos = new java.util.zip.ZipOutputStream(fos)) {
+				for (var entry : entries.entrySet()) {
+					zos.putNextEntry(new java.util.zip.ZipEntry(entry.getKey()));
+					zos.write(entry.getValue());
+					zos.closeEntry();
+				}
+			}
+		}
+
+		// Reload should work and use product defaults
+		Project reloaded = load(modified);
+		DurationDefaults reloadedDefaults = reloaded.getDurationDefaults();
+		assertEquals(DurationDefaults.PRODUCT_DEFAULTS.minutesPerDay(), reloadedDefaults.minutesPerDay(), 0.001);
+		assertEquals(DurationDefaults.PRODUCT_DEFAULTS.minutesPerWeek(), reloadedDefaults.minutesPerWeek(), 0.001);
 	}
 }

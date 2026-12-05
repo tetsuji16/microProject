@@ -141,9 +141,15 @@ class FormulaCatalogConfigurationTest {
 		CriticalTaskFormula formula = new CriticalTaskFormula();
 
 		// Normal non-critical task (default state) - ensure slack > threshold
-		com.microproject.options.CalculationOption.getInstance().setCriticalSlackThreshold(-1L);
-		NormalTask normalNonCriticalTask = createNormalTask();
-		assertTrue(!formula.evaluateTask(normalNonCriticalTask), "normal non-critical task does not match");
+		com.microproject.options.CalculationOption options = com.microproject.options.CalculationOption.getInstance();
+		long originalThreshold = options.getCriticalSlackThreshold();
+		try {
+			options.setCriticalSlackThreshold(-1L);
+			NormalTask normalNonCriticalTask = createNormalTask();
+			assertTrue(!formula.evaluateTask(normalNonCriticalTask), "normal non-critical task does not match");
+		} finally {
+			options.setCriticalSlackThreshold(originalThreshold);
+		}
 
 		// Summary task (not normal, so not critical even if conditions met)
 		NormalTask summaryTask = createNormalTask();

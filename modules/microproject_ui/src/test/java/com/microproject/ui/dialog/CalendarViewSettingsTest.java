@@ -136,7 +136,7 @@ class CalendarViewSettingsTest {
 		settings.restoreSettings("rowHeight=-5\nbar.NORMAL=16777216\ntext.DAY_NUMBERS=99,true");
 		assertEquals(CalendarViewSettings.MIN_ROW_HEIGHT, settings.getRowHeight());
 		assertEquals(null, settings.getBarColor(CalendarViewSettings.BarType.NORMAL));
-		assertEquals(CalendarViewSettings.MAX_TEXT_SIZE,
+		assertEquals(CalendarViewSettings.TextStyle.MAX_SIZE,
 			settings.getTextStyle(CalendarViewSettings.TextItem.DAY_NUMBERS).size());
 	}
 

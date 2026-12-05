@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import com.microproject.util.temporary.DeleteRetryMarker;
 import com.microproject.util.temporary.ProcessIdentity;
 import com.microproject.util.temporary.TemporaryRoot;
 import com.microproject.util.SafeFileReplace;
@@ -28,7 +29,6 @@ import com.microproject.util.SafeFileReplace;
 public final class MpoExtractionSession implements AutoCloseable {
 	private static final String DIRECTORY_PREFIX = "microProject-temp-mpof-";
 	private static final String MANIFEST_SUFFIX = ".manifest";
-	private static final String RETRY_SUFFIX = ".delete";
 	private final Path directory;
 	private final Path manifest;
 	private final Instant createdAt;
@@ -58,6 +58,7 @@ public final class MpoExtractionSession implements AutoCloseable {
 			Files.writeString(part, session.manifestContents("open"),
 					java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 			SafeFileReplace.replaceDurably(part, session.manifest, false);
+			com.microproject.model.task.LinkedSubprojectPathPolicy.trustExtractionFolder(directory.toString());
 			return session;
 		} catch (IOException | RuntimeException exception) {
 			deleteWithRetry(part);
@@ -95,6 +96,7 @@ public final class MpoExtractionSession implements AutoCloseable {
 	public synchronized void close() {
 		if (closed) return;
 		closed = true;
+		com.microproject.model.task.LinkedSubprojectPathPolicy.forgetExtractionFolder(directory.toString());
 		markClosed();
 		deleteTree(directory);
 		deleteWithRetry(manifest);
@@ -135,22 +137,6 @@ public final class MpoExtractionSession implements AutoCloseable {
 	}
 
 	private static void deleteWithRetry(Path target) {
-		if (target == null) return;
-		Path marker = target.resolveSibling(target.getFileName() + RETRY_SUFFIX);
-		try {
-			if (!Files.deleteIfExists(target)) {
-				Files.deleteIfExists(marker);
-				return;
-			}
-			Files.deleteIfExists(marker);
-		} catch (IOException exception) {
-			try {
-				Files.writeString(marker, "retryAt=" + Instant.now() + "\n",
-						java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE,
-						StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-			} catch (IOException ignored) {
-				// The next startup still scans the managed directory when possible.
-			}
-		}
+		DeleteRetryMarker.deleteOrMark(target, "MPO extraction entry");
 	}
 }
