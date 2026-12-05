@@ -165,7 +165,9 @@ public class WorkingHours implements Cloneable, Serializable {
 		else {
 			GregorianCalendar cal = DateTime.calendarInstance();
 			cal.setTimeInMillis(end);
-			if (cal.get(GregorianCalendar.HOUR_OF_DAY) == 0 && cal.get(GregorianCalendar.MINUTE) == 0) { // test for midnight end next day
+			// A midnight end means the next midnight, but an end already expressed
+			// as the next day must not gain another 24 hours.
+			if (end <= start && cal.get(GregorianCalendar.HOUR_OF_DAY) == 0 && cal.get(GregorianCalendar.MINUTE) == 0) {
 				cal.add(GregorianCalendar.HOUR_OF_DAY,24);
 				end = cal.getTimeInMillis();
 			}
@@ -238,6 +240,10 @@ public class WorkingHours implements Cloneable, Serializable {
 	}
  	
 	public void setNonWorking() {
+		// Clear the ranges as well as the cached duration.  Keeping the ranges
+		// left hasHours() and calcWorkTimeAfter() reporting work for a day that
+		// is meant to be non-working (issue #1857).
+		Arrays.fill(workRange, null);
 		duration = 0;
 	}
 
@@ -346,8 +352,14 @@ public class WorkingHours implements Cloneable, Serializable {
 		}
 	}
 
+	/**
+	 * Returns a copy of the application default working hours.  The stored
+	 * instance is shared by the whole application, so handing it out directly
+	 * let any caller's in-place edit (setInterval/setNonWorking) change the
+	 * default working time for every project (issue #1857).
+	 */
 	public static WorkingHours getDefault() {
-		return DefaultHolder.INSTANCE;
+		return DefaultHolder.INSTANCE.clone();
 	}
 
 	private static final class NonStopHolder {
@@ -368,8 +380,9 @@ public class WorkingHours implements Cloneable, Serializable {
 		}
 	}
 
+	/** Returns a copy for the same reason as {@link #getDefault()}. */
 	public static WorkingHours getNonStop() {
-		return NonStopHolder.INSTANCE;
+		return NonStopHolder.INSTANCE.clone();
 	}
 
 	
