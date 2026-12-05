@@ -36,6 +36,8 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.exchange.converter.type.DateUTCConverter;
 import com.microproject.exchange.mpx.converter.MpxImportState;
@@ -1838,13 +1840,18 @@ class MpxExportTrackingTest {
 		assertEquals(14L * 60L * 60L * 1000L, reopenedAssignment.getRemainingWork());
 	}
 
-	@Test
-	void ganttProgressAndTaskSplitPreserveCompletedThroughAcrossMpo() throws Exception {
+	// Issue #1840: with a 2026-01-05 project start the work starts on 2026-06-08 as written; with 2026-12-07
+	// the project start moves it. Both must keep the completion boundary across an MPO reload.
+	@ParameterizedTest(name = "project start {0}-{1}-{2}")
+	@CsvSource({ "2026, 0, 5", "2026, 11, 7" })
+	void ganttProgressAndTaskSplitPreserveCompletedThroughAcrossMpo(int year, int month, int day) throws Exception {
 		Project project = createProject();
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(year, month, day).getTimeInMillis());
 		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		task.setName("Gantt progress persistence");
-		task.getCurrentSchedule().setStart(com.microproject.util.DateTime
-			.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis());
+		long juneEighth = com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis();
+		task.getCurrentSchedule().setStart(juneEighth);
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, juneEighth);
 		task.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
 		NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		successor.setName("Gantt progress successor");
@@ -1854,6 +1861,8 @@ class MpxExportTrackingTest {
 			project.getResourcePool().newResourceInstance(), 1.0d, 0L, this);
 		project.recalculate();
 		long originalStart = task.getStart();
+		assertEquals(0L, task.getEffectiveWorkCalendar().compare(originalStart, Math.max(juneEighth, project.getStart()), false),
+			"the work starts on 2026-06-08 or, when the project starts later, on the project start: " + originalStart);
 		long originalFinish = task.getEnd();
 		var calendar = task.getEffectiveWorkCalendar();
 		long earlierStart = calendar.adjustInsideCalendar(originalStart
@@ -1894,8 +1903,9 @@ class MpxExportTrackingTest {
 			.loadProject(new ByteArrayInputStream(mpo.toByteArray()));
 		NormalTask reopenedTask = taskNamed(reopened, "Gantt progress persistence");
 		assertEquals(progressBeforeSplit, progressAfterSplit, "inserting a remaining-work split must not move completed-through");
-		assertEquals(task.getPercentComplete(), savedTask.getPercentageComplete().doubleValue() / 100.0d, 0.00001d,
-			"MSPDI must persist the task's elapsed-duration percentage");
+		// MSPDI PercentComplete is a whole number from 0 to 100.
+		assertEquals(Math.round(task.getPercentComplete() * 100.0d), savedTask.getPercentageComplete().longValue(),
+			"MSPDI must persist the task's elapsed-duration percentage as a whole number");
 		assertEquals(task.getPercentComplete(), reopenedTask.getPercentComplete(), 0.00001d,
 			"MPO reload must preserve the task's elapsed-duration percentage");
 		assertEquals(progressBeforeSplit, reopenedTask.getCompletedThrough(),
