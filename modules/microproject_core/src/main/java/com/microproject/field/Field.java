@@ -78,6 +78,7 @@ import com.microproject.formula.ScriptedFormula;
 import com.microproject.formula.FormulaFactory;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
+import com.microproject.i18n.Symbols;
 import com.microproject.util.ClassUtils;
 import java.util.logging.Logger;
 import java.util.logging.Level;
@@ -92,7 +93,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	private static final String NON_IMPLEMENTED = "<not implemented>";
 	public static final String NOT_APPLICABLE = "<N/A>";
 	public static final String NO_CHOICE = "";
-	public static final String MULTIPLE_VALUES = Messages.getString("Symbol.multipleValues");
+	public static final String MULTIPLE_VALUES = Symbols.MULTIPLE_VALUES;
 	private String configurationId; // what's read in from config file.
 	private String id; // id read from config or modified if array field
 	private String name; // id converted to string from properties file
@@ -1200,7 +1201,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 
 		if (ClassUtils.isObjectReadOnly(object))
 			return true;
-		if (ClassUtils.isObjectFieldReadOnly(object,this))
+		if (ClassUtils.isObjectReadOnly(object, Field.class, this))
 			return true;
 		if (object instanceof DelegatesFields delegator && delegator.delegates(this))
 			return true;
