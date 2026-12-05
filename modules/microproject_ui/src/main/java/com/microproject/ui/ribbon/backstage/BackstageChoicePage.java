@@ -213,7 +213,7 @@ public class BackstageChoicePage extends JPanel {
 	 */
 	static JLabel description(String text, String name) {
 		JLabel description = new JLabel("<html><div style='width:" + DESCRIPTION_WIDTH + "px'>"
-				+ com.microproject.util.MarkupEscape.escape(text) + "</div></html>");
+				+ com.microproject.util.MarkupEscape.escapeHtml(text) + "</div></html>");
 		description.setName(name);
 		description.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
 		return description;
