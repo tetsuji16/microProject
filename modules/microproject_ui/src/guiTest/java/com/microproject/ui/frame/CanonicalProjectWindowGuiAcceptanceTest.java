@@ -189,6 +189,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 				frame.getActiveSpreadSheet().getColumnModel().getColumn(lastColumn).setWidth(75);
 			}
 		});
+		// Save the hidden filter before any test actions that might modify it
+		SwingUtilities.invokeAndWait(() -> savedHiddenFilter = getViewTransformer() != null ? getViewTransformer().getHiddenFilter() : null);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		robot.delay(700);
