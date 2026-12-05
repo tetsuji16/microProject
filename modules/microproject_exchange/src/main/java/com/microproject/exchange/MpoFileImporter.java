@@ -99,7 +99,12 @@ import com.microproject.util.SafeFileReplace;
 * Java serialized object.
 */
 public class MpoFileImporter extends FileImporter {
-	private static final Object EXPORT_LOCK_GUARD = new Object();
+	/**
+	 * JVM-wide save serialization.  A semaphore (not a monitor) so that an EDT
+	 * waiter can keep dispatching events: the holder may need the EDT to commit
+	 * merged operations while it holds the guard.
+	 */
+	private static final java.util.concurrent.Semaphore EXPORT_LOCK_GUARD = new java.util.concurrent.Semaphore(1);
 	private static final int CAPTURE_ATTEMPTS = 3;
 	private static final Pattern SERIALIZER_CLOCK = Pattern.compile("<CurrentDate>[^<]*</CurrentDate>");
 	private boolean replaceDifferentDocument;
@@ -442,7 +447,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// sidecar (rather than the atomically replaced mpo inode) so the
 		// read/merge/write transaction is serialized across JVMs as well.  The
 		// sidecar exists only for that transaction and is removed at its end.
-		synchronized (EXPORT_LOCK_GUARD) {
+		acquireExportGuard();
+		try {
 			RetirableFileLock transactionLock;
 			try {
 				transactionLock = RetirableFileLock.acquire(lockPath, FileChannel::lock);
@@ -457,7 +463,37 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 					transactionLock.retire();
 				}
 			}
+		} finally {
+			EXPORT_LOCK_GUARD.release();
 		}
+	}
+
+	/**
+	 * Acquires the save guard.  The holder can be waiting for the EDT while it
+	 * commits merged operations, so an EDT caller must not block: it waits in a
+	 * secondary loop that keeps dispatching events (including the holder's
+	 * commit) until the guard is free.
+	 */
+	private static void acquireExportGuard() throws IOException {
+		if (EXPORT_LOCK_GUARD.tryAcquire()) return;
+		if (!SwingUtilities.isEventDispatchThread()) {
+			try {
+				EXPORT_LOCK_GUARD.acquire();
+				return;
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+				throw new IOException("Interrupted while waiting for another MPO save", exception);
+			}
+		}
+		java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+		Thread waiter = new Thread(() -> {
+			EXPORT_LOCK_GUARD.acquireUninterruptibly();
+			// Posted rather than called directly so it runs only after the EDT has entered the loop.
+			SwingUtilities.invokeLater(loop::exit);
+		}, "mpo-save-guard-wait");
+		waiter.setDaemon(true);
+		waiter.start();
+		loop.enter();
 	}
 
 	/** Best-effort cleanup of this MPO's generated stages left by a crashed writer. */
