@@ -37,7 +37,7 @@ public final class TaskMoveService {
 	 * start of that day's working time, so it always stays on the Nth working day. A week of {@link #WEEK}
 	 * days moves five working days.
 	 */
-	static long moveWorkingDays(WorkCalendar calendar, long start, int days) {
+	public static long moveWorkingDays(WorkCalendar calendar, long start, int days) {
 		long date = calendar.adjustInsideCalendar(start, false);
 		long offset = calendar.compare(date, DateTime.dayFloor(date), false);
 		int step = days > 0 ? 1 : -1;

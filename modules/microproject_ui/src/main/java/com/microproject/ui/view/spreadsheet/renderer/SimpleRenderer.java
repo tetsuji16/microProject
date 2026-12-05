@@ -41,9 +41,12 @@ import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
+import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
+import com.microproject.field.FieldContext;
 import com.microproject.field.FieldConverter;
 import com.microproject.model.task.ScheduleDiagnosticsService;
 import com.microproject.model.format.SheetTextStyles;
@@ -95,7 +98,9 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 				
 		
 		if (value!=null){
-			if (compact) component.setText(FieldConverter.toString(value, value.getClass(), FieldConverter.COMPACT_CONVERTER_CONTEXT));
+			String projectText = compact ? null : projectDurationText(table, row, column, value);
+			if (projectText != null) component.setText(projectText);
+			else if (compact) component.setText(FieldConverter.toString(value, value.getClass(), FieldConverter.COMPACT_CONVERTER_CONTEXT));
 			else component.setText(FieldConverter.toString(value));
 		}
 		if (value instanceof String) component.setHorizontalAlignment(SwingConstants.LEFT);
@@ -117,6 +122,32 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 	/** Diagnostic underline currently set for the last rendered cell. */
 	public Diagnostic getDiagnostic() {
 		return diagnostic;
+	}
+
+	/**
+	 * Task-sheet duration and work cells use the owning project's day length and units
+	 * through the field's text, as the cell editor does, so the drawn text equals the
+	 * editor seed (issue #1845). Returns null for other cells and tables.
+	 */
+	private static String projectDurationText(JTable table, int row, int column, Object value) {
+		if (!(value instanceof Duration) || table == null || !(table.getModel() instanceof SpreadSheetModel model))
+			return null;
+		FieldContext context = model.getFieldContext();
+		if (context == null || context.getDurationDefaults() == null || model.getCache() == null)
+			return null;
+		GraphicNode graphicNode = model.getNode(row);
+		if (graphicNode == null || graphicNode.getNode() == null)
+			return null;
+		Field field;
+		try {
+			field = model.getFieldInColumn(table.convertColumnIndexToModel(column));
+		} catch (RuntimeException outOfRange) {
+			return null;
+		}
+		if (field == null || !(field.isDuration() || field.isWork()))
+			return null;
+		// The node form reads the value the same way the cell does, so summary rows keep their rolled-up value.
+		return field.getText(graphicNode.getNode(), model.getCache().getWalkersModel(), context);
 	}
 
 	private static String fieldIdInColumn(JTable table, CommonSpreadSheetModel model, int column) {

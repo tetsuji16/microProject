@@ -755,7 +755,7 @@ private static int autoId = 0;
 		int type = Duration.getType(duration);
 		if (type == com.microproject.datatype.TimeUnit.NONE)
 			type = defaults.durationEnteredIn();
-		TimeUnit timeUnit = projity2mpxTimeUnit(type);
+		TimeUnit timeUnit = MpxUtils.toMpxTimeUnit(type);
 		if (timeUnit == TimeUnit.PERCENT || timeUnit == TimeUnit.ELAPSED_PERCENT) {
 			durationValue = durationValue * 100.0;
 		}
@@ -784,31 +784,6 @@ private static int autoId = 0;
 		return org.mpxj.Duration.getInstance(
 			(double) Duration.millis(levelingDelay) / (60.0d * 1000.0d),
 			Duration.isElapsed(levelingDelay) ? TimeUnit.ELAPSED_MINUTES : TimeUnit.MINUTES);
-	}
-
-	/**
-	 * @param type
-	 * @return
-	 */
-	private static TimeUnit projity2mpxTimeUnit(int type) {
-		int mpxTimeUnit = switch (type) {
-			case com.microproject.datatype.TimeUnit.MINUTES -> 0;
-			case com.microproject.datatype.TimeUnit.HOURS -> 1;
-			case com.microproject.datatype.TimeUnit.DAYS -> 2;
-			case com.microproject.datatype.TimeUnit.WEEKS -> 3;
-			case com.microproject.datatype.TimeUnit.MONTHS -> 4;
-			case com.microproject.datatype.TimeUnit.PERCENT -> 5;
-			case com.microproject.datatype.TimeUnit.YEARS -> 6;
-			case com.microproject.datatype.TimeUnit.ELAPSED_MINUTES -> 7;
-			case com.microproject.datatype.TimeUnit.ELAPSED_HOURS -> 8;
-			case com.microproject.datatype.TimeUnit.ELAPSED_DAYS -> 9;
-			case com.microproject.datatype.TimeUnit.ELAPSED_WEEKS -> 10;
-			case com.microproject.datatype.TimeUnit.ELAPSED_MONTHS -> 11;
-			case com.microproject.datatype.TimeUnit.ELAPSED_YEARS -> 12;
-			case com.microproject.datatype.TimeUnit.ELAPSED_PERCENT -> 13;
-			default -> 13;
-		};
-		return TimeUnit.getInstance(mpxTimeUnit);
 	}
 
 	private static final class ExportIdAllocator {
