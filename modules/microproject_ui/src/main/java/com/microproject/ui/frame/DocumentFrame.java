@@ -147,7 +147,7 @@ import com.microproject.undo.ProjectStartDateEdit;
 import com.microproject.util.Alert;
 import com.microproject.util.ArrayUtils;
 import com.microproject.util.ClassUtils;
-import com.microproject.util.DataUtils;
+import com.microproject.node.NodeSelections;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.workspace.SavableToWorkspace;
@@ -2907,7 +2907,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	private boolean hasAtLeastOneTaskSelected() {
-		return DataUtils.nodeListContainsImplOfType(getSelectedNodes(true), Task.class);
+		return NodeSelections.nodeListContainsImplOfType(getSelectedNodes(true), Task.class);
 	}
 
 	protected List<Node> getSelectedTaskNodes(boolean excludeReadOnly, boolean allowMixedSelection) {

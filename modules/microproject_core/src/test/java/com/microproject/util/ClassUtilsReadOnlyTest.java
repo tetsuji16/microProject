@@ -46,14 +46,14 @@ class ClassUtilsReadOnlyTest {
     void resolvesSupportedReadOnlyContracts() {
         ReadOnlyBean bean = new ReadOnlyBean();
         assertTrue(ClassUtils.isObjectReadOnly(bean));
-        assertTrue(ClassUtils.isObjectFieldReadOnly(bean, null));
+        assertTrue(ClassUtils.isObjectReadOnly(bean, Field.class, null));
     }
 
     @Test
     void missingOrFailingOptionalContractDefaultsToEditable() {
         assertFalse(ClassUtils.isObjectReadOnly(new Object()));
         assertFalse(ClassUtils.isObjectReadOnly(new ThrowingBean()));
-        assertFalse(ClassUtils.isObjectFieldReadOnly(null, null));
+        assertFalse(ClassUtils.isObjectReadOnly(null, Field.class, null));
     }
 
     public static final class ReadOnlyBean {

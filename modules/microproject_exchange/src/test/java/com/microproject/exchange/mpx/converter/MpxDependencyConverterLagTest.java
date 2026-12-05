@@ -119,8 +119,9 @@ public class MpxDependencyConverterLagTest {
 
 	@Test
 	public void timeLagIsStillPlainMillis() {
+		// Issue #1853: without a source project, a working day uses MPXJ's default 480 minutes, not 24 hours.
 		long lag = MpxDependencyConverter.toDependencyLag(Duration.getInstance(2, TimeUnit.DAYS));
-		assertEquals(2L * 24L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(lag));
+		assertEquals(2L * 8L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(lag));
 		assertEquals(0L, MpxDependencyConverter.toDependencyLag(null));
 	}
 
