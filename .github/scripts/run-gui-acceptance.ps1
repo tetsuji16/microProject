@@ -490,7 +490,8 @@ try {
   Test-HostedQuickSettingsDisabled
   $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
   $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
-    ($TestFilter -eq $japaneseImeJourney -and $Locale -eq 'ja')
+    (@($japaneseImeJourney, 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest',
+      'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes') -contains $TestFilter -and $Locale -eq 'ja')
   if ($requiresJapaneseIme) {
     $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
