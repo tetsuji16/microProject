@@ -28,4 +28,21 @@ class WorkRangeTest {
 		clone.setOvertime(false);
 		assertTrue(original.isOvertime());
 	}
+
+	@Test
+	void isBeforeRequiresTheWholeRangeToEndFirst() throws WorkRangeException {
+		assertTrue(new WorkRange(8, 12).isBefore(new WorkRange(13, 17)));
+		assertTrue(new WorkRange(8, 12).isBefore(new WorkRange(12, 13)));
+		assertFalse(new WorkRange(8, 12).isBefore(new WorkRange(11, 13)));
+		assertFalse(new WorkRange(8, 12).isBefore(new WorkRange(10, 11)));
+		assertFalse(new WorkRange(13, 17).isBefore(new WorkRange(8, 12)));
+	}
+
+	@Test
+	void overlapsDetectsPartialOverlapAndNestingButNotAdjacency() throws WorkRangeException {
+		assertTrue(new WorkRange(8, 12).overlaps(new WorkRange(11, 13)));
+		assertTrue(new WorkRange(8, 12).overlaps(new WorkRange(10, 11)));
+		assertFalse(new WorkRange(8, 12).overlaps(new WorkRange(12, 13)));
+		assertFalse(new WorkRange(8, 12).overlaps(new WorkRange(13, 17)));
+	}
 }
