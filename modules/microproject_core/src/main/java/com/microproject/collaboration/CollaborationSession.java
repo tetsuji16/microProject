@@ -34,10 +34,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Base64;
 import java.util.Set;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -82,7 +83,7 @@ public class CollaborationSession {
 	private final Map<Long, Long> lostLockBaselineGenerations = new LinkedHashMap<Long, Long>();
 	private volatile ExternalProjectReloadHandler externalReloadHandler;
 	private volatile Consumer<String> externalChangeNoticeHandler;
-	private volatile Timer timer;
+	private volatile ScheduledExecutorService poller;
 	private final Object stateLock = new Object();
 	private final Object lifecycleLock = new Object();
 	private final AtomicReference<Object> operationGateToken = new AtomicReference<Object>();
@@ -151,18 +152,16 @@ public class CollaborationSession {
 
 	public void start() {
 		synchronized (lifecycleLock) {
-			if (stopped || timer != null) return;
+			if (stopped || poller != null) return;
 			registerUser();
 			Metadata initial = store.load();
 			captureWorkspaceBaseline(initial);
 			refreshKnownState(initial);
-			timer = new Timer("microproject-collaboration-" + clientInstanceId, true);
-			timer.scheduleAtFixedRate(new TimerTask() {
-				@Override
-				public void run() {
-					runGuardedPoll(CollaborationSession.this::poll);
-				}
-			}, POLL_INTERVAL_MS, POLL_INTERVAL_MS);
+			ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
+					Thread.ofPlatform().daemon(true).name("microproject-collaboration-" + clientInstanceId).factory());
+			poller = scheduler;
+			scheduler.scheduleAtFixedRate(() -> runGuardedPoll(CollaborationSession.this::poll),
+					POLL_INTERVAL_MS, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
 		}
 	}
 
@@ -174,8 +173,8 @@ public class CollaborationSession {
 
 	/**
 	 * Runs one scheduled poll without letting a failure escape to the
-	 * {@link Timer}.  An uncaught exception cancels a {@code java.util.Timer}
-	 * permanently, which would silently stop heartbeats and lock renewal for
+	 * scheduler.  An uncaught exception suppresses every later execution of a
+	 * periodic task, which would silently stop heartbeats and lock renewal for
 	 * the rest of the session (issue #946).  JVM-level errors still propagate.
 	 */
 	static void runGuardedPoll(Runnable poll) {
@@ -195,9 +194,9 @@ public class CollaborationSession {
 			stopDeferredUntilOperationCompletes = true;
 			stopped = true;
 		}
-		Timer runningTimer = timer;
-		timer = null;
-		if (runningTimer != null) runningTimer.cancel();
+		ScheduledExecutorService runningPoller = poller;
+		poller = null;
+		if (runningPoller != null) runningPoller.shutdown();
 		if (operationGateToken.get() != null) {
 			if (operationGateToken.get() == null) finishStop(true);
 			return;
@@ -211,7 +210,7 @@ public class CollaborationSession {
 			throw new IllegalStateException("Collaboration close must be coordinated by a background job");
 		}
 		if (timeoutMillis < 0L) throw new IllegalArgumentException("timeoutMillis must not be negative");
-		Timer runningTimer;
+		ScheduledExecutorService runningPoller;
 		synchronized (lifecycleLock) {
 			if (stopFinalizationAbandoned) return false;
 			if (!stopped) {
@@ -219,10 +218,10 @@ public class CollaborationSession {
 				stopped = true;
 			}
 			closeWaitOwnsFinalization = !stopFinalizationStarted.get();
-			runningTimer = timer;
-			timer = null;
+			runningPoller = poller;
+			poller = null;
 		}
-		if (runningTimer != null) runningTimer.cancel();
+		if (runningPoller != null) runningPoller.shutdown();
 
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
 		while (operationGateToken.get() != null) {

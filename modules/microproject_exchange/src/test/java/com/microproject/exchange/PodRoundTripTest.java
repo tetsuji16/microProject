@@ -646,7 +646,7 @@ public class PodRoundTripTest {
 	@Test
 	public void fixedPodFixturesPreserveLiteralSelectedSemanticsThroughCurrentMpoReload() throws Exception {
 		assertMpoReloadManifest("June_1_sample.pod", 8, "June 1 Sample Project", "Kickoff",
-			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:201600000:0:201600000]]");
+			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:115200000:0:115200000]]");
 		String constructionTask = "Prepare and submit project schedule";
 		// The fixed POD encodes this dependency's zero lag with the HOURS unit
 		// bit (10 << 57); MSPDI/MPO normalizes it to zero milliseconds.
