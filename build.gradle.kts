@@ -89,6 +89,44 @@ fun requireArchitectureSet(label: String, module: String, expected: Set<String>,
     }
 }
 
+// Shrinking ratchet: dependencies outside the allowlist fail; dropping an
+// allowlisted dependency passes and returns the entries that can be removed.
+fun requireArchitectureSubset(label: String, module: String, allowed: Set<String>, actual: Set<String>): Set<String> {
+    val added = actual - allowed
+    require(added.isEmpty()) {
+        "Unexpected $label for $module: not allowlisted=${added.sorted()}, allowed=${allowed.sorted()}, actual=${actual.sorted()}"
+    }
+    return allowed - actual
+}
+
+val moduleCountWords = mapOf(
+    1 to "one", 2 to "two", 3 to "three", 4 to "four", 5 to "five", 6 to "six",
+    7 to "seven", 8 to "eight", 9 to "nine", 10 to "ten", 11 to "eleven", 12 to "twelve"
+)
+
+// Modules named in ADR-0001's numbered Decision list.
+fun adrNumberedModules(adrText: String): Set<String> =
+    Regex("(?m)^\\d+\\.\\s+`(microproject_[A-Za-z0-9_]+)`").findAll(adrText).map { it.groupValues[1] }.toSet()
+
+// Module-count drift between settings.gradle.kts and README/ADR-0001.
+fun moduleDocumentationDrift(configured: Set<String>, readmeText: String, adrText: String): List<String> {
+    val problems = mutableListOf<String>()
+    val word = moduleCountWords[configured.size] ?: configured.size.toString()
+    val readmeCount = Regex("The Gradle build has (\\w+) production modules").find(readmeText)?.groupValues?.get(1)
+    if (readmeCount != word) {
+        problems += "README.md says '$readmeCount' production modules; settings.gradle.kts has $word"
+    }
+    val adrModules = adrNumberedModules(adrText)
+    if (adrModules != configured) {
+        problems += "ADR-0001 lists ${adrModules.sorted()}; settings.gradle.kts has ${configured.sorted()}"
+    }
+    val adrCount = Regex("source of truth for the (\\w+) production modules").find(adrText)?.groupValues?.get(1)
+    if (adrCount != word) {
+        problems += "ADR-0001 says '$adrCount' production modules; settings.gradle.kts has $word"
+    }
+    return problems
+}
+
 // Match internal names and resource keys, while leaving display text and historical
 // license/attribution lines untouched. Open-project commands are a separate concept.
 fun legacyNameReference(path: String, line: String, properties: Boolean): String? {
@@ -240,7 +278,19 @@ tasks.register("verifyArchitectureBoundaries") {
                 .map { dependency -> dependency as org.gradle.api.artifacts.ProjectDependency }
                 .map { dependency -> dependency.path.removePrefix(":") }
                 .toSet()
-            requireArchitectureSet("project dependency graph", module, expected, actual)
+            val removable = requireArchitectureSubset("project dependency graph", module, expected, actual)
+            if (removable.isNotEmpty()) {
+                logger.lifecycle("Architecture allowlist for $module can shrink: no longer uses ${removable.sorted()}")
+            }
+        }
+
+        val moduleDocDrift = moduleDocumentationDrift(
+            configuredModules,
+            layout.projectDirectory.file("README.md").asFile.readText(),
+            layout.projectDirectory.file("docs/architecture/ADR-0001-module-boundaries-and-java25.md").asFile.readText()
+        )
+        require(moduleDocDrift.isEmpty()) {
+            "Module documentation does not match settings.gradle.kts:\n" + moduleDocDrift.joinToString("\n")
         }
 
         val allowedApiDependencies = mapOf<String, Set<String>>(
@@ -457,11 +507,27 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
 
             var projectDependencyRejected = false
             try {
-                requireArchitectureSet("project dependency graph", "fixture", emptySet(), setOf("microproject_exchange"))
+                requireArchitectureSubset("project dependency graph", "fixture", setOf("microproject_core"), setOf("microproject_core", "microproject_exchange"))
             } catch (_: IllegalArgumentException) {
                 projectDependencyRejected = true
             }
             require(projectDependencyRejected) { "Architecture fixture must reject an undeclared project dependency." }
+            val removable = requireArchitectureSubset("project dependency graph", "fixture",
+                setOf("microproject_core", "microproject_exchange"), setOf("microproject_core"))
+            require(removable == setOf("microproject_exchange")) {
+                "Architecture fixture must accept a removed dependency and report it as removable; removable=$removable"
+            }
+
+            val fixtureModules = setOf("microproject_core", "microproject_ui")
+            val goodReadme = "The Gradle build has two production modules, listed"
+            val goodAdr = "source of truth for the two production modules:\n\n1. `microproject_core`\n2. `microproject_ui`\n"
+            require(moduleDocumentationDrift(fixtureModules, goodReadme, goodAdr).isEmpty()) {
+                "Module documentation fixture must accept matching README and ADR text."
+            }
+            val staleAdr = goodAdr.replace("2. `microproject_ui`", "2. `microproject_ui`\n3. `microproject_bootstrap`")
+            require(moduleDocumentationDrift(fixtureModules, goodReadme.replace("two", "three"), staleAdr).size == 2) {
+                "Module documentation fixture must reject a stale README count and a stale ADR module list."
+            }
 
             var apiDependencyRejected = false
             try {
@@ -539,7 +605,7 @@ tasks.register("verifyNamingConventions") {
         )
         val configuredModules = rootProject.subprojects.map { it.name }.toSet()
         require(configuredModules == expectedModules) {
-            "Naming policy requires exactly the eight microproject_* modules. " +
+            "Naming policy requires exactly the seven microproject_* modules. " +
                 "configured=${configuredModules.sorted()}, expected=${expectedModules.sorted()}"
         }
         require(rootProject.name == "microproject") {

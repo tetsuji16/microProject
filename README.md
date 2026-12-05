@@ -182,7 +182,7 @@ committed.
 
 ## Repository layout
 
-The Gradle build has eight production modules, listed authoritatively in
+The Gradle build has seven production modules, listed authoritatively in
 [`settings.gradle.kts`](settings.gradle.kts). Module and JAR identifiers use the
 lower-case `microproject` spelling; see the
 [naming policy](docs/architecture/naming-policy.md).
