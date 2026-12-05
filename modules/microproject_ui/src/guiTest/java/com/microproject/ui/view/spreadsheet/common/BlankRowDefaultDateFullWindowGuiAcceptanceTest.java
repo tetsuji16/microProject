@@ -139,7 +139,10 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 		onEdt(() -> {
 			long typed = DAY.parse(typedDay).getTime();
 			long entered = com.microproject.options.CalendarOption.getInstance().makeValidStart(typed, false);
-			t[0] = DAY.format(new Date(project.getEffectiveWorkCalendar().adjustInsideCalendar(entered, false)));
+			long scheduled = project.getEffectiveWorkCalendar().adjustInsideCalendar(entered, false);
+			t[0] = DAY.format(new Date(scheduled));
+			System.out.println("PROBE typed=" + typed + " entered=" + entered + " scheduled=" + scheduled
+				+ " cal=" + project.getEffectiveWorkCalendar() + " tz=" + TimeZone.getDefault().getID());
 		});
 		return t[0];
 	}
