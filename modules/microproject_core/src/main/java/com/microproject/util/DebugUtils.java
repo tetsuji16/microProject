@@ -23,12 +23,9 @@
  *******************************************************************************/
 package com.microproject.util;
 
-import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import com.microproject.model.key.HasId;
-import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
 
 /**
@@ -52,16 +49,6 @@ public class DebugUtils {
 		}
 	}
 	
-	public static void dumpMapOfHasIdKeys(Map<?, ?> map) {
-		for (Object key : map.keySet()) {
-			String keyString =""+key;
-			if (key instanceof DataObject dataObject)
-				keyString = ""+dataObject.getUniqueId();
-			else if (key instanceof HasId hasId)
-				keyString = ""+hasId.getId();
-			logger.info("key=" + keyString + " value=" + map.get(key));
-		}
-	}
 private static long LOW_MEMORY_LIMIT = 1000000L;
 	public static boolean isMemoryOk(boolean popup) {
 		long mem = Runtime.getRuntime().freeMemory();

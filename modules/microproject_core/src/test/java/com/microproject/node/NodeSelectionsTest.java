@@ -21,7 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.util;
+package com.microproject.node;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -32,24 +32,22 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.microproject.node.Node;
-import com.microproject.node.NodeFactory;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 
-class DataUtilsTest {
+class NodeSelectionsTest {
 	@Test
 	void extractsAssignmentTaskAndResourceByRequestedType() {
 		Task task = new NormalTask();
 		Resource resource = new ResourceImpl();
 		Assignment assignment = Assignment.getInstance(task, resource, 1.0d, 0);
 
-		assertSame(task, DataUtils.extractObjectOfClass(assignment, Task.class));
-		assertSame(resource, DataUtils.extractObjectOfClass(assignment, Resource.class));
-		assertNull(DataUtils.extractObjectOfClass(new Object(), Task.class));
+		assertSame(task, NodeSelections.extractObjectOfClass(assignment, Task.class));
+		assertSame(resource, NodeSelections.extractObjectOfClass(assignment, Resource.class));
+		assertNull(NodeSelections.extractObjectOfClass(new Object(), Task.class));
 	}
 
 	@Test
@@ -62,7 +60,7 @@ class DataUtilsTest {
 			NodeFactory.getInstance().createNode(first));
 		List<Object> result = new ArrayList<>();
 
-		DataUtils.extractObjectsOfClassFromNodeList(result, nodes, Object.class);
+		NodeSelections.extractObjectsOfClassFromNodeList(result, nodes, Object.class);
 
 		assertEquals(List.of(first, second), result);
 	}
