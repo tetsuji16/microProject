@@ -789,7 +789,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return priority;
 	}
 	public final void setPriority(int priority) {
-		this.priority = priority;
+		this.priority = HasPriority.clampPriority(priority);
 	}
 	public void add(Task task) {
 		tasks.add(task);

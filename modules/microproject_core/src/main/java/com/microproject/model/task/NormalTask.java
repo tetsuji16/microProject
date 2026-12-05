@@ -834,7 +834,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setPriority(int priority) {
-		this.priority = priority;
+		this.priority = HasPriority.clampPriority(priority);
 	}
 
 	public Assignment findAssignment(Resource resource) {

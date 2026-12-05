@@ -1,8 +1,9 @@
 # Task mode and dependency-conflict specification
 
-microProject follows the Microsoft Project desktop behavior for newly entered tasks.
+This document describes microProject's task-mode behavior for newly entered tasks and the deliberate difference from Microsoft Project desktop.
 
-- A newly entered task is manually scheduled by default.
+- A newly entered task is automatically scheduled by default.
+- Microsoft Project desktop instead selects the mode per project under File > Options > Schedule > New tasks created, and new projects default to manual scheduling. microProject does not expose that option yet (tracked in #1841), so new tasks always start automatically scheduled.
 - Switching a task to manual scheduling preserves its current start and finish dates.
 - A manually scheduled task is not moved by later dependency recalculation. If its dates violate an enabled FS, SS, FF, or SF predecessor link (including lag), microProject keeps the entered dates and displays a warning indicator. The Task Information diagnostics tab explains the conflict and recommends corrective actions.
 - Switching a task to automatic scheduling immediately recalculates it from dependencies, duration, calendars, and constraints.

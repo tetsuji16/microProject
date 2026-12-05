@@ -97,7 +97,6 @@ import static com.microproject.exchange.MspdiProjectBoundary.isNamedElement;
  * save was rejected.</p>
  */
 public class MSPDISerializer {
-    public static final boolean TMP_FILES=false;
     private static final Logger logger = Logger.getLogger(MSPDISerializer.class.getName());
     protected JobRunnable job=null;
     private final Map<ResourceAssignment, Assignment> exportedAssignments = new IdentityHashMap<>();

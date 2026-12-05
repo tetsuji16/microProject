@@ -6,8 +6,10 @@
 package com.microproject.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -22,9 +24,24 @@ class ErrorLoggerTest {
 		RuntimeException exception = new RuntimeException("outer", cause);
 
 		String stack = ErrorLogger.getStackTrace(exception);
-		assertTrue(stack.startsWith("java.lang.RuntimeException: outer\n\tat "));
-		assertTrue(stack.contains("Caused by: java.lang.IllegalStateException: inner\n\tat "));
+		String eol = System.lineSeparator();
+		assertTrue(stack.startsWith("java.lang.RuntimeException: outer" + eol + "\tat "));
+		assertTrue(stack.contains("Caused by: java.lang.IllegalStateException: inner" + eol + "\tat "));
 		assertTrue(ErrorLogger.getStackTrace(null).contains("java.lang.Exception: Simulated Exception"));
+	}
+
+	@Test
+	void terminatesOnCauseCycleAndIncludesSuppressed() {
+		Exception a = new Exception("a");
+		Exception b = new Exception("b");
+		a.initCause(b);
+		b.initCause(a);
+		a.addSuppressed(new IllegalArgumentException("suppressed-one"));
+
+		String stack = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> ErrorLogger.getStackTrace(a));
+		assertTrue(stack.startsWith("java.lang.Exception: a"));
+		assertTrue(stack.contains("java.lang.Exception: b"));
+		assertTrue(stack.contains("Suppressed: java.lang.IllegalArgumentException: suppressed-one"));
 	}
 
 	@Test
