@@ -62,7 +62,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
-import com.microproject.util.DataUtils;
+import com.microproject.node.NodeSelections;
 
 @SuppressWarnings("unchecked")
 public final class AssignmentDialog extends AbstractDialog implements DocumentSelectedEvent.Listener, SelectionNodeListener, ResourceAssigner, ObjectEvent.Listener, CommonAssignmentDialog  {
@@ -429,7 +429,7 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 		if (selectedTasks.isEmpty())
 			names = Messages.getString("AssignmentDialog.none"); //$NON-NLS-1$
 		else
-			names = DataUtils.stringListWithMaxAndMessage(selectedTasks,Settings.STRING_LIST_LIMIT,Messages.getString("Message.tooManyTasksSelectedToList")); //$NON-NLS-1$
+			names = NodeSelections.stringListWithMaxAndMessage(selectedTasks,Settings.STRING_LIST_LIMIT,Messages.getString("Message.tooManyTasksSelectedToList")); //$NON-NLS-1$
 
 		String label = Messages.format("Format.labelValue", Messages.getString("Text.Tasks"), names); //$NON-NLS-1$
 		if (documentFrame.getProject().isSharedResourcePoolUnresolved())

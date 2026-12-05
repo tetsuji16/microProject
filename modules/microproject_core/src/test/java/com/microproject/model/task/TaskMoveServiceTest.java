@@ -12,6 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.microproject.datatype.DurationDefaults;
+import com.microproject.datatype.TimeUnit;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
 
 import com.microproject.options.CalendarOption;
 import com.microproject.model.resource.ResourcePool;
@@ -84,6 +91,57 @@ class TaskMoveServiceTest {
 		var none = new TaskMoveService().moveByWorkingDays(project, List.of(task), 0);
 		assertFalse(none.change().hasChanged());
 		assertEquals(0, new TaskMoveService().moveByWorkingDays(project, List.of(), 1).changedCount());
+	}
+
+	// Issue #1847: a one-day move uses the working day of the task's calendar, not the application-wide 8 hours.
+	@ParameterizedTest(name = "{0}:00-{1}:00, manual={2}")
+	@CsvSource({ "9, 15, true", "9, 15, false", "8, 16, true", "8, 16, false" })
+	void movingOneDayKeepsTheStartTimeOnTheNextWorkingDay(int startHour, int endHour, boolean manual) throws Exception {
+		long hour = 60L * 60L * 1000L;
+		long hoursPerDay = endHour - startHour;
+		Project project = project();
+		project.setDurationDefaults(new DurationDefaults(hoursPerDay * 60.0D, hoursPerDay * 300.0D, 20.0D,
+			TimeUnit.HOURS, TimeUnit.HOURS));
+		WorkingCalendar calendar = WorkingCalendar.getInstanceBasedOn(project.getWorkCalendar());
+		calendar.setName("Move calendar");
+		for (int weekDay = 0; weekDay < 7; weekDay++) {
+			WorkDay derived = calendar.getDerivedWeekDay(weekDay);
+			if (derived == null || !derived.isWorking())
+				continue;
+			WorkingHours hours = new WorkingHours();
+			hours.setInterval(0, WorkingHours.hourTime(startHour), WorkingHours.hourTime(endHour));
+			WorkDay workDay = new WorkDay();
+			workDay.setWorkingHours(hours);
+			calendar.setWeekDay(weekDay, workDay);
+		}
+		NormalTask task = task(project, "Move");
+		task.setWorkCalendar(calendar);
+		long monday = com.microproject.util.DateTime.calendarInstance(2030, java.util.Calendar.JUNE, 3).getTimeInMillis();
+		long mondayStart = monday + startHour * hour;
+		long tuesdayStart = mondayStart + 24L * hour;
+		long nextMondayStart = mondayStart + 7L * 24L * hour;
+		if (manual) {
+			task.setManualDates(mondayStart, mondayStart + hoursPerDay * hour);
+		} else {
+			task.setDuration(hoursPerDay * hour);
+			task.setScheduleConstraint(ConstraintType.Kind.SNET, mondayStart);
+		}
+		project.recalculate();
+		assertEquals(mondayStart, task.getStart());
+		long duration = task.getEffectiveWorkCalendar().compare(task.getEnd(), task.getStart(), false);
+		ConstraintType.Kind kind = task.getConstraintTypeKind();
+
+		new TaskMoveService().moveByWorkingDays(project, List.of(task), TaskMoveService.DAY);
+		assertEquals(tuesdayStart, task.getStart(), "one day moves Monday " + startHour + ":00 to Tuesday " + startHour + ":00");
+		assertEquals(duration, task.getEffectiveWorkCalendar().compare(task.getEnd(), task.getStart(), false));
+		assertEquals(manual, task.isManuallyScheduled());
+		assertEquals(manual ? kind : ConstraintType.Kind.SNET, task.getConstraintTypeKind());
+
+		new TaskMoveService().moveByWorkingDays(project, List.of(task), -TaskMoveService.DAY);
+		assertEquals(mondayStart, task.getStart());
+		new TaskMoveService().moveByWorkingDays(project, List.of(task), TaskMoveService.WEEK);
+		assertEquals(nextMondayStart, task.getStart(), "a week moves five working days");
+		assertEquals(duration, task.getEffectiveWorkCalendar().compare(task.getEnd(), task.getStart(), false));
 	}
 
 	private static Project project() {

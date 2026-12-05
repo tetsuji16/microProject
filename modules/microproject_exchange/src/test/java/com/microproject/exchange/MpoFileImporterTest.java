@@ -4354,9 +4354,10 @@ class MpoFileImporterTest {
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(malformed, projectXml));
 	}
 
-	/** Issue #356: an mpo written by a different minor revision of the same major still opens. */
+	/** Issue #356: an mpo written by a different minor revision of the same major still opens,
+	 * and saving rewrites its manifest to the current format version. */
 	@Test
-	void mpoOpensAnOtherMinorRevisionAndUpgradesItToTheCurrentVersionOnSave() throws Exception {
+	void mpoOpensAnOtherMinorRevisionAndRewritesItToTheCurrentVersionOnSave() throws Exception {
 		Project project = projectForRoundTrip();
 		ByteArrayOutputStream generated = new ByteArrayOutputStream();
 		new MpoFileImporter().saveProject(project, generated);
@@ -6362,7 +6363,7 @@ class MpoFileImporterTest {
 
 		Project restored = loadFromBytes(zip(legacy).toByteArray());
 		assertEquals(28_800_000L, ((NormalTask) firstTask(restored)).getWork(null),
-			"an older MPO without the additive field must retain the legacy MSPDI-computed task Work");
+			"an older MPO without the additive field must keep the MSPDI task Work value it was saved with");
 	}
 
 	@Test

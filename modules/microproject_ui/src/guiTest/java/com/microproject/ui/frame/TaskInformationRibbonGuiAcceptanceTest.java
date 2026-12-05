@@ -803,7 +803,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return (JPopupMenu) button.getClientProperty("MicroProject.ribbon.controlMenu");
 	}
 
-	// Microsoft documents one-shot formatting, double-click to continue, and Escape to stop; the exact
 	@Test
 	void physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report preview coverage.");
@@ -3281,7 +3280,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
-	void robotCalendarCommandOpensUsableCalendarDialog() throws Exception {
+	void robotCalendarCommandSwitchesTheTopViewToCalendar() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
 		previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
 		Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ja-JP-u-ca-japanese"));
@@ -4147,17 +4146,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			return true;
 		}, "group Hide test did not restore the ungrouped task view");
 	}
-
-	/**
-	 * Task &gt; Insert Summary and Milestone through the physical ribbon route.
-	 * Sources: Microsoft Support, "Create a summary task",
-	 * https://support.microsoft.com/en-us/project/create-a-summary-task , and
-	 * "Add a milestone to your project",
-	 * https://support.microsoft.com/en-us/project/add-a-milestone-to-your-project .
-	 * Document-derived compatibility decisions: Summary inserts a new row above the
-	 * selected tasks and indents them beneath it; Milestone inserts a zero-duration
-	 * milestone row above the selected task. Each is one Undo edit.
-	 */
 
 	@Test
 	void taskModePopupRouteUsesVisibleItemAndSharedMutationFixture() throws Exception {
@@ -7072,7 +7060,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 					|| targetKind == com.microproject.model.dependency.DependencyType.Kind.SF) {
 				long requiredPredecessorDate = targetKind == com.microproject.model.dependency.DependencyType.Kind.FF
 					? predecessor.getEnd() : predecessor.getStart();
-				assertTrue(targetFinish >= requiredPredecessorDate,
+				// SF compares working time: a finish at the end of the previous working period meets a start.
+				assertTrue(targetKind == com.microproject.model.dependency.DependencyType.Kind.FF
+						? targetFinish >= requiredPredecessorDate
+						: successor.getEffectiveWorkCalendar().compare(requiredPredecessorDate, targetFinish, false) <= 0,
 					targetKind + " successor finish must be on or after the predecessor's "
 						+ (targetKind == com.microproject.model.dependency.DependencyType.Kind.FF ? "finish" : "start"));
 			} else {

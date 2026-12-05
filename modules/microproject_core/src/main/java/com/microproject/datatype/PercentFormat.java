@@ -63,7 +63,7 @@ public class PercentFormat extends Format {
 	}
 	public StringBuffer format(Object arg0, StringBuffer arg1, FieldPosition arg2) {
 		if (ClassUtils.isMultipleValue(arg0)) {
-			arg1.append(com.microproject.field.Field.MULTIPLE_VALUES);
+			arg1.append(com.microproject.i18n.Symbols.MULTIPLE_VALUES);
 			return arg1;
 		} else if (ClassUtils.isDefaultValue(arg0)) {
 			return arg1; // empty
