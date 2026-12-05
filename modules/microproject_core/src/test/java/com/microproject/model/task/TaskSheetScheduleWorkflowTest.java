@@ -868,6 +868,44 @@ class TaskSheetScheduleWorkflowTest {
 		}
 	}
 
+	@Test
+	// Document-derived MSP rule ("Change a task duration"): a Finish typed after a Start keeps the
+	// Start, recalculates Duration, and constrains the Finish (FNET in a forward project).
+	void forwardAutomaticStartThenFinishKeepsStartAndRecalculatesDuration() throws Exception {
+		for (long[] projectStart : new long[][] {{gmt(1, 1, 8)}}) {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			ResourcePool pool = com.microproject.model.resource.ResourcePoolFactory.getInstance().createResourcePool("Untitled 1", undo);
+			pool.setLocal(true);
+			Project project = Project.createProject(pool, undo);
+			undo.setDataFactory(project);
+			project.setName("Untitled 1");
+			project.setMaster(true);
+			project.setInitialized(true);
+			project.setStart(projectStart[0]);
+			project.setStartConstraint(projectStart[0]);
+			NormalTask unrelated = createTask(project);
+			NormalTask task = createTask(project);
+			project.recalculate();
+			Field start = Configuration.getFieldFromId("Field.start");
+			Field finish = Configuration.getFieldFromId("Field.finish");
+			start.setText(unrelated, start.getFormat(unrelated).format(new Date(gmt(12, 1, 0))), taskSheetContext());
+			finish.setText(unrelated, finish.getFormat(unrelated).format(new Date(gmt(12, 1, 0))), taskSheetContext());
+			String label = "projectStart=" + projectStart[0];
+
+			start.setText(task, start.getFormat(task).format(new Date(gmt(11, 30, 0))), taskSheetContext());
+			project.recalculate();
+			assertEquals(gmt(11, 30, 8), task.getStart(), label);
+			finish.setText(task, finish.getFormat(task).format(new Date(gmt(12, 4, 0))), taskSheetContext());
+			project.recalculate();
+
+			assertEquals(gmt(11, 30, 8), task.getStart(), label);
+			assertEquals(gmt(12, 4, 17), task.getEnd(), label);
+			assertEquals(5.0, durationDays(task), label);
+			assertEquals(ConstraintType.Kind.FNET, task.getConstraintTypeKind(), label);
+			assertEquals(gmt(12, 4, 17), task.getConstraintDate(), label);
+		}
+	}
+
 	/** Five days from Mon 8/3, half complete, so that its actual start is Mon 8/3. */
 	private NormalTask createPartlyCompleteTask(boolean manual) {
 		Project project = createProject();

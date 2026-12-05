@@ -133,7 +133,7 @@ class RespectLinksServiceTest {
 			.getEffectiveWorkCalendar().add(predecessor.getEnd(), day, true);
 		successor.setManuallyScheduled(false);
 		project.recalculate();
-		assertTrue(successor.getEnd() >= required, "manual=" + successor.isManuallyScheduled() + " start=" + successor.getStart()
+		assertEquals(required, successor.getEnd(), "manual=" + successor.isManuallyScheduled() + " start=" + successor.getStart()
 			+ " end=" + successor.getEnd() + " early=" + successor.getEarlyStart() + "/" + successor.getEarlyFinish()
 			+ " dep=" + successor.getPredecessorList().iterator().next() + " depDate="
 			+ ((com.microproject.model.dependency.Dependency) successor.getPredecessorList().iterator().next()).getDate(true)

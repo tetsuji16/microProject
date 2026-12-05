@@ -25,11 +25,14 @@ package com.microproject.model.calendar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Set;
+import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
 
@@ -63,10 +66,33 @@ class CalendarExceptionImporterTest {
 	void importedDatesBecomeCalendarNonWorkingExceptions() {
 		WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
 		LocalDate holiday = LocalDate.of(2026, 5, 6);
-		ZoneId zone = ZoneId.systemDefault();
 
-		assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday), zone));
-		assertFalse(CalendarService.getInstance().getDay(calendar,
-			holiday.atStartOfDay(zone).toInstant().toEpochMilli()).isWorking());
+		assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday)));
+		assertFalse(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday)).isWorking());
+	}
+
+	@Test
+	void importRegistersGmtMidnightWhateverTheDefaultTimeZoneIs() {
+		TimeZone original = TimeZone.getDefault();
+		TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+		try {
+			WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
+			LocalDate holiday = LocalDate.of(2026, 5, 6);
+
+			assertEquals(1, CalendarExceptionImporter.applyNonWorkingDates(calendar, Set.of(holiday)));
+
+			assertFalse(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday)).isWorking());
+			assertTrue(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday.minusDays(1))).isWorking());
+			assertTrue(CalendarService.getInstance().getDay(calendar, gmtMidnight(holiday.plusDays(1))).isWorking());
+			WorkDay[] exceptions = calendar.getExceptionDays();
+			assertEquals(1, exceptions.length);
+			assertEquals(gmtMidnight(holiday), exceptions[0].getStart());
+		} finally {
+			TimeZone.setDefault(original);
+		}
+	}
+
+	private static long gmtMidnight(LocalDate date) {
+		return date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 	}
 }
