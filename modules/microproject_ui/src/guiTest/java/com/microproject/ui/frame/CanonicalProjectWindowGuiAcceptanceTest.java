@@ -57,9 +57,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private Path file;
 	private boolean previousRibbonUi;
 	private boolean previousNewLook;
+	private Runnable restoreHiddenFilter;
 
 	@AfterEach
 	void closeWindow() throws Exception {
+		if (restoreHiddenFilter != null) SwingUtilities.invokeAndWait(restoreHiddenFilter);
 		if (graphicManager != null) SwingUtilities.invokeAndWait(() -> graphicManager.cleanUp());
 		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
 		if (file != null) Files.deleteIfExists(file);
@@ -254,8 +256,12 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			ColumnValueFilter filter = new ColumnValueFilter(
 				FieldDictionary.getInstance().getFieldFromId("Field.name"));
 			filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
-			((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer()).getTransformer()
-				.setHiddenFilter(filter);
+			// The task view's transformer outlives this window; put its filter back in @AfterEach (#2015).
+			var viewTransformer = ((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer())
+				.getTransformer();
+			var previousFilter = viewTransformer.getHiddenFilter();
+			restoreHiddenFilter = () -> viewTransformer.setHiddenFilter(previousFilter);
+			viewTransformer.setHiddenFilter(filter);
 		});
 		GuiAcceptanceSupport.await(() -> findTaskRow(sheets[0], hidden) < 0 && findTaskRow(sheets[0], a) >= 0,
 			"the name AutoFilter did not hide the Hidden task");
