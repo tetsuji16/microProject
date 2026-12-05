@@ -126,7 +126,6 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.resource.ResourceImpl;
-import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.TaskMoveService;
@@ -145,7 +144,6 @@ import com.microproject.undo.UndoController;
 import com.microproject.undo.EditListener;
 import com.microproject.undo.ProjectStartDateEdit;
 import com.microproject.util.Alert;
-import com.microproject.util.ArrayUtils;
 import com.microproject.util.ClassUtils;
 import com.microproject.node.NodeSelections;
 import com.microproject.util.Environment;
@@ -154,7 +152,6 @@ import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.ribbon.CommandId;
 import com.microproject.ribbon.RibbonCommandResult;
-import static com.microproject.util.IdentityCollections.addIdentity;
 
 /**
  *
@@ -203,6 +200,7 @@ public class DocumentFrame extends NamedFrame implements
 	private CalendarViewDialogBox calendarViewDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
 	private RibbonCommandResult lastTaskCommandResult;
+	private final ResourceLevelingCommands resourceLeveling = new ResourceLevelingCommands(this);
 
 	/** Returns the semantic outcome most recently published by the task route. */
 	public RibbonCommandResult getLastTaskCommandResult() {
@@ -628,11 +626,11 @@ public class DocumentFrame extends NamedFrame implements
 		case TASK_MOVE_FORWARD_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, 1);
 		case TASK_MOVE_BACK_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, -1);
 		case TASK_ADD_TO_TIMELINE -> lastTaskCommandResult = applyAddToTimeline(command);
-		case RESOURCE_LEVEL_ALL -> lastTaskCommandResult = applyResourceLevelAll(command);
-		case RESOURCE_LEVEL_RESOURCE -> lastTaskCommandResult = applyResourceLevelResources(command);
-		case RESOURCE_LEVEL_SELECTION -> lastTaskCommandResult = applyResourceLevelSelection(command);
-		case RESOURCE_CLEAR_LEVEL_ALL -> lastTaskCommandResult = clearResourceLeveling(command, false);
-		case RESOURCE_CLEAR_LEVEL_SELECTION -> lastTaskCommandResult = clearResourceLeveling(command, true);
+		case RESOURCE_LEVEL_ALL -> lastTaskCommandResult = resourceLeveling.applyResourceLevelAll(command);
+		case RESOURCE_LEVEL_RESOURCE -> lastTaskCommandResult = resourceLeveling.applyResourceLevelResources(command);
+		case RESOURCE_LEVEL_SELECTION -> lastTaskCommandResult = resourceLeveling.applyResourceLevelSelection(command);
+		case RESOURCE_CLEAR_LEVEL_ALL -> lastTaskCommandResult = resourceLeveling.clearResourceLeveling(command, false);
+		case RESOURCE_CLEAR_LEVEL_SELECTION -> lastTaskCommandResult = resourceLeveling.clearResourceLeveling(command, true);
 		case NEXT_OVERALLOCATION -> lastTaskCommandResult = selectNextOverallocatedTask(command);
 		case STATUS_DATE -> lastTaskCommandResult = applyStatusDate(command);
 		case MARK_ON_TRACK -> lastTaskCommandResult = applyMarkOnTrack(command);
@@ -861,7 +859,7 @@ public class DocumentFrame extends NamedFrame implements
 	 * Shared document/selection precondition: null when the command may proceed.
 	 * {@code minimumCount <= 0} checks only the document (Level All / Clear All).
 	 */
-	private RibbonCommandResult editableTaskRejection(CommandId command,
+	RibbonCommandResult editableTaskRejection(CommandId command,
 			ActiveTaskSelectionResolver.Selection selection, int minimumCount) {
 		String reason = project == null ? "no-active-document"
 			: project.isReadOnly() ? "document-read-only"
@@ -889,7 +887,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Targets for a command enabled on the Timeline selection: the Timeline's selected tasks, not the sheet rows. */
 	private EditableTaskTargets resolveTimelineTaskTargets(CommandId command, String lockLabel) {
-		List<Task> tasks = selectedFormattableTasks();
+		List<Task> tasks = taskTextFormat.selectedFormattableTasks();
 		List<Long> ids = tasks.stream().map(Task::getUniqueId).toList();
 		RibbonCommandResult rejection = null;
 		if (project == null) rejection = rejectedWithSelection(command, "no-active-document", ids);
@@ -1104,201 +1102,8 @@ public class DocumentFrame extends NamedFrame implements
 		};
 	}
 
-	private RibbonCommandResult applyResourceLevelSelection(CommandId command) {
-		ActiveTaskSelectionResolver.Selection snapshot = resolveTaskSelection(true, false);
-		List<Node> selectedNodes = new ArrayList<>(snapshot.nodes());
-		List<Long> selectedIds = snapshot.stableTaskIds();
-		RibbonCommandResult rejection = editableTaskRejection(command, snapshot, 1);
-		if (rejection != null) return rejection;
-
-		List<Task> selectedTasks = selectedNodes.stream().map(Node::getImpl)
-			.filter(Task.class::isInstance).map(Task.class::cast).toList();
-		finishAnyOperations();
-		ResourceLevelingService.Plan plan;
-		try {
-			plan = new ResourceLevelingService().previewSelectedTasks(project, null,
-				ResourceLevelingService.Options.defaults(), selectedTasks);
-		} catch (RuntimeException failure) {
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.FAILED,
-				failure.getClass().getSimpleName(), selectedIds, List.of(), getTopViewId());
-		}
-		return applyResourceLevelingPlan(command, plan, selectedIds, selectedNodes, null);
-	}
-
 	/** Test seam: replaces the resource picker dialog; receives all resources and returns the chosen ones. */
 	java.util.function.Function<List<com.microproject.model.resource.Resource>, List<com.microproject.model.resource.Resource>> levelResourcePicker;
-
-	/** Resource &gt; Level &gt; Level Resource: levels only the resources picked in a dialog, as one undoable edit. */
-	private RibbonCommandResult applyResourceLevelResources(CommandId command) {
-		if (project == null || project.isReadOnly())
-			return RibbonCommandResult.rejected(command.actionId(), project == null ? "no-active-document" : "document-read-only");
-		finishAnyOperations();
-		List<com.microproject.model.resource.Resource> all = new ArrayList<>(project.getResourcePool().getResourceList());
-		if (all.isEmpty())
-			return RibbonCommandResult.noChange(command.actionId(), getSelectedTaskIds()).withActiveView(getTopViewId());
-		List<com.microproject.model.resource.Resource> chosen;
-		if (levelResourcePicker != null)
-			chosen = levelResourcePicker.apply(all);
-		else if (java.awt.GraphicsEnvironment.isHeadless())
-			return RibbonCommandResult.rejected(command.actionId(), "dialog-unavailable");
-		else
-			chosen = pickResourcesToLevel(all);
-		if (chosen == null || chosen.isEmpty())
-			return RibbonCommandResult.noChange(command.actionId(), getSelectedTaskIds()).withActiveView(getTopViewId());
-		List<Long> selectedIds = getSelectedTaskIds();
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), List.of());
-		ResourceLevelingService.Plan plan;
-		try {
-			plan = new ResourceLevelingService().preview(project, chosen, ResourceLevelingService.Options.defaults());
-		} catch (RuntimeException failure) {
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.FAILED,
-				failure.getClass().getSimpleName(), selectedIds, List.of(), getTopViewId());
-		}
-		return applyResourceLevelingPlan(command, plan, selectedIds, selectionSnapshot.selectedNodes, selectionSnapshot);
-	}
-
-	private List<com.microproject.model.resource.Resource> pickResourcesToLevel(List<com.microproject.model.resource.Resource> all) {
-		javax.swing.DefaultListModel<String> model = new javax.swing.DefaultListModel<>();
-		for (com.microproject.model.resource.Resource resource : all)
-			model.addElement(String.valueOf(resource.getName()));
-		javax.swing.JList<String> list = new javax.swing.JList<>(model);
-		list.setVisibleRowCount(Math.min(12, Math.max(4, all.size())));
-		javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 6));
-		panel.add(new javax.swing.JLabel(Messages.getString("LevelResource.prompt")), java.awt.BorderLayout.NORTH);
-		panel.add(new javax.swing.JScrollPane(list), java.awt.BorderLayout.CENTER);
-		int answer = JOptionPane.showConfirmDialog(this, panel, Messages.getString("LevelResource.title"),
-			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-		if (answer != JOptionPane.OK_OPTION) return List.of();
-		List<com.microproject.model.resource.Resource> chosen = new ArrayList<>();
-		for (int index : list.getSelectedIndices()) chosen.add(all.get(index));
-		return chosen;
-	}
-
-	private RibbonCommandResult applyResourceLevelAll(CommandId command) {
-		ActiveTaskSelectionResolver.Selection current = resolveTaskSelection(true, true);
-		List<Long> selectedIds = current.stableTaskIds();
-		RibbonCommandResult rejection = editableTaskRejection(command, current, 0);
-		if (rejection != null) return rejection;
-
-		finishAnyOperations();
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), List.of());
-		ResourceLevelingService.Plan plan;
-		try {
-			plan = new ResourceLevelingService().preview(project, null, ResourceLevelingService.Options.defaults());
-		} catch (RuntimeException failure) {
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.FAILED,
-				failure.getClass().getSimpleName(), selectedIds, List.of(), getTopViewId());
-		}
-		return applyResourceLevelingPlan(command, plan, selectedIds, selectionSnapshot.selectedNodes, selectionSnapshot);
-	}
-
-	private RibbonCommandResult applyResourceLevelingPlan(CommandId command, ResourceLevelingService.Plan plan,
-		List<Long> selectedIds, List<Node> selectedNodes, SelectionSnapshot selectionSnapshot) {
-		// Level Assignments stores delays/splits on assignments, so a plan can mutate without any task-level change.
-		List<Task> affectedTasks = new ArrayList<>();
-		plan.changes().stream().map(ResourceLevelingService.Change::task).forEach(task -> addIdentity(affectedTasks, task));
-		plan.splits().stream().map(ResourceLevelingService.Split::task).forEach(task -> addIdentity(affectedTasks, task));
-		plan.assignmentChanges().stream().map(ResourceLevelingService.AssignmentChange::assignment)
-			.map(com.microproject.model.assignment.Assignment::getTask).forEach(task -> addIdentity(affectedTasks, task));
-		plan.assignmentSplits().stream().map(ResourceLevelingService.AssignmentSplit::assignment)
-			.map(com.microproject.model.assignment.Assignment::getTask).forEach(task -> addIdentity(affectedTasks, task));
-		List<Long> affectedIds = affectedTasks.stream().map(Task::getUniqueId)
-			.filter(java.util.Objects::nonNull).distinct().toList();
-		if (!plan.hasChanges()) {
-			if (plan.unresolved().isEmpty()) {
-				statusBar.setMessage(com.microproject.ui.dialog.UsabilityStrings.text("leveling.noChanges"));
-				return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.NO_CHANGE,
-					"no-leveling-changes", selectedIds, List.of(), getTopViewId());
-			}
-			statusBar.setMessage(com.microproject.ui.dialog.UsabilityStrings.text("leveling.unresolved"));
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"unresolved-overallocation", selectedIds, List.of(), getTopViewId());
-		}
-		if (!plan.isComplete()) {
-			int answer = JOptionPane.showConfirmDialog(this,
-				com.microproject.ui.dialog.UsabilityStrings.text("leveling.partial"),
-				com.microproject.ui.dialog.UsabilityStrings.text("leveling.title"),
-				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-			if (answer != JOptionPane.YES_OPTION)
-				return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-					"partial-leveling-cancelled", selectedIds, List.of(), getTopViewId());
-		}
-		if (!CollaborationHelper.tryLockNodes(project, affectedTasks, this,
-			CommandId.RESOURCE_LEVEL_ALL == command ? "level all tasks" : "level selected tasks"))
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"collaboration-lock-denied", selectedIds, List.of(), getTopViewId());
-		com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
-		if (edits == null)
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"undo-unavailable", selectedIds, List.of(), getTopViewId());
-		try {
-			plan.apply(edits);
-			if (selectionSnapshot != null) {
-				// Level All is a momentary command; restore the user's current row/cell
-				// selection after schedule recalculation changes the view projection.
-				selectionSnapshot.restore();
-			} else {
-				SpreadSheet sheet = getActiveSpreadSheet();
-				if (sheet != null) sheet.restoreTaskRowSelection(selectedNodes);
-			}
-			refreshUndoButtonsSafely();
-			statusBar.setMessage(java.text.MessageFormat.format(
-				com.microproject.ui.dialog.UsabilityStrings.text("leveling.applied"), affectedIds.size(),
-				plan.splits().size() + plan.assignmentSplits().size()));
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.CHANGED,
-				"", selectedIds, affectedIds, getTopViewId());
-		} catch (RuntimeException failure) {
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.FAILED,
-				failure.getClass().getSimpleName(), selectedIds, List.of(), getTopViewId());
-		}
-	}
-
-	private RibbonCommandResult clearResourceLeveling(CommandId command, boolean selectedOnly) {
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		List<Long> selectedIds = selection.stableTaskIds();
-		RibbonCommandResult rejection = editableTaskRejection(command, selection, selectedOnly ? 1 : 0);
-		if (rejection != null) return rejection;
-
-		finishAnyOperations();
-		List<Task> targets = selectedOnly
-			? selection.nodes().stream().map(Node::getImpl).filter(Task.class::isInstance).map(Task.class::cast).toList()
-			: null;
-		ResourceLevelingService service = new ResourceLevelingService();
-		List<Task> changedTasks = service.tasksWithLevelingState(project, targets);
-		if (changedTasks.isEmpty())
-			return RibbonCommandResult.noChange(command.actionId(), selectedIds).withActiveView(getTopViewId());
-		if (changedTasks.stream().anyMatch(Task::isReadOnly))
-			return RibbonCommandResult.rejected(command.actionId(), "task-read-only").withSelectedTaskIds(selectedIds);
-		com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
-		if (edits == null)
-			return RibbonCommandResult.rejected(command.actionId(), "undo-unavailable").withSelectedTaskIds(selectedIds);
-
-		String scope = selectedOnly
-			? com.microproject.ui.dialog.UsabilityStrings.text("leveling.clear.scopeSelection")
-			: com.microproject.ui.dialog.UsabilityStrings.text("leveling.clear.scopeAll");
-		String prompt = java.text.MessageFormat.format(
-			com.microproject.ui.dialog.UsabilityStrings.text("leveling.clear.confirm"), scope, changedTasks.size());
-		int answer = JOptionPane.showConfirmDialog(this, prompt,
-			com.microproject.ui.dialog.UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
-			JOptionPane.WARNING_MESSAGE);
-		if (answer != JOptionPane.YES_OPTION)
-			return RibbonCommandResult.rejected(command.actionId(), "clear-leveling-cancelled").withSelectedTaskIds(selectedIds);
-		if (!CollaborationHelper.tryLockNodes(project, changedTasks, this,
-			selectedOnly ? "clear leveling for selected tasks" : "clear leveling for all tasks"))
-			return RibbonCommandResult.rejected(command.actionId(), "collaboration-lock-denied").withSelectedTaskIds(selectedIds);
-		SelectionSnapshot viewSelection = SelectionSnapshot.capture(getActiveSpreadSheet(), List.of());
-		try {
-			List<Task> affected = service.clear(project, targets, edits);
-			viewSelection.restore();
-			refreshUndoButtonsSafely();
-			return affected.isEmpty()
-				? RibbonCommandResult.noChange(command.actionId(), selectedIds).withActiveView(getTopViewId())
-				: new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.CHANGED, "", selectedIds,
-					affected.stream().map(Task::getUniqueId).filter(java.util.Objects::nonNull).toList(), getTopViewId());
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure).withSelectedTaskIds(selectedIds);
-		}
-	}
 
 	private RibbonCommandResult applyStatusDate(CommandId command) {
 		if (project == null || project.isReadOnly()) return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
@@ -1615,9 +1420,9 @@ public class DocumentFrame extends NamedFrame implements
 		return controller != null && controller.canRedo();
 	}
 
-	private static final class SelectionSnapshot {
+	static final class SelectionSnapshot {
 		private final CommonSpreadSheet spreadSheet;
-		private final List<Node> selectedNodes;
+		final List<Node> selectedNodes;
 		private final Node node;
 		private final Object impl;
 		private final int row;
@@ -1633,7 +1438,7 @@ public class DocumentFrame extends NamedFrame implements
 			this.selectedNodes = selectedNodes;
 		}
 
-		private static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
+		static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
 			if (spreadSheet == null)
 				return new SelectionSnapshot(null, null, null, -1, -1, Collections.emptyList());
 			int row = spreadSheet.getCurrentRow();
@@ -1657,7 +1462,7 @@ public class DocumentFrame extends NamedFrame implements
 			return selected == null || selected.isEmpty() ? new ArrayList<>(fallback) : selected;
 		}
 
-		private void restore() {
+		void restore() {
 			if (spreadSheet == null)
 				return;
 			if (spreadSheet instanceof SpreadSheet taskSheet && selectedNodes != null && selectedNodes.size() > 1) {
@@ -1854,7 +1659,7 @@ public class DocumentFrame extends NamedFrame implements
 		};
 	}
 
-	private void refreshUndoButtonsSafely() {
+	void refreshUndoButtonsSafely() {
 		if (menuManager != null)
 			refreshUndoButtons();
 	}
@@ -2543,15 +2348,13 @@ public class DocumentFrame extends NamedFrame implements
 
 
 	protected SelectionNodeEvent lastSelectionEvent=null;
-	private TaskFormatPainterService.TaskTextFormat formatPainterStyle;
-	private Task formatPainterSource;
-	private boolean formatPainterContinuous;
+	private final TaskTextFormatController taskTextFormat = new TaskTextFormatController(this);
 	/**
 	 * React to selection changed events and forward them on to any bottom
 	 * window
 	 */
 	public void selectionChanged(SelectionNodeEvent e) {
-		applyFormatPainterToSelection(e);
+		taskTextFormat.applyFormatPainterToSelection(e);
 		lastSelectionEvent=e;
 		syncTaskStateToggles();
 		statusBar.setSelectedCount(DocumentStatusBar.selectedTaskCount(e.getNodes()));
@@ -2658,245 +2461,81 @@ public class DocumentFrame extends NamedFrame implements
 		return project == null || task == null ? null : project.getTaskModel().search(task);
 	}
 
+	// Task > Font group and Format Painter: see TaskTextFormatController.
 	boolean canStartFormatPainter() {
-		if (formatPainterStyle != null)
-			return true;
-		if (project == null || project.isReadOnly() || getActiveSpreadSheet() == null)
-			return false;
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		return selection.isEligible(1) && selection.nodes().size() == 1;
+		return taskTextFormat.canStartFormatPainter();
 	}
 
 	void startOrPromoteFormatPainter() {
-		if (formatPainterStyle != null) {
-			if (!formatPainterContinuous) {
-				formatPainterContinuous = true;
-				getMenuManager().setActionSelected("RibbonFormatPainter", true);
-			} else {
-				cancelFormatPainter();
-			}
-			return;
-		}
-		finishAnyOperations();
-		if (project == null || project.isReadOnly())
-			return;
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		if (!selection.isEligible(1) || selection.nodes().size() != 1
-				|| !(selection.nodes().getFirst().getImpl() instanceof Task source)
-				|| source.getProject() != project || source.isReadOnly())
-			return;
-		formatPainterSource = source;
-		formatPainterStyle = TaskFormatPainterService.capture(source);
-		formatPainterContinuous = false;
-		getMenuManager().setActionSelected("RibbonFormatPainter", true);
-		GraphicManager.traceUi("format-painter armed sourceTask=" + source.getUniqueId());
-	}
-
-	/** The writable tasks of the active table selection that the Task &gt; Font group formats. */
-	private List<Node> selectedFormattableSpreadsheetNodes() {
-		if (project == null || project.isReadOnly() || getActiveSpreadSheet() == null)
-			return List.of();
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		if (!selection.isEligible(1))
-			return List.of();
-		List<Node> nodes = new ArrayList<>(selection.nodes().size());
-		for (Node node : selection.nodes()) {
-			if (!(node.getImpl() instanceof Task task) || task.getProject() != project || task.isReadOnly())
-				return List.of();
-			nodes.add(node);
-		}
-		return nodes;
-	}
-
-	/**
-	 * The writable tasks the Font group formats: the selected tasks of the Timeline chooser while the
-	 * Timeline view is active, otherwise the selected rows of the active table.
-	 */
-	private List<Task> selectedFormattableTasks() {
-		if (project == null || project.isReadOnly())
-			return List.of();
-		if (ACTION_TIMELINE.equals(getTopViewId())) {
-			TimelineDialogBox timeline = getEmbeddedTimelineDialog();
-			if (timeline == null)
-				return List.of();
-			List<Task> tasks = timeline.getSelectedTasks();
-			for (Task task : tasks)
-				if (task.getProject() != project || task.isReadOnly())
-					return List.of();
-			return tasks;
-		}
-		List<Task> tasks = new ArrayList<>();
-		for (Node node : selectedFormattableSpreadsheetNodes())
-			tasks.add((Task) node.getImpl());
-		return tasks;
+		taskTextFormat.startOrPromoteFormatPainter();
 	}
 
 	boolean canFormatSelectedTaskText() {
-		return !selectedFormattableTasks().isEmpty();
+		return taskTextFormat.canFormatSelectedTaskText();
 	}
 
-	/** True when every selected task is bold (the pressed state of the Bold button). */
 	boolean isSelectedTaskTextBold() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontBold);
+		return taskTextFormat.isSelectedTaskTextBold();
 	}
 
-	/** True when every selected task is italic (the pressed state of the Italic button). */
 	boolean isSelectedTaskTextItalic() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontItalic);
+		return taskTextFormat.isSelectedTaskTextItalic();
 	}
 
-	/** Bold on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskBold() {
-		boolean value = !isSelectedTaskTextBold();
-		applyToSelectedTaskText(format -> format.withBold(value), "task-font-bold");
+		taskTextFormat.toggleSelectedTaskBold();
 	}
 
-	/** Italic on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskItalic() {
-		boolean value = !isSelectedTaskTextItalic();
-		applyToSelectedTaskText(format -> format.withItalic(value), "task-font-italic");
+		taskTextFormat.toggleSelectedTaskItalic();
 	}
 
-	/** Asks for a color and applies it as the text color of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskFontColor() {
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty())
-			return;
-		Integer current = nodes.getFirst().getFontColor();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(this,
-			Messages.getString("TaskInformationDialog.FontColor"), current == null ? java.awt.Color.BLACK : new java.awt.Color(current));
-		if (chosen != null) {
-			Integer rgb = chosen.getRGB() & 0xFFFFFF;
-			applySelectedTaskFontColor(rgb);
-		}
+		taskTextFormat.chooseSelectedTaskFontColor();
 	}
 
 	void applySelectedTaskFontColor(Integer rgb) {
-		applyToSelectedTaskText(format -> format.withColor(rgb), "task-font-color");
+		taskTextFormat.applySelectedTaskFontColor(rgb);
 	}
 
-	/** True when every selected task is underlined (the pressed state of the Underline button). */
 	boolean isSelectedTaskTextUnderline() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontUnderline);
+		return taskTextFormat.isSelectedTaskTextUnderline();
 	}
 
-	/** True when every selected task is on the timeline (the pressed state of Add to Timeline). */
 	boolean isSelectedTaskOnTimeline() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isDisplayOnTimeline);
+		return taskTextFormat.isSelectedTaskOnTimeline();
 	}
 
-	/** Underline on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskUnderline() {
-		boolean value = !isSelectedTaskTextUnderline();
-		applyToSelectedTaskText(format -> format.withUnderline(value), "task-font-underline");
+		taskTextFormat.toggleSelectedTaskUnderline();
 	}
 
-	/** Asks for a color and applies it as the cell background fill of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskBackground() {
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty())
-			return;
-		Integer current = nodes.getFirst().getFontBackground();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(this,
-			Messages.getString("TaskFill.title"), current == null ? java.awt.Color.WHITE : new java.awt.Color(current));
-		if (chosen != null) {
-			Integer rgb = chosen.getRGB() & 0xFFFFFF;
-			applySelectedTaskBackground(rgb);
-		}
+		taskTextFormat.chooseSelectedTaskBackground();
 	}
 
 	void applySelectedTaskBackground(Integer rgb) {
-		applyToSelectedTaskText(format -> format.withBackground(rgb), "task-font-fill");
+		taskTextFormat.applySelectedTaskBackground(rgb);
 	}
 
-	/** Font family of the lead selected task, or null without a formattable selection. */
 	String selectedTaskFontFamily() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? null : nodes.getFirst().getFontFamily();
+		return taskTextFormat.selectedTaskFontFamily();
 	}
 
-	/** Font size of the lead selected task, or 0 without a formattable selection. */
 	int selectedTaskFontSize() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? 0 : nodes.getFirst().getFontSize();
+		return taskTextFormat.selectedTaskFontSize();
 	}
 
 	void setSelectedTaskFontFamily(String family) {
-		applyToSelectedTaskText(format -> format.withFamily(family), "task-font-family");
+		taskTextFormat.setSelectedTaskFontFamily(family);
 	}
 
 	void setSelectedTaskFontSize(int size) {
-		applyToSelectedTaskText(format -> format.withSize(size), "task-font-size");
-	}
-
-	private void applyToSelectedTaskText(java.util.function.UnaryOperator<TaskFormatPainterService.TaskTextFormat> change,
-			String reason) {
-		finishAnyOperations();
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty() || !CollaborationHelper.tryLockNodes(project, nodes, this, reason))
-			return;
-		TaskFormatPainterService.applyChange(project, nodes, change, getUndoController());
+		taskTextFormat.setSelectedTaskFontSize(size);
 	}
 
 	void cancelFormatPainter() {
-		if (formatPainterStyle == null)
-			return;
-		formatPainterStyle = null;
-		formatPainterSource = null;
-		formatPainterContinuous = false;
-		getMenuManager().setActionSelected("RibbonFormatPainter", false);
-		GraphicManager.traceUi("format-painter cancelled");
-	}
-
-	private void applyFormatPainterToSelection(SelectionNodeEvent event) {
-		if (formatPainterStyle == null || event == null || event.getNodes() == null || event.getNodes().isEmpty())
-			return;
-		ActiveTaskSelectionResolver.Selection selection = ActiveTaskSelectionResolver.resolve(
-			new ArrayList<>(event.getNodes()), false, false, false);
-		if (!selection.isEligible(1)) {
-			if (!formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		List<Task> targets = new ArrayList<>(selection.nodes().size());
-		List<Node> targetNodes = new ArrayList<>(selection.nodes().size());
-		boolean selectedOtherTask = false;
-		for (Node node : selection.nodes()) {
-			if (!(node.getImpl() instanceof Task task) || task.getProject() != project || task.isReadOnly()) {
-				if (!formatPainterContinuous)
-					cancelFormatPainter();
-				return;
-			}
-			if (task == formatPainterSource)
-				continue;
-			selectedOtherTask = true;
-			if (TaskFormatPainterService.capture(task).equals(formatPainterStyle))
-				continue;
-			targets.add(task);
-			targetNodes.add(node);
-		}
-		if (targets.isEmpty()) {
-			if (selectedOtherTask && !formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		if (project == null || project.isReadOnly()
-				|| !CollaborationHelper.tryLockNodes(project, targetNodes, this,
-					"format-painter")) {
-			if (!formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		List<Long> changed = TaskFormatPainterService.apply(project, targets, formatPainterStyle,
-			getUndoController());
-		GraphicManager.traceUi("format-painter applied targets=" + changed.size()
-			+ " continuous=" + formatPainterContinuous);
-		if (!formatPainterContinuous)
-			cancelFormatPainter();
+		taskTextFormat.cancelFormatPainter();
 	}
 
 	/**
@@ -2918,7 +2557,7 @@ public class DocumentFrame extends NamedFrame implements
 		return resolveTaskSelection(true, true).stableTaskIds();
 	}
 
-	private ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
+	ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
 			boolean allowMixedSelection) {
 		TaskSelectionOwner owner = activeTaskSelectionOwner(excludeReadOnly);
 		// The active table owns the user's physical row selection whenever it has
@@ -3263,53 +2902,61 @@ public class DocumentFrame extends NamedFrame implements
     	jobQueue =null;
 		project = null;
 		coord = null;
+		// Second reset kept from the original close sequence: job threads stop
+		// asynchronously after cancel(), and the lazy view getters recreate a view
+		// when asked, so the views are dropped again after the queue is gone.
 		resetViews();
 	}
 
 	void resetViews() {
-		ganttView = null;
-		taskUsageDetailView = null;
-		resourceUsageDetailView = null;
-		pertView = null;
-		wbsView = null;
-		rbsView = null;
-		chartView = null;
-		histogramView = null;
-		resourceView = null;
-		projectView = null;
-		taskUsageView = null;
-		resourceUsageView = null;
-		timelineView = null;
-		calendarView = null;
-		teamPlannerView = null;
-		criticalChainNetworkView = null;
-		reportView = null;
+		for (HostedViewSlot slot : hostedViewSlots())
+			slot.clear().run();
 		activeTopView = null;
 		activeBottomView = null;
 		lastBottomButton = ACTION_NO_SUB_WINDOW;
 		lastBottomViewName = null;
 	}
 	private void forAllViews(Consumer<Object> c) {
-		Object[] views = {
-			ganttView,
-			taskUsageDetailView,
-			resourceUsageDetailView,
-			pertView,
-			wbsView,
-			rbsView,
-			chartView,
-			histogramView,
-			resourceView,
-			projectView,
-			taskUsageView,
-			resourceUsageView,
-			reportView,
-			timelineView,
-			calendarView,
-			teamPlannerView,
-			criticalChainNetworkView
-		};
-		ArrayUtils.forAllDo(views,c);
+		for (Object view : hostedViews())
+			c.accept(view);
+	}
+
+	/** Current value of every hosted view field, in close order; entries may be null. */
+	List<Object> hostedViews() {
+		List<Object> views = new ArrayList<>();
+		for (HostedViewSlot slot : hostedViewSlots())
+			views.add(slot.view().get());
+		return views;
+	}
+
+	/** One hosted view field: how to read it and how to drop it. */
+	private record HostedViewSlot(java.util.function.Supplier<Object> view, Runnable clear) {
+	}
+
+	/**
+	 * The only list of hosted view fields (#1928). {@link #cleanUp()} closes them in
+	 * this order and {@link #resetViews()} clears them, so a new view field added
+	 * here is both cleaned up and dropped on close.
+	 */
+	private List<HostedViewSlot> hostedViewSlots() {
+		return List.of(
+			new HostedViewSlot(() -> ganttView, () -> ganttView = null),
+			new HostedViewSlot(() -> taskUsageDetailView, () -> taskUsageDetailView = null),
+			new HostedViewSlot(() -> resourceUsageDetailView, () -> resourceUsageDetailView = null),
+			new HostedViewSlot(() -> pertView, () -> pertView = null),
+			new HostedViewSlot(() -> wbsView, () -> wbsView = null),
+			new HostedViewSlot(() -> rbsView, () -> rbsView = null),
+			new HostedViewSlot(() -> chartView, () -> chartView = null),
+			new HostedViewSlot(() -> histogramView, () -> histogramView = null),
+			new HostedViewSlot(() -> resourceView, () -> resourceView = null),
+			new HostedViewSlot(() -> projectView, () -> projectView = null),
+			new HostedViewSlot(() -> taskUsageView, () -> taskUsageView = null),
+			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
+			new HostedViewSlot(() -> reportView, () -> reportView = null),
+			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
+			new HostedViewSlot(() -> calendarView, () -> calendarView = null),
+			new HostedViewSlot(() -> teamPlannerView, () -> teamPlannerView = null),
+			new HostedViewSlot(() -> criticalChainNetworkView, () -> criticalChainNetworkView = null));
 	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {

@@ -107,8 +107,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	boolean simple;
 	ChartInfo chartInfo;
 	List<Object> selectedObjects = new ArrayList<>();
-	List selectedResourcesFromTasks = new ArrayList();
-	List selectedResourcesOnTree = new ArrayList();
+	List<Resource> selectedResourcesFromTasks = new ArrayList<>();
+	List<Resource> selectedResourcesOnTree = new ArrayList<>();
 	TransformComboBox filterComboBox = null;
 	JList tracesList;
 
@@ -466,7 +466,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		selectedObjects = getListFromNodeList(nodes);
 		List<Resource> resList = extractResources(selectedObjects);
 		if (resList.isEmpty())
-			selectedResourcesFromTasks = HasAssignmentsImpl.extractOppositeList(selectedObjects,false);
+			selectedResourcesFromTasks = extractResources(HasAssignmentsImpl.extractOppositeList(selectedObjects,false));
 		else {
 			selectedResourcesFromTasks = resList; // top view is resource list
 			selectedObjects = null;
@@ -483,17 +483,17 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		}
 		return resList;
 	}
-	private void setTreeSelection(List resources) {
+	private void setTreeSelection(List<Resource> resources) {
 		selecting = true;
 		selectedResourcesOnTree.clear();
 		selectedResourcesOnTree.addAll(resources);
 		selectedResourcesOnTree.remove(ResourceImpl.getUnassignedInstance());
 		int[] sel = new int[selectedResourcesOnTree.size()]; // if simple can only select 1
-		Object resource;
+		Resource resource;
 		NodeModel nodeModel = chartInfo.getNodeModel();
 		
 		int topRow = Integer.MAX_VALUE;
-		Object topResource = null;
+		Resource topResource = null;
 		for (int i = 0; i < selectedResourcesOnTree.size(); i++) {
 			resource = selectedResourcesOnTree.get(i);
 			int row = getTreeRowForResource(resource);
@@ -519,7 +519,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		selecting = false;
 	}
 
-	private int getTreeRowForResource(Object resource) {
+	private int getTreeRowForResource(Resource resource) {
 		for (int row = 0; row < tree.getRowCount(); row++) {
 			Object value = tree.getPathForRow(row).getLastPathComponent();
 			if (value instanceof GraphicNode graphicNode && graphicNode.getNode().getImpl() == resource)

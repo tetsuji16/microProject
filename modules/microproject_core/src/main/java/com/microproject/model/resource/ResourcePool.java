@@ -367,6 +367,11 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 		return multipleTransactionManager.fire(this, id, begin);
 	}
 
+	/** Returns this pool's open multiple-transaction nesting depth. */
+	public int getMultipleTransactionDepth() {
+		return multipleTransactionManager == null ? 0 : multipleTransactionManager.getDepth();
+	}
+
 	public void addMultipleTransactionListener(MultipleTransaction.Listener listener) {
 		if (multipleTransactionManager == null)
 			multipleTransactionManager = new MultipleTransactionManager();
