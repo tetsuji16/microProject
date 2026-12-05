@@ -467,6 +467,19 @@ public class ProjectFactory {
 			String linkedFile = task.getSubprojectFile();
 			if (linkedFile == null || linkedFile.isBlank())
 				continue;
+			// The path comes from the opened file: decide before touching it (#1879).
+			LinkedSubprojectPathPolicy.Decision decision =
+				LinkedSubprojectPathPolicy.classify(master.getFileName(), linkedFile);
+			if (decision == LinkedSubprojectPathPolicy.Decision.REFUSE) {
+				subproject.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+				Alert.warn(MessageFormat.format(Messages.getString("Message.subprojectPathRefused"), linkedFile));
+				continue;
+			}
+			if (decision == LinkedSubprojectPathPolicy.Decision.CONFIRM && Alert.confirmYesNo(MessageFormat.format(
+					Messages.getString("Message.subprojectPathConfirm"), linkedFile)) != Alert.YES_OPTION) {
+				subproject.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+				continue;
+			}
 			if (!new File(linkedFile).isFile()) {
 				subproject.setLoadStatus(SubProj.LoadStatus.MISSING);
 				Alert.warn(MessageFormat.format(Messages.getString("Message.subprojectMissing"), linkedFile));
