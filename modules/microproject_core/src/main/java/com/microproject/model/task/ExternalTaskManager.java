@@ -42,6 +42,11 @@ public class ExternalTaskManager {
 		externalTasks.add(task);
 	}
 	
+	/**
+	 * Resolves external-task placeholders against a project that is already open. It never opens a
+	 * file itself: an external project path from a file is only compared with open projects' file
+	 * names, so it cannot open a project automatically (reviewed for #1879).
+	 */
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
 		Iterator<Task> i = externalTasks.iterator();
 		Portfolio portfolio = ProjectFactory.getInstance().getPortfolio();
