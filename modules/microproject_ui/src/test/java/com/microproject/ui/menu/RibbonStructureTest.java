@@ -127,7 +127,7 @@ class RibbonStructureTest {
 	}
 
 	@Test
-	void taskTabPlacesMicrosoftScheduleCommandsInScheduleGroup() {
+	void taskTabKeepsItsFileExchangeAndTaskBandComposition() {
 		assertEquals(List.of("RibbonExportProject", "RibbonImportProject"),
 			ribbonButtonIds("FileExchangeRibbonBand"));
 		assertEquals(List.of(

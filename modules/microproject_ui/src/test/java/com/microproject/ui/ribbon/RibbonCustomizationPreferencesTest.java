@@ -49,7 +49,7 @@ class RibbonCustomizationPreferencesTest {
 	}
 
 	private static RibbonCustomization sample() {
-		CustomGroup onTask = new CustomGroup("g-task", "My group \u65e5\u672c:\u8a9e, x", List.of("RibbonFind", "RibbonUndo"));
+		CustomGroup onTask = new CustomGroup("g-task", "My group \u65e5\u672c:\u8a9e, x", List.of("RibbonFind", "RibbonScrollToTask"));
 		CustomGroup inCustom = new CustomGroup("g-custom", "Quick", List.of("RibbonSaveProject"));
 		return new RibbonCustomization(List.of("ViewRibbonTask", "TaskRibbonTask"), Set.of("HelpRibbonTask"),
 			List.of(new CustomTab("my-tab", "My Tab", List.of(inCustom))),
