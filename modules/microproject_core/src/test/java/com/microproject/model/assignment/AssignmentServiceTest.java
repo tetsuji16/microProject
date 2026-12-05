@@ -342,7 +342,7 @@ class AssignmentServiceTest {
 				throw new IllegalStateException("injected transaction end observer failure");
 		};
 		pool.addMultipleTransactionListener(listener);
-		int initialDepth = MultipleTransactionManager.depth;
+		List<Integer> initialDepth = transactionDepths(project, pool);
 		long projectRevision = project.getMutationState().revision();
 		long poolRevision = pool.getCoordinationRevision();
 		try {
@@ -351,7 +351,7 @@ class AssignmentServiceTest {
 			assertSame(assignment, task.findAssignment(resource), "failed begin occurs before mutation");
 			assertEquals(projectRevision, project.getMutationState().revision());
 			assertEquals(poolRevision, pool.getCoordinationRevision());
-			assertEquals(initialDepth, MultipleTransactionManager.depth,
+			assertEquals(initialDepth, transactionDepths(project, pool),
 				"a failed begin is balanced by the transaction manager");
 
 			failEnd.set(true);
@@ -361,7 +361,7 @@ class AssignmentServiceTest {
 			assertSame(assignment, resource.findAssignment(task));
 			assertEquals(projectRevision, project.getMutationState().revision());
 			assertEquals(poolRevision, pool.getCoordinationRevision());
-			assertEquals(initialDepth, MultipleTransactionManager.depth,
+			assertEquals(initialDepth, transactionDepths(project, pool),
 				"end failures do not strand other pool/project transactions");
 		} finally {
 			pool.removeMultipleTransactionListener(listener);
@@ -959,7 +959,7 @@ class AssignmentServiceTest {
 		project.getUndoController().clear();
 		long projectRevision = project.getMutationState().revision();
 		long poolRevision = pool.getCoordinationRevision();
-		int transactionDepth = MultipleTransactionManager.depth;
+		List<Integer> transactionDepth = transactionDepths(project, pool);
 		long duration = task.getDuration();
 		int schedulingType = task.getSchedulingType();
 		boolean effortDriven = task.isEffortDriven();
@@ -985,7 +985,7 @@ class AssignmentServiceTest {
 		assertFalse(project.getUndoController().canUndo());
 		assertEquals(projectRevision, project.getMutationState().revision());
 		assertEquals(poolRevision, pool.getCoordinationRevision());
-		assertEquals(transactionDepth, MultipleTransactionManager.depth,
+		assertEquals(transactionDepth, transactionDepths(project, pool),
 			"failed assignment command must release both scheduling transaction boundaries");
 		assertTrue(projectEvents.isEmpty());
 		assertTrue(poolEvents.isEmpty());
@@ -1284,5 +1284,10 @@ class AssignmentServiceTest {
 			}
 		}
 		return count;
+	}
+
+	/** The project and pool each keep their own transaction depth (#1889). */
+	private static List<Integer> transactionDepths(Project project, ResourcePool pool) {
+		return List.of(project.getMultipleTransactionManager().getDepth(), pool.getMultipleTransactionDepth());
 	}
 }
