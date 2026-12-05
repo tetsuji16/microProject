@@ -520,4 +520,53 @@ class AutoRecoveryStoreTest {
 		store.discard(16L);
 		assertFalse(Files.exists(snapshot));
 	}
+
+	@Test
+	void discardRemovesTheGenerationManifestAndLeaseNotOnlyTheFixedNameSnapshot() throws Exception {
+		AutoRecoveryStore store = new AutoRecoveryStore(temporaryDirectory.resolve("recovery"));
+		Path fixed = store.snapshotPath(17L);
+		Files.writeString(fixed, "older format");
+		store.recordCompletedSnapshot(17L, "Plan", null, Instant.now());
+
+		// A completed generation publishes under a UUID name; the fixed-name pair from
+		// the earlier save is no longer the manifest, so discard must reach both.
+		Path current = store.newSnapshotPath(17L, true);
+		Files.writeString(current, "current generation");
+		store.recordCompletedSnapshot(17L, "Plan", null, Instant.now(), current);
+		var entry = store.listRecoverable().getFirst();
+		assertEquals(current, entry.snapshot());
+		assertTrue(Files.exists(entry.metadata()), "precondition: UUID generation manifest exists");
+		// Presenting the generation creates its lease; discarding then has to reclaim it too.
+		var presented = store.tryOffer(entry);
+		org.junit.jupiter.api.Assertions.assertNotNull(presented, "precondition: generation is offerable");
+		Path lease = entry.snapshot().resolveSibling(entry.snapshot().getFileName() + ".lease");
+		assertTrue(Files.exists(lease), "precondition: offered generation has a lease file");
+
+		store.discard(17L);
+
+		assertFalse(Files.exists(current), "generation snapshot");
+		assertFalse(Files.exists(entry.metadata()), "generation manifest");
+		assertFalse(Files.exists(lease), "generation lease");
+		assertFalse(Files.exists(current.resolveSibling("17.recovery.properties")), "fixed-name manifest");
+		assertTrue(store.scanRecoverable().entries().isEmpty());
+		assertTrue(store.scanRecoverable().issues().isEmpty(), "no orphan metadata may be reported");
+	}
+
+	@Test
+	void markOfferedConsumesTheGenerationTheUserWasShownNotTheFixedNameOne() throws Exception {
+		AutoRecoveryStore store = new AutoRecoveryStore(temporaryDirectory.resolve("recovery"));
+		Path previous = store.newSnapshotPath(18L, true);
+		Files.writeString(previous, "previous generation");
+		store.recordCompletedSnapshot(18L, "Plan", null, Instant.parse("2026-01-01T00:00:00Z"), previous);
+		Path current = store.newSnapshotPath(18L, true);
+		Files.writeString(current, "current generation");
+		store.recordCompletedSnapshot(18L, "Plan", null, Instant.parse("2026-01-02T00:00:00Z"), current);
+
+		assertEquals(current, store.listRecoverable().getFirst().snapshot());
+		store.markOffered(18L);
+
+		var remaining = store.listRecoverable();
+		assertEquals(1, remaining.size(), "only the newest generation was presented");
+		assertEquals(previous, remaining.getFirst().snapshot(), "an older undecided generation stays offerable");
+	}
 }

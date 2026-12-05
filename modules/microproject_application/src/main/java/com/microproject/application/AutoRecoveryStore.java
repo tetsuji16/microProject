@@ -354,9 +354,18 @@ public final class AutoRecoveryStore {
 			lease.complete(); return true;
 		}
 	}
+	/**
+	 * Marks the newest published generation of {@code projectId} as presented.
+	 * <p>
+	 * A completed save publishes under a generation filename
+	 * ({@code <id>.<uuid>.recovery.properties}), so the fixed-name manifest is
+	 * normally absent. Reading only that fixed name made this a no-op and left
+	 * the generation eligible to be offered again on the next start.
+	 */
 	public void markOffered(long projectId) throws IOException {
-		ReadResult result = read(metadataPath(projectId));
-		if (result.entry() != null) claimOffered(result.entry());
+		for (Entry candidate : generationsOf(projectId)) {
+			if (claimOffered(candidate)) return;
+		}
 	}
 
 	/** Removes only an unleased generation owned by this instance. */
@@ -458,15 +467,69 @@ public final class AutoRecoveryStore {
 		}
 	}
 
+	/**
+	 * Removes every recovery artifact of {@code projectId}: the fixed-name and
+	 * generation snapshots, their manifests, and their leases.
+	 * <p>
+	 * A completed save publishes under a generation filename
+	 * ({@code <id>.<uuid>.recovery.pod|mpo}), so deleting only the fixed-name
+	 * files left the generation manifest and its lease behind. Those orphans kept
+	 * the project's newest metadata alive for the whole retention window, which
+	 * cost scan time and could re-offer a discarded snapshot.
+	 */
 	public void discard(long projectId) throws IOException {
+		if (!Files.isDirectory(directory)) {
+			return;
+		}
 		Files.deleteIfExists(snapshotFile(projectId, false));
 		Files.deleteIfExists(snapshotFile(projectId, true));
 		Files.deleteIfExists(metadataPath(projectId));
 		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
 			for (Path file : files) {
-				if (validSnapshotName(projectId, file.getFileName().toString())) Files.deleteIfExists(file);
+				if (belongsTo(projectId, file.getFileName().toString())) Files.deleteIfExists(file);
 			}
 		}
+	}
+
+	/**
+	 * True for any file name this store writes for {@code projectId}: fixed-name and
+	 * generation snapshots, their manifests, and their leases.
+	 */
+	private static boolean belongsTo(long projectId, String name) {
+		if (validSnapshotName(projectId, name)) return true;
+		if (name.endsWith(".lease")) {
+			String leased = name.substring(0, name.length() - ".lease".length());
+			if (validSnapshotName(projectId, leased)) return true;
+			name = leased;
+		}
+		String prefix = safeId(projectId);
+		if (name.equals(prefix + METADATA_SUFFIX)) return true;
+		if (!name.startsWith(prefix + ".") || !name.endsWith(METADATA_SUFFIX)) return false;
+		// A generation manifest is the snapshot name with the manifest suffix replaced.
+		String stem = name.substring(0, name.length() - METADATA_SUFFIX.length());
+		return validSnapshotName(projectId, stem + SNAPSHOT_SUFFIX)
+			|| validSnapshotName(projectId, stem + MPO_SNAPSHOT_SUFFIX);
+	}
+
+	/**
+	 * Published generations of {@code projectId}, newest first. The fixed-name
+	 * manifest sorts last so a generation published by a completed save wins.
+	 */
+	private List<Entry> generationsOf(long projectId) throws IOException {
+		if (!Files.isDirectory(directory)) return List.of();
+		List<Entry> result = new ArrayList<>();
+		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*" + METADATA_SUFFIX)) {
+			for (Path metadata : files) {
+				Long id = recoveryFileId(metadata);
+				if (id == null || id.longValue() != projectId) continue;
+				ReadResult readResult = read(metadata);
+				if (readResult.entry() != null) result.add(readResult.entry());
+			}
+		}
+		result.sort(Comparator.comparing(Entry::savedAt).reversed()
+			.thenComparing(entry -> entry.metadata().getFileName().toString()
+				.equals(safeId(projectId) + METADATA_SUFFIX)));
+		return result;
 	}
 
 	public void cleanup(Instant now, Duration retention) throws IOException {
