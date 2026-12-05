@@ -249,6 +249,9 @@ class TeamPlannerCanvasTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("team-planner-canvas", undo), undo);
 		project.initialize(false, false);
+		// #1831: start on a fixed Monday so the bar geometry and drags do not depend on the run date's weekday.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5)
+			.getTimeInMillis());
 		project.setName("team-planner-canvas");
 		project.setFileName("C:/test-fixtures/team-planner-canvas.mpo");
 		ResourceImpl resource = project.getResourcePool().newResourceInstance();

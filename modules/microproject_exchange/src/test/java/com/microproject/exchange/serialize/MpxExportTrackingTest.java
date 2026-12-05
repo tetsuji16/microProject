@@ -1776,6 +1776,10 @@ class MpxExportTrackingTest {
 		ResourcePool pool = ResourcePool.createRourcePool("MPO-saturday-calendar", undo);
 		Project project = Project.createProject(pool, undo);
 		project.initialize(false, false);
+		// #1831: the task is pinned to Friday 2026-10-16; start the project on the Monday of that week,
+		// not on the run date.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.OCTOBER, 12)
+			.getTimeInMillis());
 		pool.addProject(project);
 		var baseCalendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
 		baseCalendar.setName("MPO committed Saturday calendar");

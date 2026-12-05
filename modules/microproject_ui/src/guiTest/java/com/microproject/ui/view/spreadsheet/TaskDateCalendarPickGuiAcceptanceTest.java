@@ -214,6 +214,9 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 		project.setMaster(true);
 		project.setInitialized(true);
 		((com.microproject.node.model.DefaultNodeModel) project.getTaskOutline()).setDataFactory(project);
+		// #1831: the fixture uses November 2026 dates; pin the project start to a Monday on or before them instead of
+		// the run date.
+		project.setStartDate(DateTime.calendarInstance(2026, Calendar.NOVEMBER, 2).getTimeInMillis());
 		NormalTask task = project.createScriptedTask();
 		task.setName("Calendar task");
 		task.setStart(DateTime.calendarInstance(2026, Calendar.NOVEMBER, 2).getTimeInMillis());
