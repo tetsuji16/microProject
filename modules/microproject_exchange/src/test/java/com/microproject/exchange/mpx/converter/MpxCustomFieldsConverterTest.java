@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Date;
+import java.util.List;
 import java.util.TimeZone;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -199,14 +200,67 @@ class MpxCustomFieldsConverterTest {
 		assertCustomMspdiRejected("<Task><ExtendedAttribute><FieldID>188743731</FieldID>"
 			+ "<ValueGUID>{00000000-0000-0000-0000-000000000001}</ValueGUID></ExtendedAttribute></Task>",
 			"ValueGUID lookup values are not supported");
-		assertCustomMspdiRejected("<Assignment><ExtendedAttribute><FieldID>188743731</FieldID><Value>x</Value>"
-			+ "</ExtendedAttribute></Assignment>", "Unsupported MSPDI Assignment custom-field FieldID");
 		assertCustomMspdiRejected("<Task><ExtendedAttribute><FieldID>188743731</FieldID><Value>a</Value>"
 			+ "</ExtendedAttribute><ExtendedAttribute><FieldID>188743731</FieldID><Value>b</Value>"
 			+ "</ExtendedAttribute></Task>", "conflicting duplicate values");
 		assertCustomMspdiAccepted("<Task><ExtendedAttribute><FieldID>188743731</FieldID><Value>a</Value>"
 			+ "</ExtendedAttribute><ExtendedAttribute><FieldID>188743731</FieldID><Value>a</Value>"
 			+ "</ExtendedAttribute></Task>");
+	}
+
+	/**
+	 * Issue #1900: Microsoft Project lets assignments carry custom fields (Assignment Text1 is FieldID
+	 * 255852547 in MSPDI). The assignment model has no custom fields, so the file must still import,
+	 * with the dropped FieldIDs reported to the user, and export must not fail on the result.
+	 * Source: https://learn.microsoft.com/en-us/office-project/xml-data-interchange/assignments-element
+	 */
+	@Test
+	void importsMspdiWithAssignmentCustomFieldsAndReportsTheValuesNotKept() throws Exception {
+		Path fixture = Path.of("testdata", "mpxj", "project2019", "assignment-assignments-project2019-mspdi.xml");
+		if (!Files.isRegularFile(fixture))
+			fixture = Path.of("modules", "microproject_exchange", "testdata", "mpxj", "project2019",
+				"assignment-assignments-project2019-mspdi.xml");
+		String xml = Files.readString(fixture, StandardCharsets.UTF_8);
+		int assignmentEnd = xml.indexOf("</Assignment>");
+		org.junit.jupiter.api.Assertions.assertTrue(assignmentEnd > 0, "fixture must contain an assignment");
+		xml = xml.substring(0, assignmentEnd)
+			+ "<ExtendedAttribute><FieldID>255852547</FieldID><Value>Assignment note</Value></ExtendedAttribute>"
+			+ xml.substring(assignmentEnd);
+
+		com.microproject.exchange.mpx.MspImporter importer = new com.microproject.exchange.mpx.MspImporter();
+		Project imported = importer.importProject(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
+			"xml", (progress, label) -> {});
+		org.junit.jupiter.api.Assertions.assertNotNull(imported, "the file must import");
+		org.junit.jupiter.api.Assertions.assertTrue(imported.getTaskList().stream()
+			.anyMatch(task -> "Task 1".equals(task.getName())), "task values must still be imported");
+		org.junit.jupiter.api.Assertions.assertTrue(imported.getTaskList().stream()
+			.anyMatch(task -> !((NormalTask) task).getAssignments().isEmpty()), "assignments must still be imported");
+		assertEquals(1, importer.getImportWarnings().size(), importer.getImportWarnings().toString());
+		org.junit.jupiter.api.Assertions.assertTrue(importer.getImportWarnings().getFirst().contains("255852547"),
+			importer.getImportWarnings().getFirst());
+
+		java.io.ByteArrayOutputStream exported = new java.io.ByteArrayOutputStream();
+		new com.microproject.exchange.serialize.MSPDISerializer().saveProjectOrThrow(imported, exported);
+		com.microproject.exchange.mpx.MspImporter reimporter = new com.microproject.exchange.mpx.MspImporter();
+		Project reimported = reimporter.importProject(new ByteArrayInputStream(exported.toByteArray()), "xml",
+			(progress, label) -> {});
+		org.junit.jupiter.api.Assertions.assertTrue(reimported.getTaskList().stream()
+			.anyMatch(task -> "Task 1".equals(task.getName())), "the exported file must import again");
+		assertEquals(List.of(), reimporter.getImportWarnings(), "export writes no assignment custom fields");
+	}
+
+	@Test
+	void assignmentCustomFieldIdsAreReportedInsteadOfRejected() throws Exception {
+		String namespace = "http://schemas.microsoft.com/project";
+		String xml = "<Project xmlns=\"" + namespace + "\"><Assignment><ExtendedAttribute><FieldID>255852548</FieldID>"
+			+ "<Value>b</Value></ExtendedAttribute><ExtendedAttribute><FieldID>255852547</FieldID><Value>a</Value>"
+			+ "</ExtendedAttribute></Assignment><Assignment><ExtendedAttribute><FieldID>255852547</FieldID>"
+			+ "<Value>c</Value></ExtendedAttribute></Assignment></Project>";
+		javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+		factory.setNamespaceAware(true);
+		org.w3c.dom.Document document = factory.newDocumentBuilder()
+			.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+		assertEquals(List.of("255852547", "255852548"), MpxCustomFieldsConverter.validateMspdiValues(document, namespace));
 	}
 
 	private static void assertCustomMspdiAccepted(String payload) throws Exception {
