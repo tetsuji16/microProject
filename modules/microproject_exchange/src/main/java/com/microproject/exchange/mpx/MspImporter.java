@@ -234,16 +234,16 @@ public class MspImporter {
 				source = prepareProjectStream(new ByteArrayInputStream(data));
 			} else {
 				nativeProject = null;
+				// XML, MPX and MPP all build a full document model after reading.
+				// Bound the bytes before handing them to MPXJ or the XML parser so an
+				// oversized file fails explicitly instead of exhausting memory.
+				byte[] data = BoundedInput.readMspImport(in);
 				if ("xml".equalsIgnoreCase(extension)) {
-					rawMspdiXml = in.readAllBytes();
-					source = prepareProjectStream(new ByteArrayInputStream(rawMspdiXml));
+					rawMspdiXml = data;
 				} else if ("mpx".equalsIgnoreCase(extension)) {
-					byte[] rawMpx = in.readAllBytes();
-					validateMpxProjectHeader(rawMpx);
-					source = prepareProjectStream(new ByteArrayInputStream(rawMpx));
-				} else {
-					source = prepareProjectStream(in);
+					validateMpxProjectHeader(data);
 				}
+				source = prepareProjectStream(new ByteArrayInputStream(data));
 			}
 			String effectiveExtension = normalizeExtension(extension, source);
 			if ("xml".equalsIgnoreCase(effectiveExtension)) {
