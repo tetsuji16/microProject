@@ -136,7 +136,7 @@ public final class TaskCommandGateway {
 		PreparedHierarchyEdit prepared = prepare(sheet, intent);
 		if (prepared.rejection() != null)
 			return prepared.rejection();
-		if (!prepared.possible())
+		if (!prepared.possible() || isIndentOfFirstChildrenOnly(prepared, intent.operation()))
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "hierarchy-transition-rejected");
 		List<Node> locks = prepared.outdentPlan() == null
 			? new ArrayList<>(prepared.nodes()) : new ArrayList<>(prepared.outdentPlan().changedNodes());
@@ -170,6 +170,27 @@ public final class TaskCommandGateway {
 			.map(node -> ((Task) node.getImpl()).getUniqueId()).toList();
 		List<Long> affectedIds = prepared.outdentPlan().changedTasks().stream().map(Task::getUniqueId).toList();
 		return new TaskCommandResult(status, changed ? "" : "hierarchy-transition-rejected", "", selectedIds, affectedIds);
+	}
+
+	/**
+	 * Reports an indent whose tasks are all first children: none has a previous
+	 * sibling to become its parent, so the outline cannot change.  Rejecting it
+	 * before the outline mutation keeps the mutation's transaction from ending in a
+	 * schedule recalculation whose events would be reported as a change (#1889).
+	 */
+	private static boolean isIndentOfFirstChildrenOnly(PreparedHierarchyEdit prepared,
+			TaskHierarchyEditIntent.Operation operation) {
+		if (operation != TaskHierarchyEditIntent.Operation.INDENT)
+			return false;
+		for (Node node : prepared.nodes()) {
+			if (!(node.getImpl() instanceof Task task))
+				return false;
+			Node modelNode = prepared.cache().getModel().search(task);
+			if (modelNode == null || modelNode.getParent() == null
+					|| modelNode.getParent().getIndex(modelNode) != 0)
+				return false;
+		}
+		return !prepared.nodes().isEmpty();
 	}
 
 	/**
