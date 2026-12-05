@@ -75,7 +75,7 @@ class TimeSpreadSheetRowHeaderColumnModelTest {
     }
 
     @Test
-    void subsequentColumnsAddedWithoutSpecialConfiguration() {
+    void columnsAfterTheFirstAreIgnoredByTheRowHeaderModel() {
         TimeSpreadSheetRowHeaderColumnModel model = new TimeSpreadSheetRowHeaderColumnModel();
         TableColumn col0 = new TableColumn(0);
         TableColumn col1 = new TableColumn(1);
@@ -84,10 +84,8 @@ class TimeSpreadSheetRowHeaderColumnModelTest {
 
         // First column configured as row header
         assertEquals(40, col0.getMinWidth());
-        // Second column should be added but not configured by our logic
+        // Only the column at index 0 becomes the row header; the model ignores later columns
         assertEquals(1, model.getColumnCount());
-        // Note: DefaultTableColumnModel.addColumn only adds when columnIndex==0 in our helper
-        // The second call has columnIndex=1, so it skips the special config but still increments
     }
 
     @Test

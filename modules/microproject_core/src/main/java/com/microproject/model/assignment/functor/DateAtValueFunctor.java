@@ -94,7 +94,9 @@ public class DateAtValueFunctor implements CalculationVisitor{
 			AssignmentFieldFunctor aNonZeroFunctor = childList.getANonZeroFunctor();
 			
 			long duration = aNonZeroFunctor.getWorkCalendar().compare(interval.getEnd(),interval.getStart(), false);			
-			date = aNonZeroFunctor.getWorkCalendar().add(interval.getStart(),(long) (duration * fractionOfDuration),true);
+			// Round, not truncate: the prorated product carries floating-point error, and truncating
+			// 49799999.99 ms loses a millisecond that later second-precision dates turn into a whole second.
+			date = aNonZeroFunctor.getWorkCalendar().add(interval.getStart(),Math.round(duration * fractionOfDuration),true);
 		}
 		
 	}

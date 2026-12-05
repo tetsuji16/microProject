@@ -1020,11 +1020,37 @@ class NormalTaskDurationTest {
 
 		assertTrue(predecessor.getStart() > project.getStart() + day(),
 			"the predecessor must start more than a day after the project start");
-		assertTrue(successor.getEnd() >= predecessor.getStart(),
+		assertEquals(0L, project.getEffectiveWorkCalendar().compare(successor.getEnd(), predecessor.getStart(), false),
 				"successorEnd=" + successor.getEnd() + " predecessorStart=" + predecessor.getStart()
 					+ " successorStart=" + successor.getStart() + " early=" + successor.getEarlyStart() + "/" + successor.getEarlyFinish()
 					+ " dependencyDate=" + dependency.getDate(true) + " convertedStart="
 					+ dependency.calcForwardDependencyDate(predecessor.getStart(), predecessor.getEnd(), true));
+	}
+
+	// Issue #1838: Microsoft defines SF as "the successor cannot finish until the predecessor starts"
+	// (https://support.microsoft.com/en-us/office/link-tasks-in-a-project-31c5a5d5-5f69-4f3c-8de1-7ba7ec4f6b8e).
+	// When the project is scheduled from its finish, the predecessor starts as late as the link allows: when
+	// the successor finishes.
+	@Test
+	void backwardScheduleStartsAStartToFinishPredecessorWhenItsSuccessorFinishes() throws InvalidAssociationException {
+		Project project = createProject();
+		project.setForward(false);
+		NormalTask predecessor = createTask(project);
+		NormalTask successor = createTask(project);
+		NormalTask last = createTask(project);
+		for (NormalTask task : List.of(predecessor, successor, last))
+			task.setForward(false);
+		predecessor.setDuration(day());
+		successor.setDuration(day());
+		last.setDuration(3L * day());
+		DependencyService.getInstance().newDependency(successor, last, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.SF, 0L, this);
+		project.recalculate();
+
+		assertEquals(0L, project.getEffectiveWorkCalendar().compare(project.getFinishDate(), last.getEnd(), false),
+			"the last task must finish at the project finish");
+		assertEquals(0L, project.getEffectiveWorkCalendar().compare(last.getStart(), successor.getEnd(), false));
+		assertStartToFinishMeetsPredecessorStart(predecessor, successor);
 	}
 
 	@Test
@@ -1107,7 +1133,7 @@ class NormalTaskDurationTest {
 			if (type == DependencyType.FF)
 				assertEquals(predecessor.getEnd(), successor.getEnd());
 			else
-				assertTrue(successor.getEnd() >= predecessor.getStart());
+				assertStartToFinishMeetsPredecessorStart(predecessor, successor);
 		}
 	}
 
@@ -1130,7 +1156,7 @@ class NormalTaskDurationTest {
 			case DependencyType.FS -> assertTrue(successor.getStart() >= predecessor.getEnd());
 			case DependencyType.SS -> assertEquals(predecessor.getStart(), successor.getStart());
 			case DependencyType.FF -> assertEquals(predecessor.getEnd(), successor.getEnd());
-			case DependencyType.SF -> assertTrue(successor.getEnd() >= predecessor.getStart());
+			case DependencyType.SF -> assertStartToFinishMeetsPredecessorStart(predecessor, successor);
 			default -> throw new AssertionError("Unexpected dependency type: " + type);
 			}
 		}
@@ -1228,6 +1254,13 @@ class NormalTaskDurationTest {
 	}
 
 	/** Pushes the task two days past the project start so a link to it cannot be satisfied by default dates. */
+	private static void assertStartToFinishMeetsPredecessorStart(NormalTask predecessor, NormalTask successor) {
+		// Microsoft Project: with SF the successor cannot finish until the predecessor starts, and an
+		// as-soon-as-possible successor finishes then, with no working time in between.
+		assertEquals(0L, successor.getEffectiveWorkCalendar().compare(predecessor.getStart(), successor.getEnd(), false),
+			"successorEnd=" + successor.getEnd() + " predecessorStart=" + predecessor.getStart());
+	}
+
 	private void delayStartByLeadTask(Project project, NormalTask task) throws InvalidAssociationException {
 		NormalTask lead = createTask(project);
 		lead.setDuration(2L * day());

@@ -483,7 +483,7 @@ class RibbonAndToolbarButtonTest {
 			List.of("RibbonGanttStyleGallery", "RibbonBarStyles"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("GanttStylesRibbonBand"));
 		assertEquals(
-			List.of("RibbonOutlineNumbers", "RibbonSummaryTasks"),
+			List.of("RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("SheetShowHideRibbonBand"));
 		assertEquals(
 			List.of("RibbonSwitchWindows", "RibbonArrangeAll", "RibbonPrivacyMask"),
