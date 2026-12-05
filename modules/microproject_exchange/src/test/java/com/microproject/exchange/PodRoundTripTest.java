@@ -646,7 +646,7 @@ public class PodRoundTripTest {
 	@Test
 	public void fixedPodFixturesPreserveLiteralSelectedSemanticsThroughCurrentMpoReload() throws Exception {
 		assertMpoReloadManifest("June_1_sample.pod", 8, "June 1 Sample Project", "Kickoff",
-			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:201600000:0:201600000]]");
+			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:115200000:0:115200000]]");
 		String constructionTask = "Prepare and submit project schedule";
 		// The fixed POD encodes this dependency's zero lag with the HOURS unit
 		// bit (10 << 57); MSPDI/MPO normalizes it to zero milliseconds.
@@ -876,6 +876,10 @@ public class PodRoundTripTest {
 		// A legacy POD can gain the new stable document UUID in its first migration
 		// cycle. The migrated representation itself must be byte-size stable; this
 		// still detects the permanent namespace drift fixed by issue #227.
+		// The embedded MSPDI stamps the save minute in <CurrentDate>; it is not
+		// model content and changes when the two saves straddle a minute (#1926).
+		bytesTwo = withoutSaveClock(bytesTwo);
+		bytesThree = withoutSaveClock(bytesThree);
 		assertEquals(bytesTwo.length, bytesThree.length,
 				"POD size is not stable after identity migration");
 		org.junit.jupiter.api.Assertions.assertArrayEquals(bytesTwo, bytesThree,
@@ -898,6 +902,45 @@ public class PodRoundTripTest {
 				reloadedTask.getUniqueId(), "task uniqueId must survive round-trip");
 	}
 
+
+	@Test
+	public void saveClockMaskIgnoresOnlyTheCurrentDateElement() {
+		byte[] earlier = pod("<CurrentDate>2026-12-05T06:12:00</CurrentDate><Title>A</Title>");
+		byte[] later = pod("<CurrentDate>2026-12-05T06:13:00</CurrentDate><Title>A</Title>");
+		byte[] otherChange = pod("<CurrentDate>2026-12-05T06:12:00</CurrentDate><Title>B</Title>");
+		assertArrayEquals(withoutSaveClock(earlier), withoutSaveClock(later),
+				"only the save minute differs");
+		assertEquals(earlier.length, withoutSaveClock(earlier).length, "mask keeps the byte length");
+		assertTrue(!java.util.Arrays.equals(withoutSaveClock(earlier), withoutSaveClock(otherChange)),
+				"a difference outside <CurrentDate> is still detected");
+		byte[] binary = pod("<Title>A</Title>");
+		assertArrayEquals(binary, withoutSaveClock(binary), "bytes without <CurrentDate> are unchanged");
+	}
+
+	private static byte[] pod(String embeddedXml) {
+		byte[] head = {(byte) 0xAC, (byte) 0xED, 0x00, 0x05, (byte) 0xFF, 0x3C, 0x00};
+		byte[] xml = embeddedXml.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+		byte[] bytes = java.util.Arrays.copyOf(head, head.length + xml.length);
+		System.arraycopy(xml, 0, bytes, head.length, xml.length);
+		return bytes;
+	}
+
+	/**
+	 * Replaces the text of each {@code <CurrentDate>} element with the same number of
+	 * {@code 0} characters.  ISO-8859-1 maps every byte to one character, so all other
+	 * bytes, including the serialized payload, are returned unchanged.
+	 */
+	private static byte[] withoutSaveClock(byte[] bytes) {
+		String text = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+		java.util.regex.Matcher matcher = java.util.regex.Pattern
+				.compile("(<CurrentDate>)([^<]*)(</CurrentDate>)").matcher(text);
+		StringBuilder masked = new StringBuilder(text.length());
+		while (matcher.find()) {
+			matcher.appendReplacement(masked, "$1" + "0".repeat(matcher.group(2).length()) + "$3");
+		}
+		matcher.appendTail(masked);
+		return masked.toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+	}
 
 	@Test
 	public void createdAndUniqueIdStableAcrossTwoRoundTrips() throws Exception {

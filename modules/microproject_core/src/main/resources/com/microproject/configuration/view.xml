@@ -1421,7 +1421,7 @@
 				</formulaText>
 				<groupNameFormula>
 					<![CDATA[
-						return getGroupName("Field.duration",DurationFormat.format(task1.getDuration()));
+						def project = task1 instanceof com.microproject.model.task.Task ? task1.getProject() : null; if (project == null) return getGroupName("Field.duration",DurationFormat.format(task1.getDuration())); def shown = task1 instanceof com.microproject.model.task.NormalTask ? task1.getDurationForDisplay() : new Duration(task1.getDuration()); return getGroupName("Field.duration",DurationFormat.getProjectInstance().format(shown, project.getDurationDefaults()));
 					]]>
 				</groupNameFormula>
 			</sorter>
@@ -1435,7 +1435,7 @@
 				</formulaText>
 				<groupNameFormula>
 					<![CDATA[
-						return getGroupName("Field.duration",DurationFormat.format(task1.getDuration()));
+						def project = task1 instanceof com.microproject.model.task.Task ? task1.getProject() : null; if (project == null) return getGroupName("Field.duration",DurationFormat.format(task1.getDuration())); def shown = task1 instanceof com.microproject.model.task.NormalTask ? task1.getDurationForDisplay() : new Duration(task1.getDuration()); return getGroupName("Field.duration",DurationFormat.getProjectInstance().format(shown, project.getDurationDefaults()));
 					]]>
 				</groupNameFormula>
 			</sorter>
