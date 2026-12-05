@@ -23,7 +23,12 @@
  *******************************************************************************/
 package com.microproject.job;
 
-
+/**
+ * A binary latch used to hand work between threads, not a lock: it is not reentrant
+ * and has no owner, so any thread may {@link #unlock()} it. {@link #lock()} does not
+ * wait; it reports whether this call changed the state. Use {@link #waitAndLock()}
+ * to wait for and take the latch (#1891).
+ */
 public class Mutex {
 	protected boolean locked=false;
 	protected String name;
@@ -62,10 +67,16 @@ public class Mutex {
 			Thread.currentThread().interrupt();
 	}
 	
-	public synchronized void lock(){
-		if (!locked){
-			locked=true;
-		}
+	/**
+	 * Sets the latch without waiting.
+	 *
+	 * @return {@code true} if this call locked it, {@code false} if it was already locked
+	 */
+	public synchronized boolean lock(){
+		if (locked)
+			return false;
+		locked=true;
+		return true;
 	}
 	public synchronized void unlock(){
 		if (locked){
