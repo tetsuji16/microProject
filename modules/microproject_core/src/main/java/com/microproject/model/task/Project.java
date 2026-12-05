@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import com.microproject.util.DataUtils;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -1289,7 +1288,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 						prepared.summary().markTaskAsNeedingRecalculation();
 						prepared.summary().setDirty(true);
 					}
-				} else DataUtils.forAllDo(selection.iterator(), new SnapshottableImpl.SaveCurrentToSnapshotClosure(snapshotId));
+				} else selection.iterator().forEachRemaining(new SnapshottableImpl.SaveCurrentToSnapshotClosure(snapshotId));
 				// Summary snapshots changed by roll-up must be included in the redo state too.
 				SnapshotState after = !affectedTasks.isEmpty() && !entireProject
 					? captureSnapshotState(snapshotId, false, new ArrayList<>(affectedTasks))
@@ -1514,7 +1513,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	private void clearSnapshotState(Object snapshotId, boolean entireProject, List<?> selection) {
 		if (entireProject) forTasks(new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
-		else DataUtils.forAllDo(selection.iterator(), new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
+		else selection.iterator().forEachRemaining(new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
 		fireCurrentBaselineRowState(snapshotId);
 	}
 

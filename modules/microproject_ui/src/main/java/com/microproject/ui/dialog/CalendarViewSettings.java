@@ -22,12 +22,28 @@ public final class CalendarViewSettings implements ViewSettingsState {
 	/** Font size and weight of one kind of calendar text; a size of 0 keeps the configured one. */
 	public record TextStyle(int size, boolean bold) {
 		public static final TextStyle DEFAULT = new TextStyle(0, false);
+		/** Largest font size the format dialogs can choose. */
+		public static final int MAX_SIZE = 36;
+
+		/** Parses the stored {@code size,bold} form, clamping the size to 0..{@link #MAX_SIZE}; null when malformed. */
+		public static TextStyle parse(String value) {
+			if (value == null) return null;
+			String[] parts = value.split(",");
+			if (parts.length != 2) return null;
+			try {
+				int size = Integer.parseInt(parts[0].trim());
+				return new TextStyle(Math.max(0, Math.min(MAX_SIZE, size)), Boolean.parseBoolean(parts[1].trim()));
+			} catch (NumberFormatException malformed) {
+				return null;
+			}
+		}
+
+		/** The stored {@code size,bold} form read back by {@link #parse}. */
+		public String serialize() { return size + "," + bold; }
 	}
 
 	public static final int DEFAULT_ROW_HEIGHT = 105;
 	public static final int MIN_ROW_HEIGHT = 60;
-	/** Largest font size the Calendar Format dialog can choose. */
-	public static final int MAX_TEXT_SIZE = 36;
 	/** Height of one task bar plus the gap below it. */
 	public static final int BAR_PITCH = 23;
 	private static final int BAR_GAP = 4;
@@ -74,7 +90,7 @@ public final class CalendarViewSettings implements ViewSettingsState {
 		for (Map.Entry<BarType, Integer> entry : barColors.entrySet())
 			p.setProperty("bar." + entry.getKey().name(), Integer.toString(entry.getValue()));
 		for (Map.Entry<TextItem, TextStyle> entry : textStyles.entrySet())
-			p.setProperty("text." + entry.getKey().name(), entry.getValue().size() + "," + entry.getValue().bold());
+			p.setProperty("text." + entry.getKey().name(), entry.getValue().serialize());
 		return Codec.write(p);
 	}
 
@@ -102,18 +118,8 @@ public final class CalendarViewSettings implements ViewSettingsState {
 			}
 		}
 		for (TextItem item : TextItem.values()) {
-			String value = p.getProperty("text." + item.name());
-			if (value == null) continue;
-			String[] parts = value.split(",");
-			try {
-				if (parts.length == 2) {
-					int size = Integer.parseInt(parts[0].trim());
-					setTextStyle(item, new TextStyle(Math.max(0, Math.min(MAX_TEXT_SIZE, size)),
-						Boolean.parseBoolean(parts[1].trim())));
-				}
-			} catch (NumberFormatException malformed) {
-				// keep the default style
-			}
+			TextStyle style = TextStyle.parse(p.getProperty("text." + item.name()));
+			if (style != null) setTextStyle(item, style);
 		}
 	}
 

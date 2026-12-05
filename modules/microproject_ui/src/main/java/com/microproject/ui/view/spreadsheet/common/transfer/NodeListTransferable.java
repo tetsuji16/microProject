@@ -28,6 +28,8 @@ import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -35,11 +37,14 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
-import java.util.StringTokenizer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.swing.tree.TreeNode;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
 
 
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -162,30 +167,56 @@ public class NodeListTransferable implements Transferable {
 //		throw new UnsupportedFlavorException(flavors[0]);
 //}
 	
-	public static String nodeListToString(List<Node> nodeList,SpreadSheet spreadsheet,List<Field> fields){
-		StringBuilder sb = new StringBuilder();
-		for (Node node : nodeList){
-			nodeToString(node,sb,spreadsheet,fields);
+	/** Clipboard text format: tab separated, RFC 4180 style quoting, LF record separator. */
+	private static final CSVFormat CLIPBOARD_FORMAT = CSVFormat.TDF.builder()
+			.setIgnoreSurroundingSpaces(false)
+			.setIgnoreEmptyLines(false)
+			.setRecordSeparator('\n')
+			.get();
+
+	static String formatRows(List<List<String>> rows){
+		StringWriter out=new StringWriter();
+		try (CSVPrinter printer=new CSVPrinter(out,CLIPBOARD_FORMAT)){
+			for (List<String> row : rows)
+				printer.printRecord(row);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
-		return sb.toString();
+		return out.toString();
 	}
-	public static void nodeToString(Node node, StringBuilder sb, SpreadSheet spreadsheet, List<Field> fields){
-		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-		Object value;
-		Field field;
-		boolean first=true;
-		//String s=null;
-		for (Field currentField : fields){
-			field=currentField;
-			value=field.getValue(node,model.getCache().getWalkersModel(),model.getFieldContext());
-			if (first) first=false;
-			else sb.append('\t');
-			sb.append(clipboardText(value, field));
-			//s=sb.toString();
+
+	/** Parses clipboard text; text that is not well-formed quoted TSV yields no rows. */
+	static List<List<String>> parseRows(String s){
+		if (s==null)
+			return List.of();
+		try (CSVParser parser=CLIPBOARD_FORMAT.parse(new StringReader(s))){
+			List<List<String>> rows=new ArrayList<>();
+			for (var record : parser)
+				rows.add(record.toList());
+			return rows;
+		} catch (IOException | UncheckedIOException | IllegalStateException e) {
+			logger.log(Level.FINE, "Clipboard text is not valid tab separated text", e);
+			return List.of();
 		}
-		sb.append('\n');
+	}
+
+	public static String nodeListToString(List<Node> nodeList,SpreadSheet spreadsheet,List<Field> fields){
+		List<List<String>> rows=new ArrayList<>();
+		for (Node node : nodeList){
+			collectNodeRows(node,rows,spreadsheet,fields);
+		}
+		return formatRows(rows);
+	}
+	private static void collectNodeRows(Node node, List<List<String>> rows, SpreadSheet spreadsheet, List<Field> fields){
+		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
+		List<String> row=new ArrayList<>(fields.size());
+		for (Field field : fields){
+			Object value=field.getValue(node,model.getCache().getWalkersModel(),model.getFieldContext());
+			row.add(clipboardText(value, field));
+		}
+		rows.add(row);
 		for (Iterator<TreeNode> i=node.childrenIterator();i.hasNext();)
-			nodeToString((Node)i.next(),sb,spreadsheet,fields);
+			collectNodeRows((Node)i.next(),rows,spreadsheet,fields);
 	}
 	
 	
@@ -202,55 +233,47 @@ public class NodeListTransferable implements Transferable {
 	}
 
 	public static String selectionToString(SpreadSheet spreadsheet,int[] rows, int[] cols){
-		StringBuilder sb = new StringBuilder();
-		Object value;
+		List<List<String>> table=new ArrayList<>(rows.length);
 		for (int r=0;r<rows.length;r++){
+			List<String> row=new ArrayList<>(cols.length);
 			for (int c=0;c<cols.length;c++){
-				value=spreadsheet.getValueAt(rows[r],cols[c]);
+				Object value=spreadsheet.getValueAt(rows[r],cols[c]);
+				String text="";
 				if (value!=null&&!(value instanceof Task))
 					if (value instanceof Date)
-						sb.append(EditOption.getInstance().getDateFormat().format((Date)value));
-					else sb.append(clipboardText(value, spreadsheet.getModel() instanceof SpreadSheetModel model
-						? model.getFieldInViewColumn(cols[c]) : null));
-				if (c<cols.length-1) sb.append('\t');
-				else sb.append('\n');
+						text=EditOption.getInstance().getDateFormat().format((Date)value);
+					else text=clipboardText(value, spreadsheet.getModel() instanceof SpreadSheetModel model
+						? model.getFieldInViewColumn(cols[c]) : null);
+				row.add(text);
 			}
+			table.add(row);
 		}
-		return sb.toString();
+		return formatRows(table);
 	}
-	
-	
-	
 
 	public static ArrayList<Node> stringToNodeList(String s,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
-		StringTokenizer st=new StringTokenizer(s,"\n\r");
-		ArrayList<Node> list = new ArrayList<>(st.countTokens());
-		Node node;
-		while (st.hasMoreTokens()){
-			node=stringToNode(st.nextToken(),spreadsheet,fields,factory);
+		List<List<String>> rows=parseRows(s);
+		ArrayList<Node> list = new ArrayList<>(rows.size());
+		for (List<String> row : rows){
+			Node node=stringToNode(row,spreadsheet,fields,factory);
 			if (node!=null) list.add(node);
 		}
 		return list;
 	}
-	public static Node stringToNode(String s,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
+	public static Node stringToNode(List<String> cells,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
 		String category=spreadsheet.getSpreadSheetCategory();
 		Node node=null;
-		String delim="\t";
-		StringTokenizer st=new StringTokenizer(s,delim,true);
-		if (st.hasMoreTokens()){
+		if (!(cells.isEmpty()||cells.size()==1&&cells.get(0).isEmpty())){
 			if (SpreadSheet.TASK_CATEGORY.equals(category)) node=NodeFactory.getInstance().createTask((Project)factory);
 			else if (SpreadSheet.RESOURCE_CATEGORY.equals(category)) node=NodeFactory.getInstance().createResource((ResourcePool)factory);
 			else return null;
 			
 			CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-			String valueS;
-			Field field;
 			Iterator<Field> fieldsIterator=fields.iterator();
-			while(st.hasMoreTokens()&&fieldsIterator.hasNext()){
-				valueS=st.nextToken();
-				if (delim.equals(valueS)) valueS="";
-				else if (st.hasMoreTokens()) st.nextToken();
-				field=fieldsIterator.next();
+			Iterator<String> cellIterator=cells.iterator();
+			while(cellIterator.hasNext()&&fieldsIterator.hasNext()){
+				String valueS=cellIterator.next();
+				Field field=fieldsIterator.next();
 				try {
 					field.setValue(node,model.getCache().getWalkersModel(),spreadsheet,valueS,model.getFieldContext());
 				} catch (FieldParseException e) {
@@ -348,17 +371,10 @@ public class NodeListTransferable implements Transferable {
 	}
 
 	private static String[][] parseClipboardTable(String s){
-		if (s==null)
-			return new String[0][0];
-		String[] rows=s.replace("\r\n","\n").replace('\r','\n').split("\n",-1);
-		if (rows.length>0&&rows[rows.length-1].length()==0){
-			String[] trimmed=new String[rows.length-1];
-			System.arraycopy(rows,0,trimmed,0,trimmed.length);
-			rows=trimmed;
-		}
-		String[][] values=new String[rows.length][];
-		for (int i=0;i<rows.length;i++)
-			values[i]=rows[i].split("\t",-1);
+		List<List<String>> rows=parseRows(s);
+		String[][] values=new String[rows.size()][];
+		for (int i=0;i<values.length;i++)
+			values[i]=rows.get(i).toArray(new String[0]);
 		return values;
 	}
 

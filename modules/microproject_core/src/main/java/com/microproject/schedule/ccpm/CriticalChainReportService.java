@@ -39,8 +39,8 @@ public final class CriticalChainReportService {
 
 	public String toHtml(String projectName, CriticalChainBufferHistory history) {
 		StringBuilder out = new StringBuilder("<!doctype html><meta charset=\"utf-8\"><title>CCPM report</title><h1>CCPM report: ");
-		out.append(MarkupEscape.escape(projectName == null ? "" : projectName)).append("</h1><table><thead><tr><th>Observed</th><th>Actor</th><th>Progress %</th><th>Buffer %</th><th>Zone</th></tr></thead><tbody>");
-		if (history != null) for (CriticalChainBufferHistory.Point p : history.points()) out.append("<tr><td>").append(p.observedAt()).append("</td><td>").append(MarkupEscape.escape(p.actorName())).append("</td><td>").append(p.progressPercent()).append("</td><td>").append(p.consumptionPercent()).append("</td><td>").append(MarkupEscape.escape(p.zone())).append("</td></tr>");
+		out.append(MarkupEscape.escapeHtml(projectName == null ? "" : projectName)).append("</h1><table><thead><tr><th>Observed</th><th>Actor</th><th>Progress %</th><th>Buffer %</th><th>Zone</th></tr></thead><tbody>");
+		if (history != null) for (CriticalChainBufferHistory.Point p : history.points()) out.append("<tr><td>").append(p.observedAt()).append("</td><td>").append(MarkupEscape.escapeHtml(p.actorName())).append("</td><td>").append(p.progressPercent()).append("</td><td>").append(p.consumptionPercent()).append("</td><td>").append(MarkupEscape.escapeHtml(p.zone())).append("</td></tr>");
 		return out.append("</tbody></table>").toString();
 	}
 

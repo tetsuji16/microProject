@@ -238,12 +238,12 @@ public final class WelcomeDialog extends AbstractDialog {
 				// folder path beneath it. RecentProjectStore supplies existing files only.
 				String pinMark = entry.pinned() ? "★ " : "";
 				setText("<html><div style='line-height:1.2'><b>"
-					+ MarkupEscape.escape(pinMark + entry.path().getFileName())
+					+ MarkupEscape.escapeHtml(pinMark + entry.path().getFileName())
 					+ "</b></div><div style='color:#6e6e6e;font-size:0.85em'>"
 					// Japanese Windows fonts can render ASCII backslash as a yen mark.
 					// Use a portable display separator while retaining the native Path
 					// object for opening, pinning, and removing the recent project.
-					+ MarkupEscape.escape(entry.path().getParent().toString().replace('\\', '/'))
+					+ MarkupEscape.escapeHtml(entry.path().getParent().toString().replace('\\', '/'))
 					+ "</div></html>");
 				return this;
 			}

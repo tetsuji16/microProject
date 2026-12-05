@@ -54,9 +54,11 @@ class LazySingletonThreadSafetyTest {
 	}
 
 	@Test
-	void workingHoursReturnOneInstance() throws Exception {
-		assertSingleInstance(WorkingHours::getDefault);
-		assertSingleInstance(WorkingHours::getNonStop);
+	void workingHoursReturnEqualIndependentCopies() throws Exception {
+		// Issue #1857: these getters intentionally return copies so a caller's
+		// in-place edit cannot change the application default.
+		assertEqualCopies(WorkingHours::getDefault);
+		assertEqualCopies(WorkingHours::getNonStop);
 	}
 
 	@Test
@@ -120,6 +122,37 @@ class LazySingletonThreadSafetyTest {
 				distinct.add(value);
 			}
 			assertEquals(1, distinct.size());
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	private static void assertEqualCopies(Supplier<WorkingHours> getter) throws Exception {
+		CyclicBarrier start = new CyclicBarrier(THREADS);
+		ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+		try {
+			List<Future<WorkingHours>> futures = new ArrayList<>();
+			for (int i = 0; i < THREADS; i++) {
+				Callable<WorkingHours> task = () -> {
+					start.await(10, TimeUnit.SECONDS);
+					return getter.get();
+				};
+				futures.add(pool.submit(task));
+			}
+			List<WorkingHours> values = new ArrayList<>();
+			for (Future<WorkingHours> future : futures) {
+				WorkingHours value = future.get(30, TimeUnit.SECONDS);
+				assertNotNull(value);
+				values.add(value);
+			}
+			WorkingHours expected = getter.get();
+			for (WorkingHours value : values) {
+				assertNotSame(expected, value);
+				assertEquals(expected, value);
+			}
+			// A caller's edit must not leak into a later call.
+			values.getFirst().setNonWorking();
+			assertEquals(expected, getter.get());
 		} finally {
 			pool.shutdownNow();
 		}
