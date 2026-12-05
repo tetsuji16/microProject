@@ -215,6 +215,7 @@ import com.microproject.undo.UndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;
 import com.microproject.util.Environment;
+import com.microproject.util.FailureDetail;
 import com.microproject.util.FilePathUtils;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafSupport;
@@ -697,9 +698,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	static String externalLoadFailureDetail(Throwable cause) {
-		if (cause == null || cause.getMessage() == null || cause.getMessage().isBlank())
-			return "";
-		return " Details: " + cause.getMessage().replaceAll("[\\r\\n]+", " ").trim() + ".";
+		return FailureDetail.of(cause);
 	}
 
 	/** Prompts for a replacement file and repairs a missing master reference. */

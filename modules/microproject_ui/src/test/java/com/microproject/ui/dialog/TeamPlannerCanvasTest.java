@@ -37,6 +37,8 @@ import java.awt.image.BufferedImage;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.AssignmentService;
@@ -81,6 +83,85 @@ class TeamPlannerCanvasTest {
 			.add(before, 2L * CalendarOption.getInstance().getMillisPerDay(), false);
 		assertEquals(expected, fixture.task.getStart(),
 			"a two-day drag must move the bar by two working days, as it did before the resource column was split out");
+	}
+
+	/**
+	 * Issue #1848: a one-day drag moves the bar by one working day of the task's calendar, not by the
+	 * application-wide 8 hours. On a 09:00-15:00 calendar, Monday 09:00 dragged one day lands on Tuesday
+	 * 09:00 (before the fix it landed on Tuesday 11:00); an 8-hour calendar keeps its old result.
+	 */
+	@ParameterizedTest(name = "{0}:00-{1}:00")
+	@CsvSource({ "9, 15", "8, 16" })
+	void draggingOneDayMovesByOneWorkingDayOfTheTaskCalendar(int startHour, int endHour) throws Exception {
+		Fixture fixture = fixture();
+		long hour = 60L * 60L * 1000L;
+		long hoursPerDay = endHour - startHour;
+		fixture.task.setWorkCalendar(calendar(fixture.project, startHour, endHour));
+		long monday = com.microproject.util.DateTime.calendarInstance(2030, java.util.Calendar.JUNE, 3).getTimeInMillis();
+		long mondayStart = monday + startHour * hour;
+		fixture.task.setDuration(hoursPerDay * hour);
+		fixture.task.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET, mondayStart);
+		fixture.project.recalculate();
+		assertEquals(mondayStart, fixture.task.getStart());
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+		Point bar = findBar(canvas, "Planned work");
+		assertNotNull(bar, "the assignment bar must be painted on the canvas");
+		int pixels = canvas.getPixelsPerDay();
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_PRESSED, bar));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_DRAGGED, new Point(bar.x + pixels, bar.y)));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_RELEASED, new Point(bar.x + pixels, bar.y)));
+		});
+		assertEquals(mondayStart + 24L * hour, fixture.task.getStart(),
+			"a one-day drag moves Monday " + startHour + ":00 to Tuesday " + startHour + ":00");
+		SwingUtilities.invokeAndWait(() -> paint(canvas));
+		Point moved = findBar(canvas, "Planned work");
+		assertNotNull(moved, "the moved bar must be painted again");
+		int expectedX = (int) Math.round((fixture.task.getStart() - canvas.getTimelineStart())
+			/ (double) (24L * hour) * canvas.getPixelsPerDay());
+		assertTrue(Math.abs(moved.x - expectedX) <= 5,
+			"the repainted bar must sit at the moved start: x=" + moved.x + ", expected " + expectedX);
+	}
+
+	/** A drag to the left moves back by whole working days of the task calendar. */
+	@ParameterizedTest(name = "{0}:00-{1}:00")
+	@CsvSource({ "9, 15", "8, 16" })
+	void draggingBackOneDayMovesToThePreviousWorkingDay(int startHour, int endHour) {
+		Fixture fixture = fixture();
+		long hour = 60L * 60L * 1000L;
+		fixture.task.setWorkCalendar(calendar(fixture.project, startHour, endHour));
+		long monday = com.microproject.util.DateTime.calendarInstance(2030, java.util.Calendar.JUNE, 3).getTimeInMillis();
+		long mondayStart = monday + startHour * hour;
+		fixture.task.setManualDates(mondayStart, mondayStart + (endHour - startHour) * hour);
+		assertEquals(mondayStart - 3L * 24L * hour, TeamPlannerDialogBox.TeamPlannerCanvas.dayDragStart(fixture.task, -1),
+			"one day back from Monday " + startHour + ":00 is the previous Friday " + startHour + ":00");
+		assertEquals(mondayStart + 24L * hour, TeamPlannerDialogBox.TeamPlannerCanvas.dayDragStart(fixture.task, 1));
+	}
+
+	private static com.microproject.model.calendar.WorkingCalendar calendar(Project project, int startHour, int endHour) {
+		com.microproject.model.calendar.WorkingCalendar calendar =
+			com.microproject.model.calendar.WorkingCalendar.getInstanceBasedOn(project.getWorkCalendar());
+		calendar.setName("Team planner drag " + startHour + "-" + endHour);
+		for (int weekDay = 0; weekDay < 7; weekDay++) {
+			com.microproject.model.calendar.WorkDay derived = calendar.getDerivedWeekDay(weekDay);
+			if (derived == null || !derived.isWorking())
+				continue;
+			com.microproject.model.calendar.WorkingHours hours = new com.microproject.model.calendar.WorkingHours();
+			try {
+				hours.setInterval(0, com.microproject.model.calendar.WorkingHours.hourTime(startHour),
+					com.microproject.model.calendar.WorkingHours.hourTime(endHour));
+			} catch (Exception exception) {
+				throw new IllegalStateException(exception);
+			}
+			com.microproject.model.calendar.WorkDay workDay = new com.microproject.model.calendar.WorkDay();
+			workDay.setWorkingHours(hours);
+			try {
+				calendar.setWeekDay(weekDay, workDay);
+			} catch (Exception exception) {
+				throw new IllegalStateException(exception);
+			}
+		}
+		return calendar;
 	}
 
 	@Test

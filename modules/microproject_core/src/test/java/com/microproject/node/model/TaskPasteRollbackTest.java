@@ -15,7 +15,6 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
-import com.microproject.transaction.MultipleTransactionManager;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** A paste that fails while registering a descendant must leave no partial hierarchy, task or Undo state. */
@@ -53,7 +52,7 @@ class TaskPasteRollbackTest {
 
 		List<Task> tasksBefore = List.copyOf(project.getTaskList());
 		int childrenBefore = root.getChildCount();
-		int depthBefore = MultipleTransactionManager.depth;
+		int depthBefore = project.getMultipleTransactionManager().getDepth();
 
 		assertThrows(RuntimeException.class,
 			() -> model.paste(root, List.of(firstNode, secondNode), 0, NodeModel.NORMAL | NodeModel.UNDO));
@@ -62,7 +61,7 @@ class TaskPasteRollbackTest {
 		assertEquals(tasksBefore, project.getTaskList(), "tasks registered before the failure must be removed");
 		assertNull(firstNode.getParent());
 		assertNull(secondNode.getParent());
-		assertEquals(depthBefore, MultipleTransactionManager.depth, "the multiple-transaction bracket must be balanced");
+		assertEquals(depthBefore, project.getMultipleTransactionManager().getDepth(), "the multiple-transaction bracket must be balanced");
 		assertFalse(undoController.canUndo(), "a failed paste must not leave an Undo entry");
 	}
 
@@ -85,7 +84,7 @@ class TaskPasteRollbackTest {
 			@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent e) { }
 			@Override public void structureChanged(com.microproject.node.event.HierarchyEvent e) { }
 		});
-		int depthBefore = MultipleTransactionManager.depth;
+		int depthBefore = project.getMultipleTransactionManager().getDepth();
 
 		assertThrows(RuntimeException.class,
 			() -> model.paste(root, List.of(pastedNode), 0, NodeModel.NORMAL | NodeModel.UNDO));
@@ -93,6 +92,6 @@ class TaskPasteRollbackTest {
 		// Observers were already told about the insertion, so the committed rows and task stay in place.
 		assertEquals(root, pastedNode.getParent());
 		assertEquals(true, project.getTaskList().contains(pasted));
-		assertEquals(depthBefore, MultipleTransactionManager.depth);
+		assertEquals(depthBefore, project.getMultipleTransactionManager().getDepth());
 	}
 }

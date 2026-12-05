@@ -192,7 +192,7 @@ public final class BackstageInfoPage extends JPanel {
 		panel.setLayout(new BorderLayout(0, 10));
 		panel.setOpaque(false);
 
-		JButton link = new JButton("<html><u>" + MarkupEscape.escape(label.apply("projectInformation")) + "</u></html>");
+		JButton link = new JButton("<html><u>" + MarkupEscape.escapeHtml(label.apply("projectInformation")) + "</u></html>");
 		link.setName("officeBackstageInfoPropertiesLink");
 		link.setContentAreaFilled(false);
 		link.setBorderPainted(false);
@@ -239,7 +239,7 @@ public final class BackstageInfoPage extends JPanel {
 	/** Escaped, width-limited HTML so long values wrap instead of scrolling sideways. */
 	private static String text(String value, int width) {
 		if (value == null || value.isEmpty()) return "";
-		return "<html><div style='width:" + width + "px'>" + MarkupEscape.escape(value) + "</div></html>";
+		return "<html><div style='width:" + width + "px'>" + MarkupEscape.escapeHtml(value) + "</div></html>";
 	}
 
 	/** All visible label texts below a root, used by tests and diagnostics. */

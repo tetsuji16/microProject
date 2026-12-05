@@ -23,11 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon.backstage;
 
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -38,6 +33,8 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
+
+import com.microproject.ui.layout.GridBagSupport;
 
 /**
  * Office-style Backstage "Export" page.  The left list separates the PDF/XPS
@@ -101,27 +98,10 @@ public final class BackstageExportPage extends BackstageChoicePage {
 	}
 
 	private static JPanel panel(String name) {
-		JPanel panel = new JPanel(new GridBagLayout()) {
-			private static final long serialVersionUID = 1L;
-			@Override public Dimension getPreferredSize() {
-				Dimension preferred = super.getPreferredSize();
-				return new Dimension(Math.max(DETAIL_WIDTH, preferred.width), preferred.height);
-			}
-		};
-		panel.setName(name);
-		panel.setOpaque(false);
-		panel.setAlignmentX(Component.LEFT_ALIGNMENT);
-		return panel;
+		return GridBagSupport.minWidthPanel(name, DETAIL_WIDTH);
 	}
 
 	private static void add(JPanel panel, JComponent component, int row) {
-		GridBagConstraints constraints = new GridBagConstraints();
-		constraints.gridx = 0;
-		constraints.gridy = row;
-		constraints.weightx = 1;
-		constraints.anchor = GridBagConstraints.NORTHWEST;
-		constraints.fill = GridBagConstraints.HORIZONTAL;
-		constraints.insets = new Insets(0, 2, 5, 0);
-		panel.add(component, constraints);
+		GridBagSupport.addRow(panel, component, row);
 	}
 }
