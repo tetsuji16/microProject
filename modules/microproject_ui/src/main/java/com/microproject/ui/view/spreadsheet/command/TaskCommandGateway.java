@@ -20,6 +20,7 @@ import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.field.Field;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.dependency.Dependency;
@@ -114,6 +115,34 @@ public final class TaskCommandGateway {
 		sheetModel.getCache().getModel().setFieldValue(intent.field(), node, eventSource, intent.value(),
 			sheetModel.getFieldContext(), NodeModel.NORMAL);
 		return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+	}
+
+	/**
+	 * Applies a field edit to a task node that a multi-cell command resolved before its first write.
+	 * Earlier writes in the same command can hide or re-sort the row, so the node identity, not a
+	 * projection row, addresses the task; a task removed from the model since then is reported missing.
+	 */
+	public static TaskCommandResult executeOnResolvedTask(SpreadSheetModel sheetModel, Node node, Field field,
+			Object value, Object eventSource) throws FieldParseException {
+		Objects.requireNonNull(sheetModel, "sheetModel");
+		Objects.requireNonNull(field, "field");
+		if (sheetModel.getCache() == null)
+			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "missing-task-projection");
+		if (!(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
+			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-edit-requires-project-model");
+		return withProjectMutation(project, progress -> {
+			if (node == null || node.isVoid() || !(node.getImpl() instanceof Task task)
+					|| sheetModel.getCache().getModel().search(task) == null)
+				return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "task-not-editable");
+			Object currentValue = field.getValue(node, sheetModel.getCache().getWalkersModel(),
+				sheetModel.getFieldContext());
+			if (value != null && Objects.deepEquals(currentValue, value))
+				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+			progress.markApplied();
+			sheetModel.getCache().getModel().setFieldValue(field, node, eventSource, value,
+				sheetModel.getFieldContext(), NodeModel.NORMAL);
+			return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+		});
 	}
 
 	/** Applies move/row-drag edits only after resolving every task occurrence in the captured projection. */
