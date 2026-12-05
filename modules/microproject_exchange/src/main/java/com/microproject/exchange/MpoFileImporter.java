@@ -88,7 +88,6 @@ import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
-import com.microproject.util.MarkupEscape;
 import com.microproject.util.RetirableFileLock;
 import com.microproject.util.SafeFileReplace;
 
