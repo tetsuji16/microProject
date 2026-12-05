@@ -2447,6 +2447,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
+		// #1831: the +10 / +70 day offsets must not depend on the run date's weekday.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
 		NormalTask second = project.createScriptedTask();
 		second.setName("Second separated zoom task");
 		Resource usageResource = project.getResourcePool().getResourceList().get(0);
@@ -8133,6 +8135,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-sort-acceptance", undo), undo);
 		project.initialize(false, false);
+		// #1831: start on a Monday so the +1 / +2 day starts never fall on a weekend and collapse.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
 		NormalTask later = project.createScriptedTask();
 		later.setName("Date sort later");
 		NormalTask earlier = project.createScriptedTask();
