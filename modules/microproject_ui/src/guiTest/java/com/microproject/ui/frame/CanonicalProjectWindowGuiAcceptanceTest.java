@@ -680,7 +680,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 						cell[0] = findTaskRow(sheets[0], task);
 						cell[1] = findNameColumn(sheets[0]);
 						state[0] = "rows=" + ((SpreadSheetModel) sheets[0].getModel()).getRowCount()
-							+ " columns=" + sheets[0].getColumnCount() + " taskRow=" + cell[0] + " nameColumn=" + cell[1];
+							+ " columns=" + sheets[0].getColumnCount() + " taskRow=" + cell[0] + " nameColumn=" + cell[1]
+							+ " firstRows=" + describeRows((SpreadSheetModel) sheets[0].getModel(), 4, task);
 						found[0] = cell[0] >= 0 && cell[1] >= 0;
 					});
 				} catch (Exception e) {
@@ -691,6 +692,21 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		} catch (AssertionError timedOut) {
 			throw new AssertionError("fixture task Name cell was not visible: " + state[0], timedOut);
 		}
+	}
+
+	private static String describeRows(SpreadSheetModel model, int limit, NormalTask task) {
+		StringBuilder text = new StringBuilder();
+		for (int row = 0; row < Math.min(limit, model.getRowCount()); row++) {
+			com.microproject.node.Node node = model.getNodeForDisplayRow(row);
+			text.append('[').append(row).append(':');
+			if (node == null)
+				text.append("null");
+			else
+				text.append(node.isVoid() ? "void " : "").append(node.getImpl() == null ? "no-impl"
+					: node.getImpl().getClass().getSimpleName() + "#" + System.identityHashCode(node.getImpl()));
+			text.append(']');
+		}
+		return text.append(" task#").append(System.identityHashCode(task)).toString();
 	}
 
 	private static int findTaskRow(SpreadSheet sheet, NormalTask task) {
