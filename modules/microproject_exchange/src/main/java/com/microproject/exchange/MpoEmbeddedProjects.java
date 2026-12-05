@@ -17,13 +17,11 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import java.util.Map;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
-import com.microproject.util.MarkupEscape;
 import com.microproject.util.SafeFileReplace;
 
 /**
@@ -249,32 +247,48 @@ final class MpoEmbeddedProjects {
 		if (projectXml == null || manifestXml == null)
 			throw new IOException("Embedded project is not an MPOF archive: " + extractedFile.getFileName());
 		ManifestData originalManifest = MpoManifest.readManifest(manifestXml, projectXml);
-		byte[] rewrittenProject = rewriteEmbeddedXml(projectXml, extractedBySource);
-		byte[] rewrittenManifest = rewriteEmbeddedXml(manifestXml, extractedBySource);
-		if (java.util.Arrays.equals(projectXml, rewrittenProject) && java.util.Arrays.equals(manifestXml, rewrittenManifest))
+		byte[] rewrittenProject;
+		try {
+			rewrittenProject = rewriteEmbeddedXml(projectXml, extractedBySource);
+		} catch (java.io.UncheckedIOException failure) {
+			throw failure.getCause();
+		}
+		org.w3c.dom.Document manifestDocument = MpoXmlRewriter.parse(manifestXml);
+		boolean manifestChanged = MpoXmlRewriter.rewritePaths(manifestDocument, extractedBySource);
+		if (java.util.Arrays.equals(projectXml, rewrittenProject) && !manifestChanged)
 			return originalManifest.projectUniqueId() == null ? 0L : originalManifest.projectUniqueId().longValue();
-		String manifestText = new String(rewrittenManifest, StandardCharsets.UTF_8);
 		// A master archive owns the canonical extracted copy of every linked
 		// project.  Do not leave nested embedded copies inside a child archive:
 		// reopening that child would extract a second copy and its links would no
 		// longer point at the master's shared project instance.
+		java.util.Set<String> nestedEntries = new java.util.HashSet<String>();
 		for (EmbeddedProjectReference nested : originalManifest.embeddedProjects()) {
 			entries.remove(nested.entryName());
-			String escapedEntry = java.util.regex.Pattern.quote(MarkupEscape.escape(nested.entryName()));
-			manifestText = manifestText.replaceAll("(?m)^\\s*<embeddedProject\\b[^>]*entry=\\\""
-					+ escapedEntry + "\\\"[^>]*/>\\s*\\r?\\n?", "");
-			manifestText = manifestText.replaceAll("(?m)^\\s*<entry\\s+path=\\\"" + escapedEntry
-					+ "\\\"[^>]*/>\\s*\\r?\\n?", "");
+			nestedEntries.add(nested.entryName());
 		}
-		manifestText = manifestText.replaceFirst("projectSha256=\\\"[^\\\"]*\\\"",
-				"projectSha256=\\\"" + MpoFileImporter.sha256(rewrittenProject) + "\\\"");
 		// New MPOF manifests also checksum every payload entry.  Keep the
 		// content.xml checksum in sync after portable path rewriting.
-		manifestText = manifestText.replaceFirst("(path=\\\"" + java.util.regex.Pattern.quote(MpoFileImporter.PROJECT_ENTRY)
-				+ "\\\" sha256=\\\")[^\\\"]*(\\\")",
-				"$1" + MpoFileImporter.sha256(rewrittenProject) + "$2");
+		String rewrittenProjectSha = MpoFileImporter.sha256(rewrittenProject);
+		org.w3c.dom.Element manifestRoot = manifestDocument.getDocumentElement();
+		boolean projectEntryUpdated = false;
+		java.util.List<org.w3c.dom.Element> nestedElements = new java.util.ArrayList<org.w3c.dom.Element>();
+		for (org.w3c.dom.Node node = manifestRoot.getFirstChild(); node != null; node = node.getNextSibling()) {
+			if (!(node instanceof org.w3c.dom.Element child)) continue;
+			if ("embeddedProject".equals(child.getTagName()) && nestedEntries.contains(child.getAttribute("entry"))
+				|| "entry".equals(child.getTagName()) && nestedEntries.contains(child.getAttribute("path")))
+				nestedElements.add(child);
+		}
+		for (org.w3c.dom.Element nested : nestedElements) MpoXmlRewriter.removeWithIndentation(nested);
+		manifestRoot.setAttribute("projectSha256", rewrittenProjectSha);
+		for (org.w3c.dom.Node child = manifestRoot.getFirstChild(); child != null && !projectEntryUpdated; child = child.getNextSibling())
+			if (child instanceof org.w3c.dom.Element entry && "entry".equals(entry.getTagName())
+				&& MpoFileImporter.PROJECT_ENTRY.equals(entry.getAttribute("path")) && entry.hasAttribute("sha256")) {
+				entry.setAttribute("sha256", rewrittenProjectSha);
+				projectEntryUpdated = true;
+			}
+		byte[] rewrittenManifest = MpoXmlRewriter.serialize(manifestDocument);
 		entries.put(MpoFileImporter.PROJECT_ENTRY, rewrittenProject);
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifestText.getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, rewrittenManifest);
 		Path temporary = Files.createTempFile(extractedFile.getParent(), extractedFile.getFileName().toString(), ".tmp");
 		boolean moved = false;
 		try {
@@ -289,43 +303,17 @@ final class MpoEmbeddedProjects {
 		}
 		return originalManifest.projectUniqueId() == null ? 0L : originalManifest.projectUniqueId().longValue();
 	}
+	/**
+	 * Rewrites the original path of every extracted project in the text and attribute values of an XML part.
+	 * Returns the input unchanged when nothing matches; otherwise the re-serialized document.
+	 */
 	static byte[] rewriteEmbeddedXml(byte[] xml, java.util.Map<String, String> extractedBySource) {
-		String rewritten = new String(xml, StandardCharsets.UTF_8);
-		for (java.util.Map.Entry<String, String> entry : extractedBySource.entrySet()) {
-			String source = entry.getKey();
-			String target = MarkupEscape.escape(entry.getValue());
-			// XML produced by different Windows/JDK combinations can use either
-			// slash direction and may normalize drive/path casing differently.
-			// Match the complete escaped path case-insensitively while accepting
-			// both separator forms, so portable extraction never leaves a link
-			// pointing back to the original machine.
-			java.util.Set<String> pathVariants = new java.util.LinkedHashSet<String>();
-			pathVariants.add(source);
-			pathVariants.add(source.replace('\\', '/'));
-			pathVariants.add(source.replace('/', '\\'));
-			pathVariants.add(source.replace("\\", "&#92;"));
-			pathVariants.add(source.replace("\\", "&#x5c;"));
-			pathVariants.add(source.replace(":", "%3A").replace("\\", "%5C"));
-			pathVariants.add(source.replace(":", "%3a").replace("\\", "%5c"));
-			try {
-				String uri = new File(source).toURI().toString();
-				pathVariants.add(uri);
-				if (uri.startsWith("file:/")) {
-					pathVariants.add("file:///" + uri.substring("file:/".length()));
-					pathVariants.add("file://" + uri.substring("file:/".length()));
-				}
-			} catch (RuntimeException ignored) {
-				// Keep the raw forms above when a malformed legacy path is encountered.
-			}
-			for (String path : pathVariants) {
-				String escaped = MarkupEscape.escape(path);
-				rewritten = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(escaped),
-						java.util.regex.Pattern.CASE_INSENSITIVE)
-					.matcher(rewritten)
-					.replaceAll(java.util.regex.Matcher.quoteReplacement(target));
-			}
+		try {
+			org.w3c.dom.Document document = MpoXmlRewriter.parse(xml);
+			return MpoXmlRewriter.rewritePaths(document, extractedBySource) ? MpoXmlRewriter.serialize(document) : xml;
+		} catch (IOException failure) {
+			throw new java.io.UncheckedIOException(failure);
 		}
-		return rewritten.getBytes(StandardCharsets.UTF_8);
 	}
 	static SubProj.LoadStatus embeddedFailureFor(String sourcePath,
 			java.util.Map<String, SubProj.LoadStatus> failures) {
