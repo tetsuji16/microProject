@@ -271,6 +271,9 @@ class TaskF2DateTailEditGuiAcceptanceTest {
 		project.setMaster(true);
 		project.setInitialized(true);
 		((com.microproject.node.model.DefaultNodeModel) project.getTaskOutline()).setDataFactory(project);
+		// #1831: the fixture uses November 2026 dates; pin the project start to a Monday on or before them instead of
+		// the run date.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.OCTOBER, 26).getTimeInMillis());
 		NormalTask task = project.createScriptedTask();
 		task.setName("Original");
 		task.setStart(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.NOVEMBER, 1).getTimeInMillis());

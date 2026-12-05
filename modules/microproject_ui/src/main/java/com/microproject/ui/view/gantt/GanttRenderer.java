@@ -849,7 +849,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int textTop = yrow + Math.max(0, (rowHeight - fontMetrics.getHeight()) / 2);
 			int textBaseline = textTop + fontMetrics.getAscent();
 			int clipHeight = Math.min(rowHeight, Math.max(fontMetrics.getHeight() + 2, h + 2));
-			Rectangle originalClip = g2.getClipBounds();
+			Shape originalClip = g2.getClip();
 			Font oldFont = g2.getFont();
 			Color oldColor = g2.getColor();
 			g2.setFont(annotationFont);
@@ -865,8 +865,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			g2.setColor(TaskFontStyle.resolveColor(getNodeImpl(node), GanttRendererSupport.resolveAnnotationColor()));
 			g2.drawString(clipped, x, textBaseline);
-			if (originalClip != null)
-				g2.setClip(originalClip);
+			restoreClip(g2, originalClip);
 			g2.setFont(oldFont);
 			g2.setColor(oldColor);
 		}
@@ -1344,6 +1343,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GeneralPath path = null;
 		double referenceX = Double.NaN;
 		double lastY = Double.NaN;
+		int lastRow = -1;
 		for (Iterator<GraphicNode> i=nodeList.iterator(); i.hasNext();) {
 			GraphicNode node = i.next();
 			if (!shouldIncludeInProgressLine(node))
@@ -1360,12 +1360,18 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			path.lineTo((float)progressX, (float)y);
 			lastY = y;
+			lastRow = projection.rowForNode(node);
 		}
 		if (path != null) {
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
-			path.lineTo((float)referenceX, (float)(lastY + rowHeights.heightOf(projection.rowForNode(nodeList.get(nodeList.size()-1))) / 2.0d));
+			path.lineTo((float)referenceX, (float)progressLineEndY(rowHeights, lastRow, lastY));
 		}
 		return path;
+	}
+
+	/** End point of the progress line: half of the last included row's height below its centre line. */
+	static double progressLineEndY(RowHeights rowHeights, int lastIncludedRow, double lastY) {
+		return lastY + rowHeights.heightOf(lastIncludedRow) / 2.0d;
 	}
 
 	boolean shouldIncludeInProgressLine(GraphicNode node) {
@@ -1635,6 +1641,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 		if (visibleBounds!=null) g2.setClip(svgClip);
 
+	}
+
+	/** Restores a saved clip; a null clip (unclipped graphics) must be restored too, as clipRect only narrows. */
+	static void restoreClip(Graphics2D g2, Shape savedClip) {
+		g2.setClip(savedClip);
 	}
 
 	/** Exclusive end row for a paint range: the row containing {@code maxY}, plus one. */

@@ -13,6 +13,7 @@ jakarta-jaxb-api = "4.0.5"
 jaxb-runtime = "4.0.9"
 jackson3 = "3.3.0"
 jfreechart = "1.5.6"
+lgooddatepicker = "11.2.1"
 netbeans = "RELEASE320"
 mpxj = "16.11.0"
 poi = "6.0.0"
@@ -41,6 +42,7 @@ jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version.ref = "jaxb
 jackson3-core = { module = "tools.jackson.core:jackson-core", version.ref = "jackson3" }
 jackson3-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson3" }
 jfreechart = { module = "org.jfree:jfreechart", version.ref = "jfreechart" }
+lgooddatepicker = { module = "com.github.lgooddatepicker:LGoodDatePicker", version.ref = "lgooddatepicker" }
 org-netbeans-swing-outline = { module = "org.netbeans.api:org-netbeans-swing-outline", version.ref = "netbeans" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
