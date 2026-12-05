@@ -43,7 +43,7 @@ class PodResourceViewGuiAcceptanceTest {
 	void reopenedSampleResourcesAreVisibleAndEditableThroughRibbon() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
 		LocalFileImporter pod = new LocalFileImporter();
-		pod.setFileName(Path.of("../../samples/Commercial construction project plan2.pod").toAbsolutePath().normalize().toString());
+		pod.setFileName(Path.of(System.getProperty("microproject.project.dir"), "samples", "Commercial construction project plan2.pod").toString());
 		pod.importFile();
 		Project original = pod.getProject();
 		assertNotNull(original);

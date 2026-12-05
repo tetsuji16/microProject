@@ -24,9 +24,24 @@ import javax.swing.SwingUtilities;
 
 import com.microproject.ui.util.AlternativeCalendarDisplay;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class CalendarViewRenderingTest {
+	private Locale previousLocale;
+
+	@BeforeEach
+	void pinLocale() {
+		previousLocale = Locale.getDefault();
+		Locale.setDefault(Locale.US);
+	}
+
+	@AfterEach
+	void restoreLocale() {
+		Locale.setDefault(previousLocale);
+	}
+
 	@Test
 	void calendarUsesHiDpiTextRendering() {
 		CalendarView calendar = new CalendarView(0L);
