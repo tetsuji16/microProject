@@ -40,7 +40,6 @@ import com.microproject.options.CalendarOption;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.resource.ResourcePool;
-import com.microproject.transaction.MultipleTransactionManager;
 import com.microproject.undo.DataFactoryUndoController;
 
 class MpoTaskOperationServiceTest {
@@ -56,7 +55,7 @@ class MpoTaskOperationServiceTest {
 		OperationLog.Operation secondLink = dependencyAdd(UUID.randomUUID().toString(), actorId, 2L,
 			Set.of(firstId), second, third);
 		int calculationStateBefore = project.getSchedulingAlgorithm().getCalculationStateCount();
-		int transactionDepthBefore = MultipleTransactionManager.depth;
+		int transactionDepthBefore = project.getMultipleTransactionManager().getDepth();
 
 		new MpoTaskOperationService().apply(project, List.of(secondLink, firstLink));
 
@@ -64,7 +63,7 @@ class MpoTaskOperationServiceTest {
 		assertNotNull(second.getSuccessorList().findRight(third));
 		assertEquals(3, project.getSchedulingAlgorithm().getCalculationStateCount() - calculationStateBefore,
 			"a replay batch should calculate once after all ordered operations have been applied");
-		assertEquals(transactionDepthBefore, MultipleTransactionManager.depth);
+		assertEquals(transactionDepthBefore, project.getMultipleTransactionManager().getDepth());
 	}
 
 	@Test
@@ -81,7 +80,7 @@ class MpoTaskOperationServiceTest {
 				"successorLegacyUniqueId", 999999L,
 				"dependencyType", DependencyType.Kind.FS.code(), "lag", 0L));
 		int calculationStateBefore = project.getSchedulingAlgorithm().getCalculationStateCount();
-		int transactionDepthBefore = MultipleTransactionManager.depth;
+		int transactionDepthBefore = project.getMultipleTransactionManager().getDepth();
 
 		assertThrows(IOException.class,
 			() -> new MpoTaskOperationService().apply(project, List.of(firstLink, invalidLink)));
@@ -89,7 +88,7 @@ class MpoTaskOperationServiceTest {
 		assertNotNull(first.getSuccessorList().findRight(second), "successful earlier replay operations remain applied");
 		assertEquals(3, project.getSchedulingAlgorithm().getCalculationStateCount() - calculationStateBefore,
 			"partial replay must recalculate its retained model state before propagating failure");
-		assertEquals(transactionDepthBefore, MultipleTransactionManager.depth,
+		assertEquals(transactionDepthBefore, project.getMultipleTransactionManager().getDepth(),
 			"failed replay must release the outer scheduling transaction");
 	}
 

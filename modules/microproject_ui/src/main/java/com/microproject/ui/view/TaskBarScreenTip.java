@@ -4,6 +4,7 @@
  ******************************************************************************/
 package com.microproject.ui.view;
 
+import com.microproject.util.MarkupEscape;
 import java.util.Date;
 
 import com.microproject.i18n.Messages;
@@ -35,14 +36,9 @@ public final class TaskBarScreenTip {
 	/** HTML text for the given values; every value is escaped, and empty resources show a dash. */
 	public static String html(String name, String start, String finish, String percent, String resources) {
 		String names = resources == null || resources.isBlank() ? NO_RESOURCES : resources;
-		return "<html><b>" + escape(name) + "</b><br>"
-			+ escape(start) + " → " + escape(finish) + "<br>"
-			+ escape(Messages.getString("Field.percentComplete")) + ": " + escape(percent) + "<br>"
-			+ escape(Messages.getString("Field.resourceNames")) + ": " + escape(names) + "</html>";
-	}
-
-	private static String escape(String value) {
-		if (value == null) return "";
-		return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+		return "<html><b>" + MarkupEscape.escapeHtml(name) + "</b><br>"
+			+ MarkupEscape.escapeHtml(start) + " → " + MarkupEscape.escapeHtml(finish) + "<br>"
+			+ MarkupEscape.escapeHtml(Messages.getString("Field.percentComplete")) + ": " + MarkupEscape.escapeHtml(percent) + "<br>"
+			+ MarkupEscape.escapeHtml(Messages.getString("Field.resourceNames")) + ": " + MarkupEscape.escapeHtml(names) + "</html>";
 	}
 }

@@ -39,7 +39,17 @@ public class Environment {
 	private static boolean batchMode = false;
 	private static ApplicationUser user = null;
 	private static String partnerId = null;
-	private static boolean importing = false;
+	/**
+	 * Whether the current thread is importing or merging a project (#1890). The flag is
+	 * per thread, not per process: an import runs on a job thread, and a process-wide
+	 * flag made edits on the EDT skip start-date checks and constraint setting while
+	 * any import ran, and let the first of two concurrent imports end the other one.
+	 * Every reader (Task, NormalTask, Assignment, AssignmentCalendarSupport,
+	 * CriticalPath) runs synchronously inside MicrosoftImporter.parse or
+	 * ProjectMergeService on the thread that set the flag. Passing the import context
+	 * as a value instead belongs to #1876.
+	 */
+	private static final ThreadLocal<Boolean> importing = new ThreadLocal<>();
 	private static boolean ribbonUI = true;
 	private static boolean newLook = false;
 	private static boolean newLaf = false;
@@ -96,12 +106,17 @@ public class Environment {
 	public static boolean isWindows(String osName) {
 		return osName != null && osName.toLowerCase(Locale.ROOT).startsWith("windows");
 	}
+	/** Whether the current thread is importing; see the importing field. */
 	public static boolean isImporting() {
-		return importing;
+		return importing.get() != null;
 	}
+	/** Sets the importing flag of the current thread only; see the importing field. */
 	public static void setImporting(boolean importing) {
 		logger.log(Level.INFO, "set importing {0}", importing);
-		Environment.importing = importing;
+		if (importing)
+			Environment.importing.set(Boolean.TRUE);
+		else
+			Environment.importing.remove();
 	}
 	public static boolean isNewLook() {
 		return newLook;

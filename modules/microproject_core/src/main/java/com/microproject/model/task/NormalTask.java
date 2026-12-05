@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import com.microproject.util.DataUtils;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -835,7 +834,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setPriority(int priority) {
-		this.priority = priority;
+		this.priority = HasPriority.clampPriority(priority);
 	}
 
 	public Assignment findAssignment(Resource resource) {
