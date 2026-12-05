@@ -25,7 +25,6 @@ import com.microproject.ui.frame.DocumentFrame;
 public final class ImeTextInputSupport {
 	public static final String COMPOSITION_PROPERTY = "microproject.input.composing";
 	public static final String RECONVERT_ACTION_KEY = "spreadsheet.imeReconvert";
-	public static final String RECONVERT_RELEASE_ACTION_KEY = "spreadsheet.imeReconvertRelease";
 	/**
 	 * {@code REQUESTED} means the request was passed on, not that text changed; on
 	 * Windows an IME may still decline it, which is reported to the document later.
@@ -97,19 +96,35 @@ public final class ImeTextInputSupport {
 		}
 	}
 
+	private static final String CONVERT_TRACKER_KEY = "microproject.input.convertTracker";
+	private static boolean convertDispatcherInstalled;
+
+	/**
+	 * Swing only runs a key-release binding for a press it saw, so the release of a Convert
+	 * press that the IME consumed cannot be bound in an InputMap. One dispatcher, which never
+	 * consumes an event, routes that release to the focused editor that installed the Convert action.
+	 */
+	private static boolean dispatchConvertRelease(KeyEvent event) {
+		if (event.getKeyCode() != KeyEvent.VK_CONVERT)
+			return false;
+		if (!(event.getSource() instanceof JComponent editor)
+				|| !(editor.getClientProperty(CONVERT_TRACKER_KEY) instanceof ConvertKeyTracker tracker))
+			return false;
+		if (tracker.releaseWithoutPress(event) && !isCompositionActive(editor))
+			SwingUtilities.invokeLater(() -> requestReconversion(editor));
+		return false;
+	}
+
 	/** Installs only an editor-local Convert binding; no document-wide key is consumed. */
 	public static void installReconversionAction(JComponent editor) {
 		if (editor == null) return;
 		ConvertKeyTracker tracker = new ConvertKeyTracker();
-		KeyStroke release = KeyStroke.getKeyStroke(KeyEvent.VK_CONVERT, 0, true);
-		editor.getInputMap(JComponent.WHEN_FOCUSED).put(release, RECONVERT_RELEASE_ACTION_KEY);
-		editor.getActionMap().put(RECONVERT_RELEASE_ACTION_KEY, new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) {
-				if (tracker.releaseWithoutPress() && !isCompositionActive(editor))
-					requestReconversion(editor);
-			}
-		});
+		editor.putClientProperty(CONVERT_TRACKER_KEY, tracker);
+		if (!convertDispatcherInstalled) {
+			convertDispatcherInstalled = true;
+			java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+				.addKeyEventDispatcher(ImeTextInputSupport::dispatchConvertRelease);
+		}
 		editor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_CONVERT, 0), RECONVERT_ACTION_KEY);
 		editor.getActionMap().put(RECONVERT_ACTION_KEY, new AbstractAction() {
 			private static final long serialVersionUID = 1L;
