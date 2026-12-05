@@ -15,6 +15,10 @@ import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.event.WindowListener;
+import java.awt.event.WindowStateListener;
 
 import javax.swing.Timer;
 
@@ -62,7 +66,7 @@ public final class WindowBoundsSupport {
 		}
 	}
 
-	private static void installResizeGuard(Window window) {
+	static void installResizeGuard(Window window) {
 		for (var listener : window.getComponentListeners()) {
 			if (listener instanceof UsableBoundsGuard)
 				return;
@@ -75,6 +79,8 @@ public final class WindowBoundsSupport {
 		private final Window window;
 		private final NormalBoundsSnapshot normalBounds;
 		private final Timer settleTimer;
+		private final WindowStateListener stateListener;
+		private final WindowListener closeListener;
 
 		private UsableBoundsGuard(Window window) {
 			this.window = window;
@@ -83,10 +89,30 @@ public final class WindowBoundsSupport {
 				ignored -> settleGeometry());
 			settleTimer.setRepeats(false);
 			if (window instanceof Frame frame) {
-				frame.addWindowStateListener(event -> {
+				stateListener = event -> {
 					normalBounds.stateChanged(isMaximized(frame));
 					settleTimer.restart();
-				});
+				};
+				frame.addWindowStateListener(stateListener);
+			} else {
+				stateListener = null;
+			}
+			closeListener = new WindowAdapter() {
+				@Override
+				public void windowClosed(WindowEvent event) {
+					release();
+				}
+			};
+			window.addWindowListener(closeListener);
+		}
+
+		/** Stops the pending settle timer and detaches every listener this guard added. */
+		private void release() {
+			settleTimer.stop();
+			window.removeComponentListener(this);
+			window.removeWindowListener(closeListener);
+			if (stateListener != null && window instanceof Frame frame) {
+				frame.removeWindowStateListener(stateListener);
 			}
 		}
 
