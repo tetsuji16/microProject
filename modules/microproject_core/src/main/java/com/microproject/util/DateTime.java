@@ -26,8 +26,10 @@ package com.microproject.util;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -124,11 +126,12 @@ public class DateTime {
 	}
 
 	public static long midnightNextDay(long d) {
-		d = dayFloor(d);
-		GregorianCalendar cal = calendarInstance();
-		cal.setTimeInMillis(d);
-		cal.add(Calendar.DATE,1);
-		return cal.getTimeInMillis();
+		return dayFloor(d) + DAY_MILLIS;
+	}
+
+	private static final long DAY_MILLIS = 86_400_000L;
+	private static LocalDate utcDate(long millis) {
+		return Instant.ofEpochMilli(millis).atOffset(ZoneOffset.UTC).toLocalDate();
 	}
 	
 	private static final class Holder {
@@ -171,54 +174,27 @@ public class DateTime {
 		return closestDate(Math.round(value));
 	}
 	public static long closestDate(long date) {
-		Calendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(date);
-	//	cal.set(Calendar.SECOND,0); // now going to seconds
-		cal.set(Calendar.MILLISECOND,0);
-		return cal.getTimeInMillis();
+		return Instant.ofEpochMilli(date).truncatedTo(ChronoUnit.SECONDS).toEpochMilli();
 	}
 	public static long hourFloor(long date) {
-		Calendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(date);
-		cal.set(Calendar.MINUTE,0);
-		cal.set(Calendar.SECOND,0);
-		cal.set(Calendar.MILLISECOND,0);
-		
-		return cal.getTimeInMillis();
+		return Instant.ofEpochMilli(date).truncatedTo(ChronoUnit.HOURS).toEpochMilli();
 	}
 	public static long dayFloor(long date) {
-		Calendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(date);
-		cal.set(Calendar.MINUTE,0);
-		cal.set(Calendar.SECOND,0);
-		cal.set(Calendar.MILLISECOND,0);
-		cal.set(Calendar.HOUR_OF_DAY,0);
-		return cal.getTimeInMillis();
+		return Instant.ofEpochMilli(date).truncatedTo(ChronoUnit.DAYS).toEpochMilli();
 	}
 	public static Date dayFloor(Date date) {
 		return new Date(dayFloor(date.getTime()));
 	}
 	public static long minuteFloor(long date) {
-		Calendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(date);
-		cal.set(Calendar.MILLISECOND,0);
-		cal.set(Calendar.SECOND,0);
-		
-		return cal.getTimeInMillis();
+		return Instant.ofEpochMilli(date).truncatedTo(ChronoUnit.MINUTES).toEpochMilli();
 	}
 
 	public static long nextDay(long day) {
-		GregorianCalendar d = DateTime.calendarInstance();
-		d.setTimeInMillis(day);
-		d.add(GregorianCalendar.DAY_OF_MONTH,1);
-		return d.getTimeInMillis();
+		return Instant.ofEpochMilli(day).plus(1, ChronoUnit.DAYS).toEpochMilli();
 	}
 
 	public static long hour24() {
-		GregorianCalendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(0);
-		cal.set(GregorianCalendar.HOUR_OF_DAY,24);
-		return cal.getTimeInMillis();
+		return Instant.EPOCH.plus(24, ChronoUnit.HOURS).toEpochMilli();
 	}
 	
 	public static long gmt(Date date) {
@@ -251,9 +227,8 @@ public class DateTime {
 	 * @return
 	 */
 	public static int toId(long date) {
-		GregorianCalendar cal = DateTime.calendarInstance();
-		cal.setTimeInMillis(date);
-		return cal.get(Calendar.YEAR) * 10000 + (1+cal.get(Calendar.MONTH)) * 100 + cal.get(Calendar.DAY_OF_MONTH);
+		LocalDate d = utcDate(date);
+		return d.getYear() * 10000 + d.getMonthValue() * 100 + d.getDayOfMonth();
 	}
 	/**
 	 * Get an integer for the date in form YYYYMMDD where the months go from 1 to 12 (unlike calendar where they go from 0 to 11)
@@ -261,9 +236,9 @@ public class DateTime {
 	 * @return
 	 */
 	public static long fromId(int id) {
-		GregorianCalendar cal = DateTime.calendarInstance(id/10000,(id/100)%100-1,id%100);
-		return cal.getTimeInMillis();
-		
+		// out-of-range month/day values roll over, as the lenient calendar did
+		LocalDate d = LocalDate.of(id/10000, 1, 1).plusMonths((id/100)%100 - 1).plusDays(id%100 - 1);
+		return d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 	}
 	
 	/**
@@ -272,17 +247,13 @@ public class DateTime {
 	 * @return
 	 */
 	public static int currentToYYMM() {
-		GregorianCalendar cal = DateTime.calendarInstance();
-		return (cal.get(Calendar.YEAR) % 100) * 100 + (1+cal.get(Calendar.MONTH));
-		
+		LocalDate d = LocalDate.now(Clock.systemUTC());
+		return (d.getYear() % 100) * 100 + d.getMonthValue();
 	}
 	
-	
-	 private static final long ONE_HOUR = 60 * 60 * 1000L;
 	 public static long daysBetween(Date d1, Date d2){
-	    return ( (d2.getTime() - d1.getTime() + ONE_HOUR) / 
-	                  (ONE_HOUR * 24));
-	  }
+		return ChronoUnit.DAYS.between(utcDate(d1.getTime()), utcDate(d2.getTime()));
+	}
 	 
 	private static boolean gmtConvertion=true; //claur added
 	public static boolean isGmtConvertion() {
