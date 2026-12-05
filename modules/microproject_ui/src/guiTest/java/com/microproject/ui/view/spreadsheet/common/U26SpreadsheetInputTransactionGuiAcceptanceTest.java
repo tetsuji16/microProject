@@ -173,7 +173,7 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 		String predecessorDurationAfterTransaction = renderedCellText(fixture.entrySheet,
 			findTaskRow(fixture.entrySheet, fixture.task), fixture.durationColumn);
 		assertEquals(shown("1.5 days"), predecessorDurationAfterTransaction,
-			"duration cell must redraw 12 hours using the project's six-hour day");
+			"duration cell must redraw the committed 12-hour duration as 1.5 days");
 		int successorStartColumn = findColumn(fixture.entrySheet, "Field.start");
 		Field successorStartField = ((SpreadSheetModel) fixture.entrySheet.getModel()).getFieldInColumn(
 			fixture.entrySheet.convertColumnIndexToModel(successorStartColumn));
