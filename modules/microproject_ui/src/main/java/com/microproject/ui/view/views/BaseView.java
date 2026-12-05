@@ -54,6 +54,11 @@ public interface BaseView extends SpreadSheetCategories, SavableToWorkspace{
 	default boolean supportsSummaryTasksToggle() { return false; }
 	default boolean isSummaryTasksVisible() { return true; }
 	default void setSummaryTasksVisible(boolean visible) { }
+	/** Whether the view can show its project summary task row at the top of the projection. */
+	default boolean supportsProjectSummaryTaskToggle() { return false; }
+	/** Hidden unless the view's workspace says otherwise; saved workspaces predate the row. */
+	default boolean isProjectSummaryTaskVisible() { return false; }
+	default void setProjectSummaryTaskVisible(boolean visible) { }
 	boolean hasNormalMinWidth();
 	String getViewName();
 	/** Stable semantic state for the active view's rendered projection (for diagnostics). */

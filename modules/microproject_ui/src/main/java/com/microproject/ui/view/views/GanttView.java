@@ -55,6 +55,7 @@ import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ViewNodeModelCache;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
@@ -593,6 +594,26 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (cache instanceof ViewNodeModelCache viewCache)
 			viewCache.getViewTransformer().setHideSummaryTasks(!visible);
 	}
+	private boolean projectSummaryTaskVisible = false;
+	public boolean supportsProjectSummaryTaskToggle() {
+		return true;
+	}
+	public boolean isProjectSummaryTaskVisible() {
+		// The cache transform is the source of truth when this view is attached to its cache.
+		if (cache instanceof ViewNodeModelCache viewCache
+				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer)
+			return transformer.isShowProjectSummaryTask();
+		return projectSummaryTaskVisible;
+	}
+	/** Shows or hides the project summary row; a display setting, so it is not an undoable edit. */
+	public void setProjectSummaryTaskVisible(boolean visible) {
+		projectSummaryTaskVisible = visible;
+		if (cache instanceof ViewNodeModelCache viewCache
+				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer) {
+			transformer.setShowProjectSummaryTask(visible);
+			viewCache.update();
+		}
+	}
 	/** Task Path highlight of the active mode (null when off); see {@link #refreshTaskPath()}. */
 	public TaskPathAnalyzer.Kind getTaskPathKind() {
 		return gantt == null ? null : gantt.getTaskPathKind();
@@ -769,6 +790,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		applyBarFormat(gantt, ws);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
+		setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
 		com.microproject.model.task.ProgressLineSettings progressLineSettings = project == null
 			? null : project.getProgressLineSettings();
 		boolean progressLineVisible = progressLineSettings == null
@@ -809,6 +831,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		captureBarFormat(gantt, ws);
 		ws.outlineNumbersVisible = Boolean.valueOf(isOutlineNumbersVisible());
 		ws.summaryTasksVisible = Boolean.valueOf(isSummaryTasksVisible());
+		ws.projectSummaryTaskVisible = Boolean.valueOf(isProjectSummaryTaskVisible());
 		ws.annotationFieldId = currentAnnotationFieldId;
 		ws.dividerLocation = getDividerLocation();
 		return ws;
@@ -868,6 +891,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		String barColorScheme;
 		Boolean outlineNumbersVisible;
 		Boolean summaryTasksVisible;
+		// Project summary row switch; null in workspaces saved before it existed (row hidden).
+		Boolean projectSummaryTaskVisible;
 		Integer timescaleMajorLineStyle;
 		Integer timescaleMinorLineStyle;
 		Integer nonWorkingBoundaryStyle;
