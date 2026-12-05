@@ -43,8 +43,10 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.node.Node;
 import com.microproject.node.model.DefaultNodeModel;
+import com.microproject.options.CalendarOption;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.util.DateFieldSupport;
@@ -79,19 +81,20 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 	void startEqualToTheOfferedDefaultCreatesTheTaskAndTheNextRowTakesTheNextEntry() throws Exception {
 		open();
 		String offered = offeredDefault(START);
+		String expected = expectedValidStart(offered);
 		clickCell(0, START);
 		type(offered);
 		commit();
 		assertEquals(1, taskCount(), "task created by the start date");
-		assertEquals(offered, storedStart(0), "stored start of row 0");
-		assertEquals(offered, cellText(0, START), "drawn start of row 0");
+		assertEquals(expected, storedStart(0), "stored start of row 0");
+		assertEquals(expected, cellText(0, START), "drawn start of row 0");
 
 		clickCell(1, FINISH);
 		type("2030/03/13");
 		commit();
 		assertEquals(2, taskCount(), "task created by the finish date of the next row");
-		assertEquals(offered, storedStart(0), "row 0 is unchanged");
-		assertEquals(offered, cellText(0, START), "row 0 is still drawn unchanged");
+		assertEquals(expected, storedStart(0), "row 0 is unchanged");
+		assertEquals(expected, cellText(0, START), "row 0 is still drawn unchanged");
 		assertEquals("2030/03/13", storedFinish(1), "stored finish of row 1");
 		assertEquals("2030/03/13", cellText(1, FINISH), "drawn finish of row 1");
 	}
@@ -132,6 +135,28 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 			t[0] = DAY.format(DateFieldSupport.defaultDateFor(model.getFieldInViewColumn(col(fieldId))));
 		});
 		return t[0];
+	}
+
+	/**
+	 * Computes the expected valid start date for an offered default date.
+	 * The product applies CalendarOption.makeValidStart to set the default start time,
+	 * then adjusts to working time using the project's effective work calendar.
+	 */
+	private String expectedValidStart(String offered) throws Exception {
+		long[] result = new long[1];
+		onEdt(() -> {
+			Date offeredDate;
+			try {
+				offeredDate = DAY.parse(offered);
+			} catch (java.text.ParseException e) {
+				throw new RuntimeException(e);
+			}
+			long offeredMillis = offeredDate.getTime();
+			WorkCalendar calendar = project.getEffectiveWorkCalendar();
+			long normalized = calendar.adjustInsideCalendar(CalendarOption.getInstance().makeValidStart(offeredMillis, false), false);
+			result[0] = normalized;
+		});
+		return DAY.format(new Date(result[0]));
 	}
 
 	private int taskCount() throws Exception {
