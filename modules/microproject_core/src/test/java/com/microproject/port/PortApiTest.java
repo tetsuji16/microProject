@@ -7,7 +7,9 @@ package com.microproject.port;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 
@@ -46,7 +48,9 @@ class PortApiTest {
 	void requestAndDiagnosticsAreImmutableAndStructured() {
 		ImportPort.ImportRequest request = new ImportPort.ImportRequest(Path.of("plan.pod"),
 				com.microproject.model.task.ProjectFactory.getInstance());
-		assertFalse(request.source().isAbsolute() && request.source().toString().isBlank());
+		assertTrue(request.source().isAbsolute(), "the request must hold an absolute source path");
+		assertEquals(Path.of("plan.pod").toAbsolutePath().normalize(), request.source());
+		assertSame(com.microproject.model.task.ProjectFactory.getInstance(), request.projectFactory());
 		PortResult<Void> result = PortResult.failure(new PortDiagnostic(PortDiagnostic.Severity.ERROR,
 				"FORMAT_UNSUPPORTED", "Unsupported format", "plan.xyz"));
 		assertFalse(result.succeeded());

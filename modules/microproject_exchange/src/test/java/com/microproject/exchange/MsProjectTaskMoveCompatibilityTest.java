@@ -155,7 +155,7 @@ public class MsProjectTaskMoveCompatibilityTest {
 	}
 
 	private static void assertTask(Element task,String name,long id,long uid,String outlineNumber) {
-		assertTrue(Integer.parseInt(childText(task, "ID")) > 0);
+		assertEquals(String.valueOf(id), childText(task, "ID"));
 		assertTaskIdentity(task, name, uid, outlineNumber);
 	}
 

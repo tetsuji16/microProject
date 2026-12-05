@@ -876,9 +876,10 @@ public class PodRoundTripTest {
 		// A legacy POD can gain the new stable document UUID in its first migration
 		// cycle. The migrated representation itself must be byte-size stable; this
 		// still detects the permanent namespace drift fixed by issue #227.
-		assertTrue(bytesTwo.length == bytesThree.length,
-				"POD size is not stable after identity migration: round-2 size=" + bytesTwo.length
-				+ ", round-3 size=" + bytesThree.length);
+		assertEquals(bytesTwo.length, bytesThree.length,
+				"POD size is not stable after identity migration");
+		org.junit.jupiter.api.Assertions.assertArrayEquals(bytesTwo, bytesThree,
+				"POD content is not stable after identity migration");
 
 		// Issue #227 root cause assertions: the persistent identity of the project and
 		// its tasks must survive the round-trip. If `created` regenerated with a new

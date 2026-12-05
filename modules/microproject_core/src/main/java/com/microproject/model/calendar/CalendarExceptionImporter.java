@@ -34,6 +34,8 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 
+import com.microproject.util.DateTime;
+
 /** Imports public-holiday and leave dates as Microsoft Project calendar exceptions. */
 public final class CalendarExceptionImporter {
 	private static final DateTimeFormatter[] CSV_DATE_FORMATS = {
@@ -59,12 +61,14 @@ public final class CalendarExceptionImporter {
 		return dates;
 	}
 
-	/** Applies every imported date as an all-day non-working exception. */
-	public static int applyNonWorkingDates(WorkingCalendar calendar, Collection<LocalDate> dates, ZoneId zone) {
+	/**
+	 * Applies every imported date as an all-day non-working exception, using the calendar-day
+	 * convention of stored dates (GMT-read milliseconds) regardless of the default time zone.
+	 */
+	public static int applyNonWorkingDates(WorkingCalendar calendar, Collection<LocalDate> dates) {
 		if (calendar == null)
 			throw new IllegalArgumentException("calendar must not be null");
-		if (zone == null)
-			throw new IllegalArgumentException("zone must not be null");
+		ZoneId zone = DateTime.calendarInstance().getTimeZone().toZoneId();
 		int applied = 0;
 		for (LocalDate date : dates) {
 			if (date == null)

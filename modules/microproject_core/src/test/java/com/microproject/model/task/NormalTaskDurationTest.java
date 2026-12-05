@@ -976,12 +976,14 @@ class NormalTaskDurationTest {
 		NormalTask successor = createTask(project);
 		predecessor.setDuration(day());
 		successor.setDuration(day());
+		delayStartByLeadTask(project, predecessor);
 		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.SS, 0L, this);
 		recalculate(project, predecessor);
 
 		predecessor.setDuration(2L * day());
 		recalculate(project, predecessor);
 
+		assertTrue(predecessor.getStart() > project.getStart(), "the predecessor must start after the project start");
 		assertEquals(predecessor.getStart(), successor.getStart());
 	}
 
@@ -1009,12 +1011,15 @@ class NormalTaskDurationTest {
 		NormalTask successor = createTask(project);
 		predecessor.setDuration(day());
 		successor.setDuration(day());
+		delayStartByLeadTask(project, predecessor);
 		var dependency = DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.SF, 0L, this);
 		recalculate(project, predecessor);
 
 		predecessor.setDuration(2L * day());
 		recalculate(project, predecessor);
 
+		assertTrue(predecessor.getStart() > project.getStart() + day(),
+			"the predecessor must start more than a day after the project start");
 		assertTrue(successor.getEnd() >= predecessor.getStart(),
 				"successorEnd=" + successor.getEnd() + " predecessorStart=" + predecessor.getStart()
 					+ " successorStart=" + successor.getStart() + " early=" + successor.getEarlyStart() + "/" + successor.getEarlyFinish()
@@ -1115,6 +1120,8 @@ class NormalTaskDurationTest {
 			NormalTask successor = createTask(successorProject);
 			predecessor.setDuration(2L * day());
 			successor.setDuration(day());
+			if (type == DependencyType.SS || type == DependencyType.SF)
+				delayStartByLeadTask(predecessorProject, predecessor);
 			DependencyService.getInstance().newDependency(predecessor, successor, type, 0L, this);
 			predecessorProject.recalculate();
 			successorProject.recalculate();
@@ -1218,6 +1225,13 @@ class NormalTaskDurationTest {
 		project.connectTask(task);
 		project.getSchedulingAlgorithm().addObject(task);
 		return task;
+	}
+
+	/** Pushes the task two days past the project start so a link to it cannot be satisfied by default dates. */
+	private void delayStartByLeadTask(Project project, NormalTask task) throws InvalidAssociationException {
+		NormalTask lead = createTask(project);
+		lead.setDuration(2L * day());
+		DependencyService.getInstance().newDependency(lead, task, DependencyType.FS, 0L, this);
 	}
 
 	private void configureTask(NormalTask task, long start, long duration) {
