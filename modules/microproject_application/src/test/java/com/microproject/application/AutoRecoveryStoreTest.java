@@ -40,6 +40,18 @@ class AutoRecoveryStoreTest {
 	@TempDir
 	Path temporaryDirectory;
 
+	/** Exercises the deprecated bulk {@code discard} adapter, whose contract is pinned below. */
+	@SuppressWarnings("deprecation")
+	private void discardAllGenerations(AutoRecoveryStore store, long projectId) throws java.io.IOException {
+		store.discard(projectId);
+	}
+
+	/** Exercises the deprecated bulk {@code markOffered} adapter. */
+	@SuppressWarnings("deprecation")
+	private void markOfferedForTest(AutoRecoveryStore store, long projectId) throws java.io.IOException {
+		store.markOffered(projectId);
+	}
+
 	@Test
 	void usesProductRecoveryDirectoryAndRetainsUnresolvedLegacySnapshots() throws Exception {
 		Path home = temporaryDirectory.resolve("home");
@@ -73,7 +85,7 @@ class AutoRecoveryStoreTest {
 		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
 			() -> store.recordCompletedSnapshot(42L, "Plan", null, Instant.now(), incomplete));
 		assertEquals(first, store.listRecoverable().getFirst().snapshot());
-		store.discard(42L);
+		discardAllGenerations(store, 42L);
 		assertFalse(Files.exists(first));
 	}
 
@@ -100,7 +112,7 @@ class AutoRecoveryStoreTest {
 		assertEquals("Launch", entries.getFirst().displayName());
 		assertEquals(savedAt, entries.getFirst().savedAt());
 
-		store.discard(42L);
+		discardAllGenerations(store, 42L);
 		assertTrue(store.listRecoverable().isEmpty());
 		assertFalse(Files.exists(snapshot));
 	}
@@ -445,7 +457,7 @@ class AutoRecoveryStoreTest {
 		store.recordCompletedSnapshot(11L, "Plan", null, Instant.now());
 
 		assertEquals(1, store.listRecoverable().size());
-		store.markOffered(11L);
+		markOfferedForTest(store, 11L);
 
 		assertTrue(Files.exists(snapshot));
 		assertTrue(store.listRecoverable().isEmpty());
@@ -517,7 +529,7 @@ class AutoRecoveryStoreTest {
 		assertEquals(1, entries.size());
 		assertEquals(snapshot, entries.getFirst().snapshot());
 		assertTrue(Files.exists(snapshot));
-		store.discard(16L);
+		discardAllGenerations(store, 16L);
 		assertFalse(Files.exists(snapshot));
 	}
 
@@ -536,13 +548,15 @@ class AutoRecoveryStoreTest {
 		var entry = store.listRecoverable().getFirst();
 		assertEquals(current, entry.snapshot());
 		assertTrue(Files.exists(entry.metadata()), "precondition: UUID generation manifest exists");
-		// Presenting the generation creates its lease; discarding then has to reclaim it too.
-		var presented = store.tryOffer(entry);
-		org.junit.jupiter.api.Assertions.assertNotNull(presented, "precondition: generation is offerable");
+		// Presenting the generation creates its lease; once presented it is released, and
+		// discarding then has to reclaim the generation artifacts together.
+		try (var presented = store.tryOffer(entry)) {
+			org.junit.jupiter.api.Assertions.assertNotNull(presented, "precondition: generation is offerable");
+		}
 		Path lease = entry.snapshot().resolveSibling(entry.snapshot().getFileName() + ".lease");
 		assertTrue(Files.exists(lease), "precondition: offered generation has a lease file");
 
-		store.discard(17L);
+		discardAllGenerations(store, 17L);
 
 		assertFalse(Files.exists(current), "generation snapshot");
 		assertFalse(Files.exists(entry.metadata()), "generation manifest");
@@ -563,10 +577,33 @@ class AutoRecoveryStoreTest {
 		store.recordCompletedSnapshot(18L, "Plan", null, Instant.parse("2026-01-02T00:00:00Z"), current);
 
 		assertEquals(current, store.listRecoverable().getFirst().snapshot());
-		store.markOffered(18L);
+		markOfferedForTest(store, 18L);
 
 		var remaining = store.listRecoverable();
 		assertEquals(1, remaining.size(), "only the newest generation was presented");
 		assertEquals(previous, remaining.getFirst().snapshot(), "an older undecided generation stays offerable");
+	}
+
+	@Test
+	void discardKeepsAGenerationAnotherProcessIsPresenting() throws Exception {
+		AutoRecoveryStore store = new AutoRecoveryStore(temporaryDirectory.resolve("recovery"));
+		Path current = store.newSnapshotPath(19L, true);
+		Files.writeString(current, "current generation");
+		store.recordCompletedSnapshot(19L, "Plan", null, Instant.now(), current);
+		var entry = store.listRecoverable().getFirst();
+		try (var presented = store.tryOffer(entry)) {
+			org.junit.jupiter.api.Assertions.assertNotNull(presented, "precondition: generation is offerable");
+
+			discardAllGenerations(store, 19L);
+
+			assertTrue(Files.exists(current), "a leased generation must not be deleted");
+			assertTrue(Files.exists(entry.metadata()), "its manifest must stay while leased");
+			assertTrue(Files.exists(entry.snapshot().resolveSibling(entry.snapshot().getFileName() + ".lease")),
+				"the lease belongs to the presenting process");
+		}
+		// Once the presenting process releases the lease, the next discard reclaims it.
+		discardAllGenerations(store, 19L);
+		assertFalse(Files.exists(current));
+		assertFalse(Files.exists(entry.metadata()));
 	}
 }

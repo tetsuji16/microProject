@@ -1,6 +1,7 @@
 # #1859 — `AutoRecoveryStore.discard` / `markOffered` and generation manifests
 
-Status: fixed on `issue-1859-autorecovery-discard` (from `origin/master` @ `6e10eaf4e`).
+Status: fixed on `issue-1859-autorecovery-discard` (from `origin/master` @ `6e10eaf4e`;
+review follow-up in §4).
 
 ## 1. Usage check (issue step 1)
 
@@ -56,8 +57,9 @@ would break stored manifests, so the keys stay.
 
 - `belongsTo(projectId, name)` — true for fixed-name and generation snapshots,
   their manifests, and their leases. Replaces the snapshot-only check.
-- `discard(long)` — deletes every file `belongsTo` accepts; returns early when
-  the directory is absent (it previously threw on `newDirectoryStream`).
+- `discard(long)` — deletes every file `belongsTo` accepts, but only after the
+  generation's lease is free (see §4); returns early when the directory is
+  absent (it previously threw on `newDirectoryStream`).
 - `generationsOf(projectId)` — the project's published generations, newest
   first, with the fixed-name manifest ordered last so a generation wins.
 - `markOffered(long)` — claims the first generation `claimOffered` accepts.
@@ -66,20 +68,47 @@ Tests added to `AutoRecoveryStoreTest`:
 
 - `discardRemovesTheGenerationManifestAndLeaseNotOnlyTheFixedNameSnapshot`
 - `markOfferedConsumesTheGenerationTheUserWasShownNotTheFixedNameOne`
+- `discardKeepsAGenerationAnotherProcessIsPresenting` (added in review, §4)
 
-Both fail on the unfixed source (verified by stashing the production file:
-`29 tests completed, 2 failed`) and pass after.
+The first two fail on the unfixed source (verified by stashing the production
+file: `29 tests completed, 2 failed`) and pass after.
 
-## 4. Owner decision (not taken here)
+## 4. Review follow-up: the bulk discard must honour the lease
 
-Whether to keep `discard(long)` / `markOffered(long)` as public API when only
-tests call them. Removing them would also retire
-`offerredRecoveryIsConsumedWithoutDeletingTheCandidate` and the two `discard`
-tests in `AutoRecoveryStoreTest`. Filed as a comment question, not a change.
+The first revision deleted every `belongsTo` file without checking the lease.
+Every other reclamation path (`discardGeneration`, `cleanupSeries`,
+`cleanupOrphanGenerations`) acquires it first, because the lease is what tells
+one process that another is presenting that snapshot. The regression test
+`discardKeepsAGenerationAnotherProcessIsPresenting` holds an `OfferLease` and
+calls `discard`: on the first revision the snapshot and its manifest were
+deleted under the presenting process (`expected: <true> but was: <false>`).
 
-## 5. Verification
+`discard` now resolves each artifact to its generation through the manifest
+(which names the real snapshot, so a `.mpo` generation is not mistaken for a
+`.pod` sibling), probes every lease before deleting anything — a manifest and
+its snapshot are two files of the same generation and either may be visited
+first — and skips the artifacts of a busy generation. Once the presenting
+process releases the lease the next `discard` reclaims them.
+
+The same revision also closes the `OfferLease` that
+`discardRemovesTheGenerationManifestAndLeaseNotOnlyTheFixedNameSnapshot` opened.
+Leaving it open made the test assert that `discard` reclaims a generation that
+is still presented, which is exactly the behaviour §4 removes.
+
+## 5. Owner decision (not taken here)
+
+Both methods have no production caller. Deleting them is still an API decision
+for the owner, so they stay — now marked `@Deprecated` with the UI path named in
+the javadoc (`tryOffer` / `OfferLease.complete()` for presenting,
+`discardGeneration` for discarding), following the compatibility-adapter
+precedent in `docs/issue-architecture-decisions.md`.
+
+## 6. Verification
 
 ```
-.\gradlew.bat :microproject_application:test --console=plain   -> BUILD SUCCESSFUL (69 tests)
+.\gradlew.bat :microproject_application:test --console=plain   -> BUILD SUCCESSFUL (70 tests)
 git diff --check                                              -> empty
 ```
+
+`discardKeepsAGenerationAnotherProcessIsPresenting` fails on the first revision
+of this PR (`30 tests completed, 1 failed`) and passes with the fix.

@@ -52,6 +52,7 @@ public final class AutoRecoveryStore {
 	private static final String SNAPSHOT_SUFFIX = ".recovery.pod";
 	private static final String MPO_SNAPSHOT_SUFFIX = ".recovery.mpo";
 	private static final String METADATA_SUFFIX = ".recovery.properties";
+	private static final String LEASE_SUFFIX = ".lease";
 	private static final String SNAPSHOT_FORMAT_PROPERTY = "snapshotFormat";
 	private static final String SNAPSHOT_FILE_PROPERTY = "snapshotFile";
 	private static final Logger LOGGER = Logger.getLogger(AutoRecoveryStore.class.getName());
@@ -345,7 +346,7 @@ public final class AutoRecoveryStore {
 	}
 
 	private static Path leasePath(Path snapshot) {
-		return snapshot.resolveSibling(snapshot.getFileName() + ".lease");
+		return snapshot.resolveSibling(snapshot.getFileName() + LEASE_SUFFIX);
 	}
 
 	public boolean claimOffered(Entry candidate) throws IOException {
@@ -361,7 +362,11 @@ public final class AutoRecoveryStore {
 	 * ({@code <id>.<uuid>.recovery.properties}), so the fixed-name manifest is
 	 * normally absent. Reading only that fixed name made this a no-op and left
 	 * the generation eligible to be offered again on the next start.
+	 * @deprecated the UI presents recovery through {@link #tryOffer(Entry)} and
+	 * {@link OfferLease#complete()}, which claim exactly the generation the user
+	 * saw; this bulk form stays as a compatibility adapter with no production caller.
 	 */
+	@Deprecated
 	public void markOffered(long projectId) throws IOException {
 		for (Entry candidate : generationsOf(projectId)) {
 			if (claimOffered(candidate)) return;
@@ -431,8 +436,8 @@ public final class AutoRecoveryStore {
 				for (Path file : files) {
 					if (!Files.exists(file)) continue;
 					String name = file.getFileName().toString();
-					boolean leaseFile = name.endsWith(".lease");
-					Path snapshot = leaseFile ? file.resolveSibling(name.substring(0, name.length() - 6)) : file;
+					boolean leaseFile = name.endsWith(LEASE_SUFFIX);
+					Path snapshot = leaseFile ? file.resolveSibling(nameWithoutLease(name)) : file;
 					Long id = recoveryFileId(snapshot);
 					if (id == null || protectedIds.contains(id) || current.contains(snapshot)
 							|| !validSnapshotName(id, snapshot.getFileName().toString())
@@ -476,18 +481,63 @@ public final class AutoRecoveryStore {
 	 * files left the generation manifest and its lease behind. Those orphans kept
 	 * the project's newest metadata alive for the whole retention window, which
 	 * cost scan time and could re-offer a discarded snapshot.
+	 * <p>
+	 * A generation another process is presenting is left alone: the lease is
+	 * acquired before anything is deleted, so discarding one project's scratch
+	 * recovery cannot remove the snapshot a recovery dialog is about to load.
+	 * @deprecated the UI discards through {@link #discardGeneration(long, Path)},
+	 * which reclaims one known generation and honours its lease; this bulk form
+	 * stays as a compatibility adapter with no production caller.
 	 */
+	@Deprecated
 	public void discard(long projectId) throws IOException {
-		if (!Files.isDirectory(directory)) {
-			return;
-		}
-		Files.deleteIfExists(snapshotFile(projectId, false));
-		Files.deleteIfExists(snapshotFile(projectId, true));
-		Files.deleteIfExists(metadataPath(projectId));
+		// A generation's manifest names its snapshot, so resolve each generation from
+		// its manifest instead of guessing the container suffix from a lease name.
+		java.util.Map<Path, Path> generationOf = new java.util.LinkedHashMap<>();
+		java.util.List<Path> artifacts = new ArrayList<>();
 		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
 			for (Path file : files) {
-				if (belongsTo(projectId, file.getFileName().toString())) Files.deleteIfExists(file);
+				if (!belongsTo(projectId, file.getFileName().toString())) continue;
+				artifacts.add(file);
+				Path metadata = metadataForArtifact(projectId, file);
+				ReadResult result = metadata == null ? null : read(metadata);
+				generationOf.put(file, result != null && result.entry() != null ? result.entry().snapshot() : null);
 			}
+		}
+		// Probe every generation before deleting anything: a manifest and its snapshot
+		// are two files of one generation and either may be visited first.
+		java.util.Set<Path> busy = new java.util.HashSet<>();
+		for (Path snapshot : new java.util.LinkedHashSet<>(generationOf.values())) {
+			if (snapshot != null && !isUnleased(snapshot)) busy.add(snapshot);
+		}
+		for (Path artifact : artifacts) {
+			if (!busy.contains(generationOf.get(artifact))) Files.deleteIfExists(artifact);
+		}
+	}
+
+	/** The manifest of the generation an artifact belongs to, or null for a fixed-name file. */
+	private static Path metadataForArtifact(long projectId, Path artifact) {
+		String name = artifact.getFileName().toString();
+		if (name.endsWith(METADATA_SUFFIX) && !name.equals(safeId(projectId) + METADATA_SUFFIX))
+			return artifact;
+		if (belongsToLease(projectId, name)) {
+			name = nameWithoutLease(name);
+			if (name.endsWith(METADATA_SUFFIX)) return artifact.resolveSibling(name);
+		}
+		if (!validSnapshotName(projectId, name)) return null;
+		String suffix = name.endsWith(MPO_SNAPSHOT_SUFFIX) ? MPO_SNAPSHOT_SUFFIX : SNAPSHOT_SUFFIX;
+		return artifact.resolveSibling(name.substring(0, name.length() - suffix.length()) + METADATA_SUFFIX);
+	}
+
+	/** True when no process holds the snapshot's lease; acquires and releases it to find out. */
+	private boolean isUnleased(Path snapshot) throws IOException {
+		try (java.nio.channels.FileChannel channel = openLeaseChannel(snapshot)) {
+			java.nio.channels.FileLock lease;
+			try { lease = channel.tryLock(); }
+			catch (java.nio.channels.OverlappingFileLockException busy) { lease = null; }
+			if (lease == null) return false;
+			lease.release();
+			return true;
 		}
 	}
 
@@ -497,11 +547,7 @@ public final class AutoRecoveryStore {
 	 */
 	private static boolean belongsTo(long projectId, String name) {
 		if (validSnapshotName(projectId, name)) return true;
-		if (name.endsWith(".lease")) {
-			String leased = name.substring(0, name.length() - ".lease".length());
-			if (validSnapshotName(projectId, leased)) return true;
-			name = leased;
-		}
+		if (belongsToLease(projectId, name)) return true;
 		String prefix = safeId(projectId);
 		if (name.equals(prefix + METADATA_SUFFIX)) return true;
 		if (!name.startsWith(prefix + ".") || !name.endsWith(METADATA_SUFFIX)) return false;
@@ -509,6 +555,16 @@ public final class AutoRecoveryStore {
 		String stem = name.substring(0, name.length() - METADATA_SUFFIX.length());
 		return validSnapshotName(projectId, stem + SNAPSHOT_SUFFIX)
 			|| validSnapshotName(projectId, stem + MPO_SNAPSHOT_SUFFIX);
+	}
+
+	/** True for a lease whose snapshot belongs to {@code projectId}. */
+	private static boolean belongsToLease(long projectId, String name) {
+		return name.endsWith(LEASE_SUFFIX)
+			&& validSnapshotName(projectId, nameWithoutLease(name));
+	}
+
+	private static String nameWithoutLease(String name) {
+		return name.substring(0, name.length() - LEASE_SUFFIX.length());
 	}
 
 	/**
