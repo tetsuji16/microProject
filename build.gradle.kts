@@ -535,7 +535,7 @@ tasks.register("verifyDependencyAllowlist") {
                     "org.apache.logging.log4j", "org.apache.poi",
                     "org.apache.groovy", "org.glassfish.jaxb", "org.jfree", "org.slf4j",
                     "com.github.librepdf",
-                    "org.netbeans.api", "org.junit", "com.github",
+                    "org.netbeans.api", "org.junit", "com.github", "com.github.lgooddatepicker",
                     "tools.jackson.core"
                 )
         subprojects.forEach { module ->
