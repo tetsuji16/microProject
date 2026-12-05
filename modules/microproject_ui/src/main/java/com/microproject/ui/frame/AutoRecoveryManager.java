@@ -284,7 +284,8 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			});
 		} catch (RejectedExecutionException ex) {
 			Thread cleanup = new Thread(() -> {
-				try { lease.close(); } catch (IOException closeError) { LOGGER.log(Level.WARNING, "Could not release recovery lease", closeError); }
+				try { synchronized (recoveryIoLock) { lease.close(); } }
+				catch (IOException closeError) { LOGGER.log(Level.WARNING, "Could not release recovery lease", closeError); }
 			}, "microProject-recovery-lease-cleanup");
 			cleanup.setDaemon(true);
 			cleanup.start();
@@ -374,7 +375,9 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		java.util.concurrent.atomic.AtomicBoolean publicationStarted = new java.util.concurrent.atomic.AtomicBoolean();
 		Runnable release = () -> { if (released.compareAndSet(false, true)) completeSave(projectId); };
 		try {
-			String originalFileName = project.getFileName();
+			// Read the model inside the mutation barrier: the job builder updates
+			// project dates and must not interleave with an in-flight EDT command.
+			String originalFileName = com.microproject.transaction.ProjectMutationState.coordinated(project::getFileName);
 			// Always MPO, whatever the source format: only its writer detects an edit
 			// made during the snapshot.  POD snapshots from earlier versions still open.
 			java.nio.file.Path snapshotPath = store.newSnapshotPath(projectId, true);
@@ -403,10 +406,7 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			}
 			// A successful job keeps the claim until its metadata is published.
 			// The post-saving callback schedules publication before job completion.
-			job.addCompletionRunnable(() -> {
-				if (!publicationStarted.get() && (job.isCanceled() || job.isInterrupted() || job.getFailureException() != null))
-					release.run();
-			});
+			job.addCompletionRunnable(() -> releaseAfterCompletion(publicationStarted, job, release));
 			SessionFactory.getInstance().getLocalSession().schedule(job);
 		} catch (RuntimeException | IOException ex) {
 			// Covers job construction and queue admission failures.  If admission
@@ -415,6 +415,21 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			release.run();
 			LOGGER.log(Level.WARNING, "Could not save recovery snapshot", ex);
 		}
+	}
+
+	/**
+	 * Completion hook for one recovery save. The post-saving callback hands the
+	 * release to {@link #recordSnapshotAsync}; this hook covers the paths where
+	 * it never ran, including a successful job that produced no snapshot (for
+	 * example a save target with no runnable). Without it the project stayed
+	 * claimed and every later {@link #beginSave} returned false (issue #1858).
+	 */
+	static void releaseAfterCompletion(java.util.concurrent.atomic.AtomicBoolean publicationStarted,
+			com.microproject.job.Job job, Runnable release) {
+		if (publicationStarted.get()) return;
+		if (job.getFailureException() == null && !job.isCanceled() && !job.isInterrupted())
+			LOGGER.fine("Recovery save completed without publishing a snapshot; releasing its claim");
+		release.run();
 	}
 
 	void recordSnapshotAsync(long projectId, String projectName, String originalFileName,
