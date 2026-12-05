@@ -168,7 +168,7 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 		if (showUnscheduled) p.setProperty("showUnscheduled", "true");
 		if (preventOverallocation) p.setProperty("preventOverallocation", "true");
 		if (timescale != DEFAULT_TIMESCALE) p.setProperty("timescale", timescale.name());
-		if (!TextStyle.DEFAULT.equals(textStyle)) p.setProperty("text", textStyle.size() + "," + textStyle.bold());
+		if (!TextStyle.DEFAULT.equals(textStyle)) p.setProperty("text", textStyle.serialize());
 		for (Map.Entry<Category, Integer> e : fills.entrySet()) p.setProperty("fill." + e.getKey().name(), e.getValue().toString());
 		for (Map.Entry<Category, Integer> e : borders.entrySet()) p.setProperty("border." + e.getKey().name(), e.getValue().toString());
 		for (Map.Entry<Long, Integer> e : taskFills.entrySet()) p.setProperty("taskFill." + e.getKey(), e.getValue().toString());
@@ -188,15 +188,8 @@ public final class TeamPlannerViewSettings implements ViewSettingsState {
 		preventOverallocation = Codec.bool(p, "preventOverallocation", false);
 		setTimescale(parseTimescale(p.getProperty("timescale")));
 		textStyle = TextStyle.DEFAULT;
-		String text = p.getProperty("text");
-		if (text != null) {
-			String[] parts = text.split(",");
-			try {
-				if (parts.length == 2) textStyle = new TextStyle(Integer.parseInt(parts[0].trim()), Boolean.parseBoolean(parts[1].trim()));
-			} catch (NumberFormatException malformed) {
-				// keep the default style
-			}
-		}
+		TextStyle parsed = TextStyle.parse(p.getProperty("text"));
+		if (parsed != null) textStyle = parsed;
 		fills.clear();
 		borders.clear();
 		taskFills.clear();

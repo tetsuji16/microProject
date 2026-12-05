@@ -75,6 +75,7 @@ import com.microproject.model.calendar.WorkWeek;
 import com.microproject.model.calendar.WorkWeekPeriod;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.calendar.WorkingHours;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.snapshot.Snapshottable;
@@ -98,7 +99,12 @@ import com.microproject.util.SafeFileReplace;
 * Java serialized object.
 */
 public class MpoFileImporter extends FileImporter {
-	private static final Object EXPORT_LOCK_GUARD = new Object();
+	/**
+	 * JVM-wide save serialization.  A semaphore (not a monitor) so that an EDT
+	 * waiter can keep dispatching events: the holder may need the EDT to commit
+	 * merged operations while it holds the guard.
+	 */
+	private static final java.util.concurrent.Semaphore EXPORT_LOCK_GUARD = new java.util.concurrent.Semaphore(1);
 	private static final int CAPTURE_ATTEMPTS = 3;
 	private static final Pattern SERIALIZER_CLOCK = Pattern.compile("<CurrentDate>[^<]*</CurrentDate>");
 	private boolean replaceDifferentDocument;
@@ -132,6 +138,8 @@ public class MpoFileImporter extends FileImporter {
 		static final String PERT_MANUAL_POSITIONS_ENTRY = "microproject/pert-manual-positions.json";
 		/** Gantt drawings anchored to task bars; MSPDI has no equivalent. */
 		static final String GANTT_DRAWINGS_ENTRY = "microproject/gantt-drawings.json";
+
+static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
 		/** MPOF v1.0 container layout (ODF conventions). */
 	static final String FORMAT_ID = "mpof";
 	/** Container version this build writes; every save rewrites the file at this version. */
@@ -349,6 +357,9 @@ public class MpoFileImporter extends FileImporter {
 		// The embedded MSP project XML may contain an effective date even when the
 		// user selected NA, so clear the delegate's value before applying it.
 		project.restoreStatusDate(manifestData.statusDate() == null ? 0L : manifestData.statusDate().longValue());
+		// The shared resource pool path is stored as a reference only; nothing opens it automatically
+		// when the sharer opens (reviewed for #1879). Linked subproject paths go through
+		// LinkedSubprojectPathPolicy in ProjectFactory.restoreLinkedLocalSubprojects.
 		if (manifestData.sharedResourcePoolPath() != null && !manifestData.sharedResourcePoolPath().isBlank())
 			project.setSharedResourcePoolFile(manifestData.sharedResourcePoolPath());
 		if (manifestData.sharedResourcePoolProjectId() != null && manifestData.sharedResourcePoolProjectId().longValue() != 0L)
@@ -415,6 +426,9 @@ public class MpoFileImporter extends FileImporter {
 			MpoSidecarJson.restorePertManualPositions(project, entries.get(PERT_MANUAL_POSITIONS_ENTRY), taskIdentities);
 		if (entries.containsKey(GANTT_DRAWINGS_ENTRY))
 			MpoSidecarJson.restoreGanttDrawings(project, entries.get(GANTT_DRAWINGS_ENTRY), taskIdentities);
+
+if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
+			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
 	}
 
 	@Override
@@ -433,7 +447,8 @@ public class MpoFileImporter extends FileImporter {
 		// sidecar (rather than the atomically replaced mpo inode) so the
 		// read/merge/write transaction is serialized across JVMs as well.  The
 		// sidecar exists only for that transaction and is removed at its end.
-		synchronized (EXPORT_LOCK_GUARD) {
+		acquireExportGuard();
+		try {
 			RetirableFileLock transactionLock;
 			try {
 				transactionLock = RetirableFileLock.acquire(lockPath, FileChannel::lock);
@@ -448,7 +463,37 @@ public class MpoFileImporter extends FileImporter {
 					transactionLock.retire();
 				}
 			}
+		} finally {
+			EXPORT_LOCK_GUARD.release();
 		}
+	}
+
+	/**
+	 * Acquires the save guard.  The holder can be waiting for the EDT while it
+	 * commits merged operations, so an EDT caller must not block: it waits in a
+	 * secondary loop that keeps dispatching events (including the holder's
+	 * commit) until the guard is free.
+	 */
+	private static void acquireExportGuard() throws IOException {
+		if (EXPORT_LOCK_GUARD.tryAcquire()) return;
+		if (!SwingUtilities.isEventDispatchThread()) {
+			try {
+				EXPORT_LOCK_GUARD.acquire();
+				return;
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+				throw new IOException("Interrupted while waiting for another MPO save", exception);
+			}
+		}
+		java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+		Thread waiter = new Thread(() -> {
+			EXPORT_LOCK_GUARD.acquireUninterruptibly();
+			// Posted rather than called directly so it runs only after the EDT has entered the loop.
+			SwingUtilities.invokeLater(loop::exit);
+		}, "mpo-save-guard-wait");
+		waiter.setDaemon(true);
+		waiter.start();
+		loop.enter();
 	}
 
 	/** Best-effort cleanup of this MPO's generated stages left by a crashed writer. */
@@ -721,6 +766,35 @@ public class MpoFileImporter extends FileImporter {
 		return true;
 	}
 
+private static void restoreDurationDefaults(Project project, byte[] bytes) throws IOException {
+	JsonNode root = readTree(bytes);
+	if (root == null || !root.isObject() || requiredInt(root, "version") != 1)
+		throw new IOException("Invalid mpo duration defaults version");
+	double minutesPerDay = requiredFiniteDouble(root, "minutesPerDay");
+	double minutesPerWeek = requiredFiniteDouble(root, "minutesPerWeek");
+	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
+	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
+	int workUnit = requiredInt(root, "workUnit");
+	project.setDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+}
+
+private static int requiredInt(JsonNode node, String name) throws IOException {
+	JsonNode value = node.path(name);
+	if (value.isMissingNode() || !value.isInt())
+		throw new IOException("Missing or invalid " + name);
+	return value.intValue();
+}
+
+private static double requiredFiniteDouble(JsonNode node, String name) throws IOException {
+	JsonNode value = node.path(name);
+	if (value.isMissingNode() || !value.isNumber())
+		throw new IOException("Missing or invalid " + name);
+	double d = value.asDouble();
+	if (!Double.isFinite(d))
+		throw new IOException("Non-finite " + name);
+	return d;
+}
+
 	private static String fingerprintOf(Project project) throws IOException {
 		return captureModel(project, MpoSidecarJson.serializeProject(project)).fingerprint();
 	}
@@ -753,13 +827,23 @@ public class MpoFileImporter extends FileImporter {
 			if (pertManualPositions != null) entries.put(PERT_MANUAL_POSITIONS_ENTRY, pertManualPositions);
 			byte[] ganttDrawings = MpoSidecarJson.ganttDrawingsJson(project, taskIdentities);
 			if (ganttDrawings != null) entries.put(GANTT_DRAWINGS_ENTRY, ganttDrawings);
-			entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
+DurationDefaults durationDefaults = project.getDurationDefaults();
+			ObjectNode durationDefaultsNode = JSON.createObjectNode();
+			durationDefaultsNode.put("version", 1);
+			durationDefaultsNode.put("minutesPerDay", durationDefaults.minutesPerDay());
+			durationDefaultsNode.put("minutesPerWeek", durationDefaults.minutesPerWeek());
+			durationDefaultsNode.put("daysPerMonth", durationDefaults.daysPerMonth());
+			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
+			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
+			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
+						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
 		MpoExtensions extensions = project.findTransientDocumentState(MpoExtensions.class);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
+if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}

@@ -68,7 +68,6 @@ import javax.swing.JViewport;
 import javax.swing.ToolTipManager;
 
 import com.microproject.configuration.Configuration;
-import com.microproject.options.CalendarOption;
 import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
@@ -79,6 +78,7 @@ import com.microproject.model.task.Task;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.TaskMoveService;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.MarkupEscape;
@@ -615,6 +615,15 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			g2.drawRoundRect(x, y, original.width, original.height, 8, 8);
 		}
 
+		/**
+		 * The start after dragging a bar {@code dayDelta} days: whole working days of the task's own
+		 * calendar, so a 6-hour day moves 6 hours, not the application-wide 8 (#1848). Uses the same
+		 * step as the Move Task command.
+		 */
+		static long dayDragStart(Task task, int dayDelta) {
+			return TaskMoveService.moveWorkingDays(task.getEffectiveWorkCalendar(), task.getStart(), dayDelta);
+		}
+
 		private void commitDrag(Point release) {
 			int dayDelta = Math.round((release.x - dragOrigin.x) / (float) getPixelsPerDay());
 			int row = targetRow(release.y);
@@ -622,8 +631,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			Resource target = row >= 0 && rows.get(row) != sourceResource ? rows.get(row) : null;
 			Long newStart = null;
 			if (dayDelta != 0) {
-				long work = dayDelta * CalendarOption.getInstance().getMillisPerDay();
-				newStart = dragged.task().getEffectiveWorkCalendar().add(dragged.task().getStart(), work, false);
+				newStart = dayDragStart(dragged.task(), dayDelta);
 			}
 			if (target == null && newStart == null) return;
 			try {
@@ -642,8 +650,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			}
 			Project sourceProject = slot.task().getOwningProject();
 			String source = sourceProject == null ? null : sourceProject.getName();
-			return "<html><b>" + MarkupEscape.escape(slot.task().getName()) + "</b><br>"
-				+ (source == null || source.isBlank() ? "" : "Project: " + MarkupEscape.escape(source) + "<br>")
+			return "<html><b>" + MarkupEscape.escapeHtml(slot.task().getName()) + "</b><br>"
+				+ (source == null || source.isBlank() ? "" : "Project: " + MarkupEscape.escapeHtml(source) + "<br>")
 				+ dateFormat.format(Instant.ofEpochMilli(slot.start())) + " – "
 				+ dateFormat.format(Instant.ofEpochMilli(slot.end())) + "<br>"
 				+ Math.round(slot.units() * 100D) + "% units"
