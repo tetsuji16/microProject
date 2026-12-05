@@ -780,8 +780,10 @@ private static int autoId = 0;
 
 	/** Converts the engine's millisecond leveling delay to MSPDI minutes. */
 	public static org.mpxj.Duration toMPXLevelingDelay(long levelingDelay) {
+		// Keep an elapsed delay elapsed so reopening the file schedules it in wall-clock time.
 		return org.mpxj.Duration.getInstance(
-			(double) Duration.millis(levelingDelay) / (60.0d * 1000.0d), TimeUnit.MINUTES);
+			(double) Duration.millis(levelingDelay) / (60.0d * 1000.0d),
+			Duration.isElapsed(levelingDelay) ? TimeUnit.ELAPSED_MINUTES : TimeUnit.MINUTES);
 	}
 
 	/**

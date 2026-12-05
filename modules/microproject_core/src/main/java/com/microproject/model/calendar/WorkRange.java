@@ -86,16 +86,13 @@ public class WorkRange extends ImmutableInterval implements Cloneable,Serializab
 	boolean overlaps(WorkRange other) {
 		if (other == null)
 			return false;
-		if ( (start > other.start && end > other.end) ||
-			 (other.start > start && other.end > end))
-			 return false;
-		return true;
+		return start < other.end && other.start < end;
 	}
 	
 	boolean isBefore(WorkRange other) {
 		if (other == null)
 			return true;
-		return  (start < other.start && end < other.end); // change done here was > before
+		return end <= other.start;
 	}
 	
 	public String toString() {

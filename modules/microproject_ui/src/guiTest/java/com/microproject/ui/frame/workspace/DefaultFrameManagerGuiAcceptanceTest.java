@@ -115,7 +115,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 			assertTrue(secondary.getTitle().contains("Desktop Beta"));
 			assertFalse(secondary.getTitle().startsWith("●"),
 					"selection marker belongs in the project selector, not the OS title bar");
-			assertFalse(secondary.getTitle().contains("desktop-beta.projectlibre"),
+			assertFalse(secondary.getTitle().contains("desktop-beta.mpo"),
 					"window titles must not expose the absolute project path");
 			desktopWindowManager.activateFrame(frames[0]);
 			assertSame(frames[0], desktopWindowManager.getActiveFrame());
@@ -271,7 +271,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name + " pool", undo), undo);
 		project.setName(name);
-		project.setFileName("C:/fixtures/" + name.toLowerCase().replace(' ', '-') + ".projectlibre");
+		project.setFileName("C:/fixtures/" + name.toLowerCase().replace(' ', '-') + ".mpo");
 		TestDocumentFrame frame = new TestDocumentFrame(graphicManager, project, name.toLowerCase().replace(' ', '-'));
 		project.setDirty(false);
 		project.setGroupDirty(false);

@@ -298,40 +298,54 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			return focus instanceof JTextField field && RECONVERSION_TEXT.equals(field.getSelectedText());
 		}, "could not physically select the existing Japanese text in the active spreadsheet editor");
-		// The desktop decides the oracle by the result of the physical request, not by the
-		// keyboard layout alone: a host can expose a Japanese layout whose IME declines the
-		// reconversion, and the product must then report that and keep the text (#1809).
-		robot.keyPress(KeyEvent.VK_CONVERT);
-		robot.keyRelease(KeyEvent.VK_CONVERT);
-		Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"),
-			"ime-reconversion.txt");
-		Files.createDirectories(evidence.getParent());
-		List<String> candidates = new ArrayList<>();
-		if (awaitReconversionStarted(document[0])) {
-			assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0], candidates);
-			Files.writeString(evidence, "reconverted: " + String.join(", ", candidates) + System.lineSeparator());
-			return;
-		}
-		String expected = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
-		GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "editor-route unsupported IME feedback did not appear in the document status bar");
-		assertUnsupportedReconversionKeptText(task, sheets[0], cell, "editor route");
+		// An open IME handles Convert itself, so the probe would measure the IME's
+		// mode instead of the product route that must open a closed IME on an
+		// explicit request (#991). Close it so the physical Convert reaches the
+		// editor binding and the oracle is the same on every host.
+		java.awt.im.InputContext context = sheets[0].getInputContext();
+		boolean wasOpen = context.isCompositionEnabled();
+		context.setCompositionEnabled(false);
+		try {
+			// The desktop decides the oracle by the result of the physical request, not by the
+			// keyboard layout alone: a host can expose a Japanese layout whose IME declines the
+			// reconversion, and the product must then report that and keep the text (#1809).
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
+			Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"),
+				"ime-reconversion.txt");
+			Files.createDirectories(evidence.getParent());
+			List<String> candidates = new ArrayList<>();
+			if (awaitReconversionStarted(document[0], sheets[0])) {
+				assertImeReconversionJourney(robot, task, sheets[0], cell, bounds[0], candidates);
+				Files.writeString(evidence, "reconverted: " + String.join(", ", candidates) + System.lineSeparator());
+				return;
+			}
+			String expected = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
+			GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "editor-route unsupported IME feedback did not appear in the document status bar");
+			assertUnsupportedReconversionKeptText(task, sheets[0], cell, "editor route");
 
-		// Route 2: Convert on a selected, non-editing cell starts editing, selects the
-		// committed text and must reach the same reconversion outcome.
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
-		SwingUtilities.invokeAndWait(() -> document[0].showStatusMessage(""));
-		robot.keyPress(KeyEvent.VK_CONVERT);
-		robot.keyRelease(KeyEvent.VK_CONVERT);
-		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
-		GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "cell-route unsupported IME feedback did not appear in the document status bar");
-		assertUnsupportedReconversionKeptText(task, sheets[0], cell, "selected-cell route");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
-		SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
-		Files.writeString(evidence, "unsupported: both routes kept " + RECONVERSION_TEXT + System.lineSeparator());
+			// Route 2: Convert on a selected, non-editing cell starts editing, selects the
+			// committed text and must reach the same reconversion outcome.
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
+			SwingUtilities.invokeAndWait(() -> document[0].showStatusMessage(""));
+			// The failed request may have opened the IME; route 2 must start from the
+			// same closed state so the physical Convert reaches the spreadsheet.
+			context.setCompositionEnabled(false);
+			robot.keyPress(KeyEvent.VK_CONVERT);
+			robot.keyRelease(KeyEvent.VK_CONVERT);
+			GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical Convert on a selected cell did not start editing");
+			GuiAcceptanceSupport.await(() -> expected.equals(statusMessage(document[0])), "cell-route unsupported IME feedback did not appear in the document status bar");
+			assertUnsupportedReconversionKeptText(task, sheets[0], cell, "selected-cell route");
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !sheets[0].isEditing(), "physical Escape did not end cell editing");
+			SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
+			Files.writeString(evidence, "unsupported: both routes kept " + RECONVERSION_TEXT + System.lineSeparator());
+		} finally {
+			context.setCompositionEnabled(wasOpen);
+		}
 	}
 
 	@Test
@@ -380,9 +394,21 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		pressKey(robot, KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(() -> sheets[0].isEditing(), "physical F2 did not start cell editing");
 		InputContext context = sheets[0].getInputContext();
-		boolean[] japaneseInputSelected = new boolean[1];
-		SwingUtilities.invokeAndWait(() -> japaneseInputSelected[0] = context.selectInputMethod(Locale.JAPANESE));
-		assertTrue(japaneseInputSelected[0], "the task editor could not select a Japanese input method");
+		// Windows registers the Japanese input method lazily, so the first selection
+		// of a fresh session can report that none is available.  Retry inside the
+		// usual wait so a cold runner and a warm desktop use the same oracle (#1826).
+		GuiAcceptanceSupport.await(() -> {
+			boolean[] selected = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> selected[0] = context.selectInputMethod(Locale.JAPANESE));
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			} catch (java.lang.reflect.InvocationTargetException failure) {
+				throw new IllegalStateException("selecting Japanese input failed on the EDT", failure.getCause());
+			}
+			return selected[0];
+		}, "the task editor could not select a Japanese input method");
 		GuiAcceptanceSupport.await(
 			() -> com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive(),
 			"the task editor did not activate a Japanese IME after selecting Japanese input");
@@ -518,7 +544,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	}
 
 	/** Waits for the physical Convert to start a composition or to report that the IME declined it. */
-	private static boolean awaitReconversionStarted(DocumentFrame document) throws Exception {
+	private static boolean awaitReconversionStarted(DocumentFrame document, SpreadSheet sheet) throws Exception {
 		String unsupported = com.microproject.ui.dialog.UsabilityStrings.text("spreadsheet.imeReconversionUnsupported");
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(6);
 		while (System.nanoTime() < deadline) {
@@ -528,7 +554,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 				return false;
 			Thread.sleep(50);
 		}
-		throw new AssertionError("Convert neither started a composition nor reported unsupported IME feedback");
+		throw new AssertionError("Convert neither started a composition nor reported unsupported IME feedback"
+			+ "; japaneseIme=" + com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive()
+			+ "; compositionEnabled=" + sheet.getInputContext().isCompositionEnabled()
+			+ "; editing=" + sheet.isEditing()
+			+ "; status='" + statusMessage(document) + "'");
 	}
 
 	private static void awaitComposition(boolean active, String failure) throws Exception {
