@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,6 +66,37 @@ class GraphicManagerExternalRefreshLockTest {
 			Field pending = CollaborationSession.class.getDeclaredField("externalChangePending");
 			pending.setAccessible(true);
 			assertTrue(pending.getBoolean(session), "failed lock verification must leave the external change pending");
+		} finally {
+			manager.cleanUp();
+			session.stop();
+		}
+	}
+
+	@Test
+	void skippedReloadRequestRearmsDetectionSoTheChangeIsSeenAgain(@TempDir Path tempDirectory) throws Exception {
+		Project target = projectWithTask("inactive document");
+		Path file = tempDirectory.resolve("inactive.mpo");
+		Files.write(file, save(target));
+		target.setFileName(file.toString());
+		VerificationFailureSession session = new VerificationFailureSession(target, file.toString());
+		target.setCollaborationSession(session);
+		// No current frame: the project is not the active document, so the refresh is skipped.
+		GraphicManager manager = new GraphicManager(new JPanel()) {
+			@Override public DocumentFrame getCurrentFrame() { return null; }
+		};
+		try {
+			Field requested = CollaborationSession.class.getDeclaredField("externalReloadRequested");
+			requested.setAccessible(true);
+			requested.setBoolean(session, true); // set by the session when it requested the reload
+			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class);
+			refresh.setAccessible(true);
+			refresh.invoke(manager, target);
+
+			assertTrue(session.failureCallbackInvoked, "a skipped reload must re-arm the session");
+			assertFalse(requested.getBoolean(session), "the request flag must be cleared so auto reload can run again");
+			Field pending = CollaborationSession.class.getDeclaredField("externalChangePending");
+			pending.setAccessible(true);
+			assertTrue(pending.getBoolean(session), "the skipped external change must remain pending");
 		} finally {
 			manager.cleanUp();
 			session.stop();

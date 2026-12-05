@@ -36,4 +36,13 @@ class CoreHelpersTest {
 		assertEquals("plain", MarkupEscape.escape("plain"));
 		assertEquals("&amp;lt;a href=&quot;x&quot;&gt; &amp; &lt;b&gt;", MarkupEscape.escape("&lt;a href=\"x\"> & <b>"));
 	}
+
+	@Test
+	void markupEscapeHtmlEscapesForSwingLabelsAndKeepsApostrophe() {
+		assertEquals("", MarkupEscape.escapeHtml(null));
+		assertEquals("a &amp; b &lt;i&gt; &quot;q&quot; it's", MarkupEscape.escapeHtml("a & b <i> \"q\" it's"));
+		assertEquals("2026/01/05 – x… 日本", MarkupEscape.escapeHtml("2026/01/05 – x… 日本"));
+		assertEquals("<html><a href=\"http://x/?a=1&amp;b=2\">&lt;L&gt;</a></html>",
+				new com.microproject.datatype.Hyperlink("<L>", "http://x/?a=1&b=2").toString());
+	}
 }

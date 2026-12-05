@@ -1865,6 +1865,8 @@ class RibbonButtonBehaviorTest {
 			return List.of();
 		};
 		harness.invoke("RibbonLevelResource");
+		assertEquals(1, offered.size(), "the picker must be offered the resources exactly once");
+		assertTrue(offered.get(0) >= 1, "the picker must be offered the project's resources");
 		var result = harness.frame.getLastTaskCommandResult();
 		assertNotNull(result);
 		assertEquals(RibbonCommandResult.Status.NO_CHANGE, result.status());

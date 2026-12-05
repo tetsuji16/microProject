@@ -24,10 +24,11 @@
 package com.microproject.view.configuration.shape;
 
 import java.awt.geom.GeneralPath;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.microproject.util.ArrayUtils;
+import org.apache.commons.lang3.ArrayUtils;
 
 /**
  * 
@@ -70,7 +71,7 @@ public class PredefinedShape {
 
 	protected PredefinedShape(String name, double[][] points, double hScale, double vScale, double hShift, double vShift) {
 		this.name = name;
-		this.points = ArrayUtils.clone(points);
+		this.points = deepClone(points);
 		scale(hScale, vScale);
 		translate(hShift, vShift);
 
@@ -82,7 +83,15 @@ public class PredefinedShape {
 
 	protected PredefinedShape(String name, double[][][] matrixPoints) {
 		this.name = name;
-		this.pointGrid = ArrayUtils.clone(matrixPoints);
+		this.pointGrid = deepClone(matrixPoints);
+	}
+
+	private static double[][] deepClone(double[][] array) {
+		return array == null ? null : Arrays.stream(array).map(ArrayUtils::clone).toArray(double[][]::new);
+	}
+
+	private static double[][][] deepClone(double[][][] array) {
+		return array == null ? null : Arrays.stream(array).map(PredefinedShape::deepClone).toArray(double[][][]::new);
 	}
 
 	private void scale(double hScale, double vScale) {
