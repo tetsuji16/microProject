@@ -7072,7 +7072,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 					|| targetKind == com.microproject.model.dependency.DependencyType.Kind.SF) {
 				long requiredPredecessorDate = targetKind == com.microproject.model.dependency.DependencyType.Kind.FF
 					? predecessor.getEnd() : predecessor.getStart();
-				assertTrue(targetFinish >= requiredPredecessorDate,
+				// SF compares working time: a finish at the end of the previous working period meets a start.
+				assertTrue(targetKind == com.microproject.model.dependency.DependencyType.Kind.FF
+						? targetFinish >= requiredPredecessorDate
+						: successor.getEffectiveWorkCalendar().compare(requiredPredecessorDate, targetFinish, false) <= 0,
 					targetKind + " successor finish must be on or after the predecessor's "
 						+ (targetKind == com.microproject.model.dependency.DependencyType.Kind.FF ? "finish" : "start"));
 			} else {
