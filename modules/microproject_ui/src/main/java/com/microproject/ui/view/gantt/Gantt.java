@@ -746,9 +746,10 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return (int) Math.max(0, Math.min(max, x));
 	}
 
-	private static boolean isAlreadyVisible(Rectangle visible, double start, double end) {
-		return (start >= visible.x && start <= visible.x + visible.width)
-				|| (end >= visible.x && end <= visible.x + visible.width)
+	/** A bar touching an edge of the visible area without any drawn width is not visible. */
+	static boolean isAlreadyVisible(Rectangle visible, double start, double end) {
+		return (start >= visible.x && start < visible.x + visible.width)
+				|| (end > visible.x && end <= visible.x + visible.width)
 				|| (start < visible.x && end > visible.x + visible.width);
 	}
 	public boolean isLeftPartVisible() {
