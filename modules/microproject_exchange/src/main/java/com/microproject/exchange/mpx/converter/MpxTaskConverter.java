@@ -90,7 +90,7 @@ public class MpxTaskConverter {
 
 		task.setCreated(MpxDates.toDate(mpxTask.getCreateDate()));
 		task.setDeadline(toLong(mpxTask.getDeadline()));
-		task.setLevelingDelay(MpxUtils.toMillis(mpxTask.getLevelingDelay(), MpxUtils.timeUnitDefaults(state.getMpxProjectFile())));
+		task.setLevelingDelay(MpxUtils.toDelayMillis(mpxTask.getLevelingDelay(), MpxUtils.timeUnitDefaults(state.getMpxProjectFile())));
 		task.setRecurringTask(mpxTask.getRecurring());
 		task.setLevelingCanSplit(!mpxTask.getRecurring() && mpxTask.getLevelingCanSplit());
 		task.setLevelAssignments(mpxTask.getLevelAssignments());

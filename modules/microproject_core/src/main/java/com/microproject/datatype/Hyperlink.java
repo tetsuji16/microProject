@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.datatype;
 
+import com.microproject.util.MarkupEscape;
 import java.io.Serializable;
 
 import com.microproject.util.BrowserControl;
@@ -80,12 +81,7 @@ public class Hyperlink implements Serializable {
 	 */
 	@Override
 	public String toString() {
-		return "<html><a href=\"" + escapeHtml(address) + "\">" + escapeHtml(label) + "</a></html>";
-	}
-
-	private static String escapeHtml(String text) {
-		return String.valueOf(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-				.replace("'", "&#39;");
+		return "<html><a href=\"" + MarkupEscape.escapeHtml(String.valueOf(address)) + "\">" + MarkupEscape.escapeHtml(String.valueOf(label)) + "</a></html>";
 	}
 
 	/**

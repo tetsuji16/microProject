@@ -239,7 +239,8 @@ final class MpoEmbeddedProjects {
 					throw new IOException("Embedded project exceeds " + MpoArchiveBudgetValidator.DEFAULT_BUDGET.maxEntries() + " entries");
 				MpoArchiveBudgetValidator.validateEntryName(entry.getName(), MpoArchiveBudgetValidator.DEFAULT_BUDGET);
 				if (entry.isDirectory()) continue;
-				entries.put(entry.getName(), MpoFileImporter.readEntry(zip, totalBytes));
+				if (entries.put(entry.getName(), MpoFileImporter.readEntry(zip, totalBytes)) != null)
+					throw new IOException("Embedded project has duplicate entry: " + entry.getName());
 			}
 		}
 		byte[] projectXml = entries.get(MpoFileImporter.PROJECT_ENTRY);
