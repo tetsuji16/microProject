@@ -151,6 +151,17 @@ public class MpxUtils {
         return (long) (d.getDuration() * minutesPerUnit(d.getUnits().getValue()) * 60000.0);
     }
 
+    private static final org.mpxj.TimeUnitDefaultsContainer MPXJ_DEFAULTS = new org.mpxj.ProjectFile().getProjectProperties();
+
+    /**
+     * Returns the time-unit defaults (MinutesPerDay, MinutesPerWeek, DaysPerMonth) declared by the
+     * source project, or MPXJ's defaults (480 minutes per day) when no source project is known.
+     * Working days and weeks in leveling delays and lags must use these, not a 24-hour day.
+     */
+    public static org.mpxj.TimeUnitDefaultsContainer timeUnitDefaults(org.mpxj.ProjectFile source) {
+        return source == null ? MPXJ_DEFAULTS : source.getProjectProperties();
+    }
+
     /**
      * Convert a project duration using the source project's declared time-unit
      * defaults. In MPXJ, a non-elapsed day or week depends on MinutesPerDay or

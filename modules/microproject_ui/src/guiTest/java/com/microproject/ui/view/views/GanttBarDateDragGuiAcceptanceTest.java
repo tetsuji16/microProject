@@ -1498,7 +1498,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			// boundary, not a maximum. The separate upper bound below is only this
 			// one-day fixture's Standard-calendar schedule expectation. Source:
 			// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
-			assertTrue(fixture.successor.getEnd() >= fixture.predecessor.getStart(),
+			assertTrue(fixture.successor.getEffectiveWorkCalendar().compare(fixture.predecessor.getStart(),
+					fixture.successor.getEnd(), false) <= 0,
 				"SF successor must not finish before the dragged predecessor starts: predecessor="
 					+ fixture.predecessor.getStart() + ".." + fixture.predecessor.getEnd() + " successor="
 					+ fixture.successor.getStart() + ".." + fixture.successor.getEnd() + " mode="

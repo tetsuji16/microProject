@@ -372,6 +372,14 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 		};
 		// FF keeps a 17:00 finish boundary (`useSooner`); later normalization rolls it to next-day 08:00.
 		boolean useSooner = !hasDuration || (kind == DependencyType.Kind.FF && !Duration.isElapsed(lead));
+		if (kind == DependencyType.Kind.SF && hasDuration && !Duration.isElapsed(lead)) {
+			// SF bounds the successor's finish by the predecessor's start (plus working lag). A finish
+			// boundary that falls on the start of a working period is the end of the previous one,
+			// so the successor may finish there instead of being pushed past nonworking time.
+			WorkCalendar calendar = getEffectiveWorkCalendar();
+			long boundary = Duration.millis(lead) == 0L ? predecessorAnchor : calendar.add(predecessorAnchor, lead, false);
+			return calendar.adjustInsideCalendar(boundary, true);
+		}
 		return Duration.millis(lead) == 0L ? predecessorAnchor
 			: getEffectiveWorkCalendar().add(predecessorAnchor, lead, useSooner);
 	}

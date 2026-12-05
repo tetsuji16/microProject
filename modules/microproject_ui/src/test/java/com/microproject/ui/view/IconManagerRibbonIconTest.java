@@ -315,7 +315,7 @@ class IconManagerRibbonIconTest {
 		javax.swing.SwingUtilities.invokeAndWait(com.microproject.ui.theme.MicroProjectTheme::installDark);
 		try {
 			taskTreeExpandersPreserveTheirNinePixelRasterShapeAndScaleAsVectors();
-			assertTrue(com.microproject.ui.theme.ThemeManager.isDark(), "the raster fixture must restore the prior dark theme");
+			assertTrue(com.microproject.ui.theme.ThemeManager.isDark(), "the raster fixture must leave the dark theme in place");
 		} finally {
 			javax.swing.SwingUtilities.invokeAndWait(() -> {
 				if (previousDark) com.microproject.ui.theme.MicroProjectTheme.installDark();

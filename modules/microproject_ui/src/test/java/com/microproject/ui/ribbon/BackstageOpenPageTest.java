@@ -167,7 +167,7 @@ class BackstageOpenPageTest {
 	}
 
 	@Test
-	void otherBackstagePagesRemainCardGrids() throws Exception {
+	void openPageUsesNamedRegionsAndInfoPageKeepsItsCard() throws Exception {
 		MicroProjectTheme.installLight();
 		SwingUtilities.invokeAndWait(() -> {
 			JComponent backstage = openBackstage();
