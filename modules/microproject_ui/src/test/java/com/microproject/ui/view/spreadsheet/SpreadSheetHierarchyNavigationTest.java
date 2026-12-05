@@ -93,9 +93,9 @@ class SpreadSheetHierarchyNavigationTest {
 				editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0)));
 			assertNotEquals("spreadsheet.nameColumnOutdent",
 				editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_TAB, KeyEvent.SHIFT_DOWN_MASK)));
-			assertNotEquals("projectlibre.nameHierarchyCollapseAction",
+			assertNotEquals("Spreadsheet.Action.collapse",
 				editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, KeyEvent.CTRL_DOWN_MASK)));
-			assertNotEquals("projectlibre.nameHierarchyExpandAction",
+			assertNotEquals("Spreadsheet.Action.expand",
 				editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, KeyEvent.CTRL_DOWN_MASK)));
 			assertNull(editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_Z, KeyEvent.CTRL_DOWN_MASK)));
 			assertNull(editorInputMap.get(KeyStroke.getKeyStroke(KeyEvent.VK_Y, KeyEvent.CTRL_DOWN_MASK)));
