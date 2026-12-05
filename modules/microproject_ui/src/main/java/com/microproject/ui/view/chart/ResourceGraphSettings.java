@@ -133,7 +133,6 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 	private GraphType graphType = GraphType.PEAK_UNITS;
 	private final Map<Item, BarStyle> styles = new EnumMap<>(Item.class);
 	/** Largest text size the Text Styles dialog offers; 0 means the automatic size. */
-	public static final int MAX_TEXT_SIZE = 36;
 
 	private boolean showValues;
 	/** Percentage by which bar-style items overlap within a timescale interval. */
@@ -190,7 +189,7 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 		if (!showAvailabilityLine) p.setProperty("availabilityLine", "false");
 		if (!horizontalGridlines) p.setProperty("horizontalGridlines", "false");
 		if (verticalGridlines) p.setProperty("verticalGridlines", "true");
-		if (!TextStyle.DEFAULT.equals(textStyle)) p.setProperty("text", textStyle.size() + "," + textStyle.bold());
+		if (!TextStyle.DEFAULT.equals(textStyle)) p.setProperty("text", textStyle.serialize());
 		return Codec.write(p);
 	}
 
@@ -228,17 +227,7 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 		horizontalGridlines = Codec.bool(p, "horizontalGridlines", true);
 		verticalGridlines = Codec.bool(p, "verticalGridlines", false);
 		textStyle = TextStyle.DEFAULT;
-		String text = p.getProperty("text");
-		if (text != null) {
-			String[] parts = text.split(",");
-			try {
-					if (parts.length == 2) {
-					int size = Math.max(0, Math.min(MAX_TEXT_SIZE, Integer.parseInt(parts[0].trim())));
-					textStyle = new TextStyle(size, Boolean.parseBoolean(parts[1].trim()));
-				}
-			} catch (NumberFormatException malformed) {
-				// keep the default style
-			}
-		}
+		TextStyle parsed = TextStyle.parse(p.getProperty("text"));
+		if (parsed != null) textStyle = parsed;
 	}
 }

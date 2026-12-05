@@ -109,7 +109,7 @@ public class ContribIntervals extends TreeSet{
 	}
 
 	void eliminateWeekdayDuplicates(boolean weekDays[]) {
-		Calendar cal = calendarInstance();
+		Calendar cal = JXXMonthView.calendarInstance();
 		for (Iterator i=iterator();i.hasNext();){ //a more optimized version can be found
 			DateSpan interval=(DateSpan)i.next();
 			cal.setTimeInMillis(interval.getStart());
@@ -165,11 +165,5 @@ public class ContribIntervals extends TreeSet{
 
 	}*/
 
-
-	public static GregorianCalendar calendarInstance() {
-		GregorianCalendar cal = new GregorianCalendar();
-		cal.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
-		return cal;
-	}
 
 }

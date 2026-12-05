@@ -155,7 +155,7 @@ public final class TimelineViewSettings implements ViewSettingsState {
 		if (textLines != MIN_TEXT_LINES) p.setProperty("textLines", Integer.toString(textLines));
 		if (barCount > 1) p.setProperty("barCount", Integer.toString(barCount));
 		for (Map.Entry<TextItem, TextStyle> entry : textStyles.entrySet())
-			p.setProperty("text." + entry.getKey().name(), entry.getValue().size() + "," + entry.getValue().bold());
+			p.setProperty("text." + entry.getKey().name(), entry.getValue().serialize());
 		if (!callouts.isEmpty()) p.setProperty("callouts", join(callouts));
 		if (!barOfTask.isEmpty()) {
 			List<String> parts = new ArrayList<>();
@@ -183,15 +183,8 @@ public final class TimelineViewSettings implements ViewSettingsState {
 		barCount = Math.max(1, Math.min(MAX_BARS, Codec.integer(p, "barCount", 1)));
 		textStyles.clear();
 		for (TextItem item : TextItem.values()) {
-			String value = p.getProperty("text." + item.name());
-			if (value == null) continue;
-			String[] parts = value.split(",");
-			try {
-				if (parts.length == 2)
-					setTextStyle(item, new TextStyle(Integer.parseInt(parts[0].trim()), Boolean.parseBoolean(parts[1].trim())));
-			} catch (NumberFormatException malformed) {
-				// keep the default style
-			}
+			TextStyle style = TextStyle.parse(p.getProperty("text." + item.name()));
+			if (style != null) setTextStyle(item, style);
 		}
 		callouts.clear();
 		for (String id : p.getProperty("callouts", "").split(",")) {
