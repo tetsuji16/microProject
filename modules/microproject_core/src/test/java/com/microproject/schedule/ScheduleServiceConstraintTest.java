@@ -43,11 +43,15 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.TaskConstraintEdit;
 
 class ScheduleServiceConstraintTest {
+	/** 2026-06-01 00:00 GMT, a Monday, so the tests do not depend on the run date. */
+	private static final long PINNED_MONDAY = 1780272000000L;
+
 	@Test
 	void applicationFailureRestoresConstraintWithoutPublishingOrUndo() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project) {
 			private boolean fail = true;
 			@Override
@@ -87,6 +91,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		long targetDate = task.getEffectiveWorkCalendar().add(task.getStart(),
@@ -117,6 +122,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 
@@ -142,6 +148,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		task.setDuration(3L * CalendarOption.getInstance().getMillisPerDay());
@@ -178,6 +185,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		task.setDuration(0L);
@@ -203,6 +211,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 
@@ -224,6 +233,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		task.setDuration(3L * CalendarOption.getInstance().getMillisPerDay());
@@ -248,6 +258,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		task.setDuration(3L * CalendarOption.getInstance().getMillisPerDay());
@@ -280,6 +291,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		project.initialize(false, false);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
@@ -322,6 +334,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 
@@ -350,6 +363,7 @@ class ScheduleServiceConstraintTest {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
+		project.setStartDate(PINNED_MONDAY);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 

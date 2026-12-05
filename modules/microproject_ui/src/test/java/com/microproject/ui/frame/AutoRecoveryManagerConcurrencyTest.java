@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -23,6 +24,72 @@ import com.microproject.application.AutoRecoveryStore;
 import com.microproject.model.task.ProjectFactory;
 
 class AutoRecoveryManagerConcurrencyTest {
+	@Test
+	void successfulSaveWithoutPostSavingReleasesClaim() throws Exception {
+		Path directory = Files.createTempDirectory("auto-recovery-no-post-saving-");
+		Preferences preferences = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		preferences.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, false);
+		AutoRecoveryManager manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null,
+			new AutoRecoveryStore(directory), preferences);
+		long projectId = 42L;
+		try {
+			assertTrue(manager.beginSave(projectId));
+			// A completed job with no failure and no cancellation, but whose
+			// postSaving callback never ran (issue #1858).
+			com.microproject.job.Job job = new com.microproject.job.Job(
+				null, "saveProject", "Saving...", false);
+			java.util.concurrent.atomic.AtomicBoolean publicationStarted =
+				new java.util.concurrent.atomic.AtomicBoolean(false);
+			java.util.concurrent.atomic.AtomicBoolean released =
+				new java.util.concurrent.atomic.AtomicBoolean(false);
+			Runnable release = () -> {
+				if (released.compareAndSet(false, true)) manager.completeSave(projectId);
+			};
+
+			AutoRecoveryManager.releaseAfterCompletion(publicationStarted, job, release);
+
+			assertTrue(released.get(), "a successful save without publication must release the claim");
+			assertTrue(manager.beginSave(projectId), "the project must accept the next recovery save");
+			manager.completeSave(projectId);
+		} finally {
+			manager.stop();
+			preferences.removeNode();
+			Files.deleteIfExists(directory.resolve(".recovery.lock"));
+			Files.deleteIfExists(directory);
+		}
+	}
+
+	@Test
+	void startedPublicationKeepsClaimUntilMetadataCompletes() throws Exception {
+		Path directory = Files.createTempDirectory("auto-recovery-publication-started-");
+		Preferences preferences = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		preferences.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, false);
+		AutoRecoveryManager manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null,
+			new AutoRecoveryStore(directory), preferences);
+		long projectId = 43L;
+		try {
+			assertTrue(manager.beginSave(projectId));
+			com.microproject.job.Job job = new com.microproject.job.Job(
+				null, "saveProject", "Saving...", false);
+			java.util.concurrent.atomic.AtomicBoolean publicationStarted =
+				new java.util.concurrent.atomic.AtomicBoolean(true);
+			java.util.concurrent.atomic.AtomicBoolean released =
+				new java.util.concurrent.atomic.AtomicBoolean(false);
+
+			AutoRecoveryManager.releaseAfterCompletion(publicationStarted, job,
+				() -> released.set(true));
+
+			assertFalse(released.get(), "publication owns the release once it has started");
+			assertFalse(manager.beginSave(projectId), "the claim stays held during publication");
+			manager.completeSave(projectId);
+		} finally {
+			manager.stop();
+			preferences.removeNode();
+			Files.deleteIfExists(directory.resolve(".recovery.lock"));
+			Files.deleteIfExists(directory);
+		}
+	}
+
 	@Test
 	void recoveryIntervalIsBoundedBeforeSwingTimerConversion() {
 		assertEquals(TimeUnit.MINUTES.toMillis(AutoRecoveryManager.MINIMUM_INTERVAL_MINUTES),

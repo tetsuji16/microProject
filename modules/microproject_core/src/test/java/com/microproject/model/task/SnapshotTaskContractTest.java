@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.TimeUnit;
@@ -78,6 +80,25 @@ class SnapshotTaskContractTest {
 			"project baseline finish is the latest task baseline finish");
 		assertTrue(project.getBaselineDuration(0) > 0L,
 			"project baseline duration is the working time between the rolled-up start and finish");
+	}
+
+	/**
+	 * Issue #1903: Microsoft Project priorities run from 0 to 1000 (1000 = never leveled).
+	 * Values outside that range that reach the setter (from a file or a program) are clamped to
+	 * the nearest bound. Source: https://support.microsoft.com/en-us/office/priority-fields-f0afa4f6-d7ff-4e81-8f2a-cd3a5fb4d2c8
+	 */
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource({ "-2147483648, 0", "-1, 0", "0, 0", "1, 1", "999, 999", "1000, 1000", "1001, 1000",
+		"2147483647, 1000" })
+	void priorityOutsideTheMicrosoftRangeIsClampedToItsNearestBound(int requested, int stored) {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+
+		task.setPriority(requested);
+		project.setPriority(requested);
+
+		assertEquals(stored, task.getPriority(), "task priority");
+		assertEquals(stored, project.getPriority(), "project priority");
 	}
 
 	@Test
