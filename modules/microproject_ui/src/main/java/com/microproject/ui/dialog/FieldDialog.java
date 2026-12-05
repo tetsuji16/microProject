@@ -55,7 +55,7 @@ import com.microproject.model.task.BelongsToDocument;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
-import com.microproject.util.DataUtils;
+import com.microproject.node.NodeSelections;
 
 
 /**
@@ -219,7 +219,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			if (selected == null)
 				return;
 			nodeObject = selected.getImpl();
-			nodeObject = DataUtils.extractObjectOfClass(nodeObject,objectClass);
+			nodeObject = NodeSelections.extractObjectOfClass(nodeObject,objectClass);
 			setObject(nodeObject);
 			updateAll();
 		}
@@ -227,7 +227,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 
 	public void setCollection(Collection nodeList) {
 		collection.clear();
-		DataUtils.extractObjectsOfClassFromNodeList(collection,nodeList,objectClass);
+		NodeSelections.extractObjectsOfClassFromNodeList(collection,nodeList,objectClass);
 	}
 	
 	public void setObject(Object object) {
