@@ -72,7 +72,6 @@ import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 
 import org.mpxj.writer.ProjectWriter;
-import com.microproject.exchange.mpxj.ProjectWriterFactory;
 import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
 import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 import java.util.logging.Logger;

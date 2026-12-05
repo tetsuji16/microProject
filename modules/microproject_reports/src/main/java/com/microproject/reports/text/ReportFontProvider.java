@@ -2,7 +2,7 @@
  * MIT License
  * Copyright (c) 2026 microProject
  *******************************************************************************/
-package com.microproject.reports.render;
+package com.microproject.reports.text;
 
 import java.awt.Font;
 import java.io.ByteArrayInputStream;

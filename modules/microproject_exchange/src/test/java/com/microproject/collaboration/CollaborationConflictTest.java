@@ -46,7 +46,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mpxj.ProjectFile;
 import org.mpxj.Task;
 import org.mpxj.writer.ProjectWriter;
-import com.microproject.exchange.mpxj.ProjectWriterFactory;
+import com.microproject.exchange.ProjectWriterFactory;
 
 import com.microproject.exchange.LocalFileImporter;
 import com.microproject.exchange.MpoConflictRecoveryException;

@@ -63,6 +63,15 @@ class GanttRendererVisibilityTest {
 	}
 
 	@Test
+	void progressLineEndUsesTheLastIncludedRowHeightNotTheTrailingRow() {
+		RowHeights heights = new RowHeights(24, 5);
+		heights.setRowHeight(4, 100);
+		double lastY = heights.yOf(2) + 12;
+
+		assertEquals(lastY + 12, GanttRenderer.progressLineEndY(heights, 2, lastY), 0.0001);
+	}
+
+	@Test
 	void endRowIncludesPartialBottomRowForScreenAndOutputPaths() {
 		RowHeights heights = new RowHeights(24, 10);
 		// maxY = 60 lies inside row 2 (48..72); that row must be painted, so end is 3.

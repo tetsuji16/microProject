@@ -13,7 +13,6 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.microproject.exchange.mpxj.ProjectWriterFactory;
 
 import org.mpxj.ProjectFile;
 import org.mpxj.Task;

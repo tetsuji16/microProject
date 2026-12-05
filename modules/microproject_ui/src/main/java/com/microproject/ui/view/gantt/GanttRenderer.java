@@ -1343,6 +1343,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GeneralPath path = null;
 		double referenceX = Double.NaN;
 		double lastY = Double.NaN;
+		int lastRow = -1;
 		for (Iterator<GraphicNode> i=nodeList.iterator(); i.hasNext();) {
 			GraphicNode node = i.next();
 			if (!shouldIncludeInProgressLine(node))
@@ -1359,12 +1360,18 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			path.lineTo((float)progressX, (float)y);
 			lastY = y;
+			lastRow = projection.rowForNode(node);
 		}
 		if (path != null) {
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
-			path.lineTo((float)referenceX, (float)(lastY + rowHeights.heightOf(projection.rowForNode(nodeList.get(nodeList.size()-1))) / 2.0d));
+			path.lineTo((float)referenceX, (float)progressLineEndY(rowHeights, lastRow, lastY));
 		}
 		return path;
+	}
+
+	/** End point of the progress line: half of the last included row's height below its centre line. */
+	static double progressLineEndY(RowHeights rowHeights, int lastIncludedRow, double lastY) {
+		return lastY + rowHeights.heightOf(lastIncludedRow) / 2.0d;
 	}
 
 	boolean shouldIncludeInProgressLine(GraphicNode node) {
