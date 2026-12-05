@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.network;
 
-import com.microproject.util.DataUtils;
 import java.util.function.Consumer;
 
 
@@ -56,7 +55,7 @@ public class NetworkPopupMenu extends GraphPopupMenu{
 	protected void init() {
     	removeAll();
         final JMenu bars=new JMenu(Messages.getString("Network.Popup.barStylesMenu"));
-		DataUtils.forAllDo(interactor.getGraph().getBarStyles().getRows().iterator(), new Consumer<Object>() { public void accept(Object arg0) {
+		interactor.getGraph().getBarStyles().getRows().iterator().forEachRemaining(new Consumer<Object>() { public void accept(Object arg0) {
 				BarStyle barStyle = (BarStyle)arg0;
 				BarMenuAction menuAction =new BarMenuAction(barStyle); 
 				bars.add(menuAction);
