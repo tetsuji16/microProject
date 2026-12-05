@@ -31,12 +31,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.util.DateTime;
+
 /**
  * Guards the contract that {@link WorkingHours#hasHours()} is a pure query
  * (issue #156): it must not zero the cached {@code duration}, which is used
  * by {@link WorkDay#isWorking()} and the CalendarService working-day checks.
  */
 class WorkingHoursTest {
+
+	@Test
+	void setIntervalDoesNotExtendAnAlreadyNextDayMidnightEnd() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+
+		hours.setInterval(0, WorkingHours.hourTime(23), DateTime.hour24());
+
+		assertEquals(DateTime.hour24(), hours.getInterval(0).getEnd(),
+			"an end already expressed as the next midnight must not gain another day");
+	}
 
 	@Test
 	void hasHoursDoesNotMutateDuration() {
@@ -76,6 +88,48 @@ class WorkingHoursTest {
 		// previously this zeroed duration and made isWorking() false
 		assertTrue(day.isWorking());
 		assertEquals(working.getDuration(), day.getDuration());
+	}
+
+	@Test
+	void setNonWorkingClearsRangesSoHasHoursAndWorkTimeAgree() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+
+		hours.setNonWorking();
+
+		assertEquals(0, hours.getDuration());
+		assertFalse(hours.hasHours());
+		assertEquals(0, hours.calcWorkTimeAfter(0));
+	}
+
+	@Test
+	void workDayDoesNotShareCallerWorkingHours() throws WorkRangeException {
+		WorkingHours callerHours = new WorkingHours();
+		callerHours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		WorkDay day = new WorkDay();
+		day.setWorkingHours(callerHours);
+
+		callerHours.setNonWorking();
+
+		assertTrue(day.getWorkingHours().hasHours());
+		assertTrue(day.getDuration() > 0);
+	}
+
+	@Test
+	void calendarWeekdayDoesNotMutateTheSharedDefaultWorkingHours() throws Exception {
+		long defaultDuration = WorkingHours.getDefault().getDuration();
+		assertTrue(defaultDuration > 0);
+
+		WorkingCalendar calendar = WorkingCalendar.getInstance();
+		boolean[] selectedDays = new boolean[7];
+		selectedDays[0] = true;
+		CalendarService.getInstance().setDaysWorkingHours(
+			calendar, java.util.Set.of(), selectedDays, WorkingHours.getDefault());
+
+		calendar.getWeekDay(0).getWorkingHours().setNonWorking();
+
+		assertEquals(defaultDuration, WorkingHours.getDefault().getDuration());
+		assertTrue(WorkingHours.getDefault().hasHours());
 	}
 
 	@Test

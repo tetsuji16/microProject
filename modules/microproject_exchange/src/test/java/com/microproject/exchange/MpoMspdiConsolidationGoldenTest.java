@@ -40,7 +40,7 @@ class MpoMspdiConsolidationGoldenTest {
 	private static final Map<String, String> GOLDEN = new TreeMap<>(Map.ofEntries(
 		// The fixture has no StatusDate (NA), so the manifest carries no statusDate attribute.
 		Map.entry("mpo:META-INF/manifest.xml",
-			"e8a763a1434962d6d1cfb306dacf4d76705d5976c39304b9cd2d7b6f2b6a27b5"),
+			"f53d75357391044870ab0df3d54ef1a52efe04209f03e8ba4c44f8baa1ae1e3a"),
 		Map.entry("mpo:ccpm/history.jsonl",
 			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		Map.entry("mpo:changes/task-identities.json",
@@ -53,6 +53,8 @@ class MpoMspdiConsolidationGoldenTest {
 			"d08651ac0d6ba728e312fd8a690ff3717bde335bf7876fe7f6677eecd5fd6171"),
 		Map.entry("mpo:microproject/baseline-profiles.json",
 			"9de99943b2136eef7bcbd94d6e65b5e8c87b54a2ad7f084c5f632846e168fd90"),
+		Map.entry("mpo:microproject/duration-defaults.json",
+			"4725bb85401a11877d150e37be8fda114113ea3cb83103faedb1bc55999cc60a"),
 		Map.entry("mpo:microproject/task-leveling-options.json",
 			"d9a62165b5d43424796a10c391acf5a409f330ad3d223d02dae80b453f04447f"),
 		Map.entry("mpo:microproject/task-schedules.json",
