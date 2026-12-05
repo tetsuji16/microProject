@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.node.ProjectSummaryRow;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.workspace.SavableToWorkspace;
@@ -70,15 +72,7 @@ class SheetFormatStateTest {
 				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
 			});
 			assertEquals(Boolean.FALSE, ((UsageDetailView.Workspace) saved.get()).getSummaryTasksVisible());
-
-			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-			try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-				out.writeObject(saved.get());
-			}
-			WorkspaceSetting loaded;
-			try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-				loaded = (WorkspaceSetting) in.readObject();
-			}
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
 
 			HeadlessDocumentFixture.onEdt(() -> {
 				view.get().setSummaryTasksVisible(true);
@@ -88,6 +82,93 @@ class SheetFormatStateTest {
 				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
 				assertTrue(view.get().isSummaryTasksVisible());
 			});
+		}
+	}
+
+	@Test
+	void ganttProjectSummaryTaskToggleRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<GanttView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getGanttView());
+				assertTrue(view.get().supportsProjectSummaryTaskToggle());
+				assertFalse(view.get().isProjectSummaryTaskVisible());
+				view.get().setProjectSummaryTaskVisible(true);
+				assertTrue(view.get().isProjectSummaryTaskVisible());
+				assertTrue(((NodeCacheTransformer) view.get().getCache().getVisibleNodes().getTransformer())
+					.isShowProjectSummaryTask(), "the view state must drive the cache transform");
+				assertTrue(view.get().getCache().getVisibleNodes().getElementAt(0).getNode() instanceof ProjectSummaryRow,
+					"the project summary row must be the first visible row");
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setProjectSummaryTaskVisible(false);
+				assertFalse(view.get().isProjectSummaryTaskVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isProjectSummaryTaskVisible(), "the saved project summary row must come back");
+			});
+		}
+	}
+
+	@Test
+	void taskUsageProjectSummaryTaskToggleRoundTripsAndStaysHiddenForOlderWorkspaces() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<UsageDetailView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getTaskUsageDetailView());
+				assertTrue(view.get().supportsProjectSummaryTaskToggle());
+				assertFalse(view.get().isProjectSummaryTaskVisible());
+				view.get().setProjectSummaryTaskVisible(true);
+				assertTrue(view.get().isProjectSummaryTaskVisible());
+				assertTrue(view.get().getCache().getVisibleNodes().getElementAt(0).getNode() instanceof ProjectSummaryRow,
+					"Task Usage must put the project summary row first");
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+			assertEquals(Boolean.TRUE, ((UsageDetailView.Workspace) loaded).getProjectSummaryTaskVisible());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setProjectSummaryTaskVisible(false);
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isProjectSummaryTaskVisible());
+				// a workspace saved before the switch existed leaves the project summary row hidden
+				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isProjectSummaryTaskVisible());
+			});
+		}
+	}
+
+	@Test
+	void projectSummaryTaskToggleSurvivesAViewWorkspaceRestore() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<GanttView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getGanttView());
+				view.get().setProjectSummaryTaskVisible(true);
+				saved.set(fx.frame.createWorkspace(SavableToWorkspace.VIEW));
+			});
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setProjectSummaryTaskVisible(false);
+				fx.frame.restoreWorkspace(loaded, SavableToWorkspace.VIEW);
+				assertTrue(view.get().isProjectSummaryTaskVisible(),
+					"returning to the view must restore the project summary row from its workspace");
+			});
+		}
+	}
+
+	private static WorkspaceSetting serializeRoundTrip(WorkspaceSetting workspace) throws Exception {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+			out.writeObject(workspace);
+		}
+		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+			return (WorkspaceSetting) in.readObject();
 		}
 	}
 }
