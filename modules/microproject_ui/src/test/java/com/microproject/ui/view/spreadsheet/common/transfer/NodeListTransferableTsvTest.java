@@ -21,20 +21,41 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.util;
+package com.microproject.ui.view.spreadsheet.common.transfer;
 
-import java.util.Iterator;
-import java.util.function.Consumer;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Utility functions for data manipulation. Helpers that read nodes or model
- * types live in NodeSelections, in the node package.
- */
-public class DataUtils {
+import java.util.List;
 
-	public static void forAllDo(Iterator<?> i, Consumer<Object> closure) {
-		while (i.hasNext())
-			closure.accept(i.next());
+import org.junit.jupiter.api.Test;
+
+class NodeListTransferableTsvTest {
+
+	@Test
+	void specialCharactersSurviveRoundTrip() {
+		List<List<String>> rows = List.of(
+				List.of("tab\there", "line1\nline2", "say \"hi\"", ""),
+				List.of(" padded ", "a\r\nb", "", "plain"),
+				List.of("", "", "", ""));
+		String text = NodeListTransferable.formatRows(rows);
+		assertEquals(rows, NodeListTransferable.parseRows(text));
 	}
 
+	@Test
+	void plainCellsStayUnquotedAndTabSeparated() {
+		String text = NodeListTransferable.formatRows(List.of(List.of("a", "b"), List.of("c", "d")));
+		assertEquals("a\tb\nc\td\n", text);
+	}
+
+	@Test
+	void parsesSpreadsheetClipboardWithCrLfAndQuotedCells() {
+		List<List<String>> rows = NodeListTransferable.parseRows("x\t\"multi\r\nline\"\r\n\"q\"\"t\"\ty\r\n");
+		assertEquals(List.of(List.of("x", "multi\r\nline"), List.of("q\"t", "y")), rows);
+	}
+
+	@Test
+	void malformedQuotingYieldsNoRows() {
+		assertTrue(NodeListTransferable.parseRows("\"unterminated\tcell").isEmpty());
+	}
 }

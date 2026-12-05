@@ -91,6 +91,48 @@ class WorkingHoursTest {
 	}
 
 	@Test
+	void setNonWorkingClearsRangesSoHasHoursAndWorkTimeAgree() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+
+		hours.setNonWorking();
+
+		assertEquals(0, hours.getDuration());
+		assertFalse(hours.hasHours());
+		assertEquals(0, hours.calcWorkTimeAfter(0));
+	}
+
+	@Test
+	void workDayDoesNotShareCallerWorkingHours() throws WorkRangeException {
+		WorkingHours callerHours = new WorkingHours();
+		callerHours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		WorkDay day = new WorkDay();
+		day.setWorkingHours(callerHours);
+
+		callerHours.setNonWorking();
+
+		assertTrue(day.getWorkingHours().hasHours());
+		assertTrue(day.getDuration() > 0);
+	}
+
+	@Test
+	void calendarWeekdayDoesNotMutateTheSharedDefaultWorkingHours() throws Exception {
+		long defaultDuration = WorkingHours.getDefault().getDuration();
+		assertTrue(defaultDuration > 0);
+
+		WorkingCalendar calendar = WorkingCalendar.getInstance();
+		boolean[] selectedDays = new boolean[7];
+		selectedDays[0] = true;
+		CalendarService.getInstance().setDaysWorkingHours(
+			calendar, java.util.Set.of(), selectedDays, WorkingHours.getDefault());
+
+		calendar.getWeekDay(0).getWorkingHours().setNonWorking();
+
+		assertEquals(defaultDuration, WorkingHours.getDefault().getDuration());
+		assertTrue(WorkingHours.getDefault().hasHours());
+	}
+
+	@Test
 	void intersectionReturnsTypedOrderedRangesWithTheSameElapsedWork() throws WorkRangeException {
 		WorkingHours first = new WorkingHours();
 		first.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));

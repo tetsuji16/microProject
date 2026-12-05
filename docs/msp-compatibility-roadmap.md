@@ -147,6 +147,11 @@ The following review covers all 34 open issues observed on 2026-10-12. It is kep
 The exchange inventory found MPXJ MPPReader use in MspImporter and no MPP writer
 registration or call in the exchange module. MPXJ's official format matrix and
 FAQ describe MPP as read-only; the pinned 11.5.4 release notes add no MPP writer.
+New-task scheduling mode is a deliberate difference: Microsoft Project desktop
+lets each project choose File > Options > Schedule > New tasks created (manual
+or automatic, with manual as the new-project default), while microProject creates
+new tasks as automatically scheduled and does not expose the option yet
+(tracked in #1841). This is not an MSP parity claim.
 The command inventory reports
 gaps or partial scope for Task Inspector,
 Format Painter, Select/Clear and insertion commands, resource leveling,

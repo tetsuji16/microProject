@@ -185,6 +185,17 @@ public class MpxUtils {
             ? com.microproject.datatype.Duration.setAsElapsed(millis) : millis;
     }
 
+    /**
+     * Converts a delay-like duration (task or assignment leveling delay). A percent delay has no
+     * meaning as a time span, so it is imported as no delay instead of failing the whole import.
+     */
+    public static long toDelayMillis(Duration duration, org.mpxj.TimeUnitDefaultsContainer defaults) {
+        if (duration != null && (duration.getUnits() == org.mpxj.TimeUnit.PERCENT
+                || duration.getUnits() == org.mpxj.TimeUnit.ELAPSED_PERCENT))
+            return 0L;
+        return toMillis(duration, defaults);
+    }
+
     private static long checkedDurationMillis(double value) {
         long maximum = (1L << 57) - 1L;
         if (!Double.isFinite(value) || value < -maximum || value > maximum)
