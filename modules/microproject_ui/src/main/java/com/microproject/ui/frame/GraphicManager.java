@@ -968,11 +968,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void refreshProjectFromExternalFile(Project project) {
-		if (project == null || project.getFileName() == null) {
+		if (project == null) {
 			return;
 		}
 		CollaborationSession session = project.getCollaborationSession();
-		if (!isActiveProject(project)) {
+		// The session advanced its detection baseline when it requested this reload.
+		// Every skip below must re-arm it, or the external change is never seen again.
+		if (project.getFileName() == null || !isActiveProject(project)) {
+			if (session != null) session.afterExternalProjectRefreshFailure();
 			return;
 		}
 		String fileName = project.getFileName();
