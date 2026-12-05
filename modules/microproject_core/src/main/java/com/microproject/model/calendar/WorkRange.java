@@ -45,13 +45,16 @@ public class WorkRange extends ImmutableInterval implements Cloneable,Serializab
 	
 
 	public WorkRange(long start, long end, boolean overtime) throws WorkRangeException  {
-		super(start,end);
+		super(start, normalizeEnd(end));
 		this.overtime = overtime;
-		if (end == 0)
-			this.end = DateTime.hour24();
-		
-		if (end <= start)
+
+		if (this.end <= start)
 			throw new WorkRangeException(Messages.getString("WorkRangeException.EndMustBeAfterStart"));
+	}
+
+	/** An end of 0 means midnight at the end of the day, not the start of it. */
+	private static long normalizeEnd(long end) {
+		return end == 0 ? DateTime.hour24() : end;
 	}
 	
 	@Override
