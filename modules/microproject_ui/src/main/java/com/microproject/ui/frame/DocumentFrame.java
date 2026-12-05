@@ -888,7 +888,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Targets for a command enabled on the Timeline selection: the Timeline's selected tasks, not the sheet rows. */
 	private EditableTaskTargets resolveTimelineTaskTargets(CommandId command, String lockLabel) {
-		List<Task> tasks = selectedFormattableTasks();
+		List<Task> tasks = taskTextFormat.selectedFormattableTasks();
 		List<Long> ids = tasks.stream().map(Task::getUniqueId).toList();
 		RibbonCommandResult rejection = null;
 		if (project == null) rejection = rejectedWithSelection(command, "no-active-document", ids);
@@ -2542,15 +2542,13 @@ public class DocumentFrame extends NamedFrame implements
 
 
 	protected SelectionNodeEvent lastSelectionEvent=null;
-	private TaskFormatPainterService.TaskTextFormat formatPainterStyle;
-	private Task formatPainterSource;
-	private boolean formatPainterContinuous;
+	private final TaskTextFormatController taskTextFormat = new TaskTextFormatController(this);
 	/**
 	 * React to selection changed events and forward them on to any bottom
 	 * window
 	 */
 	public void selectionChanged(SelectionNodeEvent e) {
-		applyFormatPainterToSelection(e);
+		taskTextFormat.applyFormatPainterToSelection(e);
 		lastSelectionEvent=e;
 		syncTaskStateToggles();
 		statusBar.setSelectedCount(DocumentStatusBar.selectedTaskCount(e.getNodes()));
@@ -2657,245 +2655,81 @@ public class DocumentFrame extends NamedFrame implements
 		return project == null || task == null ? null : project.getTaskModel().search(task);
 	}
 
+	// Task > Font group and Format Painter: see TaskTextFormatController.
 	boolean canStartFormatPainter() {
-		if (formatPainterStyle != null)
-			return true;
-		if (project == null || project.isReadOnly() || getActiveSpreadSheet() == null)
-			return false;
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		return selection.isEligible(1) && selection.nodes().size() == 1;
+		return taskTextFormat.canStartFormatPainter();
 	}
 
 	void startOrPromoteFormatPainter() {
-		if (formatPainterStyle != null) {
-			if (!formatPainterContinuous) {
-				formatPainterContinuous = true;
-				getMenuManager().setActionSelected("RibbonFormatPainter", true);
-			} else {
-				cancelFormatPainter();
-			}
-			return;
-		}
-		finishAnyOperations();
-		if (project == null || project.isReadOnly())
-			return;
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		if (!selection.isEligible(1) || selection.nodes().size() != 1
-				|| !(selection.nodes().getFirst().getImpl() instanceof Task source)
-				|| source.getProject() != project || source.isReadOnly())
-			return;
-		formatPainterSource = source;
-		formatPainterStyle = TaskFormatPainterService.capture(source);
-		formatPainterContinuous = false;
-		getMenuManager().setActionSelected("RibbonFormatPainter", true);
-		GraphicManager.traceUi("format-painter armed sourceTask=" + source.getUniqueId());
-	}
-
-	/** The writable tasks of the active table selection that the Task &gt; Font group formats. */
-	private List<Node> selectedFormattableSpreadsheetNodes() {
-		if (project == null || project.isReadOnly() || getActiveSpreadSheet() == null)
-			return List.of();
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, false);
-		if (!selection.isEligible(1))
-			return List.of();
-		List<Node> nodes = new ArrayList<>(selection.nodes().size());
-		for (Node node : selection.nodes()) {
-			if (!(node.getImpl() instanceof Task task) || task.getProject() != project || task.isReadOnly())
-				return List.of();
-			nodes.add(node);
-		}
-		return nodes;
-	}
-
-	/**
-	 * The writable tasks the Font group formats: the selected tasks of the Timeline chooser while the
-	 * Timeline view is active, otherwise the selected rows of the active table.
-	 */
-	private List<Task> selectedFormattableTasks() {
-		if (project == null || project.isReadOnly())
-			return List.of();
-		if (ACTION_TIMELINE.equals(getTopViewId())) {
-			TimelineDialogBox timeline = getEmbeddedTimelineDialog();
-			if (timeline == null)
-				return List.of();
-			List<Task> tasks = timeline.getSelectedTasks();
-			for (Task task : tasks)
-				if (task.getProject() != project || task.isReadOnly())
-					return List.of();
-			return tasks;
-		}
-		List<Task> tasks = new ArrayList<>();
-		for (Node node : selectedFormattableSpreadsheetNodes())
-			tasks.add((Task) node.getImpl());
-		return tasks;
+		taskTextFormat.startOrPromoteFormatPainter();
 	}
 
 	boolean canFormatSelectedTaskText() {
-		return !selectedFormattableTasks().isEmpty();
+		return taskTextFormat.canFormatSelectedTaskText();
 	}
 
-	/** True when every selected task is bold (the pressed state of the Bold button). */
 	boolean isSelectedTaskTextBold() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontBold);
+		return taskTextFormat.isSelectedTaskTextBold();
 	}
 
-	/** True when every selected task is italic (the pressed state of the Italic button). */
 	boolean isSelectedTaskTextItalic() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontItalic);
+		return taskTextFormat.isSelectedTaskTextItalic();
 	}
 
-	/** Bold on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskBold() {
-		boolean value = !isSelectedTaskTextBold();
-		applyToSelectedTaskText(format -> format.withBold(value), "task-font-bold");
+		taskTextFormat.toggleSelectedTaskBold();
 	}
 
-	/** Italic on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskItalic() {
-		boolean value = !isSelectedTaskTextItalic();
-		applyToSelectedTaskText(format -> format.withItalic(value), "task-font-italic");
+		taskTextFormat.toggleSelectedTaskItalic();
 	}
 
-	/** Asks for a color and applies it as the text color of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskFontColor() {
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty())
-			return;
-		Integer current = nodes.getFirst().getFontColor();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(this,
-			Messages.getString("TaskInformationDialog.FontColor"), current == null ? java.awt.Color.BLACK : new java.awt.Color(current));
-		if (chosen != null) {
-			Integer rgb = chosen.getRGB() & 0xFFFFFF;
-			applySelectedTaskFontColor(rgb);
-		}
+		taskTextFormat.chooseSelectedTaskFontColor();
 	}
 
 	void applySelectedTaskFontColor(Integer rgb) {
-		applyToSelectedTaskText(format -> format.withColor(rgb), "task-font-color");
+		taskTextFormat.applySelectedTaskFontColor(rgb);
 	}
 
-	/** True when every selected task is underlined (the pressed state of the Underline button). */
 	boolean isSelectedTaskTextUnderline() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontUnderline);
+		return taskTextFormat.isSelectedTaskTextUnderline();
 	}
 
-	/** True when every selected task is on the timeline (the pressed state of Add to Timeline). */
 	boolean isSelectedTaskOnTimeline() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isDisplayOnTimeline);
+		return taskTextFormat.isSelectedTaskOnTimeline();
 	}
 
-	/** Underline on the selected tasks unless all of them already are, then off. One undoable edit. */
 	void toggleSelectedTaskUnderline() {
-		boolean value = !isSelectedTaskTextUnderline();
-		applyToSelectedTaskText(format -> format.withUnderline(value), "task-font-underline");
+		taskTextFormat.toggleSelectedTaskUnderline();
 	}
 
-	/** Asks for a color and applies it as the cell background fill of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskBackground() {
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty())
-			return;
-		Integer current = nodes.getFirst().getFontBackground();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(this,
-			Messages.getString("TaskFill.title"), current == null ? java.awt.Color.WHITE : new java.awt.Color(current));
-		if (chosen != null) {
-			Integer rgb = chosen.getRGB() & 0xFFFFFF;
-			applySelectedTaskBackground(rgb);
-		}
+		taskTextFormat.chooseSelectedTaskBackground();
 	}
 
 	void applySelectedTaskBackground(Integer rgb) {
-		applyToSelectedTaskText(format -> format.withBackground(rgb), "task-font-fill");
+		taskTextFormat.applySelectedTaskBackground(rgb);
 	}
 
-	/** Font family of the lead selected task, or null without a formattable selection. */
 	String selectedTaskFontFamily() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? null : nodes.getFirst().getFontFamily();
+		return taskTextFormat.selectedTaskFontFamily();
 	}
 
-	/** Font size of the lead selected task, or 0 without a formattable selection. */
 	int selectedTaskFontSize() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? 0 : nodes.getFirst().getFontSize();
+		return taskTextFormat.selectedTaskFontSize();
 	}
 
 	void setSelectedTaskFontFamily(String family) {
-		applyToSelectedTaskText(format -> format.withFamily(family), "task-font-family");
+		taskTextFormat.setSelectedTaskFontFamily(family);
 	}
 
 	void setSelectedTaskFontSize(int size) {
-		applyToSelectedTaskText(format -> format.withSize(size), "task-font-size");
-	}
-
-	private void applyToSelectedTaskText(java.util.function.UnaryOperator<TaskFormatPainterService.TaskTextFormat> change,
-			String reason) {
-		finishAnyOperations();
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty() || !CollaborationHelper.tryLockNodes(project, nodes, this, reason))
-			return;
-		TaskFormatPainterService.applyChange(project, nodes, change, getUndoController());
+		taskTextFormat.setSelectedTaskFontSize(size);
 	}
 
 	void cancelFormatPainter() {
-		if (formatPainterStyle == null)
-			return;
-		formatPainterStyle = null;
-		formatPainterSource = null;
-		formatPainterContinuous = false;
-		getMenuManager().setActionSelected("RibbonFormatPainter", false);
-		GraphicManager.traceUi("format-painter cancelled");
-	}
-
-	private void applyFormatPainterToSelection(SelectionNodeEvent event) {
-		if (formatPainterStyle == null || event == null || event.getNodes() == null || event.getNodes().isEmpty())
-			return;
-		ActiveTaskSelectionResolver.Selection selection = ActiveTaskSelectionResolver.resolve(
-			new ArrayList<>(event.getNodes()), false, false, false);
-		if (!selection.isEligible(1)) {
-			if (!formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		List<Task> targets = new ArrayList<>(selection.nodes().size());
-		List<Node> targetNodes = new ArrayList<>(selection.nodes().size());
-		boolean selectedOtherTask = false;
-		for (Node node : selection.nodes()) {
-			if (!(node.getImpl() instanceof Task task) || task.getProject() != project || task.isReadOnly()) {
-				if (!formatPainterContinuous)
-					cancelFormatPainter();
-				return;
-			}
-			if (task == formatPainterSource)
-				continue;
-			selectedOtherTask = true;
-			if (TaskFormatPainterService.capture(task).equals(formatPainterStyle))
-				continue;
-			targets.add(task);
-			targetNodes.add(node);
-		}
-		if (targets.isEmpty()) {
-			if (selectedOtherTask && !formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		if (project == null || project.isReadOnly()
-				|| !CollaborationHelper.tryLockNodes(project, targetNodes, this,
-					"format-painter")) {
-			if (!formatPainterContinuous)
-				cancelFormatPainter();
-			return;
-		}
-		List<Long> changed = TaskFormatPainterService.apply(project, targets, formatPainterStyle,
-			getUndoController());
-		GraphicManager.traceUi("format-painter applied targets=" + changed.size()
-			+ " continuous=" + formatPainterContinuous);
-		if (!formatPainterContinuous)
-			cancelFormatPainter();
+		taskTextFormat.cancelFormatPainter();
 	}
 
 	/**
@@ -2917,7 +2751,7 @@ public class DocumentFrame extends NamedFrame implements
 		return resolveTaskSelection(true, true).stableTaskIds();
 	}
 
-	private ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
+	ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
 			boolean allowMixedSelection) {
 		TaskSelectionOwner owner = activeTaskSelectionOwner(excludeReadOnly);
 		// The active table owns the user's physical row selection whenever it has
