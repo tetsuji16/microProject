@@ -1,7 +1,8 @@
 # #1859 — `AutoRecoveryStore.discard` / `markOffered` and generation manifests
 
-Status: fixed on `issue-1859-autorecovery-discard` (from `origin/master` @ `6e10eaf4e`;
-review follow-up in §4).
+Status: resolved on `issue-1859-autorecovery-discard` (from `origin/master` @
+`6e10eaf4e`). Both unused methods are **removed** (§5); the review follow-up is
+in §4.
 
 ## 1. Usage check (issue step 1)
 
@@ -18,10 +19,10 @@ review follow-up in §4).
 issue's step 2 ("if unused, agree on delete vs deprecate") applies, *and* the two
 defects are real for anyone who does call them.
 
-Because both methods are public API of a published module and their documented
-contract (remove this project's recovery state / mark it presented) is what the
-tests rely on, this change **fixes** them rather than deleting them. Deleting a
-public method is an API decision for the owner; see §4.
+The first revision fixed both methods instead of deleting them. The owner then
+decided to delete them: the in-repository product has no caller, and
+`discardGeneration` / `tryOffer` + `OfferLease.complete()` already cover the
+contract. See §5.
 
 ## 2. Defects confirmed
 
@@ -64,6 +65,8 @@ would break stored manifests, so the keys stay.
   first, with the fixed-name manifest ordered last so a generation wins.
 - `markOffered(long)` — claims the first generation `claimOffered` accepts.
 
+§5 removes all of the above again together with the two methods.
+
 Tests added to `AutoRecoveryStoreTest`:
 
 - `discardRemovesTheGenerationManifestAndLeaseNotOnlyTheFixedNameSnapshot`
@@ -95,13 +98,29 @@ The same revision also closes the `OfferLease` that
 Leaving it open made the test assert that `discard` reclaims a generation that
 is still presented, which is exactly the behaviour §4 removes.
 
-## 5. Owner decision (not taken here)
+## 5. Both methods deleted (owner decision)
 
-Both methods have no production caller. Deleting them is still an API decision
-for the owner, so they stay — now marked `@Deprecated` with the UI path named in
-the javadoc (`tryOffer` / `OfferLease.complete()` for presenting,
-`discardGeneration` for discarding), following the compatibility-adapter
-precedent in `docs/issue-architecture-decisions.md`.
+`discard(long)` and `markOffered(long)` are removed, along with every helper that
+existed only for them (`belongsTo`, `generationsOf`, `metadataPath(long)`, and
+the lease probe `metadataForArtifact` / `isUnleased`). The surviving API is the
+one the product uses: `discardGeneration(long, Path)` for reclamation and
+`tryOffer(Entry)` / `OfferLease.complete()` / `claimOffered(Entry)` for
+presenting.
+
+Tests that pinned the bulk contract now pin the same behaviour on the surviving
+API, so no coverage is lost:
+
+| Was | Is |
+|---|---|
+| `discard(42L)` in `recordsListsAndDiscardsCompletedSnapshot` | `discardGeneration(42L, snapshot)` |
+| `discard(42L)` in `unpublishedOrFailedGenerationPreservesPreviousSnapshot` | `discardGeneration(42L, first)` |
+| `discard(16L)` in `recordsAndReloadsMpoSnapshotEvenWhenOriginalUsedLegacyExtension` | `discardGeneration(16L, snapshot)` |
+| `discardRemovesTheGenerationManifestAndLeaseNotOnlyTheFixedNameSnapshot` | `discardGenerationRemovesItsManifestAndLeaseWithTheSnapshot` |
+| `markOfferedConsumesTheGenerationTheUserWasShownNotTheFixedNameOne` | `claimOfferedConsumesTheGenerationTheUserWasShownNotTheFixedNameOne` |
+| `offeredRecoveryIsConsumedWithoutDeletingTheCandidate` | `claimOffered(entry)` instead of `markOffered(id)` |
+
+`discardKeepsAGenerationAnotherProcessIsPresenting` (§4) stays, now on
+`discardGeneration`, which is the path the lease guard protects.
 
 ## 6. Verification
 

@@ -355,23 +355,6 @@ public final class AutoRecoveryStore {
 			lease.complete(); return true;
 		}
 	}
-	/**
-	 * Marks the newest published generation of {@code projectId} as presented.
-	 * <p>
-	 * A completed save publishes under a generation filename
-	 * ({@code <id>.<uuid>.recovery.properties}), so the fixed-name manifest is
-	 * normally absent. Reading only that fixed name made this a no-op and left
-	 * the generation eligible to be offered again on the next start.
-	 * @deprecated the UI presents recovery through {@link #tryOffer(Entry)} and
-	 * {@link OfferLease#complete()}, which claim exactly the generation the user
-	 * saw; this bulk form stays as a compatibility adapter with no production caller.
-	 */
-	@Deprecated
-	public void markOffered(long projectId) throws IOException {
-		for (Entry candidate : generationsOf(projectId)) {
-			if (claimOffered(candidate)) return;
-		}
-	}
 
 	/** Removes only an unleased generation owned by this instance. */
 	public void discardGeneration(long projectId, Path snapshot) throws IOException {
@@ -472,91 +455,6 @@ public final class AutoRecoveryStore {
 		}
 	}
 
-	/**
-	 * Removes every recovery artifact of {@code projectId}: the fixed-name and
-	 * generation snapshots, their manifests, and their leases.
-	 * <p>
-	 * A completed save publishes under a generation filename
-	 * ({@code <id>.<uuid>.recovery.pod|mpo}), so deleting only the fixed-name
-	 * files left the generation manifest and its lease behind. Those orphans kept
-	 * the project's newest metadata alive for the whole retention window, which
-	 * cost scan time and could re-offer a discarded snapshot.
-	 * <p>
-	 * A generation another process is presenting is left alone: the lease is
-	 * acquired before anything is deleted, so discarding one project's scratch
-	 * recovery cannot remove the snapshot a recovery dialog is about to load.
-	 * @deprecated the UI discards through {@link #discardGeneration(long, Path)},
-	 * which reclaims one known generation and honours its lease; this bulk form
-	 * stays as a compatibility adapter with no production caller.
-	 */
-	@Deprecated
-	public void discard(long projectId) throws IOException {
-		// A generation's manifest names its snapshot, so resolve each generation from
-		// its manifest instead of guessing the container suffix from a lease name.
-		java.util.Map<Path, Path> generationOf = new java.util.LinkedHashMap<>();
-		java.util.List<Path> artifacts = new ArrayList<>();
-		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
-			for (Path file : files) {
-				if (!belongsTo(projectId, file.getFileName().toString())) continue;
-				artifacts.add(file);
-				Path metadata = metadataForArtifact(projectId, file);
-				ReadResult result = metadata == null ? null : read(metadata);
-				generationOf.put(file, result != null && result.entry() != null ? result.entry().snapshot() : null);
-			}
-		}
-		// Probe every generation before deleting anything: a manifest and its snapshot
-		// are two files of one generation and either may be visited first.
-		java.util.Set<Path> busy = new java.util.HashSet<>();
-		for (Path snapshot : new java.util.LinkedHashSet<>(generationOf.values())) {
-			if (snapshot != null && !isUnleased(snapshot)) busy.add(snapshot);
-		}
-		for (Path artifact : artifacts) {
-			if (!busy.contains(generationOf.get(artifact))) Files.deleteIfExists(artifact);
-		}
-	}
-
-	/** The manifest of the generation an artifact belongs to, or null for a fixed-name file. */
-	private static Path metadataForArtifact(long projectId, Path artifact) {
-		String name = artifact.getFileName().toString();
-		if (name.endsWith(METADATA_SUFFIX) && !name.equals(safeId(projectId) + METADATA_SUFFIX))
-			return artifact;
-		if (belongsToLease(projectId, name)) {
-			name = nameWithoutLease(name);
-			if (name.endsWith(METADATA_SUFFIX)) return artifact.resolveSibling(name);
-		}
-		if (!validSnapshotName(projectId, name)) return null;
-		String suffix = name.endsWith(MPO_SNAPSHOT_SUFFIX) ? MPO_SNAPSHOT_SUFFIX : SNAPSHOT_SUFFIX;
-		return artifact.resolveSibling(name.substring(0, name.length() - suffix.length()) + METADATA_SUFFIX);
-	}
-
-	/** True when no process holds the snapshot's lease; acquires and releases it to find out. */
-	private boolean isUnleased(Path snapshot) throws IOException {
-		try (java.nio.channels.FileChannel channel = openLeaseChannel(snapshot)) {
-			java.nio.channels.FileLock lease;
-			try { lease = channel.tryLock(); }
-			catch (java.nio.channels.OverlappingFileLockException busy) { lease = null; }
-			if (lease == null) return false;
-			lease.release();
-			return true;
-		}
-	}
-
-	/**
-	 * True for any file name this store writes for {@code projectId}: fixed-name and
-	 * generation snapshots, their manifests, and their leases.
-	 */
-	private static boolean belongsTo(long projectId, String name) {
-		if (validSnapshotName(projectId, name)) return true;
-		if (belongsToLease(projectId, name)) return true;
-		String prefix = safeId(projectId);
-		if (name.equals(prefix + METADATA_SUFFIX)) return true;
-		if (!name.startsWith(prefix + ".") || !name.endsWith(METADATA_SUFFIX)) return false;
-		// A generation manifest is the snapshot name with the manifest suffix replaced.
-		String stem = name.substring(0, name.length() - METADATA_SUFFIX.length());
-		return validSnapshotName(projectId, stem + SNAPSHOT_SUFFIX)
-			|| validSnapshotName(projectId, stem + MPO_SNAPSHOT_SUFFIX);
-	}
-
 	/** True for a lease whose snapshot belongs to {@code projectId}. */
 	private static boolean belongsToLease(long projectId, String name) {
 		return name.endsWith(LEASE_SUFFIX)
@@ -565,27 +463,6 @@ public final class AutoRecoveryStore {
 
 	private static String nameWithoutLease(String name) {
 		return name.substring(0, name.length() - LEASE_SUFFIX.length());
-	}
-
-	/**
-	 * Published generations of {@code projectId}, newest first. The fixed-name
-	 * manifest sorts last so a generation published by a completed save wins.
-	 */
-	private List<Entry> generationsOf(long projectId) throws IOException {
-		if (!Files.isDirectory(directory)) return List.of();
-		List<Entry> result = new ArrayList<>();
-		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*" + METADATA_SUFFIX)) {
-			for (Path metadata : files) {
-				Long id = recoveryFileId(metadata);
-				if (id == null || id.longValue() != projectId) continue;
-				ReadResult readResult = read(metadata);
-				if (readResult.entry() != null) result.add(readResult.entry());
-			}
-		}
-		result.sort(Comparator.comparing(Entry::savedAt).reversed()
-			.thenComparing(entry -> entry.metadata().getFileName().toString()
-				.equals(safeId(projectId) + METADATA_SUFFIX)));
-		return result;
 	}
 
 	public void cleanup(Instant now, Duration retention) throws IOException {
@@ -710,11 +587,6 @@ public final class AutoRecoveryStore {
 			throw new IOException("Invalid recovery snapshot path: " + snapshot);
 		String suffix = name.endsWith(MPO_SNAPSHOT_SUFFIX) ? MPO_SNAPSHOT_SUFFIX : SNAPSHOT_SUFFIX;
 		return directory.resolve(name.substring(0, name.length() - suffix.length()) + METADATA_SUFFIX);
-	}
-
-	private Path metadataPath(long projectId) throws IOException {
-		Files.createDirectories(directory);
-		return directory.resolve(safeId(projectId) + METADATA_SUFFIX);
 	}
 
 	private Path snapshotFile(long projectId, boolean mpo) {
