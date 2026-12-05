@@ -152,6 +152,36 @@ class NodeCacheTransformerTest {
                 "the whole-project row should qualify for the existing summary task bar style");
     }
 
+    // Issue #1844: a Duration group heading uses the owning project's day length.
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}-hour day")
+    @org.junit.jupiter.params.provider.CsvSource({ "6", "8" })
+    void durationGroupNameUsesTheProjectDayLength(int hoursPerDay) {
+        DataFactoryUndoController undo = new DataFactoryUndoController();
+        Project project = Project.createProject(ResourcePool.createRourcePool("duration-group", undo), undo);
+        project.setDurationDefaults(new com.microproject.datatype.DurationDefaults(hoursPerDay * 60.0D,
+            hoursPerDay * 300.0D, 20.0D, com.microproject.datatype.TimeUnit.HOURS, com.microproject.datatype.TimeUnit.HOURS));
+        NormalTask task = project.newNormalTaskInstance();
+        task.setName("One project day");
+        project.getTaskOutlines().addToAll(task, null);
+        task.setDuration(com.microproject.datatype.Duration.getInstance(1.0D, com.microproject.datatype.TimeUnit.DAYS,
+            project.getDurationDefaults()));
+        project.recalculate();
+        ReferenceNodeModelCache refCache = createRefCache(project);
+        NodeCacheTransformer transformer = new NodeCacheTransformer("test-duration-group", refCache, value -> {
+            ViewTransformer viewTransformer = (ViewTransformer) value;
+            viewTransformer.setUserGrouperId("Grouper.Duration");
+        });
+        VisibleNodes view = new VisibleNodes("test-duration-group", transformer);
+        VisibleDependencies deps = new VisibleDependencies("test-duration-group-dependencies");
+        view.setVisibleDependencies(deps);
+        deps.setVisibleNodes(view);
+        refCache.updateVisibleElements(view);
+
+        List<String> groups = view.getElements().stream().filter(GraphicNode::isGroup)
+            .map(node -> ((Task) node.getNode().getImpl()).getName()).toList();
+        assertEquals(List.of(com.microproject.i18n.Messages.getString("Field.duration") + ": 1 day"), groups);
+    }
+
     private Project createTestProject() {
         DataFactoryUndoController undo = new DataFactoryUndoController();
         ResourcePool pool = ResourcePool.createRourcePool("test", undo);

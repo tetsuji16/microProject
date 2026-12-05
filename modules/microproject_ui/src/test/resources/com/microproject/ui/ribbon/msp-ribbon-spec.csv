@@ -186,6 +186,7 @@ Format,Bar Styles,Baseline,RibbonShowBaseline,REQUIRED,S38
 Format,Bar Styles,Slippage,RibbonSlippage,REQUIRED,S38
 Format,Gantt Chart Style,Gantt Chart Style,RibbonGanttStyleGallery,REQUIRED,S38
 Format,Show/Hide,Outline Number,RibbonOutlineNumbers,REQUIRED,S38
+Format,Show/Hide,Project Summary Task,RibbonProjectSummaryTask,REQUIRED,S38
 Format,Show/Hide,Summary Tasks,RibbonSummaryTasks,REQUIRED,S38
 Format,Details,Work,RibbonUsageDetailWork,REQUIRED,S38
 Format,Details,Actual Work,RibbonUsageDetailActualWork,REQUIRED,S38
