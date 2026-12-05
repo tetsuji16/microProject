@@ -252,6 +252,10 @@ class RespectLinksServiceTest {
 					long required = Duration.millis(lag) == 0L ? predecessorAnchor
 						: Duration.isElapsed(lag) ? predecessorAnchor + Duration.millis(lag)
 						: dependency.getEffectiveWorkCalendar().add(predecessorAnchor, lag, useSooner);
+					// SF bounds a finish, so a boundary on the start of a working period is the end of the
+					// previous one: a successor finishing there has not finished before its predecessor starts.
+					if (kind == DependencyType.Kind.SF && !Duration.isElapsed(lag))
+						required = dependency.getEffectiveWorkCalendar().adjustInsideCalendar(required, true);
 					if (Duration.isElapsed(lag)) {
 						assertEquals(4L * hour, Duration.millis(lag));
 						assertEquals(lag, dependency.getLeadValue());
