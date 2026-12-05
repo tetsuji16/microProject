@@ -42,6 +42,27 @@ class GanttRendererVisibilityTest {
 	}
 
 	@Test
+	void restoreClipResetsAnUnclippedGraphicsSoLaterAnnotationsAreNotNarrowed() {
+		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(100, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g2 = image.createGraphics();
+		try {
+			assertEquals(null, g2.getClip());
+			java.awt.Shape saved = g2.getClip();
+			g2.clipRect(10, 10, 20, 20);
+			GanttRenderer.restoreClip(g2, saved);
+			assertEquals(null, g2.getClip());
+
+			g2.clipRect(0, 0, 50, 50);
+			saved = g2.getClip();
+			g2.clipRect(10, 10, 20, 20);
+			GanttRenderer.restoreClip(g2, saved);
+			assertEquals(new Rectangle(0, 0, 50, 50), g2.getClipBounds());
+		} finally {
+			g2.dispose();
+		}
+	}
+
+	@Test
 	void progressLineEndUsesTheLastIncludedRowHeightNotTheTrailingRow() {
 		RowHeights heights = new RowHeights(24, 5);
 		heights.setRowHeight(4, 100);
