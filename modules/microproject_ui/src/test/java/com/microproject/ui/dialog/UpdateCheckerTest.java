@@ -19,6 +19,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -153,7 +155,36 @@ class UpdateCheckerTest {
 		Thread check = UpdateChecker.checkInBackground(new GlobalPreferences(), true, updates);
 
 		assertNull(check);
+		awaitDeleted(leftover);
+	}
+
+	@Test
+	void leftoverCleanupIsHandedOffInsteadOfRunningOnTheCallingThread() throws Exception {
+		Path updates = Files.createDirectories(temporaryDirectory.resolve("updates"));
+		Path leftover = Files.createFile(updates.resolve("microProject-update-old.msi"));
+		List<Runnable> handedOff = new ArrayList<>();
+
+		Thread check = UpdateChecker.checkInBackground(new GlobalPreferences(), true, updates, () -> true,
+			handedOff::add);
+
+		assertNull(check);
+		assertTrue(Files.exists(leftover), "the calling thread (the EDT at startup) must not list or delete files");
+		assertEquals(1, handedOff.size(), "the cleanup must be handed to the background executor");
+		handedOff.get(0).run();
 		assertFalse(Files.exists(leftover));
+	}
+
+	@Test
+	void productionCleanupRunsOnABackgroundDaemonThread() throws Exception {
+		Thread caller = Thread.currentThread();
+		Thread[] runner = new Thread[1];
+
+		Thread cleanup = UpdateChecker.startBackgroundCleanup(() -> runner[0] = Thread.currentThread());
+		cleanup.join(5000);
+
+		assertFalse(cleanup.isAlive());
+		assertTrue(cleanup.isDaemon(), "the cleanup thread must not keep the application alive");
+		assertTrue(runner[0] == cleanup && runner[0] != caller, "the cleanup must run on the started thread");
 	}
 
 	@Test
@@ -164,7 +195,7 @@ class UpdateCheckerTest {
 		Thread check = UpdateChecker.checkInBackground(new GlobalPreferences(), false, updates, () -> false);
 
 		assertNull(check, "a runtime image without java.net.http must not start an update check");
-		assertFalse(Files.exists(leftover), "leftover cleanup must still run without the HTTP transport");
+		awaitDeleted(leftover); // leftover cleanup must still run without the HTTP transport
 	}
 
 	@Test
@@ -237,4 +268,11 @@ class UpdateCheckerTest {
 	private URI endpoint(String path) throws Exception {
 			return URI.create("http://localhost:" + server.getAddress().getPort() + path);
 		}
+
+	private static void awaitDeleted(Path path) throws InterruptedException {
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		while (Files.exists(path) && System.nanoTime() < deadline)
+			Thread.sleep(10);
+		assertFalse(Files.exists(path), "the background cleanup must delete " + path.getFileName());
 	}
+}
