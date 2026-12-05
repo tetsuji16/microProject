@@ -134,6 +134,16 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 		return t[0];
 	}
 
+	private String scheduledStartFor(String typedDay) throws Exception {
+		String[] t = new String[1];
+		onEdt(() -> {
+			long typed = DAY.parse(typedDay).getTime();
+			long entered = com.microproject.options.CalendarOption.getInstance().makeValidStart(typed, false);
+			t[0] = DAY.format(new Date(project.getEffectiveWorkCalendar().adjustInsideCalendar(entered, false)));
+		});
+		return t[0];
+	}
+
 	private int taskCount() throws Exception {
 		int[] n = new int[1];
 		onEdt(() -> {
