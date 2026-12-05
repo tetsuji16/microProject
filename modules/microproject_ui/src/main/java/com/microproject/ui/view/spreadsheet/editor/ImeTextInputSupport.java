@@ -25,6 +25,7 @@ import com.microproject.ui.frame.DocumentFrame;
 public final class ImeTextInputSupport {
 	public static final String COMPOSITION_PROPERTY = "microproject.input.composing";
 	public static final String RECONVERT_ACTION_KEY = "spreadsheet.imeReconvert";
+	public static final String RECONVERT_RELEASE_ACTION_KEY = "spreadsheet.imeReconvertRelease";
 	/**
 	 * {@code REQUESTED} means the request was passed on, not that text changed; on
 	 * Windows an IME may still decline it, which is reported to the document later.
@@ -68,44 +69,52 @@ public final class ImeTextInputSupport {
 	public static final class ConvertKeyTracker {
 		private boolean pressDelivered;
 
+		/** Records that the press was delivered and handled. */
+		public void pressDelivered() {
+			pressDelivered = true;
+		}
+
+		/** True when a release arrives whose press was not delivered; resets the state either way. */
+		public boolean releaseWithoutPress() {
+			boolean missed = !pressDelivered;
+			pressDelivered = false;
+			return missed;
+		}
+
 		/** Feeds every key event of one component; true when this is a release whose press was not delivered. */
 		public boolean releaseWithoutPress(KeyEvent event) {
 			if (event == null || event.getKeyCode() != KeyEvent.VK_CONVERT)
 				return false;
 			if (event.getID() == KeyEvent.KEY_PRESSED) {
-				pressDelivered = true;
+				pressDelivered();
 				return false;
 			}
 			if (event.getID() != KeyEvent.KEY_RELEASED)
 				return false;
-			boolean missed = !pressDelivered && !event.isControlDown() && !event.isAltDown() && !event.isMetaDown();
-			pressDelivered = false;
-			return missed;
+			boolean unmodified = !event.isControlDown() && !event.isAltDown() && !event.isMetaDown();
+			boolean missed = releaseWithoutPress();
+			return missed && unmodified;
 		}
 	}
-
-	private static final String CONVERT_TRACKER_KEY = "microproject.input.convertKeyListener";
 
 	/** Installs only an editor-local Convert binding; no document-wide key is consumed. */
 	public static void installReconversionAction(JComponent editor) {
 		if (editor == null) return;
-		if (editor.getClientProperty(CONVERT_TRACKER_KEY) == null) {
-			ConvertKeyTracker tracker = new ConvertKeyTracker();
-			editor.putClientProperty(CONVERT_TRACKER_KEY, tracker);
-			editor.addKeyListener(new java.awt.event.KeyAdapter() {
-				@Override public void keyPressed(KeyEvent event) {
-					tracker.releaseWithoutPress(event);
-				}
-				@Override public void keyReleased(KeyEvent event) {
-					if (tracker.releaseWithoutPress(event) && !isCompositionActive(editor))
-						requestReconversion(editor);
-				}
-			});
-		}
+		ConvertKeyTracker tracker = new ConvertKeyTracker();
+		KeyStroke release = KeyStroke.getKeyStroke(KeyEvent.VK_CONVERT, 0, true);
+		editor.getInputMap(JComponent.WHEN_FOCUSED).put(release, RECONVERT_RELEASE_ACTION_KEY);
+		editor.getActionMap().put(RECONVERT_RELEASE_ACTION_KEY, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				if (tracker.releaseWithoutPress() && !isCompositionActive(editor))
+					requestReconversion(editor);
+			}
+		});
 		editor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_CONVERT, 0), RECONVERT_ACTION_KEY);
 		editor.getActionMap().put(RECONVERT_ACTION_KEY, new AbstractAction() {
 			private static final long serialVersionUID = 1L;
 			@Override public void actionPerformed(ActionEvent event) {
+				tracker.pressDelivered();
 				requestReconversion(editor);
 			}
 		});
