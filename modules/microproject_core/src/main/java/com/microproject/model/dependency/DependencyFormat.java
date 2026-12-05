@@ -34,6 +34,7 @@ import com.microproject.association.AssociationFormat;
 import com.microproject.association.AssociationFormatParameters;
 import com.microproject.configuration.Settings;
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
@@ -87,7 +88,8 @@ public class DependencyFormat extends AssociationFormat {
 		if (durationPart.length() == 0) { // if a duration was entered, use it, otherwise 0
 			duration = Duration.ZERO;
 		} else {
-			duration = (Duration) DurationFormat.getInstance().parseObject(string, pos);
+			duration = (Duration) DurationFormat.getProjectInstance().parseObject(string, pos,
+				durationDefaults(parameters.getThisObject()));
 			if (duration == null)
 				throw new ParseException(getErrorMessage(string), pos.getIndex());
 		}
@@ -121,7 +123,8 @@ public class DependencyFormat extends AssociationFormat {
 
 		Duration duration = new Duration(dependency.getLag()); // use duration format to format duration
 		if (hasLag) {
-			details.append(DurationFormat.getSignedInstance().format(duration));
+			details.append(((DurationFormat) DurationFormat.getSignedInstance()).format(duration, new StringBuffer(),
+				new FieldPosition(0), durationDefaults(task)));
 		}
 		if (details.length() != 0) {
 			if (parameters.isEncloseInBrackets())
@@ -131,6 +134,15 @@ public class DependencyFormat extends AssociationFormat {
 				string.append(Settings.RIGHT_BRACKET);
 		}
 		return string;
+	}
+
+	/**
+	 * Lags are shown and entered in the owning project's day length, as in the dependency dialog. The
+	 * defaults are resolved from the task each time, so a project's changed day length is used at once.
+	 * Without a project, null keeps the application-wide setting.
+	 */
+	private static DurationDefaults durationDefaults(Object task) {
+		return task instanceof Task owner && owner.getProject() != null ? owner.getProject().getDurationDefaults() : null;
 	}
 
 	protected Collection<Task> getContainer(boolean left) {
