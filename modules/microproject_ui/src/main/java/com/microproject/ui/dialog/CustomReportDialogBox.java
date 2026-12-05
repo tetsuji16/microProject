@@ -68,6 +68,9 @@ import org.jfree.data.gantt.TaskSeries;
 import org.jfree.data.gantt.TaskSeriesCollection;
 
 import com.microproject.configuration.Configuration;
+import com.microproject.datatype.DurationDefaults;
+import com.microproject.datatype.DurationFormat;
+import com.microproject.datatype.Money;
 import com.microproject.field.Field;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.schedule.ScheduleEvent;
@@ -229,6 +232,16 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		columns.setSelectedIndices(indices);
 	}
 
+	/**
+	 * Summary line under the preview. Cost and work use the same formatting as the sheet cells:
+	 * the preferred currency, and the project's day length and work unit (issue #1851).
+	 */
+	static String summaryText(int taskCount, double totalCost, long totalWorkMillis, DurationDefaults defaults) {
+		String cost = Money.formatCurrency(totalCost, false);
+		String work = DurationFormat.formatWork(totalWorkMillis, defaults);
+		return taskCount + " tasks  |  Cost: " + cost + "  |  Work: " + work;
+	}
+
 	private void generate() {
 		List<Field> selected = columns.getSelectedValuesList();
 		if (selected.isEmpty()) {
@@ -269,7 +282,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		int[] widths = reportColumns.stream().mapToInt(field -> Math.max(60, field.getColumnWidth())).toArray();
 		reportModel = new ReportModel(t("report.title"), reportColumns, reportRows, widths,
 			grouped ? 0 : -1, groupKeys, project.getName(), false, false, false);
-		summary.setText(tasks.size() + " tasks  |  Cost: " + String.format(Locale.getDefault(), "%,.2f", totalCost) + "  |  Work: " + totalWork);
+		summary.setText(summaryText(tasks.size(), totalCost, totalWork, project.getDurationDefaults()));
 		if (selectedTemplate == ReportTemplate.CHART) {
 			chartPreview.setChart(createWorkChart(tasks));
 			showChartPreview();
