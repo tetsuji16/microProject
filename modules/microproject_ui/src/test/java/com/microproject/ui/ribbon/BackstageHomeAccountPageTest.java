@@ -78,7 +78,9 @@ class BackstageHomeAccountPageTest {
 			assertEquals(1, recent.size());
 			assertEquals(entry, recent.valueAt(0));
 			assertTrue(recent.renderedText().contains("Roadmap.mpo"), recent.renderedText());
-			assertTrue(recent.renderedText().contains("Modified"), recent.renderedText());
+			// The stub label supplies the text; the key name "lastModified" must not satisfy this check.
+			assertTrue(recent.renderedText().contains("Edited on "), recent.renderedText());
+			assertFalse(recent.renderedText().contains("{0}"), "the modified date must replace the placeholder");
 			recent.activate();
 			assertEquals(List.of(entry), opened, "a recent row uses the shared open action");
 			for (String text : texts(page))
@@ -184,6 +186,7 @@ class BackstageHomeAccountPageTest {
 	}
 
 	private static String label(String key) {
+		if (key.endsWith(".lastModified")) return "Edited on {0}";
 		return key.substring(key.lastIndexOf('.') + 1).replace("theme.light", "Light").replace("theme.dark", "Dark");
 	}
 
