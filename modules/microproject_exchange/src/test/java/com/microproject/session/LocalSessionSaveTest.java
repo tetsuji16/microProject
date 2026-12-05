@@ -36,8 +36,8 @@ import com.microproject.util.UiDispatcher;
 import com.microproject.util.UiServices;
 
 /**
- * Integration coverage for LocalSession POD persistence.  This test belongs to
- * exchange because POD serialization requires Serializer and MicrosoftImporter,
+ * Integration coverage for LocalSession MPO persistence.  This test belongs to
+ * exchange because MPO serialization requires Serializer and MicrosoftImporter,
  * both of which are supplied by that module through its provider service.
  */
 class LocalSessionSaveTest {

@@ -90,7 +90,7 @@ public class MpxTaskConverter {
 
 		task.setCreated(MpxDates.toDate(mpxTask.getCreateDate()));
 		task.setDeadline(toLong(mpxTask.getDeadline()));
-		task.setLevelingDelay(toLong(mpxTask.getLevelingDelay()));
+		task.setLevelingDelay(MpxUtils.toMillis(mpxTask.getLevelingDelay(), MpxUtils.timeUnitDefaults(state.getMpxProjectFile())));
 		task.setRecurringTask(mpxTask.getRecurring());
 		task.setLevelingCanSplit(!mpxTask.getRecurring() && mpxTask.getLevelingCanSplit());
 		task.setLevelAssignments(mpxTask.getLevelAssignments());
@@ -197,7 +197,4 @@ public class MpxTaskConverter {
 		return percentage == null ? 0.0 : percentage.doubleValue() / 100.0;
 	}
 
-	private static long toLong(Duration d) {
-		return MpxUtils.toMillis(d);
-	}
 }
