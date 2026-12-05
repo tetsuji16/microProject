@@ -43,6 +43,7 @@ final class WindowsImeReconversion {
 	private static final long MSG_MESSAGE_OFFSET = 8;
 	/** RECONVERTSTRING: eight DWORDs followed by the UTF-16 string. */
 	private static final int RECONVERT_HEADER_SIZE = 32;
+	/** Settle window for the message hook, the IMM32 call and a visible composition. */
 	private static final int REQUEST_TIMEOUT_MILLIS = 2000;
 
 	private record Request(JTextComponent editor, String text, int start, int end, Runnable onFailure, Timer timeout) { }
@@ -91,9 +92,15 @@ final class WindowsImeReconversion {
 		Timer timeout = new Timer(REQUEST_TIMEOUT_MILLIS, null);
 		timeout.setRepeats(false);
 		Request request = new Request(editor, text, start, end, onFailure, timeout);
-		timeout.addActionListener(event -> finish(request, true));
+		// The timeout is also the settle window: an IME that accepted the request
+		// must still be composing when it expires.  A request that produced no
+		// visible composition is reported instead of doing nothing (#1826).
+		timeout.addActionListener(event -> {
+			CancelGuard guard = activeGuard;
+			finish(request, guard == null || !guard.isComposing());
+		});
 		pending.set(request);
-		activeGuard = new CancelGuard(editor, text, start, end);
+		activeGuard = new CancelGuard(editor, text, start, end, () -> finish(request, false), () -> finish(request, true));
 		editor.addInputMethodListener(activeGuard);
 		try {
 			long focus = focusedWindowOfThisProcess();
@@ -167,7 +174,12 @@ final class WindowsImeReconversion {
 					message.set(ValueLayout.JAVA_INT, MSG_MESSAGE_OFFSET, WM_NULL);
 					boolean started = startOnToolkitThread(request, message.get(ValueLayout.JAVA_LONG, 0));
 					unhook();
-					SwingUtilities.invokeLater(() -> finish(request, !started));
+					// A TRUE result only means the IME accepted the request; the
+					// composition is proven by its InputMethodEvent. Keep the timeout
+					// armed until CancelGuard sees that event, so a silent decline is
+					// still reported instead of doing nothing (#1826).
+					if (!started)
+						SwingUtilities.invokeLater(() -> finish(request, true));
 				}
 			}
 		} catch (Throwable failure) {
@@ -223,25 +235,46 @@ final class WindowsImeReconversion {
 	 * Microsoft IME commits the original text when reconversion is cancelled, but
 	 * the composition has already replaced the selection, so an IME that just ends
 	 * the composition would otherwise lose the cell's text.
+	 * <p>
+	 * The guard also decides whether the request did anything.  A composition that
+	 * is still open when the request settles, or a commit that changed the text, is
+	 * a reconversion.  A composition the IME drops, or a commit that writes the
+	 * original text back, is a silent decline and is reported (#1826).
 	 */
 	static final class CancelGuard implements InputMethodListener {
 		private final JTextComponent editor;
 		private final String text;
 		private final int start;
 		private final int end;
+		private final Runnable onReconverted;
+		private final Runnable onDeclined;
 		private boolean composing;
 
-		CancelGuard(JTextComponent editor, String text, int start, int end) {
+		CancelGuard(JTextComponent editor, String text, int start, int end, Runnable onReconverted, Runnable onDeclined) {
 			this.editor = editor;
 			this.text = text;
 			this.start = start;
 			this.end = end;
+			this.onReconverted = onReconverted;
+			this.onDeclined = onDeclined;
+		}
+
+		/** True while the IME is showing a composition for this request. */
+		boolean isComposing() {
+			return composing;
 		}
 
 		@Override
 		public void inputMethodTextChanged(InputMethodEvent event) {
 			if (event.getCommittedCharacterCount() > 0) {
 				editor.removeInputMethodListener(this);
+				// Listeners run before the editor applies the event, so the committed
+				// text is only readable afterwards.  Committing the original text back
+				// is a silent decline, not a reconversion (#1826).
+				SwingUtilities.invokeLater(() -> {
+					if (!text.equals(editor.getText()))
+						onReconverted.run();
+				});
 			} else if (ImeTextInputSupport.isComposing(event)) {
 				composing = true;
 			} else if (composing) {
@@ -251,6 +284,8 @@ final class WindowsImeReconversion {
 					editor.setText(text);
 					editor.select(start, end);
 				});
+				// The IME dropped the composition without committing anything.
+				onDeclined.run();
 			}
 		}
 
