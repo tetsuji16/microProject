@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
+
 /** Local Java util logging for recoverable application errors. */
 public class ErrorLogger {
 	private static final Logger logger = Logger.getLogger(ErrorLogger.class.getName());
@@ -35,18 +37,7 @@ public class ErrorLogger {
 				throwable = exception;
 			}
 		}
-		StringBuilder result = new StringBuilder();
-		result.append(throwable).append('\n');
-		for (StackTraceElement element : throwable.getStackTrace())
-			result.append("\tat ").append(element).append('\n');
-		Throwable cause = throwable.getCause();
-		while (cause != null) {
-			result.append("Caused by: ").append(cause).append('\n');
-			for (StackTraceElement element : cause.getStackTrace())
-				result.append("\tat ").append(element).append('\n');
-			cause = cause.getCause();
-		}
-		return result.toString();
+		return ExceptionUtils.getStackTrace(throwable);
 	}
 
 	public static synchronized void logOnce(String type, String message, Exception exception) {
