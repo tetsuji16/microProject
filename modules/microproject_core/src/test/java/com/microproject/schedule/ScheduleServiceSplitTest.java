@@ -28,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,8 +38,14 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.document.ObjectEvent;
 
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourceLevelingService;
@@ -545,6 +553,82 @@ class ScheduleServiceSplitTest {
 			"clearing leveling must retain the gap that now has manual ownership");
 		assertEquals(1, task.getManualTaskSplitIntervals().size());
 		assertTrue(task.getLevelingTaskSplitIntervals().isEmpty());
+	}
+
+	@Test
+	void samePositionSplitGapUsesTheEffectiveCalendarsWorkingDay() throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		ResourcePool resourcePool = ResourcePool.createRourcePool("split-gap-six-hour-day", undoController);
+		Project project = Project.createProject(resourcePool, undoController);
+		project.initialize(false, false);
+		DurationDefaults defaults = new DurationDefaults(360.0D, 1800.0D, 20.0D,
+			TimeUnit.HOURS, TimeUnit.HOURS);
+		project.setDurationDefaults(defaults);
+		WorkingCalendar calendar = WorkingCalendar.getInstanceBasedOn(project.getWorkCalendar());
+		calendar.setName("split six-hour day");
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(9), WorkingHours.hourTime(15));
+		WorkDay working = new WorkDay();
+		working.setWorkingHours(hours);
+		calendar.setWeekDays(working);
+		WorkDay nonWorking = new WorkDay();
+		nonWorking.getWorkingHours().setNonWorking();
+		calendar.setWeekends(nonWorking);
+		calendar.invalidate();
+		long start = LocalDateTime.of(2030, 6, 3, 9, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		NormalTask task = new NormalTask(project);
+		project.connectTask(task);
+		task.setWorkCalendar(calendar);
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(Duration.getInstance(3.0D, TimeUnit.DAYS, defaults));
+		project.recalculate();
+		long originalEnd = task.getEnd();
+		undoController.discardAllEdits();
+		long sixHours = 6L * 60L * 60L * 1000L;
+		long oneWorkingDay = 24L * 60L * 60L * 1000L;
+		assertEquals(sixHours, task.getEffectiveWorkCalendar().getConcreteInstance().getWorkDay(start).getDuration(),
+			"fixture must schedule on a six-hour working day");
+
+		assertTrue(ScheduleService.getInstance().split(this, task, task.getStart(), task.getStart(),
+			undoController.getEditSupport()));
+		assertEquals(List.of(new com.microproject.model.task.TaskSplitInterval(0L, oneWorkingDay)),
+			task.getTaskSplitIntervals(),
+			"a click-size split on a six-hour day must cover exactly one six-hour working day, not eight hours");
+		assertEquals(originalEnd + oneWorkingDay, task.getEnd());
+
+		undoController.undo();
+		assertTrue(task.getTaskSplitIntervals().isEmpty());
+		assertEquals(originalEnd, task.getEnd());
+		undoController.redo();
+		assertEquals(List.of(new com.microproject.model.task.TaskSplitInterval(0L, oneWorkingDay)),
+			task.getTaskSplitIntervals());
+		assertEquals(originalEnd + oneWorkingDay, task.getEnd());
+	}
+
+	@Test
+	void samePositionSplitGapStaysEightHoursOnTheDefaultCalendar() throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		ResourcePool resourcePool = ResourcePool.createRourcePool("split-gap-eight-hour-day", undoController);
+		Project project = Project.createProject(resourcePool, undoController);
+		project.initialize(false, false);
+		long start = LocalDateTime.of(2030, 6, 3, 8, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		NormalTask task = new NormalTask(project);
+		project.connectTask(task);
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(3L * CalendarOption.getInstance().getMillisPerDay());
+		project.recalculate();
+		long originalEnd = task.getEnd();
+		long oneWorkingDay = 24L * 60L * 60L * 1000L;
+
+		assertTrue(ScheduleService.getInstance().split(this, task, task.getStart(), task.getStart(),
+			undoController.getEditSupport()));
+		assertEquals(List.of(new com.microproject.model.task.TaskSplitInterval(0L, oneWorkingDay)),
+			task.getTaskSplitIntervals(), "a click-size split on an eight-hour day must cover one working day");
+		assertEquals(originalEnd + oneWorkingDay, task.getEnd());
 	}
 
 	private List<String> taskIntervals(NormalTask task) {
