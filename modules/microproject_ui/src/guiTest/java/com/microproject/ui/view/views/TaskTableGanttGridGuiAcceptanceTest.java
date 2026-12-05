@@ -2121,6 +2121,107 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		});
 	}
 
+	/**
+	 * Issue #1896: Microsoft documents Shift+click as selecting the adjacent
+	 * tasks from the first selected task to the clicked task. Reversing the
+	 * Shift direction in the Gantt, or continuing from the row header, must keep
+	 * the first clicked task as the anchor without editing the plan.
+	 * Source: https://support.microsoft.com/en-us/office/select-tasks-or-resources-in-project
+	 */
+	@Test
+	void calendarWhitespaceShiftRangeKeepsItsAnchorWhenReversed() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(3);
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> {
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			frame.toFront();
+			frame.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> frame.isActive(), "reversed Shift range test frame did not become active");
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.gantt.isShowing(),
+			"task table or Gantt was not visible for the reversed Shift range");
+		robot.delay(250);
+
+		AtomicReference<UndoSnapshot> undoBeforeSelection = new AtomicReference<>();
+		AtomicReference<List<TaskSnapshot>> tasksBeforeSelection = new AtomicReference<>();
+		Point chartLocation = new Point();
+		Rectangle visibleChart = new Rectangle();
+		int rowHeight = fixture.gantt.getRowHeight();
+		SwingUtilities.invokeAndWait(() -> {
+			undoBeforeSelection.set(UndoSnapshot.capture(fixture.project));
+			tasksBeforeSelection.set(TaskSnapshot.capture(fixture.project));
+			chartLocation.setLocation(fixture.gantt.getLocationOnScreen());
+			visibleChart.setBounds(fixture.gantt.getVisibleRect());
+		});
+		List<TaskSnapshot> tasks = tasksBeforeSelection.get();
+		Set<Long> bc = Set.of(tasks.get(1).uniqueId(), tasks.get(2).uniqueId());
+		int x = chartLocation.x + visibleChart.x + visibleChart.width - 12;
+		java.util.function.IntUnaryOperator rowY = row -> chartLocation.y + row * rowHeight + rowHeight - 3;
+
+		robot.mouseMove(x, rowY.applyAsInt(1));
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectedRow() == 1 && fixture.sheet.getSelectedRowCount() == 1,
+			"calendar whitespace click on B did not select B");
+		robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+		try {
+			robot.mouseMove(x, rowY.applyAsInt(0));
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectedRowCount() == 2
+					&& fixture.sheet.getSelectionModel().isSelectedIndex(0),
+				"Shift+click on A did not extend the range upward");
+			robot.mouseMove(x, rowY.applyAsInt(2));
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectionModel().isSelectedIndex(2),
+				"Shift+click on C did not extend the range downward");
+			robot.delay(100);
+			SwingUtilities.invokeAndWait(() -> assertRangeSelection(fixture, Set.of(1, 2), bc,
+				"reversing a Gantt Shift range must keep B as its anchor"));
+
+			SpreadSheetRowHeader rowHeader = fixture.sheet.getRowHeader();
+			Point firstHeaderPoint = screenCenter(rowHeader, rowHeader.getCellRect(0, 0, true));
+			robot.mouseMove(firstHeaderPoint.x, firstHeaderPoint.y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectionModel().isSelectedIndex(0),
+				"row-header Shift+click on A did not extend the range");
+			robot.delay(100);
+			SwingUtilities.invokeAndWait(() -> assertRangeSelection(fixture, Set.of(0, 1),
+				Set.of(tasks.get(0).uniqueId(), tasks.get(1).uniqueId()),
+				"the row header must continue the Gantt range from anchor B"));
+			robot.mouseMove(x, rowY.applyAsInt(2));
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectionModel().isSelectedIndex(2),
+				"Gantt Shift+click on C after the row header did not extend the range");
+			robot.delay(100);
+			SwingUtilities.invokeAndWait(() -> {
+				assertRangeSelection(fixture, Set.of(1, 2), bc,
+					"crossing the row header and Gantt must keep B as the anchor");
+				assertEquals(tasksBeforeSelection.get(), TaskSnapshot.capture(fixture.project),
+					"selection gestures must preserve task IDs, names, start, duration, and progress");
+				assertEquals(undoBeforeSelection.get(), UndoSnapshot.capture(fixture.project),
+					"selection gestures must preserve the Undo/Redo edit list and available state");
+			});
+		} finally {
+			robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+		}
+	}
+
+	private static void assertRangeSelection(Fixture fixture, Set<Integer> rows, Set<Long> taskIds, String message) {
+		assertEquals(rows, java.util.Arrays.stream(fixture.sheet.getSelectedRows()).boxed()
+			.collect(java.util.stream.Collectors.toSet()), message);
+		assertEquals(rows, fixture.gantt.getHighlightedRows(), message + " (Gantt highlight)");
+		assertEquals(taskIds, fixture.sheet.getSelectedGraphicNodes().stream()
+			.map(node -> ((NormalTask) node.getNode().getImpl()).getUniqueId())
+			.collect(java.util.stream.Collectors.toSet()), message + " (task IDs)");
+	}
+
 	@Test
 	void taskCellCtrlClickAndVerticalDragRetainEverySelectedRow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");

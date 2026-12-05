@@ -91,21 +91,29 @@ public class SerializeUtil {
         return r;
     }
 
-    public static DataObject deserialize(SerializedDataObject sdata,Session session) throws IOException,ClassNotFoundException{
-    	ByteArrayInputStream bin=new ByteArrayInputStream(sdata.getSerialized());
-        ObjectInputStream in;
-		if (ZIP&&(sdata.getType()==DataObjectConstants.CALENDAR_TYPE||sdata.getType()==DataObjectConstants.ENTERPRISE_RESOURCE_TYPE||sdata.getType()==DataObjectConstants.RESOURCE_TYPE)){
-        	ZipInputStream zin=new ZipInputStream(bin);
-            zin.getNextEntry();
-            in=SafeObjectInput.create(zin);
-		} else in=SafeObjectInput.create(bin);
-        DataObject data=(DataObject)in.readObject();
-    	long stored = sdata.getUniqueId();
-    	long newId = (stored == 0 && session != null) ? session.getId() : stored;
-    	data.setUniqueId(newId);
+	public static DataObject deserialize(SerializedDataObject sdata,Session session) throws IOException,ClassNotFoundException{
+		DataObject data;
+		try (ByteArrayInputStream bin = new ByteArrayInputStream(sdata.getSerialized())) {
+			if (ZIP&&(sdata.getType()==DataObjectConstants.CALENDAR_TYPE||sdata.getType()==DataObjectConstants.ENTERPRISE_RESOURCE_TYPE||sdata.getType()==DataObjectConstants.RESOURCE_TYPE)){
+				try (ZipInputStream zin = new ZipInputStream(bin)) {
+					if (zin.getNextEntry() == null)
+						throw new IOException("Serialized " + sdata.getPrefix() + " data has no ZIP entry");
+					try (ObjectInputStream in = SafeObjectInput.create(zin)) {
+						data = (DataObject) in.readObject();
+					}
+				}
+			} else {
+				try (ObjectInputStream in = SafeObjectInput.create(bin)) {
+					data = (DataObject) in.readObject();
+				}
+			}
+		}
+		long stored = sdata.getUniqueId();
+		long newId = (stored == 0 && session != null) ? session.getId() : stored;
+		data.setUniqueId(newId);
 		if (sdata.getName() != null)
 			data.setName(sdata.getName());
-        return data;
-    }
+		return data;
+	}
 
 }

@@ -263,7 +263,7 @@ public final class BackstagePrintPage extends JPanel {
 	}
 
 	private static JButton link(String text, String name, Runnable action) {
-		JButton button = new JButton("<html><u>" + MarkupEscape.escape(text) + "</u></html>");
+		JButton button = new JButton("<html><u>" + MarkupEscape.escapeHtml(text) + "</u></html>");
 		button.setName(name);
 		button.setContentAreaFilled(false);
 		button.setBorderPainted(false);

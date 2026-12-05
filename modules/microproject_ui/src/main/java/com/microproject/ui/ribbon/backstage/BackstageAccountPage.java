@@ -187,7 +187,7 @@ public final class BackstageAccountPage extends JPanel {
 
 	private static String wrap(String value) {
 		if (value.isEmpty()) return "";
-		return "<html><div style='width:" + VALUE_WIDTH + "px'>" + MarkupEscape.escape(value) + "</div></html>";
+		return "<html><div style='width:" + VALUE_WIDTH + "px'>" + MarkupEscape.escapeHtml(value) + "</div></html>";
 	}
 
 	/** Product name label. */
