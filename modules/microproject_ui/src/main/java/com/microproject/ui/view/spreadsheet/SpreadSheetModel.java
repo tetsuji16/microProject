@@ -231,6 +231,33 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			committedValueListener.run();
 	}
 
+	/**
+	 * Clears one field of a node resolved before a multi-cell clear began. An earlier clear in the same
+	 * operation can hide or re-sort rows, so the write goes to the node and never to a re-read row (#1898).
+	 */
+	public void clearValueForNode(Node node, Field field) {
+		if (isReadOnly() || node == null || node.isVoid() || field == null || node instanceof ProjectSummaryRow)
+			return;
+		try {
+			if (node.getImpl() instanceof Task task) {
+				TaskFieldEditOutcomeHandler outcomeHandler = taskFieldEditOutcomeHandler;
+				TaskFieldEditOutcomeContext outcomeContext = outcomeHandler == null ? null : outcomeHandler.capture();
+				TaskCommandResult result = TaskCommandGateway.executeOnResolvedTask(this, node, field, "", this);
+				if (outcomeHandler != null)
+					outcomeHandler.publish(result, task, outcomeContext);
+				if (result.status() != TaskCommandResult.Status.CHANGED
+						&& result.status() != TaskCommandResult.Status.NO_CHANGE)
+					throw new IllegalStateException("Task field clear rejected: " + result.reason());
+			} else {
+				getCache().getModel().setFieldValue(field, node, this, "", fieldContext, NodeModel.NORMAL);
+			}
+		} catch (FieldParseException e) {
+			throw new RuntimeException(e);
+		}
+		if (committedValueListener != null)
+			committedValueListener.run();
+	}
+
 	private static void setProjectName(Project project, String name) {
 		project.setName(name);
 		project.setDirty(true);

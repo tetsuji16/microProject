@@ -25,6 +25,7 @@ package com.microproject.model.dependency;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -77,5 +78,35 @@ class DependencyFormatDayLengthTest {
 		assertEquals(2L * oneProjectDay, Duration.millis(parsed.getLag()),
 			"a lag typed in days must use the project's day length");
 		assertEquals(id + "FS+2 days", successor.getPredecessors());
+	}
+
+	/**
+	 * Issue #1955: display uses the row task's project, as parsing does (a typed id resolves only inside that
+	 * project), so a lag shown for a link to a project with another day length reads back as the same milliseconds.
+	 */
+	@Test
+	void lagRoundTripsAcrossProjectsWithDifferentDayLengths() throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		DurationDefaults sixHour = new DurationDefaults(360.0D, 1800.0D, 20.0D, TimeUnit.HOURS, TimeUnit.HOURS);
+		DurationDefaults eightHour = new DurationDefaults(480.0D, 2400.0D, 20.0D, TimeUnit.HOURS, TimeUnit.HOURS);
+		NormalTask predecessor = taskIn("lag-p1", undoController, sixHour, 1L);
+		NormalTask successor = taskIn("lag-p2", undoController, eightHour, 2L);
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS,
+			Duration.getInstance(2.0D, TimeUnit.DAYS, eightHour), this);
+		Dependency dependency = (Dependency) successor.getPredecessorList().iterator().next();
+		assertEquals(2L * 8L * HOUR, Duration.millis(dependency.getLag()));
+		assertEquals("1FS+2 days", successor.getPredecessors(), "display uses the row task's project day length");
+	}
+
+	private NormalTask taskIn(String name, DataFactoryUndoController undoController, DurationDefaults defaults, long id) {
+		ResourcePool resourcePool = ResourcePool.createRourcePool(name, undoController);
+		Project project = Project.createProject(resourcePool, undoController);
+		project.initialize(false, false);
+		project.setDurationDefaults(defaults);
+		NormalTask task = new NormalTask(project);
+		project.connectTask(task);
+		project.addToDefaultOutline(null, NodeFactory.getInstance().createNode(task));
+		task.setId(id);
+		return task;
 	}
 }
