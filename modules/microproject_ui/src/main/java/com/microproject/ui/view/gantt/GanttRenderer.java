@@ -1577,9 +1577,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 
 		int i0 = rowHeights.rowAt((int)clipBounds.getY());
-		int i1;
-		if (visibleBounds==null) i1 = rowHeights.rowAt((int)clipBounds.getMaxY()) + 1;
-		else i1 = rowHeights.rowAt((int)clipBounds.getMaxY());
+		// Screen and offline output share one range so a partial bottom row is painted in both.
+		int i1 = endRowExclusive(rowHeights, (int)clipBounds.getMaxY());
 
 		nodeList.clear();
 
@@ -1640,6 +1639,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	/** Restores a saved clip; a null clip (unclipped graphics) must be restored too, as clipRect only narrows. */
 	static void restoreClip(Graphics2D g2, Shape savedClip) {
 		g2.setClip(savedClip);
+	}
+
+	/** Exclusive end row for a paint range: the row containing {@code maxY}, plus one. */
+	static int endRowExclusive(RowHeights rowHeights, int maxY) {
+		return rowHeights.rowAt(maxY) + 1;
 	}
 
 	static int clampVisibleRow(int row, int rowCount) {
