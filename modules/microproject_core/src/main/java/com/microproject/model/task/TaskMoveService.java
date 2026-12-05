@@ -8,7 +8,6 @@ package com.microproject.model.task;
 import java.util.List;
 import java.util.Objects;
 
-import com.microproject.options.CalendarOption;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.schedule.ConstraintType;
 
@@ -27,6 +26,25 @@ public final class TaskMoveService {
 	/**
 	 * @param days working days to move; positive moves later, negative earlier
 	 */
+	/**
+	 * Moves a date by whole working days of the task's effective calendar. Each step uses the length of the
+	 * working day it crosses, so a six-hour day moves Monday 09:00 to Tuesday 09:00 and a week of
+	 * {@link #WEEK} days moves five working days, whatever the application-wide hours per day.
+	 */
+	static long moveWorkingDays(WorkCalendar calendar, long start, int days) {
+		long date = calendar.adjustInsideCalendar(start, false);
+		int step = days > 0 ? 1 : -1;
+		for (int moved = 0; moved != days; moved += step) {
+			// Forward, the day being left; backward, the working day just before the date.
+			long dayPoint = step > 0 ? date : calendar.add(date, -1L, true);
+			long dayLength = calendar.getConcreteInstance().getWorkDay(dayPoint).getDuration();
+			if (dayLength <= 0L)
+				throw new IllegalStateException("Working day has no working time at " + dayPoint);
+			date = calendar.adjustInsideCalendar(calendar.add(date, step * dayLength, false), false);
+		}
+		return date;
+	}
+
 	public Result moveByWorkingDays(Project project, List<? extends Task> tasks, int days) {
 		Objects.requireNonNull(project, "project");
 		Objects.requireNonNull(tasks, "tasks");
@@ -34,7 +52,6 @@ public final class TaskMoveService {
 			.filter(task -> !task.isWbsParent() && !task.isInactiveTask()).toList();
 		if (days == 0 || selected.isEmpty())
 			return new Result(0, ReversibleModelChange.unchanged());
-		long delta = (long) days * CalendarOption.getInstance().getMillisPerDay();
 		ProjectTaskSnapshot before = ProjectTaskSnapshot.capture(project);
 		long[] startsBefore = selected.stream().mapToLong(Task::getStart).toArray();
 		int[] constraintsBefore = selected.stream().mapToInt(Task::getConstraintType).toArray();
@@ -42,7 +59,7 @@ public final class TaskMoveService {
 			for (Task task : selected) {
 				WorkCalendar calendar = task.getEffectiveWorkCalendar();
 				long start = task.getStart();
-				long newStart = calendar.adjustInsideCalendar(calendar.add(start, delta, false), false);
+				long newStart = moveWorkingDays(calendar, start, days);
 				if (newStart <= 0L || newStart == start)
 					continue;
 				if (task.isManuallyScheduled()) {

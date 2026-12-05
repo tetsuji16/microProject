@@ -29,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.ObjectOutputStream;
 import java.util.Calendar;
 
 import org.junit.jupiter.api.Test;
@@ -59,6 +62,33 @@ class WorkingCalendarTest {
 		calendar.addCalendarTime(0L, CalendarOption.getInstance().getMillisPerDay());
 
 		assertTrue(calendar.isInvalid());
+	}
+
+	@Test
+	void failedSerializationRestoresTheBaseCalendar() throws Exception {
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+		calendar.addOrReplaceException(new FailingWorkDay(timestamp(2024, Calendar.JUNE, 4)));
+		WorkCalendar base = calendar.getBaseCalendar();
+		assertTrue(base != null, "the fixture must have a base calendar to restore");
+		ObjectOutputStream out = new ObjectOutputStream(new ByteArrayOutputStream());
+
+		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> out.writeObject(calendar));
+
+		assertEquals(base, calendar.getBaseCalendar(),
+			"a failed save must not leave the live calendar without its base");
+	}
+
+	/** A serializable member whose write fails so the calendar's writeObject aborts mid-save. */
+	private static final class FailingWorkDay extends WorkDay {
+		private static final long serialVersionUID = 1L;
+
+		FailingWorkDay(long start) {
+			super(start);
+		}
+
+		private void writeObject(ObjectOutputStream out) throws IOException {
+			throw new IOException("simulated write failure");
+		}
 	}
 
 	@Test

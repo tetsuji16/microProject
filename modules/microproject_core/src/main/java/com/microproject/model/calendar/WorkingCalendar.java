@@ -720,12 +720,15 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable 
 	String serializedName=""; // non transient version of name for serialization
 	private void writeObject(ObjectOutputStream s) throws IOException {
 		serializedName = getName();
+		WorkCalendar originalBase = baseCalendar;
 		if (baseCalendar == CalendarService.getInstance().getStandardInstance()) // don't serialize default base. treat it as null
 			baseCalendar = null;
-	    s.defaultWriteObject();
-	    hasKey.serialize(s);
-	    if (baseCalendar == null)
-	    	baseCalendar = CalendarService.getInstance().getStandardInstance(); // put it back so program will work
+		try {
+			s.defaultWriteObject();
+			hasKey.serialize(s);
+		} finally {
+			baseCalendar = originalBase; // restore even when the write fails mid-save
+		}
 	}
 	private void readObject(ObjectInputStream s) throws IOException, ClassNotFoundException  {
 	    s.defaultReadObject();

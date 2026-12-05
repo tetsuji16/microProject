@@ -34,6 +34,7 @@ import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.Reader;
 import java.nio.file.Files;
+import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -401,22 +402,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	}
 	private boolean saveWorkingHoursChanges(){
 	    try {
-	        WorkingHours hours=new WorkingHours();
-	        String startS,endS;
-	        for (int i=0;i<timeStart.length;i++){
-	            startS=timeStart[i].getText();
-	            endS=timeEnd[i].getText();
-	            if (startS!=null&&endS!=null&&startS.length()>0&&endS.length()>0){
-	                hours.setInterval(i,parseTime(startS),parseTime(endS));
-	            } else{
-	                if (startS.length()==0&&endS.length()==0)
-	                    break;
-	                else{
-					Alert.warn(Messages.getString("Message.badTimeFormat"),this); //$NON-NLS-1$
-					return false;
-	                }
-	            }
-	        }
+	        WorkingHours hours=parseWorkingHours(texts(timeStart),texts(timeEnd),hourFormat);
 		    CalendarService service=CalendarService.getInstance();
 		    WorkingCalendar wc=form.getCalendar();
 		    WorkingCalendar copy = wc.makeScratchCopy();
@@ -428,6 +414,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	        Alert.warn(Messages.getString("Message.badTimeIntervals"),this); //$NON-NLS-1$
 	        return false;
 	    } catch (ParseException e) {
+	        Alert.warn(Messages.getString("Message.badTimeFormat"),this); //$NON-NLS-1$
+	        return false;
+	    } catch (IllegalArgumentException e) {
 	        Alert.warn(Messages.getString("Message.badTimeFormat"),this); //$NON-NLS-1$
 	        return false;
 	    } catch (InvalidCalendarException e) {
@@ -532,6 +521,38 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		return hourFormat.format(cal.getTime());
 	}
 	private long parseTime(String s) throws ParseException {
+		return parseTime(s, hourFormat);
+	}
+
+	private static String[] texts(JTextField[] fields) {
+		String[] texts = new String[fields.length];
+		for (int i = 0; i < fields.length; i++)
+			texts[i] = fields[i].getText();
+		return texts;
+	}
+
+	/**
+	 * Parses the working-time rows in their visible order. Fully blank rows are
+	 * skipped so a gap in the middle does not discard the rows below it; a row
+	 * with only one side filled stays a bad-format error.
+	 */
+	static WorkingHours parseWorkingHours(String[] startTexts, String[] endTexts, DateFormat hourFormat)
+			throws ParseException, WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+		int interval = 0;
+		for (int i = 0; i < startTexts.length; i++) {
+			String startS = startTexts[i] == null ? "" : startTexts[i];
+			String endS = endTexts[i] == null ? "" : endTexts[i];
+			if (startS.isEmpty() && endS.isEmpty())
+				continue;
+			if (startS.isEmpty() || endS.isEmpty())
+				throw new IllegalArgumentException("Working time row needs both a start and an end");
+			hours.setInterval(interval++, parseTime(startS, hourFormat), parseTime(endS, hourFormat));
+		}
+		return hours;
+	}
+
+	static long parseTime(String s, DateFormat hourFormat) throws ParseException {
 		GregorianCalendar cal = DateTime.calendarInstance();;
 		cal.setTime(hourFormat.parse(s));
 	//	cal.roll(GregorianCalendar.HOUR_OF_DAY,true);
