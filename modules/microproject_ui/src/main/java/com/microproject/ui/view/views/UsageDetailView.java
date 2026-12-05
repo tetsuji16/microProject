@@ -293,6 +293,25 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			viewCache.getViewTransformer().setHideSummaryTasks(!visible);
 	}
 
+	public boolean supportsProjectSummaryTaskToggle() {
+		return taskUsage;
+	}
+
+	public boolean isProjectSummaryTaskVisible() {
+		return cache instanceof ViewNodeModelCache viewCache
+				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer
+				&& transformer.isShowProjectSummaryTask();
+	}
+
+	/** Shows or hides the project summary row; a display setting, so it is not an undoable edit. */
+	public void setProjectSummaryTaskVisible(boolean visible) {
+		if (cache instanceof ViewNodeModelCache viewCache
+				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer) {
+			transformer.setShowProjectSummaryTask(visible);
+			viewCache.update();
+		}
+	}
+
 	public TimeSpreadSheet getTimeSpreadSheet() {
 		return timeSpreadSheet;
 	}
@@ -437,6 +456,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		}
 		if (supportsSummaryTasksToggle())
 			setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
+		if (supportsProjectSummaryTaskToggle())
+			setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
 		restoreDividerLocation(ws.dividerLocation);
 	}
 	public WorkspaceSetting createWorkspace(int context) {
@@ -454,6 +475,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		ws.dividerLocation = getDividerLocation();
 		if (supportsSummaryTasksToggle())
 			ws.summaryTasksVisible = Boolean.valueOf(isSummaryTasksVisible());
+		if (supportsProjectSummaryTaskToggle())
+			ws.projectSummaryTaskVisible = Boolean.valueOf(isProjectSummaryTaskVisible());
 		return ws;
 	}
 
@@ -466,11 +489,19 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		int dividerLocation;
 		// Hide Summary Tasks switch of Task Usage; null in workspaces saved before it existed (summary tasks stay visible).
 		Boolean summaryTasksVisible;
+		// Project summary row switch; null in workspaces saved before it existed (row hidden).
+		Boolean projectSummaryTaskVisible;
 		public Boolean getSummaryTasksVisible() {
 			return summaryTasksVisible;
 		}
 		public void setSummaryTasksVisible(Boolean summaryTasksVisible) {
 			this.summaryTasksVisible = summaryTasksVisible;
+		}
+		public Boolean getProjectSummaryTaskVisible() {
+			return projectSummaryTaskVisible;
+		}
+		public void setProjectSummaryTaskVisible(Boolean projectSummaryTaskVisible) {
+			this.projectSummaryTaskVisible = projectSummaryTaskVisible;
 		}
 		public WorkspaceSetting getSpreadSheet() {
 			return spreadSheet;

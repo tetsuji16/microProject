@@ -64,7 +64,7 @@ public class MpxDependencyConverter {
 		if (unit == org.mpxj.TimeUnit.ELAPSED_PERCENT) {
 			return com.microproject.datatype.Duration.getInstance(mpxLag.getDuration() / 100.0, com.microproject.datatype.TimeUnit.ELAPSED_PERCENT);
 		}
-		return defaults == null ? MpxUtils.toMillis(mpxLag) : MpxUtils.toMillis(mpxLag, defaults);
+		return MpxUtils.toMillis(mpxLag, defaults == null ? MpxUtils.timeUnitDefaults(null) : defaults);
 	}
 
 	public Dependency from(org.mpxj.Relation mpxRelation, MpxImportState state) {
