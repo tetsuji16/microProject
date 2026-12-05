@@ -368,6 +368,12 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		java.awt.im.InputContext context = sheets[0].getInputContext();
 		boolean wasOpen = context.isCompositionEnabled();
 		context.setCompositionEnabled(false);
+		KEY_TRACE.clear();
+		java.awt.event.AWTEventListener keyTracer = event -> {
+			if (event instanceof KeyEvent key)
+				KEY_TRACE.add(KeyEvent.getKeyText(key.getKeyCode()) + "/" + key.getID() + (key.isConsumed() ? "/consumed" : ""));
+		};
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(keyTracer, java.awt.AWTEvent.KEY_EVENT_MASK);
 		try {
 			// The desktop decides the oracle by the result of the physical request, not by the
 			// keyboard layout alone: a host can expose a Japanese layout whose IME declines the
@@ -407,6 +413,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> assertEquals(RECONVERSION_TEXT, task.getName(), "cancelling after unsupported reconversion changed the model"));
 			Files.writeString(evidence, "unsupported: both routes kept " + RECONVERSION_TEXT + System.lineSeparator());
 		} finally {
+			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(keyTracer);
 			context.setCompositionEnabled(wasOpen);
 		}
 	}
@@ -532,6 +539,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	}
 
 	private static final String RECONVERSION_TEXT = "東京";
+	/** Keys the AWT delivered after the Convert request, so a swallowed key is distinguishable from a lost request. */
+	private static final List<String> KEY_TRACE = java.util.Collections.synchronizedList(new ArrayList<>());
 
 	private static void assertImeReconversionJourney(Robot robot, NormalTask task, SpreadSheet sheet, int[] cell, Rectangle bounds,
 			List<String> candidates) throws Exception {
@@ -621,7 +630,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			+ "; japaneseIme=" + com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isJapaneseImeActive()
 			+ "; compositionEnabled=" + sheet.getInputContext().isCompositionEnabled()
 			+ "; editing=" + sheet.isEditing()
-			+ "; status='" + statusMessage(document) + "'");
+			+ "; status='" + statusMessage(document) + "'"
+			+ "; keysSeenByAwt=" + KEY_TRACE);
 	}
 
 	private static void awaitComposition(boolean active, String failure) throws Exception {
