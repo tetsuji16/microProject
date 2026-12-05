@@ -110,6 +110,7 @@ import com.microproject.configuration.FieldDictionary;
 import com.microproject.configuration.Settings;
 import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.application.ProjectLoadWorkflow;
+import com.microproject.application.ProjectFilePolicies;
 import com.microproject.application.ProjectPortCoordinator;
 import com.microproject.application.ProjectArtifactLifecycleCoordinator;
 import com.microproject.application.RecentProjectStore;
@@ -637,24 +638,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return false;
 		}
 		// Refresh is initiated on the EDT.  The generic synchronous save job
-		// waits for Swing callbacks and therefore deadlocks here.  MPO children
-		// can be written atomically without scheduling a nested Swing job.
-		if (FileHelper.isMpoFile(fileName)) {
-			var result = new ProjectPortCoordinator().saveProject(
-					LocalSession.MPO_PROJECT_IMPORTER, child, Path.of(fileName));
-			if (!result.succeeded()) {
-				logger.warning("Unable to save linked MPO project: " + result.diagnostics());
-				Alert.warn("The linked project could not be saved. Refresh was cancelled and its in-memory edits were retained.");
-				return false;
-			}
-			return true;
+		// waits for Swing callbacks and therefore deadlocks here, so no child is
+		// saved through it.  Writable formats (MPO, MSPDI XML) are written directly
+		// through the port, which schedules no nested Swing job.  Formats that
+		// cannot be saved in place (POD, MPP, workbook exports) are reachable here
+		// because such a child can be edited while open; refuse rather than hang.
+		if (ProjectFilePolicies.requiresSaveAs(fileName)) {
+			Alert.warn("The linked project is in a format that cannot be saved in place. Save it as an MPO file first. Refresh was cancelled and its in-memory edits were retained.");
+			return false;
 		}
-		SaveOptions options = new SaveOptions();
-		options.setLocal(child.isLocal());
-		options.setFileName(fileName);
-		options.setSync(true);
-		ProjectFactory.getInstance().saveProject(child, options);
-		if (child.needsSaving()) {
+		var result = new ProjectPortCoordinator().saveProject(
+				ProjectFilePolicies.resolveSaveImporter(fileName), child, Path.of(fileName));
+		if (!result.succeeded()) {
+			logger.warning("Unable to save linked project: " + result.diagnostics());
 			Alert.warn("The linked project could not be saved. Refresh was cancelled and its in-memory edits were retained.");
 			return false;
 		}
