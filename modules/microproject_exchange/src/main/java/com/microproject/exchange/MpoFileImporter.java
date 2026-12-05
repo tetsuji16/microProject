@@ -75,6 +75,7 @@ import com.microproject.model.calendar.WorkWeek;
 import com.microproject.model.calendar.WorkWeekPeriod;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.calendar.WorkingHours;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.snapshot.Snapshottable;
@@ -132,6 +133,8 @@ public class MpoFileImporter extends FileImporter {
 		static final String PERT_MANUAL_POSITIONS_ENTRY = "microproject/pert-manual-positions.json";
 		/** Gantt drawings anchored to task bars; MSPDI has no equivalent. */
 		static final String GANTT_DRAWINGS_ENTRY = "microproject/gantt-drawings.json";
+
+static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
 		/** MPOF v1.0 container layout (ODF conventions). */
 	static final String FORMAT_ID = "mpof";
 	/** Container version this build writes; every save rewrites the file at this version. */
@@ -418,6 +421,9 @@ public class MpoFileImporter extends FileImporter {
 			MpoSidecarJson.restorePertManualPositions(project, entries.get(PERT_MANUAL_POSITIONS_ENTRY), taskIdentities);
 		if (entries.containsKey(GANTT_DRAWINGS_ENTRY))
 			MpoSidecarJson.restoreGanttDrawings(project, entries.get(GANTT_DRAWINGS_ENTRY), taskIdentities);
+
+if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
+			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
 	}
 
 	@Override
@@ -724,6 +730,35 @@ public class MpoFileImporter extends FileImporter {
 		return true;
 	}
 
+private static void restoreDurationDefaults(Project project, byte[] bytes) throws IOException {
+	JsonNode root = readTree(bytes);
+	if (root == null || !root.isObject() || requiredInt(root, "version") != 1)
+		throw new IOException("Invalid mpo duration defaults version");
+	double minutesPerDay = requiredFiniteDouble(root, "minutesPerDay");
+	double minutesPerWeek = requiredFiniteDouble(root, "minutesPerWeek");
+	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
+	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
+	int workUnit = requiredInt(root, "workUnit");
+	project.setDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+}
+
+private static int requiredInt(JsonNode node, String name) throws IOException {
+	JsonNode value = node.path(name);
+	if (value.isMissingNode() || !value.isInt())
+		throw new IOException("Missing or invalid " + name);
+	return value.intValue();
+}
+
+private static double requiredFiniteDouble(JsonNode node, String name) throws IOException {
+	JsonNode value = node.path(name);
+	if (value.isMissingNode() || !value.isNumber())
+		throw new IOException("Missing or invalid " + name);
+	double d = value.asDouble();
+	if (!Double.isFinite(d))
+		throw new IOException("Non-finite " + name);
+	return d;
+}
+
 	private static String fingerprintOf(Project project) throws IOException {
 		return captureModel(project, MpoSidecarJson.serializeProject(project)).fingerprint();
 	}
@@ -756,13 +791,23 @@ public class MpoFileImporter extends FileImporter {
 			if (pertManualPositions != null) entries.put(PERT_MANUAL_POSITIONS_ENTRY, pertManualPositions);
 			byte[] ganttDrawings = MpoSidecarJson.ganttDrawingsJson(project, taskIdentities);
 			if (ganttDrawings != null) entries.put(GANTT_DRAWINGS_ENTRY, ganttDrawings);
-			entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
+DurationDefaults durationDefaults = project.getDurationDefaults();
+			ObjectNode durationDefaultsNode = JSON.createObjectNode();
+			durationDefaultsNode.put("version", 1);
+			durationDefaultsNode.put("minutesPerDay", durationDefaults.minutesPerDay());
+			durationDefaultsNode.put("minutesPerWeek", durationDefaults.minutesPerWeek());
+			durationDefaultsNode.put("daysPerMonth", durationDefaults.daysPerMonth());
+			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
+			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
+			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
+						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
 		MpoExtensions extensions = project.findTransientDocumentState(MpoExtensions.class);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
+if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
