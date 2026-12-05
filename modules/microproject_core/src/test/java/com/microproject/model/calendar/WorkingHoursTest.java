@@ -31,12 +31,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.util.DateTime;
+
 /**
  * Guards the contract that {@link WorkingHours#hasHours()} is a pure query
  * (issue #156): it must not zero the cached {@code duration}, which is used
  * by {@link WorkDay#isWorking()} and the CalendarService working-day checks.
  */
 class WorkingHoursTest {
+
+	@Test
+	void setIntervalDoesNotExtendAnAlreadyNextDayMidnightEnd() throws WorkRangeException {
+		WorkingHours hours = new WorkingHours();
+
+		hours.setInterval(0, WorkingHours.hourTime(23), DateTime.hour24());
+
+		assertEquals(DateTime.hour24(), hours.getInterval(0).getEnd(),
+			"an end already expressed as the next midnight must not gain another day");
+	}
 
 	@Test
 	void hasHoursDoesNotMutateDuration() {

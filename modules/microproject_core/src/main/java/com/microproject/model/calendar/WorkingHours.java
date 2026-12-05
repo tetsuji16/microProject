@@ -165,7 +165,9 @@ public class WorkingHours implements Cloneable, Serializable {
 		else {
 			GregorianCalendar cal = DateTime.calendarInstance();
 			cal.setTimeInMillis(end);
-			if (cal.get(GregorianCalendar.HOUR_OF_DAY) == 0 && cal.get(GregorianCalendar.MINUTE) == 0) { // test for midnight end next day
+			// A midnight end means the next midnight, but an end already expressed
+			// as the next day must not gain another 24 hours.
+			if (end <= start && cal.get(GregorianCalendar.HOUR_OF_DAY) == 0 && cal.get(GregorianCalendar.MINUTE) == 0) {
 				cal.add(GregorianCalendar.HOUR_OF_DAY,24);
 				end = cal.getTimeInMillis();
 			}
