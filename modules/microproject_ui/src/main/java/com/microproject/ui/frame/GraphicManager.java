@@ -2028,6 +2028,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_GFMT_SLIPPAGE, ganttFormatAction(ACTION_GFMT_SLIPPAGE, view -> view.setSlippageVisible(!view.isSlippageVisible())));
 		actionsMap.addHandler(ACTION_GFMT_OUTLINE_NUMBERS, sheetFormatAction(ACTION_GFMT_OUTLINE_NUMBERS, view -> view.setOutlineNumbersVisible(!view.isOutlineNumbersVisible())));
 		actionsMap.addHandler(ACTION_GFMT_SUMMARY_TASKS, summaryTasksAction());
+		actionsMap.addHandler(ACTION_GFMT_PROJECT_SUMMARY_TASK, projectSummaryTaskAction());
 		registerNetworkCalendarFormatActions();
 		registerTimelineTeamPlannerFormatActions();
 		registerResourceGraphFormatActions();
@@ -3520,6 +3521,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				BaseView view = getActiveSummaryTasksView();
 				if (view == null) return;
 				view.setSummaryTasksVisible(!view.isSummaryTasksVisible());
+				syncGanttViewRibbonState();
+			}
+		};
+	}
+
+	/** Project Summary Task toggle: acts on the active Gantt Chart, Task Sheet or Task Usage view. */
+	private MenuActionsMap.DocumentMenuAction projectSummaryTaskAction() {
+		return new MenuActionsMap.DocumentMenuAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (!beforeToggleRoute(ACTION_GFMT_PROJECT_SUMMARY_TASK)) return;
+				BaseView view = getActiveSheetView();
+				if (view == null || !view.supportsProjectSummaryTaskToggle()) return;
+				view.setProjectSummaryTaskVisible(!view.isProjectSummaryTaskVisible());
 				syncGanttViewRibbonState();
 			}
 		};
@@ -6338,6 +6354,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GFMT_OUTLINE_NUMBERS, sheetActive);
 		BaseView summaryView = getActiveSummaryTasksView();
 		getMenuManager().setActionEnabled(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.supportsSummaryTasksToggle());
+		getMenuManager().setActionEnabled(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.supportsProjectSummaryTaskToggle());
 
 		boolean resourceLabelSelected = false;
 		boolean taskLabelSelected = false;
@@ -6355,6 +6372,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_GFMT_SLIPPAGE, ganttActive && getCurrentFrame().getGanttView().isSlippageVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_OUTLINE_NUMBERS, sheetActive && sheetView.isOutlineNumbersVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.isSummaryTasksVisible());
+		getMenuManager().setActionSelected(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.isProjectSummaryTaskVisible());
 		UsageDetailView usageView = sheetView instanceof UsageDetailView view ? view : null;
 		for (String[] detail : USAGE_DETAIL_ACTIONS) {
 			getMenuManager().setActionEnabled(detail[0], usageView != null);

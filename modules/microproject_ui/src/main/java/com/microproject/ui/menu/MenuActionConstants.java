@@ -129,6 +129,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_GFMT_STYLE_GRAY = "GanttStyleGray";
 	public static final String ACTION_GFMT_OUTLINE_NUMBERS = "GanttOutlineNumbers";
 	public static final String ACTION_GFMT_SUMMARY_TASKS = "GanttSummaryTasks";
+	public static final String ACTION_GFMT_PROJECT_SUMMARY_TASK = "GanttProjectSummaryTask";
 	public static final String ACTION_SHEET_GRIDLINES = "SheetGridlines";
 	public static final String ACTION_NETWORK_LAYOUT_NOW = "NetworkLayoutNow";
 	public static final String ACTION_NETWORK_BOX_COLLAPSED = "NetworkBoxFieldsCollapsed";
