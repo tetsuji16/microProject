@@ -936,6 +936,9 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 		project.setDurationDefaults(new DurationDefaults(360.0D, 1800.0D, 20.0D,
 			TimeUnit.HOURS, TimeUnit.HOURS));
 		project.initialize(false, false);
+		// #1831: the fixture uses September 2026 dates; pin the project start to the Monday before them
+		// instead of the run date.
+		project.setStartDate(DateTime.calendarInstance(2026, Calendar.AUGUST, 31).getTimeInMillis());
 		NormalTask task = project.createScriptedTask();
 		task.setName("U-26 physical input");
 		task.setStart(DateTime.calendarInstance(2026, Calendar.SEPTEMBER, 1).getTimeInMillis());

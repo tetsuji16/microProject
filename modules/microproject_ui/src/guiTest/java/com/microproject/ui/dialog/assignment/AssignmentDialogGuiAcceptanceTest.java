@@ -517,7 +517,7 @@ class AssignmentDialogGuiAcceptanceTest {
 								AbstractButton defaultButton = dialog.getRootPane().getDefaultButton();
 								acknowledge[0] = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
 									.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-									.filter(button -> button.isShowing() && "OK".equals(button.getText()))
+									.filter(button -> button.isShowing() && javax.swing.UIManager.getString("OptionPane.okButtonText", dialog.getLocale()).equals(button.getText()))
 									.findFirst().orElse(null);
 								buttonState[0] = "default=" + describeButton(defaultButton)
 										+ ", visibleAcknowledge=" + describeButton(acknowledge[0]);

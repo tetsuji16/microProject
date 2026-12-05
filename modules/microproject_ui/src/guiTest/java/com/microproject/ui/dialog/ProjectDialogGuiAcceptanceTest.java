@@ -30,9 +30,17 @@ import com.microproject.ui.util.FlatLafSupport;
 /** Verifies the real new-project form at the native desktop boundary. */
 class ProjectDialogGuiAcceptanceTest {
 	private ProjectDialog dialog;
+	private java.util.Locale previousLocale;
+
+	@org.junit.jupiter.api.BeforeEach
+	void pinJapaneseLocale() {
+		previousLocale = java.util.Locale.getDefault();
+		java.util.Locale.setDefault(java.util.Locale.JAPANESE);
+	}
 
 	@AfterEach
 	void closeDialog() throws Exception {
+		java.util.Locale.setDefault(previousLocale);
 		SwingUtilities.invokeAndWait(() -> {
 			for (Window window : Window.getWindows()) {
 				if (window instanceof ProjectDialog)

@@ -138,6 +138,8 @@ class RecurringTaskInsertionServiceTest {
 		ResourcePool resourcePool = ResourcePool.createRourcePool("recurring-test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
 		project.initialize(false, false);
+		// #1831: the recurrences use June 2026 dates; start the project on Monday 2026-06-01, not the run date.
+		project.setStartDate(DateTime.calendarInstance(2026, Calendar.JUNE, 1).getTimeInMillis());
 		return project;
 	}
 
