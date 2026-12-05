@@ -57,9 +57,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private Path file;
 	private boolean previousRibbonUi;
 	private boolean previousNewLook;
+	private Runnable restoreHiddenFilter;
 
 	@AfterEach
 	void closeWindow() throws Exception {
+		if (restoreHiddenFilter != null) SwingUtilities.invokeAndWait(restoreHiddenFilter);
 		if (graphicManager != null) SwingUtilities.invokeAndWait(() -> graphicManager.cleanUp());
 		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
 		if (file != null) Files.deleteIfExists(file);
@@ -205,13 +207,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			taskCell[0] = findTaskRow(sheets[0], task);
-			taskCell[1] = findNameColumn(sheets[0]);
-		});
-		GuiAcceptanceSupport.await(() -> sheets[0] != null && sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(taskCell[0] >= 0 && taskCell[1] >= 0, "fixture task Name cell was not visible");
+		awaitTaskNameCell(document[0], task, sheets, taskCell);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		Rectangle[] bounds = new Rectangle[1];
@@ -260,8 +256,12 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			ColumnValueFilter filter = new ColumnValueFilter(
 				FieldDictionary.getInstance().getFieldFromId("Field.name"));
 			filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
-			((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer()).getTransformer()
-				.setHiddenFilter(filter);
+			// The task view's transformer outlives this window; put its filter back in @AfterEach (#2015).
+			var viewTransformer = ((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer())
+				.getTransformer();
+			var previousFilter = viewTransformer.getHiddenFilter();
+			restoreHiddenFilter = () -> viewTransformer.setHiddenFilter(previousFilter);
+			viewTransformer.setHiddenFilter(filter);
 		});
 		GuiAcceptanceSupport.await(() -> findTaskRow(sheets[0], hidden) < 0 && findTaskRow(sheets[0], a) >= 0,
 			"the name AutoFilter did not hide the Hidden task");
@@ -333,13 +333,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			cell[0] = findTaskRow(sheets[0], task);
-			cell[1] = findNameColumn(sheets[0]);
-		});
-		GuiAcceptanceSupport.await(() -> sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(cell[0] >= 0 && cell[1] >= 0, "fixture task Name cell was not visible");
+		awaitTaskNameCell(document[0], task, sheets, cell);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		Rectangle[] bounds = new Rectangle[1];
@@ -439,13 +433,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			window.setVisible(true);
 		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && document[0].isShowing(), "project document did not become visible");
-		SwingUtilities.invokeAndWait(() -> {
-			sheets[0] = document[0].getActiveSpreadSheet();
-			cell[0] = findTaskRow(sheets[0], task);
-			cell[1] = findNameColumn(sheets[0]);
-		});
-		GuiAcceptanceSupport.await(() -> sheets[0].isShowing(), "task spreadsheet did not become visible");
-		assertTrue(cell[0] >= 0 && cell[1] >= 0, "fixture task Name cell was not visible");
+		awaitTaskNameCell(document[0], task, sheets, cell);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(60);
 		Rectangle[] bounds = new Rectangle[1];
@@ -674,6 +662,57 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private static String statusMessage(DocumentFrame frame) {
 		Component[] components = frame.statusBar.getComponents();
 		return components.length > 2 && components[2] instanceof JLabel label ? label.getText() : "";
+	}
+
+	/**
+	 * Waits for the fixture task row and the Name column of the visible task sheet. The sheet fills
+	 * from the task cache after the window shows, so a single look right after "showing" can miss
+	 * the row on a slow host; the failure reports what the sheet held.
+	 */
+	private static void awaitTaskNameCell(DocumentFrame document, NormalTask task, SpreadSheet[] sheets, int[] cell)
+			throws Exception {
+		boolean[] found = new boolean[1];
+		String[] state = new String[1];
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				try {
+					SwingUtilities.invokeAndWait(() -> {
+						sheets[0] = document.getActiveSpreadSheet();
+						if (sheets[0] == null || !sheets[0].isShowing()) {
+							state[0] = "sheet=" + sheets[0];
+							found[0] = false;
+							return;
+						}
+						cell[0] = findTaskRow(sheets[0], task);
+						cell[1] = findNameColumn(sheets[0]);
+						state[0] = "rows=" + ((SpreadSheetModel) sheets[0].getModel()).getRowCount()
+							+ " columns=" + sheets[0].getColumnCount() + " taskRow=" + cell[0] + " nameColumn=" + cell[1]
+							+ " firstRows=" + describeRows((SpreadSheetModel) sheets[0].getModel(), 4, task);
+						found[0] = cell[0] >= 0 && cell[1] >= 0;
+					});
+				} catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+				return found[0];
+			}, "fixture task Name cell was not visible");
+		} catch (AssertionError timedOut) {
+			throw new AssertionError("fixture task Name cell was not visible: " + state[0], timedOut);
+		}
+	}
+
+	private static String describeRows(SpreadSheetModel model, int limit, NormalTask task) {
+		StringBuilder text = new StringBuilder();
+		for (int row = 0; row < Math.min(limit, model.getRowCount()); row++) {
+			com.microproject.node.Node node = model.getNodeForDisplayRow(row);
+			text.append('[').append(row).append(':');
+			if (node == null)
+				text.append("null");
+			else
+				text.append(node.isVoid() ? "void " : "").append(node.getImpl() == null ? "no-impl"
+					: node.getImpl().getClass().getSimpleName() + "#" + System.identityHashCode(node.getImpl()));
+			text.append(']');
+		}
+		return text.append(" task#").append(System.identityHashCode(task)).toString();
 	}
 
 	private static int findTaskRow(SpreadSheet sheet, NormalTask task) {
