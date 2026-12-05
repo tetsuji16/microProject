@@ -190,7 +190,7 @@ final class NetworkCalendarFormatDialogs {
 			CalendarViewSettings.TextStyle style = settings.getTextStyle(item);
 			String itemText = text.apply("FormatDialog.text." + item.name());
 			JSpinner size = new JSpinner(new SpinnerNumberModel(style.size(), 0,
-				CalendarViewSettings.MAX_TEXT_SIZE, 1));
+				CalendarViewSettings.TextStyle.MAX_SIZE, 1));
 			size.getAccessibleContext().setAccessibleName(itemText + " " + text.apply("FormatDialog.fontSize"));
 			JCheckBox bold = new JCheckBox(text.apply("FormatDialog.bold"), style.bold());
 			bold.getAccessibleContext().setAccessibleName(itemText + " " + text.apply("FormatDialog.bold"));
