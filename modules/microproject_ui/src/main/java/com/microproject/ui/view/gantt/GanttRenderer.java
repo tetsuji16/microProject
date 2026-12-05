@@ -849,7 +849,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int textTop = yrow + Math.max(0, (rowHeight - fontMetrics.getHeight()) / 2);
 			int textBaseline = textTop + fontMetrics.getAscent();
 			int clipHeight = Math.min(rowHeight, Math.max(fontMetrics.getHeight() + 2, h + 2));
-			Rectangle originalClip = g2.getClipBounds();
+			Shape originalClip = g2.getClip();
 			Font oldFont = g2.getFont();
 			Color oldColor = g2.getColor();
 			g2.setFont(annotationFont);
@@ -865,8 +865,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			g2.setColor(TaskFontStyle.resolveColor(getNodeImpl(node), GanttRendererSupport.resolveAnnotationColor()));
 			g2.drawString(clipped, x, textBaseline);
-			if (originalClip != null)
-				g2.setClip(originalClip);
+			restoreClip(g2, originalClip);
 			g2.setFont(oldFont);
 			g2.setColor(oldColor);
 		}
@@ -1610,6 +1609,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 		if (visibleBounds!=null) g2.setClip(svgClip);
 
+	}
+
+	/** Restores a saved clip; a null clip (unclipped graphics) must be restored too, as clipRect only narrows. */
+	static void restoreClip(Graphics2D g2, Shape savedClip) {
+		g2.setClip(savedClip);
 	}
 
 	static int clampVisibleRow(int row, int rowCount) {
