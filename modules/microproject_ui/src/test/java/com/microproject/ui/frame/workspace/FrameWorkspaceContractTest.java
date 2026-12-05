@@ -59,50 +59,43 @@ class FrameWorkspaceContractTest {
 
     @Test
     void frameHolderContractGettersAndSetters() throws Exception {
-        // FrameHolder is implemented by MainRibbonFrame/MainFrame (properly) and GraphicManager (no-op setter).
-        // Test the interface contract with a concrete implementation.
-        FrameHolder holder = new FrameHolder() {
-            private GraphicManager gm;
-            private FrameManager fm = new TestFrameManager();
-
-            @Override
-            public FrameManager getFrameManager() {
-                return fm;
-            }
-
-            @Override
-            public GraphicManager getGraphicManager() {
-                return gm;
-            }
-
-            @Override
-            public void setGraphicManager(GraphicManager manager) {
-                this.gm = manager;
-            }
-        };
-
-        // FrameHolder.getGraphicManager returns null before set
-        assertNull(holder.getGraphicManager(), "getGraphicManager returns null before set");
-
-        // FrameHolder.setGraphicManager accepts a manager and getGraphicManager returns it
+        // GraphicManager is the product FrameHolder: it returns itself and ignores setGraphicManager.
         GraphicManager manager = new GraphicManager(new JPanel());
         GraphicManager another = new GraphicManager(new JPanel());
         try {
-            holder.setGraphicManager(manager);
-            assertSame(manager, holder.getGraphicManager(), "getGraphicManager returns the set instance");
-
-            // FrameHolder.setGraphicManager accepts a new manager
+            FrameHolder holder = manager;
+            assertSame(manager, holder.getGraphicManager(), "GraphicManager is its own graphic manager");
             holder.setGraphicManager(another);
-            assertSame(another, holder.getGraphicManager(), "setGraphicManager updates the instance");
+            assertSame(manager, holder.getGraphicManager(), "GraphicManager.setGraphicManager is a no-op");
 
-            // FrameHolder.getFrameManager returns a FrameManager
-            FrameManager fm = holder.getFrameManager();
-            assertNotNull(fm, "getFrameManager returns a FrameManager");
+            // getFrameManager returns what setFrameManager stored
+            FrameManager fm = new TestFrameManager();
+            manager.setFrameManager(fm);
+            assertSame(fm, holder.getFrameManager(), "getFrameManager returns the installed FrameManager");
             assertSame(fm, holder.getFrameManager(), "getFrameManager is stable");
+
+            // A GraphicManager built on a FrameHolder container registers itself with that holder.
+            BindingHolder container = new BindingHolder();
+            GraphicManager bound = new GraphicManager(container);
+            try {
+                assertSame(bound, container.manager, "constructor binds the new manager to the FrameHolder container");
+                assertSame(bound, GraphicManager.getInstance(container), "getInstance resolves through the FrameHolder");
+            } finally {
+                bound.cleanUp();
+            }
         } finally {
             another.cleanUp();
             manager.cleanUp();
         }
+    }
+
+    private static final class BindingHolder extends JPanel implements FrameHolder {
+        private static final long serialVersionUID = 1L;
+        GraphicManager manager;
+
+        @Override public FrameManager getFrameManager() { return null; }
+        @Override public GraphicManager getGraphicManager() { return manager; }
+        @Override public void setGraphicManager(GraphicManager manager) { this.manager = manager; }
     }
 
     private static class TestFrameManager implements FrameManager {

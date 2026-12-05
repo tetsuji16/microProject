@@ -145,16 +145,16 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 		project.initialize(false, false);
 		Resource zulu = pool.createScriptedResource();
 		zulu.setName("Zulu");
-		zulu.setStandardRate(new Rate(100));
+		zulu.setStandardRate(new Rate(50));
 		Resource alpha = pool.createScriptedResource();
 		alpha.setName("Alpha");
-		alpha.setStandardRate(new Rate(50));
+		alpha.setStandardRate(new Rate(10));
 		Resource tiedAlpha = pool.createScriptedResource();
 		tiedAlpha.setName("Alpha");
-		tiedAlpha.setStandardRate(new Rate(50));
+		tiedAlpha.setStandardRate(new Rate(10));
 		Resource emptyName = pool.createScriptedResource();
 		emptyName.setName("");
-		emptyName.setStandardRate(new Rate(10));
+		emptyName.setStandardRate(new Rate(100));
 		List<Resource> testResources = List.of(zulu, alpha, tiedAlpha, emptyName);
 		List<Resource> originalOrder = new ArrayList<>(pool.getResourceList());
 
@@ -276,7 +276,7 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 		GuiAcceptanceSupport.selectComboBoxItem(robot, menuDirection, 0);
 		click(robot, findShowingButtonByText(menuSortDialog, UIManager.getString("OptionPane.okButtonText")));
 		GuiAcceptanceSupport.await(() -> visibleTestResources(sheet, testResources)
-			.equals(List.of(emptyName, alpha, tiedAlpha, zulu)),
+			.equals(List.of(alpha, tiedAlpha, zulu, emptyName)),
 			"Sort menu should sort numeric Standard Rate ascending and retain equal values stably");
 		assertEquals(RibbonCommandResult.Status.CHANGED, manager.getLastRibbonCommandResult().status());
 		assertEquals("Field.standardRate", resourceView.getSortedFieldId());

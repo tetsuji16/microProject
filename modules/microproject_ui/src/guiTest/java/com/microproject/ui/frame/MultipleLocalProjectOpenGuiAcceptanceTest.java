@@ -6,6 +6,7 @@ package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
@@ -500,6 +501,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
 				"Open recent row did not select the existing project");
 		assertEquals(2, frames.getAllFrames().size(), "Open recent row must not duplicate the already open document");
+		assertSame(manager.findFrameForProjectFile(secondFile.toString()), manager.getCurrentFrame(),
+			"Open recent row must activate the already open document");
 		assertTrue(existingProject.needsSaving(), "Open recent selection must preserve the other dirty document");
 		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
 		capture(robot, "msp-recent-project-keeps-existing-document.png");
