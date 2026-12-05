@@ -32,7 +32,6 @@ import com.microproject.persistence.data.DocumentData;
 import com.microproject.persistence.data.ProjectData;
 import com.microproject.persistence.data.SerializedDataObject;
 
-import com.microproject.util.DataUtils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -1176,16 +1175,16 @@ public class Serializer {
     	for (Object value : getTaskDataCollection(project)){
     		TaskData t=(TaskData)value;
     		c.accept(t);
-    		DataUtils.forAllDo(t.getAssignments().iterator(), c);
-    		DataUtils.forAllDo(t.getPredecessors().iterator(), c);
+    		t.getAssignments().iterator().forEachRemaining(c);
+    		t.getPredecessors().iterator().forEachRemaining(c);
     		//calendars?
     	}
     }
     public static void forProjectDataReversedDo(ProjectData project,Consumer<Object> c){
     	for (Object value : getTaskDataCollection(project)){
     		TaskData t=(TaskData)value;
-    		DataUtils.forAllDo(t.getAssignments().iterator(), c);
-    		DataUtils.forAllDo(t.getPredecessors().iterator(), c);
+    		t.getAssignments().iterator().forEachRemaining(c);
+    		t.getPredecessors().iterator().forEachRemaining(c);
     		c.accept(t);
     		//calendars?
     	}
