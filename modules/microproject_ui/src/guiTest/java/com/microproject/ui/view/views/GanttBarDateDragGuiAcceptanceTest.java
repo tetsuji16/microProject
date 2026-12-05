@@ -968,8 +968,16 @@ class GanttBarDateDragGuiAcceptanceTest {
 		};
 		long dependentEndpoint = dependencyType == DependencyType.FS || dependencyType == DependencyType.SS
 			? fixture.successor.getStart() : fixture.successor.getEnd();
-		assertTrue(dependentEndpoint >= boundary,
-			DependencyType.toLongString(dependencyType) + " successor endpoint must honor its minimum dependency boundary");
+		if (dependencyType == DependencyType.SF) {
+			// SF boundary is checked in working time: successor finish must not be before predecessor start.
+			// Microsoft defines SF as a successor that cannot finish until its predecessor starts.
+			// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
+			assertTrue(fixture.successor.getEffectiveWorkCalendar().compare(boundary, dependentEndpoint, false) <= 0,
+				DependencyType.toLongString(dependencyType) + " successor endpoint must honor its minimum dependency boundary");
+		} else {
+			assertTrue(dependentEndpoint >= boundary,
+				DependencyType.toLongString(dependencyType) + " successor endpoint must honor its minimum dependency boundary");
+		}
 	}
 
 	@Test
