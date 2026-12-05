@@ -71,6 +71,7 @@ import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
+import com.microproject.util.FailureDetail;
 
 import com.microproject.util.UiDispatch;
 
@@ -670,9 +671,7 @@ public class ProjectFactory {
 	}
 
 	static String failureDetail(Throwable cause) {
-		if (cause == null || cause.getMessage() == null || cause.getMessage().isBlank())
-			return "";
-		return " Details: " + cause.getMessage().replaceAll("[\\r\\n]+", " ").trim() + ".";
+		return FailureDetail.of(cause);
 	}
 
 	private static String circularSubprojectReferenceMessage(Project parent, Project candidate) {

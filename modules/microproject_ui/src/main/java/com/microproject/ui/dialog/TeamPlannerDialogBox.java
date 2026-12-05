@@ -650,8 +650,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			}
 			Project sourceProject = slot.task().getOwningProject();
 			String source = sourceProject == null ? null : sourceProject.getName();
-			return "<html><b>" + MarkupEscape.escape(slot.task().getName()) + "</b><br>"
-				+ (source == null || source.isBlank() ? "" : "Project: " + MarkupEscape.escape(source) + "<br>")
+			return "<html><b>" + MarkupEscape.escapeHtml(slot.task().getName()) + "</b><br>"
+				+ (source == null || source.isBlank() ? "" : "Project: " + MarkupEscape.escapeHtml(source) + "<br>")
 				+ dateFormat.format(Instant.ofEpochMilli(slot.start())) + " – "
 				+ dateFormat.format(Instant.ofEpochMilli(slot.end())) + "<br>"
 				+ Math.round(slot.units() * 100D) + "% units"

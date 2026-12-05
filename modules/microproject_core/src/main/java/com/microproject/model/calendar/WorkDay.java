@@ -94,7 +94,11 @@ public class WorkDay extends CalendarEvent implements Comparable, Cloneable,Seri
 	 * @param workingHours The workingHours to set.
 	 */
 	public void setWorkingHours(WorkingHours workingHours) {
-		this.workingHours = workingHours;
+		// Take a copy so a caller (or another day sharing the same argument)
+		// cannot change this day's hours in place, and this day cannot change
+		// theirs.  Callers that intend to keep editing their instance continue
+		// to own it (issue #1857).
+		this.workingHours = workingHours == null ? null : workingHours.clone();
 	}
 	
 	

@@ -239,11 +239,11 @@ public final class BackstageOpenPage extends JPanel {
 				boolean selected, boolean focus) {
 			RecentProjectStore.Entry entry = (RecentProjectStore.Entry) value;
 			super.getListCellRendererComponent(list, "", index, selected, focus);
-			String name = MarkupEscape.escape(entry.path().getFileName().toString());
+			String name = MarkupEscape.escapeHtml(entry.path().getFileName().toString());
 			String fullFolder = entry.path().getParent() == null ? "" : entry.path().getParent().toString();
-			String folder = MarkupEscape.escape(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
+			String folder = MarkupEscape.escapeHtml(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
 			String date = DATE.format(Instant.ofEpochMilli(entry.lastOpened()).atZone(ZoneId.systemDefault()));
-			String modified = MarkupEscape.escape(label.apply("lastModified").replace("{0}", date));
+			String modified = MarkupEscape.escapeHtml(label.apply("lastModified").replace("{0}", date));
 			setText("<html><div style='line-height:1.2'><b>" + name + "</b></div>"
 					+ "<div style='color:#6e6e6e;font-size:0.85em'>" + folder + "</div>"
 					+ "<div style='color:#6e6e6e;font-size:0.85em'>" + modified + "</div></html>");
