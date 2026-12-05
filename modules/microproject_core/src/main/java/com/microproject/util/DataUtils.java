@@ -23,88 +23,18 @@
  *******************************************************************************/
 package com.microproject.util;
 
-import java.util.Collection;
-import java.util.function.Consumer;
 import java.util.Iterator;
-
-
-import com.microproject.node.Node;
-import com.microproject.node.TypedNodeIterator;
-import com.microproject.model.assignment.Assignment;
-import com.microproject.model.key.HasKey;
-import com.microproject.model.resource.Resource;
-import com.microproject.model.task.Task;
+import java.util.function.Consumer;
 
 /**
- * Utility functions for data manipulation
+ * Utility functions for data manipulation. Helpers that read nodes or model
+ * types live in NodeSelections, in the node package.
  */
 public class DataUtils {
-	
-	public static Object extractObjectOfClass(Object object, Class objectClass) {
-		if (object instanceof Assignment assignment) {// if clicked on an assignment, set task
-			if (objectClass == Task.class)
-				object = assignment.getTask();
-			else if (objectClass == Resource.class)
-				object = assignment.getResource();
-		}
-		// assure type is treated by this dialog
-		if (objectClass == Task.class  && !(object instanceof Task))
-			return null;
-		if (objectClass == Resource.class  && !(object instanceof Resource))
-			return null;
-		return object;
-	}
-	
-	public static void extractObjectsOfClassFromNodeList(Collection<Object> result, Collection<?> nodeList, Class<?> objectClass) {
-		result.clear();
-		for (Object value : nodeList) {
-			Object nodeObject = ((Node)value).getImpl();
-			nodeObject = DataUtils.extractObjectOfClass(nodeObject,objectClass);
-			if (nodeObject != null) {
-				if (!result.contains(nodeObject)) // only add if not already in there
-					result.add(nodeObject);
-			}
-				
-		}
-	}
-	
+
 	public static void forAllDo(Iterator<?> i, Consumer<Object> closure) {
 		while (i.hasNext())
 			closure.accept(i.next());
-	}
-
-	/**
-	 * Apply a closure to one of the collections: if all is true, then use the allList, otherwise
-	 * use the nodeList, and extract only the impls of the type clazz (or subclasses of clazz)
-	 * @param closure
-	 * @param all
-	 * @param allList
-	 * @param nodeList
-	 * @param clazz
-	 */
-	public static void forAllDo(Consumer<Object> closure, boolean all, Collection<?> allList, Collection<?> nodeList, Class<?> clazz) {
-		forAllDo(closure, all, allList.iterator(), nodeList, clazz);
-	}
-	public static void forAllDo(Consumer<Object> closure, boolean all, Iterator<?> allIterator, Collection<?> nodeList, Class<?> clazz) {
-		Iterator<?> i = all ? allIterator : TypedNodeIterator.getInstance(nodeList,clazz);
-		forAllDo(i,closure);
-	}
-	public static boolean nodeListContainsImplOfType(Collection<?> nodeList, Class<?> clazz) {
-		if (nodeList == null)
-			return false;
-		Iterator<?> i = TypedNodeIterator.getInstance(nodeList,clazz);
-		return i.hasNext();
-	}
-
-	public static String stringList(Collection<?> collection) {
-		return collection.stream().map(value -> "" + ((HasKey) value).getId())
-				.collect(java.util.stream.Collectors.joining(com.microproject.configuration.Settings.LIST_SEPARATOR));
-	}
-
-	public static String stringListWithMaxAndMessage(Collection<?> collection, int maxInList, String message) {
-		if (collection.size() > maxInList)
-			return java.text.MessageFormat.format(message, Integer.valueOf(collection.size()));
-		return stringList(collection);
 	}
 
 }
