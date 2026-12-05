@@ -31,7 +31,7 @@ public final class TaskMoveService {
 	 * working day it crosses, so a six-hour day moves Monday 09:00 to Tuesday 09:00 and a week of
 	 * {@link #WEEK} days moves five working days, whatever the application-wide hours per day.
 	 */
-	static long moveWorkingDays(WorkCalendar calendar, long start, int days) {
+	public static long moveWorkingDays(WorkCalendar calendar, long start, int days) {
 		long date = calendar.adjustInsideCalendar(start, false);
 		int step = days > 0 ? 1 : -1;
 		for (int moved = 0; moved != days; moved += step) {

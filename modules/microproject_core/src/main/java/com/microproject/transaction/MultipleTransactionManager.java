@@ -23,17 +23,35 @@
  *******************************************************************************/
 package com.microproject.transaction;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import com.microproject.document.Document;
 import com.microproject.util.ListenerRegistry;
 
 
 /**
- * Takes care of notifying the creation or deletion of objects
+ * Takes care of notifying the creation or deletion of objects.
+ * <p>
+ * Each manager belongs to one document (project, resource pool or calendar catalog) and keeps
+ * the nesting depth of that document's transactions. The depth used to be one unsynchronized
+ * static counter shared by every document and thread (#1889): a transaction left open on one
+ * document hid another document's final end, so its suspended schedule never recalculated, and
+ * concurrent fires from the EDT and worker jobs lost updates. The only depth-sensitive listener
+ * is the project's {@code CriticalPath}, registered on its own project's manager; the intended
+ * project and resource-pool nesting (for example in {@code AssignmentService}) brackets each
+ * document with its own begin/end pair, so that project still reaches its final end only when its
+ * outermost end fires. The depth and the id counter are updated under a lock; listeners are
+ * notified outside it so a listener cannot block another document's transaction.
  */
 public class MultipleTransactionManager {
-	private static int counter=0;
-	public static int depth = 0;
+	private static final AtomicInteger counter = new AtomicInteger();
+	private int depth;
 	private final ListenerRegistry<MultipleTransaction.Listener> listeners = new ListenerRegistry<>();
+
+	/** Returns this document's open transaction nesting depth. */
+	public synchronized int getDepth() {
+		return depth;
+	}
 
     // This methods allows classes to register for MultipleTransactions
     public void addListener(MultipleTransaction.Listener listener) {
@@ -54,17 +72,20 @@ public class MultipleTransactionManager {
  */    
     public int fire(Document source, int id, boolean begin) {
     	if (id == 0)
-    		id = ++counter;
-    	if (begin)
-    		depth++;
-    	else
-    		depth--;
-    	MultipleTransaction evt = MultipleTransaction.getInstance(source,id, begin, depth);
+			id = counter.incrementAndGet();
+		int eventDepth;
+		synchronized (this) {
+			eventDepth = begin ? ++depth : --depth;
+		}
+		MultipleTransaction evt = MultipleTransaction.getInstance(source,id, begin, eventDepth);
 		java.util.List<MultipleTransaction.Listener> snapshot = listeners.snapshot();
 		Throwable failure = notifyListeners(snapshot, evt);
 		if (failure != null && begin) {
-			depth--;
-			MultipleTransaction rollback = MultipleTransaction.getInstance(source, id, false, depth);
+			int rollbackDepth;
+			synchronized (this) {
+				rollbackDepth = --depth;
+			}
+			MultipleTransaction rollback = MultipleTransaction.getInstance(source, id, false, rollbackDepth);
 			failure = appendFailure(failure, notifyListeners(snapshot, rollback));
 		}
 		if (failure instanceof Error error) throw error;
