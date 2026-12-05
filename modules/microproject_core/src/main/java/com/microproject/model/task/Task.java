@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import com.microproject.util.DataUtils;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -954,7 +953,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		if (isWbsParent())
 			return taskDurationPercentRollup();
 		DivisionSummaryVisitor divisionClosure = ScheduleUtil.percentCompleteClosureInstance(false);
-		DataUtils.forAllDo(((NormalTask)this).getAssignments().iterator(), divisionClosure);
+		((NormalTask)this).getAssignments().iterator().forEachRemaining(divisionClosure);
 		double val = divisionClosure.getValue();
 		if (val >=COMPLETE_THRESHOLD) // adjust for rounding
 			val = 1.0D;

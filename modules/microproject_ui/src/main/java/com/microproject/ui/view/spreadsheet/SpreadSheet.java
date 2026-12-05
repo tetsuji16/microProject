@@ -1041,21 +1041,26 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		List<ClearCellTarget> targets = new ArrayList<>();
 		FieldContext fieldContext = model.getFieldContext();
+		// Resolve every target to its node and field before the first write: a cleared value can hide or
+		// re-sort rows, so a display row read later may name a different task (#1898).
 		for (int row : rows) {
-			if (row < 0 || row >= model.getRowCount())
+			if (row < 0 || row >= getRowCount())
 				continue;
-			Node node = model.getNodeForDisplayRow(row);
+			int modelRow = convertRowIndexToModel(row);
+			if (modelRow < 0 || modelRow >= model.getRowCount())
+				continue;
+			Node node = model.getNodeForDisplayRow(modelRow);
 			if (node == null || node.isVoid())
 				continue;
 			for (int column : columns) {
 				int modelColumn = convertColumnIndexToModel(column);
-				if (!model.isCellEditable(row, modelColumn))
+				if (!model.isCellEditable(modelRow, modelColumn))
 					continue;
 				Field field = model.getFieldInColumn(modelColumn);
 				Object currentValue = field.getValue(node, model.getCache().getWalkersModel(), fieldContext);
 				if (currentValue == null || "".equals(currentValue))
 					continue;
-				targets.add(new ClearCellTarget(row, modelColumn, node, field));
+				targets.add(new ClearCellTarget(node, field));
 			}
 		}
 		if (!targets.isEmpty())
@@ -1070,7 +1075,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			undoController.beginUpdate();
 		try {
 			for (ClearCellTarget target : targets)
-				model.setValueAt("", target.row(), target.column());
+				model.clearValueForNode(target.node(), target.field());
 		} finally {
 			if (undoController != null)
 				undoController.endUpdate();
@@ -1103,7 +1108,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return clearSelectedCellValues(rows, columns);
 	}
 
-	private record ClearCellTarget(int row, int column, Node node, Field field) { }
+	private record ClearCellTarget(Node node, Field field) { }
 
 	public boolean commitTaskCut(List<Node> selectedNodes) {
 		if (selectedNodes == null || selectedNodes.isEmpty() || isClipboardTargetReadOnly()) {
