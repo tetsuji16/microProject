@@ -2387,7 +2387,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			int anchor = explicitAnchor >= 0 ? explicitAnchor : getSelectionModel().getAnchorSelectionIndex();
 			if (anchor < 0)
 				anchor = row;
-			getSelectionModel().setSelectionInterval(Math.min(anchor, row), Math.max(anchor, row));
+			getSelectionModel().setSelectionInterval(anchor, row);
 		} else if (toggle) {
 			if (getSelectionModel().isSelectedIndex(row))
 				getSelectionModel().removeSelectionInterval(row, row);
