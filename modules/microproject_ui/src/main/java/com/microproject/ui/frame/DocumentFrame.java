@@ -202,6 +202,8 @@ public class DocumentFrame extends NamedFrame implements
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
 	private RibbonCommandResult lastTaskCommandResult;
 
+	private TaskCommandRouter taskCommandRouter;
+
 	/** Returns the semantic outcome most recently published by the task route. */
 	public RibbonCommandResult getLastTaskCommandResult() {
 		return lastTaskCommandResult;
@@ -223,6 +225,11 @@ public class DocumentFrame extends NamedFrame implements
 	private JRadioButtonMenuItem menuItem = null;
 	public GraphicManager getGraphicManager() {
 		return graphicManager;
+	}
+
+	/** Returns the project's undo controller for this document, or null if not available. */
+	com.microproject.undo.UndoController getProjectUndoController() {
+		return project != null ? project.getUndoController() : null;
 	}
 
 	protected NodeModel getTaskModel() {
@@ -281,6 +288,7 @@ public class DocumentFrame extends NamedFrame implements
 
 		project.getObjectSelectionEventManager().addListener(this);
 		setPreferredSize(new Dimension(800, 600));
+		this.taskCommandRouter = new TaskCommandRouter(this);
 		setMainView(true);
 
 	}
@@ -621,11 +629,9 @@ public class DocumentFrame extends NamedFrame implements
 		case TASK_MOVE_FORWARD_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, 1);
 		case TASK_MOVE_BACK_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, -1);
 		case TASK_ADD_TO_TIMELINE -> lastTaskCommandResult = applyAddToTimeline(command);
-		case RESOURCE_LEVEL_ALL -> lastTaskCommandResult = applyResourceLevelAll(command);
-		case RESOURCE_LEVEL_RESOURCE -> lastTaskCommandResult = applyResourceLevelResources(command);
-		case RESOURCE_LEVEL_SELECTION -> lastTaskCommandResult = applyResourceLevelSelection(command);
-		case RESOURCE_CLEAR_LEVEL_ALL -> lastTaskCommandResult = clearResourceLeveling(command, false);
-		case RESOURCE_CLEAR_LEVEL_SELECTION -> lastTaskCommandResult = clearResourceLeveling(command, true);
+		case RESOURCE_LEVEL_ALL, RESOURCE_LEVEL_RESOURCE, RESOURCE_LEVEL_SELECTION,
+		     RESOURCE_CLEAR_LEVEL_ALL, RESOURCE_CLEAR_LEVEL_SELECTION ->
+			lastTaskCommandResult = taskCommandRouter.routeResourceLevelingCommand(command);
 		case NEXT_OVERALLOCATION -> lastTaskCommandResult = selectNextOverallocatedTask(command);
 		case STATUS_DATE -> lastTaskCommandResult = applyStatusDate(command);
 		case MARK_ON_TRACK -> lastTaskCommandResult = applyMarkOnTrack(command);
@@ -837,7 +843,7 @@ public class DocumentFrame extends NamedFrame implements
 	 * Shared document/selection precondition: null when the command may proceed.
 	 * {@code minimumCount <= 0} checks only the document (Level All / Clear All).
 	 */
-	private RibbonCommandResult editableTaskRejection(CommandId command,
+	RibbonCommandResult editableTaskRejection(CommandId command,
 			ActiveTaskSelectionResolver.Selection selection, int minimumCount) {
 		String reason = project == null ? "no-active-document"
 			: project.isReadOnly() ? "document-read-only"
@@ -1133,7 +1139,7 @@ public class DocumentFrame extends NamedFrame implements
 		return applyResourceLevelingPlan(command, plan, selectedIds, selectionSnapshot.selectedNodes, selectionSnapshot);
 	}
 
-	private List<com.microproject.model.resource.Resource> pickResourcesToLevel(List<com.microproject.model.resource.Resource> all) {
+	List<com.microproject.model.resource.Resource> pickResourcesToLevel(List<com.microproject.model.resource.Resource> all) {
 		javax.swing.DefaultListModel<String> model = new javax.swing.DefaultListModel<>();
 		for (com.microproject.model.resource.Resource resource : all)
 			model.addElement(String.valueOf(resource.getName()));
@@ -1591,15 +1597,15 @@ public class DocumentFrame extends NamedFrame implements
 		return controller != null && controller.canRedo();
 	}
 
-	private static final class SelectionSnapshot {
-		private final CommonSpreadSheet spreadSheet;
-		private final List<Node> selectedNodes;
-		private final Node node;
-		private final Object impl;
-		private final int row;
-		private final int column;
+	static final class SelectionSnapshot {
+		final CommonSpreadSheet spreadSheet;
+		final List<Node> selectedNodes;
+		final Node node;
+		final Object impl;
+		final int row;
+		final int column;
 
-		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
+		SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
 				List<Node> selectedNodes) {
 			this.spreadSheet = spreadSheet;
 			this.node = node;
@@ -1609,7 +1615,7 @@ public class DocumentFrame extends NamedFrame implements
 			this.selectedNodes = selectedNodes;
 		}
 
-		private static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
+		static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
 			if (spreadSheet == null)
 				return new SelectionSnapshot(null, null, null, -1, -1, Collections.emptyList());
 			int row = spreadSheet.getCurrentRow();
@@ -1629,11 +1635,11 @@ public class DocumentFrame extends NamedFrame implements
 					selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 		}
 
-		private static List<Node> selectedOrFallback(List<Node> selected, List<Node> fallback) {
+		static List<Node> selectedOrFallback(List<Node> selected, List<Node> fallback) {
 			return selected == null || selected.isEmpty() ? new ArrayList<>(fallback) : selected;
 		}
 
-		private void restore() {
+		void restore() {
 			if (spreadSheet == null)
 				return;
 			if (spreadSheet instanceof SpreadSheet taskSheet && selectedNodes != null && selectedNodes.size() > 1) {
@@ -1813,7 +1819,7 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
-	private void refreshUndoButtonsSafely() {
+	void refreshUndoButtonsSafely() {
 		if (menuManager != null)
 			refreshUndoButtons();
 	}
@@ -2454,7 +2460,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	/**
-	 * @return Returns the project.
+	 * @return Returns the project associated with this document frame.
 	 */
 	public Project getProject() {
 		return project;
@@ -2870,7 +2876,7 @@ public class DocumentFrame extends NamedFrame implements
 		return resolveTaskSelection(true, true).stableTaskIds();
 	}
 
-	private ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
+	ActiveTaskSelectionResolver.Selection resolveTaskSelection(boolean excludeReadOnly,
 			boolean allowMixedSelection) {
 		TaskSelectionOwner owner = activeTaskSelectionOwner(excludeReadOnly);
 		// The active table owns the user's physical row selection whenever it has
