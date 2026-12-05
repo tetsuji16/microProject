@@ -89,7 +89,7 @@ class TaskLinkAndBarAdversarialContractsTest {
 			DynamicTest.dynamicTest(id("BAR", 27), this::repeatedMoveRoundTrips),
 			DynamicTest.dynamicTest(id("BAR", 28), this::repeatedResizeUsesLastDuration),
 			DynamicTest.dynamicTest(id("BAR", 29), this::resizeUndoRedoRoundTrips),
-			DynamicTest.dynamicTest(id("BAR", 30), this::dragReplacesConflictingFinishConstraint));
+			DynamicTest.dynamicTest(id("BAR", 30), this::snetHelperMoveLeavesSnetAtTheMovedStartOverAFinishConstraint));
 	}
 
 	private void rejectSelfLink(int type) {
@@ -316,7 +316,15 @@ class TaskLinkAndBarAdversarialContractsTest {
 		assertEquals(5L * day(), task.getDuration());
 	}
 
-	private void dragReplacesConflictingFinishConstraint() {
+	/**
+	 * Moves a bar that carries an FNLT constraint through {@link #moveWholeBar} and checks that the task
+	 * ends with an SNET constraint on the moved start. The helper itself applies SNET before and after
+	 * {@code ScheduleService.setInterval}, so this does not prove that the product replaces FNLT with
+	 * SNET: that replacement belongs to the Gantt drag ({@code GanttInteractor}), and
+	 * {@code setInterval} alone leaves the constraint type unchanged by design. What it does check is
+	 * that the interval update keeps the task on the requested start once the helper's SNET is in place.
+	 */
+	private void snetHelperMoveLeavesSnetAtTheMovedStartOverAFinishConstraint() {
 		Fixture f = fixture();
 		NormalTask task = task(f, "constraint", 2);
 		task.setScheduleConstraint(ConstraintType.FNLT, task.getEnd());
@@ -326,6 +334,11 @@ class TaskLinkAndBarAdversarialContractsTest {
 		assertEquals(newStart, task.getConstraintDate());
 	}
 
+	/**
+	 * Moves the whole bar the way the Gantt drag does, but without {@code GanttInteractor}: the helper sets
+	 * SNET on the requested start itself, calls {@code ScheduleService.setInterval}, and then sets SNET on
+	 * the resulting start. Any constraint the task had before is overwritten here, not by the product.
+	 */
 	private void moveWholeBar(Fixture f, NormalTask task, long newStart) {
 		long oldStart = task.getStart();
 		long oldEnd = task.getEnd();

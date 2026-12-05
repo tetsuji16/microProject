@@ -36,14 +36,21 @@ import java.awt.event.ActionEvent;
 import java.awt.event.MouseEvent;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
+import com.microproject.node.transform.ViewTransformer;
+import com.microproject.node.transform.filtering.ColumnValueFilter;
+import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -931,6 +938,85 @@ class SpreadSheetMouseInteractionTest {
 			assertEquals("", fixture.firstTask().getName());
 			assertEquals("", fixture.secondTask().getName());
 		});
+	}
+
+	/**
+	 * Issue #1898: Microsoft Project's Clear Contents (Ctrl+Delete) clears the selected cells. With a name
+	 * AutoFilter or a descending name sort, clearing the first cell hides or re-sorts its row; the remaining
+	 * clears must still reach the tasks that were selected, identified by task ID.
+	 * Source: https://support.microsoft.com/en-us/office/keyboard-shortcuts-for-project-desktop-1b5e7c68-7dd4-4d4f-a1d2-1a4ed2b4b1e8
+	 */
+	@ParameterizedTest(name = "sorted={0}")
+	@ValueSource(booleans = { false, true })
+	void clearContentsUnderNameFilterOrSortClearsOnlyTheSelectedTasks(boolean sorted) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			DataFactoryUndoController undoController = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("clear-under-view", undoController),
+				undoController);
+			project.initialize(false, false);
+			NormalTask a = createTask(project, "A");
+			NormalTask b = createTask(project, "B");
+			NormalTask c = createTask(project, "C");
+			NormalTask hidden = createTask(project, "Hidden");
+			Field nameField = FieldDictionary.getInstance().getFieldFromId("Field.name");
+			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()),
+				"clear-under-view-" + sorted, transformer -> {
+					ViewTransformer view = (ViewTransformer) transformer;
+					if (sorted) {
+						view.setTaskSortSpec(new TaskSortSpec(List.of(new TaskSortSpec.Key("Sorter.Name", false)), true));
+					} else {
+						ColumnValueFilter filter = new ColumnValueFilter(nameField);
+						filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
+						view.setHiddenFilter(filter);
+					}
+				});
+			RecordingSpreadSheet sheet = new RecordingSpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			cache.update();
+			List<NormalTask> all = List.of(a, b, c, hidden);
+			List<Long> ids = all.stream().map(NormalTask::getId).toList();
+			List<NormalTask> selected = sorted ? List.of(hidden, c) : List.of(a, b);
+			int firstRow = findRow(sheet, selected.get(0));
+			int secondRow = findRow(sheet, selected.get(1));
+			assertTrue(firstRow >= 0 && secondRow == firstRow + 1, "the selected tasks must be adjacent display rows");
+			if (sorted)
+				assertTrue(findRow(sheet, c) < findRow(sheet, b) && findRow(sheet, b) < findRow(sheet, a),
+					"descending name sort shows Hidden, C, B, A");
+			else
+				assertEquals(-1, findRow(sheet, hidden), "the AutoFilter must hide the Hidden task");
+			int nameColumn = findNameColumn(sheet);
+			sheet.setRowSelectionInterval(firstRow, secondRow);
+			sheet.setColumnSelectionInterval(nameColumn, nameColumn);
+			project.getUndoController().clear();
+			int taskCount = project.getTaskList().size();
+
+			assertTrue(sheet.clearSelectedCellValues());
+			List<String> expectedCleared = names(all, selected, "");
+			assertEquals(expectedCleared, all.stream().map(NormalTask::getName).toList(),
+				"only the selected tasks' names may be cleared");
+			assertEquals(ids, all.stream().map(NormalTask::getId).toList(), "clearing names must not renumber tasks");
+			assertEquals(taskCount, project.getTaskList().size(), "clearing names must not delete tasks");
+
+			project.getUndoController().undo();
+			assertEquals(List.of("A", "B", "C", "Hidden"), all.stream().map(NormalTask::getName).toList(),
+				"one Undo restores every cleared name");
+			assertFalse(project.getUndoController().canUndo(), "the clear is one Undo unit");
+			project.getUndoController().redo();
+			assertEquals(expectedCleared, all.stream().map(NormalTask::getName).toList(),
+				"one Redo clears the same task IDs again");
+		});
+	}
+
+	private static List<String> names(List<NormalTask> all, List<NormalTask> cleared, String blank) {
+		return all.stream().map(task -> cleared.contains(task) ? blank : switch (all.indexOf(task)) {
+			case 0 -> "A";
+			case 1 -> "B";
+			case 2 -> "C";
+			default -> "Hidden";
+		}).toList();
 	}
 
 	private int findColumnById(SpreadSheet sheet, String fieldId) {
