@@ -32,6 +32,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.FieldDictionary;
+import com.microproject.node.transform.filtering.ColumnValueFilter;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -181,6 +184,12 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		Project project = project("Ctrl Delete", null);
 		NormalTask task = project.createScriptedTask();
 		task.setName("Clear with Ctrl Delete");
+		List<NormalTask> filtered = new ArrayList<>();
+		for (String name : List.of("A", "B", "C", "Hidden")) {
+			NormalTask extra = project.createScriptedTask();
+			extra.setName(name);
+			filtered.add(extra);
+		}
 		DocumentFrame[] document = new DocumentFrame[1];
 		SpreadSheet[] sheets = new SpreadSheet[1];
 		int[] taskCell = new int[2];
@@ -238,6 +247,60 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_Y);
 		robot.keyRelease(KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> "".equals(task.getName()), "Ctrl+Y did not reapply clear");
+
+		// Issue #1898: with a name AutoFilter showing A, B and C, clearing the A and B Name cells hides A
+		// after the first write; the second clear must still reach B, never the row that moved up (C).
+		NormalTask a = filtered.get(0);
+		NormalTask b = filtered.get(1);
+		NormalTask c = filtered.get(2);
+		NormalTask hidden = filtered.get(3);
+		List<Long> ids = filtered.stream().map(NormalTask::getId).toList();
+		int[] filteredRows = new int[2];
+		SwingUtilities.invokeAndWait(() -> {
+			ColumnValueFilter filter = new ColumnValueFilter(
+				FieldDictionary.getInstance().getFieldFromId("Field.name"));
+			filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
+			((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer()).getTransformer()
+				.setHiddenFilter(filter);
+		});
+		GuiAcceptanceSupport.await(() -> findTaskRow(sheets[0], hidden) < 0 && findTaskRow(sheets[0], a) >= 0,
+			"the name AutoFilter did not hide the Hidden task");
+		SwingUtilities.invokeAndWait(() -> {
+			filteredRows[0] = findTaskRow(sheets[0], a);
+			filteredRows[1] = findTaskRow(sheets[0], b);
+			assertEquals(filteredRows[0] + 1, filteredRows[1], "A and B must be adjacent filtered rows");
+			assertEquals(filteredRows[1] + 1, findTaskRow(sheets[0], c), "C must follow B in the filtered rows");
+			sheets[0].changeSelection(filteredRows[0], taskCell[1], false, false);
+			sheets[0].changeSelection(filteredRows[1], taskCell[1], false, true);
+			sheets[0].requestFocusInWindow();
+		});
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_DELETE);
+		robot.keyRelease(KeyEvent.VK_DELETE);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> "".equals(a.getName()) && "".equals(b.getName()),
+			"physical Ctrl+Delete did not clear the selected filtered A and B Name cells");
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("C", c.getName(), "an unselected filtered task must keep its name");
+			assertEquals("Hidden", hidden.getName(), "a task hidden by the filter must keep its name");
+			assertEquals(ids, filtered.stream().map(NormalTask::getId).toList(), "clearing names must not renumber tasks");
+		});
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> "A".equals(a.getName()) && "B".equals(b.getName()),
+			"one Ctrl+Z did not restore both filtered names");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> "".equals(a.getName()) && "".equals(b.getName()),
+			"one Ctrl+Y did not clear the same filtered tasks again");
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("C", c.getName(), "Redo must not reach the unselected task");
+			assertEquals("Hidden", hidden.getName(), "Redo must not reach the hidden task");
+		});
 	}
 
 	@Test
