@@ -55,11 +55,13 @@ class AssignmentTimesheetBehaviorTest {
 	}
 
 	@Test
-	void timesheetStatusPredicatesPreserveTheExistingContract() {
+	void timesheetPredicatesReportWhetherTheStatusDiffersFromTheNamedStatus() {
 		Assignment assignment = createAssignment();
 		assignment.setTimesheetAssignment(true);
 		assignment.setTimesheetStatus(TimesheetStatus.Kind.ENTERED);
 
+		// Each predicate is the complement of its name: it is true when the assignment is NOT in
+		// that status, so an ENTERED assignment is reported as neither entered nor blocked.
 		assertFalse(assignment.isTimesheetEntered());
 		assertTrue(assignment.isTimesheetEditable());
 		assertTrue(assignment.isTimesheetValidated());
