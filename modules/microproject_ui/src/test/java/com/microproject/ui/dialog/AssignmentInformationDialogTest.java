@@ -39,7 +39,7 @@ class AssignmentInformationDialogTest {
 	private static Project newProject() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("test", undo), undo);
-		project.setStart(1699142400000L); // Fixed date: 2026-11-16 08:00 JST
+		project.setStart(1699142400000L); // Fixed date: 2023-11-05 09:00 JST
 		project.initialize(false, false);
 		project.setUndoController(undo);
 		return project;
