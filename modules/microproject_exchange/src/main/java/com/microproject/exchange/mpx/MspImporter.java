@@ -723,12 +723,35 @@ public class MspImporter {
 	}
 
 	
+	/**
+	 * Appends a calendar after the parents it derives from that are in the same file. Each calendar is
+	 * added once; a parent cycle stops at the calendar already being visited, which then keeps the
+	 * converter's existing fallback for an unresolved parent.
+	 */
+	private static void addParentsFirst(ProjectCalendar calendar, java.util.Set<ProjectCalendar> sourceCalendars,
+			java.util.Set<ProjectCalendar> visited, java.util.List<ProjectCalendar> ordered) {
+		if (!visited.add(calendar))
+			return;
+		ProjectCalendar parent = calendar.isDerived() ? calendar.getParent() : null;
+		if (parent != null && sourceCalendars.contains(parent))
+			addParentsFirst(parent, sourceCalendars, visited, ordered);
+		ordered.add(calendar);
+	}
+
 	protected void importCalendars(Project project) {
 		state.setProjectTitle(mpxProjectFile.getProjectProperties().getProjectTitle());
 
 		MpxCalendarConverter converter = new MpxCalendarConverter();
 		WorkCalendar standardBaseCalendar = null;
-		for (ProjectCalendar mpxBaseCalendar : mpxProjectFile.getCalendars()) {
+		// BaseCalendarUID names the parent by UID, not by position: convert each parent in the file before
+		// the calendars derived from it, so a derived calendar listed first still inherits its parent.
+		java.util.Set<ProjectCalendar> sourceCalendars = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		sourceCalendars.addAll(mpxProjectFile.getCalendars());
+		java.util.Set<ProjectCalendar> visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		java.util.List<ProjectCalendar> ordered = new java.util.ArrayList<>();
+		for (ProjectCalendar mpxBaseCalendar : mpxProjectFile.getCalendars())
+			addParentsFirst(mpxBaseCalendar, sourceCalendars, visited, ordered);
+		for (ProjectCalendar mpxBaseCalendar : ordered) {
 			WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
 			if (ProjectCalendar.DEFAULT_BASE_CALENDAR_NAME.equals(mpxBaseCalendar.getName())) {
 				state.setMpxStandardBaseCalendar(mpxBaseCalendar);

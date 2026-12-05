@@ -2355,7 +2355,7 @@ class RibbonButtonBehaviorTest {
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
 			"RibbonFormatBarStyles", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath",
-			"RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonSummaryTasks");
+			"RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks");
 		// Network and Calendar Format tabs: each needs the active Network/Calendar view; behaviour is covered by NetworkCalendarFormatTest (Summary Tasks, Layout Now, calendar gridlines).
 		// New Network and Calendar commands: NetworkDisplayOptionsTest / CalendarViewSettingsTest (decisions), NetworkCalendarFormatTest (PertView flags, routing swap, workspace round trip), NetworkCalendarRibbonGuiAcceptanceTest (clicks).
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonNetworkLayoutNow",
