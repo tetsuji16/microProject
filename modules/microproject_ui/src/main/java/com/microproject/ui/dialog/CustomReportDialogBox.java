@@ -69,6 +69,8 @@ import org.jfree.data.gantt.TaskSeriesCollection;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.DurationDefaults;
+import com.microproject.datatype.DurationFormat;
+import com.microproject.datatype.Money;
 import com.microproject.field.Field;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.schedule.ScheduleEvent;
@@ -235,8 +237,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	 * the preferred currency, and the project's day length and work unit (issue #1851).
 	 */
 	static String summaryText(int taskCount, double totalCost, long totalWorkMillis, DurationDefaults defaults) {
-		String cost = String.format(Locale.getDefault(), "%,.2f", totalCost);
-		String work = String.valueOf(totalWorkMillis);
+		String cost = Money.formatCurrency(totalCost, false);
+		String work = DurationFormat.formatWork(totalWorkMillis, defaults);
 		return taskCount + " tasks  |  Cost: " + cost + "  |  Work: " + work;
 	}
 
