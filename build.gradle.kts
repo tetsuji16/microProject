@@ -190,6 +190,51 @@ val coreLeafForbiddenPackages = listOf(
     "com.microproject.node", "com.microproject.configuration"
 )
 
+// Module-internal leaf packages (#2023).  The reports text and model packages
+// measure and lay out report rows, so rendering must not reach back into them.
+// The exchange writer registry and value converters name no format package,
+// so a format adapter cannot become a dependency of them.
+data class ModuleLeafRule(val packageRoot: String, val leaves: Map<String, List<String>>)
+
+val moduleLeafRules = mapOf(
+    "microproject_reports" to ModuleLeafRule(
+        "com.microproject.reports",
+        mapOf(
+            "model" to listOf("com.microproject.reports.render"),
+            "text" to listOf(
+                "com.microproject.reports.adapter", "com.microproject.reports.model",
+                "com.microproject.reports.render"
+            )
+        )
+    ),
+    "microproject_exchange" to ModuleLeafRule(
+        "com.microproject.exchange",
+        mapOf(
+            "mpxj" to listOf(
+                "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
+                "com.microproject.exchange.xlsx"
+            ),
+            "converter.type" to listOf(
+                "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
+                "com.microproject.exchange.xlsx"
+            )
+        )
+    )
+)
+
+// A leaf rule must scan at least one source file; a moved or misspelled package
+// directory must fail the gate instead of silently disabling the check.
+fun moduleLeafViolations(moduleDir: File, rule: ModuleLeafRule): List<String> =
+    rule.leaves.entries.flatMap { (leaf, forbidden) ->
+        val leafDir = File(moduleDir,
+            "src/main/java/${rule.packageRoot.replace('.', '/')}/${leaf.replace('.', '/')}")
+        val sources = fileTree(leafDir) { include("**/*.java") }.files
+        if (sources.isEmpty())
+            throw GradleException("Leaf package rule for ${rule.packageRoot}.$leaf scans no sources; " +
+                "update the rule when the package moves: $leafDir")
+        sources.flatMap { sourceFile -> packageLayerViolations(sourceFile, forbidden) }
+    }
+
 // Match internal names and resource keys, while leaving display text and historical
 // license/attribution lines untouched. Open-project commands are a separate concept.
 fun legacyNameReference(path: String, line: String, properties: Boolean): String? {
@@ -412,6 +457,16 @@ tasks.register("verifyArchitectureBoundaries") {
                 leafViolations.joinToString("\n")
         }
 
+        moduleLeafRules.forEach { (module, rule) ->
+            val moduleDir = project(":$module").projectDir
+            val violations = moduleLeafViolations(moduleDir, rule)
+            require(violations.isEmpty()) {
+                "Leaf packages of $module must not depend on higher-level packages of the same module; " +
+                    "move the type down, move the code to the caller, or pass a value:\n" +
+                    violations.joinToString("\n")
+            }
+        }
+
         val presentationDebtFile = layout.projectDirectory.file("docs/architecture/core-presentation-debt.txt").asFile
         val debt = corePresentationDebt(presentationDebtFile)
         require(debt.undocumented.isEmpty()) {
@@ -560,6 +615,25 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             leafFixture.writeText("package com.microproject.util;\nimport com.microproject.modelling.X;\nimport com.microproject.util.Y;\nclass Ok {}\n")
             require(packageLayerViolations(leafFixture, listOf("com.microproject.model")).size == 1) {
                 "Leaf package fixture treats com.microproject.model as a prefix, matching model* packages."
+            }
+
+            val reportsLeafFixture = fixtureRoot.resolve("ReportsLeafReachesUp.java")
+            reportsLeafFixture.writeText(
+                "package com.microproject.reports.text;\n" +
+                    "import com.microproject.reports.render.ReportFontProvider;\n" +
+                    "// com.microproject.reports.model.ReportModel in a comment is ignored\n" +
+                    "class ReportsLeafReachesUp {\n" +
+                    "  Class<?> data = com.microproject.reports.adapter.DataSource.class;\n" +
+                    "  String key = \"com.microproject.reports.render.ReportPrintable\";\n" +
+                    "}\n"
+            )
+            val reportsLeafDetected = packageLayerViolations(reportsLeafFixture,
+                moduleLeafRules.getValue("microproject_reports").leaves.getValue("text"))
+            require(reportsLeafDetected.size == 2 &&
+                reportsLeafDetected[0].contains("ReportsLeafReachesUp.java:2:") &&
+                reportsLeafDetected[1].contains("ReportsLeafReachesUp.java:5:")) {
+                "Reports leaf fixture must reject an upward import and a fully qualified reference, " +
+                    "and ignore comments and literals; detected=$reportsLeafDetected"
             }
 
             val presentationFixture = fixtureRoot.resolve("NewPresentationDependency.java")
