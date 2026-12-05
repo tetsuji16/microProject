@@ -21,7 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.exchange.mpxj;
+package com.microproject.exchange;
 
 import java.util.Map;
 import java.util.Set;

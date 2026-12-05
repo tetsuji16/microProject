@@ -7,6 +7,8 @@ package com.microproject.reports.model;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.microproject.reports.text.ReportTextLayout;
+
 /** Deterministic page and row layout for printable reports. Measurements use points. */
 public final class ReportLayout {
 	public static final double LANDSCAPE_WIDTH = 1008;

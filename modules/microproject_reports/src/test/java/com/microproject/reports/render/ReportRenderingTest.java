@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 import com.microproject.field.Field;
 import com.microproject.reports.model.ReportLayout;
 import com.microproject.reports.model.ReportModel;
-import com.microproject.reports.model.ReportTextLayout;
+import com.microproject.reports.text.ReportFontProvider;
+import com.microproject.reports.text.ReportTextLayout;
 
 class ReportRenderingTest {
 	@Test
