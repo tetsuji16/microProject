@@ -24,6 +24,7 @@
 package com.microproject.job;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -95,5 +96,14 @@ class JobInfrastructureRaceTest {
 
 		assertTrue(secondRan.get(), "the callback after the failing one must still run");
 		assertEquals(thrown, error, "the error is reported to the caller after every callback ran");
+	}
+
+	@Test
+	void mutexLockReportsWhetherThisCallLockedIt() {
+		Mutex mutex = new Mutex();
+		assertTrue(mutex.lock());
+		assertFalse(mutex.lock(), "a second lock must report that the mutex was already locked");
+		mutex.unlock();
+		assertTrue(mutex.lock());
 	}
 }
