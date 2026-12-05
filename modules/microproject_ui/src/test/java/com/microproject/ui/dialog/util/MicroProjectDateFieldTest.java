@@ -6,24 +6,35 @@
 package com.microproject.ui.dialog.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.TimeZone;
 
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
-import javax.swing.JButton;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.github.lgooddatepicker.components.CalendarPanel;
+
 class MicroProjectDateFieldTest {
 	private static final Date GMT_DEC_10 = Date.from(Instant.parse("2026-12-10T00:00:00Z"));
 	private static final Date GMT_DEC_15 = Date.from(Instant.parse("2026-12-15T00:00:00Z"));
+	private static final LocalDate DEC_15 = LocalDate.of(2026, 12, 15);
 
 	@ParameterizedTest
 	@ValueSource(strings = { "Asia/Tokyo", "UTC", "America/New_York" })
@@ -33,9 +44,9 @@ class MicroProjectDateFieldTest {
 			TimeZone.setDefault(TimeZone.getTimeZone(zone));
 			MicroProjectDateField field = new MicroProjectDateField();
 			field.setValue(GMT_DEC_10);
-			JButton day15 = dayButton(field.createCalendarPanel(new JPopupMenu()), "15");
-			assertTrue(day15 != null);
-			day15.doClick();
+			JLabel day15 = dayLabel(field.createCalendarPanel(new JPopupMenu()), "15");
+			assertNotNull(day15);
+			click(day15);
 			assertEquals(field.getDateFormat().format(GMT_DEC_15), field.getFormattedTextField().getText());
 			assertEquals(GMT_DEC_15, field.getDateValue());
 		} finally {
@@ -45,77 +56,109 @@ class MicroProjectDateFieldTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "Asia/Tokyo", "UTC", "America/New_York" })
-	void openingTheCalendarHighlightsTheStoredGmtDay(String zone) {
+	void openingTheCalendarSelectsTheStoredGmtDay(String zone) {
 		TimeZone original = TimeZone.getDefault();
 		try {
 			TimeZone.setDefault(TimeZone.getTimeZone(zone));
 			MicroProjectDateField field = new MicroProjectDateField();
 			field.setValue(GMT_DEC_15);
-			Container days = (Container) field.createCalendarPanel(new JPopupMenu()).getComponent(1);
-			String selected = null;
-			for (Component component : days.getComponents()) {
-				if (component instanceof JButton button && Boolean.TRUE.equals(button.getClientProperty("dateField.selected"))) {
-					selected = button.getText();
-				}
-			}
-			assertEquals("15", selected);
+			CalendarPanel calendar = calendarPanel(field.createCalendarPanel(new JPopupMenu()));
+			assertEquals(DEC_15, calendar.getSelectedDate());
+			assertEquals(YearMonth.of(2026, 12), calendar.getDisplayedYearMonth());
 		} finally {
 			TimeZone.setDefault(original);
 		}
 	}
 
-	private static JButton dayButton(Container panel, String text) {
-		Container days = (Container) panel.getComponent(1);
-		for (Component component : days.getComponents()) {
-			if (component instanceof JButton button && text.equals(button.getText())) {
-				return button;
+	@Test
+	void openingThePopupDoesNotChangeTheStoredValue() {
+		MicroProjectDateField field = new MicroProjectDateField();
+		field.setValue(GMT_DEC_10);
+		field.createCalendarPanel(new JPopupMenu());
+		assertEquals(GMT_DEC_10, field.getDateValue());
+	}
+
+	@Test
+	void calendarPopupShowsEveryDayOfTheSelectedMonth() {
+		MicroProjectDateField field = new MicroProjectDateField();
+		field.setValue(GMT_DEC_15);
+		JPanel panel = field.createCalendarPanel(new JPopupMenu());
+		List<String> days = new ArrayList<>();
+		for (Component component : descendants(panel)) {
+			if (component instanceof JLabel label && label.getText() != null && !label.getText().isBlank()) {
+				days.add(label.getText());
+			}
+		}
+		assertTrue(days.contains("1"));
+		assertTrue(days.contains("31"), "December must show all 31 days, saw " + days);
+	}
+
+	@Test
+	void selectingADayLabelWritesTheDateBackToTheField() {
+		MicroProjectDateField field = new MicroProjectDateField();
+		JPanel panel = field.createCalendarPanel(new JPopupMenu());
+		JLabel dayOne = dayLabel(panel, "1");
+		assertNotNull(dayOne);
+		click(dayOne);
+		assertNotNull(field.getDateValue());
+	}
+
+	@Test
+	void monthNavigationMovesTheCalendarMonth() {
+		MicroProjectDateField field = new MicroProjectDateField();
+		field.setValue(GMT_DEC_15);
+		CalendarPanel calendar = calendarPanel(field.createCalendarPanel(new JPopupMenu()));
+		calendar.getNextMonthButton().doClick();
+		assertEquals(YearMonth.of(2027, 1), calendar.getDisplayedYearMonth());
+	}
+
+	@Test
+	void weekNumbersAreShownOnlyWhenTheConstructorAsksForThem() {
+		MicroProjectDateField plain = new MicroProjectDateField();
+		assertFalse(calendarPanel(plain.createCalendarPanel(new JPopupMenu()))
+			.getSettings().getWeekNumbersDisplayed());
+
+		MicroProjectDateField withWeekNumbers = new MicroProjectDateField(true);
+		assertTrue(calendarPanel(withWeekNumbers.createCalendarPanel(new JPopupMenu()))
+			.getSettings().getWeekNumbersDisplayed());
+	}
+
+	private static CalendarPanel calendarPanel(Container root) {
+		for (Component component : descendants(root)) {
+			if (component instanceof CalendarPanel calendar) {
+				return calendar;
+			}
+		}
+		throw new AssertionError("the date popup must contain a calendar panel");
+	}
+
+	private static JLabel dayLabel(Container root, String text) {
+		CalendarPanel calendar = calendarPanel(root);
+		for (Component component : descendants(calendar)) {
+			if (component instanceof JLabel label && text.equals(label.getText())
+				&& label.getMouseListeners().length > 0) {
+				return label;
 			}
 		}
 		return null;
 	}
 
-	@Test
-	void calendarPopupProvidesASevenColumnMonthTable() {
-		MicroProjectDateField field = new MicroProjectDateField();
-		field.setValue(new Date());
-		JPopupMenu popup = new JPopupMenu();
-		java.awt.Container panel = field.createCalendarPanel(popup);
-		java.awt.Container days = (java.awt.Container) panel.getComponent(1);
-
-		assertEquals(7, ((java.awt.GridLayout) days.getLayout()).getColumns());
-		assertEquals(49, days.getComponentCount());
-		assertTrue(java.util.Arrays.stream(days.getComponents()).anyMatch(Component::isEnabled));
-	}
-
-	@Test
-	void selectingADayButtonWritesTheDateBackToTheField() {
-		MicroProjectDateField field = new MicroProjectDateField();
-		JPopupMenu popup = new JPopupMenu();
-		java.awt.Container panel = field.createCalendarPanel(popup);
-		java.awt.Container days = (java.awt.Container) panel.getComponent(1);
-		javax.swing.JButton dayOne = null;
-		for (Component component : days.getComponents()) {
-			if (component instanceof javax.swing.JButton button && "1".equals(button.getText())) {
-				dayOne = button;
-				break;
+	private static List<Component> descendants(Container root) {
+		List<Component> found = new ArrayList<>();
+		for (Component component : root.getComponents()) {
+			found.add(component);
+			if (component instanceof Container container) {
+				found.addAll(descendants(container));
 			}
 		}
-		assertTrue(dayOne != null);
-		dayOne.doClick();
-		assertTrue(field.getDateValue() != null);
+		return found;
 	}
 
-	@Test
-	void calendarButtonsUseFlatLafToolbarButtonStyle() {
-		MicroProjectDateField field = new MicroProjectDateField();
-		java.awt.Container panel = field.createCalendarPanel(new JPopupMenu());
-		java.awt.Container header = (java.awt.Container) panel.getComponent(0);
-		for (Component component : header.getComponents()) {
-			if (component instanceof JButton button) {
-				assertEquals("toolBarButton", button.getClientProperty("JButton.buttonType"));
-				assertTrue(button.getToolTipText() != null);
-				assertTrue(button.getAccessibleContext().getAccessibleName() != null);
-			}
+	private static void click(Component component) {
+		long when = System.currentTimeMillis();
+		for (int id : new int[] { MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED }) {
+			component.dispatchEvent(new MouseEvent(component, id, when, 0, 1, 1, 1, false,
+				MouseEvent.BUTTON1));
 		}
 	}
 }

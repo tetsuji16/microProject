@@ -2,15 +2,13 @@
  * MIT License
  * Copyright (c) 2026 microProject
  *******************************************************************************/
-package com.microproject.reports.model;
+package com.microproject.reports.text;
 
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.microproject.reports.render.ReportFontProvider;
 
 /** Shared line wrapping used by report pagination and painting. */
 public final class ReportTextLayout {

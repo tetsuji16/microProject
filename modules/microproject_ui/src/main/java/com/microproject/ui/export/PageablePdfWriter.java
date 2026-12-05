@@ -12,7 +12,7 @@ import org.openpdf.text.Document;
 import org.openpdf.text.Rectangle;
 import org.openpdf.text.pdf.PdfWriter;
 import org.openpdf.text.pdf.DefaultFontMapper;
-import com.microproject.reports.render.ReportFontProvider;
+import com.microproject.reports.text.ReportFontProvider;
 import com.microproject.print.ExtendedPageFormat;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.ViewPrintable;
