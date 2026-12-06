@@ -47,6 +47,7 @@ import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.ribbon.backstage.BackstageOpenPage;
 import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.FlatUiSupport;
 
 /** Issue #1116: the Backstage Open page lists recent projects; every other page stays a card grid. */
 class BackstageOpenPageTest {
@@ -104,6 +105,45 @@ class BackstageOpenPageTest {
 			assertFalse(rendered.getText().contains(folder), "the row must not show the whole long path");
 			assertEquals(folder + "/Plan.mpo", rendered.getToolTipText());
 		});
+	}
+
+	@Test
+	void folderAndDateLinesUseTheThemeDimColorInDarkAndLightMode() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			boolean wasDark = FlatUiSupport.isDarkTheme();
+			try {
+				for (boolean dark : new boolean[] { true, false }) {
+					if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+					java.awt.Color dim = MicroProjectTheme.tokens().disabledForeground();
+					String hex = String.format("#%02X%02X%02X", dim.getRed(), dim.getGreen(), dim.getBlue());
+					RecentProjectStore.Entry entry = entry("Plan.mpo", "C:/work/Plan.mpo");
+					BackstageOpenPage page = new BackstageOpenPage(List.of(entry), new JButton(), new JButton(), value -> { },
+							LABELS::get);
+					JLabel rendered = (JLabel) page.getRecentList().getCellRenderer().getListCellRendererComponent(
+							page.getRecentList(), entry, 0, dark, false);
+					assertFalse(rendered.getText().contains("6e6e6e"), rendered.getText());
+					assertEquals(2, rendered.getText().split("color:" + hex, -1).length - 1, rendered.getText());
+					// The list is transparent, so unselected rows show the panel background.
+					double ratio = contrast(dim, MicroProjectTheme.tokens().panelBackground());
+					assertTrue(ratio >= 3.0, "dark=" + dark + " " + hex + " ratio " + ratio);
+				}
+			} finally {
+				if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+			}
+		});
+	}
+
+	private static double contrast(java.awt.Color a, java.awt.Color b) {
+		double la = luminance(a);
+		double lb = luminance(b);
+		return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+	}
+
+	private static double luminance(java.awt.Color c) {
+		double[] v = { c.getRed() / 255.0, c.getGreen() / 255.0, c.getBlue() / 255.0 };
+		for (int i = 0; i < 3; i++)
+			v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+		return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
 	}
 
 	@Test
