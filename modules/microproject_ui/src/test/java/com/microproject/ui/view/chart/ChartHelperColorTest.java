@@ -13,6 +13,8 @@ import java.awt.Color;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.model.assignment.TimeDistributedConstants;
+import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.FlatUiSupport;
 
 /**
  * Microsoft documents blue and red Resource Graph bars for in-capacity and
@@ -44,6 +46,22 @@ class ChartHelperColorTest implements TimeDistributedConstants {
 		assertEquals(new Color(0xC00000), ChartHelper.getColorForField(ACWP));
 		assertEquals(new Color(0x70AD47), ChartHelper.getColorForField(BCWP));
 		assertEquals(new Color(0x4472C4), ChartHelper.getColorForField(BCWS));
+	}
+
+	@Test
+	void availabilityColorIsVisibleOnTheChartSurfaceInLightAndDarkThemes() {
+		boolean wasDark = FlatUiSupport.isDarkTheme();
+		try {
+			MicroProjectTheme.installLight();
+			assertEquals(new Color(0x404040), ChartHelper.getColorForField(AVAILABILITY));
+			assertTrue(contrastRatio(ChartHelper.getColorForField(AVAILABILITY), FlatUiSupport.dataSurfaceBackground()) >= 3.0);
+
+			MicroProjectTheme.installDark();
+			assertTrue(contrastRatio(ChartHelper.getColorForField(AVAILABILITY), FlatUiSupport.dataSurfaceBackground()) >= 3.0,
+					"availability line must be visible on the dark chart surface");
+		} finally {
+			if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+		}
 	}
 
 	@Test
