@@ -26,6 +26,7 @@ package com.microproject.algorithm.buffer;
 import java.util.TreeMap;
 import java.util.Map;
 
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.calendar.WorkCalendar;
 
@@ -40,16 +41,25 @@ public class NonGroupedCalculatedValues  implements CalculatedValues  {
 	double yScale;
 	boolean cumulative;
 	long origin;
-	private static long MILLIS_PER_DAY = CalendarOption.getInstance().getMillisPerDay();
-	public NonGroupedCalculatedValues(double yScale, boolean cumulative, long origin) {
+	private final DurationDefaults defaults;
+	public NonGroupedCalculatedValues(double yScale, boolean cumulative, long origin, DurationDefaults defaults) {
 		super();
 		this.yScale = yScale;
 		this.cumulative = cumulative;
 		this.origin = origin;
+		this.defaults = defaults;
 	}
 	
 	public NonGroupedCalculatedValues(boolean cumulative, long origin) {
-		this(1.0D,cumulative,origin);
+		this(1.0D, cumulative, origin, DurationDefaults.PRODUCT_DEFAULTS);
+	}
+	
+	public NonGroupedCalculatedValues(double yScale, boolean cumulative, long origin) {
+		this(yScale, cumulative, origin, DurationDefaults.PRODUCT_DEFAULTS);
+	}
+	
+	private long millisPerDay() {
+		return defaults != null ? (long) (defaults.minutesPerDay() * 60.0D * 1000.0D) : CalendarOption.getInstance().getMillisPerDay();
 	}
 
 	public int size() {
@@ -90,7 +100,7 @@ public class NonGroupedCalculatedValues  implements CalculatedValues  {
 			if (assignmentCalendar != null) { // can be null in case of value at date where start and end are the same
 				duration = assignmentCalendar.compare(endDate,startDate,false); // need to divide by duration to get value
 				if (duration != 0) // avoid divide by zero
-					v /= (((double)duration) / CalendarOption.getInstance().getMillisPerDay());
+					v /= (((double)duration) / millisPerDay());
 //				else if (origin == 0) // for bars
 //					return;
 			}

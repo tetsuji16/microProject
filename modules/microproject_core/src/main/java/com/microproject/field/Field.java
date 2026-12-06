@@ -45,6 +45,7 @@ import org.apache.commons.lang3.builder.ToStringBuilder;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.datatype.Money;
@@ -682,8 +683,8 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return null;
 		WorkingCalendar calendar = (WorkingCalendar) project.getWorkCalendar();
 		double millis = calendar.compare(end.getTime(), start.getTime(), false);
-		return new Duration(Duration.getInstance(
-			millis / CalendarOption.getInstance().getMillisPerDay(), TimeUnit.DAYS));
+		DurationDefaults defaults = project.getDurationDefaults();
+		return new Duration(Duration.getInstance(millis / defaults.minutesPerDay() * 60.0D, TimeUnit.DAYS, defaults));
 	}
 
 	public Object getValue(ObjectRef objectRef, FieldContext context) {
@@ -1972,11 +1973,13 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		this.zeroBasedIndex = zeroBasedIndex;
 	}
 
-	public double getScaleFactor() {
-		if (isWork() || isDuration())
+	public double getScaleFactor(DurationDefaults defaults) {
+		if (isWork() || isDuration()) {
+			if (defaults != null)
+				return defaults.minutesPerDay() * 60.0D * 1000.0D;
 			return CalendarOption.getInstance().getMillisPerDay();
-		else
-			return 1.0;
+		}
+		return 1.0;
 	}
 
 	public Format getFormat() {
