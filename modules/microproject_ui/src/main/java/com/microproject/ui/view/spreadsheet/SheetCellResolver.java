@@ -27,6 +27,7 @@ import javax.swing.JTable;
 
 import com.microproject.field.Field;
 import com.microproject.node.Node;
+import com.microproject.ui.view.model.cache.GraphicNode;
 
 /**
  * Single place where a task-sheet cell given in view coordinates (the row and column indexes of the
@@ -90,34 +91,60 @@ public final class SheetCellResolver implements SheetCellAccess {
 		return new Cell(node, model.getFieldInColumn(modelColumn), viewRow, viewColumn, modelRow, modelColumn);
 	}
 
+	/**
+	 * Re-reads where a resolved cell is shown now. An earlier write in the same operation can hide or
+	 * re-sort rows, so the view and model rows a {@link Cell} was resolved with may name another task; the
+	 * node and the model column never change. Returns null when the node is no longer shown (#1898).
+	 */
+	private Cell current(Cell cell) {
+		if (model.getCache() == null || !(model.getCache().getGraphicNode(cell.node()) instanceof GraphicNode graphicNode))
+			return null;
+		int modelRow = model.findGraphicNodeRow(graphicNode);
+		if (modelRow < 0)
+			return null;
+		int viewRow = table.convertRowIndexToView(modelRow);
+		int viewColumn = table.convertColumnIndexToView(cell.modelColumn());
+		if (viewRow < 0 || viewColumn < 0)
+			return null;
+		return new Cell(cell.node(), cell.field(), viewRow, viewColumn, modelRow, cell.modelColumn());
+	}
+
 	@Override
 	public boolean isEditable(Cell cell) {
-		return model.isCellEditable(cell.modelRow(), cell.modelColumn());
+		Cell now = current(cell);
+		return now != null && model.isCellEditable(now.modelRow(), now.modelColumn());
 	}
 
 	@Override
 	public Object getValue(Cell cell) {
-		return model.getValueAt(cell.modelRow(), cell.modelColumn());
+		Cell now = current(cell);
+		return now == null ? null : model.getValueAt(now.modelRow(), now.modelColumn());
 	}
 
 	/**
 	 * Writes through the table, so a failure is reported to the user and left in the sheet's last exception
-	 * (the path cell editing uses) instead of being thrown.
+	 * (the path cell editing uses) instead of being thrown. A cell whose task is no longer shown is skipped.
 	 */
 	@Override
 	public void setValueReportingErrors(Cell cell, Object value) {
-		table.setValueAt(value, cell.viewRow(), cell.viewColumn());
+		Cell now = current(cell);
+		if (now != null)
+			table.setValueAt(value, now.viewRow(), now.viewColumn());
 	}
 
 	/** Checks the value against the field through the model's side-effect-free path; a rejection is thrown. */
 	@Override
 	public void validate(Cell cell, Object value) {
-		model.validateValueAt(value, cell.modelRow(), cell.modelColumn());
+		Cell now = current(cell);
+		if (now != null)
+			model.validateValueAt(value, now.modelRow(), now.modelColumn());
 	}
 
 	/** Writes straight to the model; a parse or validation failure is thrown to the caller. */
 	@Override
 	public void setValue(Cell cell, Object value) {
-		model.setValueAt(value, cell.modelRow(), cell.modelColumn());
+		Cell now = current(cell);
+		if (now != null)
+			model.setValueAt(value, now.modelRow(), now.modelColumn());
 	}
 }
