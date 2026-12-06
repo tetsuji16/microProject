@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
-import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
@@ -25,6 +24,8 @@ import java.util.Calendar;
 import java.util.concurrent.Callable;
 
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import com.github.lgooddatepicker.components.CalendarPanel;
 import com.microproject.field.Field;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
@@ -81,10 +83,10 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 		long startBefore = fixture.task.getStart();
 		long endBefore = fixture.task.getEnd();
 
-		clickShowing(robot, () -> findButton(dateField, "...", false));
+		clickShowing(robot, () -> findComponent(dateField, "...", false));
 		for (int i = 0; i < monthsAhead; i++)
-			clickShowing(robot, () -> findButton(null, "›", false));
-		clickShowing(robot, () -> findButton(null, Integer.toString(day), true));
+			clickShowing(robot, () -> findComponent(null, NEXT_MONTH, false));
+		clickShowing(robot, () -> findComponent(null, Integer.toString(day), true));
 
 		// The click on a popup day button must not end the edit with the old text.
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !isPopupShowing()), "calendar popup did not close");
@@ -117,33 +119,43 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 	}
 
 	private static boolean isPopupShowing() {
-		return findButton(null, "›", false) != null;
+		return findComponent(null, NEXT_MONTH, false) != null;
 	}
 
-	/** Finds a showing button with the label; day buttons are only those inside the 7x7 month grid. */
-	private static JButton findButton(Component preferredRoot, String label, boolean inMonthGrid) {
+	/** The calendar panel's next-month button. */
+	private static final String NEXT_MONTH = ">";
+
+	/**
+	 * Finds a showing component with the label. Day cells of the calendar panel are
+	 * clickable labels; every other target is a button.
+	 */
+	private static JComponent findComponent(Component preferredRoot, String label, boolean day) {
 		if (preferredRoot != null) {
-			JButton found = findIn(preferredRoot, label, inMonthGrid);
+			JComponent found = findIn(preferredRoot, label, day);
 			if (found != null)
 				return found;
 		}
 		for (Window window : Window.getWindows()) {
 			if (!window.isShowing())
 				continue;
-			JButton found = findIn(window, label, inMonthGrid);
+			JComponent found = findIn(window, label, day);
 			if (found != null)
 				return found;
 		}
 		return null;
 	}
 
-	private static JButton findIn(Component component, String label, boolean inMonthGrid) {
-		if (component instanceof JButton button && button.isShowing() && label.equals(button.getText())
-			&& (!inMonthGrid || button.getParent().getLayout() instanceof GridLayout))
-			return button;
+	private static JComponent findIn(Component component, String label, boolean day) {
+		if (component.isShowing()) {
+			if (!day && component instanceof JButton button && button.getText() != null && label.equals(button.getText().trim()))
+				return button;
+			if (day && component instanceof JLabel cell && label.equals(cell.getText())
+				&& cell.getMouseListeners().length > 0 && isInside(cell, CalendarPanel.class))
+				return cell;
+		}
 		if (component instanceof Container container) {
 			for (Component child : container.getComponents()) {
-				JButton found = findIn(child, label, inMonthGrid);
+				JComponent found = findIn(child, label, day);
 				if (found != null)
 					return found;
 			}
@@ -151,10 +163,18 @@ class TaskDateCalendarPickGuiAcceptanceTest {
 		return null;
 	}
 
-	private static void clickShowing(Robot robot, Callable<JButton> finder) throws Exception {
+	private static boolean isInside(Component component, Class<?> type) {
+		for (Component c = component; c != null; c = c.getParent()) {
+			if (type.isInstance(c))
+				return true;
+		}
+		return false;
+	}
+
+	private static void clickShowing(Robot robot, Callable<JComponent> finder) throws Exception {
 		Point[] center = new Point[1];
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
-			JButton button = finder.call();
+			JComponent button = finder.call();
 			if (button == null)
 				return false;
 			Point location = button.getLocationOnScreen();
