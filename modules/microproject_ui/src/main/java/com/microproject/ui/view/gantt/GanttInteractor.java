@@ -70,6 +70,7 @@ import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.schedule.IdentifiedIntervalConsumer;
+import com.microproject.schedule.IntervalDragConstraintPolicy;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.model.dependency.HasDependencies;
@@ -798,16 +799,11 @@ public class GanttInteractor extends GraphInteractor{
 		};
 	}
 
-    private boolean applyIntervalDrag(long start, long end, IntervalDragRequest request, EditSupport undoSupport) {
-		Schedule schedule = getSourceSchedule();
-		Task task = getSourceTask();
-		long originalScheduleStart = schedule.getStart();
-		long originalScheduleEnd = schedule.getEnd();
-		long originalTaskStart = task == null ? 0L : task.getStart();
-		long originalTaskEnd = task == null ? 0L : task.getEnd();
-		int originalConstraintTypeCode = task == null ? ConstraintType.Kind.ASAP.code() : task.getConstraintType();
-		ConstraintType.Kind originalConstraintType = task == null ? ConstraintType.Kind.ASAP : task.getConstraintTypeKind();
-		long originalConstraintDate = task == null ? 0L : task.getConstraintDate();
+	/**
+	 * Applies a bar drag in stages: reject no-op drags, decide the constraint the drag pins (the policy
+	 * lives in core), then either apply the plain move or the move together with that constraint.
+	 */
+	private boolean applyIntervalDrag(long start, long end, IntervalDragRequest request, EditSupport undoSupport) {
 		if (!state.isBarEdit())
 			return false;
 		if (!changesIntervalAtHourPrecision(selectedInterval, start, end)) {
@@ -816,51 +812,82 @@ public class GanttInteractor extends GraphInteractor{
 			// rejected the rounded no-op interval.
 			return false;
 		}
-		boolean updateConstraint = shouldUpdateTaskConstraint();
-		boolean preparedConstraint = false;
-		Project project = updateConstraint && task != null ? task.getProject() : null;
+		Task task = getSourceTask();
+		ConstraintType.Kind pinnedConstraint = sourceNode == null || task == null ? null
+			: IntervalDragConstraintPolicy.constraintFor(request).orElse(null);
+		if (pinnedConstraint == null)
+			return applyPlainIntervalDrag(start, end, request, undoSupport);
+		return applyIntervalDragWithConstraint(task, pinnedConstraint, start, end, request, undoSupport);
+	}
+
+	/** A drag that leaves the task constraint alone: the move itself registers the undo edit. */
+	private boolean applyPlainIntervalDrag(long start, long end, IntervalDragRequest request, EditSupport undoSupport) {
+		Schedule schedule = getSourceSchedule();
+		Task task = getSourceTask();
+		long originalScheduleStart = schedule.getStart();
+		long originalScheduleEnd = schedule.getEnd();
+		long originalTaskStart = task == null ? 0L : task.getStart();
+		long originalTaskEnd = task == null ? 0L : task.getEnd();
+		boolean scheduleChanged = ScheduleService.getInstance().setInterval(this, schedule, start, end, selectedInterval,
+			undoSupport, request);
+		if (!scheduleChanged)
+			scheduleChanged = didScheduleChange(schedule, task, originalScheduleStart, originalScheduleEnd, originalTaskStart, originalTaskEnd);
+		return scheduleChanged;
+	}
+
+	/**
+	 * A drag that pins {@code targetConstraintType} on the task. Stages: prepare (snapshot the project and
+	 * set the requested constraint), apply (move the interval), commit (pin the final start, recalculate,
+	 * register one exact undo edit) or roll back when the move changes nothing or throws.
+	 */
+	private boolean applyIntervalDragWithConstraint(Task task, ConstraintType.Kind targetConstraintType, long start,
+			long end, IntervalDragRequest request, EditSupport undoSupport) {
+		Schedule schedule = getSourceSchedule();
+		long originalScheduleStart = schedule.getStart();
+		long originalScheduleEnd = schedule.getEnd();
+		long originalTaskStart = task.getStart();
+		long originalTaskEnd = task.getEnd();
+		int originalConstraintTypeCode = task.getConstraintType();
+		ConstraintType.Kind originalConstraintType = task.getConstraintTypeKind();
+		long originalConstraintDate = task.getConstraintDate();
+		Project project = task.getProject();
 		ProjectTaskSnapshot beforeProjectState = project == null ? null : ProjectTaskSnapshot.capture(project);
 		Map<Task, Integer> beforeCalculationStates = undoSupport == null ? Map.of()
 			: ProjectTaskSnapshot.captureCalculationStates(project);
-		ConstraintType.Kind targetConstraintType = updateConstraint ? getConstraintTypeForDrag() : ConstraintType.Kind.ASAP;
-		long requestedConstraintDate = updateConstraint ? getRequestedConstraintDate(start, end) : 0L;
+		long requestedConstraintDate = getRequestedConstraintDate(start, end);
+		boolean preparedConstraint = false;
 		boolean scheduleChanged = false;
 		try {
-			if (updateConstraint && task != null) {
-				preparedConstraint = prepareConstraintForIntervalUpdate(task, targetConstraintType, requestedConstraintDate, originalConstraintType, originalConstraintDate);
-			}
+			preparedConstraint = prepareConstraintForIntervalUpdate(task, targetConstraintType, requestedConstraintDate, originalConstraintType, originalConstraintDate);
 			scheduleChanged = ScheduleService.getInstance().setInterval(this, schedule, start, end, selectedInterval,
-				updateConstraint ? null : undoSupport, request);
-			if (!scheduleChanged) {
+				null, request);
+			if (!scheduleChanged)
 				scheduleChanged = didScheduleChange(schedule, task, originalScheduleStart, originalScheduleEnd, originalTaskStart, originalTaskEnd);
-			}
-			if (updateConstraint) {
-				if (task != null && scheduleChanged) {
-					applyConstraintAfterDrag(task, targetConstraintType, getConstraintDateForDrag(task));
-					// The requested SNET constraint and the moved interval must be
-					// resolved together with incoming dependency constraints. Without
-					// this pass, moving a linked task earlier commits dates that violate
-					// its predecessor even though the dependency remains attached.
-					if (project != null)
-						project.recalculate();
-					if (project != null && undoSupport != null)
-						ScheduleEdit.postExactProjectSnapshotEdit(project, beforeProjectState, beforeCalculationStates,
-							ProjectTaskSnapshot.captureCalculationStates(project), this);
-				} else if (task != null && preparedConstraint) {
-					task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);
-				}
+			if (scheduleChanged) {
+				applyConstraintAfterDrag(task, targetConstraintType, getConstraintDateForDrag(task));
+				// The requested SNET constraint and the moved interval must be
+				// resolved together with incoming dependency constraints. Without
+				// this pass, moving a linked task earlier commits dates that violate
+				// its predecessor even though the dependency remains attached.
+				if (project != null)
+					project.recalculate();
+				if (project != null && undoSupport != null)
+					ScheduleEdit.postExactProjectSnapshotEdit(project, beforeProjectState, beforeCalculationStates,
+						ProjectTaskSnapshot.captureCalculationStates(project), this);
+			} else if (preparedConstraint) {
+				task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);
 			}
 		} catch (RuntimeException | Error failure) {
 			if (beforeProjectState != null) {
 				try { beforeProjectState.restore(project, this); }
 				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
-			} else if (preparedConstraint && task != null) {
+			} else if (preparedConstraint) {
 				task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);
 			}
 			throw failure;
 		}
 		return scheduleChanged;
-    }
+	}
 
 	static boolean changesIntervalAtHourPrecision(ScheduleInterval original, long start, long end) {
 		return original != null
@@ -880,17 +907,6 @@ public class GanttInteractor extends GraphInteractor{
     	Object impl = sourceNode == null ? null : sourceNode.getNode().getImpl();
     	return impl instanceof Task ? (Task) impl : null;
     }
-
-	private boolean shouldUpdateTaskConstraint() {
-		return sourceNode != null
-				&& getSourceTask() != null
-				&& selectedIntervalIsFirst
-				&& state.updatesTaskConstraint();
-	}
-
-	private ConstraintType.Kind getConstraintTypeForDrag() {
-		return ConstraintType.Kind.SNET;
-	}
 
 	private long getConstraintDateForDrag(Task task) {
 		return task.getStart();

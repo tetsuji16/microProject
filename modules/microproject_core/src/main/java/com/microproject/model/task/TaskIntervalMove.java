@@ -46,7 +46,17 @@ final class TaskIntervalMove {
 		/** The first assignment bar was dragged, so the whole task shifts and keeps its duration. */
 		TASK_SHIFT,
 		/** A non-first bar was resized; assignments move individually. */
-		ASSIGNMENT_DRAG
+		ASSIGNMENT_DRAG;
+
+		/** A direct move changes the predecessor without the field-edit path, so FF/SF successors must be invalidated. */
+		boolean invalidatesDependents() {
+			return this == LEAF_SCHEDULE || this == TASK_SHIFT;
+		}
+
+		/** The kinds whose result must be resolved together with dependencies right away. */
+		boolean recalculates() {
+			return this == MILESTONE || this == TASK_SHIFT || this == ASSIGNMENT_DRAG;
+		}
 	}
 
 	record Plan(Kind kind, long start, long end) {
