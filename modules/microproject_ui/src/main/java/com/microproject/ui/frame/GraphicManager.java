@@ -5337,10 +5337,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	void doCalendarOptionsDialog() {
 		finishAnyOperations();
-		CalendarOption calendarOption = CalendarOption.getInstance();
+		DocumentFrame frame = getCurrentFrame();
+		Project project = frame == null ? null : frame.getProject();
+		CalendarOption calendarOption = (project != null && project.getCalendarOption() != null)
+			? project.getCalendarOption()
+			: CalendarOption.getInstance();
 		CalendarDialogBox dialog = CalendarDialogBox.getInstance(getFrame(), calendarOption);
 		if (dialog.doModal()) {
-			dialog.getForm().copyToOption(calendarOption);
+			CalendarOption newOption = CalendarOption.getNewInstance();
+			dialog.getForm().copyToOption(newOption);
+			CalendarOption.setInstance(newOption);
+			if (project != null) {
+				project.setCalendarOption(newOption);
+			}
 		}
 	}
 
