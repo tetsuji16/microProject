@@ -213,6 +213,13 @@ public class MicroProjectDateField extends JPanel {
 		if (selectionBackground != null && background != null && isDark(background)) {
 			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate, selectionBackground);
 		}
+		if (background != null && isDark(background)) {
+			// The weekday and week-number headers are not part of DateArea: the
+			// library keeps its light blue fill for them, so the themed light text
+			// would otherwise sit unreadable on that fill (issue #2038).
+			settings.setColorBackgroundWeekdayLabels(background, true);
+			settings.setColorBackgroundWeekNumberLabels(background, true);
+		}
 	}
 
 	private static boolean isDark(Color color) {
