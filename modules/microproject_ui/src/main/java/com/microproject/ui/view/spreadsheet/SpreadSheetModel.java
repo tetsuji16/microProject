@@ -143,15 +143,62 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		if (row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount()) return;
 		Field field=getFieldInColumn(col);
 		boolean roleField="Field.userRole".equals(field.getId()); //an exception for roles
-		NodeModel nodeModel=getCache().getModel();
 		// "setValueAt("+value+","+row+","+col+")");
 
 		Object oldValue = getValueAt(row, col);
 		// if (oldValue==null&&(value==null||"".equals(value))) return;
 		if (oldValue == null && ("".equals(value)))
 			return;
+		// A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here.
+		if (field.isBoolean() && value instanceof String text) {
+			try {
+				value = field.parseYesNo(text);
+			} catch (FieldParseException e) {
+				throw new RuntimeException(e);
+			}
+		}
 
 		Node rowNode = getNodeInRow(row);
+		TaskWrite taskWrite = null;
+		if (!(rowNode instanceof ProjectSummaryRow) && !rowNode.isVoid() && rowNode.getImpl() instanceof Task) {
+			var projection = getCache().getVisibleNodes().getProjectionIndex();
+			if (getRowMultiple() != 1 || row >= projection.size()
+					|| !(projection.keyAt(row) instanceof ProjectionRowKey.TaskRow))
+				throw new IllegalStateException("Task field edit requires a durable projected task identity");
+			ProjectionRowKey.TaskRow taskRow = (ProjectionRowKey.TaskRow) projection.keyAt(row);
+			TaskFieldEditIntent intent = new TaskFieldEditIntent(taskRow.taskKey(), taskRow.occurrence(),
+				projection.topologyRevision(), field, oldValue, value);
+			taskWrite = () -> TaskCommandGateway.execute(this, intent, this);
+		}
+		writeResolved(rowNode, row, field, value, taskWrite);
+	}
+
+	/** Runs the task-kind write of one dispatch: a projected-row edit or a resolved-node edit. */
+	@FunctionalInterface
+	private interface TaskWrite {
+		TaskCommandResult run() throws FieldParseException;
+	}
+
+	/**
+	 * Clears one field of a node resolved before a multi-cell clear began. An earlier clear in the same
+	 * operation can hide or re-sort rows, so the write goes to the node and never to a re-read row (#1898).
+	 */
+	public void clearValueForNode(Node node, Field field) {
+		if (isReadOnly() || node == null || field == null)
+			return;
+		TaskWrite taskWrite = null;
+		if (!(node instanceof ProjectSummaryRow) && !node.isVoid() && node.getImpl() instanceof Task)
+			taskWrite = () -> TaskCommandGateway.executeOnResolvedTask(this, node, field, "", this);
+		writeResolved(node, -1, field, "", taskWrite);
+	}
+
+	/**
+	 * The single write dispatch behind {@link #setValueAt} and {@link #clearValueForNode}: both resolve the
+	 * node and then hand it here, so every row kind (project summary row, void row, task, dependency, other)
+	 * is written the same way on both paths. {@code row} is the model row of a row-addressed write, or -1
+	 * when the node was resolved ahead of time (a void row is then only materialized by a row-addressed write).
+	 */
+	private void writeResolved(Node rowNode, int row, Field field, Object value, TaskWrite taskWrite) {
 		if (rowNode instanceof ProjectSummaryRow && rowNode.getImpl() instanceof Project project) {
 			var editSupport = getCache().getModel().getUndoableEditSupport();
 			if (project.isReadOnly() || editSupport == null || !"Field.name".equals(field.getId())
@@ -171,49 +218,34 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 				committedValueListener.run();
 			return;
 		}
-		//Field field = getFieldInColumn(col);
 
 		try {
-			// A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here.
-			if (field.isBoolean() && value instanceof String text)
-				value = field.parseYesNo(text);
 			if (rowNode.isVoid()) {
 				if (value == null) { // null means parse error, so generate error here
 					getCache().getModel().setFieldValue(field, rowNode, this, value, fieldContext, NodeModel.NORMAL);
-				} else{
-					//boolean previousIsParent=false;
+				} else if ("".equals(value) && row < 0) {
+					return; // nothing to clear in a void row
+				} else if (row >= 0) {
 					LinkedList<Node> previousNodes = getPreviousVisibleNodesFromRow(row);
 					if (previousNodes!=null){
 						Node nextSibling=getNextNonVoidSiblingFromRow(row);
 						if(nextSibling!=null&&nextSibling.getParent()==previousNodes.getFirst()) previousNodes=null;
 					}
 					getCache().getModel()
-							.replaceImplAndSetFieldValue(rowNode, previousNodes, getFieldInColumn(col), this, value, fieldContext, NodeModel.NORMAL);
-			
+							.replaceImplAndSetFieldValue(rowNode, previousNodes, field, this, value, fieldContext, NodeModel.NORMAL);
 				}
-			} else if (rowNode.getImpl() instanceof Task) {
-				var projection = getCache().getVisibleNodes().getProjectionIndex();
-				if (getRowMultiple() != 1 || row >= projection.size()
-						|| !(projection.keyAt(row) instanceof ProjectionRowKey.TaskRow))
-					throw new IllegalStateException("Task field edit requires a durable projected task identity");
-				ProjectionRowKey.TaskRow taskRow = (ProjectionRowKey.TaskRow) projection.keyAt(row);
-				TaskFieldEditIntent intent = new TaskFieldEditIntent(taskRow.taskKey(), taskRow.occurrence(),
-					projection.topologyRevision(), field, oldValue, value);
+			} else if (rowNode.getImpl() instanceof Task task && taskWrite != null) {
 				TaskFieldEditOutcomeHandler outcomeHandler = taskFieldEditOutcomeHandler;
 				TaskFieldEditOutcomeContext outcomeContext = outcomeHandler == null ? null : outcomeHandler.capture();
-				TaskCommandResult result = TaskCommandGateway.execute(this, intent, this);
+				TaskCommandResult result = taskWrite.run();
 				if (outcomeHandler != null)
-					outcomeHandler.publish(result, (Task) rowNode.getImpl(), outcomeContext);
+					outcomeHandler.publish(result, task, outcomeContext);
 				if (result.status() != TaskCommandResult.Status.CHANGED
 						&& result.status() != TaskCommandResult.Status.NO_CHANGE)
 					throw new IllegalStateException("Task field edit rejected: " + result.reason());
-			} else if (rowNode.getImpl() instanceof Dependency) { // dependencies
-																	// need
-																	// specific
-																	// handling
-																	// at least
-																	// for undo
-				Dependency dependency = (Dependency) rowNode.getImpl();
+			} else if (rowNode.getImpl() instanceof Dependency dependency && !"".equals(value)) {
+				// dependencies need specific handling at least for undo; an empty value is a clear and
+				// goes through the field parser like any other cell
 				DependencyService dependencyService = DependencyService.getInstance();
 				try {
 					long lag = getDependencyLag(field, value, dependency);
@@ -227,33 +259,6 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			}
 		} catch (FieldParseException e) {
 			throw new RuntimeException(e); // exceptions will be treated by the spreadsheet, not the model, because there is a popup.  Because this method doesn't have an exception, a runtime exception will be caught by the spreadsheet
-		}
-		if (committedValueListener != null)
-			committedValueListener.run();
-	}
-
-	/**
-	 * Clears one field of a node resolved before a multi-cell clear began. An earlier clear in the same
-	 * operation can hide or re-sort rows, so the write goes to the node and never to a re-read row (#1898).
-	 */
-	public void clearValueForNode(Node node, Field field) {
-		if (isReadOnly() || node == null || node.isVoid() || field == null || node instanceof ProjectSummaryRow)
-			return;
-		try {
-			if (node.getImpl() instanceof Task task) {
-				TaskFieldEditOutcomeHandler outcomeHandler = taskFieldEditOutcomeHandler;
-				TaskFieldEditOutcomeContext outcomeContext = outcomeHandler == null ? null : outcomeHandler.capture();
-				TaskCommandResult result = TaskCommandGateway.executeOnResolvedTask(this, node, field, "", this);
-				if (outcomeHandler != null)
-					outcomeHandler.publish(result, task, outcomeContext);
-				if (result.status() != TaskCommandResult.Status.CHANGED
-						&& result.status() != TaskCommandResult.Status.NO_CHANGE)
-					throw new IllegalStateException("Task field clear rejected: " + result.reason());
-			} else {
-				getCache().getModel().setFieldValue(field, node, this, "", fieldContext, NodeModel.NORMAL);
-			}
-		} catch (FieldParseException e) {
-			throw new RuntimeException(e);
 		}
 		if (committedValueListener != null)
 			committedValueListener.run();
