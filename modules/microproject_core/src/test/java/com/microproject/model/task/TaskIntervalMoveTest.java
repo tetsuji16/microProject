@@ -217,6 +217,36 @@ class TaskIntervalMoveTest {
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 	}
 
+	@Test
+	void resizingTheFinishOfALaterBarKeepsThatBarsStartInsteadOfTheTaskStart() {
+		long laterStart = calendar.add(start, 2L * MILLIS_IN_HOUR, false);
+		ScheduleInterval later = new ScheduleInterval(laterStart, finish);
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		// The Gantt pins the start side of an end drag to the task start, not to the dragged bar's start.
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(
+			IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, new IntervalIdentity(1, IntervalRole.LAST)),
+			start, requestedFinish, later, start, finish, false, false, () -> start, calendar);
+
+		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
+		assertEquals(laterStart, plan.start(), "only the finish changes, so the dragged bar keeps its start");
+		assertEquals(requestedFinish, plan.end());
+	}
+
+	@Test
+	void resizingTheFinishOfAFirstBarThatStartsAfterTheTaskKeepsTheBarStart() {
+		long barStart = calendar.add(start, 2L * MILLIS_IN_HOUR, false);
+		ScheduleInterval delayedBar = new ScheduleInterval(barStart, finish);
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, delayedBar, start, finish,
+			false, false, () -> barStart, calendar);
+
+		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
+		assertEquals(barStart, plan.start());
+		assertEquals(requestedFinish, plan.end());
+	}
+
 	private static LongSupplier neverConsulted() {
 		return () -> {
 			throw new AssertionError("a milestone or unassigned leaf must not scan assignments");
