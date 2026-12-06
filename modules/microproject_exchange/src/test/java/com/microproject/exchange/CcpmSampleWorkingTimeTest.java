@@ -6,6 +6,9 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.time.Instant;
@@ -23,8 +26,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
@@ -93,6 +98,36 @@ class CcpmSampleWorkingTimeTest {
 		Field finish = Configuration.getFieldFromId("Field.finish");
 		finish.setText(task, finish.getFormat(task).format(new Date(gmt(TYPED_FINISH.atStartOfDay()))), taskSheetContext());
 		assertEquals(TYPED_FINISH, local(task.getEnd()).toLocalDate(), name + ": " + task.getName());
+	}
+
+	@ParameterizedTest
+	@MethodSource("samples")
+	void typedRemainingDurationOnAnUnstartedTaskKeepsItIncomplete(String name) throws Exception {
+		Project project = load(name);
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		// The longest unstarted task, so that the typed remaining duration is
+		// shorter than the whole task (10 days, or one day less for short tasks).
+		NormalTask task = null;
+		for (Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+			Task candidate = (Task) tasks.next();
+			if (candidate instanceof NormalTask normal && !normal.isSummary() && !normal.isMilestone()
+					&& normal.getPercentComplete() == 0D
+					&& (task == null || normal.getDuration() > task.getDuration())) {
+				task = normal;
+			}
+		}
+		assertNotNull(task, name + ": expected an unstarted task");
+		long wholeDays = Duration.millis(task.getDuration()) / day;
+		long typedDays = Math.min(10L, wholeDays - 1L);
+		assertTrue(typedDays >= 1L, name + ": " + task.getName() + " is too short: " + wholeDays + " days");
+		long startBefore = task.getStart();
+		Field remaining = Configuration.getFieldFromId("Field.remainingDuration");
+		remaining.setText(task, Long.toString(typedDays), taskSheetContext());
+		String label = name + ": " + task.getName();
+		assertNotEquals(0L, Duration.millis(task.getRemainingDuration()), label + " remaining duration");
+		assertEquals(startBefore, task.getStart(), label + " start");
+		assertTrue(task.getPercentComplete() < 1D, label + " percent complete " + task.getPercentComplete());
+		assertEquals((double) typedDays, Duration.millis(task.getRemainingDuration()) / (double) day, 0.00001D, label);
 	}
 
 	private static Task anyLeaf(Project project) {
