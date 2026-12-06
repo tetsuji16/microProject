@@ -1865,6 +1865,30 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/**
 	 * Offset the given date by the duration of the remaining duration.
 	 */
+	/**
+	 * Adds working time to a start date while skipping the split gaps. The gaps are offsets from
+	 * the task start, so they travel with the task when a predecessor moves it, and the working
+	 * time before each gap is what remains of the duration for the segments that follow.
+	 */
+	private long addWorkAroundSplits(long start, long duration, boolean useSooner) {
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		long position = start;
+		long remaining = duration;
+		for (TaskSplitInterval split : taskSplitIntervals) {
+			long gapStart = start + split.startOffset();
+			long gapEnd = start + split.endOffset();
+			if (gapStart <= position) {
+				position = Math.max(position, gapEnd);
+				continue;
+			}
+			long segment = calendar.compare(gapStart, position, false);
+			if (segment >= remaining) break;
+			remaining -= segment;
+			position = calendar.adjustInsideCalendar(gapEnd, false);
+		}
+		return calendar.add(position, remaining, useSooner);
+	}
+
 	public long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner) {
 
 		//		This is a task based implementation- for parents dont use their assignments
@@ -1886,6 +1910,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				start = dependencyDate;
 			if (getPercentComplete() > 0.0d)
 				start = getEffectiveWorkCalendar().add(start, Duration.millis(getActualDuration()), useSooner);
+			if (ahead && startDate >= 0 && !taskSplitIntervals.isEmpty())
+				return addWorkAroundSplits(start, d, useSooner);
 			return getEffectiveWorkCalendar().add(start, d, useSooner);
 		}
 //
