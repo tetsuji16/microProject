@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.MouseEvent;
@@ -137,6 +138,46 @@ class MicroProjectDateFieldTest {
 			settings.getColor(DatePickerSettings.DateArea.CalendarTextWeekdays));
 		assertEquals(UIManager.getColor("Label.foreground"),
 			settings.getColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers));
+	}
+
+	@Test
+	void darkThemeHeadersUseThePanelBackground() {
+		Color darkBackground = new Color(60, 63, 65);
+		Color originalBackground = UIManager.getColor("Panel.background");
+		Color originalForeground = UIManager.getColor("Label.foreground");
+		try {
+			UIManager.put("Panel.background", darkBackground);
+			UIManager.put("Label.foreground", new Color(221, 221, 221));
+			DatePickerSettings settings = calendarPanel(new MicroProjectDateField().createCalendarPanel(new JPopupMenu()))
+				.getSettings();
+			assertEquals(darkBackground, settings.getColorBackgroundWeekdayLabels());
+			assertEquals(darkBackground, settings.getColorBackgroundWeekNumberLabels());
+		} finally {
+			restoreColor("Panel.background", originalBackground);
+			restoreColor("Label.foreground", originalForeground);
+		}
+	}
+
+	@Test
+	void lightThemeKeepsTheLibraryHeaderBackgrounds() {
+		Color originalBackground = UIManager.getColor("Panel.background");
+		try {
+			UIManager.put("Panel.background", new Color(242, 242, 242));
+			DatePickerSettings settings = calendarPanel(new MicroProjectDateField().createCalendarPanel(new JPopupMenu()))
+				.getSettings();
+			assertEquals(new Color(184, 207, 229), settings.getColorBackgroundWeekdayLabels());
+			assertEquals(new Color(184, 207, 229), settings.getColorBackgroundWeekNumberLabels());
+		} finally {
+			restoreColor("Panel.background", originalBackground);
+		}
+	}
+
+	private static void restoreColor(String key, Color value) {
+		if (value == null) {
+			UIManager.getDefaults().remove(key);
+		} else {
+			UIManager.put(key, value);
+		}
 	}
 
 	private static CalendarPanel calendarPanel(Container root) {
