@@ -41,6 +41,7 @@ class MpoProjectDatesRoundTripTest {
 	final OpenedProjectContext opened = new OpenedProjectContext();
 
 	private static final Path SAMPLE = Path.of("..", "..", "samples", "CCPM sample English.mpo");
+	private static final Instant EARLIEST_TASK_START = Instant.parse("2026-08-24T08:00:00Z");
 
 	@TempDir
 	Path temp;
@@ -112,15 +113,15 @@ class MpoProjectDatesRoundTripTest {
 
 	@Test
 	void ccpmSampleOpenStartIsHeaderStartOrEarlierTaskStart() throws Exception {
-		// The sample's MSPDI header StartDate is 2026-06-05T17:00 (rounded into the calendar to
-		// 2026-06-08T06:00Z); its earliest task starts on 2026-05-28T11:00Z, which moves the start earlier.
-		Project project = load(SAMPLE);
-		assertEquals(Instant.parse("2026-05-28T11:00:00Z"), Instant.ofEpochMilli(project.getStart()), "project start");
+		// The header StartDate of this copy is one week after the earliest task start
+		// (2026-08-24T08:00), so the opened project start moves earlier to that task start.
+		Project project = load(sampleWithLaterHeaderStart());
+		assertEquals(EARLIEST_TASK_START, Instant.ofEpochMilli(project.getStart()), "project start");
 	}
 
 	@Test
 	void ccpmSampleKeepsProjectStartAfterRecalculationThenSaveAndReload() throws Exception {
-		Project project = load(SAMPLE);
+		Project project = load(sampleWithLaterHeaderStart());
 		Task first = (Task) project.getTaskOutlineIterator().next();
 		// Reading late dates and recalculating is what an outline edit triggers: the scheduler then
 		// schedules from the project start, which must still be the opened start.
@@ -129,7 +130,7 @@ class MpoProjectDatesRoundTripTest {
 		Instant start = Instant.ofEpochMilli(project.getStart());
 		Project reloaded = saveAndReload(project);
 		assertAll(
-			() -> assertEquals(Instant.parse("2026-05-28T11:00:00Z"), start, "start after recalculation"),
+			() -> assertEquals(EARLIEST_TASK_START, start, "start after recalculation"),
 			() -> assertEquals(start, Instant.ofEpochMilli(reloaded.getStart()), "project start"));
 		Task reloadedFirst = (Task) reloaded.getTaskOutlineIterator().next();
 		reloadedFirst.getLateStart();
@@ -268,6 +269,44 @@ class MpoProjectDatesRoundTripTest {
 			if (record.path("taskUid").longValue() == serializedUid) return record;
 		}
 		throw new AssertionError("No task schedule record for serialized uid=" + serializedUid);
+	}
+
+	/**
+	 * A copy of {@link #SAMPLE} whose MSPDI header StartDate is one week after the earliest task
+	 * start, so opening it must move the project start earlier to that task.
+	 */
+	private Path sampleWithLaterHeaderStart() throws Exception {
+		Path copy = temp.resolve("later-header-start.mpo");
+		try (ZipFile source = new ZipFile(SAMPLE.toFile());
+				java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new FileOutputStream(copy.toFile()))) {
+			String content = new String(source.getInputStream(source.getEntry("content.xml")).readAllBytes(), StandardCharsets.UTF_8);
+			String header = "<StartDate>2026-08-24T08:00:00</StartDate>";
+			assertTrue(content.contains(header), "sample header StartDate");
+			byte[] moved = content.replaceFirst(header, "<StartDate>2026-08-31T08:00:00</StartDate>").getBytes(StandardCharsets.UTF_8);
+			for (java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = source.entries(); entries.hasMoreElements();) {
+				java.util.zip.ZipEntry entry = entries.nextElement();
+				byte[] data = source.getInputStream(entry).readAllBytes();
+				if (entry.getName().equals("content.xml")) {
+					data = moved;
+				} else if (entry.getName().equals("META-INF/manifest.xml")) {
+					data = new String(data, StandardCharsets.UTF_8)
+						.replaceFirst("projectSha256=\"[0-9a-f]+\"", "projectSha256=\"" + MpoFileImporter.sha256(moved) + "\"")
+						.getBytes(StandardCharsets.UTF_8);
+				}
+				java.util.zip.ZipEntry copied = new java.util.zip.ZipEntry(entry.getName());
+				if (entry.getMethod() == java.util.zip.ZipEntry.STORED) {
+					copied.setMethod(java.util.zip.ZipEntry.STORED);
+					copied.setSize(data.length);
+					java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+					crc.update(data);
+					copied.setCrc(crc.getValue());
+				}
+				out.putNextEntry(copied);
+				out.write(data);
+				out.closeEntry();
+			}
+		}
+		return copy;
 	}
 
 	private Project load(Path file) throws Exception {
