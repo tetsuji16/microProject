@@ -28,7 +28,6 @@ import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.text.DateFormat;
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.WeekFields;
@@ -53,7 +52,6 @@ import com.github.lgooddatepicker.zinternaltools.YearMonthChangeEvent;
 
 import com.microproject.options.EditOption;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
-import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.util.DateFieldSupport;
 
 /**
@@ -139,15 +137,7 @@ public class MicroProjectDateField extends JPanel {
 		settings.setVisibleTodayButton(false);
 		settings.setWeekNumbersDisplayed(showWeekNumbers, true);
 		settings.setFirstDayOfWeek(WeekFields.of(locale).getFirstDayOfWeek());
-		Color background = UIManager.getColor("Panel.background");
-		Color foreground = UIManager.getColor("Label.foreground");
-		if (background != null) {
-			settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
-			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
-		}
-		if (foreground != null) {
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
-		}
+		applyThemeColors(settings);
 		CalendarPanel calendar = new CalendarPanel(settings);
 		calendar.setSelectedDate(selected);
 		// Registered after the initial selection: the listener below writes the
@@ -195,6 +185,38 @@ public class MicroProjectDateField extends JPanel {
 			}
 			super.processKeyEvent(event);
 		}
+	}
+
+	/**
+	 * Gives every label of the calendar panel the look-and-feel colors. The
+	 * library ships its own light palette, so recoloring only the day grid would
+	 * leave the weekday header and week-number column dark on dark and put the
+	 * foreground color on an unchanged light selection fill.
+	 */
+	private static void applyThemeColors(DatePickerSettings settings) {
+		Color background = UIManager.getColor("Panel.background");
+		Color foreground = UIManager.getColor("Label.foreground");
+		if (background != null) {
+			settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
+			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
+			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearMenuLabels, background);
+			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearNavigationButtons, background);
+			settings.setColor(DatePickerSettings.DateArea.BackgroundTopLeftLabelAboveWeekNumbers, background);
+		}
+		if (foreground != null) {
+			settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
+			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekdays, foreground);
+			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers, foreground);
+			settings.setColor(DatePickerSettings.DateArea.TextMonthAndYearMenuLabels, foreground);
+		}
+		Color selectionBackground = UIManager.getColor("List.selectionBackground");
+		if (selectionBackground != null && background != null && isDark(background)) {
+			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate, selectionBackground);
+		}
+	}
+
+	private static boolean isDark(Color color) {
+		return 0.299 * color.getRed() + 0.587 * color.getGreen() + 0.114 * color.getBlue() < 128;
 	}
 
 	private static void styleCalendarButton(JButton button) {

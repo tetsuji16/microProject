@@ -24,12 +24,14 @@ import java.util.TimeZone;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.lgooddatepicker.components.CalendarPanel;
+import com.github.lgooddatepicker.components.DatePickerSettings;
 
 class MicroProjectDateFieldTest {
 	private static final Date GMT_DEC_10 = Date.from(Instant.parse("2026-12-10T00:00:00Z"));
@@ -121,6 +123,20 @@ class MicroProjectDateFieldTest {
 		MicroProjectDateField withWeekNumbers = new MicroProjectDateField(true);
 		assertTrue(calendarPanel(withWeekNumbers.createCalendarPanel(new JPopupMenu()))
 			.getSettings().getWeekNumbersDisplayed());
+	}
+
+	@Test
+	void everyCalendarLabelFollowsTheApplicationColors() {
+		DatePickerSettings settings = calendarPanel(new MicroProjectDateField().createCalendarPanel(new JPopupMenu()))
+			.getSettings();
+		assertEquals(UIManager.getColor("Panel.background"),
+			settings.getColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates));
+		assertEquals(UIManager.getColor("Label.foreground"),
+			settings.getColor(DatePickerSettings.DateArea.CalendarTextNormalDates));
+		assertEquals(UIManager.getColor("Label.foreground"),
+			settings.getColor(DatePickerSettings.DateArea.CalendarTextWeekdays));
+		assertEquals(UIManager.getColor("Label.foreground"),
+			settings.getColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers));
 	}
 
 	private static CalendarPanel calendarPanel(Container root) {
