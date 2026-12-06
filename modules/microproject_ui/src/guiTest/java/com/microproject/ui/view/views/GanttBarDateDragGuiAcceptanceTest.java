@@ -1967,25 +1967,16 @@ class GanttBarDateDragGuiAcceptanceTest {
 			try {
 				Field stateField = GraphInteractor.class.getDeclaredField("state");
 				stateField.setAccessible(true);
-				int state = stateField.getInt(gantt.getInteractor());
-				Field startStateField = ganttInteractorStateField("BAR_MOVE_START");
-				Field endStateField = ganttInteractorStateField("BAR_MOVE_END");
+				Object state = stateField.get(gantt.getInteractor());
 				Field selectedIntervalField = GanttInteractor.class.getDeclaredField("selectedInterval");
 				selectedIntervalField.setAccessible(true);
 				Object interval = selectedIntervalField.get(gantt.getInteractor());
 				System.out.println("[GANTT_RESIZE_HIT] edge=" + edge + " point=" + screenPoint + " state=" + state
-					+ " startState=" + startStateField.getInt(null) + " endState=" + endStateField.getInt(null)
 					+ " interval=" + interval + " cursor=" + gantt.getCursor().getType());
 			} catch (ReflectiveOperationException failure) {
 				throw new AssertionError("Could not inspect Gantt resize hit state", failure);
 			}
 		});
-	}
-
-	private static Field ganttInteractorStateField(String name) throws NoSuchFieldException {
-		Field field = GanttInteractor.class.getDeclaredField(name);
-		field.setAccessible(true);
-		return field;
 	}
 
 	private long totalSplitMillis(List<com.microproject.model.task.TaskSplitInterval> intervals) {
@@ -2190,10 +2181,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			try {
 				Field stateField = GraphInteractor.class.getDeclaredField("state");
 				stateField.setAccessible(true);
-				Field barMoveField = GraphInteractor.class.getDeclaredField("BAR_MOVE");
-				barMoveField.setAccessible(true);
 				Object selected = gantt.getInteractor().getSelectedObject();
-				assertEquals(barMoveField.getInt(null), stateField.getInt(gantt.getInteractor()),
+				assertEquals(com.microproject.ui.view.graph.GestureState.BAR_MOVE, stateField.get(gantt.getInteractor()),
 					"the press must resolve to a whole-bar move, not a resize handle");
 				assertTrue(selected instanceof GraphicNode node && node.getNode().getImpl() == expectedTask,
 					"the pressed bar must belong to the intended task");
