@@ -67,6 +67,7 @@ import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.testsupport.ProjectInvariants;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.node.NodeFactory;
 import com.microproject.configuration.FieldDictionary;
@@ -6641,7 +6642,9 @@ class MpoFileImporterTest {
 		reader.setFileName(mpo.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.importFile();
-		return opened.open(reader.getProject());
+		Project loaded = opened.open(reader.getProject());
+		ProjectInvariants.assertConsistent(loaded);
+		return loaded;
 	}
 
 	@Test
@@ -7264,7 +7267,9 @@ class MpoFileImporterTest {
 	private Project loadFromBytes(byte[] mpo) throws Exception {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		return opened.open(reader.loadProject(new ByteArrayInputStream(mpo)));
+		Project loaded = opened.open(reader.loadProject(new ByteArrayInputStream(mpo)));
+		ProjectInvariants.assertConsistent(loaded);
+		return loaded;
 	}
 
 	private static DefaultSubProj findSubproject(Project project) {
