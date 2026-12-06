@@ -27,6 +27,8 @@ import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
 
 import com.microproject.view.configuration.GraphicConfiguration;
+import static com.microproject.ui.view.graph.GestureState.*;
+import com.microproject.ui.view.graph.GestureState;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.task.Task;
@@ -36,10 +38,6 @@ import com.microproject.schedule.ScheduleInterval;
  * Shared geometry helper for Gantt selection and hit-test rectangles.
  */
 final class GanttSelectionGeometrySupport {
-	private static final int BAR_MOVE = 3;
-	private static final int BAR_MOVE_START = 4;
-	private static final int BAR_MOVE_END = 5;
-	private static final int PROGRESS_BAR_MOVE = 6;
 
 	private final GraphicNode node;
 	private final CoordinatesConverter coord;
@@ -47,12 +45,12 @@ final class GanttSelectionGeometrySupport {
 	private final GraphicConfiguration config;
 	private final double x0;
 	private final double x;
-	private final int state;
-	private final int selectedIntervalNumber;
+	private final GestureState state;
+	private final boolean selectedIntervalIsFirst;
 	private final ScheduleInterval selectedInterval;
 
 	GanttSelectionGeometrySupport(GraphicNode node, CoordinatesConverter coord, GanttUI ui, GraphicConfiguration config,
-			double x0, double x, int state, int selectedIntervalNumber, ScheduleInterval selectedInterval) {
+			double x0, double x, GestureState state, boolean selectedIntervalIsFirst, ScheduleInterval selectedInterval) {
 		this.node = node;
 		this.coord = coord;
 		this.ui = ui;
@@ -60,7 +58,7 @@ final class GanttSelectionGeometrySupport {
 		this.x0 = x0;
 		this.x = x;
 		this.state = state;
-		this.selectedIntervalNumber = selectedIntervalNumber;
+		this.selectedIntervalIsFirst = selectedIntervalIsFirst;
 		this.selectedInterval = selectedInterval;
 	}
 
@@ -78,7 +76,7 @@ final class GanttSelectionGeometrySupport {
 					completedX - xStart + deltaX,
 					config.getGanttProgressBarHeight());
 		}
-		double xEnd = (selectedIntervalNumber == 0 && state == BAR_MOVE)
+		double xEnd = (selectedIntervalIsFirst && state == BAR_MOVE)
 				? getSelectionEndForNode(node, coord, config)
 				: getSelectionEndForInterval(node, coord, config, selectedInterval);
 		double w = xEnd - xStart;
@@ -119,9 +117,9 @@ final class GanttSelectionGeometrySupport {
 		if (node == null || coord == null || config == null) {
 			return 0.0d;
 		}
-		long start = selectedIntervalNumber == 0 || selectedInterval == null ? node.getStart() : selectedInterval.getStart();
+		long start = selectedIntervalIsFirst || selectedInterval == null ? node.getStart() : selectedInterval.getStart();
 		double xStart = coord.toX(start);
-		double xEnd = selectedIntervalNumber == 0 ? getSelectionEndForNode() : getSelectionEndForInterval();
+		double xEnd = selectedIntervalIsFirst ? getSelectionEndForNode() : getSelectionEndForInterval();
 		return (xStart + xEnd) / 2.0d;
 	}
 
