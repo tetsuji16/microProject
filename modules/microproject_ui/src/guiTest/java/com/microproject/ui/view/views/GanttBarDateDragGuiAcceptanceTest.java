@@ -968,7 +968,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		};
 		long dependentEndpoint = dependencyType == DependencyType.FS || dependencyType == DependencyType.SS
 			? fixture.successor.getStart() : fixture.successor.getEnd();
-		assertTrue(dependentEndpoint >= boundary,
+		// a start-to-finish successor may finish where the predecessor starts, which is the end of the previous working period
+		boolean honored = dependencyType == DependencyType.SF
+			? fixture.successor.getEffectiveWorkCalendar().compare(boundary, dependentEndpoint, false) <= 0
+			: dependentEndpoint >= boundary;
+		assertTrue(honored,
 			DependencyType.toLongString(dependencyType) + " successor endpoint must honor its minimum dependency boundary");
 	}
 

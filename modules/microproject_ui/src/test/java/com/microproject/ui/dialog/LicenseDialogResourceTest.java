@@ -93,6 +93,7 @@ class LicenseDialogResourceTest {
 		assertTrue(notices.contains("FlatLaf"));
 		assertTrue(notices.contains("Jackson"));
 		assertTrue(notices.contains("MPXJ"));
+		assertTrue(notices.contains("LGoodDatePicker"));
 		assertFalse(notices.contains("Apache ANT"));
 		assertFalse(notices.contains("JUnit"));
 	}

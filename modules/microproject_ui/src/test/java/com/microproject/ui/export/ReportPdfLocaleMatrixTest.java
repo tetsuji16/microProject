@@ -223,7 +223,7 @@ class ReportPdfLocaleMatrixTest {
 		Project project = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("m2-4", undo), undo);
 		project.initialize(false, false);
 		project.setStartDate(java.time.LocalDate.of(2026, 10, 19)
-			.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+			.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli());
 		project.setName("fixture 日本語 project");
 		List<NormalTask> tasks = new ArrayList<>();
 		for (int i = 1; i <= TASK_COUNT; i++) {

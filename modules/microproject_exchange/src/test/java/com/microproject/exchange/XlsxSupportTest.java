@@ -51,7 +51,7 @@ import org.mpxj.ProjectCalendar;
 import org.mpxj.Task;
 import org.mpxj.mspdi.MSPDIWriter;
 import org.mpxj.writer.ProjectWriter;
-import com.microproject.exchange.mpxj.ProjectWriterFactory;
+import com.microproject.exchange.ProjectWriterFactory;
 import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 
 import com.microproject.collaboration.ProjectMergeService;

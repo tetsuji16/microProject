@@ -42,6 +42,46 @@ class GanttRendererVisibilityTest {
 	}
 
 	@Test
+	void restoreClipResetsAnUnclippedGraphicsSoLaterAnnotationsAreNotNarrowed() {
+		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(100, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g2 = image.createGraphics();
+		try {
+			assertEquals(null, g2.getClip());
+			java.awt.Shape saved = g2.getClip();
+			g2.clipRect(10, 10, 20, 20);
+			GanttRenderer.restoreClip(g2, saved);
+			assertEquals(null, g2.getClip());
+
+			g2.clipRect(0, 0, 50, 50);
+			saved = g2.getClip();
+			g2.clipRect(10, 10, 20, 20);
+			GanttRenderer.restoreClip(g2, saved);
+			assertEquals(new Rectangle(0, 0, 50, 50), g2.getClipBounds());
+		} finally {
+			g2.dispose();
+		}
+	}
+
+	@Test
+	void progressLineEndUsesTheLastIncludedRowHeightNotTheTrailingRow() {
+		RowHeights heights = new RowHeights(24, 5);
+		heights.setRowHeight(4, 100);
+		double lastY = heights.yOf(2) + 12;
+
+		assertEquals(lastY + 12, GanttRenderer.progressLineEndY(heights, 2, lastY), 0.0001);
+	}
+
+	@Test
+	void endRowIncludesPartialBottomRowForScreenAndOutputPaths() {
+		RowHeights heights = new RowHeights(24, 10);
+		// maxY = 60 lies inside row 2 (48..72); that row must be painted, so end is 3.
+		assertEquals(3, GanttRenderer.endRowExclusive(heights, 60));
+		heights.setRowHeight(0, 100);
+		assertEquals(1, GanttRenderer.endRowExclusive(heights, 99));
+		assertEquals(2, GanttRenderer.endRowExclusive(heights, 110));
+	}
+
+	@Test
 	void usesCumulativeRowHeightsWhenRowsHaveOverrides() {
 		RowHeights heights = new RowHeights(24, 20);
 		heights.setRowHeight(0, 240);

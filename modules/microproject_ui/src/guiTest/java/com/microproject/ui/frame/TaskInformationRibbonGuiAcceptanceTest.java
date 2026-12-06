@@ -2447,6 +2447,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
+		// #1831: the +10 / +70 day offsets must not depend on the run date's weekday.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
 		NormalTask second = project.createScriptedTask();
 		second.setName("Second separated zoom task");
 		Resource usageResource = project.getResourcePool().getResourceList().get(0);
@@ -4243,9 +4245,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 					.anyMatch(JPopupMenu.class::isInstance), "Status Date calendar popup did not open");
 			JPopupMenu popup = java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
 					.filter(JPopupMenu.class::isInstance).map(JPopupMenu.class::cast).findFirst().orElseThrow();
-			AbstractButton selectedDay = UiComponentWalker.flatten(popup).stream()
-					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-					.filter(button -> "3".equals(button.getText())).findFirst().orElseThrow();
+			javax.swing.JLabel selectedDay = UiComponentWalker.flatten(popup).stream()
+					.filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+					.filter(label -> "3".equals(label.getText()) && label.getMouseListeners().length > 0)
+					.findFirst().orElseThrow();
 			click(context.robot(), selectedDay);
 			com.microproject.ui.dialog.util.ExtDateField dateField = UiComponentWalker.flatten(dialog).stream()
 					.filter(com.microproject.ui.dialog.util.ExtDateField.class::isInstance)
@@ -8133,6 +8136,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-sort-acceptance", undo), undo);
 		project.initialize(false, false);
+		// #1831: start on a Monday so the +1 / +2 day starts never fall on a weekend and collapse.
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
 		NormalTask later = project.createScriptedTask();
 		later.setName("Date sort later");
 		NormalTask earlier = project.createScriptedTask();

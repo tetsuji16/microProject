@@ -7,6 +7,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
@@ -43,6 +44,33 @@ class CriticalChainEmptyProjectViewTest {
 		return project;
 	}
 
+	/**
+	 * Opens the dialog with {@code invokeLater} and disposes it from a timer. The dialog is modal on a
+	 * real desktop, so opening it inside {@code invokeAndWait} would block until a person closes it.
+	 */
+	private static void showAndClose(Project project, CriticalChainStatusDialogBox.Surface surface)
+			throws Exception {
+		CountDownLatch done = new CountDownLatch(1);
+		java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+		SwingUtilities.invokeLater(() -> {
+			javax.swing.Timer closer = new javax.swing.Timer(500, e -> {
+				for (java.awt.Window window : java.awt.Window.getWindows())
+					if (window instanceof java.awt.Dialog && window.isShowing()) window.dispose();
+			});
+			closer.start();
+			try {
+				CriticalChainStatusDialogBox.show(null, project, surface);
+			} catch (Throwable t) {
+				failure.set(t);
+			} finally {
+				closer.stop();
+				done.countDown();
+			}
+		});
+		assertTrue(done.await(30, TimeUnit.SECONDS), "the dialog must open and close without a person");
+		if (failure.get() != null) throw new AssertionError(failure.get());
+	}
+
 	@Test
 	void emptyProjectAnalysisReturnsNoAppliedPlan() {
 		Project project = emptyProject();
@@ -60,15 +88,13 @@ class CriticalChainEmptyProjectViewTest {
 		// real desktop it opens the placeholder surface.  Either way it must
 		// not throw for an empty project.  owner is null because a JFrame
 		// cannot be constructed under headless().
-		SwingUtilities.invokeAndWait(() -> CriticalChainStatusDialogBox.show(null, project,
-				CriticalChainStatusDialogBox.Surface.BUFFER_STATUS));
+		showAndClose(project, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS);
 	}
 
 	@Test
 	void networkDialogShowIsSafeOnEmptyProject() throws Exception {
 		Project project = emptyProject();
-		SwingUtilities.invokeAndWait(() -> CriticalChainStatusDialogBox.show(null, project,
-				CriticalChainStatusDialogBox.Surface.NETWORK));
+		showAndClose(project, CriticalChainStatusDialogBox.Surface.NETWORK);
 	}
 
 	@Test

@@ -163,6 +163,23 @@ class SpreadSheetHierarchyNavigationTest {
 
 			SpreadSheetCellEditorAdapter adapter = new SpreadSheetCellEditorAdapter(new SimpleEditor(String.class));
 			JComponent editor = (JComponent) adapter.getTableCellEditorComponent(sheet, "Task", true, row, nameColumn);
+			assertNotNull(editor);
+			InputMap editorInputMap = editor.getInputMap(JComponent.WHEN_FOCUSED);
+			KeyStroke[] hierarchyKeys = {
+				KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0),
+				KeyStroke.getKeyStroke(KeyEvent.VK_TAB, KeyEvent.SHIFT_DOWN_MASK),
+				KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, KeyEvent.CTRL_DOWN_MASK),
+				KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, KeyEvent.CTRL_DOWN_MASK),
+				KeyStroke.getKeyStroke(KeyEvent.VK_UP, KeyEvent.CTRL_DOWN_MASK),
+				KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, KeyEvent.CTRL_DOWN_MASK)
+			};
+			for (KeyStroke keyStroke : hierarchyKeys) {
+				Object binding = editorInputMap.get(keyStroke);
+				if (binding != null) {
+					assertNull(sheet.getActionMap().get(binding),
+						"editor must not route " + keyStroke + " to the sheet action " + binding);
+				}
+			}
 		});
 	}
 
