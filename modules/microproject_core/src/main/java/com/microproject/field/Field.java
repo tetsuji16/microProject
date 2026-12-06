@@ -683,8 +683,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return null;
 		WorkingCalendar calendar = (WorkingCalendar) project.getWorkCalendar();
 		double millis = calendar.compare(end.getTime(), start.getTime(), false);
-		DurationDefaults defaults = project.getDurationDefaults();
-		return new Duration(Duration.getInstance(millis / defaults.minutesPerDay() * 60.0D, TimeUnit.DAYS, defaults));
+		return new Duration(groupDuration(millis, project.getDurationDefaults()));
+	}
+
+	/** The encoded duration, in days of {@code defaults}, of {@code workMillis} of working time. */
+	static long groupDuration(double workMillis, DurationDefaults defaults) {
+		return Duration.getInstance(workMillis / defaults.millisPerDay(), TimeUnit.DAYS, defaults);
 	}
 
 	public Object getValue(ObjectRef objectRef, FieldContext context) {
@@ -1992,7 +1996,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public double getScaleFactor(DurationDefaults defaults) {
 		if (isWork() || isDuration()) {
 			if (defaults != null)
-				return defaults.minutesPerDay() * 60.0D * 1000.0D;
+				return defaults.millisPerDay();
 			return CalendarOption.getInstance().getMillisPerDay();
 		}
 		return 1.0;
