@@ -42,6 +42,7 @@ import com.microproject.algorithm.buffer.CalculatedValues;
 import com.microproject.algorithm.buffer.GroupedCalculatedValues;
 import com.microproject.algorithm.buffer.NonGroupedCalculatedValues;
 import com.microproject.algorithm.buffer.SeriesCallback;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.Field;
 import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.options.CalendarOption;
@@ -83,10 +84,11 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 		if (taskIterator == null || !taskIterator.hasNext()) // if no task selected, dont change chart
 			return null;
 		CalculatedValues calculatedValues;
+		DurationDefaults defaults = coord != null && coord.getProject() != null ? coord.getProject().getDurationDefaults() : DurationDefaults.PRODUCT_DEFAULTS;
 		if (histogram)
 			calculatedValues = new GroupedCalculatedValues();
 		else
-			calculatedValues = new NonGroupedCalculatedValues(cumulative,coord.getOrigin());
+			calculatedValues = new NonGroupedCalculatedValues(1.0D, cumulative, coord.getOrigin(), defaults);
 		
 
 		TimeIterator timeIterator = null;
@@ -514,7 +516,8 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	private double getScaleFactor(Object trace) {
 		if (trace instanceof Field && !((Field)trace).isDurationOrWork())
 			return 1.0;
-		double hourScale = CalendarOption.getInstance().getHoursPerDay() / 24.0D; // need to adjust for number of working hours compared to 24 hours in a day
+		DurationDefaults defaults = coord != null && coord.getProject() != null ? coord.getProject().getDurationDefaults() : DurationDefaults.PRODUCT_DEFAULTS;
+		double hourScale = defaults.minutesPerDay() / 60.0D / 24.0D; // project working hours per day / 24
 		return hourScale * coord.getIntervalDuration();
 	}
 	/**

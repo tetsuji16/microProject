@@ -42,6 +42,7 @@ import com.microproject.algorithm.buffer.IntervalCallback;
 import com.microproject.algorithm.buffer.NonGroupedCalculatedValues;
 import com.microproject.association.Association;
 import com.microproject.association.AssociationList;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.FieldContext;
 import com.microproject.options.ScheduleOption;
 import com.microproject.model.calendar.WorkCalendar;
@@ -281,13 +282,15 @@ public class HasAssignmentsImpl implements HasAssignments, HasTimeDistributedDat
 	}
 
 	private void collectIntervals(Object type, WorkCalendar workCalendar, IntervalVisitorCallback callback) {
-		NonGroupedCalculatedValues calculatedValues = new NonGroupedCalculatedValues(false,0);
+		DurationDefaults defaults = assignments.isEmpty() ? DurationDefaults.PRODUCT_DEFAULTS
+			: ((Assignment) assignments.get(0)).getProject().getDurationDefaults();
+		NonGroupedCalculatedValues calculatedValues = new NonGroupedCalculatedValues(1.0D, false, 0, defaults);
 		for (Association association : assignments) {
 			Assignment assignment = (Assignment) association;
 			callback.setWorkCalendar(assignment.getEffectiveWorkCalendar());
-			assignment.calcDataBetween(type,null,calculatedValues);
+			assignment.calcDataBetween(type, null, calculatedValues);
 		}
-		calculatedValues.makeContiguousNonZero(callback,workCalendar);
+		calculatedValues.makeContiguousNonZero(callback, workCalendar);
 	}
 
 	private static class IntervalVisitorCallback implements IntervalCallback {

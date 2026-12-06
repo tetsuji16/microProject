@@ -72,7 +72,7 @@ public class MicroProjectPrintService implements ExtendedPrintService {
 	public double getHRatio(int pageCount,double pageHeight,GraphParams params) {
 		if (!(params instanceof SpreadSheetParams sp)) return -1.0;
 		RowHeights rowHeights = sp.getRowHeights();
-		double totalRowHeight = rowHeights.totalHeight(params.getCache().getSize());
+		double totalRowHeight = rowHeights.totalHeight(Math.min(params.getCache().getSize(), rowHeights.getRowCount()));
 		double newPageHeight=(totalRowHeight / pageCount) + GraphicConfiguration.getInstance().getColumnHeaderHeight() + GraphicConfiguration.getInstance().getPrintFooterHeight();
 		return pageHeight/newPageHeight;
 	}
