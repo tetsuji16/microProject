@@ -58,11 +58,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 
 	@AfterEach
 	void closeWindow() throws Exception {
-		if (graphicManager != null) SwingUtilities.invokeAndWait(() -> graphicManager.cleanUp());
-		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
-		if (file != null) Files.deleteIfExists(file);
-		Environment.setRibbonUI(previousRibbonUi);
-		Environment.setNewLook(previousNewLook);
+		// Restore hidden filter BEFORE cleanup so the ViewTransformer is still accessible
 		if (savedHiddenFilter != null) {
 			SwingUtilities.invokeAndWait(() -> {
 				com.microproject.node.transform.ViewTransformer transformer = getViewTransformer();
@@ -72,6 +68,11 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			});
 			savedHiddenFilter = null;
 		}
+		if (graphicManager != null) SwingUtilities.invokeAndWait(() -> graphicManager.cleanUp());
+		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
+		if (file != null) Files.deleteIfExists(file);
+		Environment.setRibbonUI(previousRibbonUi);
+		Environment.setNewLook(previousNewLook);
 	}
 
 	private com.microproject.node.transform.ViewTransformer getViewTransformer() {
@@ -301,6 +302,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		int[] foundCell = awaitTaskNameCell(sheets[0], task);
 		cell[0] = foundCell[0];
 		cell[1] = foundCell[1];
+		// Save the hidden filter before any test actions that might modify it
+		SwingUtilities.invokeAndWait(() -> savedHiddenFilter = getViewTransformer() != null ? getViewTransformer().getHiddenFilter() : null);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		Rectangle[] bounds = new Rectangle[1];
@@ -405,6 +408,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		int[] foundCell = awaitTaskNameCell(sheets[0], task);
 		cell[0] = foundCell[0];
 		cell[1] = foundCell[1];
+		// Save the hidden filter before any test actions that might modify it
+		SwingUtilities.invokeAndWait(() -> savedHiddenFilter = getViewTransformer() != null ? getViewTransformer().getHiddenFilter() : null);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(60);
 		Rectangle[] bounds = new Rectangle[1];
