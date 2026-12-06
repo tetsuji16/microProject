@@ -18,6 +18,8 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.application.RecentProjectStore;
+import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.FlatUiSupport;
 
 class WelcomeDialogRecentProjectRendererTest {
 	@Test void rendersTheRecentProjectNameInsteadOfAnEmptyCell() throws Exception {
@@ -28,6 +30,29 @@ class WelcomeDialogRecentProjectRendererTest {
 
 			assertTrue(label.getText().contains("roadmap.pod"));
 			assertTrue(label.getText().contains("projects"));
+		});
+	}
+
+	@Test void folderLineUsesTheThemeDimColorInDarkAndLightMode() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			// Load WelcomeDialog first: its static initialization may install a theme.
+			DefaultListCellRenderer renderer = WelcomeDialog.recentProjectRenderer();
+			boolean wasDark = FlatUiSupport.isDarkTheme();
+			try {
+				for (boolean dark : new boolean[] { true, false }) {
+					if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+					java.awt.Color dim = MicroProjectTheme.tokens().disabledForeground();
+					String hex = String.format("#%02X%02X%02X", dim.getRed(), dim.getGreen(), dim.getBlue());
+					RecentProjectStore.Entry entry = new RecentProjectStore.Entry(Path.of("C:/projects/roadmap.pod"), 0L, false, true);
+					JLabel label = (JLabel) renderer
+						.getListCellRendererComponent(new JList<>(), entry, 0, dark, false);
+
+					assertFalse(label.getText().contains("6e6e6e"), label.getText());
+					assertTrue(label.getText().contains("color:" + hex), hex + " dark=" + dark + " " + label.getText());
+				}
+			} finally {
+				if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+			}
 		});
 	}
 
