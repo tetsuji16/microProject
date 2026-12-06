@@ -146,29 +146,30 @@ public class ScheduleService {
 	 * @param oldStart is the prior start for the bar.  It will be used to identify what bar changed
 	 */
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,EditSupport undoableEditSupport) {
-		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null, false);
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null, null);
 	}
 
-	/** Applies a whole-bar move while retaining a task's current duration. */
+	/** Applies a Gantt drag described by an explicit {@link IntervalDragRequest}. */
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
-			EditSupport undoableEditSupport, boolean preserveTaskDuration) {
-		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null,
-			preserveTaskDuration);
+			EditSupport undoableEditSupport, IntervalDragRequest request) {
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, null, request);
+	}
+
+	/** Applies a no-gesture edit using a detail snapshot captured before related constraint preparation. */
+	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
+			EditSupport undoableEditSupport, Object beforeEditDetailBackup) {
+		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, beforeEditDetailBackup, null);
 	}
 
 	/**
 	 * Applies an interval edit using a detail snapshot captured before any related
 	 * constraint preparation. Gantt start drags may temporarily set a constraint
 	 * before moving the interval; its undo must restore the state from before both
-	 * mutations.
+	 * mutations. A null {@code request} is an edit with no gesture (undo replay, direct
+	 * model calls); the task then derives the operation from the dates.
 	 */
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
-			EditSupport undoableEditSupport, Object beforeEditDetailBackup) {
-		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, beforeEditDetailBackup, false);
-	}
-
-	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
-			EditSupport undoableEditSupport, Object beforeEditDetailBackup, boolean preserveTaskDuration) {
+			EditSupport undoableEditSupport, Object beforeEditDetailBackup, IntervalDragRequest request) {
 		if (isReadOnly(schedule))
 			return false;
 		Object detailBackup=beforeEditDetailBackup;
@@ -188,7 +189,7 @@ public class ScheduleService {
 			boolean taskDirty = task.isDirty();
 			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
-				undoableEditSupport, preserveTaskDuration, () -> {
+				undoableEditSupport, request, () -> {
 					task.restoreDetail(eventSource, rollbackDetail, false);
 					task.setDirty(taskDirty);
 					project.restoreDirtyState(projectDirty);
@@ -206,7 +207,7 @@ public class ScheduleService {
 			boolean taskDirty = task.isDirty();
 			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
-				undoableEditSupport, false, () -> {
+				undoableEditSupport, null, () -> {
 					task.restoreDetail(eventSource, taskRollbackDetail, false);
 					assignment.restoreDetail(eventSource, assignmentRollbackDetail, false);
 					assignment.setDirty(assignmentDirty);
@@ -215,10 +216,7 @@ public class ScheduleService {
 				});
 			return true;
 		}
-		if (preserveTaskDuration && schedule instanceof NormalTask task)
-			task.moveIntervalPreservingDuration(eventSource, start, end, interval, false);
-		else
-			applyInterval(schedule, eventSource, start, end, interval);
+		applyInterval(schedule, eventSource, start, end, interval, request);
 		//Undo
 		if (detailBackup!=null){
 			undoableEditSupport.postEdit(new ScheduleEdit(schedule,detailBackup,start,end,interval,false,eventSource));
@@ -231,16 +229,24 @@ public class ScheduleService {
 		schedule.moveInterval(eventSource, start, end, interval, false);
 	}
 
+	private void applyInterval(Schedule schedule, Object eventSource, long start, long end, ScheduleInterval interval,
+			IntervalDragRequest request) {
+		if (request != null && schedule instanceof NormalTask task) {
+			if (request.movesWholeTask())
+				task.moveIntervalPreservingDuration(eventSource, start, end, interval, false, request);
+			else
+				task.moveInterval(eventSource, start, end, interval, false, request);
+		} else
+			applyInterval(schedule, eventSource, start, end, interval);
+	}
+
 	private void runAtomicIntervalEdit(Project project, Schedule schedule, Object eventSource, long start, long end,
-			ScheduleInterval interval, Object editDetail, EditSupport undoableEditSupport, boolean preserveTaskDuration,
+			ScheduleInterval interval, Object editDetail, EditSupport undoableEditSupport, IntervalDragRequest request,
 			Runnable rollback) {
 		project.runAtomicModelCommand(markApplied -> {
 			try {
 				markApplied.run();
-				if (preserveTaskDuration && schedule instanceof NormalTask task)
-					task.moveIntervalPreservingDuration(eventSource, start, end, interval, false);
-				else
-					applyInterval(schedule, eventSource, start, end, interval);
+				applyInterval(schedule, eventSource, start, end, interval, request);
 				if (editDetail != null)
 					undoableEditSupport.postEdit(new ScheduleEdit(schedule, editDetail, start, end, interval, false, eventSource));
 			} catch (RuntimeException | Error failure) {

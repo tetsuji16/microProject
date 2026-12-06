@@ -70,6 +70,7 @@ import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.schedule.IdentifiedIntervalConsumer;
+import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.schedule.ConstraintType;
@@ -539,12 +540,14 @@ public class GanttInteractor extends GraphInteractor{
 			schedule.getStart(), schedule.getEnd(), schedule.getCompletedThrough(), selectedInterval.getStart(),
 			selectedInterval.getEnd(), task.getConstraintType(), task.getConstraintDate(), requestedStart,
 			requestedEnd, requestedValue);
+		IntervalDragRequest dragRequest = intervalDragRequest(operation, selectedIntervalIdentity);
 		long committedRequestedValue = requestedValue;
 		Schedule committedSchedule = schedule;
 		TaskCommandResult result = TaskCommandGateway.executeScheduleEdit(gantt.getCache(), intent, gantt, () -> {
 			switch (operation) {
 			case MOVE, RESIZE_START, RESIZE_END:
-				return applyIntervalDrag(intent.requestedStart(), intent.requestedEnd(), undoSupport);
+				return dragRequest != null
+					&& applyIntervalDrag(intent.requestedStart(), intent.requestedEnd(), dragRequest, undoSupport);
 			case PROGRESS:
 				return applyProgressDrag(committedRequestedValue, undoSupport);
 			case SPLIT:
@@ -782,7 +785,20 @@ public class GanttInteractor extends GraphInteractor{
 		return new DependencyLinkEndpoints(sourceNode, destinationNode);
 	}
 
-    private boolean applyIntervalDrag(long start, long end, EditSupport undoSupport) {
+	/** The typed request for a bar gesture, or null when the operation is not an interval drag or no interval was hit. */
+	static IntervalDragRequest intervalDragRequest(TaskScheduleEditIntent.Operation operation,
+			IntervalIdentity identity) {
+		if (identity == null)
+			return null;
+		return switch (operation) {
+		case MOVE -> IntervalDragRequest.move(identity);
+		case RESIZE_START -> IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_START, identity);
+		case RESIZE_END -> IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, identity);
+		default -> null;
+		};
+	}
+
+    private boolean applyIntervalDrag(long start, long end, IntervalDragRequest request, EditSupport undoSupport) {
 		Schedule schedule = getSourceSchedule();
 		Task task = getSourceTask();
 		long originalScheduleStart = schedule.getStart();
@@ -814,7 +830,7 @@ public class GanttInteractor extends GraphInteractor{
 				preparedConstraint = prepareConstraintForIntervalUpdate(task, targetConstraintType, requestedConstraintDate, originalConstraintType, originalConstraintDate);
 			}
 			scheduleChanged = ScheduleService.getInstance().setInterval(this, schedule, start, end, selectedInterval,
-				updateConstraint ? null : undoSupport, state == BAR_MOVE);
+				updateConstraint ? null : undoSupport, request);
 			if (!scheduleChanged) {
 				scheduleChanged = didScheduleChange(schedule, task, originalScheduleStart, originalScheduleEnd, originalTaskStart, originalTaskEnd);
 			}
