@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.network;
 
+import static com.microproject.ui.view.graph.GestureState.*;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
@@ -34,6 +35,7 @@ import java.util.logging.Logger;
 
 import javax.swing.SwingUtilities;
 
+import com.microproject.ui.view.graph.GestureState;
 import com.microproject.ui.view.graph.GraphInteractor;
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -50,7 +52,6 @@ import com.microproject.view.network.PertManualPositions;
 public class NetworkInteractor extends GraphInteractor{
 	private static final long serialVersionUID = 5365103090789265267L;
 	private static final Logger logger = Logger.getLogger(NetworkInteractor.class.getName());
-	protected static final int BAR_SELECTION=4;
 	/** Existing override, if any. Kept separate from the rendered center so Undo restores auto-layout. */
 	private PertManualPositions.Position originalManualPosition;
 	/**
@@ -145,7 +146,7 @@ public class NetworkInteractor extends GraphInteractor{
 	if (selection){
 		selectedZone=ui.getObjectAt(x,y);
 		if (selectedZone!=null) selected=selectedZone.getObject();
-		int savedState=state;
+		GestureState savedState=state;
 			if (selected==null){
 				state=NOTHING_SELECTED;
 			}else{

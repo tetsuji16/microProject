@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.pert;
 
+import static com.microproject.ui.view.graph.GestureState.*;
 import java.awt.geom.GeneralPath;
 
 import com.microproject.ui.view.graph.GraphUI;
