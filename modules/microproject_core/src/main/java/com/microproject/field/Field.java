@@ -910,22 +910,38 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public void setValue(Object object, Object source, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
+		value = parseInput(object, value, context);
+		setInternalValueAndUpdate(object, source, value, context);
+	}
+
+	/**
+	 * Parses and range-checks a value exactly as {@link #setValue} would, but against no target object, so
+	 * nothing can be written, renamed, created or posted for Undo. Throws {@link FieldParseException} for a
+	 * value the field rejects; returns normally for an acceptable one.
+	 */
+	public void validateValue(Object value, FieldContext context) throws FieldParseException {
+		if (context == null)
+			context = specialFieldContext;
+		value = parseInput(null, value, context);
+		if (hasExternalType())
+			value = FieldConverter.convert(value, internalType, context);
+		if (range != null)
+			range.validate(value, this);
+	}
+
+	/** The first parsing pass of {@link #setValue}: displayed text to the field's external value. */
+	private Object parseInput(Object object, Object value, FieldContext context) throws FieldParseException {
 		if (hasOptions()) {
 			if (value instanceof String text) value = preprocessText(object, text, context);
 		} else {
 			if (value instanceof String text && isPercent() && !isRate() && !text.isBlank())
 				value = parsePercentText(text); // same rules as the edited cell: "50" and "50%" both mean 50%
-			if (value instanceof String && hasExternalType()) // do a first
-																// pass,
-																// converting
-																// say, from
-																// string to
-																// Duration
+			if (value instanceof String && hasExternalType()) // do a first pass, converting say, from string to Duration
 				value = FieldConverter.convert(value, externalType, context);
 			if (value == null)
 				throw new FieldParseException(errorMessage(value, object));
 		}
-		setInternalValueAndUpdate(object, source, value, context);
+		return value;
 	}
 
 	private void setInternalValueAndUpdate(Object object, Object source, Object value, FieldContext context) throws FieldParseException {

@@ -329,31 +329,15 @@ public class NodeListTransferable implements Transferable {
 		return values;
 	}
 
-	/** Parse-only validation pass, then one Undo unit for the real write, both with rounding on. */
+	/** One Undo unit for the real write, with rounding on; the validation pass before it never writes. */
 	private static PasteValuesCommand.Host pasteHost(SpreadSheet spreadsheet){
 		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
 		FieldContext fieldContext=model.getFieldContext();
 		return new PasteValuesCommand.Host(){
 			@Override
-			public boolean validating(BooleanSupplier pass){
-				boolean round=fieldContext.isRound();
-				boolean parseOnly=fieldContext.isParseOnly();
-				fieldContext.setRound(true);
-				fieldContext.setParseOnly(true);
-				try {
-					return pass.getAsBoolean();
-				} finally {
-					fieldContext.setParseOnly(parseOnly);
-					fieldContext.setRound(round);
-				}
-			}
-
-			@Override
 			public boolean applying(BooleanSupplier pass){
 				boolean round=fieldContext.isRound();
-				boolean parseOnly=fieldContext.isParseOnly();
 				fieldContext.setRound(true);
-				fieldContext.setParseOnly(false);
 				UndoController undoController = model.getCache().getModel().getUndoController();
 				if (undoController != null)
 					undoController.beginUpdate();
@@ -362,7 +346,6 @@ public class NodeListTransferable implements Transferable {
 				} finally {
 					if (undoController != null)
 						undoController.endUpdate();
-					fieldContext.setParseOnly(parseOnly);
 					fieldContext.setRound(round);
 				}
 			}

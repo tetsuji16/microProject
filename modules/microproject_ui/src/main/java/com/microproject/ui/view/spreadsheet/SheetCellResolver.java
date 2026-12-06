@@ -109,6 +109,12 @@ public final class SheetCellResolver implements SheetCellAccess {
 		table.setValueAt(value, cell.viewRow(), cell.viewColumn());
 	}
 
+	/** Checks the value against the field through the model's side-effect-free path; a rejection is thrown. */
+	@Override
+	public void validate(Cell cell, Object value) {
+		model.validateValueAt(value, cell.modelRow(), cell.modelColumn());
+	}
+
 	/** Writes straight to the model; a parse or validation failure is thrown to the caller. */
 	@Override
 	public void setValue(Cell cell, Object value) {
