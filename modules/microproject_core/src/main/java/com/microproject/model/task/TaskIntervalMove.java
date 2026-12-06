@@ -27,6 +27,7 @@ import java.util.function.LongSupplier;
 
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.options.CalendarOption;
+import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.ScheduleInterval;
 
 /**
@@ -54,19 +55,22 @@ final class TaskIntervalMove {
 	private TaskIntervalMove() {
 	}
 
-	static Plan plan(long requestedStart, long requestedEnd, ScheduleInterval oldInterval, long taskStart,
-			long taskEnd, boolean milestone, boolean leafWithoutAssignments,
+	/**
+	 * Plans the move that {@code request} asks for. The explicit operation and interval identity decide
+	 * the branch; dates are compared only to detect that nothing changes, never to guess the intent.
+	 */
+	static Plan plan(IntervalDragRequest request, long requestedStart, long requestedEnd, ScheduleInterval oldInterval,
+			long taskStart, long taskEnd, boolean milestone, boolean leafWithoutAssignments,
 			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
 		boolean requestedZeroDuration = requestedStart == requestedEnd;
 		boolean requestedCrossedInterval = requestedStart > requestedEnd;
+		boolean endIsMoving = request.operation() == IntervalDragRequest.Operation.RESIZE_END;
 		long start = calendar.adjustInsideCalendar(requestedStart, false);
 		long end = requestedZeroDuration ? start : CalendarOption.getInstance().makeValidEnd(requestedEnd, false);
 		if (requestedCrossedInterval) {
-			if (calendar.compare(requestedStart, oldInterval.getStart(), false) != 0) {
-				end = start;
-			} else {
-				start = end;
-			}
+			// The moving edge crossed the fixed one: the interval collapses onto the moving edge.
+			if (endIsMoving) start = end;
+			else end = start;
 		}
 		if (milestone || oldInterval.getStart() == oldInterval.getEnd()) {
 			if (calendar.compare(start, taskStart, false) == 0) return new Plan(Kind.NO_CHANGE, start, start);
@@ -76,18 +80,16 @@ final class TaskIntervalMove {
 			long newStart = start;
 			long newEnd = end;
 			if (newEnd < newStart) {
-				if (calendar.compare(start, oldInterval.getStart(), false) != 0) newEnd = newStart;
-				else newStart = newEnd;
+				if (endIsMoving) newStart = newEnd;
+				else newEnd = newStart;
 			}
 			if (newStart == taskStart && newEnd == taskEnd) return new Plan(Kind.NO_CHANGE, newStart, newEnd);
 			return new Plan(Kind.LEAF_SCHEDULE, newStart, newEnd);
 		}
-		boolean shifting = calendar.compare(start, oldInterval.getStart(), false) != 0;
-		long assignmentStart = earliestAssignmentStart.getAsLong();
-		// possible that they are not the same but there is no working time between them
-		long amountFromStart = calendar.compare(oldInterval.getStart(), assignmentStart, false);
-		if (shifting && amountFromStart == 0L) {
-			// see if first bar shifted - the first bar is drawn from the first assignment, not the task start
+		// The first bar is drawn from the first assignment; dragging its start edge or body shifts the task.
+		boolean startMoved = calendar.compare(start, oldInterval.getStart(), false) != 0;
+		if (!endIsMoving && request.interval().isFirst() && startMoved) {
+			long assignmentStart = earliestAssignmentStart.getAsLong();
 			long shift = calendar.compare(start, assignmentStart, false);
 			return new Plan(Kind.TASK_SHIFT, calendar.add(taskStart, shift, false), calendar.add(taskEnd, shift, false));
 		}
