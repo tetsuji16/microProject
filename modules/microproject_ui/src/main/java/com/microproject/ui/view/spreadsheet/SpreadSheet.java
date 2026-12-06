@@ -93,6 +93,7 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetAction;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferHandler;
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable;
+import com.microproject.ui.view.spreadsheet.common.transfer.PastedRows;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
@@ -822,8 +823,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (fields == null || fields.isEmpty()) {
 			fields = getSelectableFields();
 		}
-		List<Node> nodes = NodeListTransferable.stringToNodeList(text.get(), this,
+		PastedRows parsed = NodeListTransferable.stringToNodeList(text.get(), this,
 			fields, model.getDataFactory());
+		List<Node> nodes = parsed.nodes();
 		if (nodes.isEmpty() || !pasteNodesFromClipboard(nodes, true)) {
 			Alert.error(Messages.getString("Message.invalidInput"));
 			return false;
@@ -1022,7 +1024,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 			@Override
 			public List<SheetCellResolver.Cell> filterClearable(List<SheetCellResolver.Cell> cells) {
-				return filterClearableTargets(cells, model, fieldContext);
+				return filterClearableTargets(cells, model);
 			}
 
 			@Override
@@ -1052,21 +1054,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
-	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model, FieldContext fieldContext) {
-		boolean parseOnly = fieldContext.isParseOnly();
-		fieldContext.setParseOnly(true);
+	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model) {
 		List<SheetCellResolver.Cell> clearable = new ArrayList<>();
-		try {
-			for (SheetCellResolver.Cell target : targets) {
-				try {
-					target.field().setValue(target.node(), model.getCache().getWalkersModel(), this, "", fieldContext);
-					clearable.add(target);
-				} catch (Exception exception) {
-					logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
-				}
+		for (SheetCellResolver.Cell target : targets) {
+			try {
+				model.validateClear(target.field());
+				clearable.add(target);
+			} catch (Exception exception) {
+				logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
 			}
-		} finally {
-			fieldContext.setParseOnly(parseOnly);
 		}
 		return clearable;
 	}

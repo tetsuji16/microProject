@@ -30,6 +30,7 @@ class BulkCellEditCommandTest {
 		final Set<String> readOnly = new HashSet<>();
 		final Set<String> rejecting = new HashSet<>();
 		final List<String> writes = new ArrayList<>();
+		final List<String> validated = new ArrayList<>();
 		int rows = 10;
 		int columns = 5;
 
@@ -68,6 +69,13 @@ class BulkCellEditCommandTest {
 		public void setValueReportingErrors(SheetCellResolver.Cell cell, Object value) {
 			values.put(key(cell.viewRow(), cell.viewColumn()), value);
 			writes.add(key(cell.viewRow(), cell.viewColumn()));
+		}
+
+		@Override
+		public void validate(SheetCellResolver.Cell cell, Object value) {
+			validated.add(key(cell.viewRow(), cell.viewColumn()));
+			if (rejecting.contains(key(cell.viewRow(), cell.viewColumn())))
+				throw new IllegalArgumentException("rejected");
 		}
 
 		@Override
@@ -205,12 +213,6 @@ class BulkCellEditCommandTest {
 		final List<String> phases = new ArrayList<>();
 
 		@Override
-		public boolean validating(BooleanSupplier pass) {
-			phases.add("validate");
-			return pass.getAsBoolean();
-		}
-
-		@Override
 		public boolean applying(BooleanSupplier pass) {
 			phases.add("apply");
 			return pass.getAsBoolean();
@@ -224,7 +226,8 @@ class BulkCellEditCommandTest {
 		assertTrue(PasteValuesCommand.pasteAt(sheet, host, new String[][] {{"a", "b"}, {"c", "d"}}, 1, 1));
 		assertEquals("d", sheet.values.get("2,2"));
 		assertEquals("a", sheet.values.get("1,1"));
-		assertEquals(List.of("validate", "apply"), host.phases);
+		assertEquals(List.of("apply"), host.phases);
+		assertEquals(List.of("1,1", "1,2", "2,1", "2,2"), sheet.validated);
 	}
 
 	@Test
@@ -233,7 +236,9 @@ class BulkCellEditCommandTest {
 		sheet.rejecting.add("1,2");
 		FakePasteHost host = new FakePasteHost();
 		assertFalse(PasteValuesCommand.pasteAt(sheet, host, new String[][] {{"a", "b"}}, 1, 1));
-		assertEquals(List.of("validate"), host.phases);
+		assertEquals(List.of(), host.phases);
+		assertEquals(List.of("1,1", "1,2"), sheet.validated);
+		assertEquals(List.of(), sheet.writes, "a rejected validation pass must not write anything");
 	}
 
 	@Test

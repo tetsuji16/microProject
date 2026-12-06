@@ -254,35 +254,31 @@ public class NodeListTransferable implements Transferable {
 		return formatRows(table);
 	}
 
-	public static ArrayList<Node> stringToNodeList(String s,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
-		List<List<String>> rows=parseRows(s);
-		ArrayList<Node> list = new ArrayList<>(rows.size());
-		for (List<String> row : rows){
-			Node node=stringToNode(row,spreadsheet,fields,factory);
-			if (node!=null) list.add(node);
-		}
-		return list;
+	/** Parses clipboard text into nodes; rows that fail to parse are reported in the result, not dropped. */
+	public static PastedRows stringToNodeList(String s,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
+		return PastedRows.parse(parseRows(s),cells->stringToNode(cells,spreadsheet,fields,factory));
 	}
-	public static Node stringToNode(List<String> cells,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory){
+	/** @return the node, or null for a blank row; @throws FieldParseException if the row cannot be parsed */
+	public static Node stringToNode(List<String> cells,SpreadSheet spreadsheet,List<Field> fields,NodeModelDataFactory factory) throws FieldParseException{
 		String category=spreadsheet.getSpreadSheetCategory();
-		Node node=null;
-		if (!(cells.isEmpty()||cells.size()==1&&cells.get(0).isEmpty())){
-			if (SpreadSheet.TASK_CATEGORY.equals(category)) node=NodeFactory.getInstance().createTask((Project)factory);
-			else if (SpreadSheet.RESOURCE_CATEGORY.equals(category)) node=NodeFactory.getInstance().createResource((ResourcePool)factory);
-			else return null;
-			
-			CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-			Iterator<Field> fieldsIterator=fields.iterator();
-			Iterator<String> cellIterator=cells.iterator();
-			while(cellIterator.hasNext()&&fieldsIterator.hasNext()){
-				String valueS=cellIterator.next();
-				Field field=fieldsIterator.next();
-				try {
-					field.setValue(node,model.getCache().getWalkersModel(),spreadsheet,valueS,model.getFieldContext());
-				} catch (FieldParseException e) {
-					logger.log(Level.FINE, "Failed to parse pasted value for field " + field.getId(), e);
-					return null;
-				}
+		if (cells.isEmpty()||cells.size()==1&&cells.get(0).isEmpty())
+			return null;
+		Node node;
+		if (SpreadSheet.TASK_CATEGORY.equals(category)) node=NodeFactory.getInstance().createTask((Project)factory);
+		else if (SpreadSheet.RESOURCE_CATEGORY.equals(category)) node=NodeFactory.getInstance().createResource((ResourcePool)factory);
+		else throw new FieldParseException("Rows cannot be pasted into the "+category+" sheet");
+
+		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
+		Iterator<Field> fieldsIterator=fields.iterator();
+		Iterator<String> cellIterator=cells.iterator();
+		while(cellIterator.hasNext()&&fieldsIterator.hasNext()){
+			String valueS=cellIterator.next();
+			Field field=fieldsIterator.next();
+			try {
+				field.setValue(node,model.getCache().getWalkersModel(),spreadsheet,valueS,model.getFieldContext());
+			} catch (FieldParseException e) {
+				logger.log(Level.FINE, "Failed to parse pasted value for field " + field.getId(), e);
+				throw e;
 			}
 		}
 		return node;
@@ -310,15 +306,20 @@ public class NodeListTransferable implements Transferable {
 	static final int PASTE_FAILED = 2;
 
 	static int pasteStringIntoSelection(String s,SpreadSheet spreadsheet,int[] rows,int[] cols){
+		if (rows.length==1&&cols.length==1)
+			return PASTE_NOT_APPLICABLE;
+		return paste(s,spreadsheet,(resolver,values)->PasteValuesCommand.pasteIntoSelection(resolver, pasteHost(spreadsheet), values, rows, cols));
+	}
+
+	/** The one paste skeleton: parse the table, resolve the sheet, then hand both to the validate-then-apply command. */
+	private static int paste(String s,SpreadSheet spreadsheet,java.util.function.BiPredicate<SheetCellResolver,String[][]> command){
 		String[][] values=parseClipboardTable(s);
 		if (values.length==0||values[0].length==0)
-			return PASTE_NOT_APPLICABLE;
-		if (rows.length==1&&cols.length==1)
 			return PASTE_NOT_APPLICABLE;
 		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
 		if (resolver==null)
 			return PASTE_FAILED;
-		return PasteValuesCommand.pasteIntoSelection(resolver, pasteHost(spreadsheet), values, rows, cols)?PASTE_APPLIED:PASTE_FAILED;
+		return command.test(resolver,values)?PASTE_APPLIED:PASTE_FAILED;
 	}
 
 	private static String[][] parseClipboardTable(String s){
@@ -329,31 +330,15 @@ public class NodeListTransferable implements Transferable {
 		return values;
 	}
 
-	/** Parse-only validation pass, then one Undo unit for the real write, both with rounding on. */
+	/** One Undo unit for the real write, with rounding on; the validation pass before it never writes. */
 	private static PasteValuesCommand.Host pasteHost(SpreadSheet spreadsheet){
 		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
 		FieldContext fieldContext=model.getFieldContext();
 		return new PasteValuesCommand.Host(){
 			@Override
-			public boolean validating(BooleanSupplier pass){
-				boolean round=fieldContext.isRound();
-				boolean parseOnly=fieldContext.isParseOnly();
-				fieldContext.setRound(true);
-				fieldContext.setParseOnly(true);
-				try {
-					return pass.getAsBoolean();
-				} finally {
-					fieldContext.setParseOnly(parseOnly);
-					fieldContext.setRound(round);
-				}
-			}
-
-			@Override
 			public boolean applying(BooleanSupplier pass){
 				boolean round=fieldContext.isRound();
-				boolean parseOnly=fieldContext.isParseOnly();
 				fieldContext.setRound(true);
-				fieldContext.setParseOnly(false);
 				UndoController undoController = model.getCache().getModel().getUndoController();
 				if (undoController != null)
 					undoController.beginUpdate();
@@ -362,20 +347,13 @@ public class NodeListTransferable implements Transferable {
 				} finally {
 					if (undoController != null)
 						undoController.endUpdate();
-					fieldContext.setParseOnly(parseOnly);
 					fieldContext.setRound(round);
 				}
 			}
 		};
 	}
 	public static boolean pasteString(String s,SpreadSheet spreadsheet,int row0, int col0){
-		String[][] values=parseClipboardTable(s);
-		if (values.length==0||values[0].length==0)
-			return false;
-		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
-		if (resolver==null)
-			return false;
-		return PasteValuesCommand.pasteAt(resolver, pasteHost(spreadsheet), values, row0, col0);
+		return paste(s,spreadsheet,(resolver,values)->PasteValuesCommand.pasteAt(resolver, pasteHost(spreadsheet), values, row0, col0))==PASTE_APPLIED;
 	}
 	public static void pasteStringLine(String s,SpreadSheet spreadsheet,int row0, int col0){
 		pasteString(s,spreadsheet,row0,col0);

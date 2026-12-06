@@ -123,6 +123,24 @@ public class FieldContext implements HasStartAndEnd {
 	}
 	
 	
+	/** An independent context with the same settings, so a caller can change flags without touching the original. */
+	public FieldContext copy() {
+		FieldContext copy = new FieldContext();
+		copy.parseOnly = parseOnly;
+		copy.noUpdate = noUpdate;
+		copy.noDirty = noDirty;
+		copy.interval = interval;
+		copy.leftAssociation = leftAssociation;
+		copy.round = round;
+		copy.scripting = scripting;
+		copy.compact = compact;
+		copy.forceValue = forceValue;
+		copy.taskSheetUpdate = taskSheetUpdate;
+		copy.durationDefaults = durationDefaults;
+		copy.durationDefaultsResolver = durationDefaultsResolver;
+		return copy;
+	}
+
 	public static boolean isParseOnly(FieldContext context) {
 		if (context == null)
 			return false;

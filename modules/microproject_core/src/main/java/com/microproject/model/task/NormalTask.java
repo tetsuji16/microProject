@@ -1927,12 +1927,26 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * in {@link #moveInterval} does for an assignment-driven bar) would apply the move twice.
 	 */
 	void moveScheduleKeepingAssignmentDelays(Object eventSource, long start, long end) {
+		shiftScheduleKeepingAssignmentDelays(start, end);
+		finishIntervalMove(eventSource, TaskIntervalMove.Kind.TASK_SHIFT);
+	}
+
+	private void shiftScheduleKeepingAssignmentDelays(long start, long end) {
 		WorkCalendar cal = getEffectiveWorkCalendar();
 		setCurrentScheduleStart(start);
 		setCurrentScheduleFinish(end);
 		setRawDuration(Duration.setAsEstimated(cal.compare(end, start, false), estimated));
-		markAllDependentTasksAsNeedingRecalculation(true);
-		recalculate(eventSource);
+	}
+
+	/**
+	 * The one post-processing stage of an interval move: what is invalidated, recalculated and
+	 * propagated to the parents follows from the kind of move that was applied, in this fixed order.
+	 */
+	private void finishIntervalMove(Object eventSource, TaskIntervalMove.Kind kind) {
+		if (kind.invalidatesDependents())
+			markAllDependentTasksAsNeedingRecalculation(true);
+		if (kind.recalculates())
+			recalculate(eventSource);
 		assignParentActualDatesFromChildren();
 	}
 
@@ -1969,31 +1983,24 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				setCurrentScheduleStart(plan.start());
 				setCurrentScheduleFinish(plan.start());
 				setRawDuration(0L);
-				recalculate(eventSource);
-				assignParentActualDatesFromChildren();
-				return;
+				break;
 			case LEAF_SCHEDULE:
 				setCurrentScheduleStart(plan.start());
 				setDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
 				setCurrentScheduleFinish(plan.end());
-				// A direct Gantt move changes the predecessor without going through
-				// the field-edit path. Invalidate every dependent task so FF/SF
-				// successors are recalculated from the new finish/start boundary.
-				markAllDependentTasksAsNeedingRecalculation(true);
-				assignParentActualDatesFromChildren();
-				return;
+				break;
 			case TASK_SHIFT:
-				moveScheduleKeepingAssignmentDelays(eventSource, plan.start(), plan.end());
-				return;
+				shiftScheduleKeepingAssignmentDelays(plan.start(), plan.end());
+				break;
 			case ASSIGNMENT_DRAG:
 				for (Association association : getAssignments()) {
 					Assignment assignment = (Assignment) association;
 					assignment.moveInterval(eventSource, plan.start(), plan.end(), oldInterval, true);
 				}
 				setRawDuration(getDurationMillis()); // this fixes all sorts of pbs
-				recalculate(eventSource); // need to recalculate
-				assignParentActualDatesFromChildren();
+				break;
 		}
+		finishIntervalMove(eventSource, plan.kind());
 	}
 
 	/** Moves a Gantt task bar by its requested start while retaining its work duration. */

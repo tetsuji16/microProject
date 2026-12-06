@@ -38,6 +38,7 @@ import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
+import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
@@ -171,6 +172,39 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			taskWrite = () -> TaskCommandGateway.execute(this, intent, this);
 		}
 		writeResolved(rowNode, row, field, value, taskWrite);
+	}
+
+	/**
+	 * Checks that {@link #setValueAt} would accept the value, without writing it. This is a separate path from
+	 * the write dispatch, not a mode of it: it only parses and range-checks the value against the field, so it
+	 * cannot materialize a void row, rename a project or post an Undo edit. A rejected value throws as the
+	 * write would; the paste rounding rule applies.
+	 */
+	public void validateValueAt(Object value, int row, int col) {
+		if (isReadOnly()) return;
+		if (row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount()) return;
+		Field field = getFieldInColumn(col);
+		if (getValueAt(row, col) == null && "".equals(value))
+			return;
+		try {
+			if (field.isBoolean() && value instanceof String text)
+				value = field.parseYesNo(text);
+			field.validateValue(value, validationContext(true));
+		} catch (FieldParseException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	/** Checks that the field accepts an empty value (a clear), without writing anything. */
+	public void validateClear(Field field) throws FieldParseException {
+		field.validateValue("", validationContext(false));
+	}
+
+	/** A private copy of the sheet's field context, so validation never touches the shared one. */
+	private FieldContext validationContext(boolean round) {
+		FieldContext context = fieldContext == null ? new FieldContext() : fieldContext.copy();
+		context.setRound(round);
+		return context;
 	}
 
 	/** Runs the task-kind write of one dispatch: a projected-row edit or a resolved-node edit. */
