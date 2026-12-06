@@ -309,10 +309,10 @@ public class Duration extends Number implements Comparable<Duration> {
 			case TimeUnit.NON_TEMPORAL -> 1.0D;
 			case TimeUnit.MINUTES, TimeUnit.ELAPSED_MINUTES -> 60.0D * 1000.0D;
 			case TimeUnit.HOURS, TimeUnit.ELAPSED_HOURS -> 60.0D * 60.0D * 1000.0D;
-			case TimeUnit.DAYS -> defaults.minutesPerDay() * 60_000.0D;
+			case TimeUnit.DAYS -> defaults.millisPerDay();
 			case TimeUnit.WEEKS -> defaults.minutesPerWeek() * 60_000.0D;
-			case TimeUnit.MONTHS -> defaults.minutesPerDay() * defaults.daysPerMonth() * 60_000.0D;
-			case TimeUnit.YEARS -> defaults.minutesPerDay() * 365.0D * 60_000.0D;
+			case TimeUnit.MONTHS -> defaults.millisPerDay() * defaults.daysPerMonth();
+			case TimeUnit.YEARS -> defaults.millisPerDay() * 365.0D;
 			case TimeUnit.ELAPSED_DAYS -> 24.0D * 60.0D * 60.0D * 1000.0D;
 			case TimeUnit.ELAPSED_WEEKS -> 7.0D * 24.0D * 60.0D * 60.0D * 1000.0D;
 			case TimeUnit.ELAPSED_MONTHS -> 30.0D * 24.0D * 60.0D * 60.0D * 1000.0D;
