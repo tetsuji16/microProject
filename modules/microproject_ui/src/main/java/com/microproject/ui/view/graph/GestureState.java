@@ -68,4 +68,13 @@ public enum GestureState {
 	public boolean repaintsOnRelease() {
 		return isBarEdit() || this == PROGRESS_BAR_MOVE || this == LINK_CREATION;
 	}
+
+	/**
+	 * Permission policy (node kind x gesture). Summary tasks are scheduled from
+	 * their children, so no schedule edit is allowed on them; every other
+	 * gesture is allowed on any node.
+	 */
+	public boolean isPermittedOn(boolean summaryNode) {
+		return !summaryNode || !isScheduleEdit();
+	}
 }
