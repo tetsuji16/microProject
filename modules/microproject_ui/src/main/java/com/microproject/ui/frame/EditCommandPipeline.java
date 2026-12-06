@@ -8,6 +8,7 @@ package com.microproject.ui.frame;
 import java.awt.event.ActionEvent;
 
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.view.spreadsheet.FillCommand;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 /** Canonical execution point for spreadsheet edit commands. */
@@ -32,19 +33,19 @@ final class EditCommandPipeline {
 			return sheet.clearSelectedCellValues();
 		}
 		case MenuActionConstants.ACTION_FILL_DOWN -> {
-			sheet.fillSelection(SpreadSheet.FillDirection.DOWN);
+			sheet.fillSelection(FillCommand.FillDirection.DOWN);
 			return true;
 		}
 		case MenuActionConstants.ACTION_FILL_UP -> {
-			sheet.fillSelection(SpreadSheet.FillDirection.UP);
+			sheet.fillSelection(FillCommand.FillDirection.UP);
 			return true;
 		}
 		case MenuActionConstants.ACTION_FILL_LEFT -> {
-			sheet.fillSelection(SpreadSheet.FillDirection.LEFT);
+			sheet.fillSelection(FillCommand.FillDirection.LEFT);
 			return true;
 		}
 		case MenuActionConstants.ACTION_FILL_RIGHT -> {
-			sheet.fillSelection(SpreadSheet.FillDirection.RIGHT);
+			sheet.fillSelection(FillCommand.FillDirection.RIGHT);
 			return true;
 		}
 		case MenuActionConstants.ACTION_CUT, MenuActionConstants.ACTION_COPY -> {

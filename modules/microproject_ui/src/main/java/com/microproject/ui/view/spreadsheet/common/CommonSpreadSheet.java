@@ -82,6 +82,7 @@ import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.model.event.CacheListener;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
+import com.microproject.ui.view.spreadsheet.ReplaceCellsCommand;
 import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
@@ -2012,28 +2013,17 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		finishCurrentOperations();
 		int first = all ? 0 : getCurrentRow();
 		int last = all ? getRowCount() - 1 : getCurrentRow();
-		int replaced = 0;
-		for (int row = Math.max(first, 0); row <= last && row < getRowCount(); row++) {
-			SheetCellResolver.Cell cell = resolver.resolve(row, context.getField());
-			if (cell == null || !context.matches(cell.node().getImpl()) || !isCellEditable(cell.viewRow(), cell.viewColumn()))
-				continue;
-			if (!(resolver.getValue(cell) instanceof String current))
-				continue;
-			String updated = replaceText(current, search, replacement, context.isCaseSensitive());
-			if (updated.equals(current))
-				continue;
-			resolver.setValueReportingErrors(cell, updated);
-			if (getLastException() != null)
-				break;
-			replaced++;
-		}
-		return replaced;
-	}
+		return ReplaceCellsCommand.execute(resolver, new ReplaceCellsCommand.Host() {
+			@Override
+			public boolean accepts(SheetCellResolver.Cell cell) {
+				return context.matches(cell.node().getImpl()) && isCellEditable(cell.viewRow(), cell.viewColumn());
+			}
 
-	static String replaceText(String text, String search, String replacement, boolean caseSensitive) {
-		java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(search),
-			caseSensitive ? 0 : java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
-		return pattern.matcher(text).replaceAll(java.util.regex.Matcher.quoteReplacement(replacement));
+			@Override
+			public boolean hasFailed() {
+				return getLastException() != null;
+			}
+		}, context.getField(), first, last, getRowCount(), search, replacement, context.isCaseSensitive());
 	}
 
 	public void selectObject(Object object) {

@@ -705,46 +705,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return null;
 	}
 
-	/** Direction of an Edit &gt; Fill command, as in Microsoft Project's Fill menu. */
-	public enum FillDirection { DOWN, UP, LEFT, RIGHT }
-
-	/** One cell copy of a fill: the value at {@code sourceRow/sourceColumn} goes to {@code targetRow/targetColumn}. */
-	public record FillStep(int sourceRow, int sourceColumn, int targetRow, int targetColumn) { }
-
-	/**
-	 * Plans a fill of the selected block. Down and Right copy the first selected row or column into
-	 * the rest; Up and Left copy the last. Fewer than two rows (columns for Left/Right) plan nothing.
-	 */
-	public static List<FillStep> planFill(int[] selectedRows, int[] selectedColumns, FillDirection direction) {
-		int[] rows = selectedRows.clone();
-		int[] columns = selectedColumns.clone();
-		java.util.Arrays.sort(rows);
-		java.util.Arrays.sort(columns);
-		List<FillStep> steps = new ArrayList<>();
-		boolean vertical = direction == FillDirection.DOWN || direction == FillDirection.UP;
-		int[] along = vertical ? rows : columns;
-		int[] across = vertical ? columns : rows;
-		if (along.length < 2)
-			return steps;
-		boolean fromFirst = direction == FillDirection.DOWN || direction == FillDirection.RIGHT;
-		int source = fromFirst ? along[0] : along[along.length - 1];
-		for (int other : across) {
-			for (int target : along) {
-				if (target == source)
-					continue;
-				steps.add(vertical ? new FillStep(source, other, target, other) : new FillStep(other, source, other, target));
-			}
-		}
-		return steps;
-	}
-
 	/** Copies each selected column's first selected value into the remaining selected rows. */
 	public void fillDownSelection() {
-		fillSelection(FillDirection.DOWN);
+		fillSelection(FillCommand.FillDirection.DOWN);
 	}
 
 	/** Fills the selected block in {@code direction}, skipping cells that are not editable. */
-	public void fillSelection(FillDirection direction) {
+	public void fillSelection(FillCommand.FillDirection direction) {
 		finishCurrentOperations();
 		int[] rows = getSelectedRows();
 		int[] columns = getSelectedColumns();
@@ -753,12 +720,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		SheetCellResolver resolver = SheetCellResolver.of(this);
 		if (resolver == null)
 			return;
-		for (FillStep step : planFill(rows, columns, direction)) {
-			SheetCellResolver.Cell source = resolver.resolve(step.sourceRow(), step.sourceColumn());
-			SheetCellResolver.Cell target = resolver.resolve(step.targetRow(), step.targetColumn());
-			if (source != null && target != null && resolver.isEditable(target))
-				resolver.setValueReportingErrors(target, resolver.getValue(source));
-		}
+		FillCommand.execute(resolver, rows, columns, direction);
 	}
 
 	private void installClipboardPasteBindings() {
@@ -1044,40 +1006,49 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!(getModel() instanceof SpreadSheetModel model)) {
 			return false;
 		}
-		List<SheetCellResolver.Cell> targets = new ArrayList<>();
-		FieldContext fieldContext = model.getFieldContext();
 		SheetCellResolver resolver = SheetCellResolver.of(this);
-		// Resolve every target to its node and field before the first write: a cleared value can hide or
-		// re-sort rows, so a display row read later may name a different task (#1898).
-		for (int row : rows) {
-			for (int column : columns) {
-				SheetCellResolver.Cell cell = resolver.resolve(row, column);
-				if (cell == null || cell.node().isVoid() || !resolver.isEditable(cell))
-					continue;
-				Object currentValue = cell.field().getValue(cell.node(), model.getCache().getWalkersModel(), fieldContext);
-				if (currentValue == null || "".equals(currentValue))
-					continue;
-				targets.add(cell);
+		FieldContext fieldContext = model.getFieldContext();
+		return ClearCellsCommand.execute(resolver, new ClearCellsCommand.Host() {
+			@Override
+			public boolean isRealRow(SheetCellResolver.Cell cell) {
+				return !cell.node().isVoid();
 			}
-		}
-		if (!targets.isEmpty())
-			targets = filterClearableTargets(targets, model, fieldContext);
-		if (targets.isEmpty())
-			return false;
-		List<Node> targetNodes = targets.stream().map(SheetCellResolver.Cell::node).distinct().toList();
-		if (!CollaborationHelper.tryLockNodes(null, targetNodes, this, "clearContents"))
-			return false;
-		UndoController undoController = model.getCache().getModel().getUndoController();
-		if (undoController != null)
-			undoController.beginUpdate();
-		try {
-			for (SheetCellResolver.Cell target : targets)
-				model.clearValueForNode(target.node(), target.field());
-		} finally {
-			if (undoController != null)
-				undoController.endUpdate();
-		}
-		return true;
+
+			@Override
+			public boolean hasValue(SheetCellResolver.Cell cell) {
+				Object currentValue = cell.field().getValue(cell.node(), model.getCache().getWalkersModel(), fieldContext);
+				return currentValue != null && !"".equals(currentValue);
+			}
+
+			@Override
+			public List<SheetCellResolver.Cell> filterClearable(List<SheetCellResolver.Cell> cells) {
+				return filterClearableTargets(cells, model, fieldContext);
+			}
+
+			@Override
+			public boolean lock(List<SheetCellResolver.Cell> cells) {
+				List<Node> targetNodes = cells.stream().map(SheetCellResolver.Cell::node).distinct().toList();
+				return CollaborationHelper.tryLockNodes(null, targetNodes, SpreadSheet.this, "clearContents");
+			}
+
+			@Override
+			public void inUndoUnit(Runnable action) {
+				UndoController undoController = model.getCache().getModel().getUndoController();
+				if (undoController != null)
+					undoController.beginUpdate();
+				try {
+					action.run();
+				} finally {
+					if (undoController != null)
+						undoController.endUpdate();
+				}
+			}
+
+			@Override
+			public void clear(SheetCellResolver.Cell cell) {
+				model.clearValueForNode(cell.node(), cell.field());
+			}
+		}, rows, columns);
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
