@@ -802,13 +802,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 			if (frame.getProject() != null) {
 				if (!Environment.isPlugin()) frame.getFilterToolBarManager().transformBasedOnValue();
-				CalendarOption calendarOption = frame.getProject().getCalendarOption();
-
-				if (calendarOption != null) {
-					CalendarOption.setInstance(calendarOption);
-				}
+				Project.activateCalendarOption(frame.getProject());
 			} else {
-				CalendarOption.setInstance(CalendarOption.getDefaultInstance());
+				Project.activateCalendarOption(null);
 			}
 		}
 	}

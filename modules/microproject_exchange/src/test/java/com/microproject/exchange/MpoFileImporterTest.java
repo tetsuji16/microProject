@@ -66,6 +66,7 @@ import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.resource.ResourceLevelingService;
+import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.node.NodeFactory;
 import com.microproject.configuration.FieldDictionary;
@@ -77,8 +78,12 @@ import com.microproject.model.format.SheetTextStyles;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 class MpoFileImporterTest {
+	@RegisterExtension
+	final OpenedProjectContext opened = new OpenedProjectContext();
+
 	@Test
 	void taskSheetDurationEditSurvivesMpoSaveReloadAndRecalculate() throws Exception {
 		Project project = projectForRoundTrip();
@@ -6631,12 +6636,12 @@ class MpoFileImporterTest {
 		return identities.toString();
 	}
 
-	private static Project load(File mpo) throws Exception {
+	private Project load(File mpo) throws Exception {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setFileName(mpo.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.importFile();
-		return reader.getProject();
+		return opened.open(reader.getProject());
 	}
 
 	@Test
@@ -6958,7 +6963,7 @@ class MpoFileImporterTest {
 		return calendar.getTimeInMillis();
 	}
 
-	private static void assertMalformedTaskCalendarInheritanceRejected(Map<String, byte[]> saved,
+	private void assertMalformedTaskCalendarInheritanceRejected(Map<String, byte[]> saved,
 		tools.jackson.databind.ObjectMapper mapper, String calendarName) throws Exception {
 		for (String invalidMarker : List.of("\"true\"", "1", "null", "false")) {
 			Map<String, byte[]> malformed = new LinkedHashMap<>(saved);
@@ -7256,10 +7261,10 @@ class MpoFileImporterTest {
 		assertTrue(reopened.getSheetTextStyles().isEmpty());
 	}
 
-	private static Project loadFromBytes(byte[] mpo) throws Exception {
+	private Project loadFromBytes(byte[] mpo) throws Exception {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		return reader.loadProject(new ByteArrayInputStream(mpo));
+		return opened.open(reader.loadProject(new ByteArrayInputStream(mpo)));
 	}
 
 	private static DefaultSubProj findSubproject(Project project) {

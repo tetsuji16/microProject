@@ -3511,6 +3511,18 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return calendarOption;
 	}
 
+	/**
+	 * Makes the calendar options of the project that is being opened the global ones, the way the
+	 * application does when a document becomes current; without a project the defaults apply.
+	 * The application and the tests' OpenedProjectContext both call this one method.
+	 */
+	public static void activateCalendarOption(Project project) {
+		CalendarOption option = project == null ? CalendarOption.getDefaultInstance() : project.getCalendarOption();
+		if (option != null) {
+			CalendarOption.setInstance(option);
+		}
+	}
+
 	public void setCalendarOption(CalendarOption calendarOption) {
 		this.calendarOption = calendarOption;
 		if (calendarOption != null) {

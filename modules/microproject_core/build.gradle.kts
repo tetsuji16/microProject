@@ -18,6 +18,19 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Test helpers (for example OpenedProjectContext) are shared with other modules' tests through this
+// variant. java-test-fixtures is not used: it puts the main jar on core's own test classpath, which
+// breaks the tests that scan compiled class and resource directories.
+val testSupportElements by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+artifacts {
+    add("testSupportElements", tasks.compileTestJava.flatMap { it.destinationDirectory }) {
+        builtBy(tasks.compileTestJava)
+    }
+}
+
 val developmentBuild = !providers.gradleProperty("releaseVersion").isPresent
 
 tasks.test {

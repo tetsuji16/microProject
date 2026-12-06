@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.mpx.MspImporter;
@@ -32,9 +33,13 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.options.CalendarOption;
 import com.microproject.datatype.DurationDefaults;
+import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 
 class MpoProjectDatesRoundTripTest {
+	@RegisterExtension
+	final OpenedProjectContext opened = new OpenedProjectContext();
+
 	private static final Path SAMPLE = Path.of("..", "..", "samples", "CCPM sample English.mpo");
 
 	@TempDir
@@ -265,12 +270,12 @@ class MpoProjectDatesRoundTripTest {
 		throw new AssertionError("No task schedule record for serialized uid=" + serializedUid);
 	}
 
-	private static Project load(Path file) throws Exception {
+	private Project load(Path file) throws Exception {
 		MpoFileImporter importer = new MpoFileImporter();
 		importer.setProjectFactory(ProjectFactory.getInstance());
 		importer.setFileName(file.toString());
 		importer.importFile();
-		return importer.getProject();
+		return opened.open(importer.getProject());
 	}
 
 	@Test
