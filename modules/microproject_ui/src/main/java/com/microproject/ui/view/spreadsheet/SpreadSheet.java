@@ -1022,7 +1022,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 			@Override
 			public List<SheetCellResolver.Cell> filterClearable(List<SheetCellResolver.Cell> cells) {
-				return filterClearableTargets(cells, model, fieldContext);
+				return filterClearableTargets(cells, model);
 			}
 
 			@Override
@@ -1052,21 +1052,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
-	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model, FieldContext fieldContext) {
-		boolean parseOnly = fieldContext.isParseOnly();
-		fieldContext.setParseOnly(true);
+	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model) {
 		List<SheetCellResolver.Cell> clearable = new ArrayList<>();
-		try {
-			for (SheetCellResolver.Cell target : targets) {
-				try {
-					target.field().setValue(target.node(), model.getCache().getWalkersModel(), this, "", fieldContext);
-					clearable.add(target);
-				} catch (Exception exception) {
-					logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
-				}
+		for (SheetCellResolver.Cell target : targets) {
+			try {
+				model.validateClear(target.field());
+				clearable.add(target);
+			} catch (Exception exception) {
+				logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
 			}
-		} finally {
-			fieldContext.setParseOnly(parseOnly);
 		}
 		return clearable;
 	}

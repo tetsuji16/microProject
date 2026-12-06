@@ -44,6 +44,9 @@ public interface SheetCellAccess {
 	/** Writes the value; a failure is reported to the user instead of being thrown. */
 	void setValueReportingErrors(SheetCellResolver.Cell cell, Object value);
 
+	/** Checks that the value would be accepted, without writing it; a rejection is thrown to the caller. */
+	void validate(SheetCellResolver.Cell cell, Object value);
+
 	/** Writes the value; a parse or validation failure is thrown to the caller. */
 	void setValue(SheetCellResolver.Cell cell, Object value);
 }
