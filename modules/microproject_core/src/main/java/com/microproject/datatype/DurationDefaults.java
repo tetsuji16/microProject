@@ -52,6 +52,11 @@ public record DurationDefaults(double minutesPerDay, double minutesPerWeek, doub
 		this(minutesPerDay, minutesPerWeek, daysPerMonth, TimeUnit.DAYS, TimeUnit.HOURS);
 	}
 
+	/** The length of one working day in milliseconds; the one conversion between days and millis. */
+	public double millisPerDay() {
+		return minutesPerDay * 60_000.0D;
+	}
+
 	public static DurationDefaults from(CalendarOption options) {
 		return from(options, ScheduleOption.getInstance());
 	}
