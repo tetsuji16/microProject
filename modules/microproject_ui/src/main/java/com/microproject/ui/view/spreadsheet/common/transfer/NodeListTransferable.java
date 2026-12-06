@@ -36,6 +36,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,6 +48,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
 
 
+import com.microproject.ui.view.spreadsheet.PasteValuesCommand;
 import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
@@ -313,65 +315,10 @@ public class NodeListTransferable implements Transferable {
 			return PASTE_NOT_APPLICABLE;
 		if (rows.length==1&&cols.length==1)
 			return PASTE_NOT_APPLICABLE;
-		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-		FieldContext fieldContext=model.getFieldContext();
 		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
 		if (resolver==null)
 			return PASTE_FAILED;
-		boolean round=fieldContext.isRound();
-		boolean parseOnly=fieldContext.isParseOnly();
-		fieldContext.setRound(true);
-		try {
-			fieldContext.setParseOnly(true);
-			if (!applyClipboardValues(resolver, values, rows, cols)) {
-				return PASTE_FAILED;
-			}
-			fieldContext.setParseOnly(false);
-			UndoController undoController = model.getCache().getModel().getUndoController();
-			if (undoController != null)
-				undoController.beginUpdate();
-			try {
-				if (!applyClipboardValues(resolver, values, rows, cols)) {
-					return PASTE_FAILED;
-				}
-			} finally {
-				if (undoController != null)
-					undoController.endUpdate();
-			}
-			return PASTE_APPLIED;
-		} finally {
-			fieldContext.setParseOnly(parseOnly);
-			fieldContext.setRound(round);
-		}
-	}
-
-	private static boolean applyClipboardValues(SheetCellResolver resolver, String[][] values, int[] rows, int[] cols) {
-		boolean ok = true;
-		if (values.length==1&&values[0].length==1){
-			for (int i=0;i<rows.length;i++)
-				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(resolver,values[0][0],rows[i],cols[j]);
-			return ok;
-		}
-		if (values.length==1&&values[0].length==cols.length){
-			for (int i=0;i<rows.length;i++)
-				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(resolver,values[0][j],rows[i],cols[j]);
-			return ok;
-		}
-		if (values[0].length==1&&values.length==rows.length){
-			for (int i=0;i<rows.length;i++)
-				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(resolver,values[i][0],rows[i],cols[j]);
-			return ok;
-		}
-		if (values.length==rows.length&&values[0].length==cols.length){
-			for (int i=0;i<rows.length;i++)
-				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(resolver,values[i][j],rows[i],cols[j]);
-			return ok;
-		}
-		return false;
+		return PasteValuesCommand.pasteIntoSelection(resolver, pasteHost(spreadsheet), values, rows, cols)?PASTE_APPLIED:PASTE_FAILED;
 	}
 
 	private static String[][] parseClipboardTable(String s){
@@ -382,70 +329,57 @@ public class NodeListTransferable implements Transferable {
 		return values;
 	}
 
-	private static boolean setValueAt(SheetCellResolver resolver,String value,int viewRow,int viewColumn){
-		try{
-			SheetCellResolver.Cell cell=resolver.resolve(viewRow,viewColumn);
-			if (cell==null)
-				return false;
-			// Field.setValue deliberately treats a read-only target as a no-op rather
-			// than throwing.  A paste must not translate that no-op into a successful
-			// command (or an empty Undo edit), so validate the same editability
-			// predicate used by normal cell editing before the parse-only pass.
-			if (!resolver.isEditable(cell))
-				return false;
-			resolver.setValue(cell,value);
-			return true;
-		}catch(Exception e){
-			logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}", new Object[]{viewRow, viewColumn});
-			return false;
-		}
+	/** Parse-only validation pass, then one Undo unit for the real write, both with rounding on. */
+	private static PasteValuesCommand.Host pasteHost(SpreadSheet spreadsheet){
+		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
+		FieldContext fieldContext=model.getFieldContext();
+		return new PasteValuesCommand.Host(){
+			@Override
+			public boolean validating(BooleanSupplier pass){
+				boolean round=fieldContext.isRound();
+				boolean parseOnly=fieldContext.isParseOnly();
+				fieldContext.setRound(true);
+				fieldContext.setParseOnly(true);
+				try {
+					return pass.getAsBoolean();
+				} finally {
+					fieldContext.setParseOnly(parseOnly);
+					fieldContext.setRound(round);
+				}
+			}
+
+			@Override
+			public boolean applying(BooleanSupplier pass){
+				boolean round=fieldContext.isRound();
+				boolean parseOnly=fieldContext.isParseOnly();
+				fieldContext.setRound(true);
+				fieldContext.setParseOnly(false);
+				UndoController undoController = model.getCache().getModel().getUndoController();
+				if (undoController != null)
+					undoController.beginUpdate();
+				try {
+					return pass.getAsBoolean();
+				} finally {
+					if (undoController != null)
+						undoController.endUpdate();
+					fieldContext.setParseOnly(parseOnly);
+					fieldContext.setRound(round);
+				}
+			}
+		};
 	}
 	public static boolean pasteString(String s,SpreadSheet spreadsheet,int row0, int col0){
 		String[][] values=parseClipboardTable(s);
 		if (values.length==0||values[0].length==0)
 			return false;
-		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-		FieldContext fieldContext=model.getFieldContext();
 		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
 		if (resolver==null)
 			return false;
-		boolean round=fieldContext.isRound();
-		boolean parseOnly=fieldContext.isParseOnly();
-		fieldContext.setRound(true);
-		try {
-			fieldContext.setParseOnly(true);
-			if (!applyClipboardValues(resolver, values, row0, col0)) {
-				return false;
-			}
-			fieldContext.setParseOnly(false);
-			UndoController undoController = model.getCache().getModel().getUndoController();
-			if (undoController != null)
-				undoController.beginUpdate();
-			try {
-				return applyClipboardValues(resolver, values, row0, col0);
-			} finally {
-				if (undoController != null)
-					undoController.endUpdate();
-			}
-		} finally {
-			fieldContext.setParseOnly(parseOnly);
-			fieldContext.setRound(round);
-		}
+		return PasteValuesCommand.pasteAt(resolver, pasteHost(spreadsheet), values, row0, col0);
 	}
 	public static void pasteStringLine(String s,SpreadSheet spreadsheet,int row0, int col0){
 		pasteString(s,spreadsheet,row0,col0);
 	}
-
-	private static boolean applyClipboardValues(SheetCellResolver resolver, String[][] values, int row0, int col0) {
-		boolean ok = true;
-		for (int i=0;i<values.length;i++) {
-			for (int j=0;j<values[i].length;j++) {
-				ok &= setValueAt(resolver, values[i][j], row0+i, col0+j);
-			}
-		}
-		return ok;
-	}
-
 	
 //	public boolean isNodeSelection() {
 //		return nodeSelection;
