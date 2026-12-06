@@ -82,6 +82,7 @@ import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.model.event.CacheListener;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
+import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.view.spreadsheet.SpreadSheetSearchContext;
@@ -2005,24 +2006,23 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		String search = context.getSearchValue();
 		if (search == null || search.isEmpty())
 			return 0;
-		int col = getFieldArray().indexOf(context.getField()) - 1;
-		SpreadSheetModel sheetModel = getSpreadSheetModel();
-		if (col < 0 || sheetModel == null)
+		SheetCellResolver resolver = SheetCellResolver.of(this);
+		if (resolver == null)
 			return 0;
 		finishCurrentOperations();
 		int first = all ? 0 : getCurrentRow();
 		int last = all ? getRowCount() - 1 : getCurrentRow();
 		int replaced = 0;
 		for (int row = Math.max(first, 0); row <= last && row < getRowCount(); row++) {
-			Node node = sheetModel.getNodeInRow(row);
-			if (node == null || !context.matches(node.getImpl()) || !isCellEditable(row, col))
+			SheetCellResolver.Cell cell = resolver.resolve(row, context.getField());
+			if (cell == null || !context.matches(cell.node().getImpl()) || !isCellEditable(cell.viewRow(), cell.viewColumn()))
 				continue;
-			if (!(getValueAt(row, col) instanceof String current))
+			if (!(resolver.getValue(cell) instanceof String current))
 				continue;
 			String updated = replaceText(current, search, replacement, context.isCaseSensitive());
 			if (updated.equals(current))
 				continue;
-			setValueAt(updated, row, col);
+			resolver.setValueReportingErrors(cell, updated);
 			if (getLastException() != null)
 				break;
 			replaced++;
