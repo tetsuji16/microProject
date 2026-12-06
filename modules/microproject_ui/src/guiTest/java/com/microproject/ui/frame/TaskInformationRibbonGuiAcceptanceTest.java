@@ -4245,9 +4245,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 					.anyMatch(JPopupMenu.class::isInstance), "Status Date calendar popup did not open");
 			JPopupMenu popup = java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
 					.filter(JPopupMenu.class::isInstance).map(JPopupMenu.class::cast).findFirst().orElseThrow();
-			AbstractButton selectedDay = UiComponentWalker.flatten(popup).stream()
-					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-					.filter(button -> "3".equals(button.getText())).findFirst().orElseThrow();
+			javax.swing.JLabel selectedDay = UiComponentWalker.flatten(popup).stream()
+					.filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+					.filter(label -> "3".equals(label.getText()) && label.getMouseListeners().length > 0)
+					.findFirst().orElseThrow();
 			click(context.robot(), selectedDay);
 			com.microproject.ui.dialog.util.ExtDateField dateField = UiComponentWalker.flatten(dialog).stream()
 					.filter(com.microproject.ui.dialog.util.ExtDateField.class::isInstance)
