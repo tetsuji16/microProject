@@ -51,4 +51,11 @@ class GestureStateClassificationTest {
 		assertEquals(EnumSet.of(BAR_MOVE, BAR_MOVE_START, BAR_MOVE_END, PROGRESS_BAR_MOVE, LINK_CREATION),
 			matching(GestureState::repaintsOnRelease));
 	}
+
+	@Test
+	void permissionPolicyBlocksEveryScheduleEditOnSummaryNodes() {
+		assertEquals(EnumSet.complementOf(EnumSet.of(BAR_MOVE, BAR_MOVE_START, BAR_MOVE_END, PROGRESS_BAR_MOVE, SPLIT)),
+			matching(g -> g.isPermittedOn(true)));
+		assertEquals(EnumSet.allOf(GestureState.class), matching(g -> g.isPermittedOn(false)));
+	}
 }

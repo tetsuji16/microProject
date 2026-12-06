@@ -110,8 +110,9 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
     	lastScrollY = Integer.MIN_VALUE;
     }
 
-    protected boolean selectedIsNonSummaryNode(){
-    	return ((selected instanceof GraphicNode)&&!((GraphicNode)selected).isSummary());
+    /** Single point where the gesture permission policy is applied to the selected node. */
+    protected boolean isGesturePermitted(GestureState gesture){
+		return (selected instanceof GraphicNode)&&gesture.isPermittedOn(((GraphicNode)selected).isSummary());
     }
     public Graph getGraph(){
     	return ui.getGraph();

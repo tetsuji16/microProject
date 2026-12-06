@@ -204,36 +204,31 @@ public class GanttInteractor extends GraphInteractor{
 				interval=coord.adaptSmallBarTimeInterval(interval, node,config);
 
 			}
+		GestureState candidate;
     		if (isMilestoneInterval(interval)) {
     			// Milestones have no resizable body. Treat the diamond as a movable point.
-				if (selectedIsNonSummaryNode()) {
-					state=BAR_MOVE;
-				}
-				selectedInterval=interval;
-				selectedIntervalIdentity=identity;
-				selectedIntervalIsFirst=identity.isFirst();
-				consumed=true;
-				return;
-			}
-			// Progress handles sit exactly at the completed interval boundary. Resolve
-			// their hit target before resize-edge tolerance, which can otherwise win
-			// when pixel-to-time conversion puts the pointer a fraction past the bar.
-			if (completedInterval!=null&&t>=completedInterval.getEnd()-completedDeltaT0
+				candidate=BAR_MOVE;
+			}else if (completedInterval!=null&&t>=completedInterval.getEnd()-completedDeltaT0
 					&&t<=completedInterval.getEnd()+completedDeltaT1&&selectedZone!=null
 					&&selectedZone.getZoneId()==GanttUI.PROGRESS_BAR_ZONE_ID){
-				if (selectedIsNonSummaryNode()) state=PROGRESS_BAR_MOVE;
+				// Progress handles sit exactly at the completed interval boundary. Resolve
+				// their hit target before resize-edge tolerance, which can otherwise win
+				// when pixel-to-time conversion puts the pointer a fraction past the bar.
+				candidate=PROGRESS_BAR_MOVE;
 			}else if (t<interval.getStart()&&t>=interval.getStart()-deltaOutside){
-				if (selectedIsNonSummaryNode()) state=BAR_MOVE_START;
+				candidate=BAR_MOVE_START;
 			}else if (t>interval.getEnd()&&t<=interval.getEnd()+deltaOutside){
-				if (selectedIsNonSummaryNode()) state=BAR_MOVE_END;
+				candidate=BAR_MOVE_END;
 			}else if (t<interval.getStart()||t>interval.getEnd()){
 				selectedIntervalIsFirst=false;
 				return;
 			}else if (t<=interval.getStart()+deltaResize0){
-				if (selectedIsNonSummaryNode()) state=BAR_MOVE_START;
+				candidate=BAR_MOVE_START;
 			}else if (t>=interval.getEnd()-deltaResize1){
-				if (selectedIsNonSummaryNode()) state=BAR_MOVE_END;
-    		} else state= BAR_MOVE;
+				candidate=BAR_MOVE_END;
+		} else candidate=BAR_MOVE;
+			// The hit test only proposes a gesture; the permission policy decides.
+			if (isGesturePermitted(candidate)) state=candidate;
     		selectedInterval=interval;
 			selectedIntervalIdentity=identity;
 			selectedIntervalIsFirst=identity.isFirst();
