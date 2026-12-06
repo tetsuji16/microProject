@@ -47,6 +47,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
@@ -825,6 +826,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		PastedRows parsed = NodeListTransferable.stringToNodeList(text.get(), this,
 			fields, model.getDataFactory());
+		if (parsed.hasFailures()) {
+			// A partial insert would look like a complete one: insert nothing and say which rows failed.
+			Alert.error(Messages.format("Message.pasteRowsFailed", parsed.failedCount(),
+				parsed.failedRows().stream().map(row -> String.valueOf(row + 1)).collect(Collectors.joining(", "))));
+			return false;
+		}
 		List<Node> nodes = parsed.nodes();
 		if (nodes.isEmpty() || !pasteNodesFromClipboard(nodes, true)) {
 			Alert.error(Messages.getString("Message.invalidInput"));
