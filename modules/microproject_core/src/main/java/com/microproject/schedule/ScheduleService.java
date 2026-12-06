@@ -248,7 +248,8 @@ public class ScheduleService {
 				markApplied.run();
 				applyInterval(schedule, eventSource, start, end, interval, request);
 				if (editDetail != null)
-					undoableEditSupport.postEdit(new ScheduleEdit(schedule, editDetail, start, end, interval, false, eventSource));
+					undoableEditSupport.postEdit(new ScheduleEdit(schedule, editDetail, start, end, interval, false, eventSource,
+						request));
 			} catch (RuntimeException | Error failure) {
 				try { rollback.run(); }
 				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }

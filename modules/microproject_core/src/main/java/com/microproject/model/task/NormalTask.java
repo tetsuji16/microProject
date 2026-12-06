@@ -1975,7 +1975,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		WorkCalendar cal = getEffectiveWorkCalendar();
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(request, start, end, oldInterval, getStart(), getEnd(),
 			isMilestone(), !isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments(),
-			this::getEarliestAssignmentStart, cal);
+			!taskSplitIntervals.isEmpty(), this::getEarliestAssignmentStart, cal);
 		switch (plan.kind()) {
 			case NO_CHANGE:
 				return;
@@ -1992,6 +1992,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			case TASK_SHIFT:
 				shiftScheduleKeepingAssignmentDelays(plan.start(), plan.end());
 				break;
+			case SEGMENT_DRAG:
+				if (!moveSegment(request, plan, cal))
+					return;
+				break;
 			case ASSIGNMENT_DRAG:
 				for (Association association : getAssignments()) {
 					Assignment assignment = (Assignment) association;
@@ -2001,6 +2005,26 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				break;
 		}
 		finishIntervalMove(eventSource, plan.kind());
+	}
+
+	/**
+	 * Applies a drag of one segment of a split task. The segments after the dragged one follow a resized
+	 * end by working time, every segment keeps its own work, and the gaps are rebuilt between the
+	 * resulting segments. Returns false when the dragged segment no longer exists.
+	 */
+	private boolean moveSegment(IntervalDragRequest request, TaskIntervalMove.Plan plan, WorkCalendar cal) {
+		ArrayList<ScheduleInterval> segments = new ArrayList<>();
+		consumeIntervals(segments::add);
+		TaskSegmentMove.Result result = TaskSegmentMove.apply(segments, getStart(), getEnd(),
+			request.interval().index(), request.operation(), plan.start(), plan.end(), cal);
+		if (result == null)
+			return false;
+		long duration = getDurationMillis() + result.workChange();
+		setCurrentScheduleStart(result.start());
+		setDuration(Duration.setAsEstimated(duration, estimated));
+		applySplitIntervals(TaskSplitIntervalSet.of(result.gaps(), java.util.List.of(), java.util.List.of()));
+		setCurrentScheduleFinish(result.finish());
+		return true;
 	}
 
 	/** Moves a Gantt task bar by its requested start while retaining its work duration. */
