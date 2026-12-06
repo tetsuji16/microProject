@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.graph;
 
+import static com.microproject.ui.view.graph.GestureState.*;
 import java.awt.BasicStroke;
 import java.awt.Cursor;
 import java.awt.Frame;
@@ -55,12 +56,8 @@ import com.microproject.ui.input.PopupTriggerController;
 public abstract class GraphInteractor implements MouseListener, MouseMotionListener, Serializable{
 	private static final long serialVersionUID = -1772127906889326012L;
 
-	protected static final int NOTHING_SELECTED=0;
-	protected static final int LINK_CREATION=1;
-	protected static final int LINK_SELECTION=2;
-	protected static final int BAR_MOVE=3;
 	protected GraphUI ui;
-	protected int state;
+	protected GestureState state;
 	protected Object selected=null;
 	protected GraphZone selectedZone=null;
 	protected boolean selection;
@@ -332,7 +329,7 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
     protected boolean allowLinkSelectionToMove(){
     	return false;
     }
-    protected int beforeLinkState=0;
+    protected GestureState beforeLinkState=NOTHING_SELECTED;
     public void mouseDragged(MouseEvent e){
     	if (isReadOnly()) return;
     	if (!SwingUtilities.isLeftMouseButton(e)) return;
@@ -466,7 +463,7 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
     	return state==LINK_SELECTION;
     }
     protected boolean isRepaintOnRelease(){
-    	return state==BAR_MOVE||state==LINK_CREATION;
+		return state.repaintsOnRelease();
     }
 
 

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import static com.microproject.ui.view.graph.GestureState.*;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -53,6 +54,7 @@ import com.microproject.i18n.Messages;
 import com.microproject.timescale.TimeScale;
 import com.microproject.undo.EditSupport;
 
+import com.microproject.ui.view.graph.GestureState;
 import com.microproject.ui.view.graph.GraphInteractor;
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.GraphZone;
@@ -90,10 +92,6 @@ public class GanttInteractor extends GraphInteractor{
 	private boolean calendarRangeSelecting;
 	private GraphicNode lastCalendarRangeNode;
 	private static final long serialVersionUID = -555882007216388246L;
-	protected static final int BAR_MOVE_START=4;
-	protected static final int BAR_MOVE_END=5;
-	protected static final int PROGRESS_BAR_MOVE=6;
-	protected static final int SPLIT=7;
 	private static final int HORIZONTAL_PAN_SPEED_MULTIPLIER = 2;
 
 	/** Immutable snapshot used while committing a bar-to-bar dependency drag. */
@@ -114,7 +112,7 @@ public class GanttInteractor extends GraphInteractor{
 			modeListener.accept(modeKey);
 	}
 
-	private static String modeText(int state) {
+	private static String modeText(GestureState state) {
 		switch (state) {
 		case BAR_MOVE_START:
 		case BAR_MOVE_END:
@@ -430,11 +428,11 @@ public class GanttInteractor extends GraphInteractor{
     }
 
     protected boolean allowLinkSelectionToMove(){
-    	return beforeLinkState==BAR_MOVE||beforeLinkState==BAR_MOVE_START||beforeLinkState==BAR_MOVE_END;
+		return beforeLinkState.isBarEdit();
     }
 
     protected boolean switchOnLinkCreation(double x, double y){
-	    if (state==PROGRESS_BAR_MOVE || state==SPLIT) return false;
+	    if (!state.canSwitchToLinkCreation()) return false;
 		GraphicNode node=(GraphicNode)selected;
 		Object impl = node.getNode().getImpl();
 		return impl instanceof HasDependencies &&
@@ -468,7 +466,7 @@ public class GanttInteractor extends GraphInteractor{
 			LOGGER.info(() -> "Gantt split point dispatched: selected=" + selected + " x=" + x + " x0=" + x0
 				+ " interval=" + selectedInterval);
 		if (selected==null || !hasMeaningfulAction(state == LINK_CREATION, dragStartX(), x)) return false;
-    	if (state==BAR_MOVE||state==BAR_MOVE_START||state==BAR_MOVE_END||state==PROGRESS_BAR_MOVE||state==SPLIT){
+		if (state.isScheduleEdit()){
     		if (!(selected instanceof GraphicNode)) return false;
     		sourceNode=(GraphicNode)selected;
     	}
@@ -667,13 +665,9 @@ public class GanttInteractor extends GraphInteractor{
 		}
 	}
 
-	private boolean isBarEditState() {
-		return state == BAR_MOVE || state == BAR_MOVE_START || state == BAR_MOVE_END;
-	}
-
 	/** Pointer x equivalent to the snapped drag, so the shadow shows where the bar will land. */
 	private double snappedShadowX(double startX, double x) {
-		if (!isBarEditState() || selectedInterval == null || getCoord() == null || !(sourceOrSelected() instanceof Schedule schedule))
+		if (!state.isBarEdit() || selectedInterval == null || getCoord() == null || !(sourceOrSelected() instanceof Schedule schedule))
 			return x;
 		long[] requested = requestedInterval(x, schedule.getStart());
 		long delta = state == BAR_MOVE_END ? requested[1] - selectedInterval.getEnd()
@@ -686,7 +680,7 @@ public class GanttInteractor extends GraphInteractor{
 	}
 
 	private void updateDragFeedback(MouseEvent e) {
-		if (!isBarEditState() || selectedInterval == null || Double.isNaN(dragStartTime) || getCoord() == null
+		if (!state.isBarEdit() || selectedInterval == null || Double.isNaN(dragStartTime) || getCoord() == null
 				|| !(sourceOrSelected() instanceof Schedule schedule)
 				|| Math.abs(e.getX() - dragStartX()) < dragThresholdPixels()) {
 			return;
@@ -803,7 +797,7 @@ public class GanttInteractor extends GraphInteractor{
 		int originalConstraintTypeCode = task == null ? ConstraintType.Kind.ASAP.code() : task.getConstraintType();
 		ConstraintType.Kind originalConstraintType = task == null ? ConstraintType.Kind.ASAP : task.getConstraintTypeKind();
 		long originalConstraintDate = task == null ? 0L : task.getConstraintDate();
-		if (state != BAR_MOVE && state != BAR_MOVE_START && state != BAR_MOVE_END)
+		if (!state.isBarEdit())
 			return false;
 		if (!changesIntervalAtHourPrecision(selectedInterval, start, end)) {
 			// Do not turn a sub-hour, visually ineffective drag into a constraint
@@ -880,7 +874,7 @@ public class GanttInteractor extends GraphInteractor{
 		return sourceNode != null
 				&& getSourceTask() != null
 				&& selectedIntervalIsFirst
-				&& (state == BAR_MOVE || state == BAR_MOVE_START);
+				&& state.updatesTaskConstraint();
 	}
 
 	private ConstraintType.Kind getConstraintTypeForDrag() {
@@ -1221,13 +1215,13 @@ public class GanttInteractor extends GraphInteractor{
     }
 
     protected boolean isMove(){
-	    return state==BAR_MOVE||state==BAR_MOVE_END||state==BAR_MOVE_START||state==PROGRESS_BAR_MOVE||state==SPLIT;
+	    return state.isScheduleEdit();
     }
     protected boolean isDirectAction(){
 	    return super.isDirectAction();
     }
     protected boolean isRepaintOnRelease(){
-    	return state==BAR_MOVE||state==BAR_MOVE_END||state==BAR_MOVE_START||state==PROGRESS_BAR_MOVE||state==LINK_CREATION;
+		return state.repaintsOnRelease();
     }
 
 }
