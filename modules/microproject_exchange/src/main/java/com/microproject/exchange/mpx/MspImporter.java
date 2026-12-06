@@ -903,6 +903,7 @@ public class MspImporter {
 		if (importTaskWorkSplits && task instanceof NormalTask normalTask)
 			MpxTaskConverter.importWorkSplits(mpxTask, normalTask, state);
 		importAssignments(mpxTask, task);
+		matchDefaultAssignmentToImportedDuration(mpxTask, task);
 		// MS Project stores task % complete separately from assignment % work
 		// complete. Restore it after assignments have been imported.
 		if (task instanceof NormalTask && mpxTask.getPercentageComplete() != null)
@@ -1071,6 +1072,33 @@ public class MspImporter {
 			converter.importBaselines(mpxAssignment, assignment, state);
 			importedAssignmentScheduleDelays.add(new ImportedAssignmentScheduleDelays(mpxAssignment, assignment));
 		}
+	}
+
+	/**
+	 * A task without imported assignments keeps the 1-day default assignment its constructor
+	 * created, while the converter stored the imported duration with {@code setRawDuration},
+	 * which leaves assignments alone.  Later progress edits clip to the assignment, so stretch
+	 * the default assignment to the imported duration, as {@code setDuration} does for a new task.
+	 */
+	private void matchDefaultAssignmentToImportedDuration(org.mpxj.Task mpxTask, Task task) {
+		if (!(task instanceof NormalTask normalTask) || !normalTask.isNormal() || normalTask.isWbsParent()
+				|| normalTask.hasRealAssignments())
+			return;
+		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
+			if (!isUnassignedAssignment(mpxAssignment)
+					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+				return; // imported source work already shapes the default assignment
+		}
+		long duration = com.microproject.datatype.Duration.millis(normalTask.getRawDuration());
+		Assignment assignment = normalTask.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (assignment == null || duration <= 0L)
+			return;
+		long work = assignment.getWork(null);
+		assignment.adjustRemainingDuration(duration, false);
+		long stretchedWork = assignment.getWork(null);
+		// The imported Work value stays as it was saved: scale the units instead of the Work.
+		if (work > 0L && stretchedWork > 0L && stretchedWork != work)
+			assignment.forceUnits(assignment.getUnits() * work / stretchedWork);
 	}
 
 	private boolean isUnassignedAssignment(org.mpxj.ResourceAssignment assignment) {
