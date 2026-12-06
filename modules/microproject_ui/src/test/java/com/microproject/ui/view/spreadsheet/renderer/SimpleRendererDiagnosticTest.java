@@ -6,6 +6,10 @@ package com.microproject.ui.view.spreadsheet.renderer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Color;
+
 import org.junit.jupiter.api.Test;
 
 import com.microproject.model.dependency.DependencyService;
@@ -14,6 +18,8 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.undo.DataFactoryUndoController;
 
 class SimpleRendererDiagnosticTest {
@@ -51,6 +57,38 @@ class SimpleRendererDiagnosticTest {
 		SimpleRenderer renderer = new SimpleRenderer();
 		renderer.getTableCellRendererComponent(null, "value", false, false, -1, -1);
 		assertEquals(SimpleRenderer.Diagnostic.NONE, renderer.getDiagnostic());
+	}
+
+	@Test
+	void underlineColorsStayVisibleOnTheThemeCellBackground() {
+		boolean wasDark = FlatUiSupport.isDarkTheme();
+		try {
+			MicroProjectTheme.installLight();
+			assertEquals(new Color(0xD13438), SimpleRenderer.diagnosticColor(SimpleRenderer.Diagnostic.WARNING));
+			assertEquals(new Color(0x107C10), SimpleRenderer.diagnosticColor(SimpleRenderer.Diagnostic.SUGGESTION));
+
+			MicroProjectTheme.installDark();
+			for (SimpleRenderer.Diagnostic diagnostic : new SimpleRenderer.Diagnostic[] {
+					SimpleRenderer.Diagnostic.WARNING, SimpleRenderer.Diagnostic.SUGGESTION }) {
+				double ratio = contrast(SimpleRenderer.diagnosticColor(diagnostic), FlatUiSupport.tableBackground());
+				assertTrue(ratio >= 3.0, diagnostic + " underline contrast on the dark cell background was " + ratio);
+			}
+		} finally {
+			if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+		}
+	}
+
+	private static double contrast(Color a, Color b) {
+		double la = luminance(a);
+		double lb = luminance(b);
+		return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+	}
+
+	private static double luminance(Color c) {
+		double[] v = { c.getRed() / 255.0, c.getGreen() / 255.0, c.getBlue() / 255.0 };
+		for (int i = 0; i < 3; i++)
+			v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+		return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
 	}
 
 	private static NormalTask conflictingSuccessor() throws Exception {
