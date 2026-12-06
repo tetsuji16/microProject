@@ -57,9 +57,13 @@ public record IntervalDragRequest(Operation operation, IntervalIdentity interval
 		if (scope == null) throw new IllegalArgumentException("scope must not be null");
 	}
 
-	/** A bar-body drag: the whole task moves and keeps its duration. */
+	/**
+	 * A bar-body drag. When the task has a single interval the whole task moves and keeps its duration;
+	 * when it has several (a split task) only the dragged interval moves.
+	 */
 	public static IntervalDragRequest move(IntervalIdentity interval) {
-		return new IntervalDragRequest(Operation.MOVE, interval, Scope.WHOLE_TASK);
+		return new IntervalDragRequest(Operation.MOVE, interval,
+			interval.role() == IntervalRole.SINGLE ? Scope.WHOLE_TASK : Scope.INTERVAL);
 	}
 
 	/** An edge drag on one interval. */

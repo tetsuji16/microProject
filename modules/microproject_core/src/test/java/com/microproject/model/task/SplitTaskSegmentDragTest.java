@@ -41,6 +41,7 @@ import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleService;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.undo.EditSupport;
 
 /**
  * Dragging one segment of a split task edits that segment only: the other segments keep their work
@@ -179,8 +180,46 @@ class SplitTaskSegmentDragTest {
 			List.of("03 17:00-05 08:00", "06 17:00-10 08:00"));
 	}
 
+	private final DataFactoryUndoController undoController = new DataFactoryUndoController();
+
+	@Test
+	void undoAndRedoRestoreTheGapsAndReplayTheDragOfTheSameSegment() {
+		NormalTask task = fixture();
+		undoController.discardAllEdits();
+		List<TaskSplitInterval> originalGaps = task.getTaskSplitIntervals();
+		ScheduleInterval segment = segment(task, 2);
+		moveBody(task, 2, at(7, 8), segment, undoController.getEditSupport());
+		List<TaskSplitInterval> draggedGaps = task.getTaskSplitIntervals();
+		assertEquals("10 17:00", format(task.getEnd()));
+
+		// Undo recalculates the task, and the recalculation recomputes the finish without the gaps; that is
+		// separate from the drag, so the gaps are compared and the finish is put back by hand.
+		undoController.undo();
+		assertEquals(originalGaps, task.getTaskSplitIntervals());
+		task.getCurrentSchedule().setFinish(at(11, 17));
+		undoController.redo();
+		assertEquals(draggedGaps, task.getTaskSplitIntervals(), "redo replays the drag of the last segment, not a guessed one");
+		assertEquals("03 08:00", format(task.getStart()));
+		assertEquals("10 17:00", format(task.getEnd()));
+	}
+
+	@Test
+	void aWholeTaskDragStillMovesAnUnsplitLeafAsOneBar() {
+		NormalTask task = fixture();
+		task.restoreTaskSplitIntervals(this, List.of());
+		task.getCurrentSchedule().setFinish(at(7, 17));
+		ScheduleInterval bar = segment(task, 0);
+		assertEquals("03 08:00-07 17:00", format(bar.getStart()) + "-" + format(bar.getEnd()));
+
+		drag(task, IntervalDragRequest.move(IntervalIdentity.of(0, 1)), at(5, 8), at(7, 17) + 2 * 24 * HOUR, bar);
+
+		assertEquals("05 08:00", format(task.getStart()));
+		assertEquals("11 17:00", format(task.getEnd()));
+		assertEquals(5 * DAY, task.getDurationMillis());
+		assertEquals(List.of(), task.getTaskSplitIntervals());
+	}
+
 	private NormalTask fixture() {
-		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("split-segment-drag", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
 		project.initialize(false, false);
@@ -224,8 +263,13 @@ class SplitTaskSegmentDragTest {
 	}
 
 	private void moveBody(NormalTask task, int index, long droppedStart, ScheduleInterval segment) {
+		moveBody(task, index, droppedStart, segment, null);
+	}
+
+	private void moveBody(NormalTask task, int index, long droppedStart, ScheduleInterval segment, EditSupport undoSupport) {
 		long end = segment.getEnd() + (droppedStart - segment.getStart());
-		drag(task, IntervalDragRequest.move(IntervalIdentity.of(index, 3)), droppedStart, end, segment);
+		ScheduleService.getInstance().setInterval(this, task, droppedStart, end, segment, undoSupport,
+			IntervalDragRequest.move(IntervalIdentity.of(index, 3)));
 	}
 
 	private void drag(NormalTask task, IntervalDragRequest request, long start, long end, ScheduleInterval segment) {
