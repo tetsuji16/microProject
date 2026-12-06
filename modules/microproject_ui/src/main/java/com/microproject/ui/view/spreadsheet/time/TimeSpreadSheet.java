@@ -27,6 +27,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.util.ArrayList;
 
+import javax.swing.JTable;
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
@@ -46,9 +47,15 @@ import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.model.task.Project;
 import com.microproject.timescale.TimeScaleListener;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.Work;
+import com.microproject.datatype.Money;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.JLabel;
+import javax.swing.SwingConstants;
 
 /**
- *
+ * 
  */
 public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponent{
 	protected Project project;
@@ -69,9 +76,9 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		var model = (TimeSpreadSheetModel) getModel();
 		model.setFieldArray(fieldArray);
 		model.resetSelectedFieldArray();
-
 	
 	}
+	
 	
 	
 	public void setSelectedFieldArray(ArrayList fieldArray){
@@ -83,7 +90,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	public void selectFieldArray(Field field){
 		((TimeSpreadSheetModel)getModel()).selectFieldArray(field);
 	}
-
+	
 	
 	
 	public void setModel(CommonSpreadSheetModel spreadSheetModel,
@@ -116,7 +123,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		}
 		var coord = getCoord();
 		if (coord != null && getColumnModel() instanceof TimeScaleListener) {
-     		coord.removeTimeScaleListener((TimeScaleListener) getColumnModel());
+      		coord.removeTimeScaleListener((TimeScaleListener) getColumnModel());
 		}
 		super.cleanUp();
 	}
@@ -139,19 +146,45 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
         return model.getCoord();
     }
 	public void setCoord(CoordinatesConverter coord) {
-     	var model = (TimeSpreadSheetModel) getModel();
+    	var model = (TimeSpreadSheetModel) getModel();
         model.setCoord(coord);
-     	var columnModel = (TimeSpreadSheetColumnModel) getColumnModel();
-     	columnModel.setCoord(coord);
+    	var columnModel = (TimeSpreadSheetColumnModel) getColumnModel();
+    	columnModel.setCoord(coord);
     }
      
 	// Time-phased cells use the canonical SimpleRenderer registered by
 	// CommonTable; there is no separate time-only renderer path.
     
-     
-
+    // Custom renderer for total column that shows blank for zero values
+    private static class TotalColumnRenderer extends DefaultTableCellRenderer {
+        private final TableCellRenderer delegate;
+        
+        TotalColumnRenderer(TableCellRenderer delegate) {
+            this.delegate = delegate;
+        }
+        
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = delegate.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            if (c instanceof JLabel label) {
+                // Check if value is zero Work, Duration, or Money
+                if (value instanceof Work work && work.longValue() == 0) {
+                    label.setText("");
+                } else if (value instanceof Duration duration && duration.getEncodedMillis() == 0) {
+                    label.setText("");
+                } else if (value instanceof Money money && money.doubleValue() == 0.0) {
+                    label.setText("");
+                } else if (value instanceof Number number && number.doubleValue() == 0.0) {
+                    label.setText("");
+                }
+            }
+            return c;
+        }
+    }
+    
      public void createDefaultColumnsFromModel() {
-     	var columnModel = getColumnModel();
+    	var columnModel = getColumnModel();
         if (columnModel instanceof TimeSpreadSheetColumnModel timeSpreadSheetColumnModel){
         	timeSpreadSheetColumnModel.updateColumns();
         }
@@ -162,24 +195,29 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
      }
      
      public TableCellRenderer getCellRenderer(int row, int column) {
-     	if (getModel() instanceof TimeSpreadSheetModel) {
-            return getDefaultRenderer(getRowClass(row));
+     	if (getModel() instanceof TimeSpreadSheetModel model) {
+             TableCellRenderer renderer = getDefaultRenderer(getRowClass(row));
+             // Use custom renderer for total column to show blank for zero values
+             if (column == model.getTotalColumnIndex()) {
+                 return new TotalColumnRenderer(renderer);
+             }
+             return renderer;
      	}
      	return super.getCellRenderer(row, column);
      }
      
      public TableCellEditor getCellEditor(int row, int column) {
      	if (getModel() instanceof TimeSpreadSheetModel) {
-            return getDefaultEditor(getRowClass(row));
+             return getDefaultEditor(getRowClass(row));
      	}
      	return super.getCellEditor(row, column);
      }
-    
-    
-
+     
+     
+ 
      public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-    	 super.graphicNodesCompositeEvent(compositeEvent);
-    	 setPreferredSize(new Dimension(getPreferredSize().width,getRowHeight()*getRowCount()));
+     	 super.graphicNodesCompositeEvent(compositeEvent);
+     	 setPreferredSize(new Dimension(getPreferredSize().width,getRowHeight()*getRowCount()));
      }	
      
      
@@ -201,8 +239,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		if (!editable && !selected)
 			component.setBackground(FlatUiSupport.spreadsheetReadOnlyBackground());
 	}
-	          
+          
      
-    
      
-}
+     
+ }
