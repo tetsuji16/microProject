@@ -55,6 +55,9 @@ import com.microproject.field.CustomFieldsImpl;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.schedule.IntervalConsumer;
+import com.microproject.schedule.IntervalDragRequest;
+import com.microproject.schedule.IntervalIdentity;
+import com.microproject.schedule.IntervalRole;
 import com.microproject.view.configuration.HasIndicators;
 import com.microproject.view.configuration.HasTaskIndicators;
 import com.microproject.node.Node;
@@ -1934,8 +1937,29 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void moveInterval(Object eventSource, long start, long end, ScheduleInterval oldInterval, boolean isChild) {
+		moveInterval(eventSource, start, end, oldInterval, isChild, requestFromValues(start, oldInterval));
+	}
+
+	/**
+	 * Adapter for callers that have no gesture, such as undo replay and direct model calls: the only
+	 * place where the requested operation is derived from the dates. Gantt drags carry an explicit
+	 * {@link IntervalDragRequest} instead.
+	 */
+	private IntervalDragRequest requestFromValues(long start, ScheduleInterval oldInterval) {
 		WorkCalendar cal = getEffectiveWorkCalendar();
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, end, oldInterval, getStart(), getEnd(),
+		boolean startMoved = cal.compare(cal.adjustInsideCalendar(start, false), oldInterval.getStart(), false) != 0;
+		boolean first = isWbsParent() || isExternal() || isSubproject() || hasRealAssignments()
+			? cal.compare(oldInterval.getStart(), getEarliestAssignmentStart(), false) == 0 : true;
+		IntervalIdentity identity = new IntervalIdentity(first ? 0 : 1,
+			first ? IntervalRole.FIRST : IntervalRole.MIDDLE);
+		return new IntervalDragRequest(startMoved ? IntervalDragRequest.Operation.MOVE
+			: IntervalDragRequest.Operation.RESIZE_END, identity, IntervalDragRequest.Scope.INTERVAL);
+	}
+
+	public void moveInterval(Object eventSource, long start, long end, ScheduleInterval oldInterval, boolean isChild,
+			IntervalDragRequest request) {
+		WorkCalendar cal = getEffectiveWorkCalendar();
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(request, start, end, oldInterval, getStart(), getEnd(),
 			isMilestone(), !isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments(),
 			this::getEarliestAssignmentStart, cal);
 		switch (plan.kind()) {
@@ -1974,16 +1998,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	/** Moves a Gantt task bar by its requested start while retaining its work duration. */
 	public void moveIntervalPreservingDuration(Object eventSource, long start, long end,
-			ScheduleInterval oldInterval, boolean isChild) {
+			ScheduleInterval oldInterval, boolean isChild, IntervalDragRequest request) {
 		if (isChild || isMilestone() || isWbsParent() || isExternal() || isSubproject() || hasRealAssignments()) {
-			moveInterval(eventSource, start, end, oldInterval, isChild);
+			moveInterval(eventSource, start, end, oldInterval, isChild, request);
 			return;
 		}
 		WorkCalendar calendar = getEffectiveWorkCalendar();
 		long newStart = calendar.adjustInsideCalendar(start, false);
 		long duration = getDuration();
 		long newEnd = duration == 0L ? newStart : calendar.add(newStart, duration, true);
-		moveInterval(eventSource, newStart, newEnd, oldInterval, false);
+		moveInterval(eventSource, newStart, newEnd, oldInterval, false, request);
 	}
 
 

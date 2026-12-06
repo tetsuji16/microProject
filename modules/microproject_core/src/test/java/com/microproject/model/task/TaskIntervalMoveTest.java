@@ -34,6 +34,9 @@ import org.junit.jupiter.api.Test;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.options.CalendarOption;
+import com.microproject.schedule.IntervalDragRequest;
+import com.microproject.schedule.IntervalIdentity;
+import com.microproject.schedule.IntervalRole;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -49,7 +52,7 @@ class TaskIntervalMoveTest {
 	void movingAMilestoneReturnsTheRequestedWorkingStart() {
 		long requested = calendar.add(start, MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(requested, requested, new ScheduleInterval(start, start),
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requested, requested, new ScheduleInterval(start, start),
 			start, start, true, false, neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.MILESTONE, plan.kind());
@@ -59,7 +62,7 @@ class TaskIntervalMoveTest {
 
 	@Test
 	void requestingTheCurrentMilestoneStartNeedsNoUpdate() {
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, start, new ScheduleInterval(start, start),
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), start, start, new ScheduleInterval(start, start),
 			start, start, true, false, neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
@@ -69,7 +72,7 @@ class TaskIntervalMoveTest {
 	void aZeroLengthBarIsTreatedAsAMilestoneEvenWhenTheTaskIsNotOne() {
 		long requested = calendar.add(start, MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(requested, requested, new ScheduleInterval(start, start),
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requested, requested, new ScheduleInterval(start, start),
 			start, finish, false, false, neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.MILESTONE, plan.kind());
@@ -80,7 +83,7 @@ class TaskIntervalMoveTest {
 		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(requestedStart, requestedFinish, bar, start, finish,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
 			false, true, neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
@@ -90,7 +93,7 @@ class TaskIntervalMoveTest {
 
 	@Test
 	void anUnassignedLeafRequestedAtItsCurrentSpanNeedsNoUpdate() {
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, finish, bar, start, finish, false, true,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), start, finish, bar, start, finish, false, true,
 			neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
@@ -100,7 +103,7 @@ class TaskIntervalMoveTest {
 	void aCrossedRequestThatKeepsTheStartCollapsesTheBarToItsEnd() {
 		long requestedFinish = calendar.add(start, -MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, requestedFinish, bar, start, finish, false, true,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false, true,
 			neverConsulted(), calendar);
 
 		long expectedCollapse = CalendarOption.getInstance().makeValidEnd(requestedFinish, false);
@@ -115,7 +118,7 @@ class TaskIntervalMoveTest {
 		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
 		long requestedFinish = calendar.add(start, -MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(requestedStart, requestedFinish, bar, start, finish,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
 			false, true, neverConsulted(), calendar);
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
@@ -129,7 +132,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, 2L * MILLIS_IN_HOUR, false);
 		long shift = calendar.compare(requestedStart, start, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(requestedStart, requestedFinish, bar, start, finish,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
 			false, false, () -> start, calendar);
 
 		assertEquals(TaskIntervalMove.Kind.TASK_SHIFT, plan.kind());
@@ -141,7 +144,7 @@ class TaskIntervalMoveTest {
 	void changingOnlyTheFinishMovesTheAssignmentsInsteadOfTheTask() {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, requestedFinish, bar, start, finish, false, false,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false, false,
 			() -> start, calendar);
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
@@ -151,7 +154,7 @@ class TaskIntervalMoveTest {
 
 	@Test
 	void anAssignmentDrivenBarRequestedAtItsCurrentSpanNeedsNoUpdate() {
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, finish, bar, start, finish, false, false,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, finish, bar, start, finish, false, false,
 			() -> start, calendar);
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
@@ -159,12 +162,59 @@ class TaskIntervalMoveTest {
 
 	@Test
 	void aZeroDurationRequestAtTheCurrentStartCollapsesTheAssignedBar() {
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(start, start, bar, start, finish, false, false,
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, start, bar, start, finish, false, false,
 			() -> start, calendar);
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 		assertEquals(start, plan.start());
 		assertEquals(start, plan.end(), "a zero-duration request keeps a zero-length span");
+	}
+
+	private static IntervalDragRequest move() {
+		return IntervalDragRequest.move(IntervalIdentity.of(0, 1));
+	}
+
+	private static IntervalDragRequest resizeEnd() {
+		return IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(0, 1));
+	}
+
+	private static IntervalDragRequest resizeStartOf(IntervalIdentity identity) {
+		return IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_START, identity);
+	}
+
+	@Test
+	void resizingTheFinishNeverShiftsTheTaskEvenWhenTheRequestedStartDiffers() {
+		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), requestedStart, requestedFinish, bar, start,
+			finish, false, false, () -> start, calendar);
+
+		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
+	}
+
+	@Test
+	void resizingTheStartOfTheFirstBarShiftsTheWholeTask() {
+		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
+		long shift = calendar.compare(requestedStart, start, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(IntervalIdentity.of(0, 2)), requestedStart,
+			finish, bar, start, finish, false, false, () -> start, calendar);
+
+		assertEquals(TaskIntervalMove.Kind.TASK_SHIFT, plan.kind());
+		assertEquals(calendar.add(start, shift, false), plan.start());
+	}
+
+	@Test
+	void resizingTheStartOfALaterBarDoesNotShiftTheTask() {
+		long laterStart = calendar.add(start, 2L * MILLIS_IN_HOUR, false);
+		ScheduleInterval later = new ScheduleInterval(laterStart, finish);
+		long requestedStart = calendar.add(laterStart, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(new IntervalIdentity(1, IntervalRole.LAST)),
+			requestedStart, calendar.add(finish, MILLIS_IN_HOUR, false), later, start, finish, false, false, () -> start, calendar);
+
+		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 	}
 
 	private static LongSupplier neverConsulted() {
