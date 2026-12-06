@@ -150,14 +150,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		// if (oldValue==null&&(value==null||"".equals(value))) return;
 		if (oldValue == null && ("".equals(value)))
 			return;
-		// A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here.
-		if (field.isBoolean() && value instanceof String text) {
-			try {
-				value = field.parseYesNo(text);
-			} catch (FieldParseException e) {
-				throw new RuntimeException(e);
-			}
-		}
+		value = toFieldValue(field, value);
 
 		Node rowNode = getNodeInRow(row);
 		TaskWrite taskWrite = null;
@@ -213,21 +206,46 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		TaskCommandResult run() throws FieldParseException;
 	}
 
-	/**
-	 * Clears one field of a node resolved before a multi-cell clear began. An earlier clear in the same
-	 * operation can hide or re-sort rows, so the write goes to the node and never to a re-read row (#1898).
-	 */
+	/** Clears one field of a node resolved before a multi-cell clear began; see {@link #setValueForNode}. */
 	public void clearValueForNode(Node node, Field field) {
-		if (isReadOnly() || node == null || field == null)
-			return;
-		TaskWrite taskWrite = null;
-		if (!(node instanceof ProjectSummaryRow) && !node.isVoid() && node.getImpl() instanceof Task)
-			taskWrite = () -> TaskCommandGateway.executeOnResolvedTask(this, node, field, "", this);
-		writeResolved(node, -1, field, "", taskWrite);
+		writeForNode(node, field, "");
 	}
 
 	/**
-	 * The single write dispatch behind {@link #setValueAt} and {@link #clearValueForNode}: both resolve the
+	 * Writes one field of a node resolved before a multi-cell write (clear or paste) began. An earlier write in
+	 * the same operation can hide or re-sort rows, so the write goes to the node and never to a re-read row
+	 * (#1898, #2057). A void row has no node to write to until a row-addressed write materializes it.
+	 */
+	public void setValueForNode(Node node, Field field, Object value) {
+		writeForNode(node, field, toFieldValue(field, value));
+	}
+
+	private void writeForNode(Node node, Field field, Object value) {
+		if (isReadOnly() || node == null || field == null)
+			return;
+		if ("".equals(value) && !(node instanceof ProjectSummaryRow) && !node.isVoid()
+				&& field.getValue(node, getCache().getWalkersModel(), fieldContext) == null)
+			return; // nothing to write: an empty value over an empty cell, as setValueAt skips it
+		TaskWrite taskWrite = null;
+		if (!(node instanceof ProjectSummaryRow) && !node.isVoid() && node.getImpl() instanceof Task)
+			taskWrite = () -> TaskCommandGateway.executeOnResolvedTask(this, node, field, value, this);
+		writeResolved(node, -1, field, value, taskWrite);
+	}
+
+	/** A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here. */
+	private static Object toFieldValue(Field field, Object value) {
+		if (field.isBoolean() && value instanceof String text) {
+			try {
+				return field.parseYesNo(text);
+			} catch (FieldParseException e) {
+				throw new RuntimeException(e);
+			}
+		}
+		return value;
+	}
+
+	/**
+	 * The single write dispatch behind {@link #setValueAt} and {@link #setValueForNode}: both resolve the
 	 * node and then hand it here, so every row kind (project summary row, void row, task, dependency, other)
 	 * is written the same way on both paths. {@code row} is the model row of a row-addressed write, or -1
 	 * when the node was resolved ahead of time (a void row is then only materialized by a row-addressed write).

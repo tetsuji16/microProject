@@ -278,7 +278,7 @@ issue の「検証」と PR の説明には、変更の種類に合う行のコ�
 - 一時ファイル: JUnit の temp directory を使い、POD/XLSX/sidecar を毎回隔離。
 - テストソース棚卸し: `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json`。全 `src/test` / `src/guiTest` Java ファイルの区分をJSONに記録し、テスト計画中の存在しないファイル参照と静的に解決できるDynamicTest名の重複を失敗にする。動的式はJSONで未解決一覧として残し、人が確認する。
 - 並行性: thread pool で sidecar lock、`Timer` poll、UI thread 操作を重ねる。
-- Locale/Timezone: `Asia/Tokyo`, `UTC`, DST あり timezone で日付/カレンダーを再実行。
+- Locale/Timezone: 単体テスト（`test`）は CI の OS ごとに別のタイムゾーンで実行する。ubuntu は `UTC`、windows は `Asia/Tokyo`、macos は夏時間のある `America/Los_Angeles`（#2094）。手元では `-PtestTimeZone=Asia/Tokyo` を付けて同じ条件を再現する。日付・カレンダーの変更は、少なくとも `Asia/Tokyo` と `UTC` の 2 つで実行する。
 - モック/スタブ: `ProjectWriterUtility` 生成ファイル、fake `WorkspaceSetting`, fake `Schedule`, fake `GraphPageable/ViewPrintable`。
 - 性能: 大量タスクは unit では軽量生成、nightly で 10k+ task の import/schedule/export。
 
