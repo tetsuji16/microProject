@@ -750,9 +750,14 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int[] columns = getSelectedColumns();
 		if (columns.length == 0 && getSelectedColumn() >= 0)
 			columns = new int[] { getSelectedColumn() };
+		SheetCellResolver resolver = SheetCellResolver.of(this);
+		if (resolver == null)
+			return;
 		for (FillStep step : planFill(rows, columns, direction)) {
-			if (getModel().isCellEditable(step.targetRow(), step.targetColumn()))
-				setValueAt(getValueAt(step.sourceRow(), step.sourceColumn()), step.targetRow(), step.targetColumn());
+			SheetCellResolver.Cell source = resolver.resolve(step.sourceRow(), step.sourceColumn());
+			SheetCellResolver.Cell target = resolver.resolve(step.targetRow(), step.targetColumn());
+			if (source != null && target != null && resolver.isEditable(target))
+				resolver.setValueReportingErrors(target, resolver.getValue(source));
 		}
 	}
 
@@ -1039,42 +1044,34 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!(getModel() instanceof SpreadSheetModel model)) {
 			return false;
 		}
-		List<ClearCellTarget> targets = new ArrayList<>();
+		List<SheetCellResolver.Cell> targets = new ArrayList<>();
 		FieldContext fieldContext = model.getFieldContext();
+		SheetCellResolver resolver = SheetCellResolver.of(this);
 		// Resolve every target to its node and field before the first write: a cleared value can hide or
 		// re-sort rows, so a display row read later may name a different task (#1898).
 		for (int row : rows) {
-			if (row < 0 || row >= getRowCount())
-				continue;
-			int modelRow = convertRowIndexToModel(row);
-			if (modelRow < 0 || modelRow >= model.getRowCount())
-				continue;
-			Node node = model.getNodeForDisplayRow(modelRow);
-			if (node == null || node.isVoid())
-				continue;
 			for (int column : columns) {
-				int modelColumn = convertColumnIndexToModel(column);
-				if (!model.isCellEditable(modelRow, modelColumn))
+				SheetCellResolver.Cell cell = resolver.resolve(row, column);
+				if (cell == null || cell.node().isVoid() || !resolver.isEditable(cell))
 					continue;
-				Field field = model.getFieldInColumn(modelColumn);
-				Object currentValue = field.getValue(node, model.getCache().getWalkersModel(), fieldContext);
+				Object currentValue = cell.field().getValue(cell.node(), model.getCache().getWalkersModel(), fieldContext);
 				if (currentValue == null || "".equals(currentValue))
 					continue;
-				targets.add(new ClearCellTarget(node, field));
+				targets.add(cell);
 			}
 		}
 		if (!targets.isEmpty())
 			targets = filterClearableTargets(targets, model, fieldContext);
 		if (targets.isEmpty())
 			return false;
-		List<Node> targetNodes = targets.stream().map(ClearCellTarget::node).distinct().toList();
+		List<Node> targetNodes = targets.stream().map(SheetCellResolver.Cell::node).distinct().toList();
 		if (!CollaborationHelper.tryLockNodes(null, targetNodes, this, "clearContents"))
 			return false;
 		UndoController undoController = model.getCache().getModel().getUndoController();
 		if (undoController != null)
 			undoController.beginUpdate();
 		try {
-			for (ClearCellTarget target : targets)
+			for (SheetCellResolver.Cell target : targets)
 				model.clearValueForNode(target.node(), target.field());
 		} finally {
 			if (undoController != null)
@@ -1084,12 +1081,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
-	private List<ClearCellTarget> filterClearableTargets(List<ClearCellTarget> targets, SpreadSheetModel model, FieldContext fieldContext) {
+	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model, FieldContext fieldContext) {
 		boolean parseOnly = fieldContext.isParseOnly();
 		fieldContext.setParseOnly(true);
-		List<ClearCellTarget> clearable = new ArrayList<>();
+		List<SheetCellResolver.Cell> clearable = new ArrayList<>();
 		try {
-			for (ClearCellTarget target : targets) {
+			for (SheetCellResolver.Cell target : targets) {
 				try {
 					target.field().setValue(target.node(), model.getCache().getWalkersModel(), this, "", fieldContext);
 					clearable.add(target);
@@ -1107,8 +1104,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public boolean cutSelectedCellValues(int[] rows, int[] columns) {
 		return clearSelectedCellValues(rows, columns);
 	}
-
-	private record ClearCellTarget(Node node, Field field) { }
 
 	public boolean commitTaskCut(List<Node> selectedNodes) {
 		if (selectedNodes == null || selectedNodes.isEmpty() || isClipboardTargetReadOnly()) {
