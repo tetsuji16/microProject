@@ -28,6 +28,7 @@ import java.util.function.LongSupplier;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.IntervalDragRequest;
+import com.microproject.schedule.IntervalRole;
 import com.microproject.schedule.ScheduleInterval;
 
 /**
@@ -46,11 +47,13 @@ final class TaskIntervalMove {
 		/** The first assignment bar was dragged, so the whole task shifts and keeps its duration. */
 		TASK_SHIFT,
 		/** A non-first bar was resized; assignments move individually. */
-		ASSIGNMENT_DRAG;
+		ASSIGNMENT_DRAG,
+		/** One segment of a split leaf task was dragged; only that segment changes and the others keep their work. */
+		SEGMENT_DRAG;
 
 		/** A direct move changes the predecessor without the field-edit path, so FF/SF successors must be invalidated. */
 		boolean invalidatesDependents() {
-			return this == LEAF_SCHEDULE || this == TASK_SHIFT;
+			return this == LEAF_SCHEDULE || this == TASK_SHIFT || this == SEGMENT_DRAG;
 		}
 
 		/** The kinds whose result must be resolved together with dependencies right away. */
@@ -66,11 +69,48 @@ final class TaskIntervalMove {
 	}
 
 	/**
+	 * The new bounds of the dragged segment of a split task. Each operation reads only the side of the
+	 * request it owns: the gesture pins the other side to the task start or end, which is not the
+	 * segment's own edge.
+	 */
+	private static Plan planSegment(IntervalDragRequest request, long requestedStart, long requestedEnd,
+			ScheduleInterval oldInterval, WorkCalendar calendar) {
+		long segmentStart = oldInterval.getStart();
+		long segmentEnd = oldInterval.getEnd();
+		long start = segmentStart;
+		long end = segmentEnd;
+		switch (request.operation()) {
+		case MOVE -> {
+			start = calendar.adjustInsideCalendar(requestedStart, false);
+			end = calendar.add(start, calendar.compare(segmentEnd, segmentStart, false), true);
+		}
+		case RESIZE_START -> start = calendar.adjustInsideCalendar(requestedStart, false);
+		case RESIZE_END -> end = CalendarOption.getInstance().makeValidEnd(requestedEnd, false);
+		}
+		// An edge dragged across the other edge would delete the segment; keep the drag as no change.
+		if (end <= start || start == segmentStart && end == segmentEnd)
+			return new Plan(Kind.NO_CHANGE, segmentStart, segmentEnd);
+		return new Plan(Kind.SEGMENT_DRAG, start, end);
+	}
+
+	/**
 	 * Plans the move that {@code request} asks for. The explicit operation and interval identity decide
 	 * the branch; dates are compared only to detect that nothing changes, never to guess the intent.
 	 */
 	static Plan plan(IntervalDragRequest request, long requestedStart, long requestedEnd, ScheduleInterval oldInterval,
 			long taskStart, long taskEnd, boolean milestone, boolean leafWithoutAssignments,
+			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
+		return plan(request, requestedStart, requestedEnd, oldInterval, taskStart, taskEnd, milestone,
+			leafWithoutAssignments, false, earliestAssignmentStart, calendar);
+	}
+
+	/**
+	 * @param splitLeaf true when the task is a leaf without assignments that has work gaps, so the dragged
+	 *                  interval can be one segment of several. The request's interval identity says which
+	 *                  segment; an identity that is a single interval means the drag is on the whole task.
+	 */
+	static Plan plan(IntervalDragRequest request, long requestedStart, long requestedEnd, ScheduleInterval oldInterval,
+			long taskStart, long taskEnd, boolean milestone, boolean leafWithoutAssignments, boolean splitLeaf,
 			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
 		boolean requestedZeroDuration = requestedStart == requestedEnd;
 		boolean requestedCrossedInterval = requestedStart > requestedEnd;
@@ -86,6 +126,8 @@ final class TaskIntervalMove {
 			if (calendar.compare(start, taskStart, false) == 0) return new Plan(Kind.NO_CHANGE, start, start);
 			return new Plan(Kind.MILESTONE, start, start);
 		}
+		if (leafWithoutAssignments && splitLeaf && request.interval().role() != IntervalRole.SINGLE)
+			return planSegment(request, requestedStart, requestedEnd, oldInterval, calendar);
 		if (leafWithoutAssignments) {
 			long newStart = start;
 			long newEnd = end;

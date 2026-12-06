@@ -63,7 +63,7 @@ jobs:
           python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json
 
       - name: Build and test with Gradle
-        run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain
+        run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}"
 
       - name: Upload Gradle test reports
         if: always()

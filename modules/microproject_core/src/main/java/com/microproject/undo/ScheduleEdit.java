@@ -33,6 +33,7 @@ import javax.swing.undo.CannotUndoException;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.Task;
+import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.Schedule;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleService;
@@ -48,6 +49,8 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	protected long start,end;
 	protected boolean isChild;
 	protected Object source,detailBackup,afterDetailBackup;
+	/** The gesture the edit came from; replayed on redo so that a segment of a split task is not guessed from dates. */
+	private IntervalDragRequest request;
 	
 	/**
 	 * @param interval
@@ -64,6 +67,13 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		this.isChild=isChild;
 		this.source = source;
 		this.detailBackup=detailBackup;
+	}
+
+	/** An interval edit that remembers the drag request it was applied with. */
+	public ScheduleEdit(Schedule schedule, Object detailBackup,long start,long end, ScheduleInterval interval, boolean isChild,
+			Object source, IntervalDragRequest request) {
+		this(schedule, detailBackup, start, end, interval, isChild, source);
+		this.request = request;
 	}
 
 	/** Creates one schedule edit from exact before and after detail snapshots. */
@@ -179,7 +189,7 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		if (afterDetailBackup != null) {
 			schedule.restoreDetail(this, afterDetailBackup, false);
 		} else {
-			ScheduleService.getInstance().setInterval(this, schedule, start, end, interval, null);
+			ScheduleService.getInstance().setInterval(this, schedule, start, end, interval, null, request);
 			//schedule.moveInterval(this,start,end,interval,isChild);
 		}
 	}
