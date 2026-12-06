@@ -405,16 +405,11 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 		this.svg = svg;
 	}
 
-/**
- * Normally, JTable automatically translates columns to take care of any columns that may have been moved
- * However, sometimes, such as when a column is determines from a mouse event, the column is not translated.
- * @param col
- * @return
- */
-	public Field getFieldInNonTranslatedColumn(int col) {
-		return fieldArray.get(col);
-	}
-
+	/**
+	 * Field of a model column, the index space of the table model (column 0 is the hidden row-number column).
+	 * A JTable view column index must first be converted with {@code convertColumnIndexToModel}, or be
+	 * resolved through {@link SheetCellResolver} or {@link #getFieldInViewColumn}.
+	 */
 	public Field getFieldInColumn(int col) {
 //		return (Field)fieldArray.get(col);
 		return originalFieldArray.get(col);
@@ -426,7 +421,7 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 //		return (Field) getColumn(col - 1).getIdentifier();
 	}
 
-	/** Resolves a field using a JTable view column rather than a model column. */
+	/** Field shown in a JTable view column; the only getter that takes a view index. */
 	public Field getFieldInViewColumn(int viewColumn) {
 		if (viewColumn < 0 || viewColumn >= getColumnCount())
 			return null;

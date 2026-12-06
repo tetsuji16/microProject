@@ -103,12 +103,13 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		//return colModel.getFieldInColumn(col);
 	}
 
-	public Field getFieldInNonTranslatedColumn(int col) {
-		return colModel.getFieldInNonTranslatedColumn(col);
-	}
-
 	public Field getFieldInViewColumn(int viewColumn) {
 		return colModel.getFieldInViewColumn(viewColumn);
+	}
+
+	/** Model column of a field (the index {@link #getFieldInColumn} takes), or -1 when it is not in the sheet. */
+	public int getModelColumnForField(Field field) {
+		return findFieldColumn(field);
 	}
 
 	public int getModelColumnForViewColumn(int viewColumn) {

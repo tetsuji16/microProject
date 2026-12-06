@@ -47,6 +47,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
 
 
+import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
@@ -314,12 +315,15 @@ public class NodeListTransferable implements Transferable {
 			return PASTE_NOT_APPLICABLE;
 		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
 		FieldContext fieldContext=model.getFieldContext();
+		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
+		if (resolver==null)
+			return PASTE_FAILED;
 		boolean round=fieldContext.isRound();
 		boolean parseOnly=fieldContext.isParseOnly();
 		fieldContext.setRound(true);
 		try {
 			fieldContext.setParseOnly(true);
-			if (!applyClipboardValues(model, values, rows, cols)) {
+			if (!applyClipboardValues(resolver, values, rows, cols)) {
 				return PASTE_FAILED;
 			}
 			fieldContext.setParseOnly(false);
@@ -327,7 +331,7 @@ public class NodeListTransferable implements Transferable {
 			if (undoController != null)
 				undoController.beginUpdate();
 			try {
-				if (!applyClipboardValues(model, values, rows, cols)) {
+				if (!applyClipboardValues(resolver, values, rows, cols)) {
 					return PASTE_FAILED;
 				}
 			} finally {
@@ -341,30 +345,30 @@ public class NodeListTransferable implements Transferable {
 		}
 	}
 
-	private static boolean applyClipboardValues(CommonSpreadSheetModel model, String[][] values, int[] rows, int[] cols) {
+	private static boolean applyClipboardValues(SheetCellResolver resolver, String[][] values, int[] rows, int[] cols) {
 		boolean ok = true;
 		if (values.length==1&&values[0].length==1){
 			for (int i=0;i<rows.length;i++)
 				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(model,values[0][0],rows[i],cols[j]);
+					ok &= setValueAt(resolver,values[0][0],rows[i],cols[j]);
 			return ok;
 		}
 		if (values.length==1&&values[0].length==cols.length){
 			for (int i=0;i<rows.length;i++)
 				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(model,values[0][j],rows[i],cols[j]);
+					ok &= setValueAt(resolver,values[0][j],rows[i],cols[j]);
 			return ok;
 		}
 		if (values[0].length==1&&values.length==rows.length){
 			for (int i=0;i<rows.length;i++)
 				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(model,values[i][0],rows[i],cols[j]);
+					ok &= setValueAt(resolver,values[i][0],rows[i],cols[j]);
 			return ok;
 		}
 		if (values.length==rows.length&&values[0].length==cols.length){
 			for (int i=0;i<rows.length;i++)
 				for (int j=0;j<cols.length;j++)
-					ok &= setValueAt(model,values[i][j],rows[i],cols[j]);
+					ok &= setValueAt(resolver,values[i][j],rows[i],cols[j]);
 			return ok;
 		}
 		return false;
@@ -378,18 +382,21 @@ public class NodeListTransferable implements Transferable {
 		return values;
 	}
 
-	private static boolean setValueAt(CommonSpreadSheetModel model,String value,int row,int column){
+	private static boolean setValueAt(SheetCellResolver resolver,String value,int viewRow,int viewColumn){
 		try{
+			SheetCellResolver.Cell cell=resolver.resolve(viewRow,viewColumn);
+			if (cell==null)
+				return false;
 			// Field.setValue deliberately treats a read-only target as a no-op rather
 			// than throwing.  A paste must not translate that no-op into a successful
 			// command (or an empty Undo edit), so validate the same editability
 			// predicate used by normal cell editing before the parse-only pass.
-			if (!model.isCellEditable(row, column + 1))
+			if (!resolver.isEditable(cell))
 				return false;
-			model.setValueAt(value,row,column+1);
+			resolver.setValue(cell,value);
 			return true;
 		}catch(Exception e){
-			logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}", new Object[]{row, column});
+			logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}", new Object[]{viewRow, viewColumn});
 			return false;
 		}
 	}
@@ -399,12 +406,15 @@ public class NodeListTransferable implements Transferable {
 			return false;
 		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
 		FieldContext fieldContext=model.getFieldContext();
+		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
+		if (resolver==null)
+			return false;
 		boolean round=fieldContext.isRound();
 		boolean parseOnly=fieldContext.isParseOnly();
 		fieldContext.setRound(true);
 		try {
 			fieldContext.setParseOnly(true);
-			if (!applyClipboardValues(model, values, row0, col0)) {
+			if (!applyClipboardValues(resolver, values, row0, col0)) {
 				return false;
 			}
 			fieldContext.setParseOnly(false);
@@ -412,7 +422,7 @@ public class NodeListTransferable implements Transferable {
 			if (undoController != null)
 				undoController.beginUpdate();
 			try {
-				return applyClipboardValues(model, values, row0, col0);
+				return applyClipboardValues(resolver, values, row0, col0);
 			} finally {
 				if (undoController != null)
 					undoController.endUpdate();
@@ -426,11 +436,11 @@ public class NodeListTransferable implements Transferable {
 		pasteString(s,spreadsheet,row0,col0);
 	}
 
-	private static boolean applyClipboardValues(CommonSpreadSheetModel model, String[][] values, int row0, int col0) {
+	private static boolean applyClipboardValues(SheetCellResolver resolver, String[][] values, int row0, int col0) {
 		boolean ok = true;
 		for (int i=0;i<values.length;i++) {
 			for (int j=0;j<values[i].length;j++) {
-				ok &= setValueAt(model, values[i][j], row0+i, col0+j);
+				ok &= setValueAt(resolver, values[i][j], row0+i, col0+j);
 			}
 		}
 		return ok;
