@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.calendar;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
@@ -257,8 +258,8 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	    sdCalendar=new CalendarView();
 
 	    unknownWorkingTime= new JRadioButton();
-	    notEditable = new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.NotEdiableMessage")); // html provides word wrap //$NON-NLS-1$
-	    caution = new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.ModificationMessage")); // html provides word wrap //$NON-NLS-1$
+	    notEditable = new JLabel(themedMessageHtml(Messages.getString("ChangeWorkingTimeDialogBox.NotEdiableMessage"))); // html provides word wrap //$NON-NLS-1$
+	    caution = new JLabel(themedMessageHtml(Messages.getString("ChangeWorkingTimeDialogBox.ModificationMessage"))); // html provides word wrap //$NON-NLS-1$
 
 	    // Calendar persistence still needs a dedicated save path here.
 	    notEditable.setVisible(false);
@@ -391,6 +392,28 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     	return editable;
 
 	}
+	private static final java.util.regex.Pattern FIXED_FONT_COLOR =
+		java.util.regex.Pattern.compile("<font\\s+color\\s*=\\s*[\"']?(blue|red)[\"']?\\s*>", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * The message bundles fix the caution text to blue and the not-editable text to red,
+	 * which is unreadable on the dark theme. In dark mode the two colors are replaced by
+	 * the theme accent and error colors; light mode keeps the bundle text unchanged.
+	 */
+	static String themedMessageHtml(String html) {
+		if (html == null || !FlatUiSupport.isDarkTheme())
+			return html;
+		java.util.regex.Matcher matcher = FIXED_FONT_COLOR.matcher(html);
+		StringBuilder result = new StringBuilder();
+		while (matcher.find()) {
+			Color color = "blue".equalsIgnoreCase(matcher.group(1)) ? FlatUiSupport.accentColor() : FlatUiSupport.errorForeground();
+			matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(
+				String.format("<font color=\"#%02X%02X%02X\">", color.getRed(), color.getGreen(), color.getBlue())));
+		}
+		matcher.appendTail(result);
+		return result.toString();
+	}
+
 	private void setNewCalendar(WorkingCalendar cal) {
 		if (!stageCurrentCalendar()) {
 			calendarType.setSelectedItem(editedCalendar);
