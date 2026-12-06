@@ -93,6 +93,7 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetAction;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferHandler;
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable;
+import com.microproject.ui.view.spreadsheet.common.transfer.PastedRows;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
@@ -822,8 +823,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (fields == null || fields.isEmpty()) {
 			fields = getSelectableFields();
 		}
-		List<Node> nodes = NodeListTransferable.stringToNodeList(text.get(), this,
+		PastedRows parsed = NodeListTransferable.stringToNodeList(text.get(), this,
 			fields, model.getDataFactory());
+		List<Node> nodes = parsed.nodes();
 		if (nodes.isEmpty() || !pasteNodesFromClipboard(nodes, true)) {
 			Alert.error(Messages.getString("Message.invalidInput"));
 			return false;
