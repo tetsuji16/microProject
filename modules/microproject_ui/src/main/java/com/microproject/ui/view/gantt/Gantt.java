@@ -634,9 +634,18 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	public int getScrollableHeight(int viewportHeight) {
-		int rowCount = getCache() == null ? 0 : getCache().getSize();
-		int bufferedRowsHeight = ((GanttModel)model).getRowHeights().totalHeight(rowCount) + BOTTOM_SCROLL_BUFFER_ROWS * getRowHeight();
+		RowHeights rowHeights = ((GanttModel)model).getRowHeights();
+		int rowCount = getCache() == null ? 0 : knownRowCount(getCache().getSize(), rowHeights);
+		int bufferedRowsHeight = rowHeights.totalHeight(rowCount) + BOTTOM_SCROLL_BUFFER_ROWS * getRowHeight();
 		return Math.max(viewportHeight, bufferedRowsHeight);
+	}
+
+	/**
+	 * Schedule events can fire while the cache's visible nodes are updated but the projection that
+	 * RowHeights is bound to is not yet republished; only rows RowHeights knows can be measured.
+	 */
+	static int knownRowCount(int cacheRowCount, RowHeights rowHeights) {
+		return Math.min(cacheRowCount, rowHeights.getRowCount());
 	}
 
 	public void clampViewportPosition(JViewport viewport, int viewHeight) {

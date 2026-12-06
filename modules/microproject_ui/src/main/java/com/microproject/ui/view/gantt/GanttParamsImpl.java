@@ -115,7 +115,7 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 		}
 	}
 	public Rectangle getGanttBounds() {
-		return new Rectangle(0, configuration.getColumnHeaderHeight(), (int) Math.ceil(coord.getWidth()), getRowHeights().totalHeight(cache.getSize()));
+		return new Rectangle(0, configuration.getColumnHeaderHeight(), (int) Math.ceil(coord.getWidth()), getRowHeights().totalHeight(Gantt.knownRowCount(cache.getSize(), getRowHeights())));
 //		return new Rectangle(0,configuration.getColumnHeaderHeight(),(int)Math.ceil(coord.getWidth()),configuration.getRowHeight()*cache.getSize());
 	}
 	public Rectangle getDrawingBounds() {

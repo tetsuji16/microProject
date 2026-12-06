@@ -108,7 +108,7 @@ public class GanttUI extends GraphUI{
 	/** Returns -1 for y coordinates outside the actual row area. */
 	public int getRowAt(double y) {
 		Gantt gantt = (Gantt) graph;
-		if (gantt.getCache() == null || y < 0 || y >= gantt.getRowHeights().totalHeight(gantt.getCache().getSize())) return -1;
+		if (gantt.getCache() == null || y < 0 || y >= gantt.getRowHeights().totalHeight(Gantt.knownRowCount(gantt.getCache().getSize(), gantt.getRowHeights()))) return -1;
 		return gantt.getRowHeights().rowAt((int) Math.floor(y));
 	}
 
