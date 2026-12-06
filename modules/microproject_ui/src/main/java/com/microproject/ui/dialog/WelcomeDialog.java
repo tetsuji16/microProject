@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import java.awt.Color;
 import java.awt.Frame;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -53,6 +54,7 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.IconManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Environment;
@@ -237,15 +239,20 @@ public final class WelcomeDialog extends AbstractDialog {
 				// Microsoft Project style: bold file name on the first line, dimmed
 				// folder path beneath it. RecentProjectStore supplies existing files only.
 				String pinMark = entry.pinned() ? "★ " : "";
+				String dimColor = toHex(MicroProjectTheme.tokens().disabledForeground());
 				setText("<html><div style='line-height:1.2'><b>"
 					+ MarkupEscape.escapeHtml(pinMark + entry.path().getFileName())
-					+ "</b></div><div style='color:#6e6e6e;font-size:0.85em'>"
+					+ "</b></div><div style='color:" + dimColor + ";font-size:0.85em'>"
 					// Japanese Windows fonts can render ASCII backslash as a yen mark.
 					// Use a portable display separator while retaining the native Path
 					// object for opening, pinning, and removing the recent project.
 					+ MarkupEscape.escapeHtml(entry.path().getParent().toString().replace('\\', '/'))
 					+ "</div></html>");
 				return this;
+			}
+
+			private static String toHex(Color color) {
+				return String.format("#%02X%02X%02X", color.getRed(), color.getGreen(), color.getBlue());
 			}
 		};
 	}
