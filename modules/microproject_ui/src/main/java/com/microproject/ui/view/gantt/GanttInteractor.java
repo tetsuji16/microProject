@@ -67,7 +67,8 @@ import com.microproject.ui.view.spreadsheet.command.TaskScheduleEditIntent;
 import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.association.InvalidAssociationException;
-import com.microproject.schedule.IntervalConsumer;
+import com.microproject.schedule.IdentifiedIntervalConsumer;
+import com.microproject.schedule.IntervalIdentity;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.schedule.Schedule;
@@ -133,7 +134,9 @@ public class GanttInteractor extends GraphInteractor{
 	}
 
 	protected ScheduleInterval selectedInterval;
-	protected int selectedIntervalNumber;
+	protected IntervalIdentity selectedIntervalIdentity;
+	/** False once the pointer is known to target an interval other than the first (or none). */
+	protected boolean selectedIntervalIsFirst = true;
 	protected double t;
 	/** Fallback when the platform reports no drag threshold. */
 	private static final int DEFAULT_DRAG_THRESHOLD_PX = 4;
@@ -159,7 +162,7 @@ public class GanttInteractor extends GraphInteractor{
 	}
 
 
-    private class NodeSelectionIntervalConsumer implements IntervalConsumer{
+    private class NodeSelectionIntervalConsumer implements IdentifiedIntervalConsumer{
     	private boolean consumed=false;
     	private GraphicNode node;
     	private double deltaResize0;
@@ -177,7 +180,8 @@ public class GanttInteractor extends GraphInteractor{
     		consumed=false;
     		selectedInterval=null;
     		completedInterval=null;
-    		selectedIntervalNumber=0;
+			selectedIntervalIdentity=null;
+			selectedIntervalIsFirst=true;
 //    		GraphicNode node=(GraphicNode)selected;
 //    		long completedT=node.getCompleted();
     		coord=getCoord();
@@ -189,7 +193,7 @@ public class GanttInteractor extends GraphInteractor{
     		this.node=node;
     		return this;
     	}
-    	public void consumeInterval(ScheduleInterval interval){
+		public void consumeInterval(ScheduleInterval interval, IntervalIdentity identity){
     		if (consumed) return; //Consumer need to consume all the intervals
     		if (ClassUtils.isObjectReadOnly(((GraphicNode)selected).getNode().getImpl())) // pre
     			return;
@@ -208,6 +212,8 @@ public class GanttInteractor extends GraphInteractor{
 					state=BAR_MOVE;
 				}
 				selectedInterval=interval;
+				selectedIntervalIdentity=identity;
+				selectedIntervalIsFirst=identity.isFirst();
 				consumed=true;
 				return;
 			}
@@ -223,7 +229,7 @@ public class GanttInteractor extends GraphInteractor{
 			}else if (t>interval.getEnd()&&t<=interval.getEnd()+deltaOutside){
 				if (selectedIsNonSummaryNode()) state=BAR_MOVE_END;
 			}else if (t<interval.getStart()||t>interval.getEnd()){
-				selectedIntervalNumber++;
+				selectedIntervalIsFirst=false;
 				return;
 			}else if (t<=interval.getStart()+deltaResize0){
 				if (selectedIsNonSummaryNode()) state=BAR_MOVE_START;
@@ -231,9 +237,12 @@ public class GanttInteractor extends GraphInteractor{
 				if (selectedIsNonSummaryNode()) state=BAR_MOVE_END;
     		} else state= BAR_MOVE;
     		selectedInterval=interval;
+			selectedIntervalIdentity=identity;
+			selectedIntervalIsFirst=identity.isFirst();
 			consumed=true;
      	}
     }
+    private static final GanttBarIntervalGenerator INTERVAL_GENERATOR=new GanttBarIntervalGenerator();
     private NodeSelectionIntervalConsumer nodeSelectionIntervalConsumer=new NodeSelectionIntervalConsumer();
 
 	public void mousePressed(MouseEvent e) {
@@ -390,7 +399,7 @@ public class GanttInteractor extends GraphInteractor{
     protected void computeNodeSelection(double x,double y){
 		//would have prefered an iterator
     	GraphicNode node=(GraphicNode)selected;
-		node.consumeIntervals(nodeSelectionIntervalConsumer.init(x,node));
+		INTERVAL_GENERATOR.consumeIdentifiedIntervals(node, nodeSelectionIntervalConsumer.init(x,node));
     }
 
 
@@ -400,10 +409,10 @@ public class GanttInteractor extends GraphInteractor{
 		}
 		double startX = dragStartX();
 		return new GanttSelectionGeometrySupport(node, getCoord(), (GanttUI)ui, config, startX, snappedShadowX(startX, x), state,
-				selectedIntervalNumber, selectedInterval).createBarShadowBounds();
+				selectedIntervalIsFirst, selectedInterval).createBarShadowBounds();
     }
 	protected Rectangle2D getLinkSelectionShadowBounds(GraphicNode node){
-		return new GanttSelectionGeometrySupport(node, getCoord(), (GanttUI)ui, config, x0, x0, state, selectedIntervalNumber, selectedInterval)
+		return new GanttSelectionGeometrySupport(node, getCoord(), (GanttUI)ui, config, x0, x0, state, selectedIntervalIsFirst, selectedInterval)
 				.createLinkSelectionShadowBounds();
 	}
 
@@ -414,7 +423,7 @@ public class GanttInteractor extends GraphInteractor{
 
 	protected void setLinkOrigin(){
     	GraphicNode node=(GraphicNode)selected;
-		GanttSelectionGeometrySupport geometry = new GanttSelectionGeometrySupport(node, getCoord(), (GanttUI)ui, config, x0, x0, state, selectedIntervalNumber, selectedInterval);
+		GanttSelectionGeometrySupport geometry = new GanttSelectionGeometrySupport(node, getCoord(), (GanttUI)ui, config, x0, x0, state, selectedIntervalIsFirst, selectedInterval);
 		x0link = geometry.getLinkOriginX();
 		y0link = geometry.getLinkOriginY();
 
@@ -870,7 +879,7 @@ public class GanttInteractor extends GraphInteractor{
 	private boolean shouldUpdateTaskConstraint() {
 		return sourceNode != null
 				&& getSourceTask() != null
-				&& selectedIntervalNumber == 0
+				&& selectedIntervalIsFirst
 				&& (state == BAR_MOVE || state == BAR_MOVE_START);
 	}
 

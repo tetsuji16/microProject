@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.ui.view.gantt.GanttBarIntervalGenerator;
+import com.microproject.schedule.IntervalIdentity;
+import com.microproject.schedule.IntervalRole;
 import com.microproject.schedule.ScheduleInterval;
 
 class GraphicNodeIntervalTraversalTest {
@@ -36,6 +38,21 @@ class GraphicNodeIntervalTraversalTest {
 		assertEquals(List.of(first, second), consumed);
 		assertSame(first, graphicNode.contains(15d, 0d, 0d, null));
 		assertSame(second, graphicNode.contains(40d, 0d, 0d, null));
+	}
+
+	@Test
+	void identifiedIntervalsCarryIndexAndRole() {
+		GraphicNode graphicNode = new GraphicNode(NodeFactory.getInstance().createNode(new Object()), 1);
+		graphicNode.setScheduleCaching(true);
+		graphicNode.intervals.add(new ScheduleInterval(10L, 20L));
+		graphicNode.intervals.add(new ScheduleInterval(30L, 40L));
+		graphicNode.intervals.add(new ScheduleInterval(50L, 60L));
+
+		List<IntervalIdentity> identities = new ArrayList<>();
+		new GanttBarIntervalGenerator().consumeIdentifiedIntervals(graphicNode, (interval, identity) -> identities.add(identity));
+
+		assertEquals(List.of(new IntervalIdentity(0, IntervalRole.FIRST), new IntervalIdentity(1, IntervalRole.MIDDLE),
+				new IntervalIdentity(2, IntervalRole.LAST)), identities);
 	}
 
 	@Test

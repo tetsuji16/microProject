@@ -48,11 +48,11 @@ final class GanttSelectionGeometrySupport {
 	private final double x0;
 	private final double x;
 	private final int state;
-	private final int selectedIntervalNumber;
+	private final boolean selectedIntervalIsFirst;
 	private final ScheduleInterval selectedInterval;
 
 	GanttSelectionGeometrySupport(GraphicNode node, CoordinatesConverter coord, GanttUI ui, GraphicConfiguration config,
-			double x0, double x, int state, int selectedIntervalNumber, ScheduleInterval selectedInterval) {
+			double x0, double x, int state, boolean selectedIntervalIsFirst, ScheduleInterval selectedInterval) {
 		this.node = node;
 		this.coord = coord;
 		this.ui = ui;
@@ -60,7 +60,7 @@ final class GanttSelectionGeometrySupport {
 		this.x0 = x0;
 		this.x = x;
 		this.state = state;
-		this.selectedIntervalNumber = selectedIntervalNumber;
+		this.selectedIntervalIsFirst = selectedIntervalIsFirst;
 		this.selectedInterval = selectedInterval;
 	}
 
@@ -78,7 +78,7 @@ final class GanttSelectionGeometrySupport {
 					completedX - xStart + deltaX,
 					config.getGanttProgressBarHeight());
 		}
-		double xEnd = (selectedIntervalNumber == 0 && state == BAR_MOVE)
+		double xEnd = (selectedIntervalIsFirst && state == BAR_MOVE)
 				? getSelectionEndForNode(node, coord, config)
 				: getSelectionEndForInterval(node, coord, config, selectedInterval);
 		double w = xEnd - xStart;
@@ -119,9 +119,9 @@ final class GanttSelectionGeometrySupport {
 		if (node == null || coord == null || config == null) {
 			return 0.0d;
 		}
-		long start = selectedIntervalNumber == 0 || selectedInterval == null ? node.getStart() : selectedInterval.getStart();
+		long start = selectedIntervalIsFirst || selectedInterval == null ? node.getStart() : selectedInterval.getStart();
 		double xStart = coord.toX(start);
-		double xEnd = selectedIntervalNumber == 0 ? getSelectionEndForNode() : getSelectionEndForInterval();
+		double xEnd = selectedIntervalIsFirst ? getSelectionEndForNode() : getSelectionEndForInterval();
 		return (xStart + xEnd) / 2.0d;
 	}
 
