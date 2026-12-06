@@ -152,7 +152,6 @@ public class ChartHelper implements TimeDistributedConstants {
 					Map<Object, Color> m = new HashMap<>();
 					m.put(PERCENT_ALLOC, OFFICE_BLUE);
 					m.put(OVERALLOCATED, OFFICE_RED);
-					m.put(AVAILABILITY, new Color(0x404040));
 					m.put(SELECTED, OFFICE_LIGHT_BLUE);
 					m.put(THIS_PROJECT, OFFICE_GREEN);
 					m.put(WORK, OFFICE_BLUE);
@@ -196,7 +195,14 @@ public class ChartHelper implements TimeDistributedConstants {
 		return result;
 	}
 
+	/** The availability line sits on the chart surface, so it needs a light value on the dark theme. */
+	private static Color getAvailabilityColor() {
+		return FlatUiSupport.isDarkTheme() ? new Color(0xC8C8C8) : new Color(0x404040);
+	}
+
 	public static Color getColorForField(Object field) {
+		if (AVAILABILITY.equals(field))
+			return getAvailabilityColor();
 		Color result = getMap().get(field);
 		if (result == null)
 			result = FlatUiSupport.labelForeground();
