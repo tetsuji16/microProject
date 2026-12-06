@@ -64,6 +64,8 @@ import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.schedule.ConstraintType;
+import com.microproject.schedule.IntervalDragRequest;
+import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.SchedulingType;
 import com.microproject.undo.DataFactoryUndoController;
@@ -1110,6 +1112,33 @@ class NormalTaskDurationTest {
 		assertEquals(oldDelay, assignment.getDelay());
 		assertEquals(movedStart, task.getStartForFirstBarStart(movedStart, new ScheduleInterval(task.getStart(), task.getEnd())),
 			"without a lead the drop point is the task start");
+	}
+
+	@Test
+	void draggingTheFinishOfADelayedAssignmentBarOnlyExtendsTheFinish() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		task.setDuration(2L * day());
+		Assignment assignment = assignResource(project, task);
+		assignment.setDelay(day());
+		project.recalculate();
+		WorkCalendar cal = task.getEffectiveWorkCalendar();
+		long taskStart = task.getStart();
+		long barStart = assignment.getStart();
+		long barEnd = assignment.getEnd();
+		long oldDelay = assignment.getDelay();
+		assertEquals(day(), cal.compare(barStart, taskStart, false), "precondition: the first bar starts one delay after the task");
+		long newEnd = cal.add(barEnd, day(), false);
+
+		// GanttInteractor pins the start side of an end drag to the task start.
+		task.moveInterval(this, taskStart, newEnd, new ScheduleInterval(barStart, barEnd), false,
+			IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(0, 1)));
+		project.recalculate();
+
+		assertEquals(0L, cal.compare(task.getStart(), taskStart, false), "the task must not move");
+		assertEquals(0L, cal.compare(assignment.getStart(), barStart, false), "the bar start must not move");
+		assertEquals(oldDelay, assignment.getDelay());
+		assertEquals(0L, cal.compare(assignment.getEnd(), newEnd, false), "the requested finish must be honored");
 	}
 
 	@Test
