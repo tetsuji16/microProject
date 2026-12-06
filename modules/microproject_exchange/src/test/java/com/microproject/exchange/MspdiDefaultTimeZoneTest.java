@@ -102,6 +102,23 @@ class MspdiDefaultTimeZoneTest {
 	private static void assertDefaultTimes(String xml, String route) {
 		assertTrue(xml.contains("<DefaultStartTime>09:00:00</DefaultStartTime>"), route + " DefaultStartTime");
 		assertTrue(xml.contains("<DefaultFinishTime>18:00:00</DefaultFinishTime>"), route + " DefaultFinishTime");
+		assertWorkingTimes(xml, route);
+	}
+
+	private static final java.util.regex.Pattern WORKING_TIME = java.util.regex.Pattern.compile(
+		"<FromTime>(\\d\\d:\\d\\d):\\d\\d</FromTime>\\s*<ToTime>(\\d\\d:\\d\\d):\\d\\d</ToTime>");
+
+	/**
+	 * Calendar working times are floating times of day too. Samples written by an early build in
+	 * Asia/Tokyo carried 17:00-21:00 and 22:00-02:00 for an 08:00-17:00 day, so typed dates moved
+	 * to the neighbouring day; the fixture's weekday intervals must keep their wall-clock values.
+	 */
+	private static void assertWorkingTimes(String xml, String route) {
+		java.util.Set<String> intervals = new java.util.TreeSet<>();
+		java.util.regex.Matcher matcher = WORKING_TIME.matcher(xml);
+		while (matcher.find())
+			intervals.add(matcher.group(1) + "-" + matcher.group(2));
+		assertEquals(java.util.Set.of("08:00-12:00", "13:00-17:00"), intervals, route + " working times");
 	}
 
 	private static String mspdi(Project project) throws Exception {

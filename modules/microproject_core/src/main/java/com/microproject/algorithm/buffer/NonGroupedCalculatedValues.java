@@ -59,7 +59,7 @@ public class NonGroupedCalculatedValues  implements CalculatedValues  {
 	}
 	
 	private long millisPerDay() {
-		return defaults != null ? (long) (defaults.minutesPerDay() * 60.0D * 1000.0D) : CalendarOption.getInstance().getMillisPerDay();
+		return defaults != null ? (long) defaults.millisPerDay() : CalendarOption.getInstance().getMillisPerDay();
 	}
 
 	public int size() {
