@@ -38,7 +38,7 @@ import com.microproject.node.Node;
  * {@link Cell} resolved before the first write stays valid when an earlier write hides or re-sorts rows,
  * because it carries the node and field rather than a display position (#1898).</p>
  */
-public final class SheetCellResolver {
+public final class SheetCellResolver implements SheetCellAccess {
 	/** A resolved cell: its node and field, plus the view and model coordinates it was resolved from. */
 	public record Cell(Node node, Field field, int viewRow, int viewColumn, int modelRow, int modelColumn) { }
 
@@ -58,6 +58,7 @@ public final class SheetCellResolver {
 	}
 
 	/** Resolves the cell shown at the given view row and view column, or null when it is outside the sheet. */
+	@Override
 	public Cell resolve(int viewRow, int viewColumn) {
 		if (viewRow < 0 || viewRow >= table.getRowCount() || viewColumn < 0 || viewColumn >= table.getColumnCount())
 			return null;
@@ -67,6 +68,7 @@ public final class SheetCellResolver {
 	}
 
 	/** Resolves the cell of a field in the given view row, or null when the field is not shown. */
+	@Override
 	public Cell resolve(int viewRow, Field field) {
 		if (field == null || viewRow < 0 || viewRow >= table.getRowCount())
 			return null;
@@ -88,10 +90,12 @@ public final class SheetCellResolver {
 		return new Cell(node, model.getFieldInColumn(modelColumn), viewRow, viewColumn, modelRow, modelColumn);
 	}
 
+	@Override
 	public boolean isEditable(Cell cell) {
 		return model.isCellEditable(cell.modelRow(), cell.modelColumn());
 	}
 
+	@Override
 	public Object getValue(Cell cell) {
 		return model.getValueAt(cell.modelRow(), cell.modelColumn());
 	}
@@ -100,11 +104,13 @@ public final class SheetCellResolver {
 	 * Writes through the table, so a failure is reported to the user and left in the sheet's last exception
 	 * (the path cell editing uses) instead of being thrown.
 	 */
+	@Override
 	public void setValueReportingErrors(Cell cell, Object value) {
 		table.setValueAt(value, cell.viewRow(), cell.viewColumn());
 	}
 
 	/** Writes straight to the model; a parse or validation failure is thrown to the caller. */
+	@Override
 	public void setValue(Cell cell, Object value) {
 		model.setValueAt(value, cell.modelRow(), cell.modelColumn());
 	}
