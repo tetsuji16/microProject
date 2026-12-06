@@ -12,6 +12,9 @@ import java.text.FieldPosition;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
 
+import com.microproject.datatype.Money;
+import com.microproject.model.assignment.TimeDistributedConstants;
+
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.annotations.XYTextAnnotation;
 import org.jfree.chart.axis.NumberAxis;
@@ -40,7 +43,6 @@ import com.microproject.ui.util.FlatUiSupport;
 
 /** Builds the JFreeChart of a Resource Graph: one dataset and renderer per visible bar-style item. */
 public final class ResourceGraphChart {
-	private static final Color AVAILABILITY_COLOR = new Color(0x404040);
 	/** More value labels than this would only overprint each other. */
 	private static final int MAX_LABELS = 400;
 	/** Width given to the final interval when no earlier interval tells it (one day, in milliseconds). */
@@ -106,7 +108,7 @@ public final class ResourceGraphChart {
 				line.add(lineX[i], data.getAvailabilityY()[i]);
 			plot.setDataset(index, new XYSeriesCollection(line));
 			StandardXYItemRenderer renderer = new StandardXYItemRenderer(StandardXYItemRenderer.LINES);
-			renderer.setSeriesPaint(0, AVAILABILITY_COLOR);
+			renderer.setSeriesPaint(0, ChartHelper.getColorForField(TimeDistributedConstants.AVAILABILITY));
 			renderer.setSeriesStroke(0, PredefinedStroke.LARGE_FRAMED);
 			plot.setRenderer(index, renderer);
 		}

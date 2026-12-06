@@ -24,6 +24,7 @@
 package com.microproject.ui.ribbon.backstage;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
@@ -56,6 +57,7 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 
 import com.microproject.application.RecentProjectStore;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.MarkupEscape;
 
 /**
@@ -244,11 +246,16 @@ public final class BackstageOpenPage extends JPanel {
 			String folder = MarkupEscape.escapeHtml(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
 			String date = DATE.format(Instant.ofEpochMilli(entry.lastOpened()).atZone(ZoneId.systemDefault()));
 			String modified = MarkupEscape.escapeHtml(label.apply("lastModified").replace("{0}", date));
+			String dimColor = toHex(FlatUiSupport.disabledForeground());
 			setText("<html><div style='line-height:1.2'><b>" + name + "</b></div>"
-					+ "<div style='color:#6e6e6e;font-size:0.85em'>" + folder + "</div>"
-					+ "<div style='color:#6e6e6e;font-size:0.85em'>" + modified + "</div></html>");
+					+ "<div style='color:" + dimColor + ";font-size:0.85em'>" + folder + "</div>"
+					+ "<div style='color:" + dimColor + ";font-size:0.85em'>" + modified + "</div></html>");
 			setToolTipText(entry.path().toString().replace('\\', '/'));
 			return this;
+		}
+
+		private static String toHex(Color color) {
+			return String.format("#%02X%02X%02X", color.getRed(), color.getGreen(), color.getBlue());
 		}
 	}
 

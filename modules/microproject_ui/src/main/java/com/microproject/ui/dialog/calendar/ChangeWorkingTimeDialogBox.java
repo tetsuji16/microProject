@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.calendar;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
@@ -257,8 +258,10 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	    sdCalendar=new CalendarView();
 
 	    unknownWorkingTime= new JRadioButton();
-	    notEditable = new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.NotEdiableMessage")); // html provides word wrap //$NON-NLS-1$
-	    caution = new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.ModificationMessage")); // html provides word wrap //$NON-NLS-1$
+	    String notEditableHtml = replaceFixedFontColors(Messages.getString("ChangeWorkingTimeDialogBox.NotEdiableMessage"));
+	    String cautionHtml = replaceFixedFontColors(Messages.getString("ChangeWorkingTimeDialogBox.ModificationMessage"));
+	    notEditable = new JLabel(notEditableHtml); // html provides word wrap //$NON-NLS-1$
+	    caution = new JLabel(cautionHtml); // html provides word wrap //$NON-NLS-1$
 
 	    // Calendar persistence still needs a dedicated save path here.
 	    notEditable.setVisible(false);
@@ -391,6 +394,22 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     	return editable;
 
 	}
+
+	/**
+	 * Replaces hardcoded <font color="blue"> and <font color="red"> in HTML messages
+	 * with theme-aware colors that are readable in both light and dark modes.
+	 */
+	private static String replaceFixedFontColors(String html) {
+		if (html == null) return null;
+		Color infoColor = FlatUiSupport.infoForeground();
+		Color errorColor = FlatUiSupport.errorForeground();
+		String infoHex = String.format("#%02X%02X%02X", infoColor.getRed(), infoColor.getGreen(), infoColor.getBlue());
+		String errorHex = String.format("#%02X%02X%02X", errorColor.getRed(), errorColor.getGreen(), errorColor.getBlue());
+		String result = html.replace("<font color=\"blue\">", "<font color=\"" + infoHex + "\">")
+			.replace("<font color=\"red\">", "<font color=\"" + errorHex + "\">");
+		return result;
+	}
+
 	private void setNewCalendar(WorkingCalendar cal) {
 		if (!stageCurrentCalendar()) {
 			calendarType.setSelectedItem(editedCalendar);

@@ -37,6 +37,7 @@ import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableCellRenderer;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -185,7 +186,9 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 				? getWidth() - insets.right - Math.min(textWidth, available) : insets.left;
 			int x1 = x0 + Math.min(textWidth, available);
 			int y = Math.min(getHeight() - 2, (getHeight() + metrics.getAscent() - metrics.getDescent()) / 2 + metrics.getDescent() + 1);
-			g2.setColor(diagnostic == Diagnostic.WARNING ? new Color(0xD1, 0x34, 0x38) : new Color(0x10, 0x7C, 0x10));
+			Color warningColor = FlatUiSupport.isDarkTheme() ? new Color(0xE8, 0x6C, 0x6C) : new Color(0xD1, 0x34, 0x38);
+			Color suggestionColor = FlatUiSupport.isDarkTheme() ? new Color(0x60, 0xB0, 0x60) : new Color(0x10, 0x7C, 0x10);
+			g2.setColor(diagnostic == Diagnostic.WARNING ? warningColor : suggestionColor);
 			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 			int[] xs = new int[Math.max(2, (x1 - x0) / 2 + 2)];
 			int[] ys = new int[xs.length];
