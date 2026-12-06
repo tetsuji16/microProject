@@ -23,12 +23,16 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Writes a parsed clipboard table into cells. A paste is validated first, through {@link SheetCellAccess#validate}
- * (parse and range checks only, so that pass cannot change anything), and applied second, inside one Undo unit.
+ * Writes a parsed clipboard table into cells. Every target cell is resolved to its task and field once, before
+ * any write (so an earlier write that hides or re-sorts rows cannot redirect a later one, #2057). The paste is
+ * validated first, through {@link SheetCellAccess#validate} (parse and range checks only, so that pass cannot
+ * change anything), and applied second, inside one Undo unit, to the same resolved targets.
  */
 public final class PasteValuesCommand {
 	private static final Logger logger = Logger.getLogger(PasteValuesCommand.class.getName());
@@ -39,81 +43,93 @@ public final class PasteValuesCommand {
 		boolean applying(java.util.function.BooleanSupplier pass);
 	}
 
+	/** One value aimed at one view cell, before it is resolved. */
+	private record Aim(String value, int viewRow, int viewColumn) { }
+
+	/** One value aimed at one resolved cell. */
+	private record Target(SheetCellResolver.Cell cell, String value) { }
+
 	private PasteValuesCommand() {
 	}
 
 	/** Pastes the table with its top-left value at the given view row and column. */
 	public static boolean pasteAt(SheetCellAccess access, Host host, String[][] values, int row0, int col0) {
-		return validateThenApply(host, validateOnly -> applyAt(access, values, row0, col0, validateOnly));
+		List<Aim> aims = new ArrayList<>();
+		for (int i = 0; i < values.length; i++)
+			for (int j = 0; j < values[i].length; j++)
+				aims.add(new Aim(values[i][j], row0 + i, col0 + j));
+		return pasteAims(access, host, aims);
 	}
 
 	/** Pastes into the selected view rows and columns, repeating or mapping the table over them. */
 	public static boolean pasteIntoSelection(SheetCellAccess access, Host host, String[][] values, int[] rows, int[] cols) {
-		return validateThenApply(host, validateOnly -> applyIntoSelection(access, values, rows, cols, validateOnly));
+		List<Aim> aims = selectionAims(values, rows, cols);
+		return aims != null && pasteAims(access, host, aims);
 	}
 
-	private static boolean validateThenApply(Host host, java.util.function.Predicate<Boolean> pass) {
-		if (!pass.test(true))
+	/** Maps the table onto the selection, or returns null when the table does not fit it. */
+	private static List<Aim> selectionAims(String[][] values, int[] rows, int[] cols) {
+		boolean single = values.length == 1 && values[0].length == 1;
+		boolean oneRow = values.length == 1 && values[0].length == cols.length;
+		boolean oneColumn = values[0].length == 1 && values.length == rows.length;
+		boolean whole = values.length == rows.length && values[0].length == cols.length;
+		if (!single && !oneRow && !oneColumn && !whole)
+			return null;
+		List<Aim> aims = new ArrayList<>();
+		for (int i = 0; i < rows.length; i++)
+			for (int j = 0; j < cols.length; j++) {
+				String value = single ? values[0][0] : oneRow ? values[0][j] : oneColumn ? values[i][0] : values[i][j];
+				aims.add(new Aim(value, rows[i], cols[j]));
+			}
+		return aims;
+	}
+
+	private static boolean pasteAims(SheetCellAccess access, Host host, List<Aim> aims) {
+		List<Target> targets = resolve(access, aims);
+		if (targets == null || !pass(access, targets, true))
 			return false;
-		return host.applying(() -> pass.test(false));
+		return host.applying(() -> pass(access, targets, false));
 	}
 
-	static boolean applyAt(SheetCellAccess access, String[][] values, int row0, int col0, boolean validateOnly) {
+	/** Resolves every aim to its task and field before the first write; null when any cell cannot take a paste. */
+	private static List<Target> resolve(SheetCellAccess access, List<Aim> aims) {
+		List<Target> targets = new ArrayList<>();
 		boolean ok = true;
-		for (int i = 0; i < values.length; i++)
-			for (int j = 0; j < values[i].length; j++)
-				ok &= setValueAt(access, values[i][j], row0 + i, col0 + j, validateOnly);
+		for (Aim aim : aims) {
+			try {
+				SheetCellResolver.Cell cell = access.resolve(aim.viewRow(), aim.viewColumn());
+				// Field.setValue deliberately treats a read-only target as a no-op rather
+				// than throwing.  A paste must not translate that no-op into a successful
+				// command (or an empty Undo edit), so check the same editability
+				// predicate used by normal cell editing, here, before any write.
+				if (cell == null || !access.isEditable(cell))
+					ok = false;
+				else
+					targets.add(new Target(cell, aim.value()));
+			} catch (Exception e) {
+				logger.log(Level.FINE, "Failed to resolve paste cell at row {0}, col {1}",
+					new Object[] { aim.viewRow(), aim.viewColumn() });
+				ok = false;
+			}
+		}
+		return ok ? targets : null;
+	}
+
+	/** Validates (never writes) or writes every resolved target; every target is tried, as the failure may be any. */
+	private static boolean pass(SheetCellAccess access, List<Target> targets, boolean validateOnly) {
+		boolean ok = true;
+		for (Target target : targets) {
+			try {
+				if (validateOnly)
+					access.validate(target.cell(), target.value());
+				else
+					access.setValue(target.cell(), target.value());
+			} catch (Exception e) {
+				logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}",
+					new Object[] { target.cell().viewRow(), target.cell().viewColumn() });
+				ok = false;
+			}
+		}
 		return ok;
-	}
-
-	static boolean applyIntoSelection(SheetCellAccess access, String[][] values, int[] rows, int[] cols, boolean validateOnly) {
-		boolean ok = true;
-		if (values.length == 1 && values[0].length == 1) {
-			for (int i = 0; i < rows.length; i++)
-				for (int j = 0; j < cols.length; j++)
-					ok &= setValueAt(access, values[0][0], rows[i], cols[j], validateOnly);
-			return ok;
-		}
-		if (values.length == 1 && values[0].length == cols.length) {
-			for (int i = 0; i < rows.length; i++)
-				for (int j = 0; j < cols.length; j++)
-					ok &= setValueAt(access, values[0][j], rows[i], cols[j], validateOnly);
-			return ok;
-		}
-		if (values[0].length == 1 && values.length == rows.length) {
-			for (int i = 0; i < rows.length; i++)
-				for (int j = 0; j < cols.length; j++)
-					ok &= setValueAt(access, values[i][0], rows[i], cols[j], validateOnly);
-			return ok;
-		}
-		if (values.length == rows.length && values[0].length == cols.length) {
-			for (int i = 0; i < rows.length; i++)
-				for (int j = 0; j < cols.length; j++)
-					ok &= setValueAt(access, values[i][j], rows[i], cols[j], validateOnly);
-			return ok;
-		}
-		return false;
-	}
-
-	private static boolean setValueAt(SheetCellAccess access, String value, int viewRow, int viewColumn, boolean validateOnly) {
-		try {
-			SheetCellResolver.Cell cell = access.resolve(viewRow, viewColumn);
-			if (cell == null)
-				return false;
-			// Field.setValue deliberately treats a read-only target as a no-op rather
-			// than throwing.  A paste must not translate that no-op into a successful
-			// command (or an empty Undo edit), so validate the same editability
-			// predicate used by normal cell editing before the validation pass.
-			if (!access.isEditable(cell))
-				return false;
-			if (validateOnly)
-				access.validate(cell, value);
-			else
-				access.setValue(cell, value);
-			return true;
-		} catch (Exception e) {
-			logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}", new Object[] { viewRow, viewColumn });
-			return false;
-		}
 	}
 }
