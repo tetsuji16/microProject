@@ -115,9 +115,19 @@ public final class SheetCellResolver implements SheetCellAccess {
 		model.validateValueAt(value, cell.modelRow(), cell.modelColumn());
 	}
 
-	/** Writes straight to the model; a parse or validation failure is thrown to the caller. */
+	/**
+	 * Writes straight to the model; a parse or validation failure is thrown to the caller. A task or other
+	 * existing row is written through its node, never through a row index an earlier write may have moved
+	 * (#1898, #2057). A blank row has no node to address yet, so it is re-resolved from its view position.
+	 */
 	@Override
 	public void setValue(Cell cell, Object value) {
-		model.setValueAt(value, cell.modelRow(), cell.modelColumn());
+		if (!cell.node().isVoid()) {
+			model.setValueForNode(cell.node(), cell.field(), value);
+			return;
+		}
+		Cell blank = resolve(cell.viewRow(), cell.viewColumn());
+		if (blank != null)
+			model.setValueAt(value, blank.modelRow(), blank.modelColumn());
 	}
 }
