@@ -75,6 +75,7 @@ class CalendarViewSettingsTest {
 		settings.setFitAsManyTasksAsPossible(true);
 		settings.setAutomaticLayout(false);
 		settings.setTaskListVisible(true);
+		settings.setGridlinesVisible(false);
 
 		CalendarViewSettings restored = new CalendarViewSettings();
 		restored.restoreSettings(settings.saveSettings());
@@ -90,6 +91,22 @@ class CalendarViewSettingsTest {
 		assertTrue(restored.isFitAsManyTasksAsPossible());
 		assertFalse(restored.isAutomaticLayout());
 		assertTrue(restored.isTaskListVisible());
+		assertFalse(restored.isGridlinesVisible());
+	}
+
+	@Test
+	void gridlinesDefaultIsVisibleAndSurvivesRoundTrip() {
+		CalendarViewSettings settings = new CalendarViewSettings();
+		assertTrue(settings.isGridlinesVisible(), "default is visible");
+
+		settings.setGridlinesVisible(false);
+		CalendarViewSettings restored = new CalendarViewSettings();
+		restored.restoreSettings(settings.saveSettings());
+		assertFalse(restored.isGridlinesVisible(), "hidden state survives round trip");
+
+		CalendarViewSettings restoredDefaults = new CalendarViewSettings();
+		restoredDefaults.restoreSettings("");
+		assertTrue(restoredDefaults.isGridlinesVisible(), "empty state restores default visible");
 	}
 
 	@Test
