@@ -331,6 +331,13 @@ subprojects {
     tasks.withType<Test>().matching { it.name == "test" }.configureEach {
         systemProperty("user.language", "en")
         systemProperty("user.country", "US")
+        // CI runs each OS in a different zone so offset-dependent date paths are exercised
+        // (issue #2094); -PtestTimeZone=Asia/Tokyo reproduces one locally.
+        providers.gradleProperty("testTimeZone").orNull?.let { zone ->
+            systemProperty("user.timezone", zone)
+            systemProperty("microproject.testTimeZone", zone)
+            inputs.property("testTimeZone", zone)
+        }
     }
 
 }
