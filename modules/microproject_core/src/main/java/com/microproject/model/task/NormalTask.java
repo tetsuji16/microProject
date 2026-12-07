@@ -221,7 +221,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public boolean isMilestone() {
 		return Duration.millis(getRawDuration()) == 0 || isMarkTaskAsMilestone();
 	}
+	/**
+	 * The percentage of an active local summary is derived, not an independent edit.
+	 * Manual scheduling owns its dates but does not change how progress is calculated.
+	 */
+	public boolean isPercentCompleteDerivedFromChildren() {
+		return isWbsParent() && !isInactiveTask() && !isExternal() && !isSubproject();
+	}
+
 	public double getPercentComplete() {
+		if (isPercentCompleteDerivedFromChildren())
+			return super.getPercentComplete();
 		if (importedPercentComplete != null)
 			return importedPercentComplete.doubleValue();
 		if (isZeroDuration()) { // special case for completion on milestones
