@@ -2098,10 +2098,29 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (addedGapLength < 0L) throw new IllegalStateException("Adding split provenance reduced task split coverage");
 		long updatedFinish = addedGapLength == 0L ? originalEnd : Math.addExact(originalEnd, addedGapLength);
 		applySplitIntervals(updated);
-		if (addedGapLength > 0L) getCurrentSchedule().setFinish(updatedFinish);
+		if (addedGapLength > 0L) {
+			// The gaps are wall-clock offsets, but a gap spanning a weekend delays the finish only by its
+			// working time; adding its calendar length would also add the weekend (#2172).
+			long addedWorkingGap = workingLength(updated) - workingLength(current);
+			long workingFinish = calendar.add(originalEnd, addedWorkingGap, true);
+			// Keep the wall-clock finish when it is the same working instant, so only a gap spanning
+			// non-working time changes the result.
+			if (calendar.compare(updatedFinish, workingFinish, false) != 0) updatedFinish = workingFinish;
+			getCurrentSchedule().setFinish(updatedFinish);
+		}
 		setDirty(true);
 		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
 
+	}
+
+	/** Working time covered by the gaps of a set, measured from the task start. */
+	private long workingLength(TaskSplitIntervalSet intervals) {
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		long start = getStart();
+		long total = 0L;
+		for (TaskSplitInterval gap : intervals.intervals())
+			total += calendar.compare(start + gap.endOffset(), start + gap.startOffset(), false);
+		return total;
 	}
 
 	public boolean clearLevelingGeneratedSplits(Object eventSource) {
