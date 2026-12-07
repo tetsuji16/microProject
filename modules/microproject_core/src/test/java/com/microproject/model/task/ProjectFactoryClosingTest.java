@@ -40,6 +40,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.Node;
@@ -97,7 +100,7 @@ class ProjectFactoryClosingTest {
 
 	@Test
 	void cancellingMppCloseSaveKeepsTheSourceAssociationAndDirtyState() {
-		Project project = localMppProject();
+		Project project = dirtyLocalProject("plan.mpp");
 		assertTrue(project.needsSaving(), "fixture must be savable and dirty before cancellation");
 
 		SaveOptions options = ProjectFactory.prepareLocalCloseSaveOptions(project, suggested -> {
@@ -112,7 +115,7 @@ class ProjectFactoryClosingTest {
 
 	@Test
 	void preparingMppCloseSaveKeepsTheSourceUntilTheWriteCompletes() {
-		Project project = localMppProject();
+		Project project = dirtyLocalProject("plan.mpp");
 		assertTrue(project.needsSaving(), "fixture must be savable and dirty before target selection");
 
 		SaveOptions options = ProjectFactory.prepareLocalCloseSaveOptions(project, suggested -> {
@@ -127,11 +130,32 @@ class ProjectFactoryClosingTest {
 		assertTrue(project.needsSaving(), "target selection must not clear dirty state before write success");
 	}
 
-	private static Project localMppProject() {
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = "plan.mpp")
+	void closeSaveDeclinesXlsxAndKeepsTheDirtyDocumentUntilMpoIsChosen(String source) {
+		Project project = dirtyLocalProject(source);
+		assertTrue(project.needsSaving());
+		assertNull(ProjectFactory.prepareLocalCloseSaveOptions(project, suggested -> {
+			assertEquals("plan.mpo", suggested);
+			return "plan.XLSX";
+		}), "an export-only destination must not queue a save or close");
+		assertEquals(source, project.getFileName());
+		assertTrue(project.needsSaving());
+		SaveOptions nativeSave = ProjectFactory.prepareLocalCloseSaveOptions(project, suggested -> "plan.mpo");
+		assertEquals("plan.mpo", nativeSave.getFileName());
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, nativeSave.getImporter());
+		assertFalse(nativeSave.isExportOnly());
+		assertEquals(source, project.getFileName());
+		assertTrue(project.needsSaving());
+	}
+
+	private static Project dirtyLocalProject(String source) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
-		Project project = Project.createProject(ResourcePool.createRourcePool("local MPP", undo), undo);
+		Project project = Project.createProject(ResourcePool.createRourcePool("local project", undo), undo);
 		project.setLocal(true);
-		project.setFileName("plan.mpp");
+		project.setName("plan");
+		if (source != null) project.setFileName(source);
 		project.createScriptedTask().setManuallyScheduled(true);
 		project.setGroupDirty(true);
 		return project;

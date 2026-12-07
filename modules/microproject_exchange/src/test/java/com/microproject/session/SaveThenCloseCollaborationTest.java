@@ -4,14 +4,18 @@
  *******************************************************************************/
 package com.microproject.session;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.EventQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -25,20 +29,28 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.LinkedSubprojectPathPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
+import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
 import com.microproject.util.UiDispatcher;
+import com.microproject.util.UiServices;
 
 /** Issue #967: the route the reporter uses, a real save from the close prompt, leaves only the project file. */
 class SaveThenCloseCollaborationTest {
@@ -107,6 +119,169 @@ class SaveThenCloseCollaborationTest {
 		assertNull(project.getCollaborationSession());
 	}
 
+	@ParameterizedTest
+	@CsvSource({"child.xlsx,true,false", "child.xlsx,false,false", "child.mpp,true,false", "child.mpp,false,false",
+		"child.mpo,false,true"})
+	void nonpersistentDirtyLinkedTargetPreventsClose(String childName, boolean dirtyMaster, boolean extracted) throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		Path masterFile = folder.resolve("master.mpo");
+		save(master, masterFile);
+		byte[] beforeMaster = Files.readAllBytes(masterFile);
+		Project child = namedLocalProject("linked import");
+		Path childFolder = extracted ? Files.createDirectory(folder.resolve("embedded")) : folder;
+		Path childFile = childFolder.resolve(childName);
+		Files.writeString(childFile, "unchanged source bytes");
+		child.setFileName(childFile.toString());
+		linkInPortfolio(factory, master, child);
+		child.createScriptedTask().setManuallyScheduled(true);
+		child.setGroupDirty(true);
+		master.setDirty(dirtyMaster);
+		master.setGroupDirty(dirtyMaster);
+		assertEquals(dirtyMaster, master.needsSaving());
+		assertTrue(child.needsSaving());
+
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new ArrayList<>();
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		UiServices.FileChooserProvider oldChooser = UiServices.getFileChooserProvider();
+		AtomicInteger secondaryChoosers = new AtomicInteger();
+		if (extracted) LinkedSubprojectPathPolicy.trustExtractionFolder(childFolder.toString());
+		try {
+			UiServices.setFileChooserProvider((saving, suggested, parent) -> {
+				secondaryChoosers.incrementAndGet();
+				return null; // Cancelling must not silently skip a member and close the rest.
+			});
+			assertNull(factory.getRemoveProjectJob(master, true, true, false),
+				"an unpersistable dirty linked child must prevent constructing the whole close job");
+		} finally {
+			UiServices.setFileChooserProvider(oldChooser);
+			if (extracted) LinkedSubprojectPathPolicy.forgetExtractionFolder(childFolder.toString());
+		}
+
+		assertEquals(1, prompts.get());
+		assertEquals(0, secondaryChoosers.get(), "the child needs its own explicit Save As to retarget the link");
+		assertEquals(List.of(Messages.format("Message.closeSaveNeedsNativeTarget", childName)), warnings);
+		assertEquals(dirtyMaster, master.needsSaving());
+		assertTrue(child.needsSaving());
+		assertEquals(childFile.toString(), child.getFileName());
+		assertEquals(masterFile.toString(), master.getFileName());
+		assertTrue(Arrays.equals(beforeMaster, Files.readAllBytes(masterFile)));
+		assertEquals("unchanged source bytes", Files.readString(childFile));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"true,false", "false,true"})
+	void closeSaveAsRefusesALinkedChildTarget(boolean dirtyChild, boolean alias) throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		master.setMaster(true);
+		Path masterFile = folder.resolve("master.mpp");
+		Files.writeString(masterFile, "original master source bytes");
+		master.setFileName(masterFile.toString());
+		Project child = namedLocalProject("child");
+		Path childFile = folder.resolve("child.mpo");
+		save(child, childFile);
+		byte[] original = Files.readAllBytes(childFile);
+		linkInPortfolio(factory, master, child);
+		if (dirtyChild) child.createScriptedTask().setName("unsaved child edit");
+		child.setDirty(dirtyChild);
+		child.setGroupDirty(dirtyChild);
+		master.setGroupDirty(true);
+		Path chosen = alias ? Files.createDirectory(folder.resolve("alias")).resolve("../child.mpo") : childFile;
+		assertTrue(Files.isSameFile(childFile, chosen));
+
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new ArrayList<>();
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		UiServices.FileChooserProvider oldChooser = UiServices.getFileChooserProvider();
+		try {
+			// Equivalent to confirming replacement in the Save As picker.
+			UiServices.setFileChooserProvider((saving, suggested, parent) -> chosen.toString());
+			assertNull(factory.getRemoveProjectJob(master, true, true, false),
+				"the root must not overwrite a linked destination, even after chooser confirmation");
+		} finally {
+			UiServices.setFileChooserProvider(oldChooser);
+		}
+
+		assertEquals(1, prompts.get());
+		assertEquals(List.of(Messages.format("Message.closeSaveTargetsLinkedProject", "child.mpo")), warnings);
+		assertArrayEquals(original, Files.readAllBytes(childFile));
+		assertEquals("original master source bytes", Files.readString(masterFile));
+		assertEquals(dirtyChild, child.needsSaving());
+		assertTrue(master.needsSaving());
+		assertSame(master, factory.findFromId(master.getUniqueId()));
+		assertSame(child, factory.findFromId(child.getUniqueId()));
+	}
+
+	@Test
+	void closingCleanReadOnlyMasterSavesOnlyTheDirtyMpoChild() throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		master.setMaster(true);
+		Path masterFile = folder.resolve("master.mpo");
+		master.setFileName(masterFile.toString());
+		Project child = namedLocalProject("child");
+		Path childFile = folder.resolve("child.mpo");
+		save(child, childFile);
+		byte[] beforeChild = Files.readAllBytes(childFile);
+		linkInPortfolio(factory, master, child);
+		save(master, masterFile);
+		byte[] beforeMaster = Files.readAllBytes(masterFile);
+		child.createScriptedTask().setName("A child edit must survive the close");
+		child.setGroupDirty(true);
+		master.setDirty(false);
+		master.setGroupDirty(false);
+		master.setReadOnly(true);
+		assertFalse(master.needsSaving());
+		assertTrue(child.needsSaving());
+
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new ArrayList<>();
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		Job close = factory.getRemoveProjectJob(master, true, true, false);
+		assertNotNull(close, "the dirty child already has its own writable MPO target");
+		CountDownLatch completed = new CountDownLatch(1);
+		close.addCompletionRunnable(completed::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(close);
+		assertTrue(completed.await(15, TimeUnit.SECONDS), "close did not finish");
+		assertNull(close.getFailureException());
+
+		assertEquals(1, prompts.get(), "a dirty child still needs a save prompt");
+		assertTrue(warnings.isEmpty());
+		assertArrayEquals(beforeMaster, Files.readAllBytes(masterFile), "clean read-only master must not be rewritten");
+		assertFalse(Arrays.equals(beforeChild, Files.readAllBytes(childFile)));
+		assertEquals(childFile.toString(), child.getFileName());
+		assertFalse(child.needsSaving());
+		assertNull(factory.findFromId(master.getUniqueId()));
+		assertNull(factory.findFromId(child.getUniqueId()));
+	}
+
+	private static void linkInPortfolio(ProjectFactory factory, Project master, Project child) {
+		DefaultSubProj subproject = new DefaultSubProj(master, child.getUniqueId());
+		Node reference = NodeFactory.getInstance().createNode(subproject);
+		master.addToDefaultOutline(null, reference);
+		factory.addProject(master, false, false);
+		factory.addProject(child, false, false);
+		factory.getPortfolio().addSubproject(child, master, master);
+		assertSame(master, ((Node) factory.getPortfolio().getNodeModel().search(child).getParent()).getImpl());
+		master.getSubprojectHandler().addSubproject(child, reference, true, false);
+	}
+
+	private static Project namedLocalProject(String name) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		project.setName(name);
+		project.setLocal(true);
+		return project;
+	}
+
 	private static void save(Project project, Path destination) throws Exception {
 		CountDownLatch saved = new CountDownLatch(1);
 		SaveOptions options = new SaveOptions();
@@ -128,12 +303,18 @@ class SaveThenCloseCollaborationTest {
 
 	private static final class AnsweringYes implements AlertPresenter {
 		private final AtomicInteger prompts;
+		private final List<Object> warnings;
 
 		AnsweringYes(AtomicInteger prompts) {
-			this.prompts = prompts;
+			this(prompts, new ArrayList<>());
 		}
 
-		@Override public void warn(Object message, Object parent) { }
+		AnsweringYes(AtomicInteger prompts, List<Object> warnings) {
+			this.prompts = prompts;
+			this.warnings = warnings;
+		}
+
+		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { }
 		@Override public int confirmYesNo(Object message) { return Alert.YES_OPTION; }
 		@Override public int confirm(Object message) {

@@ -83,7 +83,6 @@ public final class ProjectDocumentWorkflow {
 		SaveOptions options = new SaveOptions();
 		options.setLocal(local);
 		options.setSaveAs(saveAs);
-		options.setFileName(requestedFileName);
 		ProjectFilePolicies.configureSaveOptions(options, requestedFileName);
 		final boolean exportOnly = options.isExportOnly();
 		if (callbacks != null) {
