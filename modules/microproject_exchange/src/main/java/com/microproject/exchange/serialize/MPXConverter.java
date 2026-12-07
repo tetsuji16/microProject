@@ -86,6 +86,7 @@ import com.microproject.model.calendar.RecurringCalendarException;
 import com.microproject.exchange.mpx.converter.MpxCalendarRecurrenceConverter;
 import com.microproject.core.time.TimeUtil;
 import com.microproject.exchange.mpx.converter.MpxCalendarDateConverter;
+import com.microproject.exchange.mpx.converter.MpxDates;
 import com.microproject.exchange.mpx.converter.MpxResourceAvailabilityConverter;
 import com.microproject.exchange.mpx.converter.MpxUtils;
 import com.microproject.model.resource.ResourceImpl;
@@ -436,10 +437,10 @@ public class MPXConverter {
 			Assignment baselineAssignment = assignment.getBaselineAssignment(Integer.valueOf(snapshotId), false);
 			if (baseline == null && baselineAssignment == null)
 				continue;
-			java.time.LocalDateTime baselineStart = baseline == null || baseline.start() == null ? null
-				: toMpxDate(baseline.start().longValue());
-			java.time.LocalDateTime baselineFinish = baseline == null || baseline.finish() == null ? null
-				: toMpxDate(baseline.finish().longValue());
+			java.time.LocalDateTime baselineStart = baseline == null ? null
+				: MpxDates.fromModelWallTime(baseline.start());
+			java.time.LocalDateTime baselineFinish = baseline == null ? null
+				: MpxDates.fromModelWallTime(baseline.finish());
 			org.mpxj.Duration baselineWork = baseline == null || baseline.work() == null
 				? null : toMPXDuration(baseline.work().longValue(), defaults);
 			if (snapshotId == 0) {
