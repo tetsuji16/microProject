@@ -244,9 +244,10 @@ public class CalendarDialogBox extends AbstractDialog{
     		
     	}
 
-	static void applyFormToDefault(CalendarDialogBox.Form form) {
-		form.copyToOption(CalendarOption.getDefaultInstance());
-	}
+		static void applyFormToDefault(CalendarDialogBox.Form form) {
+			form.copyToOption(CalendarOption.getDefaultInstance());
+			CalendarOption.saveDefaults();
+		}
  
     
     	protected boolean bind(boolean get) {

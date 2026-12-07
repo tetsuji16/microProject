@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.options;
 import java.util.GregorianCalendar;
+import java.util.prefs.Preferences;
 
 import org.apache.commons.lang3.builder.ToStringBuilder;
 
@@ -40,19 +41,16 @@ public class CalendarOption implements java.io.Serializable{
 	private static final long serialVersionUID = -6714103946319228798L;
 	private static CalendarOption instance = null;
 	private static CalendarOption defaultInstance = null;
+	private static final Preferences STORE = Preferences.userNodeForPackage(CalendarOption.class).node("calendar");
 	private boolean showTimeInDates = false;
-	
+
 	public final boolean isAddedCalendarTimeIsNonStop() {
 		return addedCalendarTimeIsNonStop;
 	}
 	public final void setAddedCalendarTimeIsNonStop(boolean addedCalendarTimeIsNonStop) {
 		this.addedCalendarTimeIsNonStop = addedCalendarTimeIsNonStop;
 	}
-	public static CalendarOption getInstance() {
-		if (instance == null)
-			instance = new CalendarOption();
-		return instance;
-	}
+
 	public static CalendarOption getNewInstance() {
 		return new CalendarOption();
 	}
@@ -72,11 +70,6 @@ public class CalendarOption implements java.io.Serializable{
 		copy.defaultDuration = defaultDuration;
 		copy.addedCalendarTimeIsNonStop = addedCalendarTimeIsNonStop;
 		return copy;
-	}
-	public static CalendarOption getDefaultInstance() {
-		if (defaultInstance == null)
-			defaultInstance = new CalendarOption();
-		return defaultInstance;
 	}
 	// allow setting of options so that default options can be toggled on and off for import export
 	public static final void setInstance(CalendarOption instance) {
@@ -288,5 +281,109 @@ public class CalendarOption implements java.io.Serializable{
 		defaultEndTime.set(GregorianCalendar.MINUTE, 0);
 		defaultEndTime.set(GregorianCalendar.SECOND, 0);
 		defaultEndTime.set(GregorianCalendar.MILLISECOND, 0);
+	}
+
+	/**
+	 * Applies hardcoded default values to this instance.
+	 * Used for initial creation and for test reset.
+	 */
+	private void applyHardcodedDefaults() {
+		weekStartsOn = GregorianCalendar.SUNDAY;
+		fiscalYearStartsIn = GregorianCalendar.JANUARY;
+		defaultStartHour = 8;
+		defaultEndHour = 17;
+		hoursPerDay = 8.0D;
+		hoursPerWeek = 40.0D;
+		daysPerMonth = 20.0D;
+		addedCalendarTimeIsNonStop = false;
+		showTimeInDates = false;
+		syncDefaultStartTime();
+		syncDefaultEndTime();
+		defaultDuration = Duration.setAsEstimated((long) (WorkCalendar.MILLIS_IN_HOUR * hoursPerDay), true);
+	}
+
+	/**
+	 * Loads saved default values from Preferences into the given instance.
+	 * If no saved values exist, applies hardcoded defaults.
+	 */
+	private static void loadDefaults(CalendarOption target) {
+		if (STORE.get("calendarDefaultsSaved", "false").equals("true")) {
+			target.weekStartsOn = STORE.getInt("weekStartsOn", GregorianCalendar.SUNDAY);
+			target.fiscalYearStartsIn = STORE.getInt("fiscalYearStartsIn", GregorianCalendar.JANUARY);
+			target.defaultStartHour = STORE.getInt("defaultStartHour", 8);
+			target.defaultEndHour = STORE.getInt("defaultEndHour", 17);
+			target.hoursPerDay = STORE.getDouble("hoursPerDay", 8.0D);
+			target.hoursPerWeek = STORE.getDouble("hoursPerWeek", 40.0D);
+			target.daysPerMonth = STORE.getDouble("daysPerMonth", 20.0D);
+			target.addedCalendarTimeIsNonStop = STORE.getBoolean("addedCalendarTimeIsNonStop", false);
+			target.showTimeInDates = STORE.getBoolean("showTimeInDates", false);
+			target.syncDefaultStartTime();
+			target.syncDefaultEndTime();
+			target.defaultDuration = Duration.setAsEstimated((long) (WorkCalendar.MILLIS_IN_HOUR * target.hoursPerDay), true);
+		} else {
+			target.applyHardcodedDefaults();
+		}
+	}
+
+	/**
+	 * Saves the current default instance values to Preferences.
+	 */
+	public static void saveDefaults() {
+		CalendarOption defaults = getDefaultInstance();
+		STORE.putInt("weekStartsOn", defaults.weekStartsOn);
+		STORE.putInt("fiscalYearStartsIn", defaults.fiscalYearStartsIn);
+		STORE.putInt("defaultStartHour", defaults.defaultStartHour);
+		STORE.putInt("defaultEndHour", defaults.defaultEndHour);
+		STORE.putDouble("hoursPerDay", defaults.hoursPerDay);
+		STORE.putDouble("hoursPerWeek", defaults.hoursPerWeek);
+		STORE.putDouble("daysPerMonth", defaults.daysPerMonth);
+		STORE.putBoolean("addedCalendarTimeIsNonStop", defaults.addedCalendarTimeIsNonStop);
+		STORE.putBoolean("showTimeInDates", defaults.showTimeInDates);
+		STORE.put("calendarDefaultsSaved", "true");
+	}
+
+	/**
+	 * Resets the default instance to hardcoded defaults and clears saved preferences.
+	 * For testing purposes.
+	 */
+	public static void resetToHardcodedDefaults() {
+		if (defaultInstance != null) {
+			defaultInstance.applyHardcodedDefaults();
+		}
+		if (instance != null) {
+			instance.applyHardcodedDefaults();
+		}
+		STORE.remove("weekStartsOn");
+		STORE.remove("fiscalYearStartsIn");
+		STORE.remove("defaultStartHour");
+		STORE.remove("defaultEndHour");
+		STORE.remove("hoursPerDay");
+		STORE.remove("hoursPerWeek");
+		STORE.remove("daysPerMonth");
+		STORE.remove("addedCalendarTimeIsNonStop");
+		STORE.remove("showTimeInDates");
+		STORE.remove("calendarDefaultsSaved");
+	}
+
+	/** Resets the static instances for testing. */
+	static void resetInstances() {
+		defaultInstance = null;
+		instance = null;
+	}
+
+	public static CalendarOption getDefaultInstance() {
+		if (defaultInstance == null) {
+			defaultInstance = new CalendarOption();
+			loadDefaults(defaultInstance);
+		}
+		return defaultInstance;
+	}
+
+	public static CalendarOption getInstance() {
+		if (instance == null) {
+			instance = new CalendarOption();
+			loadDefaults(instance);
+		}
+		return instance;
 	}
 }

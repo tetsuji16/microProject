@@ -500,7 +500,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		hasKey =new HasKeyImpl(local,this);
 		setWorkCalendar(CalendarService.getInstance().getDefaultInstance());
 
-		start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+		start = CalendarOption.getDefaultInstance().makeValidStart(DateTime.midnightToday(), true);
 		start = getEffectiveWorkCalendar().adjustInsideCalendar(start,false);
 		end = start;
 		calendarOption = CalendarOption.getDefaultInstance();
