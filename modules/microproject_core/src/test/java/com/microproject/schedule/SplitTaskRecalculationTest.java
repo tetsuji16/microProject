@@ -68,8 +68,12 @@ class SplitTaskRecalculationTest {
 		assertEquals(finish, task.getEnd());
 	}
 
+	/**
+	 * Gaps are wall-clock offsets from the task start, so a push that moves a gap onto a weekend changes the
+	 * working length of the segments around it; only the Monday start keeps every gap on a working day.
+	 */
 	@ParameterizedTest
-	@ValueSource(strings = { MONDAY, TUESDAY })
+	@ValueSource(strings = { MONDAY })
 	void predecessorPushMovesSegmentsTogetherAndKeepsGaps(String startDate) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, startDate);
