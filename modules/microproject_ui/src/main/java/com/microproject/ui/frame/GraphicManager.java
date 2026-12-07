@@ -4822,6 +4822,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
 							addProjectFrame(loadedProject);
 						initializeCollaboration(loadedProject);
+						if (!merge)
+							ProjectLoadWorkflow.warnIfWorkingTimeCrossesMidnight(fileName);
 					}
 					if (afterLoad != null)
 						afterLoad.accept(arg0);

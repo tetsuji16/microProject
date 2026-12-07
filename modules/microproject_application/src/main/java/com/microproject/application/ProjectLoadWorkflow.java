@@ -29,12 +29,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ResourceBundle;
+import java.util.function.Consumer;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import com.microproject.collaboration.CollaborationMetadataStore;
+import com.microproject.exchange.MidnightCrossingCalendars;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
+import com.microproject.util.Alert;
 
 public final class ProjectLoadWorkflow {
 	private ProjectLoadWorkflow() {
@@ -78,5 +82,23 @@ public final class ProjectLoadWorkflow {
 		} catch (IOException exception) {
 			return exception;
 		}
+	}
+
+	/**
+	 * Warns once after a standalone open when the file's calendars have working
+	 * times that cross midnight. The project itself is never changed.
+	 *
+	 * @return whether a warning was shown
+	 */
+	public static boolean warnIfWorkingTimeCrossesMidnight(String fileName) {
+		return warnIfWorkingTimeCrossesMidnight(fileName, Alert::warn);
+	}
+
+	static boolean warnIfWorkingTimeCrossesMidnight(String fileName, Consumer<String> warning) {
+		if (!MidnightCrossingCalendars.isPresentIn(fileName))
+			return false;
+		warning.accept(ResourceBundle.getBundle("com.microproject.application.loadwarnings")
+			.getString("midnightCalendar.warning"));
+		return true;
 	}
 }
