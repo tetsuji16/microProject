@@ -5,12 +5,14 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -19,9 +21,11 @@ import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -42,6 +46,8 @@ import com.microproject.options.CalendarOption;
  */
 class CcpmSampleWorkingTimeTest {
 
+	private static final String HISTORY_SAMPLE = "CCPM 標準システム導入 20タスク（履歴付き）.mpo";
+
 	private CalendarOption previousOptions;
 
 	@BeforeEach
@@ -59,8 +65,21 @@ class CcpmSampleWorkingTimeTest {
 			"CCPM path comparison English.mpo",
 			"CCPM path comparison 日本語.mpo",
 			"CCPM 標準システム導入 20タスク.mpo",
-			"CCPM 標準システム導入 20タスク（履歴付き）.mpo",
+			HISTORY_SAMPLE,
 			"CCPM sample English.mpo");
+	}
+
+	@Test
+	void downloadableHistoryZipContainsTheSameMpoAsTheStandaloneSample() throws Exception {
+		byte[] standalone = Files.readAllBytes(findSample(HISTORY_SAMPLE).toPath());
+		try (ZipFile archive = new ZipFile(findSample("CCPM-history-sample.zip"))) {
+			assertEquals(1, archive.size(), "The download must contain just the walkthrough MPO");
+			var entry = archive.getEntry(HISTORY_SAMPLE);
+			assertNotNull(entry, "Keep the existing MPO filename inside the ZIP");
+			try (var input = archive.getInputStream(entry)) {
+				assertArrayEquals(standalone, input.readAllBytes(), "The guide downloads must match");
+			}
+		}
 	}
 
 	private static final LocalDate TYPED_START = LocalDate.of(2026, 8, 26); // Wednesday
