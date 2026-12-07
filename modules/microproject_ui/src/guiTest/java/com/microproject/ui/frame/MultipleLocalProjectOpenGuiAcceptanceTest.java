@@ -444,6 +444,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		firstFile = fixtureDirectory.resolve("alpha.mpo");
 		secondFile = fixtureDirectory.resolve("beta.mpo");
 		Path missing = fixtureDirectory.resolve("missing.mpo");
+		String malformedPath = fixtureDirectory.resolve("invalid-path") + "\0.mpo";
 		Path invalid = fixtureDirectory.resolve("cannot-import.xml");
 		Files.writeString(invalid, "not project XML");
 		writeProject(firstFile, "Alpha before errors");
@@ -470,14 +471,15 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 				window.setSize(1020, 620);
 				window.setVisible(true);
 				manager.openLocalProjectsSequentially(new String[] {firstFile.toString(), missing.toString(),
-					invalid.toString(), secondFile.toString()});
+					malformedPath, invalid.toString(), secondFile.toString()});
 			});
-			GuiAcceptanceSupport.await(() -> errors.size() >= 2 && manager.findFrameForProjectFile(secondFile.toString()) != null,
-				"the queue did not open the last valid file after both failed requests");
+			GuiAcceptanceSupport.await(() -> errors.size() >= 3 && manager.findFrameForProjectFile(secondFile.toString()) != null,
+				"the queue did not open the last valid file after the failed requests");
 			SwingUtilities.invokeAndWait(() -> {
-				assertEquals(2, errors.size(), errors.toString());
+				assertEquals(3, errors.size(), errors.toString());
 				assertTrue(errors.get(0).contains(missing.toString()), errors.toString());
-				assertTrue(errors.get(1).contains(invalid.toString()), errors.toString());
+				assertTrue(errors.get(1).contains(malformedPath), errors.toString());
+				assertTrue(errors.get(2).contains(invalid.toString()), errors.toString());
 				assertEquals(List.of(firstFile.toString(), secondFile.toString()), openedFileNames(manager.getFrameManager()));
 			});
 		} finally {
