@@ -110,6 +110,39 @@ class CalendarViewSettingsTest {
 	}
 
 	@Test
+	void savedDefaultsResetGridlinesOnAnAlreadyUsedEmbeddedCalendar() {
+		JPanel content = new JPanel();
+		DockableProjectToolView view = new DockableProjectToolView(null,
+			MenuActionConstants.ACTION_CALENDAR_VIEW, content);
+		var legacy = view.createWorkspace(0); // No provider means no saved settings, not defaults.
+
+		CalendarViewSettings settings = new CalendarViewSettings();
+		AtomicBoolean refreshed = new AtomicBoolean();
+		content.putClientProperty(ViewSettingsState.PROPERTY, settings);
+		content.putClientProperty(ViewSettingsState.REFRESH_PROPERTY, (Runnable) () -> refreshed.set(true));
+		assertEquals("", settings.saveSettings(), "all defaults are explicitly saved as empty text");
+		var defaults = view.createWorkspace(0);
+
+		settings.setGridlinesVisible(false);
+		settings.setRowHeight(190);
+		var hidden = view.createWorkspace(0);
+		view.restoreWorkspace(legacy, 0);
+		assertFalse(settings.isGridlinesVisible(), "an old workspace with no settings must not reset the view");
+		assertFalse(refreshed.get());
+
+		view.restoreWorkspace(defaults, 0);
+		assertTrue(settings.isGridlinesVisible(), "restoring visible/default settings must unhide the grid");
+		assertEquals(CalendarViewSettings.DEFAULT_ROW_HEIGHT, settings.getRowHeight());
+		assertTrue(refreshed.get(), "the cached embedded calendar must repaint its restored settings");
+
+		refreshed.set(false);
+		view.restoreWorkspace(hidden, 0);
+		assertFalse(settings.isGridlinesVisible(), "restoring an explicit hidden state must still work");
+		assertEquals(190, settings.getRowHeight());
+		assertTrue(refreshed.get());
+	}
+
+	@Test
 	void embeddedStateIsSavedAndRestoredByTheSharedWorkspaceView() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("calendar-settings", undo), undo);

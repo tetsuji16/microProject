@@ -84,6 +84,10 @@ private boolean gridlinesVisible = true;
 	public boolean isGridlinesVisible() { return gridlinesVisible; }
 	public void setGridlinesVisible(boolean value) { gridlinesVisible = value; }
 
+	/** An empty Calendar snapshot is an explicit return to all defaults, including visible gridlines. */
+	@Override
+	public boolean restoresEmptyWorkspaceSettings() { return true; }
+
 	@Override
 	public String saveSettings() {
 		Properties p = new Properties();
