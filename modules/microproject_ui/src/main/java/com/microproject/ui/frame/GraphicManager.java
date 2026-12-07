@@ -880,6 +880,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project) {
+		initializeCollaboration(project, true);
+	}
+
+	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
 		if (project == null) {
 			return;
 		}
@@ -889,7 +893,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		if (project.getCollaborationSession() != null) {
 			DocumentFrame frame = getFrameForProject(project);
-			if (frame != null && project.getCollaborationWorkspace() != null) {
+			if (restoreSavedWorkspace && frame != null && project.getCollaborationWorkspace() != null) {
 				frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
 				project.setCollaborationWorkspace(null);
 			}
@@ -907,7 +911,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				}
 			});
 			project.setCollaborationSession(session);
-			project.setCollaborationWorkspace(session.loadWorkspace());
+			project.setCollaborationWorkspace(restoreSavedWorkspace ? session.loadWorkspace() : null);
 			session.start();
 		} catch (RuntimeException e) {
 			logger.log(java.util.logging.Level.WARNING, "Collaboration could not be initialized for " + fileName, e);
@@ -920,7 +924,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame != null && session.hasWorkspaceConflictNotice()) {
 			frame.statusBar.setMessage(WORKSPACE_CONFLICT_STATUS);
 		}
-		if (frame != null && project.getCollaborationWorkspace() != null) {
+		if (restoreSavedWorkspace && frame != null && project.getCollaborationWorkspace() != null) {
 			frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
 			project.setCollaborationWorkspace(null);
 		}
@@ -4899,9 +4903,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					if (fileNameChanged && savedProject.getCollaborationSession() != null) {
 						savedProject.getCollaborationSession().stop();
 						savedProject.setCollaborationSession(null);
-						initializeCollaboration(savedProject);
 					}
-					if (collaborationEnabled && savedProject.getCollaborationSession() != null) {
+					if (savedProject.getCollaborationSession() == null && getFrameForProject(savedProject) != null) {
+						// The first native save has no session yet. Keep the current view; an
+						// overwritten Save As destination may have a stale per-user workspace.
+						initializeCollaboration(savedProject, false);
+					}
+					if (savedProject.getCollaborationSession() != null) {
 						savedProject.getCollaborationSession().afterSave();
 						persistCollaborationWorkspace(savedProject);
 					}

@@ -25,18 +25,37 @@ package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.junit.jupiter.api.Test;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JPanel;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.collaboration.CollaborationSession;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.task.Project;
 import com.microproject.node.ProjectSummaryRow;
+import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.dialog.CalendarViewSettings;
+import com.microproject.ui.dialog.ViewSettingsState;
+import com.microproject.ui.frame.workspace.DefaultFrameManager;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
+import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.workspace.SavableToWorkspace;
@@ -352,6 +371,169 @@ class SheetFormatStateTest {
 					"returning to the view must restore the project summary row from its workspace");
 			});
 		}
+	}
+
+	@Test
+	void allFourUsageSheetsStartFromTheConfiguredGridlinesPreference() throws Exception {
+		for (boolean visible : new boolean[] { false, true }) {
+			try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+				HeadlessDocumentFixture.onEdt(() -> {
+					fx.manager.preferences = rowLinesPreference(visible);
+					for (UsageDetailView view : usageViews(fx.frame)) {
+						assertEquals(visible, view.isSpreadsheetGridVisible(), view.getViewName());
+						assertEquals(visible, view.getSpreadSheet().isGridVisible(), view.getViewName());
+					}
+				});
+			}
+		}
+	}
+
+	@Test
+	void savedUsageAndCalendarWorkspaceSurvivesAnIntermediateMpoSessionThatOnlyOpensGantt(@TempDir Path temp)
+			throws Exception {
+		Path mpo = temp.resolve("usage-gridlines.mpo");
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+			WorkspaceSetting first = snapshotUsageWorkspace(fx);
+			try (var output = Files.newOutputStream(mpo)) {
+				assertTrue(new MpoFileImporter().saveProject(fx.project, output));
+			}
+			assertTrue(new CollaborationSession(fx.project, mpo.toString(), "gridlines-user").saveWorkspace(first));
+
+			Project intermediate = readMpo(mpo);
+			CollaborationSession middleSession = new CollaborationSession(intermediate, mpo.toString(), "gridlines-user");
+			WorkspaceSetting fromDisk = middleSession.loadWorkspace();
+			assertNotNull(fromDisk, "the intermediate window must load the persisted workspace");
+			AtomicReference<WorkspaceSetting> middle = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame frame = reopenFrame(intermediate, fromDisk);
+				assertEquals(MenuActionConstants.ACTION_GANTT, frame.getTopViewId());
+				assertNull(frame.taskUsageDetailView, "do not instantiate a saved usage view in this session");
+				assertNull(frame.resourceUsageDetailView);
+				assertNull(frame.taskUsageView);
+				assertNull(frame.resourceUsageView);
+				assertNull(frame.getEmbeddedCalendarDialog());
+				middle.set(frame.createWorkspace(SavableToWorkspace.VIEW));
+			});
+			assertTrue(middleSession.saveWorkspace(middle.get()));
+
+			Project reopened = readMpo(mpo);
+			WorkspaceSetting afterResave = new CollaborationSession(reopened, mpo.toString(), "gridlines-user").loadWorkspace();
+			assertNotNull(afterResave, "the final window must load the workspace from disk again");
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame frame = reopenFrame(reopened, afterResave);
+				UsageDetailView taskTop = frame.getTaskUsageDetailView();
+				UsageDetailView taskSplit = frame.getTaskUsageView();
+				UsageDetailView resourceSplit = frame.getResourceUsageView();
+				frame.getGraphicManager().preferences = rowLinesPreference(false);
+				UsageDetailView resourceTop = frame.getResourceUsageDetailView();
+				assertFalse(taskTop.isSpreadsheetGridVisible(), "hidden task usage top view was lost");
+				assertTrue(resourceTop.isSpreadsheetGridVisible(), "a pre-gridlines workspace still defaults to visible");
+				assertTrue(taskSplit.isSpreadsheetGridVisible(), "the independent task usage split setting changed");
+				assertFalse(resourceSplit.isSpreadsheetGridVisible(), "hidden resource usage split view was lost");
+				CalendarViewSettings calendar = new CalendarViewSettings();
+				WorkspaceSetting calendarWorkspace = (WorkspaceSetting) ((DocumentFrame.Workspace) afterResave)
+						.getViews().get(MenuActionConstants.ACTION_CALENDAR_VIEW);
+				assertNotNull(calendarWorkspace, "the dormant Calendar snapshot must still be in the reopened workspace");
+				calendarProvider(reopened, calendar).restoreWorkspace(calendarWorkspace, SavableToWorkspace.VIEW);
+				assertEquals(237, calendar.getRowHeight(), "the Calendar provider reads the retained snapshot");
+				for (UsageDetailView view : List.of(taskTop, resourceTop, taskSplit, resourceSplit)) {
+					assertEquals(view.isSpreadsheetGridVisible(), view.getSpreadSheet().isGridVisible(), view.getViewName());
+				}
+			});
+		}
+	}
+
+	@Test
+	void splitUsageGridlinesPopupTargetsOnlyTheContainingSheet() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.manager.preferences = rowLinesPreference(true);
+				fx.frame.getGanttView().setSpreadsheetGridVisible(true);
+				fx.frame.activateView(MenuActionConstants.ACTION_TASK_USAGE);
+				UsageDetailView task = (UsageDetailView) fx.frame.getActiveBottomView();
+				JCheckBoxMenuItem taskGridlines = usageGridlinesItem(task);
+				assertTrue(taskGridlines.isSelected());
+				taskGridlines.doClick();
+				assertFalse(task.getSpreadSheet().isGridVisible());
+				assertTrue(fx.frame.getGanttView().getSpreadSheet().isGridVisible());
+
+				fx.frame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE);
+				UsageDetailView resource = (UsageDetailView) fx.frame.getActiveBottomView();
+				JCheckBoxMenuItem resourceGridlines = usageGridlinesItem(resource);
+				assertTrue(resourceGridlines.isSelected(), "task split changes must not affect the resource split");
+				resourceGridlines.doClick();
+				assertFalse(resource.getSpreadSheet().isGridVisible());
+				assertFalse(task.getSpreadSheet().isGridVisible());
+				assertTrue(fx.frame.getGanttView().getSpreadSheet().isGridVisible());
+
+				GraphicManager.applySheetGridVisibility(resource, true);
+				assertTrue(usageGridlinesItem(resource).isSelected(), "popup follows subsequently restored view state");
+			});
+		}
+	}
+
+	private static GlobalPreferences rowLinesPreference(boolean visible) {
+		return new GlobalPreferences() {
+			@Override public boolean isShowRowLines() { return visible; }
+		};
+	}
+
+	private static List<UsageDetailView> usageViews(DocumentFrame frame) {
+		return List.of(frame.getTaskUsageDetailView(), frame.getResourceUsageDetailView(),
+				frame.getTaskUsageView(), frame.getResourceUsageView());
+	}
+
+	private static WorkspaceSetting snapshotUsageWorkspace(HeadlessDocumentFixture fx) throws Exception {
+		AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+		HeadlessDocumentFixture.onEdt(() -> {
+			List<UsageDetailView> views = usageViews(fx.frame);
+			GraphicManager.applySheetGridVisibility(views.get(0), false);
+			GraphicManager.applySheetGridVisibility(views.get(1), true);
+			GraphicManager.applySheetGridVisibility(views.get(2), true);
+			GraphicManager.applySheetGridVisibility(views.get(3), false);
+			CalendarViewSettings calendar = new CalendarViewSettings();
+			calendar.setRowHeight(237);
+			// The actual Calendar uses the same adapter but creates a Swing dialog;
+			// use its real state provider on a headless panel to exercise the snapshot.
+			fx.frame.calendarView = calendarProvider(fx.project, calendar);
+			DocumentFrame.Workspace workspace = (DocumentFrame.Workspace) fx.frame.createWorkspace(SavableToWorkspace.VIEW);
+			UsageDetailView.Workspace old = (UsageDetailView.Workspace) workspace.getViews()
+					.get(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL);
+			old.setGridLinesVisible(null); // the new field on a workspace produced before gridline persistence
+			saved.set(workspace);
+		});
+		return saved.get();
+	}
+
+	private static DockableProjectToolView calendarProvider(Project project, CalendarViewSettings settings) {
+		JPanel panel = new JPanel();
+		panel.putClientProperty(ViewSettingsState.PROPERTY, settings);
+		return new DockableProjectToolView(project, MenuActionConstants.ACTION_CALENDAR_VIEW, panel);
+	}
+
+	private static Project readMpo(Path mpo) throws Exception {
+		try (var input = Files.newInputStream(mpo)) {
+			return new MpoFileImporter().loadProject(input);
+		}
+	}
+
+	private static DocumentFrame reopenFrame(Project project, WorkspaceSetting workspace) {
+		JPanel host = new JPanel();
+		GraphicManager manager = new GraphicManager(host);
+		manager.preferences = rowLinesPreference(true);
+		manager.setFrameManager(new DefaultFrameManager(host, new JPanel(), manager));
+		DocumentFrame frame = manager.addProjectFrame(project);
+		frame.restoreWorkspace(workspace, SavableToWorkspace.VIEW);
+		return frame;
+	}
+
+	private static JCheckBoxMenuItem usageGridlinesItem(UsageDetailView view) {
+		var popup = view.getSpreadSheet().getPopup();
+		assertNotNull(popup, "the split usage sheet must offer its own row popup");
+		return Arrays.stream(popup.getComponents())
+				.filter(component -> MenuActionConstants.ACTION_SHEET_GRIDLINES.equals(component.getName()))
+				.map(JCheckBoxMenuItem.class::cast)
+				.findFirst().orElseThrow(() -> new AssertionError("missing gridlines toggle on " + view.getViewName()));
 	}
 
 	private static WorkspaceSetting serializeRoundTrip(WorkspaceSetting workspace) throws Exception {
