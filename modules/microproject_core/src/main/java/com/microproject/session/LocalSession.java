@@ -616,6 +616,21 @@ public class LocalSession extends AbstractSession{
 		return com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(save, selectedFileName, getJobQueue().getComponent());
     }
     
+	/** Selects the exporter for an ordinary user save; POD is read-only. */
+	public static String resolveUserSaveImporter(String fileName) {
+		if (FileHelper.isPodFile(fileName))
+			throw new IllegalArgumentException("POD is import-only for user saves; save as MPO instead");
+		return FileHelper.isMpoFile(fileName) ? MPO_PROJECT_IMPORTER : MICROSOFT_PROJECT_IMPORTER;
+	}
+
+	/** Configures both the writer and whether its output can become the document. */
+	public static void configureUserSaveTarget(SaveOptions options, String fileName) {
+		String importer = resolveUserSaveImporter(fileName);
+		options.setFileName(fileName);
+		options.setImporter(importer);
+		options.setExportOnly(FileHelper.isExportOnlyFile(fileName));
+	}
+
     public static String getImporter(int fileType){
     	switch (fileType) {
 		case FileHelper.POD_FILE_TYPE: return LOCAL_PROJECT_IMPORTER;

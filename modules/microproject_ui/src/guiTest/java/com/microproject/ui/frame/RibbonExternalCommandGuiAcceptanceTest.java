@@ -276,6 +276,111 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return -1;
 	}
 
+	@Test
+	void robotCloseSaveDeclinesXlsxThenSavesNewAndImportedProjectsAsMpo() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		mppSaveDirectory = Files.createTempDirectory("close-save-mpo-");
+		Path mpp = mppSaveDirectory.resolve("import.mpp");
+		Files.copy(Path.of(System.getProperty("microproject.project.dir"), "modules",
+			"microproject_exchange", "testdata", "New Product.mpp"), mpp);
+		byte[] original = Files.readAllBytes(mpp);
+		createWindow("microProject — close Save native file acceptance");
+		Alert.setPresenter(new SwingAlertPresenter());
+		AtomicReference<Path> openPath = new AtomicReference<>(mpp);
+		AtomicReference<Path> savePath = new AtomicReference<>();
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String suggested, Object parent) {
+				return (save ? savePath : openPath).get().toString();
+			}
+			@Override public List<String> chooseFileNames(boolean save, String suggested, Object parent) {
+				return List.of(chooseFileName(save, suggested, parent));
+			}
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		AtomicReference<Project> created = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> created.set(
+			com.microproject.model.task.ProjectFactory.getInstance().createProject()));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == created.get(), "new project did not register a document frame");
+		for (boolean imported : new boolean[] {false, true}) {
+			if (imported) {
+				openPath.set(mpp);
+				activateWindowForRobot(robot);
+				clickBackstageOpenTile(robot);
+				GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpp.toString()) != null,
+					"File > Open did not load MPP fixture");
+			}
+			DocumentFrame frame = imported ? manager.findFrameForProjectFile(mpp.toString()) : manager.getCurrentFrame();
+			Project project = frame.getProject();
+			String originalPath = project.getFileName();
+			String changedName = imported ? "Edited imported task" : "Edited new task";
+			SwingUtilities.invokeAndWait(() -> {
+				Task task = imported ? project.getTaskOutlineIterator().next() : project.createScriptedTask();
+				task.setName(changedName);
+				if (imported) task.setManuallyScheduled(!task.isManuallyScheduled());
+			});
+			assertTrue(project.needsSaving());
+			List<String> expectedRows = outlineRows(project);
+			List<String> expectedTasks = taskNames(project);
+			Path xlsx = mppSaveDirectory.resolve((imported ? "imported" : "new") + ".xlsx");
+			Path mpo = mppSaveDirectory.resolve((imported ? "imported" : "new") + ".mpo");
+			savePath.set(xlsx);
+			confirmSaveFromClose(robot);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null
+				&& flatten(visibleOptionDialog()).stream().anyMatch(component ->
+					component instanceof javax.swing.JOptionPane pane && Messages.getString("Message.closeSaveExportOnly")
+						.equals(pane.getMessage())), "XLSX close-save must explain that an MPO save is needed");
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() == null, "warning did not dismiss");
+			assertEquals(frame, manager.getCurrentFrame());
+			assertEquals(originalPath, project.getFileName());
+			assertTrue(project.needsSaving());
+			assertEquals(expectedRows, outlineRows(project));
+			assertFalse(Files.exists(xlsx), "closing is not an explicit Excel export");
+
+			savePath.set(mpo);
+			confirmSaveFromClose(robot);
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(mpo) && manager.getCurrentFrame() != frame,
+				"MPO save must finish and close the original frame");
+			openPath.set(mpo);
+			activateWindowForRobot(robot);
+			clickBackstageOpenTile(robot);
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpo.toString()) != null,
+				"File > Open did not reopen the saved MPO");
+			Project reopened = manager.findFrameForProjectFile(mpo.toString()).getProject();
+			// The grid's initially generated void rows are not project data.
+			assertEquals(expectedTasks, taskNames(reopened));
+			assertTrue(taskNames(reopened).contains(changedName));
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpo.toString()) == null,
+				"reopened clean project did not close");
+		}
+		assertArrayEquals(original, Files.readAllBytes(mpp));
+	}
+
+	private static List<String> taskNames(Project project) {
+		List<String> names = new ArrayList<>();
+		project.getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+		return names;
+	}
+
+	private void confirmSaveFromClose(Robot robot) throws Exception {
+		activateWindowForRobot(robot);
+		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "File > Close did not prompt to save");
+		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes (Y)")));
+	}
+
 	/** GUI-MPO-SAVE-01: ordinary Save of imported MPP and POD sources asks for MPO and preserves each source. */
 	@Test
 	void robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource() throws Exception {
