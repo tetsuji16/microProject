@@ -150,7 +150,7 @@ public abstract class StartupFactory {
 			gm.beginInitialization();
 			try {
 				gm.initView();
-				doStartupAction(gm,(projectUrls==null&&gm.getLastFileName()!=null)?new String[]{gm.getLastFileName()}:projectUrls,doWelcome);
+				doStartupAction(gm, projectUrls, doWelcome);
 				doPostInitView(gm.getContainer());
 				UpdateChecker.checkInBackground(gm.getPreferences());
 			} finally {
@@ -212,9 +212,9 @@ public abstract class StartupFactory {
 				// them through the same serial local-file flow as File/Open so every
 				// requested project obtains its own registered document window.
 				gm.openLocalProjectsSequentially(projectUrls);
-			}else{
+			} else if (!gm.hasDesktopOpenRequests()) {
 				gm.offerRecoveryAtStartup(recovered -> {
-					if (recovered) {
+					if (recovered || gm.hasDesktopOpenRequests()) {
 						return;
 					}
 					if (welcome&&!Environment.isPlugin()) {

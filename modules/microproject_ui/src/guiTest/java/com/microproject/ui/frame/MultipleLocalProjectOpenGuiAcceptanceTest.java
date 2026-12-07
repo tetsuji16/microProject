@@ -427,6 +427,58 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-command-line-multiple-project-open.png");
 	}
 
+	/** The OS handler's file lists and command-line arguments share one pending/draining queue. */
+	@Test
+	void desktopFileEventsBeforeAndAfterStartupShareTheCommandLineQueue() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
+		previousChooser = UiServices.getFileChooserProvider();
+		previousClientSide = Environment.isClientSide();
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		fixtureDirectory = Files.createTempDirectory("msp-startup-desktop-open-");
+		firstFile = fixtureDirectory.resolve("early-a.mpo");
+		secondFile = fixtureDirectory.resolve("early-b.mpo");
+		Path commandLine = fixtureDirectory.resolve("cli.mpo");
+		Path warmA = fixtureDirectory.resolve("late-a.mpo");
+		Path warmB = fixtureDirectory.resolve("late-b.mpo");
+		List<Path> order = List.of(firstFile, secondFile, commandLine, warmA, warmB);
+		for (Path path : order) writeProject(path, path.getFileName().toString());
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject — desktop and command-line open", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			window.setSize(1020, 620);
+			manager.openDesktopFiles(List.of(firstFile.toFile(), secondFile.toFile()));
+			manager.openDesktopFiles(List.of(fixtureDirectory.resolve("./early-b.mpo").toFile()));
+			manager.beginInitialization();
+			manager.initView();
+			previousJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
+			previousJobQueueCaptured = true;
+			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+			ApplicationStartupFactory startup = new ApplicationStartupFactory(new String[] {
+				"--fileNames", commandLine.toString(), firstFile.toString()});
+			startup.doStartupAction(manager, startup.projectUrls, false);
+			assertTrue(manager.getFrameManager().getAllFrames().isEmpty());
+			manager.finishInitialization();
+			manager.openDesktopFiles(List.of(warmA.toFile(), warmB.toFile()));
+			manager.openDesktopFiles(List.of(secondFile.toFile(), warmB.toFile()));
+		});
+		com.microproject.ui.testsupport.TestAwait.awaitTrue(
+			() -> SwingUiDispatcher.callAndWait(() -> manager.findFrameForProjectFile(warmB.toString()) != null),
+			java.time.Duration.ofSeconds(30), "the desktop to drain all five initial and later documents");
+		SwingUtilities.invokeAndWait(() -> {
+			List<String> opened = openedFileNames(manager.getFrameManager());
+			assertEquals(order.size(), opened.size(), "every distinct requested document opens once");
+			for (int i = 0; i < order.size(); i++) {
+				assertTrue(com.microproject.util.FilePathUtils.sameFileIdentity(order.get(i).toString(), opened.get(i)),
+					"documents open in Finder/CLI arrival order: " + opened);
+			}
+		});
+	}
+
 	/** A rejected request and a job-time failure both leave the remaining open requests intact. */
 	@Test
 	void multiFileOpenContinuesAfterPreflightAndImportFailures() throws Exception {
