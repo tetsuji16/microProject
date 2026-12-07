@@ -427,6 +427,65 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-command-line-multiple-project-open.png");
 	}
 
+	/** A rejected request and a job-time failure both leave the remaining open requests intact. */
+	@Test
+	void multiFileOpenContinuesAfterPreflightAndImportFailures() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
+		previousChooser = UiServices.getFileChooserProvider();
+		previousClientSide = Environment.isClientSide();
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		boolean previousBatchMode = Environment.isBatchMode();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Environment.setBatchMode(false);
+		fixtureDirectory = Files.createTempDirectory("msp-multiple-open-errors-");
+		firstFile = fixtureDirectory.resolve("alpha.mpo");
+		secondFile = fixtureDirectory.resolve("beta.mpo");
+		Path missing = fixtureDirectory.resolve("missing.mpo");
+		Path invalid = fixtureDirectory.resolve("cannot-import.xml");
+		Files.writeString(invalid, "not project XML");
+		writeProject(firstFile, "Alpha before errors");
+		writeProject(secondFile, "Beta after errors");
+		List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
+		com.microproject.util.Alert.setPresenter(new com.microproject.util.AlertPresenter() {
+			@Override public void error(Object message, Object parent) { errors.add(String.valueOf(message)); }
+			@Override public void warn(Object message, Object parent) { }
+			@Override public int confirmYesNo(Object message) { return com.microproject.util.Alert.NO_OPTION; }
+			@Override public int confirm(Object message) { return com.microproject.util.Alert.CANCEL_OPTION; }
+			@Override public boolean okCancel(Object message) { return false; }
+			@Override public String renameProject(String name, java.util.Set<String> names, boolean saveAs) { return null; }
+			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
+		});
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				window = new MainRibbonFrame("microProject — Multiple open failures", null);
+				manager = new GraphicManager(window);
+				window.setGraphicManager(manager);
+				manager.initView();
+				previousJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
+				previousJobQueueCaptured = true;
+				SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+				window.setSize(1020, 620);
+				window.setVisible(true);
+				manager.openLocalProjectsSequentially(new String[] {firstFile.toString(), missing.toString(),
+					invalid.toString(), secondFile.toString()});
+			});
+			GuiAcceptanceSupport.await(() -> errors.size() >= 2 && manager.findFrameForProjectFile(secondFile.toString()) != null,
+				"the queue did not open the last valid file after both failed requests");
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(2, errors.size(), errors.toString());
+				assertTrue(errors.get(0).contains(missing.toString()), errors.toString());
+				assertTrue(errors.get(1).contains(invalid.toString()), errors.toString());
+				assertEquals(List.of(firstFile.toString(), secondFile.toString()), openedFileNames(manager.getFrameManager()));
+			});
+		} finally {
+			com.microproject.util.Alert.setPresenter(new com.microproject.ui.util.SwingAlertPresenter());
+			Environment.setBatchMode(previousBatchMode);
+		}
+	}
+
 	/** GUI-MSP-OPEN-04: selecting a recent project adds it without replacing a dirty document. */
 	@Test
 	void recentProjectSelectionKeepsExistingDirtyDocumentOpen() throws Exception {
