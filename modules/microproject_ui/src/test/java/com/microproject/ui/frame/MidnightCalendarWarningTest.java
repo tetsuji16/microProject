@@ -3,7 +3,7 @@
  *
  * Copyright (c) 2026 microProject
  ******************************************************************************/
-package com.microproject.application;
+package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +35,7 @@ class MidnightCalendarWarningTest {
 		byte[] before = Files.readAllBytes(file);
 		List<String> shown = new ArrayList<>();
 
-		assertTrue(ProjectLoadWorkflow.warnIfWorkingTimeCrossesMidnight(file.toString(), shown::add));
+		assertTrue(MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(file.toString(), shown::add));
 
 		assertEquals(1, shown.size());
 		assertTrue(shown.get(0).contains("2026-12-07"));
@@ -45,18 +45,18 @@ class MidnightCalendarWarningTest {
 	@Test
 	void doesNotWarnForADaytimeCalendar() throws IOException {
 		List<String> shown = new ArrayList<>();
-		assertFalse(ProjectLoadWorkflow.warnIfWorkingTimeCrossesMidnight(mpo("08:00:00", "17:00:00").toString(), shown::add));
+		assertFalse(MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(mpo("08:00:00", "17:00:00").toString(), shown::add));
 		assertTrue(shown.isEmpty());
 	}
 
 	@Test
 	void messageExistsInJapaneseAndEnglish() {
 		for (Locale locale : new Locale[] { Locale.JAPANESE, Locale.ENGLISH }) {
-			String text = ResourceBundle.getBundle("com.microproject.application.loadwarnings", locale)
+			String text = ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings", locale)
 				.getString("midnightCalendar.warning");
 			assertTrue(text.contains("2026-12-07"), locale.toString());
 		}
-		assertTrue(ResourceBundle.getBundle("com.microproject.application.loadwarnings", Locale.JAPANESE)
+		assertTrue(ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings", Locale.JAPANESE)
 			.getString("midnightCalendar.warning").contains("午前 0 時"));
 	}
 

@@ -4823,7 +4823,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 							addProjectFrame(loadedProject);
 						initializeCollaboration(loadedProject);
 						if (!merge)
-							ProjectLoadWorkflow.warnIfWorkingTimeCrossesMidnight(fileName);
+							MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
 					}
 					if (afterLoad != null)
 						afterLoad.accept(arg0);
