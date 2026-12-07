@@ -26,10 +26,14 @@ package com.microproject.schedule;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.DependencyService;
@@ -44,10 +48,15 @@ class SplitTaskRecalculationTest {
 
 	private static final long DAY = CalendarOption.getInstance().getMillisPerDay();
 
-	@Test
-	void recalculateKeepsEverySegmentOfAnUnassignedThreeSegmentTask() {
+	/** A Monday start and a Tuesday start (the second gap then spans a weekend); fixed so the test does not depend on the run day (#2172). */
+	private static final String MONDAY = "2026-12-07";
+	private static final String TUESDAY = "2026-12-08";
+
+	@ParameterizedTest
+	@ValueSource(strings = { MONDAY, TUESDAY })
+	void recalculateKeepsEverySegmentOfAnUnassignedThreeSegmentTask(String startDate) {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		Project project = newProject(undoController);
+		Project project = newProject(undoController, startDate);
 		NormalTask task = splitTask(project, undoController);
 		List<String> before = taskIntervals(task);
 		long finish = task.getEnd();
@@ -59,10 +68,11 @@ class SplitTaskRecalculationTest {
 		assertEquals(finish, task.getEnd());
 	}
 
-	@Test
-	void predecessorPushMovesSegmentsTogetherAndKeepsGaps() throws Exception {
+	@ParameterizedTest
+	@ValueSource(strings = { MONDAY, TUESDAY })
+	void predecessorPushMovesSegmentsTogetherAndKeepsGaps(String startDate) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		Project project = newProject(undoController);
+		Project project = newProject(undoController, startDate);
 		NormalTask predecessor = autoTask(project, 2L);
 		NormalTask task = splitTask(project, undoController);
 		List<long[]> before = intervals(task);
@@ -101,10 +111,14 @@ class SplitTaskRecalculationTest {
 		return task;
 	}
 
-	private Project newProject(DataFactoryUndoController undoController) {
+	private Project newProject(DataFactoryUndoController undoController, String startDate) {
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
 		project.initialize(false, false);
+		long start = CalendarOption.getInstance().makeValidStart(
+			LocalDate.parse(startDate).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), true);
+		project.setStart(start);
+		project.setStartConstraint(start);
 		return project;
 	}
 
