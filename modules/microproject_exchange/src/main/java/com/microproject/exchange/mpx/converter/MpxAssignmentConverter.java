@@ -413,11 +413,11 @@ public class MpxAssignmentConverter {
 			if (rawBaseline == null && !hasBaselineStart && !hasBaselineFinish && !hasBaselineWork)
 				continue;
 			Long start = rawBaseline != null ? rawBaseline.start()
-				: hasBaselineStart ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineStart()
-					: mpxAssignment.getBaselineStart(snapshotId))) : null;
+				: hasBaselineStart ? MpxDates.toModelWallTime(snapshotId == 0 ? mpxAssignment.getBaselineStart()
+					: mpxAssignment.getBaselineStart(snapshotId)) : null;
 			Long finish = rawBaseline != null ? rawBaseline.finish()
-				: hasBaselineFinish ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineFinish()
-					: mpxAssignment.getBaselineFinish(snapshotId))) : null;
+				: hasBaselineFinish ? MpxDates.toModelWallTime(snapshotId == 0 ? mpxAssignment.getBaselineFinish()
+					: mpxAssignment.getBaselineFinish(snapshotId)) : null;
 			Long work = rawBaseline != null ? rawBaseline.work()
 				: hasBaselineWork ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineWork()
 					: mpxAssignment.getBaselineWork(snapshotId), state)) : null;
