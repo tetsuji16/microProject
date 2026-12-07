@@ -60,6 +60,198 @@ class SheetFormatStateTest {
 	}
 
 	@Test
+	void sheetGridlinesCommandKeepsTheTaskUsageDetailViewStoredStateInSync() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				UsageDetailView view = fx.frame.getTaskUsageDetailView();
+				GraphicManager.applySheetGridVisibility(view, false);
+				assertFalse(view.isSpreadsheetGridVisible());
+				assertFalse(view.getSpreadSheet().isGridVisible());
+				GraphicManager.applySheetGridVisibility(view, true);
+				assertTrue(view.isSpreadsheetGridVisible());
+				assertTrue(view.getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void sheetGridlinesCommandKeepsTheResourceUsageDetailViewStoredStateInSync() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				UsageDetailView view = fx.frame.getResourceUsageDetailView();
+				GraphicManager.applySheetGridVisibility(view, false);
+				assertFalse(view.isSpreadsheetGridVisible());
+				assertFalse(view.getSpreadSheet().isGridVisible());
+				GraphicManager.applySheetGridVisibility(view, true);
+				assertTrue(view.isSpreadsheetGridVisible());
+				assertTrue(view.getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void sheetGridlinesCommandKeepsTheTaskUsageViewStoredStateInSync() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				UsageDetailView view = fx.frame.getTaskUsageView();
+				GraphicManager.applySheetGridVisibility(view, false);
+				assertFalse(view.isSpreadsheetGridVisible());
+				assertFalse(view.getSpreadSheet().isGridVisible());
+				GraphicManager.applySheetGridVisibility(view, true);
+				assertTrue(view.isSpreadsheetGridVisible());
+				assertTrue(view.getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void sheetGridlinesCommandKeepsTheResourceUsageViewStoredStateInSync() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				UsageDetailView view = fx.frame.getResourceUsageView();
+				GraphicManager.applySheetGridVisibility(view, false);
+				assertFalse(view.isSpreadsheetGridVisible());
+				assertFalse(view.getSpreadSheet().isGridVisible());
+				GraphicManager.applySheetGridVisibility(view, true);
+				assertTrue(view.isSpreadsheetGridVisible());
+				assertTrue(view.getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void usageDetailViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<UsageDetailView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getTaskUsageDetailView());
+				// Ensure gridlines are visible before testing round-trip
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+				view.get().setSpreadsheetGridVisible(false);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			assertEquals(Boolean.FALSE, ((UsageDetailView.Workspace) saved.get()).getGridLinesVisible());
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				// a workspace saved before the switch existed leaves gridlines visible
+				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void resourceUsageDetailViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<UsageDetailView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getResourceUsageDetailView());
+				// Ensure gridlines are visible before testing round-trip
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+				view.get().setSpreadsheetGridVisible(false);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			assertEquals(Boolean.FALSE, ((UsageDetailView.Workspace) saved.get()).getGridLinesVisible());
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				// a workspace saved before the switch existed leaves gridlines visible
+				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void taskUsageViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<UsageDetailView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getTaskUsageView());
+				// Ensure gridlines are visible before testing round-trip
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+				view.get().setSpreadsheetGridVisible(false);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			assertEquals(Boolean.FALSE, ((UsageDetailView.Workspace) saved.get()).getGridLinesVisible());
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				// a workspace saved before the switch existed leaves gridlines visible
+				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void resourceUsageViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			AtomicReference<UsageDetailView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getResourceUsageView());
+				// Ensure gridlines are visible before testing round-trip
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+				view.get().setSpreadsheetGridVisible(false);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			assertEquals(Boolean.FALSE, ((UsageDetailView.Workspace) saved.get()).getGridLinesVisible());
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				// a workspace saved before the switch existed leaves gridlines visible
+				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
 	void taskUsageHideSummaryTasksRoundTripsThroughTheSerializedWorkspace() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();

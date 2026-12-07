@@ -1809,6 +1809,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageDetailView.init(getTaskNodeModelCache(), true, coord,
 					false,  ACTION_TASK_USAGE_DETAIL,addTransformerInitializationClosure());
+			taskUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageDetailView);
 		}
 		return taskUsageDetailView;
@@ -1820,6 +1821,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageDetailView.init(getResourceNodeModelCache(), false,
 					coord, false, ACTION_RESOURCE_USAGE_DETAIL,addTransformerInitializationClosure());
+			resourceUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageDetailView);
 		}
 		return resourceUsageDetailView;
@@ -1989,6 +1991,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageView.init(getTaskNodeModelCache(), true, coord, true,
 					ACTION_TASK_USAGE,addTransformerInitializationClosure());
+			taskUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageView);
 		}
 		return taskUsageView;
@@ -2000,6 +2003,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageView.init(getResourceNodeModelCache(), false, coord,
 					true, ACTION_RESOURCE_USAGE,addTransformerInitializationClosure());
+			resourceUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageView);
 		}
 		return resourceUsageView;

@@ -91,6 +91,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	protected String viewName;
 	protected boolean hasEmptyRows;
 	private boolean subView;
+	private boolean gridLinesVisible = true;
 
 	/**
 	 * @param project
@@ -236,6 +237,17 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	 */
 	public SpreadSheet getSpreadSheet() {
 		return spreadSheet;
+	}
+
+	public boolean isSpreadsheetGridVisible() {
+		return gridLinesVisible;
+	}
+
+	public void setSpreadsheetGridVisible(boolean visible) {
+		gridLinesVisible = visible;
+		if (spreadSheet != null) {
+			spreadSheet.setGridVisible(visible);
+		}
 	}
 
 	/** Whether the distribution field of this id is shown as a detail row of the usage grid. */
@@ -458,6 +470,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		if (supportsProjectSummaryTaskToggle())
 			setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
+		setSpreadsheetGridVisible(gridLinesVisibleFromWorkspace(ws));
 		restoreDividerLocation(ws.dividerLocation);
 	}
 	public WorkspaceSetting createWorkspace(int context) {
@@ -477,6 +490,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			ws.summaryTasksVisible = Boolean.valueOf(isSummaryTasksVisible());
 		if (supportsProjectSummaryTaskToggle())
 			ws.projectSummaryTaskVisible = Boolean.valueOf(isProjectSummaryTaskVisible());
+		ws.gridLinesVisible = gridLinesVisible;
 		return ws;
 	}
 
@@ -491,6 +505,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		Boolean summaryTasksVisible;
 		// Project summary row switch; null in workspaces saved before it existed (row hidden).
 		Boolean projectSummaryTaskVisible;
+		// Sheet gridlines switch; null in workspaces saved before it existed (gridlines shown).
+		Boolean gridLinesVisible;
 		public Boolean getSummaryTasksVisible() {
 			return summaryTasksVisible;
 		}
@@ -502,6 +518,12 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		}
 		public void setProjectSummaryTaskVisible(Boolean projectSummaryTaskVisible) {
 			this.projectSummaryTaskVisible = projectSummaryTaskVisible;
+		}
+		public Boolean getGridLinesVisible() {
+			return gridLinesVisible;
+		}
+		public void setGridLinesVisible(Boolean gridLinesVisible) {
+			this.gridLinesVisible = gridLinesVisible;
 		}
 		public WorkspaceSetting getSpreadSheet() {
 			return spreadSheet;
@@ -533,7 +555,14 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		public void setDividerLocation(int dividerLocation) {
 			this.dividerLocation = dividerLocation;
 		}
-		
+	
+	}
+
+	static boolean gridLinesVisibleFromWorkspace(Workspace workspace) {
+		// Older serialized workspaces have no field and deserialize it as null.
+		return workspace == null || workspace.gridLinesVisible == null
+				? true
+				: workspace.gridLinesVisible.booleanValue();
 	}
 
 	public boolean canScrollToTask() {
