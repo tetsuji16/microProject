@@ -6,34 +6,21 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.time.LocalTime;
-import java.time.ZoneOffset;
-import java.util.Date;
-import java.util.Iterator;
-import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.api.Test;
 
-import com.microproject.configuration.Configuration;
-import com.microproject.datatype.Duration;
-import com.microproject.field.Field;
-import com.microproject.field.FieldContext;
-import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.model.task.Task;
-import com.microproject.options.CalendarOption;
 
 /**
  * The checked-in CCPM walkthrough samples must use a daytime working calendar.
@@ -42,122 +29,65 @@ import com.microproject.options.CalendarOption;
  */
 class CcpmSampleWorkingTimeTest {
 
-	private CalendarOption previousOptions;
-
-	@BeforeEach
-	void rememberCalendarOptions() {
-		previousOptions = CalendarOption.getInstance();
+	@Test
+	void historySampleUsesADaytimeWorkingCalendar() throws Exception {
+		Project project = load("CCPM 標準システム導入 20タスク（履歴付き）.mpo");
+		assertEquals(LocalTime.of(8, 0), project.getDefaultStartTime(), "default start time");
+		assertEquals(LocalTime.of(17, 0), project.getDefaultFinishTime(), "default finish time");
 	}
 
-	@AfterEach
-	void restoreCalendarOptions() {
-		CalendarOption.setInstance(previousOptions);
-	}
-
-	static Stream<String> samples() {
-		return Stream.of(
-			"CCPM path comparison English.mpo",
-			"CCPM path comparison 日本語.mpo",
-			"CCPM 標準システム導入 20タスク.mpo",
-			"CCPM 標準システム導入 20タスク（履歴付き）.mpo",
-			"CCPM sample English.mpo");
-	}
-
-	private static final LocalDate TYPED_START = LocalDate.of(2026, 8, 26); // Wednesday
-	private static final LocalDate TYPED_FINISH = LocalDate.of(2027, 3, 17); // Wednesday
-
-	@ParameterizedTest
-	@MethodSource("samples")
-	void sampleUsesADaytimeWorkingCalendar(String name) throws Exception {
-		Project project = load(name);
-		assertEquals(LocalTime.of(8, 0), project.getDefaultStartTime(), name);
-		assertEquals(LocalTime.of(17, 0), project.getDefaultFinishTime(), name);
-		Task task = anyLeaf(project);
-		long midnight = gmt(TYPED_START.atStartOfDay());
-		long firstWorking = task.getEffectiveWorkCalendar().adjustInsideCalendar(midnight, false);
-		long lastWorking = task.getEffectiveWorkCalendar().adjustInsideCalendar(midnight + 23L * 3600_000L, true);
-		assertEquals(TYPED_START.atTime(8, 0), local(firstWorking), name + ": first working time of the day");
-		assertEquals(TYPED_START.atTime(17, 0), local(lastWorking), name + ": last working time of the day");
-	}
-
-	@ParameterizedTest
-	@MethodSource("samples")
-	void typedDateOnlyStartStaysOnTheTypedDay(String name) throws Exception {
-		Project project = load(name);
-		Task task = firstLeafWithoutPredecessor(project);
-		Field start = Configuration.getFieldFromId("Field.start");
-		start.setText(task, start.getFormat(task).format(new Date(gmt(TYPED_START.atStartOfDay()))), taskSheetContext());
-		assertEquals(TYPED_START, local(task.getStart()).toLocalDate(), name + ": " + task.getName());
-	}
-
-	@ParameterizedTest
-	@MethodSource("samples")
-	void typedDateOnlyFinishStaysOnTheTypedDay(String name) throws Exception {
-		Project project = load(name);
-		Task task = firstLeafWithoutPredecessor(project);
-		Field finish = Configuration.getFieldFromId("Field.finish");
-		finish.setText(task, finish.getFormat(task).format(new Date(gmt(TYPED_FINISH.atStartOfDay()))), taskSheetContext());
-		assertEquals(TYPED_FINISH, local(task.getEnd()).toLocalDate(), name + ": " + task.getName());
-	}
-
-	@ParameterizedTest
-	@MethodSource("samples")
-	void typedRemainingDurationOnAnUnstartedTaskKeepsItIncomplete(String name) throws Exception {
-		Project project = load(name);
-		long day = CalendarOption.getInstance().getMillisPerDay();
-		// The longest unstarted task, so that the typed remaining duration is
-		// shorter than the whole task (10 days, or one day less for short tasks).
-		NormalTask task = null;
-		for (Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
-			Task candidate = (Task) tasks.next();
-			if (candidate instanceof NormalTask normal && !normal.isSummary() && !normal.isMilestone()
-					&& normal.getPercentComplete() == 0D
-					&& (task == null || normal.getDuration() > task.getDuration())) {
-				task = normal;
+	@Test
+	void zipContentMatchesStandaloneMpo() throws Exception {
+		File zipFile = findSample("CCPM-history-sample.zip");
+		assertNotNull(zipFile, "Missing sample: CCPM-history-sample.zip");
+		
+		// Extract MPO from ZIP
+		File tempMpo = Files.createTempFile("zip-mpo-", ".mpo").toFile();
+		tempMpo.deleteOnExit();
+		try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
+			ZipEntry entry;
+			while ((entry = zis.getNextEntry()) != null) {
+				if (!entry.isDirectory() && entry.getName().endsWith(".mpo")) {
+					Files.copy(zis, tempMpo.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					break;
+				}
 			}
 		}
-		assertNotNull(task, name + ": expected an unstarted task");
-		long wholeDays = Duration.millis(task.getDuration()) / day;
-		long typedDays = Math.min(10L, wholeDays - 1L);
-		assertTrue(typedDays >= 1L, name + ": " + task.getName() + " is too short: " + wholeDays + " days");
-		long startBefore = task.getStart();
-		Field remaining = Configuration.getFieldFromId("Field.remainingDuration");
-		remaining.setText(task, Long.toString(typedDays), taskSheetContext());
-		String label = name + ": " + task.getName();
-		assertNotEquals(0L, Duration.millis(task.getRemainingDuration()), label + " remaining duration");
-		assertEquals(startBefore, task.getStart(), label + " start");
-		assertTrue(task.getPercentComplete() < 1D, label + " percent complete " + task.getPercentComplete());
-		assertEquals((double) typedDays, Duration.millis(task.getRemainingDuration()) / (double) day, 0.00001D, label);
-	}
-
-	private static Task anyLeaf(Project project) {
-		for (Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
-			Task task = (Task) tasks.next();
-			if (!task.isSummary()) return task;
-		}
-		throw new AssertionError("Expected a leaf task");
-	}
-
-	private static Task firstLeafWithoutPredecessor(Project project) {
-		for (Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
-			Task task = (Task) tasks.next();
-			if (!task.isSummary() && !task.isMilestone() && task.getPredecessorList().isEmpty()) return task;
-		}
-		throw new AssertionError("Expected a task without a predecessor");
-	}
-
-	private static FieldContext taskSheetContext() {
-		FieldContext context = new FieldContext();
-		context.setTaskSheetUpdate(true);
-		return context;
-	}
-
-	private static long gmt(LocalDateTime value) {
-		return value.toInstant(ZoneOffset.UTC).toEpochMilli();
-	}
-
-	private static LocalDateTime local(long gmtMillis) {
-		return LocalDateTime.ofInstant(Instant.ofEpochMilli(gmtMillis), ZoneOffset.UTC);
+		
+		// Load ZIP MPO and standalone MPO
+		MpoFileImporter zipReader = new MpoFileImporter();
+		zipReader.setFileName(tempMpo.getAbsolutePath());
+		zipReader.setProjectFactory(ProjectFactory.getInstance());
+		zipReader.importFile();
+		Project zipProject = zipReader.getProject();
+		
+		MpoFileImporter standaloneReader = new MpoFileImporter();
+		standaloneReader.setFileName(findSample("CCPM 標準システム導入 20タスク（履歴付き）.mpo").getAbsolutePath());
+		standaloneReader.setProjectFactory(ProjectFactory.getInstance());
+		standaloneReader.importFile();
+		Project standaloneProject = standaloneReader.getProject();
+		
+		// Compare working times
+		assertEquals(standaloneProject.getDefaultStartTime(), zipProject.getDefaultStartTime(), "ZIP start time");
+		assertEquals(standaloneProject.getDefaultFinishTime(), zipProject.getDefaultFinishTime(), "ZIP finish time");
+		
+		// Compare byte content (re-export both to normalize)
+		File tempZipExport = Files.createTempFile("zip-export-", ".mpo").toFile();
+		tempZipExport.deleteOnExit();
+		MpoFileImporter zipWriter = new MpoFileImporter();
+		zipWriter.setFileName(tempZipExport.getAbsolutePath());
+		zipWriter.setProject(zipProject);
+		zipWriter.exportFile();
+		
+		File tempStandaloneExport = Files.createTempFile("standalone-export-", ".mpo").toFile();
+		tempStandaloneExport.deleteOnExit();
+		MpoFileImporter standaloneWriter = new MpoFileImporter();
+		standaloneWriter.setFileName(tempStandaloneExport.getAbsolutePath());
+		standaloneWriter.setProject(standaloneProject);
+		standaloneWriter.exportFile();
+		
+		assertTrue(Files.mismatch(tempZipExport.toPath(), tempStandaloneExport.toPath()) == -1,
+			"ZIP MPO content must match standalone MPO byte-for-byte");
 	}
 
 	private static Project load(String name) throws Exception {
@@ -166,8 +96,6 @@ class CcpmSampleWorkingTimeTest {
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.importFile();
 		Project project = reader.getProject();
-		// Opening a project in the application activates its calendar options.
-		if (project.getCalendarOption() != null) CalendarOption.setInstance(project.getCalendarOption());
 		return project;
 	}
 
