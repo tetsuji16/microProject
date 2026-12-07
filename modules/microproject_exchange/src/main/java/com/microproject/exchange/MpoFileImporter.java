@@ -342,6 +342,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			projectXml = MpoManifest.migrateLegacyAssignmentBaselineCosts(projectXml);
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
+		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
+		delegate.setEmbeddedMpoSnapshot();
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory);
 		project = delegate.loadProject(new ByteArrayInputStream(projectXml));
@@ -894,6 +896,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	private Project copyProjectForTransaction(Project source, byte[] xml) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
+		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
+		delegate.setEmbeddedMpoSnapshot();
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory == null ? ProjectFactory.getInstance() : projectFactory);
 		try (InputStream in = new ByteArrayInputStream(xml)) {
