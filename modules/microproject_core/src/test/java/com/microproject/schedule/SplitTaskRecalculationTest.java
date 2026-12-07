@@ -73,7 +73,7 @@ class SplitTaskRecalculationTest {
 	 * working length of the segments around it; only the Monday start keeps every gap on a working day.
 	 */
 	@ParameterizedTest
-	@ValueSource(strings = { MONDAY })
+	@ValueSource(strings = { MONDAY, TUESDAY })
 	void predecessorPushMovesSegmentsTogetherAndKeepsGaps(String startDate) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, startDate);

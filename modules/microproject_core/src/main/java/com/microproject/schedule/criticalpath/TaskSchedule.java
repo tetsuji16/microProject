@@ -739,6 +739,8 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	private void assignToCurrentSchedule(TaskSchedule currentSchedule, long newBegin, long newEnd) {
+		long oldStart = currentSchedule.getStart();
+		long oldFinish = currentSchedule.getFinish();
 		if (newBegin < 0) {
 			currentSchedule.setStart(-newEnd);
 			currentSchedule.setFinish(-newBegin);
@@ -749,6 +751,9 @@ public final class TaskSchedule implements Cloneable {
 			currentSchedule.setRemainingDependencyDate(remainingDependencyDate);
 		}
 		currentSchedule.setDependencyDate(dependencyDate);
+		if (task != null) {
+			task.onScheduleAssigned(oldStart, currentSchedule.getStart(), oldFinish, currentSchedule.getFinish());
+		}
 	}
 
 	private void writeObject(ObjectOutputStream s) throws IOException {

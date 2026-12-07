@@ -232,6 +232,18 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		return startFieldInstance;
 	}
 	/**
+	 * Called when the current schedule is assigned new dates from the early/late schedule.
+	 * Subclasses can override to adjust split intervals or other state when the task moves.
+	 * @param oldStart the previous start of the current schedule
+	 * @param newStart the new start of the current schedule
+	 * @param oldFinish the previous finish of the current schedule
+	 * @param newFinish the new finish of the current schedule
+	 */
+	public void onScheduleAssigned(long oldStart, long newStart, long oldFinish, long newFinish) {
+		// Default implementation does nothing
+	}
+
+	/**
 	 * @return Returns the taskSchedule.
 	 */
 	public TaskSchedule getCurrentSchedule() {

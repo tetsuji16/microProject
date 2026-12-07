@@ -2123,6 +2123,45 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return total;
 	}
 
+	/**
+	 * Adjusts split intervals when the task's start changes due to scheduling (e.g., predecessor push).
+	 * Preserves the working-time position of each gap relative to the task start.
+	 */
+	@Override
+	public void onScheduleAssigned(long oldStart, long newStart, long oldFinish, long newFinish) {
+		if (oldStart == newStart) {
+			return;
+		}
+		initializeSplitProvenance();
+		if (manualTaskSplitIntervals.isEmpty() && levelingTaskSplitIntervals.isEmpty() && importedTaskSplitIntervals.isEmpty()) {
+			return;
+		}
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		// Adjust each provenance list separately to preserve provenance
+		List<TaskSplitInterval> adjustedManual = adjustGaps(manualTaskSplitIntervals, calendar, oldStart, newStart);
+		List<TaskSplitInterval> adjustedLeveling = adjustGaps(levelingTaskSplitIntervals, calendar, oldStart, newStart);
+		List<TaskSplitInterval> adjustedImported = adjustGaps(importedTaskSplitIntervals, calendar, oldStart, newStart);
+		applySplitIntervals(TaskSplitIntervalSet.of(adjustedManual, adjustedLeveling, adjustedImported));
+	}
+
+	/** Adjusts a list of gaps by converting from wall-clock offsets to working-time positions from the task start, then converting back from the new task start. */
+	private List<TaskSplitInterval> adjustGaps(List<TaskSplitInterval> gaps, WorkCalendar calendar, long oldStart, long newStart) {
+		if (gaps.isEmpty()) return List.of();
+		List<TaskSplitInterval> adjusted = new ArrayList<>(gaps.size());
+		for (TaskSplitInterval gap : gaps) {
+			long gapStartWall = oldStart + gap.startOffset();
+			long gapEndWall = oldStart + gap.endOffset();
+			// Working-time position of gap from task start (should be preserved)
+			long gapStartWorking = calendar.compare(gapStartWall, oldStart, false);
+			long gapEndWorking = calendar.compare(gapEndWall, oldStart, false);
+			// Convert back to wall-clock offsets from new task start, preserving working-time position
+			long newGapStartWall = calendar.add(newStart, gapStartWorking, true);
+			long newGapEndWall = calendar.add(newStart, gapEndWorking, true);
+			adjusted.add(new TaskSplitInterval(newGapStartWall - newStart, newGapEndWall - newStart));
+		}
+		return adjusted;
+	}
+
 	public boolean clearLevelingGeneratedSplits(Object eventSource) {
 		initializeSplitProvenance();
 		TaskSplitIntervalSet current = splitIntervals();
