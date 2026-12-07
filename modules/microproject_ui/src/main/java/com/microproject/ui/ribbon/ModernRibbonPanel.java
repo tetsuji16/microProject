@@ -103,6 +103,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.dialog.PageSetupDialog;
 import com.microproject.ui.dialog.UpdateChecker;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.util.Alert;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PDFPrintService;
 import com.microproject.ui.print.PageSetup;
@@ -1495,7 +1496,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				java.awt.Window owner = SwingUtilities.getWindowAncestor(this);
 				GraphicManager manager = owner instanceof com.microproject.ui.frame.MainRibbonFrame mainFrame
 						? mainFrame.getGraphicManager() : GraphicManager.getInstance();
-				if (manager != null) manager.openRecentProject(entry.path().toString());
+				if (manager == null) return;
+				Path path = entry.availableOpenPath();
+				if (path == null) {
+					Alert.warn(entry.path().getFileName() + ": " + UsabilityStrings.text("welcome.missing"), this);
+					return;
+				}
+				manager.openRecentProject(path.toString());
 			} finally {
 				requestTabFocusAfterBackstage(restoreTab);
 			}
