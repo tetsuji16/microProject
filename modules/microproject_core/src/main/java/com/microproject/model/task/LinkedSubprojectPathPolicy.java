@@ -57,11 +57,7 @@ public final class LinkedSubprojectPathPolicy {
 		ParsedPath child = parse(linked);
 		if (child == null)
 			return Decision.CONFIRM;
-		for (String trusted : TRUSTED_FOLDERS) {
-			ParsedPath folder = parse(trusted.trim().replace('/', '\\'));
-			if (folder != null && isBelow(folder.root(), folder.parts(), child))
-				return Decision.OPEN;
-		}
+		if (isExtractionPath(child)) return Decision.OPEN;
 		if (masterFile == null || masterFile.isBlank())
 			return Decision.CONFIRM;
 		ParsedPath master = parse(masterFile.trim().replace('/', '\\'));
@@ -69,6 +65,24 @@ public final class LinkedSubprojectPathPolicy {
 			return Decision.CONFIRM;
 		return isBelow(master.root(), master.parts().subList(0, master.parts().size() - 1), child)
 			? Decision.OPEN : Decision.CONFIRM;
+	}
+
+	/** An embedded project extracted here does not survive closing its owner. */
+	public static boolean isExtractionPath(String fileName) {
+		if (fileName == null || fileName.isBlank()) return false;
+		String normalized = fileName.trim().replace('/', '\\');
+		if (normalized.startsWith("\\\\")) return false;
+		ParsedPath child = parse(normalized);
+		return child != null && isExtractionPath(child);
+	}
+
+	private static boolean isExtractionPath(ParsedPath child) {
+		for (String trusted : TRUSTED_FOLDERS) {
+			ParsedPath folder = parse(trusted.trim().replace('/', '\\'));
+			if (folder != null && isBelow(folder.root(), folder.parts(), child))
+				return true;
+		}
+		return false;
 	}
 
 	private static boolean isBelow(String root, List<String> folder, ParsedPath child) {
