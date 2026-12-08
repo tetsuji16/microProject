@@ -294,6 +294,11 @@ class TaskEntryPointParityTest {
 		}
 
 		@Override
+		public boolean setFillValue(SheetCellResolver.Cell cell, Object targetObject, Object value) {
+			return real.setFillValue(cell, targetObject, value);
+		}
+
+		@Override
 		public void validate(SheetCellResolver.Cell cell, Object value) {
 			real.validate(cell, value);
 		}
