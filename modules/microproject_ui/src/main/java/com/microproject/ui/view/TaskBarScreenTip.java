@@ -25,7 +25,7 @@ public final class TaskBarScreenTip {
 
 	/** The ScreenTip for a task, with privacy masking applied to its name and resources. */
 	public static String forTask(Task task) {
-		java.text.DateFormat format = DateTime.utcDateFormatInstance();
+		java.text.DateFormat format = DateTime.utcShortDateFormatInstance();
 		String resources = task instanceof TaskSpecificFields fields
 			? PrivacyDisplayMode.resourceNames(task.getProject(), fields.getResourceNames()) : null;
 		return html(PrivacyDisplayMode.taskName(task),

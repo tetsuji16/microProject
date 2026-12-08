@@ -92,9 +92,33 @@ public class MicrosoftImporter extends FileImporter {
 	private Exception lastException = null;
 	private JobRunnable jobRunnable = null;
 	private boolean importTaskWorkSplits = true;
+	private boolean embeddedMpoSnapshot;
+	private MspImporter embeddedSnapshotImporter;
 
 	public void setImportTaskWorkSplits(boolean importTaskWorkSplits) {
 		this.importTaskWorkSplits = importTaskWorkSplits;
+	}
+
+	void setEmbeddedMpoSnapshot() {
+		embeddedMpoSnapshot = true;
+	}
+
+	/** Completes native-only hydration after the archive has restored the effective schedules. */
+	void restoreNativeAssignmentSchedules() {
+		MspImporter importer = embeddedSnapshotImporter;
+		embeddedSnapshotImporter = null;
+		if (importer != null) {
+			importer.restoreNativeImplicitActuals();
+			importer.restoreNativeFixedMaterialBounds();
+		}
+	}
+
+	private MspImporter createMspImporter() {
+		MspImporter importer = new MspImporter();
+		importer.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
+		importer.setImportMspdiUnassignedWork(!embeddedMpoSnapshot);
+		importer.setNativeMpoSnapshot(embeddedMpoSnapshot);
+		return importer;
 	}
 
 	protected Context context = new Context();
@@ -193,8 +217,7 @@ public class MicrosoftImporter extends FileImporter {
 		setProgress(0.1f);
 		
 		
-		MspImporter plImporter=new MspImporter();
-		plImporter.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
+		MspImporter plImporter = createMspImporter();
 		if ("xlsx".equalsIgnoreCase(extension)) {
 			byte[] data;
 			try (InputStream source = in) {
@@ -212,6 +235,7 @@ public class MicrosoftImporter extends FileImporter {
 		plProject=plImporter.importProject(in, extension,
 			(progress, label) -> setProgress(progress * 0.1f));
 		requireImportedProject();
+		if (embeddedMpoSnapshot) embeddedSnapshotImporter = plImporter;
 		logger.info(plProject.toString());
 
 		setProgress(0.2f);
@@ -245,8 +269,7 @@ public class MicrosoftImporter extends FileImporter {
 		setProgress(0.1f);
 		
 		
-		MspImporter plImporter=new MspImporter();
-		plImporter.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
+		MspImporter plImporter = createMspImporter();
 		MspImporter.ProgressClosure progress =
 			(value, label) -> setProgress(value * 0.1f);
 		if (fileInputStream == null && "xlsx".equals(getFileExtension())) {

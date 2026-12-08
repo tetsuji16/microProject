@@ -432,11 +432,15 @@ class ScheduleServiceSplitTest {
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
 		project.initialize(false, false);
+		// A fixed Monday keeps both gaps and the finish inside one working week, so the run day does not change the result (#2172).
+		long fixedStart = LocalDateTime.of(2030, 6, 3, 8, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+		project.setStart(fixedStart);
+		project.setStartConstraint(fixedStart);
 		NormalTask task = new NormalTask(project);
 		project.connectTask(task);
 		long day = CalendarOption.getInstance().getMillisPerDay();
 		long halfDay = day / 2L;
-		task.setDuration(4L * day);
+		task.setDuration(3L * day);
 		long originalStart = task.getStart();
 		long originalEnd = task.getEnd();
 		long splitFrom = task.getEffectiveWorkCalendar().add(originalStart, day, false);

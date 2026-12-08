@@ -28,7 +28,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoField;
-import java.time.temporal.TemporalAccessor;
 
 public final class TimeInputParser {
 	private static final DateTimeFormatter TIME_FORMATTER = new DateTimeFormatterBuilder()
@@ -49,16 +48,15 @@ public final class TimeInputParser {
 	}
 
 	public static int parseHour(String value, int fallback) {
-		if (value == null) {
-			return fallback;
-		}
-		String trimmed = value.trim();
-		if (trimmed.isEmpty()) {
-			return fallback;
-		}
+		LocalTime time = parseTime(value, null);
+		return time == null ? fallback : time.getHour();
+	}
+
+	/** Parses clock fields without applying a date or time zone. */
+	public static LocalTime parseTime(String value, LocalTime fallback) {
+		if (value == null || value.trim().isEmpty()) return fallback;
 		try {
-			TemporalAccessor parsed = TIME_FORMATTER.parse(trimmed);
-			return LocalTime.from(parsed).getHour();
+			return LocalTime.parse(value.trim(), TIME_FORMATTER);
 		} catch (DateTimeParseException e) {
 			return fallback;
 		}

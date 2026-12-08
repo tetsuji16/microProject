@@ -57,6 +57,7 @@ import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.IconManager;
 import com.microproject.i18n.Messages;
+import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.util.MarkupEscape;
@@ -209,13 +210,20 @@ public final class WelcomeDialog extends AbstractDialog {
 		JButton pin = new JButton();
 		pin.addActionListener(event -> {
 			RecentProjectStore.Entry entry = recentProjects.getSelectedValue(); if (entry == null) return;
-			Path selectedPath = entry.path();
-			recentStore.setPinned(selectedPath, !entry.pinned());
-			recentProjects.setListData(recentStore.entries().toArray(RecentProjectStore.Entry[]::new));
-			restoreSelection(selectedPath); // MSP keeps the item selected across pin/unpin
+			recentStore.setPinnedEntry(entry, !entry.pinned());
+			refreshRecentProjects();
+			restoreSelection(entry.resolvedPath()); // MSP keeps the same document selected across pin/unpin
 			updatePinButton(pin);
 		});
-		JButton remove = new JButton(UsabilityStrings.text("welcome.remove")); remove.addActionListener(event -> { RecentProjectStore.Entry entry = recentProjects.getSelectedValue(); if (entry != null) { recentStore.remove(entry.path()); recentProjects.setListData(recentStore.entries().toArray(RecentProjectStore.Entry[]::new)); updatePinButton(pin); } });
+		JButton remove = new JButton(UsabilityStrings.text("welcome.remove"));
+		remove.addActionListener(event -> {
+			RecentProjectStore.Entry entry = recentProjects.getSelectedValue();
+			if (entry != null) {
+				recentStore.removeEntry(entry);
+				refreshRecentProjects();
+				updatePinButton(pin);
+			}
+		});
 		recentProjects.addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) updatePinButton(pin); });
 		updatePinButton(pin);
 		recentButtons.add(openRecent); recentButtons.add(pin); recentButtons.add(remove); recent.add(recentButtons, BorderLayout.SOUTH); recent.setPreferredSize(new Dimension(560, 260));
@@ -244,8 +252,7 @@ public final class WelcomeDialog extends AbstractDialog {
 					+ MarkupEscape.escapeHtml(pinMark + entry.path().getFileName())
 					+ "</b></div><div style='color:" + dimColor + ";font-size:0.85em'>"
 					// Japanese Windows fonts can render ASCII backslash as a yen mark.
-					// Use a portable display separator while retaining the native Path
-					// object for opening, pinning, and removing the recent project.
+					// Use a portable separator only for display, never for file identity.
 					+ MarkupEscape.escapeHtml(entry.path().getParent().toString().replace('\\', '/'))
 					+ "</div></html>");
 				return this;
@@ -257,10 +264,15 @@ public final class WelcomeDialog extends AbstractDialog {
 		};
 	}
 
+	private void refreshRecentProjects() {
+		recentProjects.setListData(recentStore.entries().toArray(RecentProjectStore.Entry[]::new));
+	}
+
 	/** Keeps the same project selected after the list re-sorts (MSP pin behavior). */
-	private void restoreSelection(Path path) {
+	private void restoreSelection(Path resolvedPath) {
+		if (resolvedPath == null) return;
 		for (int i = 0; i < recentProjects.getModel().getSize(); i++) {
-			if (recentProjects.getModel().getElementAt(i).path().equals(path)) {
+			if (recentProjects.getModel().getElementAt(i).resolvedPath().equals(resolvedPath)) {
 				recentProjects.setSelectedIndex(i);
 				recentProjects.ensureIndexIsVisible(i);
 				return;
@@ -279,10 +291,16 @@ public final class WelcomeDialog extends AbstractDialog {
 	private void openSelectedRecentProject() {
 		RecentProjectStore.Entry entry = recentProjects.getSelectedValue();
 		if (entry == null) return;
+		Path path = entry.availableOpenPath();
+		if (path == null) {
+			refreshRecentProjects();
+			Alert.warn(entry.path().getFileName() + ": " + UsabilityStrings.text("welcome.missing"), this);
+			return;
+		}
 		createProject.setSelected(false);
 		openProject.setSelected(false);
 		manageResources.setSelected(false);
-		form.recentPath = entry.path().toString();
+		form.recentPath = path.toString();
 		onOk();
 	}
 

@@ -21,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectStreamClass;
 import java.io.File;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,11 +68,13 @@ import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.testsupport.ProjectInvariants;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.node.NodeFactory;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
@@ -83,6 +86,215 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 class MpoFileImporterTest {
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
+
+	@Test
+	void authoredFlatUnassignedActualsSurviveNativeOpenAndTwoResaves(@org.junit.jupiter.api.io.TempDir Path directory)
+			throws Exception {
+		// Captured from the unmodified native writer (feca38abb5b0) after entering
+		// 50% in the actual Task Sheet. The implicit assignment's 8h is deliberately
+		// different from the task's independent displayed/planned Work of 32h.
+		byte[] original = authoredImplicitActualsFixture();
+		OperationLog log = new OperationLog();
+		OperationLog.DocumentLog previousLog = log.readJsonl(readEntries(original).get("operations/log.jsonl"));
+		assertNativeFlatActuals(loadFromBytes(original)); // stream/typed archive path
+		Path oldest = Files.write(directory.resolve("oldest.mpo"), original);
+		Project model = load(oldest.toFile()); // ordinary file-backed archive path
+		assertNativeFlatActuals(model);
+		assertArrayEquals(original, Files.readAllBytes(oldest), "opening the old file must not rewrite it");
+
+		// Existing-destination saves exercise the detached transaction capture as well as reopen.
+		for (int cycle = 0; cycle < 2; cycle++) {
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setFileName(oldest.toString());
+			writer.setProject(model);
+			writer.exportFile();
+			model = load(oldest.toFile());
+			assertNativeFlatActuals(model);
+			assertEquals(previousLog, log.readJsonl(readEntries(Files.readAllBytes(oldest)).get("operations/log.jsonl")),
+				"restoring already persisted actuals must not author a new operation");
+		}
+	}
+
+	@Test
+	void absentOrConflictingNativeAssignmentActualsAreNotInferredFromTaskPercent() throws Exception {
+		byte[] original = authoredImplicitActualsFixture();
+		Map<String, byte[]> entries = readEntries(original);
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		java.util.regex.Matcher assignment = java.util.regex.Pattern.compile(
+			"<Assignment>\\s*<UID>1</UID>\\s*<TaskUID>14</TaskUID>.*?</Assignment>",
+			java.util.regex.Pattern.DOTALL).matcher(xml);
+		assertTrue(assignment.find(), "old fixture must contain the exact authored implicit row");
+		String row = assignment.group();
+		String declaration = "<ActualWork>PT4H0M0S</ActualWork>";
+		assertTrue(row.contains(declaration));
+		for (String changed : List.of("", "<ActualWork>PT0H0M0S</ActualWork>", "<ActualWork>PT3H0M0S</ActualWork>")) {
+			String changedXml = xml.substring(0, assignment.start()) + row.replace(declaration, changed)
+				+ xml.substring(assignment.end());
+			NormalTask task = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, changedXml)).findByUniqueId(14L);
+			assertEquals(0.5D, task.getPercentComplete(), 1e-9);
+			assertEquals(32L * 3_600_000L, task.getWork(null));
+			assertEquals(0L, ((Assignment) task.getAssignments().get(0)).getActualWork(null),
+				"do not synthesize an actual prefix for an unproven assignment: " + changed);
+		}
+	}
+
+	@Test
+	void nativeFullRateActualPrefixCrossesAWeekendWithADstTransition() throws Exception {
+		long hour = 3_600_000L;
+		Project original = projectForRoundTrip();
+		long friday = java.time.Instant.parse("2030-03-08T08:00:00Z").toEpochMilli();
+		original.setStartDate(friday);
+		NormalTask task = (NormalTask) firstTask(original);
+		task.setDuration(32L * hour);
+		original.recalculate();
+		assignPositiveUniqueIds(original);
+		task.saveCurrentToSnapshot(Integer.valueOf(Snapshottable.BASELINE));
+		long baselineStart = task.getBaselineStart(Snapshottable.BASELINE);
+		long baselineFinish = task.getBaselineFinish(Snapshottable.BASELINE);
+		long baselineDuration = task.getBaselineDuration(Snapshottable.BASELINE);
+		assertEquals(32L * hour, com.microproject.datatype.Duration.millis(baselineDuration));
+		task.setPercentComplete(0.5D);
+		Assignment authored = (Assignment) task.getAssignments().get(0);
+		long monday = java.time.Instant.parse("2030-03-11T17:00:00Z").toEpochMilli();
+		assertEquals(1D, authored.getUnits());
+		assertEquals(32L * hour, authored.getWork(null));
+		assertEquals(16L * hour, authored.getActualWork(null));
+		assertEquals(monday, authored.getStop());
+		task.setImportedPercentComplete(0.625D);
+		task.setImportedPercentWorkComplete(0.37D);
+
+		Project loaded = loadFromBytes(saveProjectBytes(original));
+		NormalTask reopened = (NormalTask) loaded.findByUniqueId(task.getUniqueId());
+		Assignment restored = (Assignment) reopened.getAssignments().get(0);
+		assertEquals(1D, restored.getUnits());
+		assertEquals(32L * hour, restored.getWork(null));
+		assertEquals(16L * hour, restored.getActualWork(null));
+		assertEquals(16L * hour, restored.getRemainingWork(null));
+		assertEquals(monday, restored.getStop());
+		assertEquals(32L * hour, reopened.getWork(null));
+		assertEquals(0.625D, reopened.getImportedPercentCompleteOverride(), 1e-9);
+		assertEquals(0.37D, reopened.getPercentWorkComplete(), 1e-9);
+		assertEquals(baselineStart, reopened.getBaselineStart(Snapshottable.BASELINE));
+		assertEquals(baselineFinish, reopened.getBaselineFinish(Snapshottable.BASELINE));
+		assertEquals(com.microproject.datatype.Duration.millis(baselineDuration),
+			com.microproject.datatype.Duration.millis(reopened.getBaselineDuration(Snapshottable.BASELINE)));
+	}
+
+	@Test
+	void nativeImplicitActualsRemainCompleteAtOneHundredPercent() throws Exception {
+		long hour = 3_600_000L;
+		Project original = projectForRoundTrip();
+		original.setStartDate(java.time.Instant.parse("2030-03-08T08:00:00Z").toEpochMilli());
+		NormalTask task = (NormalTask) firstTask(original);
+		task.setDuration(32L * hour);
+		original.recalculate();
+		assignPositiveUniqueIds(original);
+		task.setPercentComplete(1D);
+		Assignment authored = (Assignment) task.getAssignments().get(0);
+		assertEquals(32L * hour, authored.getActualWork(null));
+		assertEquals(0L, authored.getRemainingWork(null));
+		long finish = authored.getActualFinish();
+		assertEquals(task.getEnd(), finish);
+
+		byte[] archived = saveProjectBytes(original);
+		Project reopened = loadFromBytes(archived);
+		NormalTask restoredTask = (NormalTask) reopened.findByUniqueId(task.getUniqueId());
+		Assignment restored = (Assignment) restoredTask.getAssignments().get(0);
+		assertEquals(32L * hour, restored.getActualWork(null));
+		assertEquals(0L, restored.getRemainingWork(null));
+		assertEquals(1D, restored.getPercentComplete());
+		assertEquals(finish, restored.getActualFinish());
+		assertEquals(finish, restored.getStop());
+
+		Map<String, byte[]> entries = readEntries(archived);
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		java.util.regex.Matcher assignment = java.util.regex.Pattern.compile(
+			"<Assignment>.*?</Assignment>", java.util.regex.Pattern.DOTALL).matcher(xml);
+		assertTrue(assignment.find());
+		String row = assignment.group();
+		assertTrue(row.contains("<ActualFinish>"));
+		String noAssignmentFinish = xml.substring(0, assignment.start())
+			+ row.replaceFirst("<ActualFinish>[^<]+</ActualFinish>", "") + xml.substring(assignment.end());
+		NormalTask unproven = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, noAssignmentFinish))
+			.findByUniqueId(task.getUniqueId());
+		assertEquals(1D, unproven.getPercentComplete());
+		assertEquals(0L, ((Assignment) unproven.getAssignments().get(0)).getActualWork(null),
+			"a 100% display and Work == ActualWork do not alone prove the assignment's actual finish");
+
+		String onlyMatchingActualFinishes = xml.replaceFirst("<Stop>[^<]+</Stop>", "");
+		assertNotEquals(xml, onlyMatchingActualFinishes);
+		NormalTask proven = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, onlyMatchingActualFinishes))
+			.findByUniqueId(task.getUniqueId());
+		assertEquals(32L * hour, ((Assignment) proven.getAssignments().get(0)).getActualWork(null));
+	}
+
+	@Test
+	void detachedNativeMergeKeepsActualPrefixWhenAnotherEditorRenamesATask(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Path shared = Files.write(directory.resolve("shared.mpo"), authoredImplicitActualsFixture());
+		Project local = load(shared.toFile());
+		Project remote = load(shared.toFile());
+		String remoteName = "Updated in a second editor";
+		String localNote = "Independent local note";
+		remote.findByUniqueId(22L).setName(remoteName);
+		local.findByUniqueId(14L).setNotes(localNote);
+
+		MpoFileImporter remoteWriter = new MpoFileImporter();
+		remoteWriter.setFileName(shared.toString());
+		remoteWriter.setProject(remote);
+		remoteWriter.exportFile();
+		MpoFileImporter localWriter = new MpoFileImporter();
+		localWriter.setFileName(shared.toString());
+		localWriter.setProject(local);
+		localWriter.exportFile();
+
+		Project merged = load(shared.toFile());
+		assertNativeFlatActuals(merged);
+		assertEquals(remoteName, merged.findByUniqueId(22L).getName());
+		assertEquals(localNote, merged.findByUniqueId(14L).getNotes());
+		assertNativeFlatActuals(local);
+	}
+
+	private static byte[] nativeFixtureWithContent(Map<String, byte[]> entries, String xml) throws IOException {
+		byte[] content = xml.getBytes(StandardCharsets.UTF_8);
+		entries.put(MpoFileImporter.PROJECT_ENTRY, content);
+		updateManifestChecksum(entries, MpoFileImporter.PROJECT_ENTRY, content);
+		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8)
+			.replaceFirst("projectSha256=\"[0-9a-f]+\"", "projectSha256=\"" + sha256(content) + "\"");
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.getBytes(StandardCharsets.UTF_8));
+		return zip(entries).toByteArray();
+	}
+
+	private byte[] authoredImplicitActualsFixture() throws IOException {
+		try (InputStream input = getClass().getResourceAsStream("legacy/native-unassigned-actuals-before-2230.mpo")) {
+			assertNotNull(input);
+			return input.readAllBytes();
+		}
+	}
+
+	private static void assertNativeFlatActuals(Project model) {
+		long hour = 3_600_000L;
+		NormalTask implicit = (NormalTask) model.findByUniqueId(14L);
+		Assignment defaultAssignment = (Assignment) implicit.getAssignments().get(0);
+		assertFalse(implicit.hasRealAssignments());
+		assertEquals(32L * hour, implicit.getWork(null));
+		assertEquals(0.5D, implicit.getImportedPercentCompleteOverride(), 1e-9);
+		assertEquals(0.13D, implicit.getPercentWorkComplete(), 1e-9);
+		assertEquals(java.time.Instant.parse("2030-03-04T08:00:00Z").toEpochMilli(), implicit.getActualStart());
+		assertEquals(8L * hour, defaultAssignment.getWork(null));
+		assertEquals(4L * hour, defaultAssignment.getActualWork(null));
+		assertEquals(4L * hour, defaultAssignment.getRemainingWork(null));
+		assertEquals(0.5D, defaultAssignment.getPercentComplete(), 1e-9);
+		assertEquals(java.time.Instant.parse("2030-03-05T17:00:00Z").toEpochMilli(), defaultAssignment.getStop());
+
+		NormalTask importedDisplayOnly = (NormalTask) model.findByUniqueId(18L);
+		assertEquals(0.5D, importedDisplayOnly.getPercentComplete(), 1e-9);
+		assertEquals(0L, ((Assignment) importedDisplayOnly.getAssignments().get(0)).getActualWork(null));
+		NormalTask assigned = (NormalTask) model.findByUniqueId(22L);
+		assertTrue(assigned.hasRealAssignments());
+		assertEquals(16L * hour, assigned.getActualWork(null));
+		assertEquals(16L * hour, assigned.getRemainingWork(null));
+	}
 
 	@Test
 	void taskSheetDurationEditSurvivesMpoSaveReloadAndRecalculate() throws Exception {
@@ -2117,7 +2329,7 @@ class MpoFileImporterTest {
 		loadFromBytes(zip(noScheduleSidecar).toByteArray());
 		int calendarsAfterWithoutSidecar = com.microproject.model.calendar.CalendarService.getInstance()
 			.getDerivedCalendars().size();
-		assertThrows(IOException.class, () -> loadFromBytes(zip(lateMalformed).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(lateMalformed).toByteArray()),
 			"a late malformed task must reject the complete schedule sidecar");
 		int calendarsAfterMalformed = com.microproject.model.calendar.CalendarService.getInstance()
 			.getDerivedCalendars().size();
@@ -2196,8 +2408,8 @@ class MpoFileImporterTest {
 			(com.microproject.model.assignment.Assignment) nativeTask.getAssignments().iterator().next();
 		assertEquals(7.5d, nativeAssignment.getResource().getCostPerUse(), 0.00001d,
 			"The released standard MSPDI resource writer already stored CostPerUse in hundredths");
-		Project external = new com.microproject.exchange.mpx.MspImporter().importProject(
-			new ByteArrayInputStream(entries.get(MpoFileImporter.PROJECT_ENTRY)), "xml", (progress, label) -> { });
+		Project external = checkOpened(new com.microproject.exchange.mpx.MspImporter().importProject(
+			new ByteArrayInputStream(entries.get(MpoFileImporter.PROJECT_ENTRY)), "xml", (progress, label) -> { }));
 		assertEquals(1.25d, ((NormalTask) firstTask(external)).getBaselineCost(0), 0.00001d,
 			"The same literal 125 in ordinary MSPDI means 1.25 normalized currency units");
 		assertEquals(7.5d, ((com.microproject.model.assignment.Assignment) ((NormalTask) firstTask(external))
@@ -2263,7 +2475,7 @@ class MpoFileImporterTest {
 		ByteArrayOutputStream archive = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(project, archive));
 
-		Task reopened = firstTask(new MpoFileImporter().loadProject(new ByteArrayInputStream(archive.toByteArray())));
+		Task reopened = firstTask(load(new MpoFileImporter(), new ByteArrayInputStream(archive.toByteArray())));
 		assertEquals("Dialog", reopened.getFontFamily());
 		assertEquals(15, reopened.getFontSize());
 		assertEquals(Integer.valueOf(0x2457A6), reopened.getFontColor());
@@ -2437,7 +2649,7 @@ class MpoFileImporterTest {
 			entries.put(MpoFileImporter.TASK_TEXT_STYLES_ENTRY, tampered);
 			updateManifestChecksum(entries, MpoFileImporter.TASK_TEXT_STYLES_ENTRY, tampered);
 			byte[] mpo = zip(entries).toByteArray();
-			assertThrows(Exception.class, () -> loadFromBytes(mpo),
+			assertThrows(Exception.class, () -> readFromBytes(mpo),
 				"MPO must reject a task text style outside the model's 0..72 point range: " + corrupted);
 		}
 	}
@@ -2453,7 +2665,7 @@ class MpoFileImporterTest {
 			@Override public void close() { closed = true; }
 		}
 		CloseTrackingInputStream input = new CloseTrackingInputStream(archive.toByteArray());
-		assertTrue(new MpoFileImporter().loadProject(input) != null);
+		assertTrue(load(new MpoFileImporter(), input) != null);
 		assertFalse(input.closed, "MPO loader must not close a caller-owned stream");
 	}
 
@@ -2520,7 +2732,7 @@ class MpoFileImporterTest {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setFileName(destination.getAbsolutePath());
 		try (java.io.FileInputStream input = new java.io.FileInputStream(destination)) {
-			assertTrue(reader.loadProject(input) != null, "newly saved MPO must be readable");
+			assertTrue(load(reader, input) != null, "newly saved MPO must be readable");
 		}
 	}
 
@@ -2629,6 +2841,88 @@ class MpoFileImporterTest {
 		assertTrue(restored.isHeaderWrap(0));
 		assertFalse(restored.isHeaderWrap(1));
 		assertTrue(restored.isHeaderWrap(2));
+	}
+
+	@Test
+	void columnCellWrapsRemainNativeAndKeepViewScopesSeparate() throws Exception {
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		Project original = projectForRoundTrip();
+		SpreadSheetFieldArray layout = new SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		original.setFieldArray(layout);
+
+		ByteArrayOutputStream legacyArchive = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(original, legacyArchive));
+		var legacyEntries = readEntries(legacyArchive.toByteArray());
+		assertFalse(new String(legacyEntries.get(MpoFileImporter.LAYOUT_ENTRY), StandardCharsets.UTF_8)
+				.contains("wrapCell"));
+		assertFalse(legacyEntries.containsKey(MpoFileImporter.SHEET_COLUMN_WRAPS_ENTRY));
+		Project legacy = loadFromBytes(legacyArchive.toByteArray());
+		assertFalse(legacy.getFieldArray().isCellWrap(0));
+		assertFalse(legacy.getFieldArray().isCellWrap(1));
+
+		setColumnWrapTestState(original, layout);
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(original, output));
+		Project loaded = loadFromBytes(output.toByteArray());
+		assertTrue(loaded.getFieldArray().isCellWrap(0));
+		assertFalse(loaded.getFieldArray().isCellWrap(1));
+		assertTrue(loaded.getFieldArray().isHeaderWrap(0));
+		assertEquals(java.util.Set.of("Field.name"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.TASK_USAGE));
+		assertEquals(java.util.Set.of("Field.name", "Field.notes"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.RESOURCE_SHEET));
+		assertEquals(java.util.Set.of("Field.notes"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.RESOURCE_USAGE));
+		assertTrue(SheetColumnWraps.get(legacy,
+				SheetColumnWraps.View.TASK_USAGE).isEmpty());
+	}
+
+	@Test
+	void staleSaveProtectsBothSharedTaskAndScopedCellWraps() throws Exception {
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		Project initial = projectForRoundTrip();
+		SpreadSheetFieldArray layout = new SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		initial.setFieldArray(layout);
+		File shared = File.createTempFile("mpo-cell-wrap-conflict", ".mpo");
+		shared.deleteOnExit();
+		MpoFileImporter seed = new MpoFileImporter();
+		seed.setFileName(shared.getAbsolutePath());
+		seed.setProject(initial);
+		seed.exportFile();
+
+		Project local = load(shared);
+		Project remote = load(shared);
+		setColumnWrapTestState(remote, remote.getFieldArray());
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(shared.getAbsolutePath());
+		writer.setProject(remote);
+		writer.exportFile();
+		byte[] remoteBytes = Files.readAllBytes(shared.toPath());
+
+		firstTask(local).setName("stale editor task edit");
+		writer.setProject(local);
+		var conflict = assertThrows(MpoConflictRecoveryException.class, writer::exportFile);
+		assertTrue(conflict.conflicts().stream().anyMatch(value -> value.entityId().endsWith("layout.json#wrapCell")));
+		assertTrue(conflict.conflicts().stream().anyMatch(value -> value.entityId().endsWith(MpoFileImporter.SHEET_COLUMN_WRAPS_ENTRY)));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(remoteBytes, Files.readAllBytes(shared.toPath()));
+		assertEquals("stale editor task edit", firstTask(local).getName());
+		setColumnWrapTestState(local, local.getFieldArray());
+		assertDoesNotThrow(writer::exportFile, "matching wraps resolve the save issue");
+		assertTrue(load(shared).getFieldArray().isCellWrap(0));
+	}
+
+	private static void setColumnWrapTestState(Project project, SpreadSheetFieldArray layout) {
+		layout.setCellWraps(new ArrayList<>(List.of(true, false)));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.TASK_USAGE, java.util.Set.of("Field.name"));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.RESOURCE_SHEET, java.util.Set.of("Field.name", "Field.notes"));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.RESOURCE_USAGE, java.util.Set.of("Field.notes"));
 	}
 
 	@Test
@@ -2918,7 +3212,7 @@ class MpoFileImporterTest {
 		byte[] malformedBytes = mapper.writeValueAsBytes(malformedSidecar);
 		malformed.put(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, malformedBytes);
 		updateManifestChecksum(malformed, MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, malformedBytes);
-		assertThrows(IOException.class, () -> loadFromBytes(zip(malformed).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(malformed).toByteArray()),
 			"unknown assignment identities are rejected before split ownership is restored");
 	}
 
@@ -3400,7 +3694,7 @@ class MpoFileImporterTest {
 			.getBytes(StandardCharsets.UTF_8);
 		unknownCostUnitEntries.put(MpoFileImporter.META_ENTRY, unknownCostMeta);
 		updateManifestChecksum(unknownCostUnitEntries, MpoFileImporter.META_ENTRY, unknownCostMeta);
-		assertThrows(java.io.IOException.class, () -> loadFromBytes(zip(unknownCostUnitEntries).toByteArray()),
+		assertThrows(java.io.IOException.class, () -> readFromBytes(zip(unknownCostUnitEntries).toByteArray()),
 			"Unknown MPO currency-unit markers fail clearly before project import");
 		java.util.Map<String, byte[]> legacyCostEntries = new java.util.HashMap<>(savedEntries);
 		byte[] legacyProjectXml = legacyAssignmentCostXml(savedEntries.get(MpoFileImporter.PROJECT_ENTRY));
@@ -3427,7 +3721,7 @@ class MpoFileImporterTest {
 		invalidSlotEntries.put(MpoFileImporter.BASELINE_PROFILES_ENTRY,
 			baselineMapper.writeValueAsBytes(invalidSlotMetadata));
 		assertThrows(java.io.IOException.class,
-			() -> loadFromBytes(zip(invalidSlotEntries).toByteArray()),
+			() -> readFromBytes(zip(invalidSlotEntries).toByteArray()),
 			"The native baseline-profile codec must reject slots outside 0..10");
 		java.util.Map<String, byte[]> invalidProfileEntries = new java.util.HashMap<>(savedEntries);
 		tools.jackson.databind.node.ObjectNode invalidProfileMetadata = (tools.jackson.databind.node.ObjectNode)
@@ -3440,7 +3734,7 @@ class MpoFileImporterTest {
 		invalidProfileEntries.put(MpoFileImporter.BASELINE_PROFILES_ENTRY,
 			baselineMapper.writeValueAsBytes(invalidProfileMetadata));
 		assertThrows(java.io.IOException.class,
-			() -> loadFromBytes(zip(invalidProfileEntries).toByteArray()),
+			() -> readFromBytes(zip(invalidProfileEntries).toByteArray()),
 			"The native baseline-profile codec must reject a zero profile identity");
 		Project validationTarget = loadFromBytes(savedArchive);
 		tools.jackson.databind.node.ObjectNode fractionalUidMetadata = (tools.jackson.databind.node.ObjectNode)
@@ -3935,8 +4229,7 @@ class MpoFileImporterTest {
 			MpoFileImporter reader = new MpoFileImporter();
 			reader.setFileName(masterFile.getAbsolutePath());
 			reader.setProjectFactory(ProjectFactory.getInstance());
-			reader.importFile();
-			Project loaded = reader.getProject();
+			Project loaded = importAndCheck(reader);
 			DefaultSubProj restored = findSubproject(loaded);
 			File extracted = new File(restored.getSubprojectFile());
 			assertTrue(extracted.isFile(), "real file import must materialize the embedded child");
@@ -4287,7 +4580,7 @@ class MpoFileImporterTest {
 		DefaultSubProj extractedTarget = findSubprojectForId(reopened, target.getUniqueId());
 		Project reopenedSource;
 		try (java.io.FileInputStream input = new java.io.FileInputStream(extractedSource.getSubprojectFile())) {
-			reopenedSource = new MpoFileImporter().loadProject(input);
+			reopenedSource = load(new MpoFileImporter(), input);
 		}
 		NormalTask restoredTask = null;
 		for (java.util.Iterator<?> tasks = reopenedSource.getTaskOutlineIterator(); tasks.hasNext();) {
@@ -4332,7 +4625,7 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(projectForRoundTrip(), generated);
 		Map<String, byte[]> entries = readEntries(generated.toByteArray());
 		entries.put("meta.xml", "<meta formatVersion=\"1.0\" tampered=\"true\"/>".getBytes(StandardCharsets.UTF_8));
-		assertThrows(IOException.class, () -> loadFromBytes(zip(entries).toByteArray()));
+		assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
 	}
 
 	@Test
@@ -4373,7 +4666,7 @@ class MpoFileImporterTest {
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project reopened = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project reopened = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertNotNull(reopened);
 
 		ByteArrayOutputStream resaved = new ByteArrayOutputStream();
@@ -4395,7 +4688,7 @@ class MpoFileImporterTest {
 		updateManifestChecksum(entries, "meta.xml", minorMeta);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		org.junit.jupiter.api.Assertions.assertNotNull(reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray())));
+		org.junit.jupiter.api.Assertions.assertNotNull(load(reader, new ByteArrayInputStream(zip(entries).toByteArray())));
 
 		byte[] majorMeta = meta.replace("formatVersion=\"1.0\"", "formatVersion=\"9.0\"").getBytes(StandardCharsets.UTF_8);
 		entries.put("meta.xml", majorMeta);
@@ -4424,7 +4717,7 @@ class MpoFileImporterTest {
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertEquals(delay, firstTask(loaded).getLevelingDelay());
 
 		ByteArrayOutputStream resaved = new ByteArrayOutputStream();
@@ -4458,7 +4751,7 @@ class MpoFileImporterTest {
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		NormalTask loadedTask = (NormalTask) firstTask(loaded);
 		com.microproject.model.assignment.Assignment loadedAssignment =
 			(com.microproject.model.assignment.Assignment) loadedTask.getAssignments().iterator().next();
@@ -4498,7 +4791,7 @@ class MpoFileImporterTest {
 		updateManifestChecksum(entries, "operations/log.jsonl", operations);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertEquals(task.getName(), firstTask(loaded).getName());
 		ByteArrayOutputStream resaved = new ByteArrayOutputStream();
 		new MpoFileImporter().saveProject(loaded, resaved);
@@ -4520,7 +4813,7 @@ class MpoFileImporterTest {
 		updateManifestChecksum(entries, "operations/log.jsonl", operations);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertNull(loaded.findByUniqueId(9001L));
 		org.junit.jupiter.api.Assertions.assertEquals(taskCount(project), taskCount(loaded));
 	}
@@ -4538,7 +4831,7 @@ class MpoFileImporterTest {
 		updateManifestChecksum(entries, "operations/log.jsonl", operations);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertEquals(taskCount(project), taskCount(loaded));
 	}
 
@@ -4577,7 +4870,7 @@ class MpoFileImporterTest {
 		entries.put("operations/log.jsonl", operations);
 		updateManifestChecksum(entries, "operations/log.jsonl", operations);
 		MpoFileImporter reader = new MpoFileImporter(); reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(zip(entries).toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(zip(entries).toByteArray()));
 		org.junit.jupiter.api.Assertions.assertNotSame(loaded.findByUniqueId(parent.getUniqueId()),
 				loaded.findByUniqueId(child.getUniqueId()).getWbsParentTask());
 	}
@@ -4610,7 +4903,7 @@ class MpoFileImporterTest {
 		assertEquals(0L, dependency.getLag());
 		ByteArrayOutputStream fsZeroLag = new ByteArrayOutputStream(); writer.saveProject(project, fsZeroLag);
 		MpoFileImporter fsReader = new MpoFileImporter(); fsReader.setProjectFactory(ProjectFactory.getInstance());
-		Project fsLoaded = fsReader.loadProject(new ByteArrayInputStream(fsZeroLag.toByteArray()));
+		Project fsLoaded = load(fsReader, new ByteArrayInputStream(fsZeroLag.toByteArray()));
 		Task fsPredecessor = findByName(fsLoaded, predecessor.getName());
 		Task fsSuccessor = findByName(fsLoaded, successor.getName());
 		Dependency fsDependency = (Dependency) fsPredecessor.getSuccessorList().iterator().next();
@@ -4632,7 +4925,7 @@ class MpoFileImporterTest {
 		java.util.List<OperationLog.Operation> operations = new OperationLog().readJsonl(readEntries(second.toByteArray()).get("operations/log.jsonl")).operations();
 		org.junit.jupiter.api.Assertions.assertEquals("dependency.add", operations.get(0).kind());
 		MpoFileImporter reader = new MpoFileImporter(); reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(second.toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(second.toByteArray()));
 		Task loadedPredecessor = findByName(loaded, predecessor.getName());
 		Task loadedSuccessor = findByName(loaded, successor.getName());
 		Dependency loadedDependency = null;
@@ -4666,7 +4959,7 @@ class MpoFileImporterTest {
 		java.util.List<OperationLog.Operation> deletedOperations = new OperationLog().readJsonl(readEntries(deleted.toByteArray()).get("operations/log.jsonl")).operations();
 		org.junit.jupiter.api.Assertions.assertTrue(deletedOperations.stream().anyMatch(operation -> operation.kind().equals("dependency.delete")));
 		MpoFileImporter deletedReader = new MpoFileImporter(); deletedReader.setProjectFactory(ProjectFactory.getInstance());
-		Project deletedLoaded = deletedReader.loadProject(new ByteArrayInputStream(deleted.toByteArray()));
+		Project deletedLoaded = load(deletedReader, new ByteArrayInputStream(deleted.toByteArray()));
 		Task deletedPredecessor = findByName(deletedLoaded, predecessor.getName());
 		Task deletedSuccessor = findByName(deletedLoaded, successor.getName());
 		org.junit.jupiter.api.Assertions.assertTrue(deletedPredecessor.getSuccessorList().isEmpty());
@@ -4689,7 +4982,7 @@ class MpoFileImporterTest {
 		java.util.List<OperationLog.Operation> operations = new OperationLog().readJsonl(readEntries(second.toByteArray()).get("operations/log.jsonl")).operations();
 		org.junit.jupiter.api.Assertions.assertEquals("assignment.add", operations.get(0).kind());
 		MpoFileImporter reader = new MpoFileImporter(); reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(second.toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(second.toByteArray()));
 		org.junit.jupiter.api.Assertions.assertTrue(((NormalTask) loaded.findByUniqueId(task.getUniqueId())).getAssignments().iterator().hasNext());
 	}
 
@@ -4997,7 +5290,7 @@ class MpoFileImporterTest {
 		MpoFileImporter writer = new MpoFileImporter();
 		ByteArrayOutputStream initial = new ByteArrayOutputStream();
 		writer.saveProject(project, initial);
-		Project base = new MpoFileImporter().loadProject(new ByteArrayInputStream(initial.toByteArray()));
+		Project base = load(new MpoFileImporter(), new ByteArrayInputStream(initial.toByteArray()));
 
 		Task source = firstTask(project);
 		((NormalTask) source).setImportedPercentComplete(2D / 3D);
@@ -5021,7 +5314,7 @@ class MpoFileImporterTest {
 		MpoFileImporter writer = new MpoFileImporter();
 		ByteArrayOutputStream initial = new ByteArrayOutputStream();
 		writer.saveProject(project, initial);
-		Project base = new MpoFileImporter().loadProject(new ByteArrayInputStream(initial.toByteArray()));
+		Project base = load(new MpoFileImporter(), new ByteArrayInputStream(initial.toByteArray()));
 
 		NormalTask parent = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		parent.setName("Created parent");
@@ -5480,7 +5773,7 @@ class MpoFileImporterTest {
 		String documentId = xmlManifest.replaceFirst("(?s).*documentId=\\\"([0-9a-f-]{36})\\\".*", "$1");
 		entries.remove("meta.xml"); entries.remove("settings.xml"); entries.remove("operations/log.jsonl");
 		entries.put(MpoFileImporter.MANIFEST_ENTRY, ("{\"format\":\"mpof\",\"formatVersion\":\"1.0\",\"projectEntry\":\"wrong.xml\",\"projectSha256\":\"" + sha256 + "\",\"documentId\":\"" + documentId + "\"}\n").getBytes(StandardCharsets.UTF_8));
-		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> loadFromBytes(zip(entries).toByteArray()));
+		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
 	}
 
 	@Test
@@ -5490,7 +5783,7 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(original, current);
 		Map<String, byte[]> entries = readEntries(current.toByteArray());
 		entries.put("ccpm.json", "{\"schemaVersion\":1,\"enabled\":false,\"bufferFraction\":0.2,\"levelingOrder\":\"MIN_SLACK\",\"onlyWithinAvailableSlack\":false,\"allowTaskSplits\":false}\n".getBytes(StandardCharsets.UTF_8));
-		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> loadFromBytes(zip(entries).toByteArray()));
+		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
 	}
 
 	@Test
@@ -5516,13 +5809,11 @@ class MpoFileImporterTest {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setFileName(mpo.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		reader.importFile();
-
-		org.junit.jupiter.api.Assertions.assertNotNull(reader.getProject());
-		org.junit.jupiter.api.Assertions.assertFalse(reader.getProject().isReadOnly(),
+		Project loaded = importAndCheck(reader);
+		org.junit.jupiter.api.Assertions.assertFalse(loaded.isReadOnly(),
 				"a locally opened MPOF project must remain editable");
-		org.junit.jupiter.api.Assertions.assertEquals(taskCount(original), taskCount(reader.getProject()));
-		CriticalChainService.Settings restored = new CriticalChainService().settings(reader.getProject());
+		org.junit.jupiter.api.Assertions.assertEquals(taskCount(original), taskCount(loaded));
+		CriticalChainService.Settings restored = new CriticalChainService().settings(loaded);
 		org.junit.jupiter.api.Assertions.assertTrue(restored.isEnabled());
 		org.junit.jupiter.api.Assertions.assertEquals(0.4D, restored.getBufferFraction());
 		org.junit.jupiter.api.Assertions.assertTrue(restored.isIncludeProposedResources());
@@ -5530,10 +5821,10 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertFalse(restored.isLevelAssignments());
 		org.junit.jupiter.api.Assertions.assertEquals(com.microproject.model.resource.ResourceLevelingService.Sensitivity.HOUR,
 			restored.getSensitivity());
-		org.junit.jupiter.api.Assertions.assertEquals(2L, new CriticalChainService().findBaseline(reader.getProject()).projectBufferMillis());
+		org.junit.jupiter.api.Assertions.assertEquals(2L, new CriticalChainService().findBaseline(loaded).projectBufferMillis());
 		byte[] operations = readEntries(java.nio.file.Files.readAllBytes(mpo.toPath())).get("operations/log.jsonl");
 		ByteArrayOutputStream roundTrip = new ByteArrayOutputStream();
-		writer.saveProject(reader.getProject(), roundTrip);
+		writer.saveProject(loaded, roundTrip);
 		org.junit.jupiter.api.Assertions.assertArrayEquals(operations, readEntries(roundTrip.toByteArray()).get("operations/log.jsonl"));
 	}
 
@@ -5685,7 +5976,7 @@ class MpoFileImporterTest {
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		Project loaded = reader.loadProject(new ByteArrayInputStream(input.toByteArray()));
+		Project loaded = load(reader, new ByteArrayInputStream(input.toByteArray()));
 		ByteArrayOutputStream roundTrip = new ByteArrayOutputStream();
 		writer.saveProject(loaded, roundTrip);
 
@@ -5973,8 +6264,8 @@ class MpoFileImporterTest {
 			"the MSPDI fixture must carry its independent 1800-tenths-of-a-minute manual Delay");
 		assertTrue(mspdiXml.contains("<LevelingDelay>600</LevelingDelay>"),
 			"the MSPDI fixture must carry its independent 600-tenths-of-a-minute LevelingDelay");
-		Project externalMspdi = new com.microproject.exchange.mpx.MspImporter().importProject(
-			new ByteArrayInputStream(mspdi), "xml", (progress, label) -> { });
+		Project externalMspdi = checkOpened(new com.microproject.exchange.mpx.MspImporter().importProject(
+			new ByteArrayInputStream(mspdi), "xml", (progress, label) -> { }));
 		Assignment externalAssignment = firstRealAssignment(externalMspdi);
 		assertEquals(3L * 60L * 60L * 1000L,
 			com.microproject.datatype.Duration.millis(externalAssignment.getDelay()),
@@ -6315,7 +6606,7 @@ class MpoFileImporterTest {
 				.set("unassignedWork", mapper.readTree(invalid));
 			malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 			updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-			assertThrows(IOException.class, () -> loadFromBytes(zip(malformed).toByteArray()),
+			assertThrows(IOException.class, () -> readFromBytes(zip(malformed).toByteArray()),
 				"invalid MPO unassigned work must fail to load: " + invalid);
 		}
 
@@ -6329,7 +6620,7 @@ class MpoFileImporterTest {
 			((tools.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
 		assignedMetadata.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(assignedRoot));
 		updateEntryChecksum(assignedMetadata, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		assertThrows(IOException.class, () -> loadFromBytes(zip(assignedMetadata).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(assignedMetadata).toByteArray()),
 			"MPO unassigned work must not be applied to a task with a real assignment");
 
 		Project hierarchy = projectForRoundTrip();
@@ -6348,7 +6639,7 @@ class MpoFileImporterTest {
 			((tools.jackson.databind.node.ObjectNode) taskNode).put("unassignedWork", 1L);
 		parentMetadata.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(parentRoot));
 		updateEntryChecksum(parentMetadata, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		assertThrows(IOException.class, () -> loadFromBytes(zip(parentMetadata).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(parentMetadata).toByteArray()),
 			"MPO unassigned work must not be applied to a WBS parent");
 	}
 
@@ -6372,15 +6663,19 @@ class MpoFileImporterTest {
 	}
 
 	@Test
-	void changingDurationClearsImportedUnassignedWorkOverride() throws Exception {
+	void changingDurationClearsExplicitMpoWorkOverride() throws Exception {
 		Project original = projectForRoundTrip();
 		NormalTask task = (NormalTask) firstTask(original);
-		task.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(3L * day);
+		long explicitWork = 6L * 3_600_000L;
+		task.restoreMpoUnassignedWork(explicitWork);
+		assertNotEquals(task.getDurationMillis(), explicitWork, "an unequal scalar must not be inferred as full-rate work");
 		byte[] saved = saveProjectBytes(original);
 		Project withOverride = loadFromBytes(saved);
 		NormalTask restored = (NormalTask) firstTask(withOverride);
 		long importedWork = restored.getWork(null);
-		assertEquals(task.getWork(null), importedWork);
+		assertEquals(explicitWork, importedWork);
 
 		Map<String, byte[]> legacy = readEntries(saved);
 		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
@@ -6393,11 +6688,11 @@ class MpoFileImporterTest {
 		Project withoutOverride = loadFromBytes(zip(legacy).toByteArray());
 		NormalTask legacyTask = (NormalTask) firstTask(withoutOverride);
 
-		long newDuration = 2L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long newDuration = 2L * day;
 		restored.setDuration(newDuration);
 		legacyTask.setDuration(newDuration);
 		assertEquals(legacyTask.getWork(null), restored.getWork(null),
-			"after an ordinary duration edit, MPO-restored scalar Work must not mask the recalculated task Work");
+			"an unequal scalar must keep the existing duration-edit behavior without changing legacy calculation");
 		assertNotEquals(importedWork, restored.getWork(null),
 			"a duration edit must clear the imported scalar Work override");
 	}
@@ -6482,7 +6777,7 @@ class MpoFileImporterTest {
 				java.util.regex.Matcher.quoteReplacement("\"percentComplete\":" + invalid));
 			malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, corrupted.getBytes(StandardCharsets.UTF_8));
 			updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-			assertThrows(IOException.class, () -> loadFromBytes(zip(malformed).toByteArray()),
+			assertThrows(IOException.class, () -> readFromBytes(zip(malformed).toByteArray()),
 				"invalid native task percentage must fail to load: " + invalid);
 		}
 	}
@@ -6596,7 +6891,7 @@ class MpoFileImporterTest {
 		for (String invalid : java.util.List.of("-1", Long.toString(Long.MAX_VALUE))) {
 			String invalidManifest = manifest.replace("projectSha256=\"", "statusDate=\"" + invalid + "\" projectSha256=\"");
 			entries.put(MpoFileImporter.MANIFEST_ENTRY, invalidManifest.getBytes(StandardCharsets.UTF_8));
-			assertThrows(IOException.class, () -> loadFromBytes(zip(entries).toByteArray()),
+			assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()),
 				"out-of-range persisted status date must fail before model restore: " + invalid);
 		}
 	}
@@ -6640,8 +6935,7 @@ class MpoFileImporterTest {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setFileName(mpo.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		reader.importFile();
-		return opened.open(reader.getProject());
+		return importAndCheck(reader);
 	}
 
 	@Test
@@ -6973,7 +7267,7 @@ class MpoFileImporterTest {
 			taskCalendar.set("baseProjectCalendar", mapper.readTree(invalidMarker));
 			malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 			updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-			assertThrows(IOException.class, () -> loadFromBytes(zip(malformed).toByteArray()),
+			assertThrows(IOException.class, () -> readFromBytes(zip(malformed).toByteArray()),
 				"invalid task calendar project-base marker must be rejected: " + invalidMarker);
 		}
 
@@ -6984,7 +7278,7 @@ class MpoFileImporterTest {
 		taskCalendar.set("baseCalendar", root.path("projectCalendar").deepCopy());
 		malformed.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(root));
 		updateEntryChecksum(malformed, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		assertThrows(IOException.class, () -> loadFromBytes(zip(malformed).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(malformed).toByteArray()),
 			"task calendar must not declare both project and nested base calendars");
 
 		Map<String, byte[]> conflictingIdentity = new LinkedHashMap<>(saved);
@@ -6994,7 +7288,7 @@ class MpoFileImporterTest {
 		conflictCalendar.set("baseCalendar", conflictCalendar.deepCopy());
 		conflictingIdentity.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(conflictRoot));
 		updateEntryChecksum(conflictingIdentity, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		assertThrows(IOException.class, () -> loadFromBytes(zip(conflictingIdentity).toByteArray()),
+		assertThrows(IOException.class, () -> readFromBytes(zip(conflictingIdentity).toByteArray()),
 			"a nested calendar must not redefine an ancestor uniqueId");
 	}
 
@@ -7262,9 +7556,30 @@ class MpoFileImporterTest {
 	}
 
 	private Project loadFromBytes(byte[] mpo) throws Exception {
+		return checkOpened(readFromBytes(mpo));
+	}
+
+	/** Raw stream load for rejection tests; a successful test must use a checked helper. */
+	private static Project readFromBytes(byte[] mpo) throws Exception {
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
-		return opened.open(reader.loadProject(new ByteArrayInputStream(mpo)));
+		return reader.loadProject(new ByteArrayInputStream(mpo));
+	}
+
+	private Project load(MpoFileImporter reader, InputStream input) throws Exception {
+		return checkOpened(reader.loadProject(input));
+	}
+
+	private Project importAndCheck(MpoFileImporter reader) throws Exception {
+		reader.importFile();
+		return checkOpened(reader.getProject());
+	}
+
+	private Project checkOpened(Project project) {
+		assertNotNull(project, "a successful load must return a project");
+		Project loaded = opened.open(project);
+		ProjectInvariants.assertConsistent(loaded);
+		return loaded;
 	}
 
 	private static DefaultSubProj findSubproject(Project project) {
@@ -7295,13 +7610,12 @@ class MpoFileImporterTest {
 		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
 	}
 
-	private static Project loadPod(File pod) throws Exception {
+	private Project loadPod(File pod) throws Exception {
 		LocalFileImporter reader = new LocalFileImporter();
 		reader.setFileName(pod.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.importFile();
-		org.junit.jupiter.api.Assertions.assertNotNull(reader.getProject());
-		return reader.getProject();
+		return checkOpened(reader.getProject());
 	}
 
 	private static File findSample(String name) {

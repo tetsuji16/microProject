@@ -185,7 +185,7 @@ class PageablePdfWriterTest {
 		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(referenceCache, "OfflineGantt", null);
 		GanttSVGRenderer renderer = new GanttSVGRenderer();
 		renderer.init(project, cache, null, null, -1, true);
-		GraphPageable pageable = new GraphPageable(renderer, false, false, true);
+		GraphPageable pageable = new GraphPageable(renderer, false, false);
 		File output = directory.resolve("graph.pdf").toFile();
 		File legacyOutput = directory.resolve("graph-legacy-baseline.pdf").toFile();
 		writeWithLegacyGraphPdfRoute(pageable, legacyOutput);

@@ -57,7 +57,7 @@ public class GanttUI extends GraphUI{
 
 
     public double getBarY(int row){
-		return ((Gantt)graph).getRowHeights().yOf(row)+config.getGanttBarYOffset();
+		return ((Gantt)graph).getRowHeights().contentYOf(row)+config.getGanttBarYOffset();
     }
 
 	public GraphZone getNodeAt(double x,double y){

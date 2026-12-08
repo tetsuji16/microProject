@@ -110,6 +110,22 @@ class CalendarViewSettingsTest {
 	}
 
 	@Test
+	void onlyAnExplicitHiddenValueSuppressesTheLegacyDefault() {
+		CalendarViewSettings settings = new CalendarViewSettings();
+		for (String state : new String[] { "rowHeight=187", "rowHeight=187\ngridlinesVisible=true",
+				"rowHeight=187\ngridlinesVisible=off", "rowHeight=187\ngridlinesVisible=",
+				"rowHeight=187\ngridlinesVisible=fals" }) {
+			settings.setGridlinesVisible(false);
+			settings.restoreSettings(state);
+			assertTrue(settings.isGridlinesVisible(), state);
+			assertEquals(187, settings.getRowHeight(), "a missing or malformed gridlines flag must not drop other formats");
+		}
+		settings.restoreSettings("rowHeight=187\ngridlinesVisible=false");
+		assertFalse(settings.isGridlinesVisible());
+		assertEquals(187, settings.getRowHeight());
+	}
+
+	@Test
 	void savedDefaultsResetGridlinesOnAnAlreadyUsedEmbeddedCalendar() {
 		JPanel content = new JPanel();
 		DockableProjectToolView view = new DockableProjectToolView(null,

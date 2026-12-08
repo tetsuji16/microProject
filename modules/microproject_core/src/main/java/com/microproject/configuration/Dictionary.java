@@ -26,6 +26,7 @@ package com.microproject.configuration;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.function.Predicate;
 
 import org.apache.commons.digester3.Digester;
 
@@ -108,6 +109,18 @@ public class Dictionary implements ProvidesDigesterEvents {
 		if (subMap == null)
 			return null;
 		return subMap.get(name);
+	}
+
+	/** Finds a typed configuration item without relying on its localized display name. */
+	public static <T extends NamedItem> T find(Object category, Class<T> type, Predicate<T> predicate) {
+		HashMap<String, NamedItem> items = getInstance().mainMap.get(category);
+		if (items != null) {
+			for (NamedItem item : items.values()) {
+				if (type.isInstance(item) && predicate.test(type.cast(item)))
+					return type.cast(item);
+			}
+		}
+		return null;
 	}
 
 	public static Object[] getAll(Object category) {

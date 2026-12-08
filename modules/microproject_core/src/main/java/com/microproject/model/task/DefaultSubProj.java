@@ -93,7 +93,13 @@ public class DefaultSubProj extends NormalTask implements SubProj, LazyParent {
 	public Project getSubproject() {
 		if (!isValid())
 			return null;
-		return ProjectFactory.getInstance().findFromId(subprojectUniqueId);
+		Project candidate = ProjectFactory.getInstance().findFromId(subprojectUniqueId);
+		// An explicitly linked local child becomes visible only after the
+		// handler has attached this exact reference to the actual project.
+		if (candidate != null && ProjectFactory.requiresLinkedFileIdentity(getProject(), subprojectFile)
+				&& candidate.getReferringSubprojectTasks().stream().noneMatch(reference -> reference == this))
+			return null;
+		return candidate;
 	}
 
 	public long getSubprojectUniqueId() {
@@ -194,7 +200,12 @@ public class DefaultSubProj extends NormalTask implements SubProj, LazyParent {
 		// A persisted load failure must remain visible even if an unrelated
 		// in-memory project happens to share the legacy numeric id.  A successful
 		// reload explicitly resets this to OPEN.
-		return loadStatus == LoadStatus.NOT_LOADED && isSubprojectOpen() ? LoadStatus.OPEN : loadStatus;
+		if (loadStatus == LoadStatus.NOT_LOADED && isSubprojectOpen())
+			return LoadStatus.OPEN;
+		if (loadStatus == LoadStatus.OPEN && ProjectFactory.requiresLinkedFileIdentity(getProject(), subprojectFile)
+				&& getSubproject() == null)
+			return LoadStatus.NOT_LOADED;
+		return loadStatus;
 	}
 
 	/** A display-safe status for the master projection; the enum is kept as model state. */
