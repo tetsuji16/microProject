@@ -947,10 +947,15 @@ public class ProjectFactory {
 
 
 
+	/** A queued or confirmed close owns this project until cancellation or teardown finishes. */
+	public boolean hasPendingClose(Project project) {
+		return project != null && (isProjectClosing(project.getUniqueId()) || LocalProjectClose.hasPendingClose(project));
+	}
+
 	/** Keeps an ordinary Save/Save As from outliving its document's pending Close. */
 	public boolean warnIfSaveBlockedByClose(Project project) {
 		if (project == null || !project.isLocal()) return false;
-		if (!isProjectClosing(project.getUniqueId()) && !LocalProjectClose.hasPendingClose(project)) {
+		if (!hasPendingClose(project)) {
 			// An ordinary Save with no active close need not scan the task
 			// outline for loaded linked projects at every command boundary.
 			final boolean[] hasClose = new boolean[1];
@@ -962,8 +967,7 @@ public class ProjectFactory {
 			if (!hasClose[0]) return false;
 			SaveOptions allMembers = new SaveOptions();
 			allMembers.setSaveAs(true);
-			if (collectProjectsForSave(project, allMembers).stream().noneMatch(member ->
-					isProjectClosing(member.getUniqueId()) || LocalProjectClose.hasPendingClose(member))) return false;
+			if (collectProjectsForSave(project, allMembers).stream().noneMatch(this::hasPendingClose)) return false;
 		}
 		Runnable warning = () -> Alert.warn(Messages.getString("Message.saveBlockedByClose"));
 		if (UiDispatch.isDispatchThread()) warning.run();
