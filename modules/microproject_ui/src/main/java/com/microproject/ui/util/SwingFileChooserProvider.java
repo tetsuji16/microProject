@@ -25,10 +25,15 @@ package com.microproject.ui.util;
 
 import java.awt.Component;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiPredicate;
+import java.util.function.Supplier;
 import java.util.prefs.Preferences;
 
 import javax.swing.JOptionPane;
@@ -44,6 +49,8 @@ import com.microproject.util.UiServices;
 public final class SwingFileChooserProvider implements UiServices.FileChooserProvider {
 	private static final String DEFAULT_FILE_EXTENSION = FileHelper.DEFAULT_FILE_EXTENSION;
 	private static final String LEGACY_POD_FILE_EXTENSION = FileHelper.POD_FILE_EXTENSION;
+	private static final String LEGACY_DIRECTORY_KEY = "lastDirectory"; // Also read by local descriptor discovery.
+	static final String ORDINARY_DIRECTORY_KEY = "lastOrdinaryProjectDirectory";
 	/** FlatLaf allows a caller to explicitly select its Swing chooser fallback. */
 	static final String USE_SYSTEM_FILE_CHOOSER_PROPERTY = "flatlaf.useSystemFileChooser";
 
@@ -67,6 +74,10 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		});
 	}
 
+	private final Supplier<SystemFileChooser> chooserFactory;
+	private final Supplier<Preferences> directoryPreferences;
+	private final Supplier<File> homeDirectory;
+	private final BiPredicate<Component, String> confirmOverwrite;
 	private SystemFileChooser fileChooser;
 	private String chooserConfigurationSignature;
 	private Boolean chooserConfigurationSaveMode;
@@ -78,16 +89,29 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	private FileFilter plannerFilter;
 	private FileFilter projectFilter;
 
+	public SwingFileChooserProvider() {
+		this(SystemFileChooser::new, () -> Preferences.userNodeForPackage(FileHelper.class),
+			SwingFileChooserProvider::userHome, SwingFileChooserProvider::confirmExistingSaveTarget);
+	}
+
+	SwingFileChooserProvider(Supplier<SystemFileChooser> chooserFactory, Supplier<Preferences> directoryPreferences,
+			Supplier<File> homeDirectory, BiPredicate<Component, String> confirmOverwrite) {
+		this.chooserFactory = chooserFactory;
+		this.directoryPreferences = directoryPreferences;
+		this.homeDirectory = homeDirectory;
+		this.confirmOverwrite = confirmOverwrite;
+	}
+
 	@Override
 	public synchronized String chooseFileName(boolean save, String selectedFileName, Object parent) {
 		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
-		SystemFileChooser chooser = prepareFileChooser(save, selectedFileName);
-		applyInitialProjectDirectory(chooser, selectedFileName, userHome(), lastProjectDirectory());
+		SystemFileChooser chooser = prepareOrdinaryFileChooser(save, selectedFileName);
 		int result = save ? chooser.showSaveDialog(fileChooserParent) : chooser.showOpenDialog(fileChooserParent);
 		if (result != SystemFileChooser.APPROVE_OPTION) {
 			return null;
 		}
 		File file = chooser.getSelectedFile();
+		if (file == null) return null;
 		String fileName = file.toString();
 		FileFilter currentFilter = chooser.getFileFilter();
 		if (save) {
@@ -95,11 +119,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			boolean normalizedToDifferentTarget = !new File(file.toString()).getAbsoluteFile()
 				.equals(new File(fileName).getAbsoluteFile());
 			if (normalizedToDifferentTarget && new File(fileName).exists()
-					&& JOptionPane.showOptionDialog(fileChooserParent,
-						Messages.format("Message.overwriteFileConfirmation", fileName),
-						Messages.getString("Text.confirmOverwrite"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
-						null, new Object[] { Messages.getString("Text.Replace"), Messages.getString("Text.Cancel") },
-						Messages.getString("Text.Cancel")) != 0) {
+					&& !confirmOverwrite.test(fileChooserParent, fileName)) {
 				return null;
 			}
 		}
@@ -107,42 +127,86 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		return fileName;
 	}
 
+	private static boolean confirmExistingSaveTarget(Component parent, String fileName) {
+		return JOptionPane.showOptionDialog(parent, Messages.format("Message.overwriteFileConfirmation", fileName),
+			Messages.getString("Text.confirmOverwrite"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+			null, new Object[] { Messages.getString("Text.Replace"), Messages.getString("Text.Cancel") },
+			Messages.getString("Text.Cancel")) == 0;
+	}
+
 	private static File userHome() {
 		String home = System.getProperty("user.home");
 		return home == null || home.isBlank() ? new File(".") : new File(home);
 	}
 
-	private static String lastProjectDirectory() {
-		return Preferences.userNodeForPackage(FileHelper.class).get("lastDirectory", null);
+	private SystemFileChooser prepareOrdinaryFileChooser(boolean save, String selectedFileName) {
+		String suggested = selectedFileName == null || selectedFileName.isBlank() ? null : selectedFileName;
+		getFileChooser().setSelectedFiles(null);
+		SystemFileChooser chooser = prepareFileChooser(save, suggested);
+		if (suggested == null)
+			chooser.setCurrentDirectory(initialProjectDirectory(homeDirectory.get(), lastProjectDirectory()));
+		return chooser;
 	}
 
-	static void applyInitialProjectDirectory(SystemFileChooser chooser, String selectedFileName, File userHome,
-			String lastDirectory) {
-		if (selectedFileName == null) {
-			chooser.setCurrentDirectory(initialProjectDirectory(userHome, lastDirectory));
+	private String lastProjectDirectory() {
+		try {
+			Preferences preferences = directoryPreferences.get();
+			String ordinary = preferences.get(ORDINARY_DIRECTORY_KEY, null);
+			// Empty is a deliberate snapshot of no legacy history, not a missing key.
+			return ordinary != null ? ordinary : preferences.get(LEGACY_DIRECTORY_KEY, null);
+		} catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+			return null;
 		}
 	}
 
-	private static void rememberProjectDirectory(File selectedFile) {
-		if (selectedFile == null) {
-			return;
+	private void rememberProjectDirectory(File selectedFile) {
+		String parent = selectedFile == null ? null : selectedFile.getParent();
+		if (parent == null) return;
+		try {
+			if (!Path.of(parent).isAbsolute()) return;
+			Preferences preferences = directoryPreferences.get();
+			// Keep the approved spelling; symlinks followed by .. need not
+			// identify the same directory after lexical normalization.
+			preferences.put(ORDINARY_DIRECTORY_KEY, parent);
+			preferences.put(LEGACY_DIRECTORY_KEY, parent);
+		} catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+			// An approved selection remains usable when preferences cannot be stored.
 		}
-		String parentDirectory = selectedFile.getParent();
-		if (parentDirectory != null) {
-			Preferences.userNodeForPackage(FileHelper.class).put("lastDirectory", parentDirectory);
+	}
+
+	private void rememberSpecializedDirectory(File selectedFile) {
+		String parent = selectedFile.getParent();
+		if (parent == null) return;
+		try {
+			Preferences preferences = directoryPreferences.get();
+			// Preserve the legacy descriptor root and the specialized chooser's
+			// behavior without letting a newly chosen export become ordinary history.
+			if (preferences.get(ORDINARY_DIRECTORY_KEY, null) == null)
+				preferences.put(ORDINARY_DIRECTORY_KEY, preferences.get(LEGACY_DIRECTORY_KEY, ""));
+			preferences.put(LEGACY_DIRECTORY_KEY, parent);
+		} catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+			// Do not partially migrate the shared key if the snapshot fails.
 		}
 	}
 
 	static File initialProjectDirectory(File userHome, String lastDirectory) {
-		if (lastDirectory != null && !lastDirectory.isBlank()) {
-			return new File(lastDirectory);
-		}
-		File canonical = new File(userHome, "microProject");
-		if (canonical.isDirectory()) {
-			return canonical;
-		}
+		File remembered = usableProjectDirectory(lastDirectory);
+		if (remembered != null) return remembered;
+		File canonical = usableProjectDirectory(new File(userHome, "microProject").getAbsolutePath());
+		if (canonical != null) return canonical;
 		File legacy = new File(userHome, "ProjectLibre");
-		return legacy.isDirectory() ? legacy : userHome;
+		File usableLegacy = usableProjectDirectory(legacy.getAbsolutePath());
+		return usableLegacy != null ? usableLegacy : userHome;
+	}
+
+	private static File usableProjectDirectory(String directory) {
+		if (directory == null || directory.isBlank()) return null;
+		try {
+			Path path = Path.of(directory);
+			return path.isAbsolute() && Files.isDirectory(path) && Files.isReadable(path) ? path.toFile() : null;
+		} catch (InvalidPathException | SecurityException ignored) {
+			return null;
+		}
 	}
 
 	@Override
@@ -164,10 +228,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			File selected = chooser.getSelectedFile();
 			String fileName = options.save()
 				? normalizeSpecializedSaveFileName(selected.toString(), options.extension()) : selected.toString();
-			if (options.save()) {
-				if (selected.getParent() != null)
-					Preferences.userNodeForPackage(FileHelper.class).put("lastDirectory", selected.getParent());
-			}
+			if (options.save()) rememberSpecializedDirectory(selected);
 			return fileName;
 		} finally {
 			// The shared native chooser is reused; force project filters to be rebuilt
@@ -201,24 +262,21 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			String selected = chooseFileName(true, selectedFileName, parent);
 			return selected == null ? List.of() : List.of(selected);
 		}
-		SystemFileChooser chooser = prepareFileChooser(false, selectedFileName);
-		applyInitialProjectDirectory(chooser, selectedFileName, userHome(), lastProjectDirectory());
+		SystemFileChooser chooser = prepareOrdinaryFileChooser(false, selectedFileName);
 		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
 		int result = chooser.showOpenDialog(fileChooserParent);
 		if (result != SystemFileChooser.APPROVE_OPTION) {
 			return List.of();
 		}
-		File[] files = chooser.getSelectedFiles();
-		if (files == null || files.length == 0) {
-			File single = chooser.getSelectedFile();
-			if (single == null) {
-				return List.of();
-			}
-			rememberProjectDirectory(single);
-			return List.of(single.toString());
+		List<String> selected = selectedFileNames(chooser.getSelectedFiles());
+		if (!selected.isEmpty()) {
+			rememberProjectDirectory(new File(selected.getFirst()));
+			return selected;
 		}
-		rememberProjectDirectory(files[0]);
-		return selectedFileNames(files);
+		File single = chooser.getSelectedFile();
+		if (single == null) return List.of();
+		rememberProjectDirectory(single);
+		return List.of(single.toString());
 	}
 
 	static List<String> selectedFileNames(File[] files) {
@@ -252,7 +310,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 
 	private SystemFileChooser getFileChooser() {
 		if (fileChooser == null) {
-			fileChooser = new SystemFileChooser();
+			fileChooser = chooserFactory.get();
 			fileChooser.setFileSelectionMode(SystemFileChooser.FILES_ONLY);
 			fileChooser.setAcceptAllFileFilterUsed(true);
 		}
