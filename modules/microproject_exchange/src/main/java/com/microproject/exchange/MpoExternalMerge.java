@@ -6,13 +6,9 @@
 package com.microproject.exchange;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import java.util.Map;
 import com.microproject.collaboration.OperationLog;
@@ -82,52 +78,7 @@ final class MpoExternalMerge {
 		current.commitFrom(plan);
 	}
 	static ExternalMpo externalOperations(File target) throws IOException {
-		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(target.toPath(),
-			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
-		if (!budget.valid())
-			throw new IOException("MPOF archive budget rejected: " + budget.reason());
-		byte[] mimetype = null; byte[] meta = null; byte[] settings = null; byte[] history = null;
-		byte[] layout = null; byte[] visibility = null; byte[] draftCcpm = null; byte[] operations = null; byte[] draftOperations = null;
-		byte[] manifest = null; byte[] projectXml = null; byte[] taskIdentities = null;
-		int[] totalBytes = new int[] { 0 }; int entryCount = 0; MpoExtensions extensions = new MpoExtensions();
-		try (InputStream in = new FileInputStream(target); ZipInputStream zip = new ZipInputStream(in, StandardCharsets.UTF_8)) {
-			ZipEntry entry;
-			while ((entry = zip.getNextEntry()) != null) {
-				MpoArchiveBudgetValidator.validateEntryName(entry.getName(), MpoArchiveBudgetValidator.DEFAULT_BUDGET);
-				if (++entryCount > MpoFileImporter.MAX_ENTRIES) throw new IOException("mpo has too many entries");
-				if (!entry.isDirectory() && MpoFileImporter.MIMETYPE_ENTRY.equals(entry.getName())) { if (mimetype != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.MIMETYPE_ENTRY); mimetype = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.META_ENTRY.equals(entry.getName())) { if (meta != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.META_ENTRY); meta = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.SETTINGS_ENTRY.equals(entry.getName())) { if (settings != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.SETTINGS_ENTRY); settings = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.CCPM_HISTORY_ENTRY.equals(entry.getName())) { if (history != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.CCPM_HISTORY_ENTRY); history = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.LAYOUT_ENTRY.equals(entry.getName())) { if (layout != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.LAYOUT_ENTRY); layout = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.VISIBILITY_ENTRY.equals(entry.getName())) { if (visibility != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.VISIBILITY_ENTRY); visibility = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.DRAFT_CCPM_ENTRY.equals(entry.getName())) { if (draftCcpm != null) throw new IOException("Duplicate draft mpo entry: " + MpoFileImporter.DRAFT_CCPM_ENTRY); draftCcpm = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.OPERATIONS_ENTRY.equals(entry.getName())) { if (operations != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.OPERATIONS_ENTRY); operations = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.DRAFT_OPERATIONS_ENTRY.equals(entry.getName())) { if (draftOperations != null) throw new IOException("Duplicate draft mpo entry: " + MpoFileImporter.DRAFT_OPERATIONS_ENTRY); draftOperations = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.MANIFEST_ENTRY.equals(entry.getName())) { if (manifest != null) throw new IOException("Duplicate manifest entry"); manifest = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.PROJECT_ENTRY.equals(entry.getName())) { if (projectXml != null) throw new IOException("Duplicate project snapshot entry"); projectXml = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory() && MpoFileImporter.TASK_IDENTITIES_ENTRY.equals(entry.getName())) { if (taskIdentities != null) throw new IOException("Duplicate mpo entry: " + MpoFileImporter.TASK_IDENTITIES_ENTRY); taskIdentities = MpoFileImporter.readEntry(zip, totalBytes); }
-				else if (!entry.isDirectory()) { MpoFileImporter.validateExtensionName(entry.getName()); if (extensions.entries.containsKey(entry.getName())) throw new IOException("Duplicate mpo extension: " + entry.getName()); extensions.entries.put(entry.getName(), MpoFileImporter.readEntry(zip, totalBytes)); }
-				zip.closeEntry();
-			}
-		}
-		if (manifest == null || projectXml == null) throw new IOException("Cannot merge MPOF without its manifest and project snapshot");
-		if (mimetype != null && !MpoFormatIdentifiers.WRITE_AND_READ_MIME_TYPE.equals(new String(mimetype, StandardCharsets.UTF_8).trim()))
-			throw new IOException("Invalid MPOF mimetype entry");
-		ManifestData manifestData = MpoManifest.readManifest(manifest, projectXml);
-		if (meta != null) MpoManifest.validateMeta(meta);
-		MpoManifest.validateArchiveChecksums(manifestData, mimetype, meta, settings, history, layout, visibility, draftCcpm,
-				operations, draftOperations, taskIdentities, projectXml, extensions.entries);
-		if (settings != null && draftCcpm != null) throw new IOException("MPOF contains both current and draft CCPM settings");
-		if (history != null) MpoFileImporter.validateCcpmHistory(history);
-		if (operations != null && draftOperations != null) throw new IOException("MPOF contains both current and draft operation logs");
-		if (operations == null) operations = draftOperations;
-		if (operations == null) throw new IOException("Cannot merge MPOF without an operation log");
-		OperationLog.DocumentLog document = MpoFileImporter.readBoundedOperationLog(operations, draftOperations == operations);
-		String manifestDocumentId = manifestData.documentId();
-		Long manifestProjectId = manifestData.projectUniqueId();
-		return new ExternalMpo(document, extensions, manifestDocumentId, manifestProjectId, taskIdentities,
-				snapshotOf(manifestData, projectXml, extensions.entries));
+		return MpoFileImporter.readExternalArchive(target);
 	}
 	static MpoArchiveSnapshot snapshotOf(ManifestData manifest, byte[] projectXml,
 			java.util.Map<String, byte[]> extensions) {
