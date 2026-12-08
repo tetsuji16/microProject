@@ -503,7 +503,16 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		secondFile = Files.createTempFile("msp-recent-selected-", ".mpo");
 		writeProject(firstFile, "Recent Existing A");
 		writeProject(secondFile, "Recent Selected B");
-		new RecentProjectStore().recordOpened(secondFile.toString());
+		fixtureDirectory = Files.createTempDirectory("msp-recent-alias-");
+		Path alias = fixtureDirectory.resolve("recent-link.mpo");
+		Path recentSelection;
+		try {
+			recentSelection = Files.createSymbolicLink(alias, secondFile);
+		} catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
+			// Windows hosts without symlink privileges still run the existing direct-file journey.
+			recentSelection = secondFile;
+		}
+		new RecentProjectStore().recordOpened(recentSelection.toString());
 
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — Recent project GUI acceptance", null);
@@ -530,8 +539,13 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		click(robot, fileTab);
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageHomeRecentList") != null,
 				"File > Home did not show its recent projects list");
-		JList<?> homeRecentList = findVisibleListForPath(secondFile);
-		clickRecentRow(robot, homeRecentList, secondFile);
+		JList<?> homeRecentList = findVisibleListForPath(recentSelection);
+		if (recentSelection.equals(alias)) {
+			// The Home list has already captured the other project under this alias.
+			Files.delete(alias);
+			Files.createSymbolicLink(alias, firstFile);
+		}
+		clickRecentRow(robot, homeRecentList, recentSelection);
 		try {
 			com.microproject.ui.testsupport.TestAwait.awaitTrue(
 					() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
@@ -547,6 +561,10 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		assertTrue(existingProject.needsSaving(), "Recent selection must preserve the existing dirty state");
 		assertEquals(2, frames.getAllFrames().size(), "Recent selection must add a document frame");
 
+		// The opened document has its own window. Tile them so the Robot hits the
+		// intended File tab even when both windows initially occupy the same origin.
+		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
+		robot.waitForIdle();
 		click(robot, fileTab);
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null,
 				"File tab did not reopen Backstage");
@@ -565,7 +583,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		assertSame(manager.findFrameForProjectFile(secondFile.toString()), manager.getCurrentFrame(),
 			"Open recent row must activate the already open document");
 		assertTrue(existingProject.needsSaving(), "Open recent selection must preserve the other dirty document");
-		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
 		capture(robot, "msp-recent-project-keeps-existing-document.png");
 	}
 

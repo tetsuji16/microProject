@@ -145,6 +145,7 @@ View,Window,Switch Windows,RibbonSwitchWindows,REQUIRED,S36
 View,Window,Arrange All,RibbonArrangeAll,REQUIRED,S36
 View,Window,New Window,RibbonNewWindow,REQUIRED,S36
 View,Split View,Details,RibbonDetails,REQUIRED,S32
+View,Split View,Task Form,RibbonTaskForm,EXTENSION,direct split-pane shortcut; MSP selects lower views through its view gallery
 View,Window,Privacy Mask,RibbonPrivacyMask,EXTENSION,product-only privacy display toggle
 View,Data,Filter,RibbonChooseFilter,REQUIRED,S9a
 View,Data,Sort,RibbonChooseSort,REQUIRED,S9c
@@ -171,6 +172,7 @@ Format,Bar Styles,Bar Styles,RibbonBarStyles,REQUIRED,S38
 Format,Format,Text Styles,RibbonTextStyles,REQUIRED,S38
 Format,Format,Table Gridlines,RibbonSheetGridlines,REQUIRED,S38
 Format,Layout,Layout Now,RibbonNetworkLayoutNow,REQUIRED,S38
+Format,Layout,Align,RibbonNetworkAlignMenu,REQUIRED,S38
 Format,Format,Layout,RibbonLayout,REQUIRED,S38
 Format,Columns,Insert Column,RibbonInsertColumn,REQUIRED,S38
 Format,Columns,Align Left,RibbonAlignLeft,REQUIRED,S38

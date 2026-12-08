@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -72,6 +73,14 @@ class BulkCellEditCommandTest {
 		}
 
 		@Override
+		public boolean setFillValue(SheetCellResolver.Cell cell, Object targetObject, Object value) {
+			if (rejecting.contains(key(cell.viewRow(), cell.viewColumn())) || Objects.equals(getValue(cell), value))
+				return false;
+			setValueReportingErrors(cell, value);
+			return true;
+		}
+
+		@Override
 		public void validate(SheetCellResolver.Cell cell, Object value) {
 			validated.add(key(cell.viewRow(), cell.viewColumn()));
 			if (rejecting.contains(key(cell.viewRow(), cell.viewColumn())))
@@ -100,6 +109,15 @@ class BulkCellEditCommandTest {
 	void fillIgnoresCellsOutsideTheSheet() {
 		FakeSheet sheet = new FakeSheet().put(8, 0, "x");
 		assertEquals(1, FillCommand.execute(sheet, new int[] {8, 9, 10}, new int[] {0}, FillDirection.DOWN));
+	}
+
+	@Test
+	void fillCountsOnlyActualSuccessfulWrites() {
+		FakeSheet sheet = new FakeSheet().put(0, 1, "source").put(1, 1, "source").put(2, 1, "rejected");
+		sheet.rejecting.add("2,1");
+		assertEquals(1, FillCommand.execute(sheet, new int[] {0, 1, 2, 3}, new int[] {1}, FillDirection.DOWN));
+		assertEquals(List.of("3,1"), sheet.writes);
+		assertEquals("rejected", sheet.values.get("2,1"));
 	}
 
 	private static final class FakeClearHost implements ClearCellsCommand.Host {

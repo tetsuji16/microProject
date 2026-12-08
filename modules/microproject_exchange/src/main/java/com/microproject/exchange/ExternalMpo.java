@@ -5,6 +5,8 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
+import java.util.Map;
+
 import com.microproject.collaboration.OperationLog;
 
-record ExternalMpo(OperationLog.DocumentLog document, MpoExtensions extensions, String manifestDocumentId, Long manifestProjectId, byte[] taskIdentities, MpoArchiveSnapshot snapshot) { }
+record ExternalMpo(OperationLog.DocumentLog document, MpoExtensions extensions, String manifestDocumentId, Long manifestProjectId, Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot) { }
