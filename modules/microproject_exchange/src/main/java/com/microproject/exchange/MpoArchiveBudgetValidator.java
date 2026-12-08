@@ -43,6 +43,18 @@ public final class MpoArchiveBudgetValidator {
 		Objects.requireNonNull(budget, "budget");
 		Accounting accounting = new Accounting(budget);
 		try (ZipFile zip = new ZipFile(source.toFile(), StandardCharsets.UTF_8)) {
+			return validate(zip, accounting);
+		} catch (IOException | RuntimeException failure) {
+			return accounting.invalid(failure.getClass().getSimpleName());
+		}
+	}
+
+	static Result validate(ZipFile zip, Budget budget) {
+		return validate(zip, new Accounting(budget));
+	}
+
+	private static Result validate(ZipFile zip, Accounting accounting) {
+		try {
 			var iterator = zip.entries();
 			while (iterator.hasMoreElements()) {
 				ZipEntry entry = iterator.nextElement();

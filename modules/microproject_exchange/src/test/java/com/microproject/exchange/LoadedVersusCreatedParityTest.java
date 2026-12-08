@@ -67,7 +67,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155")
 	void mpoReloadWorkMatchesCreatedAfterLoad() throws Exception {
 		assertParity(Format.MPO, false, Attribute.WORK);
 	}
@@ -78,7 +77,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155")
 	void mpoReloadAssignmentsMatchesCreatedAfterLoad() throws Exception {
 		assertParity(Format.MPO, false, Attribute.ASSIGNMENTS);
 	}
@@ -94,7 +92,7 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155, #2156")
+	@Disabled("#2156")
 	void mpoReloadWorkMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MPO, true, Attribute.WORK);
 	}
@@ -106,7 +104,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155")
 	void mpoReloadAssignmentsMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MPO, true, Attribute.ASSIGNMENTS);
 	}
@@ -122,7 +119,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155, #2158")
 	void mspdiReloadWorkMatchesCreatedAfterLoad() throws Exception {
 		assertParity(Format.MSPDI, false, Attribute.WORK);
 	}
@@ -133,7 +129,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155")
 	void mspdiReloadAssignmentsMatchesCreatedAfterLoad() throws Exception {
 		assertParity(Format.MSPDI, false, Attribute.ASSIGNMENTS);
 	}
@@ -149,7 +144,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155, #2158")
 	void mspdiReloadWorkMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MSPDI, true, Attribute.WORK);
 	}
@@ -161,7 +155,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2155")
 	void mspdiReloadAssignmentsMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MSPDI, true, Attribute.ASSIGNMENTS);
 	}
