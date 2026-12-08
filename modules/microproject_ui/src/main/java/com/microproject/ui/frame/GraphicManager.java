@@ -375,14 +375,29 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			frameHolder.setGraphicManager(this);
 		registerForMacOSXEvents();
 	}
+	// The frame manager disposes its views synchronously on the EDT during a rebuild.
+	private boolean retainingProjectArtifactsDuringFrameCleanup;
+
 	public void cleanUp() {
+		cleanUp(false);
+	}
+
+	/** Tears down the old UI while keeping its open Project instances and native artifacts. */
+	void cleanUpForWorkspaceRebuild() {
+		cleanUp(true);
+	}
+
+	private void cleanUp(boolean rebuildingWorkspace) {
 		cleanedUp = true;
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
 		autoRecoveryManager.stop();
-		if (!projectArtifactLifecycleCoordinator.closeAll(LocalSession.MPO_PROJECT_IMPORTER))
+		if (!rebuildingWorkspace && !projectArtifactLifecycleCoordinator.closeAll(LocalSession.MPO_PROJECT_IMPORTER))
 			logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		// This releases the old manager's workspace wrapper, not the extraction
+		// sessions owned by live Projects. The replacement manager can still
+		// resolve those same Projects and their existing files.
 		projectArtifactLifecycleCoordinator.closeWorkspace();
 
 //		On quitting, a sleep interrupted exception (below) is thrown by Substance. Without changing the source
@@ -392,8 +407,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
-		if (frameManager != null)
-			frameManager.cleanUp();
+		if (frameManager != null) {
+			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
+			try {
+				frameManager.cleanUp();
+			} finally {
+				retainingProjectArtifactsDuringFrameCleanup = false;
+			}
+		}
 		// Portfolio events may already be queued on the EDT when a window closes.
 		// Mark this manager inactive before they are delivered; objectChanged()
 		// must never route a later project-open event into an emptied workspace.
@@ -4984,6 +5005,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// Subprojects do not always have a DocumentFrame; release their MPOF
 		// extraction ownership at the project-removal boundary as well.
 		closeProjectArtifacts(project);
+	}
+
+	/** A torn-down frame may be immediately rebuilt for the same still-open model. */
+	void closeProjectArtifactsFromFrameCleanup(Project project) {
+		if (!retainingProjectArtifactsDuringFrameCleanup) closeProjectArtifacts(project);
 	}
 
 	void closeProjectArtifacts(Project project) {
