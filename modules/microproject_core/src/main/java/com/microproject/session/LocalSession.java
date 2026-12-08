@@ -601,6 +601,8 @@ public class LocalSession extends AbstractSession{
 						if (nativeSave) project.setFileName(fileName);
 						if (saved && bindsFile)
 							project.setOpenedFileIdentity(acceptedIdentity);
+						if (nativeSave && opt.getConfirmedNativeSave() != null)
+							opt.getConfirmedNativeSave().accept(project, importer.getCommittedNativeArchive());
 					}
 					if (opt.getPostSaving()!=null) opt.getPostSaving().accept(project);
 	    	    	return null;

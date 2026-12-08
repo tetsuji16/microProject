@@ -52,6 +52,7 @@ import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
+import com.microproject.util.UiDispatch;
 
 /**
  *
@@ -346,7 +347,21 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			}
 			else job.addJob(rJob);
 		}
-		if (exitOnClose) job.addRunnable(exitRunnable,!calledFromSwing,false,calledFromSwing,false);
+		if (exitOnClose) {
+			// A prior single-document Close may have emptied the portfolio
+			// while a detached first-save workspace writer is still running.
+			job.addRunnable(new JobRunnable("Local: finish first native workspaces before exit") {
+				@Override public Object run() {
+					if (!LocalProjectClose.awaitFirstNativeWorkspacesBeforeExit()) {
+						getJob().cancel();
+						if (closeStatus != null && closeStatus.length > 0) closeStatus[0] = false;
+						UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.closeCollaborationBusy")));
+					}
+					return null;
+				}
+			});
+			job.addRunnable(exitRunnable,!calledFromSwing,false,calledFromSwing,false);
+		}
 		return job;
 	}
 

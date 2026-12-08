@@ -53,6 +53,7 @@ import java.util.logging.Logger;
 import com.microproject.collaboration.CollaborationMetadataStore.Metadata;
 import com.microproject.collaboration.CollaborationMetadataStore.UserRecord;
 import com.microproject.model.task.Project;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.model.task.Task;
 import com.microproject.session.FileHelper;
 import com.microproject.util.SafeObjectInput;
@@ -137,6 +138,11 @@ public class CollaborationSession {
 	}
 
 	CollaborationSession(Project project, String fileName, String userKey, CollaborationMetadataStore store) {
+		this(project, fileName, userKey, store, true);
+	}
+
+	private CollaborationSession(Project project, String fileName, String userKey, CollaborationMetadataStore store,
+			boolean readInitialStats) {
 		this.project = project;
 		this.projectFile = fileName == null ? null : new File(fileName);
 		this.boundProjectFileIdentity = project == null ? null : project.getOpenedFileIdentity();
@@ -148,7 +154,26 @@ public class CollaborationSession {
 		this.selectedSidecar = SelectedSidecarIdentity.capture(store.getSidecarFile().getPath());
 		this.lockManager = new TaskLockManager(store, this.userKey, this.displayName, this.clientInstanceId, true,
 				() -> !stopped, this::isTaskAcquisitionAllowed);
-		refreshKnownFileStats();
+		if (readInitialStats) refreshKnownFileStats();
+	}
+
+	/** Persists the detached workspace from a verified first native write without starting a session. */
+	public static void publishFirstNativeCloseWorkspace(NativeArchiveStamp archive, String userKey,
+			WorkspaceSetting workspace) {
+		if (!archive.isCurrent()) return;
+		var identity = OpenProjectFileIdentity.capture(archive.path().toString());
+		if (identity == null) return;
+		var store = new CollaborationMetadataStore(archive.path().toFile());
+		store.beginClosing();
+		new CollaborationSession(null, archive.path().toString(), userKey, store, false)
+			.saveWorkspace(workspace, true, new FirstWorkspaceTarget(archive, identity));
+	}
+
+	private record FirstWorkspaceTarget(NativeArchiveStamp archive, OpenProjectFileIdentity identity) {}
+
+	private boolean firstWorkspaceTargetChanged(FirstWorkspaceTarget target) {
+		return target != null && (!target.archive().isCurrent()
+			|| sidecarReservedByAnotherOpenFile(selectedSidecar, target.identity()));
 	}
 
 	public OpenProjectFileIdentity getBoundProjectFileIdentity() {
@@ -1048,6 +1073,10 @@ public class CollaborationSession {
 	}
 
 	private boolean saveWorkspace(WorkspaceSetting workspace, boolean closingSession) {
+		return saveWorkspace(workspace, closingSession, null);
+	}
+
+	private boolean saveWorkspace(WorkspaceSetting workspace, boolean closingSession, FirstWorkspaceTarget firstTarget) {
 		if (workspace == null) return true;
 		if (stopped && !closingSession) return false;
 		long saveGeneration = workspaceSaveGeneration.incrementAndGet();
@@ -1062,8 +1091,11 @@ public class CollaborationSession {
 		}
 		long saveStartedAt = workspaceSaveClock.getAsLong();
 		if (saveGeneration != workspaceSaveGeneration.get()) return false;
+		// A detached Close -> Save As can leave another open file owning
+		// this selected alias's metadata. Do not stage a path-keyed fallback.
+		if (firstWorkspaceTargetChanged(firstTarget)) return false;
 		LocalWorkspaceStore localWorkspaceStore = projectFile == null ? null : new LocalWorkspaceStore(projectFile, userKey);
-		if (localWorkspaceStore != null && !workspaceBaselineKnown) {
+		if (localWorkspaceStore != null && !workspaceBaselineKnown && firstTarget == null) {
 			captureWorkspaceBaseline(store.load());
 		}
 		boolean fallbackNeeded = localWorkspaceStore != null;
@@ -1105,6 +1137,10 @@ public class CollaborationSession {
 					}
 					return false;
 				}
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
+					return false;
+				}
 				markWorkspaceConflict(saveGeneration);
 				logger.log(Level.SEVERE, "Workspace save is ambiguous; preserving all local copies and the shared sidecar", ambiguous);
 				return false;
@@ -1112,9 +1148,18 @@ public class CollaborationSession {
 		}
 		boolean[] committed = new boolean[1];
 		boolean[] blockedBySidecarConflict = new boolean[1];
+		boolean[] targetChanged = new boolean[1];
 		try {
+			// A detached first close has no observed baseline. Do not adopt a
+			// competing same-user payload while acquiring this sidecar lock.
 			store.mutateAndAfterCommit(metadata -> {
 				if (saveGeneration != workspaceSaveGeneration.get()) return;
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					targetChanged[0] = true;
+					// Returning would let the store normalize or create metadata
+					// for a replacement archive or another open document.
+					throw new IllegalStateException("The first-save workspace no longer owns its destination");
+				}
 				UserWorkspaceState existing = metadata.getPerUserWorkspace().get(userKey);
 				String existingPayload = existing == null ? null : existing.getWorkspacePayload();
 				if (!Objects.equals(existingPayload, workspaceBaselinePayload)
@@ -1138,6 +1183,10 @@ public class CollaborationSession {
 				}
 			});
 			if (!committed[0]) {
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
+					return false;
+				}
 				if (blockedBySidecarConflict[0]) {
 					markWorkspaceConflict(saveGeneration);
 					logger.warning("Workspace save was blocked because the shared sidecar changed concurrently; both versions were retained");
@@ -1160,11 +1209,23 @@ public class CollaborationSession {
 			}
 			return true;
 		} catch (Exception e) {
+			if (targetChanged[0] || firstWorkspaceTargetChanged(firstTarget)) {
+				clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
+				return false;
+			}
 			logger.log(Level.WARNING, "Failed to save workspace state for user " + userKey, e);
 			if (closingSession && !fallbackSaved) {
 				logger.warning("The latest workspace could not be saved locally; the shared sidecar will be retained");
 			}
 			return false;
+		}
+	}
+
+	private void clearFirstWorkspaceFallback(LocalWorkspaceStore localStore, long generation) {
+		try {
+			localStore.clearFallbacksForSessionThrough(clientInstanceId, generation);
+		} catch (java.io.IOException cleanupFailure) {
+			logger.log(Level.WARNING, "Could not discard a first-close workspace that lost its destination", cleanupFailure);
 		}
 	}
 
