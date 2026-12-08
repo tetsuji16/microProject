@@ -25,13 +25,11 @@ package com.microproject.ui.view.spreadsheet.renderer;
 
 import java.awt.Component;
 
-import javax.swing.JComponent;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableCellRenderer;
 
 import com.microproject.ui.dialog.util.LookupField;
 import com.microproject.ui.view.model.cache.GraphicNode;
-import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
 import com.microproject.field.Field;
 
@@ -45,11 +43,7 @@ public class LookupRenderer extends DefaultTableCellRenderer implements OfflineR
 	
 	
 	public Component getTableCellRendererComponent (JTable table, Object value,boolean isSelected, boolean hasFocus, int row, int column){
-		SpreadSheetModel model  = (SpreadSheetModel) table.getModel();
-		Object rowObject = model.getObjectInRow(row);
-		Field field = model.getFieldInViewColumn(column);
-		JComponent c = new LookupField(value).getDisplay();
-		return c;
+		return new LookupField(value).getDisplay();
 	}
 	
 	

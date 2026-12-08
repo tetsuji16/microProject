@@ -88,8 +88,6 @@ class MspRibbonOrderDiffTest {
 		"assignments have no Assignment Information dialog and no notes of their own; Task and Resource Information are reached from the Task and Resource tabs";
 	private static final String NO_PROJECT_SUMMARY =
 		"the task model has no project summary task (task 0) row to show; the project is not a task";
-	private static final String WRAP_TEXT =
-		"cells render on one line; the sheet has no multi-line cell/row-height engine (only header wrapping exists, under Field Settings)";
 
 	/**
 	 * Microsoft tabs that belong to connected services or cloud features outside the standalone desktop goal (AGENTS.md).
@@ -296,12 +294,6 @@ class MspRibbonOrderDiffTest {
 		Map.entry("TabProject/LinksBetweenProjects", "external-task placeholders live in a private ExternalTaskManager with no query/re-point API, so a Change Links dialog cannot be backed by the engine yet"),
 		Map.entry("TabProject/WbsMenu", "WBS codes are derived from the outline only; core has no WBS code mask or renumber facility to back Define Code/Renumber"),
 		Map.entry("TabProject/StatusDateLabel", "the Status Date button already shows the date (StatusDateControlUpdater); a separate non-interactive label control needs ribbon label support; " + PHASE_1B),
-		Map.entry("TabGanttChartFormat/WrapText",
-			"cells render on one line; the sheet has no multi-line cell/row-height engine (only header wrapping exists, under Field Settings)"),
-		Map.entry("TabTaskSheetViewFormat/WrapText", WRAP_TEXT),
-		Map.entry("TabTaskUsageViewFormat/WrapText", WRAP_TEXT),
-		Map.entry("TabResourceSheetViewFormat/WrapText", WRAP_TEXT),
-		Map.entry("TabResourceUsageViewFormat/WrapText", WRAP_TEXT),
 		Map.entry("TabView/TaskBoardViewGallery", AGILE),
 		Map.entry("TabView/TaskViewsOtherGallery", "no further task views exist beyond those in the Task Views gallery"),
 		Map.entry("TabView/ResourcePlanViewGallery", "scope exclusion: Resource Plan view belongs to Project Online / Server resource engagements (AGENTS.md)"),
@@ -410,6 +402,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonToggleProgressLine", "ProgressLines"),
 		Map.entry("RibbonHideColumn", "ColumnHideProject"),
 		Map.entry("RibbonFieldSettings", "FieldSettings"),
+		Map.entry("RibbonWrapText", "WrapText"),
 		Map.entry("RibbonFormatBar", "GanttBarFormat"),
 		Map.entry("RibbonBarStylesItem", "BarStylesFormat"),
 		Map.entry("RibbonPathPredecessors", "HighlightPredecessors"),

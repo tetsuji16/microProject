@@ -43,6 +43,7 @@ import com.microproject.model.task.TaskSnapshot;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
+import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.model.assignment.TimeDistributedHelper;
@@ -73,10 +74,20 @@ final class MpoSidecarJson {
 			serialized.put("manual", fields.isManualWidth(index));
 			// Optional key, written only when wrapping is switched off so default layouts stay byte-identical.
 			if (!fields.isHeaderWrap(index)) serialized.put("wrapHeader", false);
+			if (fields.isCellWrap(index)) serialized.put("wrapCell", true);
 			// Same rule for the alignment override: absent means the column keeps its default alignment.
 			if (fields.getAlignment(index) != SpreadSheetFieldArray.ALIGN_DEFAULT) serialized.put("align", fields.getAlignment(index));
 		}
 		return MpoFileImporter.jsonBytes(root);
+	}
+
+	/** Only the new body-wrap bits, ignoring unrelated layout differences. */
+	static java.util.Set<String> taskCellWrapFields(byte[] layout) throws IOException {
+		if (layout == null) return java.util.Set.of();
+		var fields = new java.util.HashSet<String>();
+		for (JsonNode entry : MpoFileImporter.readTree(layout).path("fields"))
+			if (entry.path("wrapCell").asBoolean(false)) fields.add(entry.path("id").asText());
+		return java.util.Set.copyOf(fields);
 	}
 
 	static void restoreLayout(Project project, byte[] bytes) throws IOException {
@@ -88,6 +99,7 @@ final class MpoSidecarJson {
 		var widths = new java.util.ArrayList<Integer>();
 		var manualWidths = new java.util.ArrayList<Boolean>();
 		var headerWraps = new java.util.ArrayList<Boolean>();
+		var cellWraps = new java.util.ArrayList<Boolean>();
 		var alignments = new java.util.ArrayList<Integer>();
 		for (JsonNode entry : entries) {
 			String id = entry.path("id").asText(null);
@@ -100,15 +112,53 @@ final class MpoSidecarJson {
 			widths.add(width);
 			manualWidths.add(entry.path("manual").asBoolean(false));
 			headerWraps.add(entry.path("wrapHeader").asBoolean(true));
+			cellWraps.add(entry.path("wrapCell").asBoolean(false));
 			alignments.add(entry.path("align").asInt(SpreadSheetFieldArray.ALIGN_DEFAULT));
 		}
 		fields.setWidths(widths);
 		fields.setManualWidths(manualWidths);
 		fields.setHeaderWraps(headerWraps);
+		fields.setCellWraps(cellWraps);
 		fields.setAlignments(alignments);
 		fields.setCategory(com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory);
 		fields.setName(project.getName());
 		project.setFieldArray(fields);
+	}
+
+	/** Optional body wrapping for the three sheet views outside the shared task layout. */
+	static byte[] sheetColumnWrapsJson(Project project) throws IOException {
+		ObjectNode root = JSON.createObjectNode();
+		root.put("version", 1);
+		for (SheetColumnWraps.View view : SheetColumnWraps.View.values()) {
+			var fields = SheetColumnWraps.get(project, view);
+			if (!fields.isEmpty()) {
+				var entries = root.putArray(view.name());
+				fields.stream().sorted().forEach(entries::add);
+			}
+		}
+		return root.size() == 1 ? null : MpoFileImporter.jsonBytes(root);
+	}
+
+	static void restoreSheetColumnWraps(Project project, byte[] bytes) throws IOException {
+		JsonNode root = MpoFileImporter.readTree(bytes);
+		if (root == null || !root.isObject() || requiredInt(root, "version") != 1)
+			throw new IOException("Invalid MPO sheet column wraps version");
+		var byView = new java.util.EnumMap<SheetColumnWraps.View, java.util.Set<String>>(SheetColumnWraps.View.class);
+		for (SheetColumnWraps.View view : SheetColumnWraps.View.values()) {
+			JsonNode entries = root.get(view.name());
+			var fields = new java.util.HashSet<String>();
+			if (entries != null) {
+				if (!entries.isArray() || entries.size() > 512)
+					throw new IOException("Invalid MPO sheet column wraps list for " + view);
+				for (JsonNode entry : entries) {
+					if (!entry.isTextual() || entry.textValue().isBlank() || entry.textValue().length() > 512
+							|| !fields.add(entry.textValue()))
+						throw new IOException("Invalid MPO wrapped field id for " + view);
+				}
+			}
+			byView.put(view, fields);
+		}
+		byView.forEach((view, fields) -> SheetColumnWraps.set(project, view, fields));
 	}
 
 	static byte[] serializeProjectXml(Project project) throws IOException {

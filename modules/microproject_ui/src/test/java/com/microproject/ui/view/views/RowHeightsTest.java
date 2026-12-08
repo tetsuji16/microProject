@@ -30,6 +30,28 @@ import org.junit.jupiter.api.Test;
 public class RowHeightsTest {
 
     @Test
+    public void automaticLayerUsesStableKeysAndDoesNotLeakIntoBaselineCopy() {
+        RowHeights heights = new RowHeights(20, 4);
+        Object projection = new Object();
+        heights.bindToProjection(projection, 1, java.util.List.of("a", "b", "c", "d"));
+        heights.setRowHeight(1, 30);
+        assertTrue(heights.setAutomaticHeights(java.util.Map.of("b", 46, "d", 35)));
+        assertEquals(66, heights.yOf(2));
+        assertEquals(28, heights.contentYOf(1), "center bar group within 16px intrinsic growth");
+        assertEquals(2, heights.rowAt(66));
+        RowHeights baseline = heights.copyWithoutAutomaticHeights();
+        assertEquals(30, baseline.heightOf(1));
+        assertEquals(20, baseline.contentYOf(1), "explicit height preserves previous bar origin");
+        assertEquals(20, baseline.heightOf(3));
+        heights.bindToProjection(projection, 2, java.util.List.of("d", "c", "a", "b"));
+        assertEquals(35, heights.heightOf(0));
+        assertEquals(46, heights.heightOf(3));
+        assertTrue(heights.setAutomaticHeights(java.util.Map.of()));
+        assertEquals(30, heights.heightOf(3));
+        assertEquals(20, heights.heightOf(0));
+    }
+
+    @Test
     public void noOverrides_matchesLegacyCalculation() {
         RowHeights rh = new RowHeights(20, 10);
         // yOf(row) == row * defaultHeight

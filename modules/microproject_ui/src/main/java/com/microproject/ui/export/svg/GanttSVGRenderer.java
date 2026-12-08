@@ -92,10 +92,14 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 
 	/** Uses a snapshot of the live Gantt row heights for print and SVG output. */
 	public void setRowHeights(RowHeights rowHeights) {
-		params.setRowHeights(rowHeights);
+		params.setRowHeights(rowHeights == null ? null : rowHeights.copyWithoutAutomaticHeights());
 	}
 
 
+
+	public void prepareWrappedGeometry() {
+		spreadSheetRenderer.prepareWrappedGeometry();
+	}
 
 	public Object clone(){
 		try {

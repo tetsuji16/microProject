@@ -2100,6 +2100,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// Gantt Chart Format contextual tab
 		actionsMap.addHandler(ACTION_GFMT_INSERT_COLUMN, sheetFormatAction(ACTION_GFMT_INSERT_COLUMN, view -> view.getSpreadSheet().insertColumnFromRibbon()));
 		actionsMap.addHandler(ACTION_GFMT_HIDE_COLUMN, sheetFormatAction(ACTION_GFMT_HIDE_COLUMN, view -> view.getSpreadSheet().hideColumnFromRibbon()));
+		actionsMap.addHandler(ACTION_GFMT_WRAP_TEXT, sheetFormatAction(ACTION_GFMT_WRAP_TEXT, view -> {
+			var sheet = view.getSpreadSheet();
+			sheet.toggleColumnCellWrap(sheet.getRibbonCellWrapField());
+		}));
 		actionsMap.addHandler(ACTION_GFMT_FIELD_SETTINGS, sheetFormatAction(ACTION_GFMT_FIELD_SETTINGS, view -> view.getSpreadSheet().showFieldSettingsFromRibbon()));
 		actionsMap.addHandler(ACTION_GFMT_ALIGN_LEFT, sheetFormatAction(ACTION_GFMT_ALIGN_LEFT, view -> view.getSpreadSheet().setColumnAlignment(view.getSpreadSheet().getRibbonFieldIndex(), SpreadSheetFieldArray.ALIGN_LEFT)));
 		actionsMap.addHandler(ACTION_GFMT_ALIGN_CENTER, sheetFormatAction(ACTION_GFMT_ALIGN_CENTER, view -> view.getSpreadSheet().setColumnAlignment(view.getSpreadSheet().getRibbonFieldIndex(), SpreadSheetFieldArray.ALIGN_CENTER)));
@@ -3217,13 +3221,28 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				DocumentFrame frame = getCurrentFrame();
 				String viewId = frame.getTopViewId();
 				boolean resourceView = ACTION_RESOURCES.equals(viewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(viewId);
-				new SheetTextStylesDialog(getFrame(), frame.getProject(),
+				Project owner = frame.getProject();
+				new SheetTextStylesDialog(getFrame(), owner,
 					resourceView ? SheetTextStylesDialog.resourceCategories() : SheetTextStylesDialog.taskCategories(),
-					GraphicManager.this::showTextStyleChooser).doModal();
+					GraphicManager.this::showTextStyleChooser, () -> refreshProjectWrapGeometry(owner)).doModal();
 				return;
 			}
 			showTextStyleChooser();
 		}
+	}
+
+	private static void refreshProjectWrapGeometry(Project owner) {
+		if (!SwingUtilities.isEventDispatchThread()) {
+			SwingUtilities.invokeLater(() -> refreshProjectWrapGeometry(owner));
+			return;
+		}
+		liveFramesForProject(owner).forEach(DocumentFrame::refreshWrappedRowGeometry);
+	}
+
+	/** An Undo edit survives a language rebuild; find current views of the same model, not the old frame. */
+	static java.util.stream.Stream<DocumentFrame> liveFramesForProject(Project owner) {
+		return MANAGER_REGISTRY.snapshot().stream()
+				.map(manager -> manager.getFrameForProject(owner)).filter(java.util.Objects::nonNull);
 	}
 
 	/** Adapter of one Gantt Chart Format command: acts on the active Gantt view, then refreshes the ribbon state. */
@@ -6479,6 +6498,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_HIDE_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_FIELD_SETTINGS, sheetActive);
+		updateColumnWrapRibbonState(sheetActive ? sheetView.getSpreadSheet() : null);
 		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_LEFT, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_CENTER, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_RIGHT, sheetActive);
@@ -6534,6 +6554,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_PURPLE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.PURPLE);
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_GRAY, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.GRAY);
 	}
+	public void refreshColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet changed) {
+		var view = getActiveSheetView();
+		if (view != null && view.getSpreadSheet() == changed) updateColumnWrapRibbonState(changed);
+	}
+
+	private void updateColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet sheet) {
+		String fieldId = sheet == null ? null : sheet.getRibbonCellWrapField();
+		getMenuManager().setActionEnabled(ACTION_GFMT_WRAP_TEXT, sheet != null && sheet.canWrapColumn(fieldId));
+		getMenuManager().setActionSelected(ACTION_GFMT_WRAP_TEXT, sheet != null && sheet.isColumnCellWrap(fieldId));
+	}
+
 	/**
 	 * React to selection changed events and forward them on to any bottom window
 	 */

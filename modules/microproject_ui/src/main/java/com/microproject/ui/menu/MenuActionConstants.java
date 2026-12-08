@@ -108,6 +108,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_GFMT_INSERT_COLUMN = "GanttInsertColumn";
 	public static final String ACTION_GFMT_HIDE_COLUMN = "GanttHideColumn";
 	public static final String ACTION_GFMT_FIELD_SETTINGS = "GanttFieldSettings";
+	public static final String ACTION_GFMT_WRAP_TEXT = "GanttWrapText";
 	public static final String ACTION_GFMT_ALIGN_LEFT = "GanttAlignLeft";
 	public static final String ACTION_GFMT_ALIGN_CENTER = "GanttAlignCenter";
 	public static final String ACTION_GFMT_ALIGN_RIGHT = "GanttAlignRight";
