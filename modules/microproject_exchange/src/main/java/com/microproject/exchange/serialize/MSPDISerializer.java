@@ -487,13 +487,28 @@ public class MSPDISerializer {
 	 * intentionally keeps its historical failure contract.
 	 */
 	public void saveProjectOrThrow(Project project, OutputStream out) throws Exception {
+		saveProjectOrThrow(project, out, true);
+	}
+
+	/** Writes the legacy embedded XML. The native task extension stores unassigned Work. */
+	public void saveEmbeddedMpoProjectOrThrow(Project project, OutputStream out) throws Exception {
+		saveProjectOrThrow(project, out, false);
+	}
+
+	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
 		ProjectFile data = serializeProject(project);
+		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		if (standaloneMspdi)
+			exportedAssignments.forEach((target, source) -> {
+				if (MspdiSplitWorkProjection.apply(target, source)) splitWork.add(target);
+			});
 		if (job != null) job.setProgress(0.9f);
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
 		writer.write(data, serialized);
-		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray());
+		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray(),
+			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, exactMarkedMilestoneWork());
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -515,22 +530,23 @@ public class MSPDISerializer {
 		return java.util.Collections.unmodifiableMap(result);
 	}
 
-	private byte[] normalizeMspdiAssignmentData(byte[] xml) throws Exception {
+	private byte[] normalizeMspdiAssignmentData(byte[] xml, Set<String> zeroUnassignedTaskWork,
+		Set<ResourceAssignment> splitWork, MarkedMilestoneWork exactMilestoneWork) throws Exception {
 		Map<String, Map<Integer, Assignment.BaselineValues>> expected = new java.util.HashMap<>();
-		Set<String> personalContourAssignments = new java.util.HashSet<>();
-		Map<String, List<ExactWorkRow>> personalActualRows = new java.util.HashMap<>();
-		Map<String, List<ExactWorkRow>> personalRemainingRows = new java.util.HashMap<>();
+		Set<String> timedWorkAssignments = new java.util.HashSet<>();
+		Map<String, List<ExactWorkRow>> timedActualRows = new java.util.HashMap<>();
+		Map<String, List<ExactWorkRow>> timedRemainingRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, List<ExactWorkRow>>> baselineWorkRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, List<ExactCostRow>>> baselineCostRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, Double>> taskBaselineFixedCosts = taskBaselineFixedCosts();
 		Map<String, Map<Integer, Double>> taskBaselineTotalCosts = taskBaselineTotalCosts();
 		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet()) {
 			Integer uid = exported.getKey().getUniqueID();
-			if (exported.getValue().getWorkContour().isPersonal()) {
-				if (uid == null || !personalContourAssignments.add(uid.toString()))
+			if (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey())) {
+				if (uid == null || !timedWorkAssignments.add(uid.toString()))
 					throw new IOException("MPXJ did not assign a unique identity to a personal-contour assignment");
-				personalActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
-				personalRemainingRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedRemainingRegularWork()));
+				timedActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
+				timedRemainingRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedRemainingRegularWork()));
 			}
 			Map<Integer, List<ExactWorkRow>> assignmentBaselineRows = new java.util.TreeMap<>();
 			Map<Integer, List<ExactCostRow>> assignmentBaselineCostRows = new java.util.TreeMap<>();
@@ -569,23 +585,32 @@ public class MSPDISerializer {
 			if (expected.put(uid.toString(), zeroWorkSlots) != null)
 				throw new IOException("MPXJ assigned duplicate identities to baseline assignments");
 		}
-		if (expected.isEmpty() && personalContourAssignments.isEmpty() && baselineWorkRows.isEmpty()
+		if (expected.isEmpty() && timedWorkAssignments.isEmpty() && baselineWorkRows.isEmpty()
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
-				&& taskBaselineTotalCosts.isEmpty()) return xml;
+				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()
+				&& exactMilestoneWork.tasks().isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
+		preserveExactWork(taskNodes, exactMilestoneWork.tasks());
+		preserveExactWork(assignmentNodes, exactMilestoneWork.assignments());
 		java.util.Set<String> applied = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineSlots = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineCostSlots = new java.util.HashSet<>();
-		java.util.Set<String> normalizedPersonalContours = new java.util.HashSet<>();
+		java.util.Set<String> normalizedTimedWork = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskFixedCosts = new java.util.HashSet<>();
+		Set<String> normalizedZeroWork = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskTotalCosts = new java.util.HashSet<>();
 		for (int index = 0; index < taskNodes.getLength(); index++) {
 			org.w3c.dom.Element taskNode = (org.w3c.dom.Element) taskNodes.item(index);
 			String uid = MspdiProjectBoundary.childText(taskNode, "UID", namespace);
+			if (uid != null && zeroUnassignedTaskWork.contains(uid)) {
+				if (!normalizedZeroWork.add(uid))
+					throw new IOException("MSPDI output contains duplicate task identities for zero Work");
+				preserveZeroTaskWork(taskNode);
+			}
 			Map<Integer, Double> costs = uid == null ? null : taskBaselineFixedCosts.get(uid);
 			if (costs == null) continue;
 			if (!normalizedTaskFixedCosts.add(uid))
@@ -594,6 +619,8 @@ public class MSPDISerializer {
 				putTaskBaselineScalar(document, taskNode, cost.getKey().intValue(), "FixedCost",
 					cost.getValue().doubleValue());
 		}
+		if (!normalizedZeroWork.equals(zeroUnassignedTaskWork))
+			throw new IOException("MSPDI output omitted a task with explicit zero Work");
 		if (!normalizedTaskFixedCosts.equals(taskBaselineFixedCosts.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline fixed cost");
 		for (int index = 0; index < taskNodes.getLength(); index++) {
@@ -612,12 +639,12 @@ public class MSPDISerializer {
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
 			org.w3c.dom.Element assignmentNode = (org.w3c.dom.Element) assignmentNodes.item(index);
 			String uid = childText(assignmentNode, "UID");
-			if (uid != null && personalContourAssignments.contains(uid)) {
-				if (!normalizedPersonalContours.add(uid))
+			if (uid != null && timedWorkAssignments.contains(uid)) {
+				if (!normalizedTimedWork.add(uid))
 					throw new IOException("MSPDI output contains duplicate personal-contour assignment identities");
-				normalizePersonalContourAssignmentScalars(assignmentNode, exportedAssignment(uid));
-				if (!normalizePersonalContourWorkRows(assignmentNode, personalActualRows.get(uid),
-					personalRemainingRows.get(uid)))
+				normalizeTimedAssignmentScalars(assignmentNode, exportedAssignment(uid));
+				if (!normalizeTimedAssignmentWorkRows(assignmentNode, timedActualRows.get(uid),
+					timedRemainingRows.get(uid)))
 					throw new IOException("MSPDI output omitted personal-contour timephased work");
 			}
 			Map<Integer, Assignment.BaselineValues> zeroWorkSlots = uid == null ? null : expected.get(uid);
@@ -630,7 +657,7 @@ public class MSPDISerializer {
 				preserveExplicitZeroBaselineWork(document, assignmentNode, slot);
 			}
 		}
-		if (!normalizedPersonalContours.equals(personalContourAssignments))
+		if (!normalizedTimedWork.equals(timedWorkAssignments))
 			throw new IOException("MSPDI output omitted a personal-contour assignment");
 		if (!applied.equals(expected.keySet()))
 			throw new IOException("MSPDI output omitted an assignment with zero baseline work");
@@ -673,6 +700,81 @@ public class MSPDISerializer {
 		transformer.transform(new javax.xml.transform.dom.DOMSource(document),
 			new javax.xml.transform.stream.StreamResult(result));
 		return result.toByteArray();
+	}
+
+	private Set<String> zeroUnassignedTaskWorkIds(boolean standaloneMspdi) {
+		Set<String> ids = new java.util.HashSet<>();
+		for (Map.Entry<?, ?> transformation : taskLinker.getTransformationMap().entrySet()) {
+			if (!(transformation.getKey() instanceof NormalTask task)
+					|| !(transformation.getValue() instanceof org.mpxj.Task exported)
+					|| task.isWbsParent() || task.hasRealAssignments()
+					|| task.getDurationMillis() <= 0L || task.getWork(null) != 0L) continue;
+			// A positive-duration marked milestone has no native Work sidecar.
+			if (!isMarkedUnassignedLeaf(task) && (!standaloneMspdi || !task.isNormal())) continue;
+			ids.add(exported.getUniqueID().toString());
+		}
+		return ids;
+	}
+
+	private static boolean isMarkedUnassignedLeaf(NormalTask task) {
+		return task.isMarkTaskAsMilestone() && task.getDurationMillis() > 0L && !task.isSummary()
+			&& !task.isWbsParent() && !task.hasRealAssignments() && !task.isSubproject() && !task.isExternal();
+	}
+
+	private record ExactCurrentWork(long work, long actual, long remaining) {
+		boolean fractionalSeconds() { return work % 1_000L != 0L || actual % 1_000L != 0L || remaining % 1_000L != 0L; }
+	}
+	private record MarkedMilestoneWork(Map<String, ExactCurrentWork> tasks, Map<String, ExactCurrentWork> assignments) { }
+
+	/** The pinned writer rounds work onto whole seconds; the standard duration fields allow fractions. */
+	private MarkedMilestoneWork exactMarkedMilestoneWork() throws IOException {
+		Map<String, ExactCurrentWork> tasks = new HashMap<>();
+		Map<String, ExactCurrentWork> assignments = new HashMap<>();
+		for (var entry : exportedAssignments.entrySet()) {
+			Assignment row = entry.getValue();
+			if (!(row.getTask() instanceof NormalTask task) || !isMarkedUnassignedLeaf(task)
+					|| task.getAssignments().size() != 1 || !row.isDefault()
+					|| row.getWorkContourTypeKind() != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT
+					|| row.hasImportedTimephasedWork() || !task.getTaskSplitIntervals().isEmpty()) continue;
+			var taskWork = new ExactCurrentWork(task.getWork(null), task.getActualWork(null), task.getRemainingWork());
+			var rowWork = new ExactCurrentWork(row.getWork(null), row.getActualWork(null), row.getRemainingWork());
+			if (!taskWork.fractionalSeconds() && !rowWork.fractionalSeconds()) continue;
+			Integer rowUid = entry.getKey().getUniqueID();
+			Integer taskUid = entry.getKey().getTaskUniqueID();
+			if (taskUid == null || rowUid == null || tasks.put(taskUid.toString(), taskWork) != null
+					|| assignments.put(rowUid.toString(), rowWork) != null)
+				throw new IOException("MSPDI export did not identify exact marked milestone Work");
+		}
+		return new MarkedMilestoneWork(tasks, assignments);
+	}
+
+	private static void preserveExactWork(org.w3c.dom.NodeList rows, Map<String, ExactCurrentWork> expected)
+			throws IOException {
+		if (expected.isEmpty()) return;
+		Set<String> seen = new HashSet<>();
+		for (int index = 0; index < rows.getLength(); index++) {
+			org.w3c.dom.Element node = (org.w3c.dom.Element) rows.item(index);
+			String uid = childText(node, "UID");
+			ExactCurrentWork work = expected.get(uid);
+			if (work == null) continue;
+			if (!seen.add(uid)) throw new IOException("MSPDI output duplicated a marked milestone's Work identity");
+			setDurationField(node, "Work", work.work());
+			setDurationField(node, "ActualWork", work.actual());
+			setDurationField(node, "RemainingWork", work.remaining());
+		}
+		if (!seen.equals(expected.keySet())) throw new IOException("MSPDI output omitted a marked milestone's exact Work");
+	}
+
+	private static void preserveZeroTaskWork(org.w3c.dom.Element task) throws IOException {
+		if (childElement(task, "Work") != null) return;
+		// MPXJ omits zero, but on import an omitted Work falls back to the default
+		// assignment's constructor amount. MSPDI places Work after DurationFormat.
+		org.w3c.dom.Element duration = childElement(task, "DurationFormat");
+		if (duration == null) duration = childElement(task, "Duration");
+		if (duration == null) throw new IOException("MSPDI output omitted a task duration for zero Work");
+		org.w3c.dom.Element work = task.getOwnerDocument().createElementNS(task.getNamespaceURI(), "Work");
+		work.setTextContent("PT0H0M0S");
+		task.insertBefore(work, duration.getNextSibling());
 	}
 
 	private Map<String, Map<Integer, Double>> taskBaselineFixedCosts() throws IOException {
@@ -804,7 +906,7 @@ public class MSPDISerializer {
 		throw new IOException("MSPDI output contains an unknown personal-contour assignment");
 	}
 
-	private static void normalizePersonalContourAssignmentScalars(org.w3c.dom.Element assignmentNode,
+	private static void normalizeTimedAssignmentScalars(org.w3c.dom.Element assignmentNode,
 		Assignment source) throws IOException {
 		setDurationField(assignmentNode, "Work", source.getWork(null));
 		setDurationField(assignmentNode, "ActualWork", source.getActualWork(null));
@@ -814,7 +916,7 @@ public class MSPDISerializer {
 	private static void setDurationField(org.w3c.dom.Element parent, String name, long millis) throws IOException {
 		org.w3c.dom.Element element = childElement(parent, name);
 		if (element == null) {
-			if (millis != 0L) throw new IOException("MSPDI output omitted nonzero assignment " + name);
+			if (millis != 0L) throw new IOException("MSPDI output omitted nonzero " + parent.getLocalName() + " " + name);
 			return;
 		}
 		element.setTextContent(durationMillisToMspdi(millis));
@@ -835,7 +937,7 @@ public class MSPDISerializer {
 		return List.copyOf(result);
 	}
 
-	private boolean normalizePersonalContourWorkRows(org.w3c.dom.Element assignmentNode,
+	private boolean normalizeTimedAssignmentWorkRows(org.w3c.dom.Element assignmentNode,
 		List<ExactWorkRow> actualRows, List<ExactWorkRow> remainingRows)
 			throws IOException {
 		Map<String, ExactWorkRow> expectedActual = indexWorkRows(actualRows);

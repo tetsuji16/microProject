@@ -349,15 +349,34 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 		originalFieldArray = new ArrayList<>(fieldArray);
 		unwrappedHeaderFields.clear();
 		alignmentByField.clear();
+		wrappedCellFields.clear();
 		if (fieldArray instanceof SpreadSheetFieldArray fields) {
 			for (int index = 0; index < fields.size(); index++) {
 				Field field = fields.get(index);
+				if (field != null && fields.isCellWrap(index))
+					wrappedCellFields.add(field.getId());
 				if (field != null && !fields.isHeaderWrap(index))
 					unwrappedHeaderFields.add(field.getId());
 				if (field != null && fields.getAlignment(index) != SpreadSheetFieldArray.ALIGN_DEFAULT)
 					alignmentByField.put(field.getId(), fields.getAlignment(index));
 			}
 		}
+	}
+
+	private final java.util.Set<String> wrappedCellFields = new java.util.HashSet<>();
+
+	public boolean isCellWrap(int viewColumn) {
+		Field field = getFieldInViewColumn(viewColumn);
+		return field != null && wrappedCellFields.contains(field.getId());
+	}
+
+	public boolean hasWrappedCells() {
+		return !wrappedCellFields.isEmpty();
+	}
+
+	void setWrappedCellFields(java.util.Set<String> fields) {
+		wrappedCellFields.clear();
+		wrappedCellFields.addAll(fields);
 	}
 
 	/** Whether the heading of the given view column may wrap onto several lines. */

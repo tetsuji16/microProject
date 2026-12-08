@@ -22,8 +22,15 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.options;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.util.Calendar;
 import java.util.GregorianCalendar;
-import java.util.prefs.Preferences;
+import java.util.Objects;
+import java.util.prefs.BackingStoreException;
+
+import com.microproject.datatype.DurationDefaults;
 
 import org.apache.commons.lang3.builder.ToStringBuilder;
 
@@ -39,18 +46,24 @@ public class CalendarOption implements java.io.Serializable{
 	 * 
 	 */
 	private static final long serialVersionUID = -6714103946319228798L;
-	private static CalendarOption instance = null;
-	private static CalendarOption defaultInstance = null;
-	private static final Preferences STORE = Preferences.userNodeForPackage(CalendarOption.class).node("calendar");
+	private static volatile CalendarOption instance;
+	private static CalendarDefaultPreferences.State defaultState;
 	private boolean showTimeInDates = false;
-
+	
 	public final boolean isAddedCalendarTimeIsNonStop() {
 		return addedCalendarTimeIsNonStop;
 	}
 	public final void setAddedCalendarTimeIsNonStop(boolean addedCalendarTimeIsNonStop) {
 		this.addedCalendarTimeIsNonStop = addedCalendarTimeIsNonStop;
 	}
-
+	public static CalendarOption getInstance() {
+		CalendarOption current = instance;
+		if (current != null) return current;
+		synchronized (CalendarOption.class) {
+			if (instance == null) instance = getDefaultInstance().copy();
+			return instance;
+		}
+	}
 	public static CalendarOption getNewInstance() {
 		return new CalendarOption();
 	}
@@ -71,6 +84,56 @@ public class CalendarOption implements java.io.Serializable{
 		copy.addedCalendarTimeIsNonStop = addedCalendarTimeIsNonStop;
 		return copy;
 	}
+	private static CalendarDefaultPreferences.State defaultState() {
+		if (defaultState == null) defaultState = CalendarDefaultPreferences.load();
+		return defaultState;
+	}
+
+	public static synchronized CalendarOption getDefaultInstance() {
+		return defaultState().option();
+	}
+
+	/** Session change only; restoring test state or accepting an empty-window dialog cannot write preferences. */
+	public static synchronized void setDefaultInstance(CalendarOption option) {
+		defaultState = defaultState().withOption(Objects.requireNonNull(option));
+	}
+
+	/** Writes a complete snapshot only for the explicit Set as Default action. */
+	public static synchronized void saveDefaultInstance(CalendarOption option) throws BackingStoreException {
+		CalendarDefaultPreferences.State updated = defaultState().withOption(Objects.requireNonNull(option).copy());
+		CalendarDefaultPreferences.save(updated);
+		defaultState = updated;
+	}
+
+	/** Captures one independent template for a new-project request, not for importing an existing file. */
+	public static synchronized NewProjectDefaults captureNewProjectDefaults() {
+		CalendarDefaultPreferences.State state = defaultState();
+		return new NewProjectDefaults(state.option(), state.durationDefaults());
+	}
+
+	public record NewProjectDefaults(CalendarOption calendar, DurationDefaults durationDefaults) {
+		public NewProjectDefaults {
+			calendar = Objects.requireNonNull(calendar).copy();
+			Objects.requireNonNull(durationDefaults);
+		}
+
+		@Override public CalendarOption calendar() { return calendar.copy(); }
+		public LocalTime startTime() { return timeOfDay(calendar.getDefaultStartTime(), calendar.getDefaultStartHour()); }
+		public LocalTime finishTime() { return timeOfDay(calendar.getDefaultEndTime(), calendar.getDefaultEndHour()); }
+
+		/** A model date is a floating local date encoded in UTC, never a host-zone timestamp. */
+		public long applyClock(long modelDate, boolean forward) {
+			var day = Instant.ofEpochMilli(modelDate).atOffset(ZoneOffset.UTC).toLocalDate();
+			return day.atTime(forward ? startTime() : finishTime()).toInstant(ZoneOffset.UTC).toEpochMilli();
+		}
+	}
+
+	public static LocalTime timeOfDay(Calendar calendar, int fallbackHour) {
+		return calendar == null ? LocalTime.of(fallbackHour, 0)
+			: LocalTime.of(calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE),
+				calendar.get(Calendar.SECOND));
+	}
+
 	// allow setting of options so that default options can be toggled on and off for import export
 	public static final void setInstance(CalendarOption instance) {
 		CalendarOption.instance = instance;
@@ -149,9 +212,15 @@ public class CalendarOption implements java.io.Serializable{
 	public double getHoursPerWeek() {
 		return hoursPerWeek;
 	}
-	/**
-	 * @param hoursPerWeek The hoursPerWeek to set.
-	 */
+	/** Recalculate an implicit one-day duration, but do not erase an independently set duration. */
+	public void setCalendarHoursPerDay(double hours) {
+		long previous = getDefaultDuration();
+		boolean followsDay = previous == Duration.setAsEstimated(getMillisPerDay(), true);
+		setHoursPerDay(hours);
+		if (!followsDay) setDefaultDuration(previous);
+	}
+
+	/** @param hoursPerWeek The hoursPerWeek to set. */
 	public void setHoursPerWeek(double hoursPerWeek) {
 		this.hoursPerWeek = hoursPerWeek;
 	}
@@ -281,109 +350,5 @@ public class CalendarOption implements java.io.Serializable{
 		defaultEndTime.set(GregorianCalendar.MINUTE, 0);
 		defaultEndTime.set(GregorianCalendar.SECOND, 0);
 		defaultEndTime.set(GregorianCalendar.MILLISECOND, 0);
-	}
-
-	/**
-	 * Applies hardcoded default values to this instance.
-	 * Used for initial creation and for test reset.
-	 */
-	private void applyHardcodedDefaults() {
-		weekStartsOn = GregorianCalendar.SUNDAY;
-		fiscalYearStartsIn = GregorianCalendar.JANUARY;
-		defaultStartHour = 8;
-		defaultEndHour = 17;
-		hoursPerDay = 8.0D;
-		hoursPerWeek = 40.0D;
-		daysPerMonth = 20.0D;
-		addedCalendarTimeIsNonStop = false;
-		showTimeInDates = false;
-		syncDefaultStartTime();
-		syncDefaultEndTime();
-		defaultDuration = Duration.setAsEstimated((long) (WorkCalendar.MILLIS_IN_HOUR * hoursPerDay), true);
-	}
-
-	/**
-	 * Loads saved default values from Preferences into the given instance.
-	 * If no saved values exist, applies hardcoded defaults.
-	 */
-	private static void loadDefaults(CalendarOption target) {
-		if (STORE.get("calendarDefaultsSaved", "false").equals("true")) {
-			target.weekStartsOn = STORE.getInt("weekStartsOn", GregorianCalendar.SUNDAY);
-			target.fiscalYearStartsIn = STORE.getInt("fiscalYearStartsIn", GregorianCalendar.JANUARY);
-			target.defaultStartHour = STORE.getInt("defaultStartHour", 8);
-			target.defaultEndHour = STORE.getInt("defaultEndHour", 17);
-			target.hoursPerDay = STORE.getDouble("hoursPerDay", 8.0D);
-			target.hoursPerWeek = STORE.getDouble("hoursPerWeek", 40.0D);
-			target.daysPerMonth = STORE.getDouble("daysPerMonth", 20.0D);
-			target.addedCalendarTimeIsNonStop = STORE.getBoolean("addedCalendarTimeIsNonStop", false);
-			target.showTimeInDates = STORE.getBoolean("showTimeInDates", false);
-			target.syncDefaultStartTime();
-			target.syncDefaultEndTime();
-			target.defaultDuration = Duration.setAsEstimated((long) (WorkCalendar.MILLIS_IN_HOUR * target.hoursPerDay), true);
-		} else {
-			target.applyHardcodedDefaults();
-		}
-	}
-
-	/**
-	 * Saves the current default instance values to Preferences.
-	 */
-	public static void saveDefaults() {
-		CalendarOption defaults = getDefaultInstance();
-		STORE.putInt("weekStartsOn", defaults.weekStartsOn);
-		STORE.putInt("fiscalYearStartsIn", defaults.fiscalYearStartsIn);
-		STORE.putInt("defaultStartHour", defaults.defaultStartHour);
-		STORE.putInt("defaultEndHour", defaults.defaultEndHour);
-		STORE.putDouble("hoursPerDay", defaults.hoursPerDay);
-		STORE.putDouble("hoursPerWeek", defaults.hoursPerWeek);
-		STORE.putDouble("daysPerMonth", defaults.daysPerMonth);
-		STORE.putBoolean("addedCalendarTimeIsNonStop", defaults.addedCalendarTimeIsNonStop);
-		STORE.putBoolean("showTimeInDates", defaults.showTimeInDates);
-		STORE.put("calendarDefaultsSaved", "true");
-	}
-
-	/**
-	 * Resets the default instance to hardcoded defaults and clears saved preferences.
-	 * For testing purposes.
-	 */
-	public static void resetToHardcodedDefaults() {
-		if (defaultInstance != null) {
-			defaultInstance.applyHardcodedDefaults();
-		}
-		if (instance != null) {
-			instance.applyHardcodedDefaults();
-		}
-		STORE.remove("weekStartsOn");
-		STORE.remove("fiscalYearStartsIn");
-		STORE.remove("defaultStartHour");
-		STORE.remove("defaultEndHour");
-		STORE.remove("hoursPerDay");
-		STORE.remove("hoursPerWeek");
-		STORE.remove("daysPerMonth");
-		STORE.remove("addedCalendarTimeIsNonStop");
-		STORE.remove("showTimeInDates");
-		STORE.remove("calendarDefaultsSaved");
-	}
-
-	/** Resets the static instances for testing. */
-	static void resetInstances() {
-		defaultInstance = null;
-		instance = null;
-	}
-
-	public static CalendarOption getDefaultInstance() {
-		if (defaultInstance == null) {
-			defaultInstance = new CalendarOption();
-			loadDefaults(defaultInstance);
-		}
-		return defaultInstance;
-	}
-
-	public static CalendarOption getInstance() {
-		if (instance == null) {
-			instance = new CalendarOption();
-			loadDefaults(instance);
-		}
-		return instance;
 	}
 }

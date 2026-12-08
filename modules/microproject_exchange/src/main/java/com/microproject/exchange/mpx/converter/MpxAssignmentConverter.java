@@ -104,7 +104,7 @@ public class MpxAssignmentConverter {
 		// inverse maps the scalar to the assignment span; applying Work as flat
 		// first would shrink the span and reinterpret ActualWork later.
 		assignment.setWorkContourType(workContourType);
-		assignment.setWork(sourceWork, null);
+		assignment.setImportedWorkMillis(sourceWork);
 		// MSPDI assignment PercentWorkComplete is work-based, while the model's
 		// PercentComplete is elapsed-duration based. ActualWork below determines
 		// the completion stop under the imported contour.
@@ -117,7 +117,7 @@ public class MpxAssignmentConverter {
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
 		assignment.setActualWork(sourceActualWork, null);
-		assignment.setRemainingWork(sourceRemainingWork, null);
+		assignment.setImportedRemainingWorkMillis(sourceRemainingWork);
 		// Apply the source contour after progress setters, which may intentionally
 		// convert a standard profile to a personal one. Do not call setWork again:
 		// that setter represents a user scheduling edit and may convert an imported
@@ -413,11 +413,11 @@ public class MpxAssignmentConverter {
 			if (rawBaseline == null && !hasBaselineStart && !hasBaselineFinish && !hasBaselineWork)
 				continue;
 			Long start = rawBaseline != null ? rawBaseline.start()
-				: hasBaselineStart ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineStart()
-					: mpxAssignment.getBaselineStart(snapshotId))) : null;
+				: hasBaselineStart ? MpxDates.toModelWallTime(snapshotId == 0 ? mpxAssignment.getBaselineStart()
+					: mpxAssignment.getBaselineStart(snapshotId)) : null;
 			Long finish = rawBaseline != null ? rawBaseline.finish()
-				: hasBaselineFinish ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineFinish()
-					: mpxAssignment.getBaselineFinish(snapshotId))) : null;
+				: hasBaselineFinish ? MpxDates.toModelWallTime(snapshotId == 0 ? mpxAssignment.getBaselineFinish()
+					: mpxAssignment.getBaselineFinish(snapshotId)) : null;
 			Long work = rawBaseline != null ? rawBaseline.work()
 				: hasBaselineWork ? Long.valueOf(toLong(snapshotId == 0 ? mpxAssignment.getBaselineWork()
 					: mpxAssignment.getBaselineWork(snapshotId), state)) : null;

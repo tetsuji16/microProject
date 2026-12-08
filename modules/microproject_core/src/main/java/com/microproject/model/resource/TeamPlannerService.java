@@ -30,7 +30,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
+import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.task.NormalTask;
@@ -46,6 +49,7 @@ import static com.microproject.util.IdentityCollections.containsIdentity;
 /** Model operations used by the interactive Team Planner timeline. */
 public final class TeamPlannerService {
 	private static final int MAX_SHIFT_DAYS = 400;
+	private static final double CAPACITY_TOLERANCE = 0.000001D;
 	private static final long ONE_DAY = 24L * 60L * 60L * 1000L;
 
 	public record Slot(Task task, Resource resource, Assignment assignment, long start, long end,
@@ -114,14 +118,18 @@ public final class TeamPlannerService {
 
 
 	public void reschedule(Task task, long newStart, Object eventSource) {
-		Objects.requireNonNull(task, "task");
-		if (task.isReadOnly() || task.inProgress()) {
-			throw new IllegalArgumentException("The selected task cannot be rescheduled");
-		}
+		requireReschedulable(task);
 		ScheduleService.getInstance().setConstraint(eventSource, task, ConstraintType.Kind.SNET, newStart,
 			task.getOwningProject().getUndoController().getEditSupport());
 		task.setDirty(true);
 		task.getOwningProject().recalculate();
+	}
+
+	private static void requireReschedulable(Task task) {
+		Objects.requireNonNull(task, "task");
+		if (task.isReadOnly() || task.inProgress()) {
+			throw new IllegalArgumentException("The selected task cannot be rescheduled");
+		}
 	}
 
 	/** Whether any assignment of the task is overallocated at its current schedule. */
@@ -202,6 +210,22 @@ public final class TeamPlannerService {
 			Object eventSource) {
 		Objects.requireNonNull(assignment, "assignment");
 		Task task = assignment.getTask();
+		boolean changingResource = target != null && !target.equals(assignment.getResource());
+		AssignmentService service = AssignmentService.getInstance();
+		if (changingResource && !service.resourceMoveIsApplicable(assignment, target)) return assignment;
+		// A deterministically disallowed date move must not publish an assignment
+		// update or acquire a collaboration lease before failing.
+		if (newStart != null) requireReschedulable(task);
+		Supplier<Assignment> edit = () -> applyEligibleDrag(
+			assignment, target, newStart, preventOverallocation, eventSource);
+		return changingResource ? withHandoverLock(assignment, target, edit) : edit.get();
+	}
+
+	private Assignment applyEligibleDrag(Assignment assignment, Resource target, Long newStart,
+			boolean preventOverallocation, Object eventSource) {
+		Task task = assignment.getTask();
+		boolean changingResource = target != null && !target.equals(assignment.getResource());
+		AssignmentService service = AssignmentService.getInstance();
 		UndoController undo = task.getOwningProject().getUndoController();
 		// A bounded slot search can post hundreds of edits; keep them all so rollback and the single-step
 		// merge never depend on edits the undo limit would otherwise evict.
@@ -211,8 +235,25 @@ public final class TeamPlannerService {
 		UndoController.enterDialogEditScope();
 		boolean applied = false;
 		try {
-			Assignment result = target == null || target == assignment.getResource()
-				? assignment : reassign(assignment, target, eventSource);
+			Consumer<Assignment> validateHandover = preventOverallocation ? proposed -> {
+				Resource destination = proposed.getResource();
+				if (!isOverallocated(destination, proposed)) return;
+				// This allocation alone exceeds the capacity used by Team Planner at every date.
+				// No slot search can help, even if every other booking moves out of the way.
+				if (proposed.getUnits() > destination.getMaximumUnits() + CAPACITY_TOLERANCE)
+					throw new IllegalArgumentException("No slot without overallocation was found for the task");
+				// The selected task or the exact capacity conflict may have changed since preflight.
+				// Validate before publishing the staged reassignment.
+				requireReschedulable(task);
+			} : null;
+			Assignment result = changingResource
+				? service.moveAssignmentToResource(assignment, target, eventSource, validateHandover) : assignment;
+			if (changingResource && result == assignment) {
+				// A rejected/no-op resource destination must not silently turn a
+				// diagonal gesture into a date-only edit.
+				applied = true;
+				return assignment;
+			}
 			if (newStart != null) {
 				if (preventOverallocation) reschedulePreventingOverallocation(task, newStart, eventSource);
 				else reschedule(task, newStart, eventSource);
@@ -230,9 +271,12 @@ public final class TeamPlannerService {
 				if (applied) {
 					session.commit();
 				} else {
+					boolean hadEdits = session.hasEdits();
 					session.rollback();
-					task.setDirty(true);
-					task.getOwningProject().recalculate();
+					if (hadEdits) {
+						task.setDirty(true);
+						task.getOwningProject().recalculate();
+					}
 				}
 			} finally {
 				undo.setLimit(limit);
@@ -241,23 +285,24 @@ public final class TeamPlannerService {
 	}
 
 	public Assignment reassign(Assignment assignment, Resource target, Object eventSource) {
-		Objects.requireNonNull(assignment, "assignment");
-		Task task = assignment.getTask();
-		if (!(task instanceof NormalTask) || task.isReadOnly()) {
-			throw new IllegalArgumentException("The selected assignment cannot be changed");
-		}
-		Resource normalizedTarget = target == null ? ResourceImpl.getUnassignedInstance() : target;
-		if (normalizedTarget.equals(assignment.getResource())) {
-			return assignment;
-		}
-		double units = assignment.getUnits();
-		long delay = assignment.getDelay();
 		AssignmentService service = AssignmentService.getInstance();
-		service.remove(assignment, eventSource, true);
-		Assignment replacement = service.newAssignment((NormalTask) task, normalizedTarget, units, delay, eventSource);
-		task.setDirty(true);
-		task.getOwningProject().recalculate();
-		return replacement;
+		Resource normalizedTarget = target == null ? ResourceImpl.getUnassignedInstance() : target;
+		if (!service.resourceMoveIsApplicable(assignment, normalizedTarget)) return assignment;
+		return withHandoverLock(assignment, normalizedTarget,
+			() -> service.moveAssignmentToResource(assignment, normalizedTarget, eventSource, null));
+	}
+
+	private static Assignment withHandoverLock(Assignment original, Resource target, Supplier<Assignment> edit) {
+		NormalTask task = (NormalTask) original.getTask();
+		var collaboration = task.getOwningProject().getCollaborationSession();
+		if (collaboration == null) return edit.get();
+		try {
+			// Membership must be checked after the entire drag, including a failed slot search
+			// and Undo compensation, not just after the inner assignment replacement.
+			return collaboration.runWithTaskEditLock(task, edit, () -> task.findAssignment(target) != null);
+		} catch (CollaborationLockUnavailableException unavailable) {
+			throw new IllegalArgumentException("The collaboration lock is busy. Please try again.", unavailable);
+		}
 	}
 
 	private static boolean isOverallocated(Resource resource, Assignment candidate) {
@@ -278,7 +323,7 @@ public final class TeamPlannerService {
 				Assignment assignment = (Assignment) value;
 				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
 			}
-			if (units > resource.getMaximumUnits() + 0.000001D) return true;
+			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
 		}
 		return false;
 	}
@@ -304,7 +349,7 @@ public final class TeamPlannerService {
 				Assignment assignment = (Assignment) value;
 				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
 			}
-			if (units > resource.getMaximumUnits() + 0.000001D) return true;
+			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
 		}
 		return false;
 	}

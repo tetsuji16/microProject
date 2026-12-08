@@ -36,11 +36,13 @@ import java.awt.Insets;
 import java.awt.image.BufferedImage;
 import java.util.Date;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.MatteBorder;
@@ -285,6 +287,56 @@ class SpreadsheetGridBorderTest {
 			}
 			assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor().getRGB(), image.getRGB(0, 19));
 		});
+	}
+
+	@Test
+	void wrappedTextKeepsNormalLayoutWhileActiveAndGridBordersPaintTheirOwnPixels() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var table = new PlainTable();
+			table.setShowHorizontalLines(true);
+			Color grid = Color.MAGENTA;
+			table.setGridColor(grid);
+			var cell = new JLabel("Verify the text wraps inside this small width");
+			cell.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 14));
+			var prior = UIManager.get("Table.cellNoFocusBorder");
+			try {
+				// The familiar padded theme and a theme with no normal padding
+				// must both leave enough room for the active stroke.
+				for (int padding : new int[] { 3, 0 }) {
+					UIManager.put("Table.cellNoFocusBorder", BorderFactory.createEmptyBorder(padding, padding, padding, padding));
+					Border normal = CellUtility.withRowGridOverlay(table, FlatUiSupport.tableCellBorder());
+					Border active = CellUtility.withRowGridOverlay(table, FlatUiSupport.spreadsheetActiveCellBorder());
+					int reserved = Math.max(padding, 1);
+					Insets stable = new Insets(reserved, reserved, reserved, reserved);
+					cell.setBorder(CellUtility.wrappedLayoutBorder(cell, normal));
+					assertEquals(stable, cell.getInsets());
+					int plainHeight = WrappedCellLabel.height(cell, 99, java.util.Locale.ENGLISH);
+					assertTrue(plainHeight > 0);
+					assertEquals(grid.getRGB(), paintedBorder(cell).getRGB(20, 19));
+
+					cell.setBorder(CellUtility.wrappedLayoutBorder(cell, active));
+					assertEquals(stable, cell.getInsets());
+					assertEquals(plainHeight, WrappedCellLabel.height(cell, 99, java.util.Locale.ENGLISH));
+					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor().getRGB(), paintedBorder(cell).getRGB(0, 0));
+
+					cell.setBorder(active);
+					assertEquals(new Insets(1, 1, 1, 1), cell.getInsets(), "unwrapped or editor border can replace renderer state");
+				}
+			} finally {
+				UIManager.put("Table.cellNoFocusBorder", prior);
+			}
+		});
+	}
+
+	private static BufferedImage paintedBorder(JComponent component) {
+		BufferedImage image = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = image.createGraphics();
+		try {
+			component.getBorder().paintBorder(component, graphics, 0, 0, 40, 20);
+		} finally {
+			graphics.dispose();
+		}
+		return image;
 	}
 
 	@Test

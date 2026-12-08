@@ -32,40 +32,38 @@ import com.microproject.options.CalendarOption;
 
 class CalendarDialogBoxTest {
 	@Test
-	void applyFormToDefaultCopiesTheEditedCalendarSettings() {
-		CalendarOption defaultOption = CalendarOption.getDefaultInstance();
-		double originalHoursPerDay = defaultOption.getHoursPerDay();
-		double originalHoursPerWeek = defaultOption.getHoursPerWeek();
-		double originalDaysPerMonth = defaultOption.getDaysPerMonth();
-		boolean originalShowTimeInDates = defaultOption.isShowTimeInDates();
-		int originalDefaultStartHour = defaultOption.getDefaultStartHour();
-		int originalDefaultEndHour = defaultOption.getDefaultEndHour();
-
+	void applyFormToDefaultCopiesTheEditedCalendarSettingsWithoutMutatingOtherReferences() {
+		CalendarOption original = CalendarOption.getDefaultInstance();
+		CalendarOption previousGlobal = CalendarOption.getInstance();
+		CalendarOption saved = original.copy();
 		try {
-			CalendarOption sourceOption = CalendarOption.getNewInstance();
-			sourceOption.setHoursPerDay(6.5);
-			sourceOption.setHoursPerWeek(32.0);
-			sourceOption.setDaysPerMonth(18.0);
-			sourceOption.setShowTimeInDates(true);
-			sourceOption.setDefaultStartHour(9);
-			sourceOption.setDefaultEndHour(16);
-
-			CalendarDialogBox.Form form = new CalendarDialogBox.Form(sourceOption);
+			CalendarOption source = CalendarOption.getNewInstance();
+			source.setHoursPerDay(6.5);
+			source.setHoursPerWeek(32.0);
+			source.setDaysPerMonth(18.0);
+			source.setShowTimeInDates(true);
+			source.setDefaultStartHour(9);
+			source.setDefaultEndHour(16);
+			var form = new CalendarDialogBox.Form(source);
+			form.setStartTime("9:30:25");
 			CalendarDialogBox.applyFormToDefault(form);
 
-			assertEquals(6.5, defaultOption.getHoursPerDay());
-			assertEquals(32.0, defaultOption.getHoursPerWeek());
-			assertEquals(18.0, defaultOption.getDaysPerMonth());
-			assertTrue(defaultOption.isShowTimeInDates());
-			assertEquals(9, defaultOption.getDefaultStartHour());
-			assertEquals(16, defaultOption.getDefaultEndHour());
+			CalendarOption edited = CalendarOption.getDefaultInstance();
+			org.junit.jupiter.api.Assertions.assertNotSame(original, edited);
+			assertEquals(6.5, edited.getHoursPerDay());
+			assertEquals(32.0, edited.getHoursPerWeek());
+			assertEquals(18.0, edited.getDaysPerMonth());
+			assertTrue(edited.isShowTimeInDates());
+			assertEquals(9, edited.getDefaultStartHour());
+			assertEquals(30, edited.getDefaultStartTime().get(java.util.Calendar.MINUTE));
+			assertEquals(25, edited.getDefaultStartTime().get(java.util.Calendar.SECOND));
+			assertEquals(16, edited.getDefaultEndHour());
+			assertEquals(saved.getHoursPerDay(), original.getHoursPerDay());
+			assertEquals(saved.getDefaultStartTime(), original.getDefaultStartTime());
+			assertEquals(saved.getDefaultEndTime(), original.getDefaultEndTime());
 		} finally {
-			defaultOption.setHoursPerDay(originalHoursPerDay);
-			defaultOption.setHoursPerWeek(originalHoursPerWeek);
-			defaultOption.setDaysPerMonth(originalDaysPerMonth);
-			defaultOption.setShowTimeInDates(originalShowTimeInDates);
-			defaultOption.setDefaultStartHour(originalDefaultStartHour);
-			defaultOption.setDefaultEndHour(originalDefaultEndHour);
+			CalendarOption.setDefaultInstance(original);
+			CalendarOption.setInstance(previousGlobal);
 		}
 	}
 

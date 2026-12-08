@@ -43,7 +43,8 @@ public class GlobalPreferences {
 	public static final String GANTT_BAR_TEXT_POSITION_LEFT = "left";
 	private static final Preferences STORE = Preferences.userNodeForPackage(GlobalPreferences.class).node("ui");
 	protected transient boolean showAllResources = true;
-	private String userName = STORE.get("userName", System.getProperty("user.name", ""));
+	private final String defaultUserName = System.getProperty("user.name", "");
+	private String configuredUserName = STORE.get("userName", null);
 	/** MS Project-compatible default: Gantt gridlines are hidden until enabled. */
 	private boolean showRowLines = STORE.getBoolean("showRowLines", false);
 	/** Task Inspector warning indicators in the task sheet; on by default like Microsoft Project. */
@@ -101,11 +102,15 @@ public class GlobalPreferences {
 		objectEventManager.fireUpdateEvent(source,object);
 	}
 
-	public String getUserName() { return userName; }
+	public String getUserName() { return configuredUserName == null ? defaultUserName : configuredUserName; }
+
+	/** The saved name (possibly empty), or null if the user has not set it. */
+	public String getConfiguredUserName() { return configuredUserName; }
+
 	public void setUserName(String value) {
 		String normalized = value == null ? "" : value.trim();
-		if (normalized.equals(userName)) return;
-		userName = normalized;
+		if (normalized.equals(getUserName())) return;
+		configuredUserName = normalized;
 		STORE.put("userName", normalized);
 		fireUpdateEvent(this, this);
 	}

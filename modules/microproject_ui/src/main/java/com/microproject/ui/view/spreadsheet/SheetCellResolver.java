@@ -23,11 +23,27 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
+
 import javax.swing.JTable;
 
+import com.microproject.collaboration.CollaborationSession;
+import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.field.Field;
+import com.microproject.i18n.Messages;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.undo.UndoController;
+import com.microproject.util.Alert;
 
 /**
  * Single place where a task-sheet cell given in view coordinates (the row and column indexes of the
@@ -45,6 +61,18 @@ public final class SheetCellResolver implements SheetCellAccess {
 
 	private final JTable table;
 	private final SpreadSheetModel model;
+	private final List<String> fillErrors = new ArrayList<>();
+	private final Map<Node, Object> materializedByFill = new IdentityHashMap<>();
+	private final Map<Node, FillOwner> fillOwners = new IdentityHashMap<>();
+
+	private record FillOwner(Project project, CollaborationSession session) { }
+
+	private static FillOwner fillOwner(Node node) {
+		Task task = CollaborationHelper.toTask(node);
+		Project project = task == null ? null
+			: (task.getOwningProject() == null ? task.getProject() : task.getOwningProject());
+		return new FillOwner(project, project == null ? null : project.getCollaborationSession());
+	}
 
 	private SheetCellResolver(JTable table, SpreadSheetModel model) {
 		this.table = table;
@@ -130,6 +158,97 @@ public final class SheetCellResolver implements SheetCellAccess {
 		Cell now = current(cell);
 		if (now != null)
 			table.setValueAt(value, now.viewRow(), now.viewColumn());
+	}
+
+	@Override
+	public boolean setFillValue(Cell cell, Object targetObject, Object value) {
+		if (table.getModel() != model || model.isReadOnly() || cell.field() == null)
+			return false;
+		int column = model.getModelColumnForField(cell.field());
+		if (column <= 0 || model.getFieldInColumn(column) != cell.field()
+				|| table.convertColumnIndexToView(column) < 0)
+			return false;
+		Node node = cell.node();
+		Object expected = materializedByFill.getOrDefault(node, targetObject);
+		if (node.getImpl() != expected)
+			return false; // a listener may have filled or replaced this node since preparation
+		FillOwner authorized = fillOwners.get(node);
+		if (authorized != null) {
+			FillOwner current = fillOwner(node);
+			if (authorized.project() != current.project() || authorized.session() != current.session())
+				return false; // approval from another owning document/session does not apply
+		}
+		if (expected instanceof Task task) {
+			if (model.getCache() == null || model.getCache().getModel().search(task) == null)
+				return false;
+			// This exact task was selected before the filter changed. The node writer still uses
+			// the field checks and TaskCommandGateway, but does not require a visible row.
+			return reportFillWrite(() -> model.writeFillValueForTask(cell.node(), cell.field(), value));
+		}
+		// Other row kinds retain their ordinary visible-row dispatch, including blank row creation.
+		Cell now = current(cell);
+		if (now == null || now.modelColumn() != column || !model.isCellEditable(now.modelRow(), column)
+				|| Objects.deepEquals(model.getValueAt(now.modelRow(), column), value))
+			return false;
+		return reportFillWrite(() -> model.writeValueAt(value, now.modelRow(), column, created -> {
+			if (created.node() == node && node.getImpl() == created.value()) {
+				materializedByFill.put(node, created.value());
+				fillOwners.put(node, fillOwner(node));
+			}
+		}));
+	}
+
+	private boolean reportFillWrite(BooleanSupplier write) {
+		return table instanceof CommonSpreadSheet sheet
+			? sheet.reportCellWrite(write, error -> fillErrors.add(Objects.toString(error.getMessage(), error.toString())))
+			: write.getAsBoolean();
+	}
+
+	@Override
+	public int applyFillBatch(List<Cell> targets, IntSupplier write) {
+		if (table.getModel() != model || model.isReadOnly() || model.getCache() == null)
+			return 0;
+		fillOwners.clear();
+		// A session can roll back its own partial lock acquisition, but not another session's.
+		// Reject a batch spanning multiple sessions before acquiring any leases.
+		List<Node> lockNodes = new ArrayList<>();
+		CollaborationSession lockSession = null;
+		Project lockOwner = null;
+		for (Node node : targets.stream().map(Cell::node).distinct().toList()) {
+			FillOwner owner = fillOwner(node);
+			fillOwners.put(node, owner);
+			CollaborationSession session = owner.session();
+			if (session == null)
+				continue;
+			if (lockSession != null && lockSession != session) {
+				Alert.warn(Messages.getString("Collaboration.FillMultipleDocuments"), table);
+				return 0;
+			}
+			lockSession = session;
+			lockOwner = owner.project();
+			lockNodes.add(node);
+		}
+		if (lockOwner != null && !CollaborationHelper.tryLockNodes(lockOwner, lockNodes, table, "fill"))
+			return 0;
+		fillErrors.clear();
+		materializedByFill.clear();
+		UndoController undo = model.getCache().getModel().getUndoController();
+		if (undo != null)
+			undo.beginUpdate();
+		try {
+			return write.getAsInt();
+		} finally {
+			if (undo != null)
+				undo.endUpdate();
+			materializedByFill.clear();
+			fillOwners.clear();
+			// An error dialog can enter a nested Swing event loop. Never open it while Fill owns Undo.
+			if (!fillErrors.isEmpty()) {
+				String message = String.join("\n", fillErrors.stream().distinct().toList());
+				fillErrors.clear();
+				Alert.error(message, table);
+			}
+		}
 	}
 
 	/** Checks the value against the field through the model's side-effect-free path; a rejection is thrown. */

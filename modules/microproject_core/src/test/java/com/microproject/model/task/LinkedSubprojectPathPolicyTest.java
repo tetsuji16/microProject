@@ -5,9 +5,13 @@
 package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,6 +93,46 @@ class LinkedSubprojectPathPolicyTest {
 				"without a yes from the user the outside link stays unloaded");
 		} finally {
 			fixture.master().getResourcePool().removeProject(fixture.master());
+		}
+	}
+
+	@Test
+	void comparesAbsoluteLocalPathsWithoutResolvingEitherReference() {
+		assertTrue(LinkedSubprojectPathPolicy.sameLocalPathLexically("C:\\plans\\Child.mpo", "c:/PLANS/sub/../child.MPO"));
+		assertTrue(LinkedSubprojectPathPolicy.sameLocalPathLexically("/plans/child.mpo", "/plans/./child.mpo"));
+		assertFalse(LinkedSubprojectPathPolicy.sameLocalPathLexically("/plans/child.mpo", "/plans/Child.mpo"));
+		assertFalse(LinkedSubprojectPathPolicy.sameLocalPathLexically("child.mpo", "child.mpo"));
+	}
+
+	@Test
+	void closeCollisionPreflightUsesOnlyTheActiveAllowedUnloadedPath(@TempDir Path directory) throws Exception {
+		Path current = directory.resolve("plans/child.mpo");
+		Path staleCanonical = directory.resolve("plans/old-child.mpo");
+		Path outside = Files.createDirectories(directory.resolve("other")).resolve("child.mpo");
+		Files.writeString(outside, "never opened");
+		Fixture fixture = fixture(directory, current.toString());
+		Project master = fixture.master();
+		master.setLocal(true);
+		fixture.reference().setCanonicalSubprojectPath(staleCanonical.toString());
+		try {
+			assertEquals(new ProjectFactory.UnloadedLinkedCloseSaveConflict(current.toString(), true),
+				ProjectFactory.findUnloadedLinkedCloseSaveConflict(List.of(master), current.toString()));
+			assertNull(ProjectFactory.findUnloadedLinkedCloseSaveConflict(List.of(master), staleCanonical.toString()),
+				"a prior absolute reference is not the current target");
+			Files.writeString(current, "never opened");
+			fixture.reference().setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+			assertNull(ProjectFactory.findUnloadedLinkedCloseSaveConflict(List.of(master), current.toString()),
+				"do not probe or promote a disabled reference");
+			assertEquals(SubProj.LoadStatus.UNAVAILABLE, fixture.reference().getLoadStatus());
+			fixture.reference().setSubprojectFile(outside.toString());
+			assertEquals(LinkedSubprojectPathPolicy.Decision.CONFIRM,
+				LinkedSubprojectPathPolicy.classify(master.getFileName(), outside.toString()));
+			assertNull(ProjectFactory.findUnloadedLinkedCloseSaveConflict(List.of(master), outside.toString()),
+				"without approval, no cross-folder reference should be compared");
+			assertEquals(SubProj.LoadStatus.NOT_LOADED, fixture.reference().getLoadStatus());
+			assertNull(fixture.reference().getSubproject());
+		} finally {
+			master.getResourcePool().removeProject(master);
 		}
 	}
 

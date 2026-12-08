@@ -30,6 +30,39 @@ import com.microproject.document.ObjectEventManager;
 import org.junit.jupiter.api.Test;
 
 class ProjectMutationStateTest {
+
+	@Test
+	void authoredProgressRevisionOnlyPublishesAtTheOuterCommittedScope() {
+		ProjectMutationState state = new ProjectMutationState();
+		assertThrows(IllegalStateException.class, state::noteAuthoredProgressChange);
+		try (var cancelledOuter = state.begin()) {
+			try (var nested = state.begin()) {
+				state.noteAuthoredProgressChange();
+				nested.commit(true);
+			}
+			assertEquals(0L, state.authoredProgressRevision());
+		}
+		assertEquals(0L, state.authoredProgressRevision(), "discarded outer command must not poison a clean native save");
+		try (var rollback = state.begin()) {
+			state.noteAuthoredProgressChange();
+			rollback.commit(false);
+		}
+		assertEquals(0L, state.authoredProgressRevision());
+		try (var ordinary = state.begin()) {
+			ordinary.commit(true);
+		}
+		assertEquals(0L, state.authoredProgressRevision(), "unrelated model revisions are not authored actuals");
+		try (var outer = state.begin()) {
+			try (var nested = state.begin()) {
+				state.noteAuthoredProgressChange();
+				nested.commit(true);
+			}
+			state.noteAuthoredProgressChange();
+			outer.commit(true);
+		}
+		assertEquals(1L, state.authoredProgressRevision(), "grouped progress changes publish one witness");
+	}
+
 	@Test
 	void commandBatchSetupFailureReleasesCoordinatorAndPreservesOuterBatch() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();

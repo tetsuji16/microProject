@@ -24,6 +24,7 @@
 package com.microproject.session;
 
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.options.CalendarOption;
 
 public class CreateOptions {
 	protected ResourcePool resourcePool;
@@ -31,6 +32,13 @@ public class CreateOptions {
 	protected String name;
 	protected boolean verify=true;
 	protected boolean sync;
+	private CalendarOption.NewProjectDefaults calendarDefaults;
+
+	public CalendarOption.NewProjectDefaults getCalendarDefaults() { return calendarDefaults; }
+	public void setCalendarDefaults(CalendarOption.NewProjectDefaults calendarDefaults) {
+		this.calendarDefaults = calendarDefaults;
+	}
+
 	public boolean isLocal() {
 		return local;
 	}

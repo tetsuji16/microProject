@@ -59,7 +59,7 @@ public class SpreadSheetCellRendererAdapter implements OfflineRenderer {
 			}
 		}
 		JComponent component=(JComponent)renderer.getTableCellRendererComponent(table,cvalue,isSelected,hasFocus,row,column);
-		CellUtility.setAppearance(table,cvalue,isSelected,hasFocus,row,column,component);
+		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
 		return component;
 	}
 	//To use only if renderer is an OfflineRenderer 
