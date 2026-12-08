@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -79,12 +80,15 @@ import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
 
+import org.mpxj.CostRateTable;
+import org.mpxj.CostRateTableEntry;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Relation;
 import org.mpxj.RelationType;
 import org.mpxj.ResourceAssignment;
+import org.mpxj.common.LocalDateTimeHelper;
 import static com.microproject.exchange.MspdiProjectBoundary.isNamedElement;
 
 /**
@@ -113,7 +117,7 @@ public class MSPDISerializer {
     		ResourceImpl resource=(ResourceImpl)child;
 //    		resource.setId(count++); // enumerate them
     		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData);
+			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] ? projectFile : null);
     		            
             transformationMap.put(resource,resourceData);
             return resourceData;
@@ -151,7 +155,7 @@ public class MSPDISerializer {
                         
                         ResourceAssignment assignmentData=taskData.addResourceAssignment(resourceData);
                         if (s==Snapshottable.CURRENT.intValue()){
-                        	MPXConverter.toMPXAssignment(assignment,assignmentData);
+							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1]);
 							exportedAssignments.put(assignmentData, assignment);
                         }
                         
@@ -188,12 +192,18 @@ public class MSPDISerializer {
         
     };
     
+    protected Map<ResourceImpl, org.mpxj.Resource> saveResources(Project project, ProjectFile projectFile) throws Exception {
+		return saveResources(project, projectFile, false);
+	}
+
     @SuppressWarnings("unchecked")
-    protected Map<ResourceImpl, org.mpxj.Resource> saveResources(Project project,ProjectFile projectFile) throws Exception{
+    private Map<ResourceImpl, org.mpxj.Resource> saveResources(Project project,ProjectFile projectFile,
+			boolean nativeMpoSnapshot) throws Exception{
 
 		NodeModelUtil.enumerateNonAssignments(project.getResourcePool().getResourceOutline());
     	resourceLinker.setParent(project);
     	resourceLinker.setTransformedParent(projectFile);
+		resourceLinker.setArgs(new Object[] {nativeMpoSnapshot});
     	resourceLinker.init();
     	resourceLinker.addTransformedObjects(ResourceImpl.getUnassignedInstance());
     	resourceLinker.addTransformedObjects();
@@ -211,12 +221,18 @@ public class MSPDISerializer {
         return (Map<ResourceImpl, org.mpxj.Resource>) resourceLinker.getTransformationMap();
     }
 
+    protected Map<org.mpxj.Task, Task> saveTasks(Project project, ProjectFile projectFile,
+			Map<ResourceImpl, org.mpxj.Resource> resourceMap) throws Exception {
+		return saveTasks(project, projectFile, resourceMap, false);
+	}
+
     @SuppressWarnings("unchecked")
-    protected Map<org.mpxj.Task, Task> saveTasks(Project project,ProjectFile projectFile,Map<ResourceImpl, org.mpxj.Resource> resourceMap) throws Exception{
+    private Map<org.mpxj.Task, Task> saveTasks(Project project,ProjectFile projectFile,
+			Map<ResourceImpl, org.mpxj.Resource> resourceMap, boolean nativeMpoSnapshot) throws Exception{
 		NodeModelUtil.enumerateNonAssignments(project.getTaskOutline()); // to fix bug, I moved this before tasks are saved. 16.2.06 hk
     	taskLinker.setParent(project);
     	taskLinker.setTransformedParent(projectFile);
-    	taskLinker.setArgs(new Object[]{resourceMap});
+		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot});
     	taskLinker.init();
     	taskLinker.addTransformedObjects();
 		taskLinker.addOutline(project.getTaskOutlineRoot());
@@ -319,6 +335,9 @@ public class MSPDISerializer {
     	return serializeProject(project,false);
     }
 	public ProjectFile serializeProject(Project project,boolean globalIdsOnly) throws Exception{
+		return serializeProject(project, globalIdsOnly, false);
+	}
+	private ProjectFile serializeProject(Project project, boolean globalIdsOnly, boolean nativeMpoSnapshot) throws Exception {
 		exportedAssignments.clear();
         if (globalIdsOnly) 
         	makeGLobal(project);
@@ -354,11 +373,13 @@ public class MSPDISerializer {
 	        if (job!=null) job.setProgress(0.3f);
 	        
 	        //resources
-        Map<ResourceImpl, org.mpxj.Resource> resourceMap=saveResources(project,projectFile);
+        Map<ResourceImpl, org.mpxj.Resource> resourceMap = nativeMpoSnapshot
+			? saveResources(project, projectFile, true) : saveResources(project, projectFile);
 	        if (job!=null) job.setProgress(0.5f);
 	        
 	        //tasks
-	        saveTasks(project,projectFile,resourceMap);
+	        if (nativeMpoSnapshot) saveTasks(project, projectFile, resourceMap, true);
+			else saveTasks(project, projectFile, resourceMap);
 	        if (job!=null) job.setProgress(0.7f);
 
 	        return projectFile;
@@ -496,7 +517,7 @@ public class MSPDISerializer {
 	}
 
 	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
-		ProjectFile data = serializeProject(project);
+		ProjectFile data = serializeProject(project, false, !standaloneMspdi);
 		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		if (standaloneMspdi)
 			exportedAssignments.forEach((target, source) -> {
@@ -507,8 +528,8 @@ public class MSPDISerializer {
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
 		writer.write(data, serialized);
-		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray(),
-			standaloneMspdi ? zeroUnassignedTaskWorkIds() : Set.of(), splitWork);
+		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
+			standaloneMspdi ? zeroUnassignedTaskWorkIds() : Set.of(), splitWork, standaloneMspdi ? null : data);
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -530,8 +551,18 @@ public class MSPDISerializer {
 		return java.util.Collections.unmodifiableMap(result);
 	}
 
-	private byte[] normalizeMspdiAssignmentData(byte[] xml, Set<String> zeroUnassignedTaskWork,
-		Set<ResourceAssignment> splitWork) throws Exception {
+	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
+		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo) throws Exception {
+		Map<String, org.mpxj.Resource> materialResources = new HashMap<>();
+		if (nativeMpo != null) {
+			for (org.mpxj.Resource resource : nativeMpo.getResources()) {
+				if (resource.getType() != org.mpxj.ResourceType.MATERIAL) continue;
+				Integer uid = resource.getUniqueID();
+				if (uid == null || materialResources.put(uid.toString(), resource) != null)
+					throw new IOException("MSPDI export did not produce unique material resource UIDs");
+			}
+		}
+		Map<String, Assignment> materialAssignments = new HashMap<>();
 		Map<String, Map<Integer, Assignment.BaselineValues>> expected = new java.util.HashMap<>();
 		Set<String> timedWorkAssignments = new java.util.HashSet<>();
 		Map<String, List<ExactWorkRow>> timedActualRows = new java.util.HashMap<>();
@@ -542,6 +573,10 @@ public class MSPDISerializer {
 		Map<String, Map<Integer, Double>> taskBaselineTotalCosts = taskBaselineTotalCosts();
 		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet()) {
 			Integer uid = exported.getKey().getUniqueID();
+			if (nativeMpo != null && exported.getValue().getResource().isMaterial()) {
+				if (uid == null || materialAssignments.put(uid.toString(), exported.getValue()) != null)
+					throw new IOException("MSPDI export did not create a unique material assignment UID");
+			}
 			if (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey())) {
 				if (uid == null || !timedWorkAssignments.add(uid.toString()))
 					throw new IOException("MPXJ did not assign a unique identity to a personal-contour assignment");
@@ -587,10 +622,12 @@ public class MSPDISerializer {
 		}
 		if (expected.isEmpty() && timedWorkAssignments.isEmpty() && baselineWorkRows.isEmpty()
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
-				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()) return xml;
+				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()
+				&& materialAssignments.isEmpty() && materialResources.isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
+		preserveNativeMaterialRates(document, namespace, materialResources);
 		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
 		java.util.Set<String> applied = new java.util.HashSet<>();
@@ -633,9 +670,16 @@ public class MSPDISerializer {
 		}
 		if (!normalizedTaskTotalCosts.equals(taskBaselineTotalCosts.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline total cost");
+		Set<String> seenMaterialAssignments = new HashSet<>();
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
 			org.w3c.dom.Element assignmentNode = (org.w3c.dom.Element) assignmentNodes.item(index);
 			String uid = childText(assignmentNode, "UID");
+			Assignment material = materialAssignments.get(uid);
+			if (material != null) {
+				if (!seenMaterialAssignments.add(uid))
+					throw new IOException("MSPDI output contains duplicate material assignment UIDs");
+				preserveNativeMaterialAssignment(assignmentNode, material);
+			}
 			if (uid != null && timedWorkAssignments.contains(uid)) {
 				if (!normalizedTimedWork.add(uid))
 					throw new IOException("MSPDI output contains duplicate personal-contour assignment identities");
@@ -654,6 +698,8 @@ public class MSPDISerializer {
 				preserveExplicitZeroBaselineWork(document, assignmentNode, slot);
 			}
 		}
+		if (!seenMaterialAssignments.equals(materialAssignments.keySet()))
+			throw new IOException("MSPDI output omitted material assignments");
 		if (!normalizedTimedWork.equals(timedWorkAssignments))
 			throw new IOException("MSPDI output omitted a personal-contour assignment");
 		if (!applied.equals(expected.keySet()))
@@ -697,6 +743,95 @@ public class MSPDISerializer {
 		transformer.transform(new javax.xml.transform.dom.DOMSource(document),
 			new javax.xml.transform.stream.StreamResult(result));
 		return result.toByteArray();
+	}
+
+	/** Restore full precision in existing native XML fields the external writer shortens. */
+	private static void preserveNativeMaterialAssignment(org.w3c.dom.Element node, Assignment source) throws IOException {
+		replaceNativeMaterialValue(node, "Units", BigDecimal.valueOf(source.getUnits()).toPlainString());
+		replaceNativeMaterialValue(node, "Start", formatMspdiWallTime(source.getStart()));
+		replaceNativeMaterialValue(node, "Finish", formatMspdiWallTime(source.getEnd()));
+		if (source.getActualStart() != 0L) {
+			replaceNativeMaterialValue(node, "ActualStart", formatMspdiWallTime(source.getActualStart()));
+			if (source.getStop() != 0L)
+				replaceNativeMaterialValue(node, "Stop", formatMspdiWallTime(source.getStop()));
+		}
+		if (source.getActualFinish() != 0L)
+			replaceNativeMaterialValue(node, "ActualFinish", formatMspdiWallTime(source.getActualFinish()));
+	}
+
+	private record MaterialRateKey(int table, LocalDateTime start, LocalDateTime end) { }
+
+	private static void preserveNativeMaterialRates(org.w3c.dom.Document document, String namespace,
+			Map<String, org.mpxj.Resource> resources) throws IOException {
+		if (resources.isEmpty()) return;
+		Set<String> seen = new HashSet<>();
+		org.w3c.dom.NodeList resourceNodes = document.getElementsByTagNameNS(namespace, "Resource");
+		for (int index = 0; index < resourceNodes.getLength(); index++) {
+			org.w3c.dom.Element node = (org.w3c.dom.Element) resourceNodes.item(index);
+			String uid = childText(node, "UID");
+			org.mpxj.Resource resource = resources.get(uid);
+			if (resource == null) continue;
+			if (!seen.add(uid) || !"0".equals(childText(node, "Type")))
+				throw new IOException("MSPDI output lost a material resource identity");
+			double scalarRate = resource.getStandardRate() == null ? 0D : resource.getStandardRate().getAmount();
+			double scalarPerUse = perUse(resource.getCostPerUse());
+			preserveMaterialAmounts(node, scalarRate, scalarPerUse);
+			Map<MaterialRateKey, CostRateTableEntry> rows = new HashMap<>();
+			Set<MaterialRateKey> implicitRows = new HashSet<>();
+			for (int table = 0; table < CostRateTable.MAX_TABLES; table++) {
+				CostRateTable rateTable = resource.getCostRateTable(table);
+				if (rateTable == null) continue;
+				for (int row = 0; row < rateTable.size(); row++) {
+					CostRateTableEntry entry = rateTable.get(row);
+					MaterialRateKey key = new MaterialRateKey(table, entry.getStartDate(), entry.getEndDate());
+					if (rows.put(key, entry) != null)
+						throw new IOException("Duplicate native material cost-rate row");
+					boolean startOpen = LocalDateTimeHelper.START_DATE_NA.equals(key.start());
+					boolean endOpen = LocalDateTimeHelper.END_DATE_NA.equals(key.end());
+					// A's undated sole row can be represented by the scalar. MPXJ also omits
+					// an all-zero initial row if its bounds are implied by the next rate.
+					if (startOpen && (table == 0 && rateTable.size() == 1 && endOpen
+							&& entry.getStandardRate().getAmount() == scalarRate && perUse(entry.getCostPerUse()) == scalarPerUse
+							|| entry.getStandardRate().getAmount() == 0D && perUse(entry.getCostPerUse()) == 0D
+								&& (endOpen || row + 1 < rateTable.size()
+									&& key.end().equals(rateTable.get(row + 1).getStartDate()))))
+						implicitRows.add(key);
+				}
+			}
+			for (org.w3c.dom.Element group : directChildren(node, "Rates")) {
+				for (org.w3c.dom.Element row : directChildren(group, "Rate")) {
+					MaterialRateKey key = new MaterialRateKey(Integer.parseInt(childText(row, "RateTable")),
+						LocalDateTime.parse(childText(row, "RatesFrom")), LocalDateTime.parse(childText(row, "RatesTo")));
+					CostRateTableEntry entry = rows.remove(key);
+					if (entry == null) throw new IOException("Unexpected or duplicate material cost-rate row in MSPDI output");
+					preserveMaterialAmounts(row, entry.getStandardRate().getAmount(), perUse(entry.getCostPerUse()));
+				}
+			}
+			if (!implicitRows.containsAll(rows.keySet()))
+				throw new IOException("MSPDI output omitted a material cost-rate row");
+		}
+		if (!seen.equals(resources.keySet())) throw new IOException("MSPDI output omitted a material resource");
+	}
+
+	private static double perUse(Number cost) {
+		return cost == null ? 0D : cost.doubleValue();
+	}
+
+	private static void preserveMaterialAmounts(org.w3c.dom.Element node, double standardRate, double costPerUse)
+			throws IOException {
+		if (standardRate != 0D && !"8".equals(childText(node, "StandardRateFormat")))
+			throw new IOException("MSPDI output changed a material rate's per-unit format");
+		if (standardRate != 0D || childElement(node, "StandardRate") != null)
+			replaceNativeMaterialValue(node, "StandardRate", BigDecimal.valueOf(standardRate).toPlainString());
+		if (costPerUse != 0D || childElement(node, "CostPerUse") != null)
+			replaceNativeMaterialValue(node, "CostPerUse", BigDecimal.valueOf(costPerUse).movePointRight(2).toPlainString());
+	}
+
+	private static void replaceNativeMaterialValue(org.w3c.dom.Element parent, String field, String text) throws IOException {
+		List<org.w3c.dom.Element> nodes = directChildren(parent, field);
+		if (nodes.size() != 1)
+			throw new IOException("MSPDI export omitted or duplicated material " + field);
+		nodes.getFirst().setTextContent(text);
 	}
 
 	private Set<String> zeroUnassignedTaskWorkIds() {

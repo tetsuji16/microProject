@@ -472,8 +472,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
 
-		// Explicitly saved actuals take priority over inference for ordinary unstarted tasks.
-		delegate.restoreNativeImplicitActuals();
+		// Restore explicit assignment dates after the native task schedule and calendar sidecars.
+		delegate.restoreNativeAssignmentSchedules();
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {
 			for (Task task : project.getTaskList()) {
 				if (task instanceof NormalTask normalTask)

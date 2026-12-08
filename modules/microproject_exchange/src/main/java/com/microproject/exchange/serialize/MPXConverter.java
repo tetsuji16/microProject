@@ -75,6 +75,7 @@ import com.microproject.node.VoidNodeImpl;
 import com.microproject.options.CalendarOption;
 import com.microproject.options.ScheduleOption;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkDay;
@@ -291,7 +292,20 @@ public class MPXConverter {
 	}
 
 	public static void toMPXResource(Project project, ResourceImpl sourceResource, Resource mpxResource) {
+		toMPXResource(project, sourceResource, mpxResource, null);
+	}
+
+	static void toMPXResource(Project project, ResourceImpl sourceResource, Resource mpxResource,
+			org.mpxj.ProjectFile nativeMpo) {
 		DurationDefaults defaults = project == null ? currentDurationDefaults() : project.getDurationDefaults();
+		boolean material = nativeMpo != null && sourceResource.getResourceTypeKind()
+			== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
+		if (material) {
+			mpxResource.setType(org.mpxj.ResourceType.MATERIAL);
+			String label = sourceResource.getMaterialLabel();
+			if (label != null && !label.isEmpty())
+				mpxResource.setUnitOfMeasure(nativeMpo.getUnitsOfMeasure().getOrCreateByAbbreviation(label));
+		}
 		// Validate and install the full interval table before writing any other target fields.
 		MpxResourceAvailabilityConverter.to(sourceResource.getAvailabilityTable(), mpxResource);
 		mpxResource.setName(removeInvalidChars(sourceResource.getName()));
@@ -303,13 +317,21 @@ public class MPXConverter {
 			if (sourceTable != null) {
 				for (ValueObjectForInterval value : sourceTable.getList()) {
 					CostRate rate = (CostRate) value;
+					boolean openEnd = value.getEnd() >= com.microproject.util.DateTime.getMaxDate().getTime();
 					java.time.LocalDateTime start = value.isFirst() ? org.mpxj.common.LocalDateTimeHelper.START_DATE_NA
-						: com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(new Date(value.getStart()));
-					java.time.LocalDateTime end = value.getEnd() >= com.microproject.util.DateTime.getMaxDate().getTime()
-						? org.mpxj.common.LocalDateTimeHelper.END_DATE_NA : com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(new Date(value.getEnd()));
+						: material ? MpxDates.fromModelWallTime(value.getStart()) : MpxDates.toLocalDateTime(new Date(value.getStart()));
+					java.time.LocalDateTime end = openEnd ? org.mpxj.common.LocalDateTimeHelper.END_DATE_NA
+						: material ? MpxDates.fromModelWallTime(value.getEnd()) : MpxDates.toLocalDateTime(new Date(value.getEnd()));
+					if (material && !Double.isFinite(rate.getCostPerUse()))
+						throw new IllegalArgumentException("MPO cannot preserve this material cost per use");
+					if (material && (start.getNano() != 0 || end.getNano() != 0
+							|| !value.isFirst() && start.equals(org.mpxj.common.LocalDateTimeHelper.START_DATE_NA)
+							|| !openEnd && end.equals(org.mpxj.common.LocalDateTimeHelper.END_DATE_NA)))
+						throw new IllegalArgumentException("MPO cannot preserve this material rate effective date");
 					targetTable.add(new org.mpxj.CostRateTableEntry(start, end,
-						Double.valueOf(rate.getCostPerUse()), toMPXRate(rate.getStandardRate(), defaults),
-						toMPXRate(rate.getOvertimeRate(), defaults)));
+						Double.valueOf(rate.getCostPerUse()),
+						material ? toMpxMaterialRate(rate.getStandardRate(), false) : toMPXRate(rate.getStandardRate(), defaults),
+						material ? toMpxMaterialRate(rate.getOvertimeRate(), true) : toMPXRate(rate.getOvertimeRate(), defaults)));
 				}
 			}
 			// MPXJ and the domain both number tables A-E as 0-4.
@@ -397,6 +419,16 @@ public class MPXConverter {
 	}
 
 	public static void toMPXAssignment(Assignment assignment, ResourceAssignment mpxAssignment) {
+		toMPXAssignment(assignment, mpxAssignment, false);
+	}
+
+	static void toMPXAssignment(Assignment assignment, ResourceAssignment mpxAssignment, boolean nativeMpo) {
+		boolean material = nativeMpo && assignment.getResource().getResourceTypeKind()
+			== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
+		if (material) {
+			toMpxFixedMaterial(assignment, mpxAssignment);
+			return;
+		}
 		mpxAssignment.setNotes(assignment.getNotes());
 //		long work = assignment.isDefault() ? 0 : assignment.getWork(null); // microsoft considers no work on default assignments
 		long work = assignment.getWork(null); // microsoft considers no work on default assignments
@@ -455,6 +487,42 @@ public class MPXConverter {
 		}
 
 
+	}
+
+	private static void toMpxFixedMaterial(Assignment source, ResourceAssignment target) {
+		double quantity = source.getUnits();
+		if (source.isTemporal() || !Double.isFinite(quantity * 100D) || quantity < 0D
+				|| source.hasOvertimeWork() || source.getWorkContourTypeKind() != ContourTypes.Kind.FLAT
+				|| source.hasImportedTimephasedWork() || source.getLevelingDelay() != 0L)
+			throw new IllegalArgumentException("MPO cannot preserve this material assignment's quantity or schedule");
+		if (!Assignment.canRepresentFixedMaterialDates(source.getStart(), source.getEnd(), source.getActualStart(),
+				source.getActualFinish(), source.getActualStart() == 0L ? 0L : source.getStop()))
+			throw new IllegalArgumentException("MPO cannot preserve these material assignment dates");
+		for (int slot = 0; slot <= 10; slot++)
+			if (source.getBaselineValues(slot) != null || source.getBaselineAssignment(Integer.valueOf(slot), false) != null)
+				throw new IllegalArgumentException("MPO cannot preserve material assignment baselines");
+		target.setNotes(source.getNotes());
+		target.setStart(MpxDates.fromModelWallTime(source.getStart()));
+		target.setFinish(MpxDates.fromModelWallTime(source.getEnd()));
+		target.setUnits(quantity * 100D);
+		target.setVariableRateUnits(null);
+		// MPXJ represents MSPDI material Work quantities as ISO durations in hours, not scheduling time.
+		target.setWork(org.mpxj.Duration.getInstance(quantity, TimeUnit.HOURS));
+		target.setRemainingWork(org.mpxj.Duration.getInstance(quantity, TimeUnit.HOURS));
+		target.setPercentageWorkComplete(0D);
+		if (source.getActualStart() != 0L) {
+			target.setActualStart(MpxDates.fromModelWallTime(source.getActualStart()));
+			if (source.getStop() != 0L)
+				target.setStop(MpxDates.fromModelWallTime(source.getStop()));
+			if (source.getActualFinish() != 0L)
+				target.setActualFinish(MpxDates.fromModelWallTime(source.getActualFinish()));
+			target.setActualCost(source.getActualCost(null));
+		}
+		target.setCostRateTableIndex(source.getCostRateIndex());
+		target.setCost(source.getCost(null));
+		long delay = Duration.millis(source.getDelay());
+		if (delay != 0L)
+			target.setDelay(toMPXDuration(delay, source.getProject().getDurationDefaults()));
 	}
 
 	static List<TimephasedWork> baselineTimephasedWorkRows(Assignment baseline) {
@@ -736,6 +804,14 @@ private static int autoId = 0;
 
 
 
+
+	private static org.mpxj.Rate toMpxMaterialRate(Rate rate, boolean overtime) {
+		double value = rate.getValue();
+		if (!Double.isFinite(value) || value != 0D && (overtime || !rate.isNonTemporal()))
+			throw new IllegalArgumentException("MPO cannot preserve this material cost rate");
+		// Pinned MPXJ writes this marker as MSPDI rate format 8, without converting the amount to hours.
+		return new org.mpxj.Rate(value, overtime ? TimeUnit.HOURS : TimeUnit.ELAPSED_MINUTES);
+	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate) {
 		return toMPXRate(rate, currentDurationDefaults());
