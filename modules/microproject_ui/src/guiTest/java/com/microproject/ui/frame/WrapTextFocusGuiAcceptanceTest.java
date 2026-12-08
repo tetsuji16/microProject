@@ -32,6 +32,8 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.util.FlatUiSupport;
@@ -45,6 +47,7 @@ import com.microproject.undo.DataFactoryUndoController;
 /** The same rendered task name remains fully visible when focus moves, without scrolling (#2237). */
 class WrapTextFocusGuiAcceptanceTest {
 	@Test
+	@GuiJourney(InputMechanism.CELL_NAVIGATION)
 	void nameTailAndGanttHitStayVisibleAcrossMouseAndKeyboardSelection(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "physical selection requires a desktop");
 		Project project = project();
@@ -66,7 +69,9 @@ class WrapTextFocusGuiAcceptanceTest {
 			int referenceHeight = onEdt(() -> sheet.getRowHeight(0));
 			int lineHeight = onEdt(() -> renderer(sheet, name).getFontMetrics(renderer(sheet, name).getFont()).getHeight());
 			var reference = snapshot(doc, sheet, robot, name, referenceHeight, lineHeight);
-			assertTrue(reference.ink.cardinality() > 18, "reference must capture actual glyphs of the final line");
+			capture(robot, app, "wrap-focus-reference");
+			assertTrue(reference.ink.cardinality() > 18,
+				() -> "reference final line must contain glyphs, found " + reference.ink.cardinality());
 
 			click(robot, onEdt(() -> cell(sheet, 0, name)));
 			control(robot, KeyEvent.VK_Z);
@@ -103,12 +108,28 @@ class WrapTextFocusGuiAcceptanceTest {
 			try (var output = Files.newOutputStream(mpo)) {
 				assertTrue(new MpoFileImporter().saveProject(project, output));
 			}
-			try (var input = Files.newInputStream(mpo)) {
-				var fields = new MpoFileImporter().loadProject(input).getFieldArray();
-				assertEquals(java.util.List.of("Field.name"), java.util.stream.IntStream.range(1, fields.size())
-					.filter(fields::isCellWrap).mapToObj(i -> fields.get(i).getId()).toList());
-			}
+			var fields = readMpo(mpo).getFieldArray();
+			assertEquals(java.util.List.of("Field.name"), java.util.stream.IntStream.range(1, fields.size())
+				.filter(fields::isCellWrap).mapToObj(i -> fields.get(i).getId()).toList());
 		}
+	}
+
+	@Test
+	void opensTheOlderSampleMpoWithoutRewritingIt(@TempDir Path temp) throws Exception {
+		Path source = Path.of(System.getProperty("microproject.project.dir", "."), "samples", "CCPM sample English.mpo");
+		Path older = Files.copy(source, temp.resolve("older.mpo"));
+		byte[] original = Files.readAllBytes(older);
+		var fields = readMpo(older).getFieldArray();
+		assertTrue(fields.size() > 1, "the historical fixture has saved columns");
+		assertTrue(java.util.stream.IntStream.range(1, fields.size()).noneMatch(fields::isCellWrap));
+		assertArrayEquals(original, Files.readAllBytes(older), "opening alone must not migrate the original archive");
+	}
+
+	private static Project readMpo(Path path) throws Exception {
+		var importer = new MpoFileImporter();
+		importer.setFileName(path.toString());
+		importer.importFile();
+		return importer.getProject();
 	}
 
 	private record Snapshot(int activeRow, int width, int rowHeight, int nextCellY, int nextBarY,
@@ -118,7 +139,7 @@ class WrapTextFocusGuiAcceptanceTest {
 			int referenceHeight, int lineHeight) {
 		var bounds = onEdt(() -> cell(sheet, 0, name));
 		int top = referenceHeight - lineHeight - 3;
-		var strip = new Rectangle(bounds.x + 18, bounds.y + top, bounds.width - 22, lineHeight);
+		var strip = new Rectangle(bounds.x + 8, bounds.y + top, bounds.width - 12, lineHeight);
 		var ink = new BitSet(strip.width * strip.height);
 		int insideRow = Math.max(0, Math.min(strip.height, bounds.height - top - 3));
 		if (insideRow > 0) {
@@ -230,7 +251,7 @@ class WrapTextFocusGuiAcceptanceTest {
 		for (int index = 0; index < 4; index++) {
 			var task = project.createScriptedTask();
 			task.setName(Locale.getDefault().getLanguage().equals("ja")
-				? "計画を確認し、長いタスク名を指定した列幅で複数行に折り返して表示する作業 " + index
+				? "計画を確認し、長いタスク名を指定した列幅で複数行に折り返して表示する作業 TailMark" + index
 				: "Verify the full task name is wrapped across several lines in a moderately narrow column " + index);
 			project.connectTask(task);
 			project.getTaskOutlines().addToAll(task, null);
