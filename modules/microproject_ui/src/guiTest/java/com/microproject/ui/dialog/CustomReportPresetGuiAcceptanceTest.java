@@ -1,0 +1,299 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.ui.dialog;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Robot;
+import java.awt.Window;
+import java.awt.event.KeyEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.FutureTask;
+
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.exchange.LocalFileImporter;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.reports.model.ReportModel;
+import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.undo.DataFactoryUndoController;
+
+/** Physical coverage of the standalone Custom Report Builder, not the Report ribbon's built-in ReportView. */
+class CustomReportPresetGuiAcceptanceTest {
+	private static final String PRESET = "Overdue status";
+	private static final long HOUR = 3_600_000L;
+
+	@TempDir Path projects;
+	private CustomReportDialogBox dialog;
+
+	@AfterEach
+	void closeDialog() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (Window window : Window.getWindows()) {
+				if (window.getOwner() == dialog && window.isShowing())
+					window.dispose();
+			}
+			if (dialog != null)
+				dialog.dispose();
+		});
+	}
+
+	@Test
+	void robotLoadsLegacyEnglishAndJapanesePodsByMeaningWithoutRewriting() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Robot robot = new GuiRobot();
+		for (List<String> labels : List.of(List.of("Late", "Status"), List.of("遅延", "状態"))) {
+			Path file = projects.resolve(labels.get(0) + ".pod");
+			Project project = fixture();
+			String stored = legacyPreset(labels.get(0), labels.get(1));
+			project.getCustomReportPresets().put(PRESET, stored);
+			writeLegacyPod(project, file);
+			byte[] original = Files.readAllBytes(file);
+			Project imported = readLegacyPod(file);
+			assertEquals(stored, imported.getCustomReportPresets().get(PRESET));
+			assertEquals(project.getStatusDate(), imported.getStatusDate(), "fixture status date is portable");
+			open(imported);
+			assertTrue(onEdt(this::report).rows().size() > 2, "the initial preview is unfiltered");
+			click(robot, dialog, "report.load");
+			assertOverdueGroups();
+			assertEquals(Map.of(PRESET, stored), imported.getCustomReportPresets(), "Load is not a migration/write");
+			assertArrayEquals(original, Files.readAllBytes(file), "importing the POD and loading its preset leave its bytes intact");
+			SwingUtilities.invokeAndWait(dialog::dispose);
+		}
+	}
+
+	@Test
+	void robotSavesStablePresetAndUnknownFilterKeepsPriorPreview() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Robot robot = new GuiRobot();
+		Project project = fixture();
+		project.getCustomReportPresets().put(PRESET, legacyPreset("Late", "Status"));
+		String badPreset = CustomReportDialogBox.encodePreset(Map.of("template", "chart", "columns", "",
+			"filterId", "future-filter", "groupId", "none", "filter", "All tasks", "group", "None", "summary", "true"));
+		project.getCustomReportPresets().put("Unsupported", badPreset);
+		open(project);
+		selectPreset(robot, PRESET);
+		click(robot, dialog, "report.load");
+		assertOverdueGroups();
+		ReportModel previous = onEdt(this::report);
+		selectPreset(robot, "Unsupported");
+		click(robot, dialog, "report.load");
+		GuiAcceptanceSupport.await(() -> isShowingDialog("report.presetUnavailableTitle"),
+			"unrecognized IDs must produce a warning");
+		JDialog alert = onEdt(() -> findDialog("report.presetUnavailableTitle"));
+		assertTrue(onEdt(() -> containsLabel(alert, UsabilityStrings.text("report.presetUnavailable"))));
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !alert.isShowing(), "the preset warning did not close");
+		assertSame(previous, onEdt(this::report), "no partial commit or preview regeneration on an invalid filter");
+		assertOverdueGroups();
+		assertEquals(badPreset, project.getCustomReportPresets().get("Unsupported"));
+
+		click(robot, dialog, "report.saveAs");
+		GuiAcceptanceSupport.await(() -> isShowingDialog("report.savePreset"), "the preset name dialog did not open");
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> getSavedPreset(project) != null, "Save as did not store the named preset");
+		String encoded = getSavedPreset(project);
+		Map<String, String> values = CustomReportDialogBox.decodePreset(encoded);
+		assertEquals("late", values.get("filterId"));
+		assertEquals("status", values.get("groupId"));
+		assertEquals(legacyPreset("Late", "Status"), project.getCustomReportPresets().get(PRESET),
+			"an explicit save under a new name must not edit the loaded legacy preset");
+		SwingUtilities.invokeAndWait(dialog::dispose);
+		open(project);
+		selectPreset(robot, "a");
+		click(robot, dialog, "report.load");
+		assertOverdueGroups();
+	}
+
+	private static String getSavedPreset(Project project) {
+		try {
+			return onEdt(() -> project.getCustomReportPresets().get("a"));
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private static String legacyPreset(String filter, String group) {
+		return CustomReportDialogBox.encodePreset(Map.of("template", "table", "columns", "Field.name",
+			"sort", "Field.name", "summary", "false", "filter", filter, "group", group));
+	}
+
+	private static Project fixture() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("Preset fixture", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setName("Report fixture");
+		long start = Instant.parse("2030-03-11T08:00:00Z").toEpochMilli();
+		project.setStartDate(start);
+		project.setStatusDate(Instant.parse("2030-03-13T08:00:00Z").toEpochMilli());
+		task(project, "Alpha due", 8L, 0D);
+		task(project, "Beta due", 8L, 0.5D);
+		task(project, "Done", 8L, 1D);
+		task(project, "Future", 40L, 0D);
+		return project;
+	}
+
+	private static void task(Project project, String name, long hours, double completion) {
+		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName(name);
+		task.setDuration(hours * HOUR);
+		if (completion > 0D)
+			task.setPercentComplete(completion);
+	}
+
+	private static void writeLegacyPod(Project project, Path file) throws Exception {
+		// Frozen POD writer, used only to generate a fixture of the historical serialized layout.
+		LocalFileImporter writer = new LocalFileImporter();
+		writer.setProject(project);
+		writer.setFileName(file.toString());
+		writer.exportFile();
+	}
+
+	private static Project readLegacyPod(Path file) throws Exception {
+		LocalFileImporter reader = new LocalFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(file.toString());
+		reader.importFile();
+		return reader.getProject();
+	}
+
+	private void open(Project project) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			dialog = new CustomReportDialogBox(null, project);
+			dialog.setAlwaysOnTop(true);
+			dialog.setLocation(48, 48);
+			dialog.setVisible(true);
+			dialog.toFront();
+		});
+		GuiAcceptanceSupport.await(() -> dialog.isShowing() && dialog.isActive(), "Custom Report Builder did not activate");
+		GuiAcceptanceSupport.awaitLaidOut(dialog, "Custom Report Builder did not complete layout");
+	}
+
+	private void selectPreset(Robot robot, String name) throws Exception {
+		JComboBox<?> combo = onEdt(() -> choiceContaining(dialog, name));
+		assertNotNull(combo, "The saved preset is not selectable: " + name);
+		int index = onEdt(() -> {
+			for (int i = 0; i < combo.getItemCount(); i++)
+				if (name.equals(combo.getItemAt(i))) return i;
+			throw new AssertionError(name);
+		});
+		GuiAcceptanceSupport.selectComboBoxItem(robot, combo, index);
+	}
+
+	private void assertOverdueGroups() throws Exception {
+		ReportModel actual = onEdt(this::report);
+		assertEquals(List.of("Alpha due", "Beta due"), actual.rows().stream().map(row -> row.getLast()).toList(),
+			"only the two overdue incomplete tasks should reach the real report");
+		assertEquals(0, actual.groupColumn());
+		boolean japanese = Locale.JAPANESE.getLanguage().equals(Locale.getDefault().getLanguage());
+		assertEquals(japanese ? "グループ" : "Group", actual.displayLabel(0));
+		assertEquals(japanese ? List.of("未開始", "進行中") : List.of("Not started", "In progress"), actual.groupKeys());
+		assertTrue(onEdt(() -> displayedPreview(dialog)), "the grouped model must be rendered in the showing report preview");
+		assertSelectedChoice(japanese ? "遅延" : "Late");
+		assertSelectedChoice(japanese ? "状態" : "Status");
+	}
+
+	private void assertSelectedChoice(String expected) throws Exception {
+		JComboBox<?> choice = onEdt(() -> choiceContaining(dialog, expected));
+		assertNotNull(choice, "the active language must display " + expected);
+		assertEquals(expected, onEdt(() -> String.valueOf(choice.getSelectedItem())));
+	}
+
+	private ReportModel report() throws ReflectiveOperationException {
+		var field = CustomReportDialogBox.class.getDeclaredField("reportModel");
+		field.setAccessible(true);
+		return (ReportModel) field.get(dialog);
+	}
+
+	private static boolean displayedPreview(Container root) {
+		for (Component child : root.getComponents()) {
+			if (child instanceof ReportPreview && child.isShowing()
+					|| child instanceof Container nested && displayedPreview(nested))
+				return true;
+		}
+		return false;
+	}
+
+	private static JComboBox<?> choiceContaining(Container root, String label) {
+		for (Component child : root.getComponents()) {
+			if (child instanceof JComboBox<?> combo) {
+				for (int i = 0; i < combo.getItemCount(); i++)
+					if (label.equals(String.valueOf(combo.getItemAt(i)))) return combo;
+			} else if (child instanceof Container nested) {
+				JComboBox<?> found = choiceContaining(nested, label);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private static boolean containsLabel(Container root, String label) {
+		for (Component child : root.getComponents()) {
+			if (child instanceof JLabel text && label.equals(text.getText())
+					|| child instanceof Container nested && containsLabel(nested, label))
+				return true;
+		}
+		return false;
+	}
+
+	private static void click(Robot robot, Container root, String bundleKey) throws Exception {
+		var button = GuiAcceptanceSupport.findShowingButtonByText(root, UsabilityStrings.text(bundleKey));
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, button);
+	}
+
+	private boolean isShowingDialog(String bundleKey) {
+		try {
+			return onEdt(() -> findDialog(bundleKey)) != null;
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private JDialog findDialog(String bundleKey) {
+		for (Window window : Window.getWindows())
+			if (window instanceof JDialog candidate && candidate.isShowing() && candidate.getOwner() == dialog
+					&& UsabilityStrings.text(bundleKey).equals(candidate.getTitle()))
+				return candidate;
+		return null;
+	}
+
+	private static <T> T onEdt(java.util.concurrent.Callable<T> work) throws Exception {
+		FutureTask<T> task = new FutureTask<>(work);
+		SwingUtilities.invokeAndWait(task);
+		return task.get();
+	}
+}

@@ -28,7 +28,6 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.GridLayout;
-import java.awt.print.PrinterException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -80,6 +79,8 @@ import com.microproject.model.task.ProjectHierarchyQueries;
 import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
 import com.microproject.util.UiServices;
+import com.microproject.ui.dialog.ReportPresetChoices.Filter;
+import com.microproject.ui.dialog.ReportPresetChoices.Group;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.model.ReportModel;
@@ -117,13 +118,11 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			return TABLE;
 		}
 	}
-	private static final String[] FILTERS = { t("report.all"), t("report.incomplete"), t("report.late"), t("report.milestones"), t("report.critical"), t("report.manual"), t("report.inactive") };
-	private static final String[] GROUPS = { t("report.none"), t("report.status"), t("common.resource") };
 	private final Project project;
 	private final List<Field> fields;
 	private final JList<Field> columns;
-	private final JComboBox<String> filter = new JComboBox<>(FILTERS);
-	private final JComboBox<String> group = new JComboBox<>(GROUPS);
+	private final JComboBox<Filter> filter = new JComboBox<>(Filter.values());
+	private final JComboBox<Group> group = new JComboBox<>(Group.values());
 	private final JComboBox<Field> sort;
 	private final JTextField contains = new JTextField(14);
 	private final JCheckBox includeSummary = new JCheckBox(t("report.summary"));
@@ -252,7 +251,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		}
 		List<Task> tasks = filteredTasks(); Field sortField = (Field) sort.getSelectedItem();
 		if (sortField != null) tasks.sort(Comparator.comparing(task -> safeText(sortField, task), String.CASE_INSENSITIVE_ORDER));
-		boolean grouped = group.getSelectedIndex() > 0;
+		Group grouping = (Group) group.getSelectedItem();
+		boolean grouped = grouping != Group.NONE;
 		List<String> names = new ArrayList<>(selected.size() + (grouped ? 1 : 0)); if (grouped) names.add(t("report.groupColumn")); selected.forEach(field -> names.add(field.getName()));
 		previewModel.setDataVector(new Object[0][0], names.toArray());
 		List<List<Object>> reportRows = new ArrayList<>();
@@ -260,11 +260,12 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		TaskAggregation aggregation = aggregateTasks(tasks);
 		double totalCost = aggregation.summaryOwnFixedCost(); long totalWork = 0L;
 		for (Task task : tasks) {
-			List<Object> row = new ArrayList<>(selected.size() + (grouped ? 1 : 0)); if (grouped) row.add(groupValue(task));
+			String groupLabel = grouped ? groupValue(grouping, task) : null;
+			List<Object> row = new ArrayList<>(selected.size() + (grouped ? 1 : 0)); if (grouped) row.add(groupLabel);
 			for (Field field : selected) row.add(safeText(field, task));
 			previewModel.addRow(row.toArray());
 			reportRows.add(new ArrayList<>(row));
-			groupKeys.add(grouped ? groupValue(task) : null);
+			groupKeys.add(groupLabel);
 		}
 		for (Task task : aggregation.tasks()) {
 			if (task instanceof com.microproject.model.task.NormalTask normal) {
@@ -390,25 +391,36 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private List<Task> filteredTasks() {
 		List<Task> result = new ArrayList<>(); String text = contains.getText().trim().toLowerCase(Locale.ROOT);
 		long lower = ((Date) from.getValue()).getTime(), upper = ((Date) to.getValue()).getTime();
+		Filter selected = (Filter) filter.getSelectedItem();
+		long statusDate = effectiveStatusDate();
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
 			if (!includeSummary.isSelected() && task.isSummary()) continue;
 			if (!text.isEmpty() && (task.getName() == null || !task.getName().toLowerCase(Locale.ROOT).contains(text))) continue;
 			if (useDateRange.isSelected() && (task.getStart() < lower || task.getStart() > upper)) continue;
-			String chosen = (String) filter.getSelectedItem();
-			if (t("report.incomplete").equals(chosen) && task.isComplete()) continue;
-			if (t("report.late").equals(chosen) && (task.isComplete() || task.getEnd() >= effectiveStatusDate())) continue;
-			if (t("report.milestones").equals(chosen) && !task.isMilestone()) continue;
-			if (t("report.critical").equals(chosen) && !task.isCritical()) continue;
-			if (t("report.manual").equals(chosen) && !task.isManuallyScheduled()) continue;
-			if (t("report.inactive").equals(chosen) && !task.isInactiveTask()) continue;
-			result.add(task);
+			boolean accepted = switch (selected) {
+			case ALL -> true;
+			case INCOMPLETE -> !task.isComplete();
+			case LATE -> !task.isComplete() && task.getEnd() < statusDate;
+			case MILESTONES -> task.isMilestone();
+			case CRITICAL -> task.isCritical();
+			case MANUAL -> task.isManuallyScheduled();
+			case INACTIVE -> task.isInactiveTask();
+			};
+			if (accepted) result.add(task);
 		}
 		return result;
 	}
 
 	private long effectiveStatusDate() { long status = project.getStatusDate(); return status > 0L ? status : System.currentTimeMillis(); }
-	private String groupValue(Task task) {
-		if (group.getSelectedIndex() == 1) return task.isInactiveTask() ? t("report.inactive") : task.isComplete() ? t("report.complete") : task.inProgress() ? t("report.inProgress") : t("report.notStarted");
+	private static String groupValue(Group grouping, Task task) {
+		return switch (grouping) {
+		case NONE -> null;
+		case STATUS -> task.isInactiveTask() ? t("report.inactive") : task.isComplete() ? t("report.complete")
+			: task.inProgress() ? t("report.inProgress") : t("report.notStarted");
+		case RESOURCE -> resourceGroupValue(task);
+		};
+	}
+	private static String resourceGroupValue(Task task) {
 		if (!(task instanceof com.microproject.model.task.NormalTask normal)) return t("report.unassigned");
 		List<String> names = new ArrayList<>(); for (Object value : normal.getAssignments()) { Assignment assignment = (Assignment) value; if (assignment.getResource() != null) names.add(assignment.getResource().getName()); }
 		return names.isEmpty() ? t("report.unassigned") : String.join(", ", names);
@@ -438,8 +450,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		Map<String, String> values = new LinkedHashMap<>();
 		values.put("template", selectedTemplate.code());
 		values.put("columns", String.join(",", columns.getSelectedValuesList().stream().map(Field::getId).toList()));
-		values.put("filter", String.valueOf(filter.getSelectedItem()));
-		values.put("group", String.valueOf(group.getSelectedItem()));
+		new ReportPresetChoices((Filter) filter.getSelectedItem(), (Group) group.getSelectedItem())
+			.writeTo(values);
 		Field sortField = (Field) sort.getSelectedItem(); values.put("sort", sortField == null ? "" : sortField.getId());
 		values.put("summary", Boolean.toString(includeSummary.isSelected()));
 		return values;
@@ -451,15 +463,21 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size())
 			.filter(index -> ids.contains(fields.get(index).getId())).toArray());
 		includeSummary.setSelected(selectedTemplate == ReportTemplate.COMPARISON);
-		group.setSelectedItem(GROUPS[0]); filter.setSelectedItem(FILTERS[0]); contains.setText("");
+		group.setSelectedItem(Group.NONE); filter.setSelectedItem(Filter.ALL); contains.setText("");
 	}
 	private void loadPreset() {
 		String name = (String) presets.getSelectedItem(); if (name == null) return;
-		Map<String, String> values = decodePreset(project.getCustomReportPresets().get(name)); if (values == null) return;
+		Map<String, String> values = decodePreset(project.getCustomReportPresets().get(name));
+		ReportPresetChoices choices = ReportPresetChoices.read(values);
+		if (choices == null) {
+			JOptionPane.showMessageDialog(this, t("report.presetUnavailable"),
+				t("report.presetUnavailableTitle"), JOptionPane.WARNING_MESSAGE);
+			return;
+		}
 		selectedTemplate = ReportTemplate.fromCode(values.get("template"));
 		List<String> ids = Arrays.asList(values.getOrDefault("columns", "").split(",", -1));
 		columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size()).filter(i -> ids.contains(fields.get(i).getId())).toArray());
-		filter.setSelectedItem(values.getOrDefault("filter", FILTERS[0])); group.setSelectedItem(values.getOrDefault("group", GROUPS[0]));
+		filter.setSelectedItem(choices.filter()); group.setSelectedItem(choices.group());
 		includeSummary.setSelected(Boolean.parseBoolean(values.getOrDefault("summary", "false")));
 		String sortId = values.getOrDefault("sort", ""); fields.stream().filter(field -> field.getId().equals(sortId)).findFirst().ifPresent(sort::setSelectedItem); generate();
 	}
@@ -471,8 +489,16 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	static Map<String, String> decodePreset(String encoded) {
 		if (encoded == null) return null;
 		Map<String, String> values = new LinkedHashMap<>();
-		try { for (String line : encoded.split("\\n")) { int separator = line.indexOf('='); if (separator <= 0) return null; values.put(decode(line.substring(0, separator)), decode(line.substring(separator + 1))); } return values.isEmpty() ? null : values; }
-		catch (IllegalArgumentException error) { return null; }
+		try {
+			for (String line : encoded.split("\\n", -1)) {
+				int separator = line.indexOf('=');
+				if (separator <= 0 || values.putIfAbsent(decode(line.substring(0, separator)), decode(line.substring(separator + 1))) != null)
+					return null;
+			}
+			return values;
+		} catch (IllegalArgumentException error) {
+			return null;
+		}
 	}
 	private static String encode(String value) { return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8)); }
 	private static String decode(String value) { return new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8); }
