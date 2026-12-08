@@ -31,6 +31,7 @@ public class TaskBackup {
 	ArrayList<TaskSplitInterval> manualTaskSplitIntervals;
 	ArrayList<TaskSplitInterval> levelingTaskSplitIntervals;
 	ArrayList<TaskSplitInterval> importedTaskSplitIntervals;
+	NormalTask.SplitRelocation splitRelocation;
 	long windowEarlyStart,windowEarlyFinish,windowLateStart,windowLateFinish,actualStart;
 	
 }

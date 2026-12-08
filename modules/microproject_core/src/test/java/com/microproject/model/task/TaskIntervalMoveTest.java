@@ -170,6 +170,80 @@ class TaskIntervalMoveTest {
 		assertEquals(start, plan.end(), "a zero-duration request keeps a zero-length span");
 	}
 
+	@Test
+	void resizingTheEndOfASegmentReadsOnlyTheRequestedEnd() {
+		long pinnedTaskStart = calendar.add(start, -MILLIS_IN_HOUR, false);
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(1), pinnedTaskStart, requestedFinish, bar,
+			pinnedTaskStart, calendar.add(finish, 8L * MILLIS_IN_HOUR, false), false, true, true, neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
+		assertEquals(start, plan.start(), "the segment keeps its own start, not the pinned task start");
+		assertEquals(requestedFinish, plan.end());
+	}
+
+	@Test
+	void resizingTheStartOfASegmentReadsOnlyTheRequestedStart() {
+		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(IntervalIdentity.of(1, 3)), requestedStart, finish,
+			bar, start, finish, false, true, true, neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
+		assertEquals(requestedStart, plan.start());
+		assertEquals(finish, plan.end());
+	}
+
+	@Test
+	void movingASegmentKeepsItsWorkingLengthWhateverEndWasRequested() {
+		long requestedStart = calendar.add(start, 2L * MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(IntervalDragRequest.move(IntervalIdentity.of(1, 3)),
+			requestedStart, calendar.add(finish, 100L * MILLIS_IN_HOUR, false), bar, start, finish, false, true, true,
+			neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
+		assertEquals(requestedStart, plan.start());
+		assertEquals(calendar.add(requestedStart, 4L * MILLIS_IN_HOUR, true), plan.end());
+	}
+
+	@Test
+	void dragASegmentEdgeAcrossTheOtherEdgeNeedsNoUpdate() {
+		long beforeSegment = calendar.add(start, -MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(1), start, beforeSegment, bar, start, finish,
+			false, true, true, neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
+	}
+
+	@Test
+	void aSingleIntervalIdentityOnASplitLeafStillSchedulesTheWholeTask() {
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false,
+			true, true, neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
+		assertEquals(start, plan.start());
+		assertEquals(requestedFinish, plan.end());
+	}
+
+	@Test
+	void aLeafWithoutGapsIsNeverTreatedAsASegmentEvenWithAMultiIntervalIdentity() {
+		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
+
+		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(0), start, requestedFinish, bar, start, finish,
+			false, true, false, neverConsulted(), calendar);
+
+		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
+	}
+
+	private static IntervalDragRequest segmentResizeEnd(int index) {
+		return IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(index, 3));
+	}
+
 	private static IntervalDragRequest move() {
 		return IntervalDragRequest.move(IntervalIdentity.of(0, 1));
 	}

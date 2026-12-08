@@ -5,81 +5,95 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.awt.Panel;
+import java.util.prefs.Preferences;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.user.ApplicationUser;
 import com.microproject.user.DefaultUser;
 import com.microproject.util.Environment;
 
 class GraphicManagerNewProjectManagerNameTest {
-
+	private static final Preferences STORE = Preferences.userNodeForPackage(GlobalPreferences.class).node("ui");
+	private static final String KEY = "userName";
 	private String originalUserName;
+	private ApplicationUser originalUser;
 	private GraphicManager manager;
 
 	@BeforeEach
-	void setUp() {
-		// Save original user name via a temporary GlobalPreferences instance
-		originalUserName = new GlobalPreferences().getUserName();
-		// Create a GraphicManager that uses a fresh GlobalPreferences (reading from STORE)
-		manager = new GraphicManager(new java.awt.Panel()) {
-			@Override
-			public com.microproject.preference.GlobalPreferences getPreferences() {
-				if (preferences == null) {
-					preferences = new GlobalPreferences();
-				}
-				return preferences;
-			}
-		};
-		// Ensure Environment.getUser() returns a DefaultUser for fallback testing
+	void saveOriginalState() {
+		originalUserName = STORE.get(KEY, null);
+		originalUser = Environment.getUser();
 		Environment.setUser(new DefaultUser());
 	}
 
 	@AfterEach
-	void tearDown() {
-		// Restore original user name
-		GlobalPreferences prefs = new GlobalPreferences();
-		if (originalUserName.isEmpty()) {
-			prefs.setUserName("");
-		} else {
-			prefs.setUserName(originalUserName);
+	void restoreOriginalState() {
+		try {
+			if (manager != null) manager.cleanUp();
+		} finally {
+			if (originalUserName == null) STORE.remove(KEY);
+			else STORE.put(KEY, originalUserName);
+			Environment.setUser(originalUser);
 		}
-		Environment.setUser(null);
 	}
 
 	@Test
-	void preferencesUserNameTakesPriorityOverEnvironmentUser() {
+	void coldManagerUsesStoredPreferencesWithoutPrewarmingOptions() {
 		new GlobalPreferences().setUserName("Preferences User");
-		// Initialize the preferences field by calling getPreferences()
-		manager.getPreferences();
+		manager = new GraphicManager(new Panel());
+		assertNull(manager.preferences, "fixture must exercise the first New command before preferences are loaded");
 		assertEquals("Preferences User", manager.determineNewProjectManagerName());
+		assertEquals("Preferences User", STORE.get(KEY, null));
 	}
 
 	@Test
-	void emptyPreferencesFallsBackToEnvironmentUser() {
-		new GlobalPreferences().setUserName("");
-		manager.getPreferences();
+	void absentPreferenceFallsBackWithoutSavingTheOsOrEnvironmentDefault() {
+		STORE.remove(KEY);
+		Environment.setUser(new DefaultUser() {
+			@Override public boolean isExternal() { return true; }
+			@Override public String getName() { return "External host user"; }
+		});
+		manager = new GraphicManager(new Panel());
+		assertEquals(System.getProperty("user.name", ""), manager.getPreferences().getUserName(),
+			"the existing Options user-name presentation still uses the OS default");
+		assertEquals("External host user", manager.determineNewProjectManagerName());
+		assertNull(STORE.get(KEY, null), "resolving a fallback must not create a saved preference");
+	}
+
+	@Test
+	void clearingAnAlreadyLoadedPreferenceUsesTheEnvironmentFallback() {
+		STORE.put(KEY, "Preferences User");
+		manager = new GraphicManager(new Panel());
+		assertEquals("Preferences User", manager.determineNewProjectManagerName());
+		manager.getPreferences().setUserName("   ");
 		assertEquals(DefaultUser.DEFAULT_NAME, manager.determineNewProjectManagerName());
+		assertEquals("", STORE.get(KEY, null), "fallback must not replace the saved empty preference");
 	}
 
 	@Test
-	void emptyPreferencesAndNoEnvironmentUserReturnsEmpty() {
-		new GlobalPreferences().setUserName("");
-		manager.getPreferences();
+	void hostWithoutAUserRemainsBlankEvenWithAStoredDesktopName() {
+		STORE.put(KEY, "Preferences User");
 		Environment.setUser(null);
+		manager = new GraphicManager(new Panel());
 		assertEquals("", manager.determineNewProjectManagerName());
+		assertNull(manager.preferences, "a cold host without a user must not load desktop preferences for New");
+		manager.getPreferences(); // A host is allowed to have opened Options before New.
+		assertEquals("", manager.determineNewProjectManagerName());
+		assertEquals("Preferences User", STORE.get(KEY, null));
 	}
 
 	@Test
-	void nullPreferencesFallsBackToEnvironmentUser() {
-		GraphicManager nullPrefsManager = new GraphicManager(new java.awt.Panel()) {
-			@Override
-			public com.microproject.preference.GlobalPreferences getPreferences() {
-				return null;
-			}
+	void unavailablePreferencesFallBackToEnvironmentUser() {
+		manager = new GraphicManager(new Panel()) {
+			@Override public GlobalPreferences getPreferences() { return null; }
 		};
-		assertEquals(DefaultUser.DEFAULT_NAME, nullPrefsManager.determineNewProjectManagerName());
+		assertEquals(DefaultUser.DEFAULT_NAME, manager.determineNewProjectManagerName());
 	}
 }

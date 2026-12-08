@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,10 +47,18 @@ public final class ReplaceCellsCommand {
 	private ReplaceCellsCommand() {
 	}
 
-	/** Replaces in view rows {@code firstRow..lastRow}; returns the number of cells changed. */
+	/** One cell chosen for replacement, with the text it will be given. */
+	private record Replacement(SheetCellResolver.Cell cell, String updated) { }
+
+	/**
+	 * Replaces in view rows {@code firstRow..lastRow}; returns the number of cells changed. Every cell to
+	 * change is resolved to its task, and its new text computed, before the first write: a replaced value
+	 * can move or hide its row, so scanning row indexes while writing would skip some tasks and replace
+	 * others twice (#2059).
+	 */
 	public static int execute(SheetCellAccess access, Host host, Field field, int firstRow, int lastRow, int rowCount,
 			String search, String replacement, boolean caseSensitive) {
-		int replaced = 0;
+		List<Replacement> targets = new ArrayList<>();
 		for (int row = Math.max(firstRow, 0); row <= lastRow && row < rowCount; row++) {
 			SheetCellResolver.Cell cell = access.resolve(row, field);
 			if (cell == null || !host.accepts(cell))
@@ -56,9 +66,12 @@ public final class ReplaceCellsCommand {
 			if (!(access.getValue(cell) instanceof String current))
 				continue;
 			String updated = replaceText(current, search, replacement, caseSensitive);
-			if (updated.equals(current))
-				continue;
-			access.setValueReportingErrors(cell, updated);
+			if (!updated.equals(current))
+				targets.add(new Replacement(cell, updated));
+		}
+		int replaced = 0;
+		for (Replacement target : targets) {
+			access.setValueReportingErrors(target.cell(), target.updated());
 			if (host.hasFailed())
 				break;
 			replaced++;

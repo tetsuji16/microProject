@@ -37,11 +37,13 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.mpxj.AssignmentField;
 import org.mpxj.Duration;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectFile;
 import org.mpxj.Relation;
 import org.mpxj.ResourceAssignment;
+import org.mpxj.TaskField;
 import org.mpxj.mpp.MPPReader;
 import org.mpxj.mpx.MPXReader;
 import org.mpxj.mspdi.schema.TimephasedDataType;
@@ -106,9 +108,14 @@ public class MspImporter {
 	private final List<String> importWarnings = new ArrayList<>();
 	private final List<ImportedAssignmentScheduleDelays> importedAssignmentScheduleDelays = new ArrayList<>();
 	private boolean importTaskWorkSplits = true;
+	private boolean importMspdiUnassignedWork = true;
 
 	public void setImportTaskWorkSplits(boolean importTaskWorkSplits) {
 		this.importTaskWorkSplits = importTaskWorkSplits;
+	}
+
+	public void setImportMspdiUnassignedWork(boolean importMspdiUnassignedWork) {
+		this.importMspdiUnassignedWork = importMspdiUnassignedWork;
 	}
 
 	private record ImportedAssignmentScheduleDelays(ResourceAssignment source, Assignment target) {}
@@ -903,6 +910,7 @@ public class MspImporter {
 		if (importTaskWorkSplits && task instanceof NormalTask normalTask)
 			MpxTaskConverter.importWorkSplits(mpxTask, normalTask, state);
 		importAssignments(mpxTask, task);
+		matchDefaultAssignmentToImportedDuration(mpxTask, task);
 		// MS Project stores task % complete separately from assignment % work
 		// complete. Restore it after assignments have been imported.
 		if (task instanceof NormalTask && mpxTask.getPercentageComplete() != null)
@@ -1071,6 +1079,84 @@ public class MspImporter {
 			converter.importBaselines(mpxAssignment, assignment, state);
 			importedAssignmentScheduleDelays.add(new ImportedAssignmentScheduleDelays(mpxAssignment, assignment));
 		}
+	}
+
+	/**
+	 * A task without imported assignments keeps the 1-day default assignment its constructor
+	 * created, while the converter stored the imported duration with {@code setRawDuration},
+	 * which leaves assignments alone.  Later progress edits clip to the assignment, so stretch
+	 * the default assignment to the imported duration, as {@code setDuration} does for a new task.
+	 */
+	private void matchDefaultAssignmentToImportedDuration(org.mpxj.Task mpxTask, Task task) {
+		if (!(task instanceof NormalTask normalTask) || !normalTask.isNormal() || normalTask.isWbsParent()
+				|| normalTask.hasRealAssignments())
+			return;
+		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
+			if (!isUnassignedAssignment(mpxAssignment)
+					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+				return; // imported source work already shapes the default assignment
+		}
+		long duration = com.microproject.datatype.Duration.millis(normalTask.getRawDuration());
+		Assignment assignment = normalTask.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (assignment == null || duration <= 0L)
+			return;
+		// Child nodes are attached after this call, so the target model alone
+		// cannot certify that this is a leaf. Do not apply a source rollup to
+		// the summary or a linked document's phantom default assignment.
+		boolean sourceLeaf = !mpxTask.getSummary() && mpxTask.getChildTasks().isEmpty() && !normalTask.isSubproject();
+		Duration sourceWork = sourceLeaf && importMspdiUnassignedWork && state.isMspdi()
+			? declaredUnassignedWork(mpxTask) : null;
+		long work = sourceWork != null
+			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(sourceWork, MpxUtils.timeUnitDefaults(mpxProjectFile)))
+			: assignment.getWork(null);
+		assignment.adjustRemainingDuration(duration, false);
+		long stretchedWork = assignment.getWork(null);
+		// Change the rate, not the already imported duration. With no declared Work,
+		// preserve the old constructor-work fallback; an explicit zero sets the rate to zero.
+		if (work >= 0L && (sourceWork != null || work > 0L) && stretchedWork > 0L && stretchedWork != work)
+			assignment.forceUnits(assignment.getUnits() * work / stretchedWork);
+		// Keeping the total but discarding declared actual work would incorrectly turn it
+		// all into remaining work. Restore the flat assignment's completion prefix only
+		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
+		if (sourceWork != null && work > 0L && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty())
+			restoreUnassignedActualWork(mpxTask, assignment, work);
+	}
+
+	private void restoreUnassignedActualWork(org.mpxj.Task source, Assignment assignment, long work) {
+		if (!(source.getCachedValue(TaskField.ACTUAL_WORK) instanceof Duration actual) || actual.getDuration() <= 0D
+				|| !(source.getCachedValue(TaskField.STOP) instanceof java.time.LocalDateTime declaredStop))
+			return;
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		long actualMillis = com.microproject.datatype.Duration.millis(MpxUtils.toMillis(actual, defaults));
+		if (actualMillis <= 0L || actualMillis > work) return;
+		if (source.getCachedValue(TaskField.REMAINING_WORK) instanceof Duration remaining) {
+			long remainingMillis = com.microproject.datatype.Duration.millis(MpxUtils.toMillis(remaining, defaults));
+			if (remainingMillis != work - actualMillis) return;
+		}
+		long stop = DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(declaredStop));
+		long start = assignment.getStart();
+		// Duration percent and work percent need not be equal. Do not infer a
+		// different stop when the implicit flat contour cannot match both.
+		if (stop > start && stop <= assignment.getEnd() && assignment.work(start, stop) == actualMillis)
+			assignment.setStop(stop);
+	}
+
+	private static Duration declaredUnassignedWork(org.mpxj.Task mpxTask) {
+		// Prefer values read from XML, not MPXJ's calculated getters (absence is
+		// different from an explicit zero). The caller has ruled out real and custom assignments.
+		if (mpxTask.getCachedValue(TaskField.WORK) instanceof Duration taskWork && taskWork.getDuration() >= 0D)
+			return taskWork;
+
+		Duration defaultWork = null;
+		for (ResourceAssignment source : mpxTask.getResourceAssignments()) {
+			if (!Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(source.getResourceUniqueID())
+					|| !(source.getCachedValue(AssignmentField.WORK) instanceof Duration assignmentWork)
+					|| assignmentWork.getDuration() < 0D)
+				continue;
+			if (defaultWork != null) return null; // ambiguous fallback: multiple placeholder rows
+			defaultWork = assignmentWork;
+		}
+		return defaultWork;
 	}
 
 	private boolean isUnassignedAssignment(org.mpxj.ResourceAssignment assignment) {

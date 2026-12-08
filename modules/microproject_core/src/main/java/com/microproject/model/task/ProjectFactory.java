@@ -26,6 +26,10 @@ package com.microproject.model.task;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -783,25 +787,45 @@ public class ProjectFactory {
 	}
 
 	public Job getSaveProjectJob(final Project project, final SaveOptions opt){
-		// Save the project and all of its subprojects
-		final List<Project> projects=new ArrayList<>();
-		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
-			Node n=(Node)arg0;
-			Object impl = n.getImpl();
-			if (impl instanceof Project p){
-				// A child may be modified while the master's own document stays
-				// clean.  Save each dirty member of the branch independently;
-				// inheriting only the root's dirty flag silently lost that child.
-				if (shouldIncludeInBranchSave(p, opt)) {
-					projects.add(p);
+		return getSaveProjectJob(project, opt, false);
+	}
+
+	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
+		// Close saves dirty members only. Including clean members just because
+		// a writer was chosen can overwrite a read-only master or child.
+		List<Project> projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
+		if (closeAfterSave) {
+			if (opt.isSaveAs()) {
+				// The ordinary list includes even clean linked documents when a root
+				// Save As was selected: no root write may replace any of those files.
+				List<Project> branch = collectProjectsForSave(project, opt);
+				for (Project linked : branch) {
+					if (linked != project && FilePathUtils.sameFileIdentity(opt.getFileName(), linked.getFileName())) {
+						Alert.warn(Messages.format("Message.closeSaveTargetsLinkedProject", getDisplayNameForSavePrompt(linked)));
+						return null;
+					}
+				}
+				UnloadedLinkedCloseSaveConflict unloaded = findUnloadedLinkedCloseSaveConflict(branch, opt.getFileName());
+				if (unloaded != null) {
+					Alert.warn(unloaded.exactPath()
+						? Messages.format("Message.closeSaveTargetsLinkedProject", FilePathUtils.fileName(unloaded.path()))
+						: Messages.getString("Message.closeSaveUnloadedLinkNeedsNewTarget"));
+					return null;
 				}
 			}
-		});
-		// A locally reopened linked child can be materialized beneath its SubProj
-		// reference before it is represented as a portfolio branch.  Include that
-		// real master hierarchy as well, otherwise Save on a clean master loses a
-		// dirty child that is visible in the consolidated Gantt.
-		collectLinkedProjectsForSave(project, opt, projects, new HashSet<>());
+			// Don't start a partial branch write if any dirty member cannot be
+			// persisted. Retargeting a child during close would leave the
+			// already-written master referencing the old source.
+			for (Project member : projects) {
+				String target = member == project && opt.getFileName() != null
+					? opt.getFileName() : member.getFileName();
+				if (member.isReadOnly() || target == null || FileHelper.requiresSaveAs(target)
+					|| LinkedSubprojectPathPolicy.isExtractionPath(target)) {
+					Alert.warn(Messages.format("Message.closeSaveNeedsNativeTarget", getDisplayNameForSavePrompt(member)));
+					return null;
+				}
+			}
+		}
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
@@ -834,6 +858,68 @@ public class ProjectFactory {
 			return job;
 		}
 		return null;
+	}
+
+	record UnloadedLinkedCloseSaveConflict(String path, boolean exactPath) { }
+
+	/** Compares persisted link names without opening, registering, or resolving the link itself. */
+	static UnloadedLinkedCloseSaveConflict findUnloadedLinkedCloseSaveConflict(List<Project> branch, String selected) {
+		String firstUnresolved = null;
+		for (Project owner : branch) {
+			if (!owner.isLocal()) continue;
+			for (Iterator<Task> tasks = owner.getTaskOutlineIterator(); tasks.hasNext();) {
+				Task task = tasks.next();
+				if (!(task instanceof SubProj reference) || reference.getLoadStatus() != SubProj.LoadStatus.NOT_LOADED
+					|| (task.getOwningProject() != null && task.getOwningProject() != owner)) continue;
+				// Use the effective path used by restore; remembered canonical paths
+				// can be stale after a move, rebasing, or embedded extraction.
+				String link = reference.getSubprojectFile();
+				if (!FileHelper.isMpoFile(link)
+					|| LinkedSubprojectPathPolicy.classify(owner.getFileName(), link) != LinkedSubprojectPathPolicy.Decision.OPEN) continue;
+				if (LinkedSubprojectPathPolicy.sameLocalPathLexically(link, selected))
+					return new UnloadedLinkedCloseSaveConflict(link, true);
+				if (firstUnresolved == null) firstUnresolved = link;
+			}
+		}
+		// A persisted link could itself be a symlink to an existing chosen file.
+		// No serialized identity proves the two paths are distinct. Inspect only
+		// the user-selected path, without following its final link, and require
+		// a fresh name if the destination already exists or cannot be verified.
+		return firstUnresolved != null && !isDefinitelyNewCloseSaveTarget(selected)
+			? new UnloadedLinkedCloseSaveConflict(firstUnresolved, false) : null;
+	}
+
+	private static boolean isDefinitelyNewCloseSaveTarget(String selected) {
+		if (selected == null || selected.isBlank()) return false;
+		try {
+			Path target = Path.of(selected);
+			return target.isAbsolute() && Files.notExists(target, LinkOption.NOFOLLOW_LINKS);
+		} catch (InvalidPathException | SecurityException failure) {
+			return false;
+		}
+	}
+
+	private List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
+		// Save the project and all of its subprojects
+		final List<Project> projects=new ArrayList<>();
+		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
+			Node n=(Node)arg0;
+			Object impl = n.getImpl();
+			if (impl instanceof Project p){
+				// A child may be modified while the master's own document stays
+				// clean.  Save each dirty member of the branch independently;
+				// inheriting only the root's dirty flag silently lost that child.
+				if (shouldIncludeInBranchSave(p, opt)) {
+					projects.add(p);
+				}
+			}
+		});
+		// A locally reopened linked child can be materialized beneath its SubProj
+		// reference before it is represented as a portfolio branch.  Include that
+		// real master hierarchy as well, otherwise Save on a clean master loses a
+		// dirty child that is visible in the consolidated Gantt.
+		collectLinkedProjectsForSave(project, opt, projects, new HashSet<>());
+		return projects;
 	}
 
 	/** Until branch capture is supported, never publish a snapshot that could
@@ -939,8 +1025,11 @@ public class ProjectFactory {
 		SaveOptions options = new SaveOptions();
 		options.setLocal(true);
 		options.setSaveAs(needsSaveAs || !fileName.equals(sourceFileName));
-		options.setFileName(fileName);
-		options.setImporter(LocalSession.getImporter(FileHelper.getFileType(fileName)));
+		LocalSession.configureUserSaveTarget(options, fileName);
+		if (options.isExportOnly()) {
+			Alert.warn(Messages.getString("Message.closeSaveExportOnly"));
+			return null; // Do not enqueue any part of the close job.
+		}
 		return options;
 	}
 
@@ -964,18 +1053,20 @@ public class ProjectFactory {
 	 */
 	public Job getRemoveProjectJob(final Project project, boolean allowCancel, boolean prompt,boolean calledFromSwing) {
 		Job job=null;
-		if (prompt && project.needsSaving()) {
+		if (prompt && (project.needsSaving()
+				|| (project.isLocal() && !collectProjectsForSave(project, new SaveOptions()).isEmpty()))) {
 
 			int promptResult = promptForSave(project,allowCancel);
 			if (promptResult == Alert.YES_OPTION){
 				SaveOptions opt=new SaveOptions();
 				opt.setLocal(project.isLocal());
-				if (project.isLocal()){
+				if (project.isLocal() && project.needsSaving()) {
 					opt=prepareLocalCloseSaveOptions(project, suggested ->
 						SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested));
 					if (opt == null) return null;
 				}
-				job=getSaveProjectJob(project, opt);
+				job=getSaveProjectJob(project, opt, project.isLocal());
+				if (project.isLocal() && job == null) return null;
 			}
 			else if (promptResult == Alert.CANCEL_OPTION)
 				return null;

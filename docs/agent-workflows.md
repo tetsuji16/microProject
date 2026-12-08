@@ -142,6 +142,10 @@ Choose the narrowest command that exercises the change, then widen verification 
 # One test class (replace module and class)
 .\gradlew.bat :microproject_ui:test --tests "com.example.MyTest" --console=plain
 
+# Date, calendar, or scheduling changes: also run in a non-UTC zone. CI runs the
+# unit tests in UTC on ubuntu, Asia/Tokyo on windows, and America/Los_Angeles on macOS.
+.\gradlew.bat :microproject_core:test -PtestTimeZone=Asia/Tokyo --console=plain
+
 # Repository-wide verification
 .\gradlew.bat clean build --console=plain
 ```

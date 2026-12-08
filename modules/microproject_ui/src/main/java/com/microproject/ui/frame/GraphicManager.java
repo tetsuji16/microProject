@@ -802,13 +802,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 			if (frame.getProject() != null) {
 				if (!Environment.isPlugin()) frame.getFilterToolBarManager().transformBasedOnValue();
-				CalendarOption calendarOption = frame.getProject().getCalendarOption();
-
-				if (calendarOption != null) {
-					CalendarOption.setInstance(calendarOption);
-				}
+				Project.activateCalendarOption(frame.getProject());
 			} else {
-				CalendarOption.setInstance(CalendarOption.getDefaultInstance());
+				Project.activateCalendarOption(null);
 			}
 		}
 	}
@@ -1256,8 +1252,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public ProjectDialog.Form doNewProjectDialog1() {
 		addHistory("doNewProjectDialog");
 		finishAnyOperations();
-		ProjectDialog projectDialog = ProjectDialog.getInstance(getFrame(),null);
 		String managerName = determineNewProjectManagerName();
+		ProjectDialog projectDialog = ProjectDialog.getInstance(getFrame(),null);
 		if (!managerName.isEmpty())
 			projectDialog.getForm().setManager(managerName);
 		if (!projectDialog.doModal())
@@ -1265,22 +1261,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return projectDialog.getForm();
 	}
 
-	/**
-	 * Determines the default manager name for a new project.
-	 * Priority: 1) GlobalPreferences user name (if set), 2) Environment.getUser().getName() (if user exists), 3) empty string.
-	 * This method is package-private for testing.
-	 */
+	/** Resolves the initial name without saving any defaults to Options. */
 	String determineNewProjectManagerName() {
-		String managerName = "";
-		if (preferences != null) {
-			managerName = preferences.getUserName();
-		}
-		if (managerName.isEmpty()) {
-			var user = Environment.getUser();
-			if (user != null)
-				managerName = user.getName();
-		}
-		return managerName;
+		var user = Environment.getUser();
+		// Embedded or plugin hosts without a user must keep the form blank.
+		if (user == null) return "";
+		GlobalPreferences current = getPreferences(); // first File > New need not have opened Options
+		String configuredName = current == null ? null : current.getConfiguredUserName();
+		if (configuredName != null && !configuredName.isBlank()) return configuredName;
+		String environmentName = user.getName();
+		return environmentName == null ? "" : environmentName;
 	}
 	protected static int project_suffix_count=1;
 //	protected static ProjectDialog.Form lastNewProjectForm;
@@ -2154,6 +2144,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_HISTOGRAM, new ViewAction(ACTION_HISTOGRAM));
 		actionsMap.addHandler(ACTION_CHARTS, new ViewAction(ACTION_CHARTS));
 		actionsMap.addHandler(ACTION_TASK_USAGE, new ViewAction(ACTION_TASK_USAGE));
+		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
+			}
+		});
 		actionsMap.addHandler(ACTION_RESOURCE_USAGE, new ViewAction(ACTION_RESOURCE_USAGE));
 		actionsMap.addHandler(ACTION_DETAILS, new ViewAction(ACTION_DETAILS));
 		actionsMap.addHandler(ACTION_NO_SUB_WINDOW, new ViewAction(ACTION_NO_SUB_WINDOW));
@@ -4841,6 +4836,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
 							addProjectFrame(loadedProject);
 						initializeCollaboration(loadedProject);
+						if (!merge)
+							MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
 					}
 					if (afterLoad != null)
 						afterLoad.accept(arg0);
