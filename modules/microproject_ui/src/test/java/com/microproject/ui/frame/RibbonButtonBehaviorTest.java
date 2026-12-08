@@ -1795,6 +1795,7 @@ class RibbonButtonBehaviorTest {
 		assertView(harness, "RibbonCharts", MenuActionConstants.ACTION_CHARTS);
 		assertView(harness, "RibbonTaskUsage", MenuActionConstants.ACTION_TASK_USAGE);
 		assertView(harness, "RibbonDetails", MenuActionConstants.ACTION_DETAILS);
+		assertView(harness, "RibbonTaskForm", MenuActionConstants.ACTION_TASK_FORM);
 		assertView(harness, "RibbonResourceUsage", MenuActionConstants.ACTION_RESOURCE_USAGE);
 		assertView(harness, "RibbonNoTextNoSubWindow", MenuActionConstants.ACTION_NO_SUB_WINDOW);
 
@@ -2360,7 +2361,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks");
 		// Network and Calendar Format tabs: each needs the active Network/Calendar view; behaviour is covered by NetworkCalendarFormatTest (Summary Tasks, Layout Now, calendar gridlines).
 		// New Network and Calendar commands: NetworkDisplayOptionsTest / CalendarViewSettingsTest (decisions), NetworkCalendarFormatTest (PertView flags, routing swap, workspace round trip), NetworkCalendarRibbonGuiAcceptanceTest (clicks).
-		add(map, Strategy.STRUCTURAL_ONLY, "RibbonNetworkLayoutNow",
+		add(map, Strategy.STRUCTURAL_ONLY, "RibbonNetworkLayoutNow", "RibbonNetworkAlignMenu",
 			"RibbonNetworkBoxFieldsCollapsed", "RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels",
 			"RibbonNetworkStraightLinks", "RibbonNetworkProgressMarks", "RibbonCalendarTextStyles", "RibbonCalendarBarStyles", "RibbonCalendarLayoutNow",
 			"RibbonCalendarWeekHeightBestFit", "RibbonCalendarLayout", "RibbonCalendarTaskList");
@@ -2426,6 +2427,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonCharts",
 			"RibbonTaskUsage",
 			"RibbonDetails",
+			"RibbonTaskForm",
 			"RibbonResourceUsage",
 			"RibbonNoTextNoSubWindow");
 		add(map, Strategy.VIEW_ONLY, "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonScrollToToday");

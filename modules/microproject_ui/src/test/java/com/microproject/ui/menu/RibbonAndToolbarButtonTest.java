@@ -466,7 +466,7 @@ class RibbonAndToolbarButtonTest {
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarLayoutRibbonBand"));
 		assertEquals(List.of("RibbonCalendarTaskList"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarShowHideRibbonBand"));
-		assertEquals(List.of("RibbonNetworkLayoutNow"),
+		assertEquals(List.of("RibbonNetworkLayoutNow", "RibbonNetworkAlignMenu"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("NetworkLayoutRibbonBand"));
 		assertEquals(List.of("RibbonCalendarTextStyles", "RibbonCalendarBarStyles", "RibbonSheetGridlines"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarFormatRibbonBand"));

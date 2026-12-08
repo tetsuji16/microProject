@@ -3058,6 +3058,114 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotTaskFormReadsCurrentSelectionWithoutReplacingOtherDetailsPanes() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		NormalTask first = createTask();
+		Project project = first.getOwningProject();
+		first.setName("First task form row");
+		NormalTask second = project.createScriptedTask();
+		second.setName("Second task form row");
+		Resource resource = project.getResourcePool().createScriptedResource();
+		resource.setName("Task Form resource before rename");
+		AssignmentService.getInstance().newAssignment(second, resource, 1.0d, 0L, this);
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1580, 820));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View tab");
+
+		DocumentFrame frame = manager.getCurrentFrame();
+		SpreadSheet sheet = frame.getTopSpreadSheet();
+		int firstRow = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
+		int secondRow = sheet.taskNodeToViewRow(project.getTaskModel().search(second));
+		assertTrue(firstRow >= 0 && secondRow >= 0);
+		clickUntilSelected(robot, window, sheet, firstRow, 1);
+		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
+		assertEquals("First task form row", visibleTaskFormName(frame));
+		clickUntilSelected(robot, window, sheet, secondRow, 1);
+		assertEquals("Second task form row", visibleTaskFormName(frame));
+		click(robot, findShowingButtonByCommand("RibbonDetails"));
+		GuiAcceptanceSupport.await(() -> frame.getActiveBottomView() == null, "Details did not close Task Form");
+		click(robot, findShowingButtonByCommand("RibbonDetails"));
+		assertEquals("Second task form row", visibleTaskFormName(frame));
+
+		assertEquals("Task Form resource before rename", visibleTaskFormResourceName(frame));
+		SwingUtilities.invokeAndWait(() -> assertTrue(com.microproject.configuration.Configuration
+			.getFieldFromId("Field.name").setValue(resource, this, "Task Form resource after rename")));
+		assertEquals("Second task form row", visibleTaskFormName(frame));
+		assertEquals("Task Form resource after rename", visibleTaskFormResourceName(frame),
+			"the form must refresh after a model edit that does not reselect the task");
+		ResourcePool originalPool = project.getResourcePool();
+		DataFactoryUndoController poolUndo = new DataFactoryUndoController();
+		Project poolOwner = Project.createProject(ResourcePool.createRourcePool("task-form-shared-pool", poolUndo), poolUndo);
+		poolOwner.initialize(false, false);
+		poolOwner.setFileName(Path.of(System.getProperty("java.io.tmpdir"), "task-form-shared-pool.mpo").toString());
+		SwingUtilities.invokeAndWait(() -> com.microproject.model.resource.SharedResourcePoolService.getInstance()
+			.share(project, poolOwner, com.microproject.model.resource.SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+		assertSame(poolOwner.getResourcePool(), project.getResourcePool());
+		// Sharing can rebuild the upper table. Reselect the task before testing a change in the new pool.
+		int sharedRow = sheet.taskNodeToViewRow(project.getTaskModel().search(second));
+		assertTrue(sharedRow >= 0);
+		clickUntilSelected(robot, window, sheet, sharedRow, 1);
+		assertEquals("Second task form row", visibleTaskFormName(frame));
+		Resource sharedResource = second.getAssignments().stream().map(Assignment.class::cast).map(Assignment::getResource)
+			.filter(candidate -> candidate == resource).findFirst().orElseThrow();
+		SwingUtilities.invokeAndWait(() -> assertTrue(com.microproject.configuration.Configuration
+			.getFieldFromId("Field.name").setValue(sharedResource, this, "Task Form shared resource after rename")));
+		assertEquals("Task Form shared resource after rename", visibleTaskFormResourceName(frame),
+			"the form must follow a rename from the new shared pool without reselecting the task");
+		var listenerField = DocumentFrame.class.getDeclaredField("taskFormResourceListener");
+		listenerField.setAccessible(true);
+		Object listener = listenerField.get(frame);
+		assertFalse(poolHasListener(originalPool, listener), "Task Form must disconnect from the old resource pool");
+		assertTrue(poolHasListener(project.getResourcePool(), listener), "Task Form must connect to the new resource pool");
+
+		SwingUtilities.invokeAndWait(sheet::clearSelection);
+		assertEquals("", visibleTaskFormName(frame), "no visible selection must clear the form");
+
+		SwingUtilities.invokeAndWait(() -> frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES));
+		assertNull(frame.getActiveBottomView(), "Resource Sheet must not contain a stale task pane");
+		click(robot, findShowingButtonByCommand("RibbonDetails"));
+		GuiAcceptanceSupport.await(() -> frame.getActiveBottomView() == frame.getResourceUsageView(),
+			"Details did not keep its native resource-usage fallback");
+		assertEquals("First task form row", first.getName());
+		assertEquals("Second task form row", second.getName());
+	}
+
+	private static boolean poolHasListener(ResourcePool pool, Object listener) throws Exception {
+		var listenersField = com.microproject.document.ObjectEventManager.class.getDeclaredField("listeners");
+		listenersField.setAccessible(true);
+		var listeners = (com.microproject.util.ListenerRegistry<?>) listenersField.get(pool.getObjectEventManager());
+		return listeners.snapshot().stream().anyMatch(candidate -> candidate == listener);
+	}
+
+	private static String visibleTaskFormResourceName(DocumentFrame frame) throws Exception {
+		AtomicReference<String> name = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> name.set((String) UiComponentWalker.flatten(frame.getMainView().getBottomComponent())
+			.stream().filter(JTable.class::isInstance).map(JTable.class::cast)
+			.filter(table -> "TaskForm.assignments".equals(table.getName()))
+			.findFirst().orElseThrow().getValueAt(0, 0)));
+		return name.get();
+	}
+
+	private static String visibleTaskFormName(DocumentFrame frame) throws Exception {
+		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent()
+			instanceof com.microproject.ui.view.views.TaskFormView form && form.isShowing(), "Task Form is not visible");
+		AtomicReference<String> name = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> name.set(UiComponentWalker.flatten(frame.getMainView().getBottomComponent())
+			.stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+			.filter(field -> "Field.name".equals(field.getName())).findFirst().orElseThrow().getText()));
+		return name.get();
+	}
+
+	@Test
 	void robotCalendarOptionsRibbonRouteOpensUsableDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();

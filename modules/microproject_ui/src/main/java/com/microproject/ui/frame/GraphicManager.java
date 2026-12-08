@@ -179,6 +179,7 @@ import com.microproject.ui.view.chart.ResourceGraphSettings;
 import com.microproject.ui.view.views.ChartView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.PertView;
+import com.microproject.ui.view.network.NetworkBoxAlignment;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.view.views.ProjectsDialog;
@@ -1388,12 +1389,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getJobQueue();
 		setMeAsLastGraphicManager();
 		Project project = frame.getProject();
-		boolean needsSaving = project.needsSaving();
+		boolean unregisteredClean = !project.needsSaving()
+			&& projectFactory.findFromId(project.getUniqueId()) != project;
 		closeProject(project);
 		// A freshly constructed secondary document may not yet be registered in
 		// the portfolio.  In that case removeProject has no delete event to drive
 		// the normal frame listener, but a clean document is safe to close now.
-		if (!needsSaving) {
+		if (unregisteredClean) {
 			releaseClosedProject(project);
 			Runnable removeFrame = () -> getFrameManager().removeFrame(frame);
 			if (SwingUtilities.isEventDispatchThread())
@@ -2034,6 +2036,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (getActiveNetworkView() != null) getActiveNetworkView().layoutNow();
 			}
 		});
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_LEFT, networkToggle(ACTION_NETWORK_ALIGN_LEFT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.LEFT)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_MIDDLE, networkToggle(ACTION_NETWORK_ALIGN_MIDDLE, view -> view.alignSelectedBoxes(NetworkBoxAlignment.MIDDLE)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_RIGHT, networkToggle(ACTION_NETWORK_ALIGN_RIGHT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.RIGHT)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_TOP, networkToggle(ACTION_NETWORK_ALIGN_TOP, view -> view.alignSelectedBoxes(NetworkBoxAlignment.TOP)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_BOTTOM, networkToggle(ACTION_NETWORK_ALIGN_BOTTOM, view -> view.alignSelectedBoxes(NetworkBoxAlignment.BOTTOM)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_CENTER, networkToggle(ACTION_NETWORK_ALIGN_CENTER, view -> view.alignSelectedBoxes(NetworkBoxAlignment.CENTER)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_PREDECESSORS, ganttFormatAction(ACTION_GFMT_PATH_PREDECESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.PREDECESSORS)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_DRIVING_PREDECESSORS, ganttFormatAction(ACTION_GFMT_PATH_DRIVING_PREDECESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.DRIVING_PREDECESSORS)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_SUCCESSORS, ganttFormatAction(ACTION_GFMT_PATH_SUCCESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.SUCCESSORS)));
@@ -2135,6 +2143,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_HISTOGRAM, new ViewAction(ACTION_HISTOGRAM));
 		actionsMap.addHandler(ACTION_CHARTS, new ViewAction(ACTION_CHARTS));
 		actionsMap.addHandler(ACTION_TASK_USAGE, new ViewAction(ACTION_TASK_USAGE));
+		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
+			}
+		});
 		actionsMap.addHandler(ACTION_RESOURCE_USAGE, new ViewAction(ACTION_RESOURCE_USAGE));
 		actionsMap.addHandler(ACTION_DETAILS, new ViewAction(ACTION_DETAILS));
 		actionsMap.addHandler(ACTION_NO_SUB_WINDOW, new ViewAction(ACTION_NO_SUB_WINDOW));
@@ -4768,7 +4781,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Opens one local file and invokes {@code afterLoad} on the EDT after its load
 	 * job has reached a terminal state.  Callers that expand a multiple-file
 	 * chooser selection use this to submit the next file only after the local
-	 * loader has released its single-load critical section.
+	 * loader has released its single-load critical section. False means the
+	 * request was rejected before submission and will not call {@code afterLoad}.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad){
 		return loadLocalDocument(fileName, merge, afterLoad, false);
@@ -4800,11 +4814,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return true;
 			}
 		}
-		Project project;
 		if (fileName==null) {
-			project = projectFactory.createProject();
-
+			return projectFactory.createProject() != null;
 		} else {
+			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
+			if (preflightFailure != null) {
+				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
+				SwingUtilities.invokeLater(() -> Alert.error(message));
+				return false;
+			}
+
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
@@ -4813,20 +4832,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						// completion may publish into a manager that has already been closed.
 						if (frameManager == null)
 							return;
-					setMeAsLastGraphicManager();
-					if (arg0 instanceof Project) {
-						Project loadedProject = (Project)arg0;
-						// The portfolio normally creates the document frame.  Keep the
-						// standalone multi-file path resilient when that notification is
-						// delivered before the frame listener is ready.
-						if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
-							addProjectFrame(loadedProject);
-						initializeCollaboration(loadedProject);
-						if (!merge)
-							MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+					try {
+						setMeAsLastGraphicManager();
+						if (arg0 instanceof Project) {
+							Project loadedProject = (Project)arg0;
+							// The portfolio normally creates the document frame.  Keep the
+							// standalone multi-file path resilient when that notification is
+							// delivered before the frame listener is ready.
+							if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
+								addProjectFrame(loadedProject);
+							initializeCollaboration(loadedProject);
+							if (!merge)
+								MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+						}
+					} finally {
+						// Even a UI-side publication failure is a terminal open result.
+						if (afterLoad != null)
+							afterLoad.accept(arg0);
 					}
-					if (afterLoad != null)
-						afterLoad.accept(arg0);
 					};
 					if (completionMayFollowFrameSwitch)
 						SwingUtilities.invokeLater(completion);
@@ -4842,18 +4865,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return resourceMappingDialogCoordinator.show(this, getCurrentFrame());
 				}
 			});
-			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
-			if (preflightFailure != null) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
-				SwingUtilities.invokeLater(() -> Alert.error(message));
-				return false;
-			}
-
-			project=projectFactory.openProject(opt);
-
+			// The asynchronous factory returns no Project at submission time.
+			// This result describes admission, not whether the document eventually loaded.
+			projectFactory.openProject(opt);
+			return true;
 		}
-		//showWaitCursor(false);
-		return project != null;
 	}
 
 	protected void saveLocalDocument(String fileName,final boolean saveAs){
@@ -4992,9 +5008,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame existingFrame = findFrameForProjectFile(fileName);
 			if (existingFrame == null) {
 				final int next = current + 1;
-				loadLocalDocument(fileName, false,
-					ignored -> openLocalProjectsSequentially(fileNames, next), true);
-				return;
+				if (loadLocalDocument(fileName, false,
+						ignored -> openLocalProjectsSequentially(fileNames, next), true))
+					return; // Only an admitted request owes us an asynchronous completion.
+				continue;
 			}
 			setCurrentFrame(existingFrame);
 		}
@@ -6292,6 +6309,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		{ ACTION_USAGE_DETAIL_ACTUAL_COST, "Field.actualCost" }
 	};
 
+	/** Also called on selection changes that do not mutate the document. */
+	public void syncNetworkAlignmentRibbonState() {
+		PertView view = getActiveNetworkView();
+		boolean canAlign = view != null && view.canAlignSelectedBoxes();
+		for (String action : new String[] { ACTION_NETWORK_ALIGN_LEFT, ACTION_NETWORK_ALIGN_MIDDLE,
+				ACTION_NETWORK_ALIGN_RIGHT, ACTION_NETWORK_ALIGN_TOP, ACTION_NETWORK_ALIGN_BOTTOM, ACTION_NETWORK_ALIGN_CENTER }) {
+			getMenuManager().setActionEnabled(action, canAlign);
+		}
+	}
+
 	void syncGanttViewRibbonState() {
 		boolean ganttActive = isActiveGanttView();
 		getMenuManager().setActionEnabled("TaskSplit", ganttActive && canStartSplitOnActiveGantt());
@@ -6305,6 +6332,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GRIDLINES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_SHEET_GRIDLINES, sheetActive || getActiveCalendarDialog() != null);
 		getMenuManager().setActionEnabled(ACTION_NETWORK_LAYOUT_NOW, getActiveNetworkView() != null);
+		syncNetworkAlignmentRibbonState();
 		PertView networkView = getActiveNetworkView();
 		com.microproject.ui.dialog.CalendarViewDialogBox calendarView = getActiveCalendarDialog();
 		for (String action : new String[] { ACTION_NETWORK_BOX_COLLAPSED, ACTION_NETWORK_BOX_FORMAT, ACTION_NETWORK_BOX_STYLES,
@@ -7258,6 +7286,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		};
 		final boolean[] closeStatus=new boolean[]{false};
 		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,false,closeStatus);
+		// Failure or a late edit skips the exit runnable. Wake the desktop quit
+		// waiter immediately, rather than waiting for its no-response timeout.
+		job.addCompletionRunnable(() -> {
+			synchronized (monitor) {
+				if (!completed[0]) {
+					closeStatus[0] = false;
+					completed[0] = true;
+					monitor.notifyAll();
+				}
+			}
+		});
 		return new QuitOperation(monitor, () -> completed[0], closeStatus, job);
 	}
 
