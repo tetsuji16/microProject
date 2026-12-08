@@ -527,15 +527,22 @@ public class LocalSession extends AbstractSession{
 				public Object run() throws Exception{
 					if (!opt.isRecoverySnapshot() && !opt.isExportOnly()) {
 						// An edit made after the export committed stays unsaved.
+						boolean nativeSave = FileHelper.isMpoFile(fileName);
 						boolean saved = importer.confirmSavedState();
-						project.setFileName(fileName);
-						if (saved) {
-							project.markSaved();
-						} else if (opt.requiresCurrentRevisionForClose()) {
+						if (!nativeSave) project.setFileName(fileName);
+						if (saved) saved = importer.markSavedAfterConfirmation(project);
+						if (!saved && (nativeSave || opt.requiresCurrentRevisionForClose())) {
 							project.setDirty(true);
-							cancelUnconfirmedClose(getJob());
+							if (opt.requiresCurrentRevisionForClose()) {
+								cancelUnconfirmedClose(getJob());
+							} else {
+								getJob().cancel();
+								if (opt.getUnconfirmedSave() != null) opt.getUnconfirmedSave().accept(project);
+								Alert.warn(Messages.getString("Message.saveRevisionNotConfirmed"));
+							}
 							return null;
 						}
+						if (nativeSave) project.setFileName(fileName);
 					}
 					if (opt.getPostSaving()!=null) opt.getPostSaving().accept(project);
 	    	    	return null;

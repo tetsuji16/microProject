@@ -2831,6 +2831,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public final void markSaved() {
 		restoreDirtyState(new DirtyState(false, false));
 	}
+
+	/**
+	 * Acknowledges a completed save only while its short, non-mutating witness
+	 * still holds. Listener callbacks must not run under the mutation coordinator.
+	 */
+	public final boolean markSavedIfCurrent(java.util.function.BooleanSupplier isCurrent) {
+		java.util.Objects.requireNonNull(isCurrent, "isCurrent");
+		return ProjectMutationState.coordinated(() -> {
+			if (!isCurrent.getAsBoolean()) return false;
+			isDirty = false;
+			if (isGroupDirty) {
+				isGroupDirty = false;
+				long publication = dirtyPublicationRevision;
+				ProjectMutationState.publishAfterAllScopes(() -> {
+					if (publication == dirtyPublicationRevision && !isGroupDirty)
+						fireGroupDirtyChanged(this, true);
+				});
+			}
+			return true;
+		});
+	}
+
 	// Some legacy field commands signal dirtiness without opening a model-mutation scope.
 	private static final AtomicLongFieldUpdater<Project> DIRTY_PUBLICATION_REVISION =
 		AtomicLongFieldUpdater.newUpdater(Project.class, "dirtyPublicationRevision");

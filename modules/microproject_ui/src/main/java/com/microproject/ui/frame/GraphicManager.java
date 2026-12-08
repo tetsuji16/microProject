@@ -4912,6 +4912,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		final Project project=frame.getProject();
 		if (projectFactory.warnIfSaveBlockedByClose(project)) return;
 		final CollaborationSession collaborationSession = project.getCollaborationSession();
+		final Runnable requestedNewProject = afterSaveNewProject;
 		SaveOptions opt = com.microproject.application.ProjectDocumentWorkflow.prepareSaveOptions(project, fileName, saveAs, true,
 			collaborationSession,
 			getCollaborationUserKey(),
@@ -4934,6 +4935,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						frame.statusBar.setMessage(java.text.MessageFormat.format(
 							com.microproject.ui.dialog.UsabilityStrings.text("file.exported"), exportedFileName));
 					}
+				}
+
+				public void afterUnconfirmedSave(Project unsavedProject) {
+					if (afterSaveNewProject == requestedNewProject) afterSaveNewProject = null;
 				}
 
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
