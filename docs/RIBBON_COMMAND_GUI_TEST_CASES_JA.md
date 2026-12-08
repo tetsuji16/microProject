@@ -195,6 +195,13 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonProjectSummaryTask | プロジェクトの概要行を切り替える | ビューの先頭にプロジェクトの概要行が表示／非表示になり、ビューと共に保存される |
 | RibbonSummaryTasks | サマリー タスクの行を切り替える | サマリー タスクの行が表示／非表示になる |
 | RibbonNetworkLayoutNow | ネットワーク図のボックス位置を再計算 | すべてのボックスが依存関係の階層に従って再配置される |
+| RibbonNetworkAlignMenu | ネットワーク図で Ctrl+クリックして複数選択し、[書式] → [配置] を開く | 2 つ以上を選択すると 6 つの項目を実行できる。1 つ以下では無効 |
+| RibbonNetworkAlignLeft | [配置] → [左揃え] | 選択したボックスの左端が外接矩形の左端に揃う |
+| RibbonNetworkAlignMiddle | [配置] → [上下中央揃え] | 選択したボックスの Y 軸の中央が外接矩形の中央に揃う |
+| RibbonNetworkAlignRight | [配置] → [右揃え] | 選択したボックスの右端が外接矩形の右端に揃う |
+| RibbonNetworkAlignTop | [配置] → [上揃え] | 選択したボックスの上端が外接矩形の上端に揃う |
+| RibbonNetworkAlignBottom | [配置] → [下揃え] | 選択したボックスの下端が外接矩形の下端に揃う |
+| RibbonNetworkAlignCenter | [配置] → [左右中央揃え] | 選択したボックスの X 軸の中央が外接矩形の中央に揃う |
 | RibbonNetworkBoxFieldsCollapsed | ボックスを折りたたむ | 状態または表示が変わる |
 | RibbonNetworkBoxFormat | ボックス | 設定が反映される |
 | RibbonNetworkBoxStyles | ボックス スタイル | 設定が反映される |

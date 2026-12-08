@@ -142,6 +142,7 @@ RibbonBarStyles,BarStylesFormat,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttS
 RibbonTextStyles,TextStyles,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,
 RibbonLayout,LayoutDialog,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,
 RibbonNetworkLayoutNow,CalendarViewLayoutNow,BUTTON,COMMAND,DOCUMENTED,NetworkFormatRibbonTask/NetworkLayoutRibbonBand,
+RibbonNetworkAlignMenu,NetworkDiagramAlignMenu,MENU,POPUP,DOCUMENTED,NetworkFormatRibbonTask/NetworkLayoutRibbonBand,Left / Middle / Right / Top / Bottom / Center
 RibbonSheetGridlines,GridlinesProject,BUTTON,DIALOG,DOCUMENTED,TaskUsageFormatRibbonTask/SheetFormatRibbonBand,
 RibbonInsertColumn,InsertColumn3,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
 RibbonAlignLeft,AlignLeft,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
