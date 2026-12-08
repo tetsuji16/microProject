@@ -29,10 +29,12 @@ import java.util.function.Consumer;
 import java.util.Collection;
 import java.util.List;
 
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JScrollPane;
 
 
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -42,6 +44,7 @@ import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.SpreadSheetPopupMenu;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
@@ -91,6 +94,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	protected String viewName;
 	protected boolean hasEmptyRows;
 	private boolean subView;
+	private boolean gridLinesVisible = true;
 
 	/**
 	 * @param project
@@ -163,10 +167,36 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	protected JScrollPane createLeftScrollPane() {
 		spreadSheet = new SpreadSheet() {
 			private static final long serialVersionUID = 1996911145637609217L;
+			private JCheckBoxMenuItem gridlinesItem;
 
+			@Override
 			public boolean isNodeDeletable(Node node) {
 				return !(node.getImpl() instanceof Resource); // only delete resource on res list
-			}};
+			}
+
+			@Override
+			public boolean hasRowPopup() {
+				// Task Usage may otherwise have no configured row actions.
+				return subView || super.hasRowPopup();
+			}
+
+			@Override
+			public SpreadSheetPopupMenu getPopup() {
+				SpreadSheetPopupMenu menu = super.getPopup();
+				if (!subView || menu == null) return menu;
+				if (gridlinesItem == null || gridlinesItem.getParent() != menu) {
+					// The Format ribbon belongs to the top pane. The split usage
+					// sheet should change its own grid without changing the top.
+					gridlinesItem = new JCheckBoxMenuItem(MenuManager.getMenuString("RibbonSheetGridlines.text"));
+					gridlinesItem.setName(MenuActionConstants.ACTION_SHEET_GRIDLINES);
+					gridlinesItem.addActionListener(event -> setSpreadsheetGridVisible(gridlinesItem.isSelected()));
+					if (menu.getComponentCount() > 0) menu.addSeparator();
+					menu.add(gridlinesItem);
+				}
+				gridlinesItem.setSelected(isSpreadsheetGridVisible());
+				return menu;
+			}
+		};
 		spreadSheet.setSpreadSheetCategory((taskUsage)?taskAssignmentSpreadsheetCategory:resourceAssignmentSpreadsheetCategory); // for columns.  must do first
 		SpreadSheetFieldArray fields = getFields();
 		spreadSheet.setCache(cache, fields, fields.getCellStyle(),fields.getActionList());
@@ -236,6 +266,17 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	 */
 	public SpreadSheet getSpreadSheet() {
 		return spreadSheet;
+	}
+
+	public boolean isSpreadsheetGridVisible() {
+		return gridLinesVisible;
+	}
+
+	public void setSpreadsheetGridVisible(boolean visible) {
+		gridLinesVisible = visible;
+		if (spreadSheet != null) {
+			spreadSheet.setGridVisible(visible);
+		}
 	}
 
 	/** Whether the distribution field of this id is shown as a detail row of the usage grid. */
@@ -458,6 +499,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		if (supportsProjectSummaryTaskToggle())
 			setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
+		setSpreadsheetGridVisible(gridLinesVisibleFromWorkspace(ws));
 		restoreDividerLocation(ws.dividerLocation);
 	}
 	public WorkspaceSetting createWorkspace(int context) {
@@ -477,6 +519,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			ws.summaryTasksVisible = Boolean.valueOf(isSummaryTasksVisible());
 		if (supportsProjectSummaryTaskToggle())
 			ws.projectSummaryTaskVisible = Boolean.valueOf(isProjectSummaryTaskVisible());
+		ws.gridLinesVisible = gridLinesVisible;
 		return ws;
 	}
 
@@ -491,6 +534,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		Boolean summaryTasksVisible;
 		// Project summary row switch; null in workspaces saved before it existed (row hidden).
 		Boolean projectSummaryTaskVisible;
+		// Sheet gridlines switch; null in workspaces saved before it existed (gridlines shown).
+		Boolean gridLinesVisible;
 		public Boolean getSummaryTasksVisible() {
 			return summaryTasksVisible;
 		}
@@ -502,6 +547,12 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		}
 		public void setProjectSummaryTaskVisible(Boolean projectSummaryTaskVisible) {
 			this.projectSummaryTaskVisible = projectSummaryTaskVisible;
+		}
+		public Boolean getGridLinesVisible() {
+			return gridLinesVisible;
+		}
+		public void setGridLinesVisible(Boolean gridLinesVisible) {
+			this.gridLinesVisible = gridLinesVisible;
 		}
 		public WorkspaceSetting getSpreadSheet() {
 			return spreadSheet;
@@ -533,7 +584,14 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		public void setDividerLocation(int dividerLocation) {
 			this.dividerLocation = dividerLocation;
 		}
-		
+
+	}
+
+	static boolean gridLinesVisibleFromWorkspace(Workspace workspace) {
+		// Older serialized workspaces have no field and deserialize it as null.
+		return workspace == null || workspace.gridLinesVisible == null
+				? true
+				: workspace.gridLinesVisible.booleanValue();
 	}
 
 	public boolean canScrollToTask() {
