@@ -44,6 +44,9 @@ public final class ProjectDocumentWorkflow {
 
 		void afterSave(Project project, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled);
 
+		/** Clears staged save continuations without acknowledging a successful save. */
+		default void afterUnconfirmedSave(Project project) {}
+
 		/** Called after a data-only export; the document identity and saved state are unchanged. */
 		void afterExport(Project project, String fileName);
 	}
@@ -86,6 +89,7 @@ public final class ProjectDocumentWorkflow {
 		ProjectFilePolicies.configureSaveOptions(options, requestedFileName);
 		final boolean exportOnly = options.isExportOnly();
 		if (callbacks != null) {
+			options.setUnconfirmedSave(callbacks::afterUnconfirmedSave);
 			options.setPostSaving(new Consumer<Object>() { public void accept(Object arg0) {
 					if (exportOnly) {
 						callbacks.afterExport(project, options.getFileName());

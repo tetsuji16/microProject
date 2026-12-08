@@ -192,7 +192,7 @@ final class RibbonCommandCatalog {
 			"RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles", "RibbonTextStyles", "RibbonLayout");
 		// Gantt Chart Format tab commands; they act on the active Gantt view and appear on no other tab.
 		register(result, CommandScope.FORMAT, FORMAT,
-			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
+			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings",
 			"RibbonHideColumn", "RibbonFieldSettings", "RibbonFormatBarStyles", "RibbonFormatBar", "RibbonBarStylesItem", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath", "RibbonPathPredecessors", "RibbonPathDrivingPredecessors", "RibbonPathSuccessors", "RibbonPathDrivenSuccessors", "RibbonPathRemove", "RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks", "RibbonGanttStyleDefault", "RibbonGanttStyleBlue", "RibbonGanttStyleGreen", "RibbonGanttStyleOrange", "RibbonGanttStylePurple", "RibbonGanttStyleGray");
 		// Text Styles is shared by the Gantt and the four table-view Format tabs; the same command opens the same dialog.
 		for (String id : List.of("RibbonTextStyles")) {
@@ -203,7 +203,7 @@ final class RibbonCommandCatalog {
 		}
 		// Table-view Format tabs reuse the Gantt Columns and Show/Hide commands; each acts on the active spreadsheet view.
 				for (String id : List.of("RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight",
-					"RibbonColumnSettings", "RibbonHideColumn", "RibbonFieldSettings", "RibbonCustomFields")) {
+					"RibbonWrapText", "RibbonColumnSettings", "RibbonHideColumn", "RibbonFieldSettings", "RibbonCustomFields")) {
 			Placement placement = result.get(id);
 			Set<String> tabs = new java.util.HashSet<>(placement.permittedTabs());
 			tabs.addAll(Set.of(TASK_SHEET_FORMAT, TASK_USAGE_FORMAT, RESOURCE_SHEET_FORMAT, RESOURCE_USAGE_FORMAT));
@@ -219,7 +219,8 @@ final class RibbonCommandCatalog {
 		}
 		register(result, CommandScope.FORMAT, NETWORK_FORMAT, Set.of(NETWORK_FORMAT), "RibbonNetworkLayoutNow", "RibbonNetworkBoxFieldsCollapsed",
 			"RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels", "RibbonNetworkStraightLinks",
-			"RibbonNetworkProgressMarks");
+			"RibbonNetworkProgressMarks", "RibbonNetworkAlignMenu", "RibbonNetworkAlignLeft", "RibbonNetworkAlignMiddle", "RibbonNetworkAlignRight",
+			"RibbonNetworkAlignTop", "RibbonNetworkAlignBottom", "RibbonNetworkAlignCenter");
 		register(result, CommandScope.FORMAT, CALENDAR_FORMAT, Set.of(CALENDAR_FORMAT), "RibbonCalendarTextStyles", "RibbonCalendarBarStyles",
 			"RibbonCalendarLayoutNow", "RibbonCalendarWeekHeightBestFit", "RibbonCalendarLayout", "RibbonCalendarTaskList");
 		register(result, CommandScope.FORMAT, TIMELINE_FORMAT, Set.of(TIMELINE_FORMAT), "RibbonTimelineTextStyles", "RibbonTimelineDateRange",

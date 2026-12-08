@@ -24,6 +24,7 @@
 package com.microproject.ui.view.network;
 
 import static com.microproject.ui.view.graph.GestureState.*;
+import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
@@ -54,6 +55,7 @@ public class NetworkInteractor extends GraphInteractor{
 	private static final Logger logger = Logger.getLogger(NetworkInteractor.class.getName());
 	/** Existing override, if any. Kept separate from the rendered center so Undo restores auto-layout. */
 	private PertManualPositions.Position originalManualPosition;
+	private Point boxToggleStart;
 	/**
 	*
 	*/
@@ -113,6 +115,17 @@ public class NetworkInteractor extends GraphInteractor{
 
 	@Override
 	public void mousePressed(java.awt.event.MouseEvent e) {
+		boxToggleStart = null;
+		Network chart = (Network) ui.getGraph();
+		if (chart.supportsBoxSelection() && SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger()) {
+			chart.requestFocusInWindow();
+			if (e.isControlDown()) {
+				// A modifier click is selection only, never a box drag or a link gesture.
+				boxToggleStart = e.getPoint();
+				return;
+			}
+			chart.selectBox(boxAt(e), false);
+		}
 		// Capture original position before move starts
 		if (!isReadOnly() && selected instanceof GraphicNode && SwingUtilities.isLeftMouseButton(e)) {
 			computeNodeSelection(e.getX(), e.getY());
@@ -128,6 +141,28 @@ public class NetworkInteractor extends GraphInteractor{
 			}
 		}
 		super.mousePressed(e);
+	}
+
+	private GraphicNode boxAt(java.awt.event.MouseEvent e) {
+		var hit = ((NetworkUI) ui).getNodeAt(e.getX(), e.getY());
+		return hit != null && hit.getObject() instanceof GraphicNode node ? node : null;
+	}
+
+	@Override
+	public void mouseDragged(java.awt.event.MouseEvent e) {
+		if (boxToggleStart == null) super.mouseDragged(e);
+	}
+
+	@Override
+	public void mouseReleased(java.awt.event.MouseEvent e) {
+		Point began = boxToggleStart;
+		boxToggleStart = null;
+		if (began == null || e.isPopupTrigger()) {
+			// Some toolkits report the native context menu only on release.
+			super.mouseReleased(e);
+		} else if (SwingUtilities.isLeftMouseButton(e) && began.distance(e.getPoint()) <= 3) {
+			((Network) ui.getGraph()).selectBox(boxAt(e), true);
+		}
 	}
 
 //    public Cursor selectCursor(){

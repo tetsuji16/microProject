@@ -29,6 +29,9 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.geom.Line2D;
 import java.util.Iterator;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 import javax.swing.JComponent;
 import javax.swing.table.TableColumn;
@@ -37,6 +40,7 @@ import com.microproject.ui.view.Renderer;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.renderer.OfflineRenderer;
+import com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel;
 import com.microproject.field.Field;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.views.RowHeights;
@@ -44,6 +48,43 @@ import com.microproject.ui.view.views.RowHeights;
 public class SpreadSheetRenderer extends Renderer{
 
 	protected SpreadSheetParams params;
+	private final WrappedCellLabel wrappedCell = new WrappedCellLabel();
+
+	/** Measure the complete detached print projection, not the UI viewport. */
+	public void prepareWrappedGeometry() {
+		var columns = new java.util.LinkedHashMap<Integer, TableColumn>();
+		var iterator = params.getColumnIterator();
+		for (int index = 0; iterator.hasNext(); index++) {
+			TableColumn column = iterator.next();
+			if (index > 0 && params.getFieldArray().isCellWrap(index)) columns.put(index, column);
+		}
+		if (columns.isEmpty()) return;
+		RowHeights heights = params.getRowHeights();
+		if (!heights.hasRowKeys()) return;
+		Map<Object, Integer> measured = new HashMap<>();
+		var nodes = graphInfo.getCache().getIterator(0);
+		for (int row = 0; nodes.hasNext() && row < heights.getRowCount(); row++) {
+			GraphicNode node = nodes.next();
+			if (node.isVoid()) continue;
+			int extra = 0;
+			for (var entry : columns.entrySet()) {
+				int index = entry.getKey();
+				TableColumn column = entry.getValue();
+				extra = Math.max(extra, WrappedCellLabel.height(componentAt(node, index, column),
+						column.getPreferredWidth(), Locale.getDefault()));
+			}
+			if (extra > 0) measured.put(heights.rowKeyAt(row), extra);
+		}
+		heights.setAutomaticHeights(measured);
+	}
+
+	private JComponent componentAt(GraphicNode node, int columnIndex, TableColumn column) {
+		Object value = SpreadSheetUtils.getValueAt(node.getNode(), columnIndex,
+				params.getCache(), params.getColumnModel(), params.getFieldContext());
+		Field field = params.getFieldArray().get(columnIndex);
+		OfflineRenderer renderer = (OfflineRenderer) column.getCellRenderer();
+		return (JComponent) renderer.getComponent(value, node, field, params);
+	}
 	public SpreadSheetRenderer(GraphParams graphInfo){
 		super(graphInfo);
 		params=(SpreadSheetParams)graphInfo;
@@ -72,7 +113,8 @@ public class SpreadSheetRenderer extends Renderer{
 			Rectangle printSpreadsheetBounds=((SpreadSheetParamsImpl)params).getSpreadsheetPrintBounds(prow, pcol,false);
 			spreadsheetBounds=new Rectangle(spreadsheetBounds.x,spreadsheetBounds.y,printSpreadsheetBounds.width,printSpreadsheetBounds.height);
 		}
-		int h = spreadsheetBounds.y + rowHeights.yOf(row0);
+		// A printed page has its own origin just under the repeated column heading.
+		int h = spreadsheetBounds.y;
 		int row = row0;
 		for (Iterator<GraphicNode> i = graphInfo.getCache().getIterator(row0); i.hasNext() && row <= row1; row++){
 			GraphicNode gnode = i.next();
@@ -125,16 +167,11 @@ public class SpreadSheetRenderer extends Renderer{
 		for (Iterator<TableColumn> i=params.getColumnIterator();i.hasNext()&&col<=col1;col++){
 			c=i.next();
 			if (col<col0) continue;
-			//cell content
-			Object value=SpreadSheetUtils.getValueAt(node.getNode(), col, params.getCache(), params.getColumnModel(), params.getFieldContext());
-
-			Field field=params.getFieldArray().get(col);
-
 			int compWidth=c.getPreferredWidth();
 	    	int cwidth=compWidth+2*getColMargin(col);
-
-			OfflineRenderer renderer=(OfflineRenderer)c.getCellRenderer();
-			JComponent component=(JComponent)renderer.getComponent(value, node, field, params);
+			JComponent component=componentAt(node, col, c);
+			if (col > 0 && params.getFieldArray().isCellWrap(col) && !node.isVoid())
+				component = (JComponent) wrappedCell.configure(component, true, compWidth, Locale.getDefault());
 	    	boolean opaque=component.isOpaque();
 			component.setOpaque(false);
 			component.setSize(compWidth, params.getRowHeights().heightOf(row));

@@ -82,6 +82,41 @@ public class SpreadSheetRowHeader extends JTable {
 			KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
 	}
 
+	private boolean followsMeasuredHeight() {
+		return table != null && table.getRowCount() == getRowCount()
+				&& (table instanceof SpreadSheet sheet && sheet.hasMeasuredRowHeights()
+						|| table instanceof com.microproject.ui.view.spreadsheet.time.TimeSpreadSheet time
+								&& time.hasMeasuredRowHeights());
+	}
+
+	@Override
+	public int getRowHeight(int row) {
+		return followsMeasuredHeight() ? table.getRowHeight(row) : super.getRowHeight(row);
+	}
+
+	@Override
+	public Rectangle getCellRect(int row, int column, boolean includeSpacing) {
+		Rectangle bounds = super.getCellRect(row, column, includeSpacing);
+		if (followsMeasuredHeight() && row >= 0 && row < getRowCount()) {
+			Rectangle body = table.getCellRect(row, 0, true);
+			bounds.y = body.y + (includeSpacing ? 0 : getRowMargin() / 2);
+			bounds.height = body.height - (includeSpacing ? 0 : getRowMargin());
+		}
+		return bounds;
+	}
+
+	@Override
+	public int rowAtPoint(Point point) {
+		return followsMeasuredHeight() ? table.rowAtPoint(point) : super.rowAtPoint(point);
+	}
+
+	@Override
+	public Dimension getPreferredSize() {
+		Dimension size = super.getPreferredSize();
+		if (followsMeasuredHeight()) size.height = table.getPreferredSize().height;
+		return size;
+	}
+
 	public SpreadSheetPopupMenu getPopup(){
 //		if (popup==null){
 //			SpreadSheet spreadSheet=(SpreadSheet)table;

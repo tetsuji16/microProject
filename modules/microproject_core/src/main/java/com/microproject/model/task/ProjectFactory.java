@@ -51,6 +51,7 @@ import java.util.logging.Logger;
 
 
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.node.Node;
 import com.microproject.node.NodeBridge;
 import com.microproject.node.model.AssignmentNodeModel;
@@ -64,6 +65,7 @@ import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.session.CreateOptions;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
@@ -76,6 +78,7 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.util.FailureDetail;
+import com.microproject.workspace.WorkspaceSetting;
 
 import com.microproject.util.UiDispatch;
 
@@ -256,10 +259,29 @@ public class ProjectFactory {
 		Session session=SessionFactory.getInstance().getLocalSession();
 		Job job=null;
 		final boolean recover;
-		if (opt.getId()>0){
+		// Explicit desktop opens can reject an already occupied alias before
+		// constructing an importer. Recheck just before publication for delayed loads.
+		final boolean occupiedAtRequest = UiDispatch.isDispatchThread() && wouldShareOpenSidecar(opt);
+		if (occupiedAtRequest) {
+			job = session.getEmptyJob("Local project sidecar in use", null);
+			recover = true; // This job never registers a new loading identity.
+		} else if (opt.getId()>0){
 			Project p = findFromId(opt.getId());
 			if (p != null && !opt.isOpenAs()){
-				job=session.getEmptyJob("Recover project",p);
+				// A local numeric ID may be reused after Save As or collide with a distinct path.
+				// Reuse the live model only when it is the file actually requested.
+				if (opt.isLocal() && opt.getFileName() != null && opt.getFileInputStream() == null
+						&& !matchesOpenFileRequest(p, opt)) {
+					job = session.getEmptyJob("Local project identity conflict", null);
+					job.addRunnable(new JobRunnable("Local: reject different open project") {
+						@Override
+						public Object run() throws java.io.IOException {
+							throw new java.io.IOException(Messages.getString("Message.openLocalProjectIdentityConflict"));
+						}
+					});
+				} else {
+					job=session.getEmptyJob("Recover project",p);
+				}
 				recover=true;
 			}else{
 				addLoadingProject(opt.getId());
@@ -281,6 +303,13 @@ public class ProjectFactory {
 		job.addSwingRunnable(new JobRunnable("Local: addProject"){
 			public Object run() throws Exception{
 				Project project=(Project)getPreviousResult();
+				if (occupiedAtRequest || (!recover && project != null && wouldShareOpenSidecar(opt))) {
+					if (project != null)
+						discardUnpublishedOpen(project, opt.getImporter());
+					completion.accept(null);
+					UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.openLocalProjectSidecarConflict")));
+					return null;
+				}
 				return finishProjectOpen(project, completion, loadedProject -> {
 					if (!recover){
 						if (loadedProject!=null) {
@@ -333,7 +362,9 @@ public class ProjectFactory {
 		});
 		if (opt.isSync()) job.addSync();
 		session.getJobQueue().scheduleOrJoinRetained(job,
-				() -> openAdmissionKey(opt),
+				// A refused alias must not occupy Beta's verified data key and
+				// coalesce an independent open of Beta's real file.
+				() -> occupiedAtRequest ? null : openAdmissionKey(opt),
 				ticket -> admissionTicket.set(ticket), (activeJob, ticket) -> {
 					try {
 						completion.accept(null);
@@ -348,12 +379,53 @@ public class ProjectFactory {
 		}
 	}
 
+	private boolean wouldShareOpenSidecar(LoadOptions options) {
+		OpenProjectFileIdentity requested = options.getRequestedFileIdentity();
+		if (requested == null || !options.isLocal() || options.isSubproject() || !options.isCollaborationEnabled()
+				|| !options.shouldBindOpenedFileIdentity() || options.getFileInputStream() != null
+				|| options.getSelectedSidecarIdentity() == null)
+			return false;
+		SelectedSidecarIdentity sidecar = options.getSelectedSidecarIdentity();
+		if (CollaborationSession.sidecarReservedByAnotherOpenFile(sidecar, requested))
+			return true;
+		// A registered load can be visible before its deferred UI completion starts
+		// collaboration. Reserve that selected label as well, across desktop windows.
+		AtomicBoolean occupied = new AtomicBoolean();
+		portfolio.forProjects(open -> {
+			OpenProjectFileIdentity identity = open.getOpenedFileIdentity();
+			if (!occupied.get() && !open.isOpenedAsSubproject() && identity != null && !requested.equals(identity)
+					&& sidecar.matches(open.getOpenedSelectedSidecarIdentity()))
+				occupied.set(true);
+		});
+		return occupied.get();
+	}
+
+	private static void discardUnpublishedOpen(Project project, String importer) {
+		var artifacts = LocalSession.getPortRegistry().artifactLifecycle(importer);
+		if (artifacts == null) return;
+		try {
+			artifacts.close(project);
+		} catch (RuntimeException failure) {
+			logger.log(Level.WARNING, "Could not discard a refused local project's extracted artifacts", failure);
+		}
+	}
+
+	private static boolean matchesOpenFileRequest(Project project, LoadOptions options) {
+		OpenProjectFileIdentity requested = options.getRequestedFileIdentity();
+		if (requested == null)
+			requested = OpenProjectFileIdentity.capture(options.getFileName());
+		return requested != null && requested.equals(project.getOpenedFileIdentity());
+	}
+
 	/**
 	 * Admission key of an open request. A request that carries its own input stream (the XML
 	 * recovery of an unreadable file, started from inside the load of that same file) is a
 	 * different load and must not join the active file load, which would never publish it.
 	 */
 	static String openAdmissionKey(LoadOptions opt) {
+		OpenProjectFileIdentity captured = opt.getRequestedFileIdentity();
+		if (captured != null && opt.isLocal() && !opt.isSubproject() && opt.getFileInputStream() == null)
+			return LocalSession.capturedProjectLoadAdmissionKey(captured);
 		String key = LocalSession.resolveProjectLoadAdmissionKey(opt.getFileName(), opt.getId());
 		return key != null && opt.getFileInputStream() != null ? key + ":stream" : key;
 	}
@@ -769,7 +841,32 @@ public class ProjectFactory {
 
 
 
+	/** Keeps an ordinary Save/Save As from outliving its document's pending Close. */
+	public boolean warnIfSaveBlockedByClose(Project project) {
+		if (project == null || !project.isLocal()) return false;
+		if (!isProjectClosing(project.getUniqueId()) && !LocalProjectClose.hasPendingClose(project)) {
+			// An ordinary Save with no active close need not scan the task
+			// outline for loaded linked projects at every command boundary.
+			final boolean[] hasClose = new boolean[1];
+			synchronized (this) {
+				hasClose[0] = !closingProjects.isEmpty();
+			}
+			if (!hasClose[0])
+				portfolio.forProjects(p -> hasClose[0] |= LocalProjectClose.hasPendingClose(p));
+			if (!hasClose[0]) return false;
+			SaveOptions allMembers = new SaveOptions();
+			allMembers.setSaveAs(true);
+			if (collectProjectsForSave(project, allMembers).stream().noneMatch(member ->
+					isProjectClosing(member.getUniqueId()) || LocalProjectClose.hasPendingClose(member))) return false;
+		}
+		Runnable warning = () -> Alert.warn(Messages.getString("Message.saveBlockedByClose"));
+		if (UiDispatch.isDispatchThread()) warning.run();
+		else UiDispatch.invokeLater(warning);
+		return true;
+	}
+
 	public void saveProject(final Project project, final SaveOptions opt) {
+		if (!opt.isRecoverySnapshot() && warnIfSaveBlockedByClose(project)) return;
 		Job job=getSaveProjectJob(project,opt);
 		Session session=SessionFactory.getInstance().getLocalSession();
 		if (job!=null){
@@ -1053,6 +1150,30 @@ public class ProjectFactory {
 	 * @return null if cancelled
 	 */
 	public Job getRemoveProjectJob(final Project project, boolean allowCancel, boolean prompt,boolean calledFromSwing) {
+		return getRemoveProjectJob(project, allowCancel, prompt, calledFromSwing, null);
+	}
+
+	/** Desktop state needed at the accepted-close boundary, without a file write. */
+	public interface CloseView {
+		boolean hasUncommittedEdit(Project project);
+		WorkspaceSetting captureWorkspace(Project project);
+	}
+
+	Job getRemoveProjectJob(final Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
+			CloseView view) {
+		RemovalPlan plan = planRemoval(project, allowCancel, prompt, calledFromSwing, view);
+		return plan == null ? null : plan.job();
+	}
+
+	private record RemovalPlan(Job job, LocalProjectClose close) {}
+
+	private RemovalPlan planRemoval(final Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
+			CloseView view) {
+		Node root = portfolio.getNodeModel().search(project);
+		if (root != null && root.getImpl() != project) return null;
+		LocalProjectClose localClose = project.isLocal() && root != null
+			? LocalProjectClose.captureConsent(portfolio.getNodeModel(), project) : null;
+		if (project.isLocal() && root != null && localClose == null) return null;
 		Job job=null;
 		if (prompt && (project.needsSaving()
 				|| (project.isLocal() && !collectProjectsForSave(project, new SaveOptions()).isEmpty()))) {
@@ -1073,6 +1194,7 @@ public class ProjectFactory {
 				return null;
 		}
 
+		boolean saved = job != null;
 		final List<Node> toRemove = new ArrayList<>();
 		final List<Project> projects = new ArrayList<>();
 		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
@@ -1109,9 +1231,16 @@ public class ProjectFactory {
 		}
 
 
-		// Every close route ends here, after the save prompt and any save, so a
-		// cancelled or failed close keeps its session (issue #967).  This never runs
-		// on the window's thread: a lock in use elsewhere gets its full wait.
+		if (localClose != null) {
+			// Distinct local documents can request Close while another document
+			// has a reversible collaboration wait. The visible job name remains
+			// unchanged, but those independent requests cannot be coalesced.
+			job.setQueueAdmissionKey("close-local-project:" + project.getUniqueId());
+			appendLocalClose(job, localClose, project, saved, view);
+			return new RemovalPlan(job, localClose);
+		}
+
+		// Unregistered and non-local projects retain the existing close route.
 		job.addRunnable(new JobRunnable("Local: endCollaboration"){
 			public Object run() throws Exception{
 				endCollaboration(project);
@@ -1122,26 +1251,79 @@ public class ProjectFactory {
 		},false,false,false,false);
 		job.addRunnable(new JobRunnable("Local: closeProjects"){
 			public Object run() throws Exception{
-				com.microproject.transaction.ProjectMutationState.coordinated(() -> {
-					List<Project> closingProjects = new ArrayList<>(toRemove.size());
-					for (Node node : toRemove) {
-						Project p = (Project)node.getImpl();
-						portfolio.handleExternalTasks(p,false,false); 	// external link handling
-						p.getResourcePool().removeProject(p);
-						p.disconnect();
-						closingProjects.add(p);
-					}
-					removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
-					for (Project p : closingProjects)
-						com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
-							() -> portfolio.getObjectEventManager().fireDeleteEvent(this,p));
-				});
+				com.microproject.transaction.ProjectMutationState.coordinated(() -> detachCloseNodes(toRemove));
 				// No forced garbage collection here: a full collection stops every thread, the window's
 				// included, once per closed project.  The collector frees the project anyway.
    	    	return null; //return not used anyway
 			}
 		},/*!calledFromSwing*/false,false,calledFromSwing,false);
-		return job;
+		return new RemovalPlan(job, null);
+	}
+
+	private void appendLocalClose(Job job, LocalProjectClose close, Project project, boolean saved, CloseView view) {
+		job.addSwingRunnable(new JobRunnable("Local: prepare close without stopping collaboration") {
+			@Override public Object run() {
+				// Child jobs are composed into desktop Quit. Attach rollback to the
+				// executing job, not to the original child which will not run.
+				Job runningJob = getJob();
+				runningJob.addCompletionRunnable(close::releaseRejectedPreparation);
+				if (!close.prepare(saved, () -> collectProjectsForSave(project, new SaveOptions()).isEmpty()))
+					rejectLocalClose(runningJob, "Message.closeDocumentChangedWhileWaiting");
+				return null;
+			}
+		});
+		job.addRunnable(new JobRunnable("Local: wait for collaboration operations") {
+			@Override public Object run() {
+				Job runningJob = getJob();
+				if (!close.awaitQuiescence(runningJob::isCanceled) && !runningJob.isCanceled())
+					rejectLocalClose(runningJob, "Message.closeCollaborationBusy");
+				return null;
+			}
+		});
+		job.addSwingRunnable(new JobRunnable("Local: accept and detach exact close branch") {
+			@Override public Object run() {
+				Job runningJob = getJob();
+				if (!close.accept(nodes -> detachCloseNodes(nodes, false), view, runningJob::isCanceled)
+						&& !runningJob.isCanceled())
+					rejectLocalClose(runningJob, "Message.closeDocumentChangedWhileWaiting");
+				return null;
+			}
+		});
+		job.addRunnable(new JobRunnable("Local: await accepted close cleanup") {
+			@Override public Object run() {
+				close.awaitAcceptedCleanup();
+				return null;
+			}
+		});
+	}
+
+	private static void rejectLocalClose(Job job, String warning) {
+		job.cancel();
+		UiDispatch.invokeLater(() -> Alert.warn(Messages.getString(warning)));
+	}
+
+	private void detachCloseNodes(List<Node> toRemove) {
+		detachCloseNodes(toRemove, true);
+	}
+
+	private void detachCloseNodes(List<Node> toRemove, boolean resolveExternalPathsHere) {
+		List<Project> closing = new ArrayList<>(toRemove.size());
+		for (Node node : toRemove) {
+			Project p = (Project) node.getImpl();
+			if (resolveExternalPathsHere) portfolio.handleExternalTasks(p, false, false);
+			p.getResourcePool().removeProject(p);
+			p.disconnect();
+			closing.add(p);
+		}
+		removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
+		for (Project p : closing)
+			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
+				() -> portfolio.getObjectEventManager().fireDeleteEvent(this, p));
+	}
+
+	/** Holds an accepted branch's embedded artifacts until its exact sessions stop. */
+	public void afterAcceptedCloseTransportCleanup(Project project, Runnable release) {
+		LocalProjectClose.afterTransportCleanup(project, release);
 	}
 
 	private static void endCollaboration(Project project) {
@@ -1171,25 +1353,37 @@ public class ProjectFactory {
 	}
 
 	public void removeProject(final Project project, boolean allowCancel, boolean prompt,boolean calledFromSwing) {
+		removeProject(project, allowCancel, prompt, calledFromSwing, null);
+	}
+
+	public void removeProject(final Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
+			CloseView view) {
 		if (project == null)
 			return;
 		final Set<Long> closingIds = collectProjectBranchIds(project);
 		if (closingIds.isEmpty() || containsClosingProject(closingIds))
 			return;
-		Job job=getRemoveProjectJob(project,allowCancel,prompt,calledFromSwing);
-		if (job != null) { // if not cancelled
+		RemovalPlan plan = planRemoval(project, allowCancel, prompt, calledFromSwing, view);
+		if (plan != null) { // if not cancelled
+			Job job = plan.job();
 			if (!beginClosingProjects(closingIds))
 				return;
 			job.addCompletionRunnable(() -> {
-				Runnable complete = () -> completeProjectClosings(closingIds);
-				if (calledFromSwing && !UiDispatch.isDispatchThread())
-					UiDispatch.invokeLater(complete);
-				else
-					complete.run();
+				// The runtime rollback callback for composed Quit is appended later.
+				// Normal close must release its reversible gate before exposing the
+				// old close-ID waiters to reentry after a cancellation or timeout.
+				if (plan.close() != null) plan.close().releaseRejectedPreparation();
+				LocalProjectClose.afterCloseCompleted(project, () -> {
+					Runnable complete = () -> completeProjectClosings(closingIds);
+					if (calledFromSwing && !UiDispatch.isDispatchThread())
+						UiDispatch.invokeLater(complete);
+					else
+						complete.run();
+				});
 			});
-			Session session=SessionFactory.getInstance().getLocalSession();
 			try {
-				session.schedule(job);
+				if (!job.getJobQueue().trySchedule(job))
+					completeProjectClosings(closingIds);
 			} catch (RuntimeException e) {
 				completeProjectClosings(closingIds);
 				throw e;

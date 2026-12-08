@@ -143,12 +143,14 @@ RibbonBarStyles,BarStylesFormat,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttS
 RibbonTextStyles,TextStyles,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,
 RibbonLayout,LayoutDialog,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,
 RibbonNetworkLayoutNow,CalendarViewLayoutNow,BUTTON,COMMAND,DOCUMENTED,NetworkFormatRibbonTask/NetworkLayoutRibbonBand,
+RibbonNetworkAlignMenu,NetworkDiagramAlignMenu,MENU,POPUP,DOCUMENTED,NetworkFormatRibbonTask/NetworkLayoutRibbonBand,Left / Middle / Right / Top / Bottom / Center
 RibbonSheetGridlines,GridlinesProject,BUTTON,DIALOG,DOCUMENTED,TaskUsageFormatRibbonTask/SheetFormatRibbonBand,
 RibbonInsertColumn,InsertColumn3,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
 RibbonAlignLeft,AlignLeft,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
 RibbonAlignCenter,AlignCenter,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
 RibbonAlignRight,AlignRight,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,
-RibbonColumnSettings,ColumnSettingsMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Hide Column / Field Settings
+RibbonWrapText,WrapText,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Microsoft Learn Application.WrapText
+RibbonColumnSettings,ColumnSettingsMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Hide Column / Wrap Text / Field Settings
 RibbonFormatBarStyles,FormatBarStylesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Bar / Bar Styles
 RibbonCriticalTasks,CriticalTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,
 RibbonSlack,Slack,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,

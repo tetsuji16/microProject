@@ -21,6 +21,35 @@ class ProjectDirtyStateTest {
 	}
 
 	@Test
+	void conditionalSavePublishesCleanStateOutsideTheModelBarrier() {
+		Project project = newProject();
+		project.setDirty(true);
+		var published = new java.util.concurrent.atomic.AtomicInteger();
+		project.addProjectListener(new ProjectListener() {
+			@Override public void nameChanged(ProjectEvent event) { }
+			@Override public void groupDirtyChanged(ProjectEvent event) {
+				assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+				assertFalse(project.needsSaving());
+				published.incrementAndGet();
+			}
+		});
+
+		assertFalse(project.markSavedIfCurrent(() -> false));
+		assertTrue(project.needsSaving());
+		org.junit.jupiter.api.Assertions.assertEquals(0, published.get());
+
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			assertTrue(project.markSavedIfCurrent(() -> {
+				assertTrue(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+				return true;
+			}));
+			assertFalse(project.needsSaving());
+			org.junit.jupiter.api.Assertions.assertEquals(0, published.get());
+		});
+		org.junit.jupiter.api.Assertions.assertEquals(1, published.get());
+	}
+
+	@Test
 	void restoreReturnsBothFlagsToTheCapturedState() {
 		Project project = newProject();
 		project.markSaved();

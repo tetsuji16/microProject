@@ -58,8 +58,9 @@ class SheetTextStylesDialogTest {
 	@Test
 	void okCommitsOneUndoableChangeAndCancelLeavesTheProjectAlone() {
 		Project project = newProject();
+		var refreshes = new java.util.concurrent.atomic.AtomicInteger();
 		SheetTextStylesDialogModel model = new SheetTextStylesDialogModel(project,
-			SheetTextStylesDialog.taskCategories(), null);
+			SheetTextStylesDialog.taskCategories(), null, refreshes::incrementAndGet);
 		project.getUndoController().clear();
 		model.selectCategory(SheetTextStyleCategory.CRITICAL_TASKS, null);
 		SheetTextFormat edited = new SheetTextFormat("Monospaced", 0, null, true, false, false, false, null);
@@ -79,6 +80,8 @@ class SheetTextStylesDialogTest {
 		cancelled.selectCategory(SheetTextStyleCategory.CRITICAL_TASKS, null);
 		cancelled.storeCurrent(edited.withBold(false));
 		assertTrue(cancelled.hasChanges());
+		// Apply, Undo and Redo must each refresh geometry; Cancel cannot.
+		assertEquals(3, refreshes.get());
 		// Cancel discards the model without calling commit().
 		assertEquals(edited, project.getSheetTextStyles().get(SheetTextStyleCategory.CRITICAL_TASKS));
 	}

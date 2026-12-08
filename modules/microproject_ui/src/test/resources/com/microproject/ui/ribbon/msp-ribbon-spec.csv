@@ -172,11 +172,13 @@ Format,Bar Styles,Bar Styles,RibbonBarStyles,REQUIRED,S38
 Format,Format,Text Styles,RibbonTextStyles,REQUIRED,S38
 Format,Format,Table Gridlines,RibbonSheetGridlines,REQUIRED,S38
 Format,Layout,Layout Now,RibbonNetworkLayoutNow,REQUIRED,S38
+Format,Layout,Align,RibbonNetworkAlignMenu,REQUIRED,S38
 Format,Format,Layout,RibbonLayout,REQUIRED,S38
 Format,Columns,Insert Column,RibbonInsertColumn,REQUIRED,S38
 Format,Columns,Align Left,RibbonAlignLeft,REQUIRED,S38
 Format,Columns,Center,RibbonAlignCenter,REQUIRED,S38
 Format,Columns,Align Right,RibbonAlignRight,REQUIRED,S38
+Format,Columns,Wrap Text,RibbonWrapText,REQUIRED,S41
 Format,Columns,Column Settings,RibbonColumnSettings,REQUIRED,S38
 Format,Bar Styles,Format,RibbonFormatBarStyles,REQUIRED,S38
 Format,Bar Styles,Critical Tasks,RibbonCriticalTasks,REQUIRED,S38
