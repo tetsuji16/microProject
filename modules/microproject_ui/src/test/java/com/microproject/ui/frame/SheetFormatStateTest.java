@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -35,6 +36,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -43,10 +45,12 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JPanel;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.node.ProjectSummaryRow;
 import com.microproject.preference.GlobalPreferences;
@@ -58,6 +62,8 @@ import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.UsageDetailView;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Environment;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 
@@ -65,7 +71,7 @@ import com.microproject.workspace.WorkspaceSetting;
 class SheetFormatStateTest {
 	@Test
 	void sheetGridlinesCommandKeepsTheGanttViewStoredStateInSync() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				GanttView gantt = fx.frame.getGanttView();
 				GraphicManager.applySheetGridVisibility(gantt, false);
@@ -80,7 +86,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void sheetGridlinesCommandKeepsTheTaskUsageDetailViewStoredStateInSync() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getTaskUsageDetailView();
 				GraphicManager.applySheetGridVisibility(view, false);
@@ -95,7 +101,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void sheetGridlinesCommandKeepsTheResourceUsageDetailViewStoredStateInSync() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getResourceUsageDetailView();
 				GraphicManager.applySheetGridVisibility(view, false);
@@ -110,7 +116,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void sheetGridlinesCommandKeepsTheTaskUsageViewStoredStateInSync() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getTaskUsageView();
 				GraphicManager.applySheetGridVisibility(view, false);
@@ -125,7 +131,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void sheetGridlinesCommandKeepsTheResourceUsageViewStoredStateInSync() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getResourceUsageView();
 				GraphicManager.applySheetGridVisibility(view, false);
@@ -140,7 +146,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void usageDetailViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -173,7 +179,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void resourceUsageDetailViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -206,7 +212,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void taskUsageViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -239,7 +245,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void resourceUsageViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -272,7 +278,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void taskUsageHideSummaryTasksRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -298,7 +304,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void ganttProjectSummaryTaskToggleRoundTripsThroughTheSerializedWorkspace() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<GanttView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -326,7 +332,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void taskUsageProjectSummaryTaskToggleRoundTripsAndStaysHiddenForOlderWorkspaces() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<UsageDetailView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -355,7 +361,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void projectSummaryTaskToggleSurvivesAViewWorkspaceRestore() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			AtomicReference<GanttView> view = new AtomicReference<>();
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -376,7 +382,7 @@ class SheetFormatStateTest {
 	@Test
 	void allFourUsageSheetsStartFromTheConfiguredGridlinesPreference() throws Exception {
 		for (boolean visible : new boolean[] { false, true }) {
-			try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+			try (OwnedDocument fx = OwnedDocument.open("Usage")) {
 				HeadlessDocumentFixture.onEdt(() -> {
 					fx.manager.preferences = rowLinesPreference(visible);
 					for (UsageDetailView view : usageViews(fx.frame)) {
@@ -392,7 +398,7 @@ class SheetFormatStateTest {
 	void savedUsageAndCalendarWorkspaceSurvivesAnIntermediateMpoSessionThatOnlyOpensGantt(@TempDir Path temp)
 			throws Exception {
 		Path mpo = temp.resolve("usage-gridlines.mpo");
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+		try (OwnedDocument fx = OwnedDocument.open("Usage")) {
 			WorkspaceSetting first = snapshotUsageWorkspace(fx);
 			try (var output = Files.newOutputStream(mpo)) {
 				assertTrue(new MpoFileImporter().saveProject(fx.project, output));
@@ -405,7 +411,7 @@ class SheetFormatStateTest {
 			assertNotNull(fromDisk, "the intermediate window must load the persisted workspace");
 			AtomicReference<WorkspaceSetting> middle = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
-				DocumentFrame frame = reopenFrame(intermediate, fromDisk);
+				DocumentFrame frame = fx.reopenFrame(intermediate, fromDisk);
 				assertEquals(MenuActionConstants.ACTION_GANTT, frame.getTopViewId());
 				assertNull(frame.taskUsageDetailView, "do not instantiate a saved usage view in this session");
 				assertNull(frame.resourceUsageDetailView);
@@ -420,7 +426,7 @@ class SheetFormatStateTest {
 			WorkspaceSetting afterResave = new CollaborationSession(reopened, mpo.toString(), "gridlines-user").loadWorkspace();
 			assertNotNull(afterResave, "the final window must load the workspace from disk again");
 			HeadlessDocumentFixture.onEdt(() -> {
-				DocumentFrame frame = reopenFrame(reopened, afterResave);
+				DocumentFrame frame = fx.reopenFrame(reopened, afterResave);
 				UsageDetailView taskTop = frame.getTaskUsageDetailView();
 				UsageDetailView taskSplit = frame.getTaskUsageView();
 				UsageDetailView resourceSplit = frame.getResourceUsageView();
@@ -445,7 +451,7 @@ class SheetFormatStateTest {
 
 	@Test
 	void splitUsageGridlinesPopupTargetsOnlyTheContainingSheet() throws Exception {
-		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Usage")) {
+		try (OwnedDocument fx = OwnedDocument.open("Usage")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				fx.manager.preferences = rowLinesPreference(true);
 				fx.frame.getGanttView().setSpreadsheetGridVisible(true);
@@ -483,7 +489,7 @@ class SheetFormatStateTest {
 				frame.getTaskUsageView(), frame.getResourceUsageView());
 	}
 
-	private static WorkspaceSetting snapshotUsageWorkspace(HeadlessDocumentFixture fx) throws Exception {
+	private static WorkspaceSetting snapshotUsageWorkspace(OwnedDocument fx) throws Exception {
 		AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 		HeadlessDocumentFixture.onEdt(() -> {
 			List<UsageDetailView> views = usageViews(fx.frame);
@@ -517,14 +523,82 @@ class SheetFormatStateTest {
 		}
 	}
 
-	private static DocumentFrame reopenFrame(Project project, WorkspaceSetting workspace) {
-		JPanel host = new JPanel();
-		GraphicManager manager = new GraphicManager(host);
-		manager.preferences = rowLinesPreference(true);
-		manager.setFrameManager(new DefaultFrameManager(host, new JPanel(), manager));
-		DocumentFrame frame = manager.addProjectFrame(project);
-		frame.restoreWorkspace(workspace, SavableToWorkspace.VIEW);
-		return frame;
+	/**
+	 * Only this test's frames and workspaces belong to this fixture. The normal
+	 * desktop-wide cleanup would delete extracted MPO files belonging to other
+	 * documents in the same VM.
+	 */
+	private static final class OwnedDocument implements AutoCloseable {
+		private final boolean previousNewLook = Environment.isNewLook();
+		private record OwnedFrame(GraphicManager manager, Project model) {}
+
+		private final List<OwnedFrame> frames = new ArrayList<>();
+		private Project project;
+		private GraphicManager manager;
+		private DocumentFrame frame;
+
+		static OwnedDocument open(String taskName) throws Exception {
+			OwnedDocument owner = new OwnedDocument();
+			Environment.setNewLook(true);
+			try {
+				var undo = new DataFactoryUndoController();
+				owner.project = Project.createProject(ResourcePool.createRourcePool("headless-fixture", undo), undo);
+				owner.project.initialize(false, false);
+				owner.project.createScriptedTask().setName(taskName);
+				owner.project.recalculate();
+				HeadlessDocumentFixture.onEdt(() -> {
+					owner.frame = owner.openFrame(owner.project, null);
+					owner.manager = owner.frames.getLast().manager();
+					owner.frame.activateGanttView();
+				});
+				return owner;
+			} catch (Exception | Error failure) {
+				try {
+					owner.close();
+				} catch (Exception | Error cleanupFailure) {
+					failure.addSuppressed(cleanupFailure);
+				}
+				throw failure;
+			}
+		}
+
+		private DocumentFrame openFrame(Project model, GlobalPreferences preferences) {
+			JPanel host = new JPanel();
+			GraphicManager opened = new GraphicManager(host);
+			// Register the owner before frame construction and activation.
+			frames.add(new OwnedFrame(opened, model));
+			if (preferences != null) opened.preferences = preferences;
+			opened.setFrameManager(new DefaultFrameManager(host, new JPanel(), opened));
+			return opened.addProjectFrame(model);
+		}
+
+		DocumentFrame reopenFrame(Project model, WorkspaceSetting workspace) {
+			DocumentFrame reopened = openFrame(model, rowLinesPreference(true));
+			reopened.restoreWorkspace(workspace, SavableToWorkspace.VIEW);
+			return reopened;
+		}
+
+		@Override
+		public void close() {
+			try {
+				// Normal EDT dispatch drains earlier queued frame activations before
+				// disposing their views. All callers close from the JUnit thread.
+				assertAll("release owned usage test windows", frames.reversed().stream()
+						.<Executable>map(scope -> () -> HeadlessDocumentFixture.onEdt(() -> {
+							GraphicManager owned = scope.manager();
+							try {
+								DocumentFrame document = owned.getFrameForProject(scope.model());
+								if (document != null) owned.getFrameManager().removeFrame(document);
+							} finally {
+								// A Portfolio event can add another Project's view to this
+								// manager. Dispose any such views without releasing its model.
+								owned.cleanUpForWorkspaceRebuild();
+							}
+						})));
+			} finally {
+				Environment.setNewLook(previousNewLook);
+			}
+		}
 	}
 
 	private static JCheckBoxMenuItem usageGridlinesItem(UsageDetailView view) {

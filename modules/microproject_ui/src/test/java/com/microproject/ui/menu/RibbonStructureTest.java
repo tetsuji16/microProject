@@ -234,7 +234,7 @@ class RibbonStructureTest {
 					"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
 					"RibbonHideColumn", "RibbonFieldSettings", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks",
 					"RibbonUsageDetailWork", "RibbonUsageDetailActualWork", "RibbonUsageDetailCost", "RibbonUsageDetailsAdd", "RibbonSheetGridlines",
-					"RibbonUsageDetailCumulativeWork", "RibbonNetworkLayoutNow",
+					"RibbonUsageDetailCumulativeWork", "RibbonNetworkLayoutNow", "RibbonNetworkAlignMenu",
 					"RibbonNetworkBoxFieldsCollapsed", "RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels",
 					"RibbonNetworkStraightLinks", "RibbonNetworkProgressMarks", "RibbonCalendarTextStyles", "RibbonCalendarBarStyles", "RibbonCalendarLayoutNow",
 					"RibbonCalendarWeekHeightBestFit", "RibbonCalendarLayout", "RibbonCalendarTaskList",
