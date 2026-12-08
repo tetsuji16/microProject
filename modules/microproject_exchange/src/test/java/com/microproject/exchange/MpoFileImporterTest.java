@@ -6663,15 +6663,19 @@ class MpoFileImporterTest {
 	}
 
 	@Test
-	void changingDurationClearsImportedUnassignedWorkOverride() throws Exception {
+	void changingDurationClearsExplicitMpoWorkOverride() throws Exception {
 		Project original = projectForRoundTrip();
 		NormalTask task = (NormalTask) firstTask(original);
-		task.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(3L * day);
+		long explicitWork = 6L * 3_600_000L;
+		task.restoreMpoUnassignedWork(explicitWork);
+		assertNotEquals(task.getDurationMillis(), explicitWork, "an unequal scalar must not be inferred as full-rate work");
 		byte[] saved = saveProjectBytes(original);
 		Project withOverride = loadFromBytes(saved);
 		NormalTask restored = (NormalTask) firstTask(withOverride);
 		long importedWork = restored.getWork(null);
-		assertEquals(task.getWork(null), importedWork);
+		assertEquals(explicitWork, importedWork);
 
 		Map<String, byte[]> legacy = readEntries(saved);
 		tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
@@ -6684,11 +6688,11 @@ class MpoFileImporterTest {
 		Project withoutOverride = loadFromBytes(zip(legacy).toByteArray());
 		NormalTask legacyTask = (NormalTask) firstTask(withoutOverride);
 
-		long newDuration = 2L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long newDuration = 2L * day;
 		restored.setDuration(newDuration);
 		legacyTask.setDuration(newDuration);
 		assertEquals(legacyTask.getWork(null), restored.getWork(null),
-			"after an ordinary duration edit, MPO-restored scalar Work must not mask the recalculated task Work");
+			"an unequal scalar must keep the existing duration-edit behavior without changing legacy calculation");
 		assertNotEquals(importedWork, restored.getWork(null),
 			"a duration edit must clear the imported scalar Work override");
 	}

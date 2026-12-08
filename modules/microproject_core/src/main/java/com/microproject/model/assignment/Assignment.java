@@ -1240,6 +1240,30 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		}
 	}
 
+	/**
+	 * Rehydrates the implicit full-rate assignment behind an ordinary native task without recording an edit.
+	 * Return false rather than changing contours, actual work, or a span that cannot account for the exact Work.
+	 */
+	public boolean restoreMpoFullRateDefaultWork(long work) {
+		if (!isDefault() || !isLabor() || work <= 0L || getDurationMillis() != work
+				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || hasImportedTimephasedWork()
+				|| getLevelingSplitState() != null || getDelay() != 0L || getLevelingDelay() != 0L
+				|| getPercentComplete() != 0D || getStop() != 0L
+				|| getActualStart() != 0L || getActualDuration() != 0L || getActualWork(null) != 0L
+				|| detail.getOvertimeWork() != 0L || !Double.isFinite(getUnits()) || getUnits() <= 0D)
+			return false;
+
+		AssignmentDetail before = detail;
+		if (getUnits() != 1D) {
+			detail = cloneDetail();
+			detail.setUnits(1D);
+		}
+		if (getWork(null) == work && getRemainingWork(null) == work)
+			return true;
+		detail = before;
+		return false;
+	}
+
 	public void forceUnits(double units) {
 		AssignmentDetail importedProfiles = detail.hasImportedTimephasedWork() ? cloneDetail() : null;
 		long importedActualWork = importedProfiles == null ? 0L : getActualWork(null);
