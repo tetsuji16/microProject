@@ -1096,12 +1096,19 @@ public class MspImporter {
 		boolean sourceLeaf = !mpxTask.getSummary() && mpxTask.getChildTasks().isEmpty() && !normalTask.isSubproject();
 		boolean zeroDurationMilestone = state.isMspdi() && duration == 0L && sourceLeaf
 			&& !normalTask.isExternal() && isInstantaneousMilestone(mpxTask);
-		if (!normalTask.isNormal() && !zeroDurationMilestone)
+		boolean markedMilestone = state.isMspdi() && sourceLeaf && !normalTask.isExternal()
+			&& normalTask.isMarkTaskAsMilestone() && duration > 0L
+			&& mpxTask.getCachedValue(TaskField.DURATION) instanceof Duration sourceDuration
+			&& sourceDuration.getDuration() > 0D;
+		if (!normalTask.isNormal() && !zeroDurationMilestone && !markedMilestone)
 			return;
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			if (!isUnassignedAssignment(mpxAssignment)
 					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
 				return; // imported source work already shapes the default assignment
+			if (markedMilestone && (com.microproject.exchange.mpxj.MpxjApi.workContourId(mpxAssignment) != 0
+					|| hasExplicitCurrentWorkRows(mpxAssignment)))
+				return; // a declared shape cannot be restored as a flat scalar
 		}
 		Assignment assignment = normalTask.findAssignment(ResourceImpl.getUnassignedInstance());
 		if (assignment == null)
@@ -1114,9 +1121,13 @@ public class MspImporter {
 		}
 		if (duration <= 0L)
 			return;
-		// Do not apply a source rollup to a summary or linked document's phantom assignment.
-		Duration sourceWork = sourceLeaf && importMspdiUnassignedWork && state.isMspdi()
+		// MPO's regular unassigned leaf Work is in the native task extension. Marked
+		// milestones use the same embedded Task/Work as standalone MSPDI so legacy
+		// readers do not encounter a sidecar value they would refuse to load.
+		Duration sourceWork = sourceLeaf && state.isMspdi() && (importMspdiUnassignedWork || markedMilestone)
 			? declaredUnassignedWork(mpxTask) : null;
+		if (markedMilestone && sourceWork == null)
+			return; // retain the legacy fallback if neither row declared Work
 		long work = sourceWork != null
 			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(sourceWork, MpxUtils.timeUnitDefaults(mpxProjectFile)))
 			: assignment.getWork(null);
@@ -1129,8 +1140,78 @@ public class MspImporter {
 		// Keeping the total but discarding declared actual work would incorrectly turn it
 		// all into remaining work. Restore the flat assignment's completion prefix only
 		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
-		if (sourceWork != null && work > 0L && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty())
-			restoreUnassignedActualWork(mpxTask, assignment, work);
+		if (sourceWork != null && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
+			if (markedMilestone) restoreMarkedMilestoneStop(mpxTask, assignment, work);
+			else if (work > 0L) restoreUnassignedActualWork(mpxTask, assignment, work);
+		}
+	}
+
+	/**
+	 * Restore the marked milestone's flat progress only when the explicit stop and
+	 * both halves of the working span corroborate the Task and Assignment values.
+	 * The model truncates actual and remaining independently; requiring them to
+	 * sum to Work would reject legitimate small quantities. Percent alone never
+	 * establishes the stop.
+	 */
+	private void restoreMarkedMilestoneStop(org.mpxj.Task source, Assignment target, long work) {
+		if (work < 0L || source.getResourceAssignments().size() != 1
+				|| !(source.getCachedValue(TaskField.START) instanceof java.time.LocalDateTime start)
+				|| !(source.getCachedValue(TaskField.FINISH) instanceof java.time.LocalDateTime finish)
+				|| !(source.getCachedValue(TaskField.STOP) instanceof java.time.LocalDateTime stop)
+				|| !start.equals(source.getCachedValue(TaskField.ACTUAL_START))) return;
+		ResourceAssignment row = source.getResourceAssignments().getFirst();
+		if (!Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(row.getResourceUniqueID())
+				|| !start.equals(row.getCachedValue(AssignmentField.START))
+				|| !finish.equals(row.getCachedValue(AssignmentField.FINISH))
+				|| !start.equals(row.getCachedValue(AssignmentField.ACTUAL_START))
+				|| !absentOrZeroWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))) return;
+		Object taskActualFinish = source.getCachedValue(TaskField.ACTUAL_FINISH);
+		Object assignmentActualFinish = row.getCachedValue(AssignmentField.ACTUAL_FINISH);
+		Object assignmentStop = row.getCachedValue(AssignmentField.STOP);
+		if (assignmentStop != null && !stop.equals(assignmentStop)) return;
+		if (stop.equals(finish) ? !finish.equals(taskActualFinish) || !finish.equals(assignmentActualFinish)
+				: taskActualFinish != null || assignmentActualFinish != null) return;
+
+		long startMillis = nativeModelTime(start);
+		long endMillis = nativeModelTime(finish);
+		long stopMillis = nativeModelTime(stop);
+		if (startMillis != target.getStart() || endMillis != target.getEnd()
+				|| stopMillis <= startMillis || stopMillis > endMillis || target.getWork(null) != work) return;
+		long completed = target.getEffectiveWorkCalendar().compare(stopMillis, startMillis, false);
+		long duration = target.getDurationMillis();
+		if (completed <= 0L || completed > duration
+				|| target.getEffectiveWorkCalendar().add(startMillis, completed, true) != stopMillis) return;
+		Object workValue = source.getCachedValue(TaskField.WORK);
+		Object percentComplete = source.getCachedValue(TaskField.PERCENT_COMPLETE);
+		if (work == 0L && (workValue == null || !isExplicitZero(source.getCachedValue(TaskField.PERCENT_WORK_COMPLETE))
+				|| !isExplicitZero(row.getCachedValue(AssignmentField.PERCENT_WORK_COMPLETE))
+				|| percentComplete == null)) return;
+		if (percentComplete != null && (!(percentComplete instanceof Number percent)
+				|| !Double.isFinite(percent.doubleValue())
+				|| Math.abs(percent.doubleValue() - 100D * completed / duration) > 0.5D)) return;
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		long actual = target.work(startMillis, stopMillis);
+		long remaining = stopMillis == endMillis ? 0L : target.work(stopMillis, endMillis);
+		if (workValue != null && explicitWorkMillis(workValue, defaults) != work
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.WORK), work, defaults)
+				|| !matchesDeclaredWork(source.getCachedValue(TaskField.ACTUAL_WORK), actual, defaults)
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.ACTUAL_WORK), actual, defaults)
+				|| !matchesDeclaredWork(source.getCachedValue(TaskField.REMAINING_WORK), remaining, defaults)
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.REMAINING_WORK), remaining, defaults))
+			return;
+		target.setStop(stopMillis);
+	}
+
+	private static boolean matchesDeclaredWork(Object value, long work, org.mpxj.TimeUnitDefaultsContainer defaults) {
+		return work >= 0L && (value == null ? work == 0L : explicitWorkMillis(value, defaults) == work);
+	}
+
+	private static boolean absentOrZeroWork(Object value) {
+		return value == null || value instanceof Duration work && work.getDuration() == 0D;
+	}
+
+	private static boolean isExplicitZero(Object value) {
+		return value instanceof Number number && number.doubleValue() == 0D;
 	}
 
 	private static boolean isInstantaneousMilestone(org.mpxj.Task source) {
