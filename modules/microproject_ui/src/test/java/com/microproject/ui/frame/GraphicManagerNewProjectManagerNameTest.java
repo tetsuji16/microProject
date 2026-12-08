@@ -63,8 +63,11 @@ class GraphicManagerNewProjectManagerNameTest {
 		manager = new GraphicManager(new Panel());
 		assertEquals(System.getProperty("user.name", ""), manager.getPreferences().getUserName(),
 			"the existing Options user-name presentation still uses the OS default");
+		// Options Apply passes the displayed value even when the name field was untouched.
+		GlobalPreferences preferences = manager.getPreferences();
+		preferences.setUserName(preferences.getUserName());
 		assertEquals("External host user", manager.determineNewProjectManagerName());
-		assertNull(STORE.get(KEY, null), "resolving a fallback must not create a saved preference");
+		assertNull(STORE.get(KEY, null), "applying the unchanged OS default must not save it or replace the fallback");
 	}
 
 	@Test

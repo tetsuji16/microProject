@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -85,6 +86,13 @@ class ProjectLoadWorkflowTest {
 		assertEquals("sample.mpp", options.getFileName());
 		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, options.getImporter());
 		assertFalse(options.isCollaborationEnabled());
+	}
+
+	@Test
+	void standalonePreflightRejectsInvalidLocalPathsWithoutThrowing() {
+		assertInstanceOf(InvalidPathException.class, ProjectLoadWorkflow.preflightStandaloneFile("invalid\0.mpo"));
+		assertInstanceOf(InvalidPathException.class, ProjectLoadWorkflow.preflightStandaloneFile("invalid\0.xml"));
+		assertNull(ProjectLoadWorkflow.preflightStandaloneFile(null));
 	}
 
 	@Test

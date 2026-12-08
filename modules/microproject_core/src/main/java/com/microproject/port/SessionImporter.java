@@ -11,6 +11,7 @@ import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 
 /**
  * Core workflow contract for a file session.  It deliberately contains no
@@ -26,9 +27,18 @@ public interface SessionImporter {
 	default void setReplaceDifferentDocument(boolean replaceDifferentDocument) { }
 	/** Whether the open project still equals what the completed export wrote. */
 	default boolean confirmSavedState() { return true; }
+	/** Receipt observed while the native writer held its archive transaction lock. */
+	default NativeArchiveStamp getCommittedNativeArchive() { return null; }
+	/** Marks an already confirmed save; native writers can revalidate before clearing dirtiness. */
+	default boolean markSavedAfterConfirmation(Project savedProject) {
+		savedProject.markSaved();
+		return true;
+	}
 	boolean saveProject(Project project, OutputStream out) throws Exception;
 	Project loadProject(InputStream in) throws Exception;
 	void setFileName(String fileName);
+	/** Optionally use a verified file-backed read target without changing the selected name or format. */
+	default void setVerifiedFileReadPath(java.nio.file.Path path) { }
 	String getFileName();
 	void setProject(Project project);
 	Project getProject();

@@ -637,8 +637,13 @@ public class CollaborationMetadataStore {
 	}
 
 	public void refreshProjectStats(Metadata metadata) {
-		metadata.setProjectFileLastModified(projectFile.exists() ? projectFile.lastModified() : 0L);
-		metadata.setProjectFileLength(projectFile.exists() ? projectFile.length() : 0L);
+		refreshProjectStats(metadata, projectFile);
+	}
+
+	void refreshProjectStats(Metadata metadata, File dataFile) {
+		if (dataFile == null) return;
+		metadata.setProjectFileLastModified(dataFile.exists() ? dataFile.lastModified() : 0L);
+		metadata.setProjectFileLength(dataFile.exists() ? dataFile.length() : 0L);
 	}
 
 	private Metadata parseMetadata(byte[] bytes) {

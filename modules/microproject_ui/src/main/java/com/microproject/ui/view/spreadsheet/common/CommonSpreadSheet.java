@@ -289,6 +289,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		manualWidths.add(false);
 		var headerWraps = new ArrayList<Boolean>(cols.getColumnCount() + 1);
 		headerWraps.add(true);
+		var cellWraps = new ArrayList<Boolean>(cols.getColumnCount() + 1);
+		cellWraps.add(false);
 		var alignments = new ArrayList<Integer>(cols.getColumnCount() + 1);
 		alignments.add(SpreadSheetFieldArray.ALIGN_DEFAULT);
 		for (int i = 0; i < cols.getColumnCount(); i++) {
@@ -299,11 +301,13 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 					&& spreadSheetColumns.isWidthManuallyAdjusted(field.getId());
 			manualWidths.add(manuallyAdjusted);
 			headerWraps.add(!(cols instanceof SpreadSheetColumnModel spreadSheetColumns) || spreadSheetColumns.isHeaderWrap(i));
+			cellWraps.add(cols instanceof SpreadSheetColumnModel spreadSheetColumns && spreadSheetColumns.isCellWrap(i));
 			alignments.add(cols instanceof SpreadSheetColumnModel spreadSheetColumns ? spreadSheetColumns.getAlignment(i) : SpreadSheetFieldArray.ALIGN_DEFAULT);
 		}
 		result.setWidths(colWidths);
 		result.setManualWidths(manualWidths);
 		result.setHeaderWraps(headerWraps);
+		result.setCellWraps(cellWraps);
 		result.setAlignments(alignments);
 		return result;
 	}
@@ -1925,16 +1929,24 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	protected void doPostExceptionTreatment() {
 
 	}
-	public void setValueAt(Object arg0, int arg1, int arg2) {
-		lastException = null; // initialize. will get set if a throw
-		try {
-			super.setValueAt(arg0, arg1, arg2);
-		} catch (Exception e) { // because setValue has no exceptions, I package it in a runtime one
-			lastException = (Exception) e.getCause(); // editors will use this value to see if exception
-			if (lastException==null) lastException=e;
-			Alert.error(lastException.getMessage(),this);
+	public void setValueAt(Object value, int row, int column) {
+		reportCellWrite(() -> {
+			super.setValueAt(value, row, column);
+			return true;
+		}, error -> Alert.error(error.getMessage(), this));
+	}
 
+	/** Records the editor's write error; a compound command can report it after its Undo unit ends. */
+	public final boolean reportCellWrite(java.util.function.BooleanSupplier write,
+			java.util.function.Consumer<Exception> reportError) {
+		lastException = null;
+		try {
+			return write.getAsBoolean();
+		} catch (Exception e) {
+			lastException = e.getCause() instanceof Exception cause ? cause : e;
+			reportError.accept(lastException);
 			doPostExceptionTreatment();
+			return false;
 		}
 	}
 

@@ -466,7 +466,7 @@ class RibbonAndToolbarButtonTest {
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarLayoutRibbonBand"));
 		assertEquals(List.of("RibbonCalendarTaskList"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarShowHideRibbonBand"));
-		assertEquals(List.of("RibbonNetworkLayoutNow"),
+		assertEquals(List.of("RibbonNetworkLayoutNow", "RibbonNetworkAlignMenu"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("NetworkLayoutRibbonBand"));
 		assertEquals(List.of("RibbonCalendarTextStyles", "RibbonCalendarBarStyles", "RibbonSheetGridlines"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("CalendarFormatRibbonBand"));
@@ -474,7 +474,7 @@ class RibbonAndToolbarButtonTest {
 			List.of("RibbonTextStyles", "RibbonGridlines", "RibbonLayout"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("GanttFormatRibbonBand"));
 		assertEquals(
-			List.of("RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings", "RibbonCustomFields"),
+			List.of("RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings", "RibbonCustomFields"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("SheetColumnsRibbonBand"));
 		assertEquals(
 			List.of("RibbonFormatBarStyles", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath", "RibbonShowBaseline", "RibbonSlippage"),
