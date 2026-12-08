@@ -440,6 +440,12 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		clearImportedBaselineValuesForBaselineMutation();
 	}
 
+	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
+	public void setImportedWorkMillis(long workMillis) {
+		timeFacade.setWorkMillis(workMillis, null);
+		clearImportedBaselineValuesForBaselineMutation();
+	}
+
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
 	void setPlannedWorkForResourceHandover(long millis) {
 		adjustRemainingDuration(detail.calcRemainingDurationForTotalWork(millis), false);
@@ -2124,15 +2130,25 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
     }
 
     public void setRemainingWork(long remainingWork, FieldContext fieldContext) {
+		applyRemainingWork(remainingWork, fieldContext, () -> timeFacade.setRemainingWork(remainingWork, fieldContext));
+	}
+
+	/** Applies imported remaining milliseconds on top of the restored actual work. */
+	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
+		applyRemainingWork(remainingWorkMillis, null,
+			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
+	}
+
+	private void applyRemainingWork(long remainingWork, FieldContext fieldContext, Runnable edit) {
 		if (detail.hasImportedTimephasedWork() && !FieldContext.hasInterval(fieldContext)) {
 			AssignmentDetail importedProfiles = cloneDetail();
 			long importedActualWork = getActualWork(null);
 			long targetWork = Math.addExact(importedActualWork, Duration.millis(remainingWork));
-			withImportedProfilesPreserved(() -> timeFacade.setRemainingWork(remainingWork, fieldContext));
+			withImportedProfilesPreserved(edit);
 			restoreImportedProfilesAfterScheduleEdit(importedProfiles, importedActualWork, targetWork);
 			return;
 		}
-		timeFacade.setRemainingWork(remainingWork, fieldContext);
+		edit.run();
 	}
 
 	/** Duration-dependent one-time charges cannot be recomputed as recorded hourly cost. */
@@ -2681,6 +2697,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			if (isLabor() && work < 60000) {
 				work = (long) (work * Duration.timeUnitFactor(TimeUnit.HOURS));
 			}
+			setWorkMillis(work, context);
+		}
+
+		void setWorkMillis(long work, FieldContext context) {
 			long remainingWork = work - getActualWork(null);
 			WorkCalendar cal = getEffectiveWorkCalendar();
 			if (!FieldContext.hasInterval(context)) {
