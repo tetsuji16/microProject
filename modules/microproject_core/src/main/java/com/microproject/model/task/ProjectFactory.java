@@ -550,39 +550,21 @@ public class ProjectFactory {
 			String linkedFile = task.getSubprojectFile();
 			if (linkedFile == null || linkedFile.isBlank())
 				continue;
-			// The path comes from the opened file: decide before touching it (#1879).
-			LinkedSubprojectPathPolicy.Decision decision =
-				LinkedSubprojectPathPolicy.classify(master.getFileName(), linkedFile);
-			if (decision == LinkedSubprojectPathPolicy.Decision.REFUSE) {
-				subproject.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
-				Alert.warn(MessageFormat.format(Messages.getString("Message.subprojectPathRefused"), linkedFile));
+			LinkedFileRequest request = prepareLinkedFileRequest(master, subproject, LinkedOpenIntent.USER_RETRY);
+			if (request == null)
 				continue;
-			}
-			if (decision == LinkedSubprojectPathPolicy.Decision.CONFIRM && Alert.confirmYesNo(MessageFormat.format(
-					Messages.getString("Message.subprojectPathConfirm"), linkedFile)) != Alert.YES_OPTION) {
-				subproject.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
-				continue;
-			}
-			if (!new File(linkedFile).isFile()) {
-				subproject.setLoadStatus(SubProj.LoadStatus.MISSING);
-				Alert.warn(MessageFormat.format(Messages.getString("Message.subprojectMissing"), linkedFile));
-				continue;
-			}
-			// A path-persisted child is a local project even when the legacy POD
-			// identity did not retain its local flag.
+			// A path-persisted child is local even if an older reader lost that flag.
 			master.setLocal(true);
-			long localId = localSession.registerProjectFile(linkedFile);
+			long localId = localSession.registerProjectFile(linkedFile, request.identity());
 			if (localId <= 0L) {
 				subproject.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
 				continue;
 			}
 			subproject.setSubprojectUniqueId(localId);
-			openSubproject(master, node, false);
-			// Local jobs share a critical section.  Starting another child from this
-			// master-load callback would block the EDT until the first child ends.
-			// The child completion callback below resumes this scan; if the child was
-			// already open, continue immediately for the next reference.
-			if (!subproject.isSubprojectOpen())
+			openSubproject(master, node, false, request);
+			// An asynchronous child resumes this scan on completion. A synchronous
+			// refusal has no callback and must not strand the following references.
+			if (!subproject.isSubprojectOpen() && subproject.getLoadStatus() == SubProj.LoadStatus.NOT_LOADED)
 				return;
 		}
 	}
@@ -591,20 +573,94 @@ public class ProjectFactory {
 		return portfolio.findByUniqueId(id);
 	}
 
+	static boolean requiresLinkedFileIdentity(Project parent, String fileName) {
+		return parent != null && (parent.isLocal() || parent.getOpenedFileIdentity() != null)
+			&& fileName != null && !fileName.isBlank();
+	}
+
+	private record LinkedFileRequest(String selectedPath, OpenProjectFileIdentity identity) { }
+
+	private enum LinkedOpenIntent { PASSIVE, USER_RETRY, PICKED_FILE }
+
 	public Project openSubproject(final Project parent, final Node subprojectNode, final boolean creating) {
+		return requestSubprojectOpen(parent, subprojectNode, creating,
+			creating ? LinkedOpenIntent.PICKED_FILE : LinkedOpenIntent.PASSIVE);
+	}
+
+	/** A manual Refresh may confirm a persisted path; Locate has already obtained a file choice. */
+	public Project openLinkedSubprojectFromUser(Project parent, Node node, boolean pickedFile) {
+		return requestSubprojectOpen(parent, node, false,
+			pickedFile ? LinkedOpenIntent.PICKED_FILE : LinkedOpenIntent.USER_RETRY);
+	}
+
+	/** Confirms a persisted link before the UI opens it in an independent document view. */
+	public static OpenProjectFileIdentity verifyLinkedDocumentOpen(Project parent, SubProj reference) {
+		if (reference == null || reference.getSubprojectFile() == null || reference.getSubprojectFile().isBlank())
+			return null;
+		LinkedFileRequest request = prepareLinkedFileRequest(parent, reference, LinkedOpenIntent.USER_RETRY);
+		return request == null ? null : request.identity();
+	}
+
+	private Project requestSubprojectOpen(Project parent, Node node, boolean creating, LinkedOpenIntent intent) {
+		SubProj reference = (SubProj)node.getImpl();
+		if (!requiresLinkedFileIdentity(parent, reference.getSubprojectFile()))
+			return openSubproject(parent, node, creating, null);
+		LinkedFileRequest request = prepareLinkedFileRequest(parent, reference, intent);
+		return request == null ? null : openSubproject(parent, node, creating, request);
+	}
+
+	private static LinkedFileRequest prepareLinkedFileRequest(Project parent, SubProj reference, LinkedOpenIntent intent) {
+		if (intent == LinkedOpenIntent.PASSIVE && reference.getLoadStatus() != SubProj.LoadStatus.NOT_LOADED)
+			return null;
+		String path = reference.getSubprojectFile();
+		// Persisted references can reach this route through both master load and
+		// passive tree expansion. Apply the same policy before any filesystem I/O.
+		if (intent != LinkedOpenIntent.PICKED_FILE) {
+			LinkedSubprojectPathPolicy.Decision decision = LinkedSubprojectPathPolicy.classify(parent == null ? null : parent.getFileName(), path);
+			if (decision == LinkedSubprojectPathPolicy.Decision.REFUSE) {
+				reference.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+				UiDispatch.invokeLater(() -> Alert.warn(Messages.format("Message.subprojectPathRefused", path)));
+				return null;
+			}
+			if (decision == LinkedSubprojectPathPolicy.Decision.CONFIRM
+					&& (intent == LinkedOpenIntent.PASSIVE
+						|| Alert.confirmYesNo(Messages.format("Message.subprojectPathConfirm", path)) != Alert.YES_OPTION)) {
+				reference.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+				return null;
+			}
+		}
+		if (!new File(path).isFile()) {
+			reference.setLoadStatus(SubProj.LoadStatus.MISSING);
+			UiDispatch.invokeLater(() -> Alert.warn(Messages.format("Message.subprojectMissing", path)));
+			return null;
+		}
+		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(path);
+		if (identity == null) {
+			refuseLinkedProjectFile(reference, path);
+			return null;
+		}
+		return new LinkedFileRequest(path, identity);
+	}
+
+	private Project openSubproject(final Project parent, final Node subprojectNode, final boolean creating,
+			LinkedFileRequest request) {
 		final SubProj subprojectTask = (SubProj)subprojectNode.getImpl();
 		final boolean requestedReadOnly = ((Task)subprojectTask).isSubprojectReadOnly();
 		final long id = subprojectTask.getSubprojectUniqueId();
 		Project openSubproject = portfolio.findByUniqueId(id);
 		if (openSubproject != null) {
+			if (request != null && !request.identity().equals(openSubproject.getOpenedFileIdentity())) {
+				refuseLinkedProjectFile(subprojectTask, request.selectedPath());
+				return null;
+			}
 			if (parent.getSubprojectHandler().wouldCreateCircularReference(openSubproject)) {
 				subprojectTask.setLoadStatus(SubProj.LoadStatus.CYCLE);
 				Alert.error(circularSubprojectReferenceMessage(parent, openSubproject));
 				return null;
 			}
-			if (subprojectTask.getSubprojectFile() != null && !subprojectTask.getSubprojectFile().isBlank())
+			if (request == null && subprojectTask.getSubprojectFile() != null && !subprojectTask.getSubprojectFile().isBlank())
 				openSubproject.setFileName(subprojectTask.getSubprojectFile());
-			attachSubproject(parent, subprojectNode, subprojectTask, openSubproject, creating, true);
+			attachSubproject(parent, subprojectNode, subprojectTask, openSubproject, creating, true, request);
 			portfolio.handleExternalTasks(openSubproject,true, false);  // resolve external links if any
 			return openSubproject;
 		}
@@ -619,6 +675,10 @@ public class ProjectFactory {
 		addLoadingProject(id);
 
 		LoadOptions opt=subprojectLoadOptions(parent, id);
+		if (request != null) {
+			opt.setFileName(request.selectedPath());
+			opt.setRequestedFileIdentity(request.identity());
+		}
 		Job job=session.getLoadProjectJob(opt);
 		subprojectTask.setFetching(true);
 		AtomicBoolean requestFinished = new AtomicBoolean();
@@ -653,12 +713,14 @@ public class ProjectFactory {
 					subproject = (Project)getPreviousResult();
 					if (subproject == null)
 						return null;
+					if (!permitLoadedLinkedProject(subprojectTask, subproject, request, id, opt.getImporter(), true))
+						return null;
 
 					//add assignments in the outline, paste uses only assignments present in the nodeModel
 					AssignmentNodeModel parentModel = (AssignmentNodeModel)subproject.getTaskOutline();
 					parentModel.addAssignments(parentModel.iterator()); // assignments
 
-					attachLoadedSubproject(parent, subprojectNode, creating, subproject, requestedReadOnly);
+					attachLoadedSubproject(parent, subprojectNode, creating, subproject, requestedReadOnly, request);
 				} catch (Exception | Error e) {
 					SubProj.LoadStatus status = subprojectLoadFailureStatus(e);
 					subprojectTask.setLoadStatus(status);
@@ -670,7 +732,8 @@ public class ProjectFactory {
 		},false);
 
 		session.getJobQueue().scheduleOrJoinRetained(job,
-			() -> LocalSession.resolveProjectLoadAdmissionKey(opt.getFileName(), id), ticket ->
+			() -> request == null ? LocalSession.resolveProjectLoadAdmissionKey(opt.getFileName(), id)
+				: LocalSession.capturedProjectLoadAdmissionKey(request.identity()), ticket ->
 			job.addCompletionRunnable(() -> finishRequest.accept(ticket)), (activeJob, ticket) -> {
 			UiDispatch.invokeLater(() -> {
 				try {
@@ -680,8 +743,8 @@ public class ProjectFactory {
 					if (loaded == null) {
 						if (subprojectTask.getLoadStatus() == SubProj.LoadStatus.NOT_LOADED)
 							subprojectTask.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
-					} else {
-						attachLoadedSubproject(parent, subprojectNode, creating, loaded, requestedReadOnly);
+					} else if (permitLoadedLinkedProject(subprojectTask, loaded, request, id, opt.getImporter(), false)) {
+						attachLoadedSubproject(parent, subprojectNode, creating, loaded, requestedReadOnly, request);
 					}
 				} catch (Exception | Error e) {
 					SubProj.LoadStatus status = subprojectLoadFailureStatus(e);
@@ -696,12 +759,44 @@ public class ProjectFactory {
 		return ((Task)subprojectTask).getProject();
 	}
 
+	private boolean permitLoadedLinkedProject(SubProj reference, Project candidate, LinkedFileRequest request,
+			long id, String importer, boolean ownsLoadedModel) {
+		if (request == null)
+			return true;
+
+		Project owner = portfolio.findByUniqueId(id);
+		boolean sameRequest = request.selectedPath().equals(reference.getSubprojectFile());
+		if (sameRequest && candidate.getUniqueId() == id && request.identity().equals(candidate.getOpenedFileIdentity())
+				&& (owner == null || owner == candidate))
+			return true;
+
+		if (ownsLoadedModel) {
+			// A joined result may belong to a different request. Only dispose of
+			// extraction artifacts from this request's unpublished model.
+			AtomicBoolean registered = new AtomicBoolean();
+			portfolio.forProjects(project -> {
+				if (project == candidate)
+					registered.set(true);
+			});
+			if (!registered.get())
+				discardUnpublishedOpen(candidate, importer);
+		}
+		if (sameRequest)
+			refuseLinkedProjectFile(reference, request.selectedPath());
+		return false;
+	}
+
+	private static void refuseLinkedProjectFile(SubProj reference, String path) {
+		reference.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+		UiDispatch.invokeLater(() -> Alert.warn(Messages.format("Message.subprojectFileIdentityConflict", path)));
+	}
+
 	private void attachLoadedSubproject(Project parent, Node subprojectNode, boolean creating,
-			Project subproject, boolean requestedReadOnly) {
+			Project subproject, boolean requestedReadOnly, LinkedFileRequest request) {
 		SubProj subprojectTask = (SubProj) subprojectNode.getImpl();
 		if (subprojectTask.getSubproject() == subproject && subprojectTask.isSubprojectOpen())
 			return;
-		if (subprojectTask.getSubprojectFile() != null && !subprojectTask.getSubprojectFile().isBlank())
+		if (request == null && subprojectTask.getSubprojectFile() != null && !subprojectTask.getSubprojectFile().isBlank())
 			subproject.setFileName(subprojectTask.getSubprojectFile());
 		if (parent.getSubprojectHandler().wouldCreateCircularReference(subproject)) {
 			subprojectTask.setLoadStatus(SubProj.LoadStatus.CYCLE);
@@ -710,7 +805,7 @@ public class ProjectFactory {
 		}
 		if (requestedReadOnly)
 			subproject.setReadOnly(true);
-		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false);
+		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false, request);
 		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null)
 			addProject(subproject, false, true);
 		portfolio.handleExternalTasks(subproject, true, false);
@@ -720,9 +815,14 @@ public class ProjectFactory {
 	}
 
 	private void attachSubproject(Project parent, Node subprojectNode, SubProj subprojectTask,
-			Project subproject, boolean creating, boolean currentlyOpen) {
+			Project subproject, boolean creating, boolean currentlyOpen, LinkedFileRequest request) {
 		parent.runModelMutation(markApplied -> {
 			parent.getSubprojectHandler().addSubproject(subproject, subprojectNode, creating, currentlyOpen);
+			if (request != null && !request.selectedPath().equals(subprojectTask.getSubprojectFile())) {
+				// The reference can use an alias without rebinding the loaded model.
+				((Task)subprojectTask).setSubprojectFile(request.selectedPath());
+				subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
+			}
 			markApplied.run();
 			parent.fireUpdateEvent(this, subprojectTask);
 			return parent.isInitialized();
