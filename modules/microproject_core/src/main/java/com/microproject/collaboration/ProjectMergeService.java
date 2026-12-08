@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -61,6 +62,7 @@ import com.microproject.model.task.Task;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LocalSession;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.Environment;
 
 public class ProjectMergeService {
@@ -237,11 +239,16 @@ public class ProjectMergeService {
 
 	/** Loads an external project and reports a stable status for UI/recovery code. */
 	public ExternalProjectLoadResult loadExternalProjectResult(String fileName) {
+		return loadExternalProjectResult(fileName, null);
+	}
+
+	private ExternalProjectLoadResult loadExternalProjectResult(String fileName,
+			OpenProjectFileIdentity boundMpoSource) {
 		if (fileName == null) {
 			return new ExternalProjectLoadResult(LoadStatus.NOT_FOUND, null, null);
 		}
 		try {
-			File file = new File(fileName);
+			File file = boundMpoSource == null ? new File(fileName) : boundMpoSource.path().toFile();
 			if (!file.isFile()) {
 				return new ExternalProjectLoadResult(LoadStatus.NOT_FOUND, null, null);
 			}
@@ -249,7 +256,7 @@ public class ProjectMergeService {
 			if (fileName.toLowerCase(Locale.ROOT).endsWith(".pod")) {
 				project = loadPodProject(fileName);
 			} else if (FileHelper.isMpoFile(fileName)) {
-				project = loadMpoProject(fileName);
+				project = loadMpoProject(fileName, boundMpoSource);
 			} else {
 				try (InputStream in = new FileInputStream(fileName)) {
 					project = loadMicrosoftProject(fileName, in);
@@ -295,9 +302,11 @@ public class ProjectMergeService {
 		return failure instanceof java.io.IOException ? LoadStatus.TRANSIENT_FAILURE : LoadStatus.INVALID_FILE;
 	}
 
-	private Project loadMpoProject(String fileName) throws Exception {
+	private Project loadMpoProject(String fileName, OpenProjectFileIdentity boundMpoSource) throws Exception {
 		SessionImporter importer = requireImporter(LocalSession.MPO_PROJECT_IMPORTER);
 		importer.setFileName(fileName);
+		if (boundMpoSource != null)
+			importer.setVerifiedFileReadPath(boundMpoSource.path());
 		importer.setProjectFactory(ProjectFactory.getInstance());
 		importer.importFile();
 		return importer.getProject();
@@ -563,17 +572,65 @@ public class ProjectMergeService {
 	}
 
 	public ApplyResult applyExternalTaskUpdates(Project target, String fileName, Set<Long> lockedTaskIds) {
+		return applyExternalTaskUpdates(target, fileName, lockedTaskIds, null, () -> true, () -> true);
+	}
+
+	/** Refreshes an open MPO from its own file, not the current target of its display alias. */
+	public ApplyResult refreshOpenedMpo(Project target, String selectedName, Set<Long> lockedTaskIds,
+			OpenProjectFileIdentity source, BooleanSupplier sidecarStillNamesSource, BooleanSupplier mayApply) {
+		Objects.requireNonNull(source, "source");
+		if (!FileHelper.isMpoFile(selectedName) || !verifiedRefreshSource(source, sidecarStillNamesSource, mayApply))
+			return deferredOpenedMpoRefresh();
+		return applyExternalTaskUpdates(target, selectedName, lockedTaskIds, source, sidecarStillNamesSource, mayApply);
+	}
+
+	/** May touch the filesystem; never call within the target's mutation coordinator. */
+	private static boolean verifiedRefreshSource(OpenProjectFileIdentity source,
+			BooleanSupplier sidecarStillNamesSource, BooleanSupplier mayApply) {
+		return mayApply.getAsBoolean() && sidecarStillNamesSource.getAsBoolean()
+			&& source.equals(OpenProjectFileIdentity.capture(source.path().toString()));
+	}
+
+	private static ApplyResult deferredOpenedMpoRefresh() {
+		return failedLoad(LoadStatus.TRANSIENT_FAILURE, new IOException("The opened MPO data source is unavailable or no longer current"));
+	}
+
+	private ApplyResult applyExternalTaskUpdates(Project target, String fileName, Set<Long> lockedTaskIds,
+			OpenProjectFileIdentity boundMpoSource, BooleanSupplier sidecarStillNamesSource, BooleanSupplier mayApply) {
 		ApplyResult result = new ApplyResult();
 		if (target == null || fileName == null) {
 			return result;
 		}
-		ExternalProjectLoadResult load = loadExternalProjectResult(fileName);
+		ExternalProjectLoadResult load = boundMpoSource == null ? loadExternalProjectResult(fileName)
+			: loadExternalProjectResult(fileName, boundMpoSource);
 		result.loadStatus = load.getStatus();
 		result.loadFailure = load.getCause();
 		if (!load.isSuccess()) {
 			return result;
 		}
 		Project external = load.getProject();
+		try {
+			if (boundMpoSource != null && !verifiedRefreshSource(boundMpoSource, sidecarStillNamesSource, mayApply))
+				return deferredOpenedMpoRefresh();
+			return applyLoadedExternalTaskUpdates(target, external, lockedTaskIds, mayApply, result);
+		} finally {
+			// Only the detached collaboration import belongs to this method. Its MPO
+			// extraction must be retired even when publication was deferred or threw.
+			if (boundMpoSource != null && external != target) {
+				var artifacts = LocalSession.getPortRegistry().artifactLifecycle(LocalSession.MPO_PROJECT_IMPORTER);
+				if (artifacts != null) {
+					try {
+						artifacts.close(external);
+					} catch (RuntimeException cleanupFailure) {
+						logger.log(Level.WARNING, "Could not retire detached MPO refresh artifacts", cleanupFailure);
+					}
+				}
+			}
+		}
+	}
+
+	private ApplyResult applyLoadedExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds,
+			BooleanSupplier mayApply, ApplyResult result) {
 		boolean wasDirty = target.needsSaving();
 		boolean wasImporting = Environment.isImporting();
 		List<Node> changedNodes = new ArrayList<Node>(external.getTaskList().size());
@@ -588,6 +645,11 @@ public class ProjectMergeService {
 					calculationStateSnapshots.put(task, Integer.valueOf(task.getCalculationStateCount()));
 				List<ExternalTaskMetadata> valueSnapshots = captureExternalTaskMetadata(updates);
 				target.runAtomicModelCommand(markApplied -> {
+					if (!mayApply.getAsBoolean()) {
+						result.loadStatus = LoadStatus.TRANSIENT_FAILURE;
+						result.loadFailure = new IOException("The opened MPO refresh owner changed before publication");
+						return Boolean.FALSE;
+					}
 					TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
 					try {
 						for (int i = 0; i < updates.size(); i++) {
@@ -623,7 +685,7 @@ public class ProjectMergeService {
 			}
 		} finally {
 			Environment.setImporting(wasImporting);
-			if (!wasDirty) {
+			if (!wasDirty && !result.hasLoadFailure() && mayApply.getAsBoolean()) {
 				target.setGroupDirty(false);
 			}
 		}
