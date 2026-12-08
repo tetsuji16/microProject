@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.network;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -406,6 +407,13 @@ public abstract class NetworkRenderer extends GraphRenderer{
 					if (mark==NetworkDisplayOptions.ProgressMark.CROSS)
 						g.drawLine(bounds.x,bounds.y,bounds.x+bounds.width,bounds.y+bounds.height);
 				}
+			}
+			if (graphInfo instanceof Network chart && !chart.isPaintingForPrint() && chart.isBoxSelected(node)) {
+				Color focus = javax.swing.UIManager.getColor("Component.focusColor");
+				g.setColor(focus != null ? focus : new Color(0x3366CC));
+				g.setStroke(new BasicStroke(2.0f));
+				GeneralPath selectedOutline = getShape(node);
+				if (selectedOutline != null) g.draw(selectedOutline);
 			}
 			g.setColor(oldColor);
 			g.setStroke(oldStroke);
