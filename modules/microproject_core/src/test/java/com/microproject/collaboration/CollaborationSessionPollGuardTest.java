@@ -26,9 +26,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.SafeFileReplace;
+import com.microproject.workspace.WorkspaceSetting;
 
 /** Issue #946: one failed poll must not cancel collaboration heartbeats for the rest of the session. */
 class CollaborationSessionPollGuardTest {
@@ -296,6 +298,51 @@ class CollaborationSessionPollGuardTest {
 			old.stop();
 		}
 	}
+
+	@Test
+	void detachedFirstCloseDoesNotPublishIntoAnotherOpenedFilesSidecar(@TempDir Path directory) throws Exception {
+		Path alpha = Files.writeString(directory.resolve("alpha.mpo"), "original");
+		Path selected = directory.resolve("selected.mpo");
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("reserved sidecar", undo), undo);
+		// This is the binding of an open reached via the selected alias before
+		// Save As replaced that alias with its own regular file.
+		project.setOpenedFileIdentity(OpenProjectFileIdentity.capture(alpha.toString()));
+		var store = new CollaborationMetadataStore(selected.toFile());
+		var owner = new CollaborationSession(project, selected.toString(), "alpha-owner", store);
+		owner.start();
+		String newUser = "first-close-owner";
+		var local = new LocalWorkspaceStore(selected.toFile(), newUser);
+		Files.writeString(selected, "physically distinct save");
+		var receipt = NativeArchiveStamp.read(selected);
+		var sidecar = SelectedSidecarIdentity.capture(owner.getSidecarFileName());
+		try {
+			assertTrue(owner.saveWorkspace(new FirstCloseWorkspace("old setting")));
+			var original = store.load().getPerUserWorkspace().get("alpha-owner").getWorkspacePayload();
+			assertTrue(receipt.isCurrent());
+			assertTrue(CollaborationSession.sidecarReservedByAnotherOpenFile(sidecar,
+				OpenProjectFileIdentity.capture(selected.toString())));
+			CollaborationSession.publishFirstNativeCloseWorkspace(receipt, newUser,
+				new FirstCloseWorkspace("new setting"));
+			var metadata = store.load();
+			var workspaces = metadata.getPerUserWorkspace();
+			assertEquals(Files.size(alpha), metadata.getProjectFileLength(), "Alpha must not acquire the other archive's stats");
+			assertFalse(workspaces.containsKey(newUser), "a detached save cannot publish into Alpha's metadata");
+			assertEquals(original, workspaces.get("alpha-owner").getWorkspacePayload());
+			assertFalse(local.hasAnyFallback(), "a detached save must not stage a fallback for Alpha's selection");
+			assertTrue(receipt.isCurrent(), "blocking workspace publication must not undo the durable native save");
+			assertEquals("original", Files.readString(alpha));
+		} finally {
+			assertTrue(owner.stopAndAwaitClose(5_000));
+		}
+		CollaborationSession.publishFirstNativeCloseWorkspace(receipt, newUser, new FirstCloseWorkspace("new setting"));
+		var reopenedStore = new CollaborationMetadataStore(selected.toFile());
+		assertTrue(reopenedStore.load().getPerUserWorkspace().containsKey(newUser),
+			"once the reservation is gone normal publication works");
+		assertFalse(local.hasAnyFallback());
+	}
+
+	private record FirstCloseWorkspace(String value) implements WorkspaceSetting {}
 
 	@Test
 	void ordinaryErrorsAreContainedButJvmErrorsPropagate() {

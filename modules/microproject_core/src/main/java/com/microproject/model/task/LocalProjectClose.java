@@ -12,23 +12,32 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.summaries.DeepChildWalker;
+import com.microproject.session.FileHelper;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
+import com.microproject.session.LocalSession;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.workspace.WorkspaceSetting;
 
 /** A registered local branch's reversible close preparation and irreversible acceptance. */
 final class LocalProjectClose {
 	private static final Logger LOGGER = Logger.getLogger(LocalProjectClose.class.getName());
+	// Only covers the gap between an accepted detached close and off-EDT publication.
+	private static final Map<String, CompletableFuture<Void>> FIRST_NATIVE_WORKSPACES = new ConcurrentHashMap<>();
 	private final NodeModel model;
 	private final Project root;
 	private final Branch consent;
@@ -38,6 +47,8 @@ final class LocalProjectClose {
 	private List<ExternalTaskManager.CloseInput> externalInputs;
 	private final List<ExternalTaskManager.CloseInput> matchedExternalInputs = new ArrayList<>();
 	private Transport transport;
+	private FirstNativeSave firstNativeSave;
+	private String firstNativeOpenKey;
 
 	private LocalProjectClose(NodeModel model, Project root, Branch consent) {
 		this.model = model;
@@ -48,6 +59,29 @@ final class LocalProjectClose {
 	static LocalProjectClose captureConsent(NodeModel model, Project root) {
 		Branch branch = ProjectMutationState.coordinated(() -> capture(model, root));
 		return branch == null ? null : new LocalProjectClose(model, root, branch);
+	}
+
+	void confirmFirstNativeSave(Project savedProject, String fileName, NativeArchiveStamp receipt) {
+		// Only the originating standalone local root, not another saved branch member.
+		if (receipt != null && savedProject == root && consent.owners().size() == 1 && consent.documents().size() == 1
+				&& !root.isOpenedAsSubproject() && !root.isMaster() && !root.isResourcePoolProject()
+				&& root.getSharedResourcePoolFile() == null) {
+			Document before = consent.documents().getFirst();
+			if (before.session() == null && !FileHelper.isMpoFile(before.fileName())
+					&& root.getCollaborationSession() == null && Objects.equals(root.getFileName(), fileName))
+				firstNativeSave = new FirstNativeSave(fileName, CollaborationUserIdentity.currentUserKey(), receipt);
+		}
+	}
+
+	static void awaitFirstNativeWorkspace(String openKey) {
+		if (openKey == null) return;
+		CompletableFuture<Void> publication = FIRST_NATIVE_WORKSPACES.get(openKey);
+		while (publication != null) {
+			publication.join();
+			CompletableFuture<Void> latest = FIRST_NATIVE_WORKSPACES.get(openKey);
+			if (latest == publication) return;
+			publication = latest;
+		}
 	}
 
 	boolean prepare(boolean saved, BooleanSupplier nowClean) {
@@ -70,6 +104,8 @@ final class LocalProjectClose {
 	boolean awaitQuiescence(BooleanSupplier canceled) {
 		if (com.microproject.util.UiDispatch.isDispatchThread())
 			throw new IllegalStateException("External close references must be checked off the event thread");
+		if (firstNativeSave != null && firstNativeSave.archive().isCurrent())
+			firstNativeOpenKey = LocalSession.resolveProjectLoadAdmissionKey(firstNativeSave.fileName(), 0);
 		// Physical path equivalence can block on a filesystem. The working
 		// document remains editable, with no mutation lock or admission ticket held.
 		for (var input : externalInputs) {
@@ -105,7 +141,8 @@ final class LocalProjectClose {
 					LOGGER.log(Level.WARNING, "Could not verify the desktop editor before closing", failure);
 					return false;
 				}
-				if (project.getCollaborationSession() == null) continue;
+				if (project.getCollaborationSession() == null
+						&& !(project == root && firstNativeOpenKey != null)) continue;
 				try {
 					WorkspaceSetting setting = view.captureWorkspace(project);
 					if (setting != null) stagedWorkspaces.put(project, setting);
@@ -129,15 +166,28 @@ final class LocalProjectClose {
 					CollaborationSession session = project.getCollaborationSession();
 					if (session != null) closingSessions.put(session, project);
 				}
-				detach.accept(live.owners().stream().map(Owner::node).toList());
-				matchedExternalInputs.forEach(ExternalTaskManager.CloseInput::apply);
-				stagedWorkspaces.forEach(Project::setCollaborationWorkspace);
-				if (!closingSessions.isEmpty()) {
-					var pending = new Transport(closingSessions, live.owners().stream().map(Owner::project).toList());
+				FirstWorkspacePublication firstWorkspace = null;
+				if (firstNativeOpenKey != null && closingSessions.isEmpty()
+						&& Objects.equals(root.getFileName(), firstNativeSave.fileName())) {
+					WorkspaceSetting setting = stagedWorkspaces.remove(root);
+					if (setting != null)
+						firstWorkspace = FirstWorkspacePublication.reserve(firstNativeOpenKey, firstNativeSave, setting);
+				}
+				try {
+					detach.accept(live.owners().stream().map(Owner::node).toList());
+				} catch (RuntimeException | Error failure) {
+					if (firstWorkspace != null) firstWorkspace.abort();
+					throw failure;
+				}
+				if (!closingSessions.isEmpty() || firstWorkspace != null) {
+					var pending = new Transport(closingSessions, live.owners().stream().map(Owner::project).toList(),
+						firstWorkspace);
 					for (Project project : pending.projects)
 						project.getOrCreateTransientDocumentState(Transport.class, () -> pending);
 					transport = pending;
 				}
+				matchedExternalInputs.forEach(ExternalTaskManager.CloseInput::apply);
+				stagedWorkspaces.forEach(Project::setCollaborationWorkspace);
 				return true;
 			});
 		} finally {
@@ -161,7 +211,23 @@ final class LocalProjectClose {
 	}
 
 	void awaitAcceptedCleanup() {
-		if (transport != null) transport.finalized.join();
+		// Do not hold the global job critical section for a standalone first
+		// workspace write. Same-file open and application exit have separate fences.
+		if (transport != null && transport.firstWorkspace == null) transport.finalized.join();
+	}
+
+	static boolean awaitFirstNativeWorkspacesBeforeExit() {
+		try {
+			CompletableFuture.allOf(FIRST_NATIVE_WORKSPACES.values().toArray(CompletableFuture<?>[]::new))
+				.get(CollaborationSession.CLOSE_OPERATION_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			return true;
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			return false;
+		} catch (ExecutionException | TimeoutException incomplete) {
+			LOGGER.log(Level.WARNING, "First-save workspace publication did not finish before exit", incomplete);
+			return false;
+		}
 	}
 
 	static void afterTransportCleanup(Project project, Runnable release) {
@@ -179,6 +245,7 @@ final class LocalProjectClose {
 	private void finalizeTransport() {
 		boolean allClosed = true;
 		try {
+			if (transport.firstWorkspace != null) transport.firstWorkspace.publish();
 			for (var entry : transport.sessions.entrySet()) {
 				try {
 					if (entry.getValue().getCollaborationSession() == entry.getKey())
@@ -308,15 +375,48 @@ final class LocalProjectClose {
 		}
 	}
 
+	private record FirstNativeSave(String fileName, String userKey, NativeArchiveStamp archive) {}
+
+	private record FirstWorkspacePublication(String openKey, FirstNativeSave save, WorkspaceSetting workspace,
+			CompletableFuture<Void> previous, CompletableFuture<Void> done) {
+		static FirstWorkspacePublication reserve(String key, FirstNativeSave save, WorkspaceSetting workspace) {
+			var done = new CompletableFuture<Void>();
+			// Replacing a target may queue two publications, but never delay
+			// unrelated documents or reject a close after its native write.
+			return new FirstWorkspacePublication(key, save, workspace, FIRST_NATIVE_WORKSPACES.put(key, done), done);
+		}
+		void publish() {
+			try {
+				if (previous != null) previous.join();
+				CollaborationSession.publishFirstNativeCloseWorkspace(save.archive(), save.userKey(), workspace);
+			} catch (RuntimeException failure) {
+				LOGGER.log(Level.WARNING, "Could not publish the first native close workspace", failure);
+			} finally {
+				complete();
+			}
+		}
+		void abort() {
+			if (previous == null) complete();
+			else previous.thenRun(this::complete);
+		}
+		void complete() {
+			done.complete(null);
+			FIRST_NATIVE_WORKSPACES.remove(openKey, done);
+		}
+	}
+
 	private static final class Transport {
 		private final IdentityHashMap<CollaborationSession, Project> sessions;
 		private final List<Project> projects;
+		private final FirstWorkspacePublication firstWorkspace;
 		private final CompletableFuture<Boolean> releaseArtifacts = new CompletableFuture<>();
 		private final CompletableFuture<Void> finalized = new CompletableFuture<>();
 
-		private Transport(IdentityHashMap<CollaborationSession, Project> sessions, List<Project> projects) {
+		private Transport(IdentityHashMap<CollaborationSession, Project> sessions, List<Project> projects,
+				FirstWorkspacePublication firstWorkspace) {
 			this.sessions = sessions;
 			this.projects = projects;
+			this.firstWorkspace = firstWorkspace;
 		}
 	}
 }
