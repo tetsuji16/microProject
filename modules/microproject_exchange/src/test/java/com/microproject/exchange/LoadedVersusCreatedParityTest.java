@@ -125,7 +125,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2158")
 	void mspdiReloadDatesMatchesCreatedAfterLoad() throws Exception {
 		assertParity(Format.MSPDI, false, Attribute.DATES);
 	}
@@ -151,7 +150,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2158")
 	void mspdiReloadDatesMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MSPDI, true, Attribute.DATES);
 	}
