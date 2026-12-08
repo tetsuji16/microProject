@@ -28,6 +28,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
@@ -230,11 +232,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	@Override
 	public void importFile() throws Exception {
 		if (fileInputStream == null) {
-			MpoValidationResult preflight = MpoArchiveValidator.validate(fileName == null ? null : Path.of(fileName));
-			if (!preflight.valid()) {
-				throw new IOException("MPO preflight validation failed: " + preflight.reason());
-			}
-			project = loadProject(new File(fileName));
+			if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
+			project = finishArchive(readFileArchive(new File(fileName)));
 		} else {
 			// The stream is supplied by the session/application and remains owned by
 			// that caller.  loadProject(InputStream) follows the same non-closing
@@ -244,21 +243,21 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	}
 
 	/**
-	* Reads a file-backed MPO through its central directory before applying the
-	* stream parser.  Some valid ZIP writers use data descriptors whose local
-	* header sizes are unreliable to {@link ZipInputStream}; {@link ZipFile}
-	* resolves those entries from the authoritative central directory.  The
-	* normalized bytes still pass through {@link #loadProject(InputStream)}, so
-	* duplicate-name, mimetype, checksum and expansion-limit validation remains
-	* identical for stream and file imports.
-	*/
-	private Project loadProject(File source) throws Exception {
-		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(source.toPath(),
-			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
-		if (!budget.valid())
-			throw new IOException("MPOF archive budget rejected: " + budget.reason());
+	 * Uses one central directory for file opens and for reading the existing
+	 * destination during a save. Legacy data descriptors cannot always be read
+	 * sequentially. Bounds and semantic archive validation remain shared with
+	 * the true stream reader.
+	 */
+	private static ArchiveParts readFileArchive(File source) throws IOException {
 		ArchiveParts parts = new ArchiveParts();
 		try (ZipFile zip = new ZipFile(source, StandardCharsets.UTF_8)) {
+			MpoValidationResult preflight = MpoArchiveValidator.validateRequiredEntries(zip);
+			if (!preflight.valid())
+				throw new IOException("MPOF preflight validation failed: " + preflight.reason());
+			MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(zip,
+				MpoArchiveBudgetValidator.DEFAULT_BUDGET);
+			if (!budget.valid())
+				throw new IOException("MPOF archive budget rejected: " + budget.reason());
 			java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
 			while (entries.hasMoreElements()) {
 				ZipEntry entry = entries.nextElement();
@@ -266,13 +265,19 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 				if (entry.isDirectory()) {
 					parts.accept(entry.getName(), true, null);
 				} else {
-					try (InputStream entryInput = zip.getInputStream(entry)) {
+					// ZipFile can read legacy descriptors, but does not itself
+					// verify entry CRCs as ZipInputStream does on exhaustion.
+					CRC32 crc = new CRC32();
+					int priorBytes = parts.totalBytes[0];
+					try (InputStream entryInput = new CheckedInputStream(zip.getInputStream(entry), crc)) {
 						parts.accept(entry.getName(), false, entryInput);
 					}
+					if (parts.totalBytes[0] - priorBytes != entry.getSize() || crc.getValue() != entry.getCrc())
+						throw new IOException("MPOF entry size or checksum mismatch: " + entry.getName());
 				}
 			}
 		}
-		return finishArchive(parts);
+		return parts;
 	}
 
 	@Override
@@ -292,8 +297,52 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		return finishArchive(parts);
 	}
 
+	private record ValidatedArchive(ManifestData manifest, OperationLog.DocumentLog operationLog,
+			java.util.Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot) { }
+
+	private static ValidatedArchive validateArchive(ArchiveParts parts) throws IOException {
+		if (parts.manifest == null || parts.projectXml == null)
+			throw new IOException("An MPOF file must contain " + MANIFEST_ENTRY + " and " + PROJECT_ENTRY);
+		if (parts.settings != null && parts.draftCcpm != null)
+			throw new IOException("MPOF contains both current and draft CCPM settings");
+		if (parts.meta != null) MpoManifest.validateMeta(parts.meta);
+		ManifestData manifest = MpoManifest.readManifest(parts.manifest, parts.projectXml);
+		MpoManifest.validateArchiveChecksums(manifest, parts.mimetype, parts.meta, parts.settings,
+			parts.ccpmHistory, parts.layout, parts.visibility, parts.draftCcpm, parts.operations,
+			parts.draftOperations, parts.taskIdentities, parts.projectXml, parts.extensions.entries);
+		if (parts.operations != null && parts.draftOperations != null)
+			throw new IOException("MPOF contains both current and draft operation logs");
+		byte[] operations = parts.operations == null ? parts.draftOperations : parts.operations;
+		// Check semantic record limits before creating a model or merging changes.
+		OperationLog.DocumentLog operationLog = operations == null ? null
+			: readBoundedOperationLog(operations, parts.draftOperations == operations);
+		if (operationLog != null && manifest.documentId() != null
+				&& !manifest.documentId().equals(operationLog.documentId()))
+			throw new IOException("MPOF operation log document identity does not match its manifest");
+		java.util.Map<Long, Long> taskIdentities = parts.taskIdentities == null ? null
+			: MpoSidecarJson.readTaskIdentities(parts.taskIdentities);
+		if (parts.ccpmHistory != null) validateCcpmHistory(parts.ccpmHistory);
+		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifest, parts.projectXml, parts.extensions.entries);
+		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
+		return new ValidatedArchive(manifest, operationLog, taskIdentities, snapshot);
+	}
+
+	/** Uses the file reader without loading a second mutable model or extracting projects. */
+	static ExternalMpo readExternalArchive(File target) throws IOException {
+		ArchiveParts parts = readFileArchive(target);
+		ValidatedArchive archive = validateArchive(parts);
+		if (archive.operationLog() == null)
+			throw new IOException("Cannot merge MPOF without an operation log");
+		ManifestData manifest = archive.manifest();
+		return new ExternalMpo(archive.operationLog(), parts.extensions, manifest.documentId(),
+			manifest.projectUniqueId(), archive.taskIdentities(), archive.snapshot());
+	}
+
 	private Project finishArchive(ArchiveParts parts) throws Exception {
-		byte[] manifest = parts.manifest;
+		ValidatedArchive archive = validateArchive(parts);
+		ManifestData manifestData = archive.manifest();
+		OperationLog.DocumentLog operationLog = archive.operationLog();
+		java.util.Map<Long, Long> taskIdentityMap = archive.taskIdentities();
 		byte[] projectXml = parts.projectXml;
 		byte[] meta = parts.meta;
 		byte[] settings = parts.settings;
@@ -301,44 +350,13 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		byte[] layout = parts.layout;
 		byte[] visibility = parts.visibility;
 		byte[] draftCcpm = parts.draftCcpm;
-		byte[] operations = parts.operations;
-		byte[] draftOperations = parts.draftOperations;
 		byte[] taskIdentities = parts.taskIdentities;
-		byte[] mimetype = parts.mimetype;
 		MpoExtensions extensions = parts.extensions;
-		if (manifest == null || projectXml == null) {
-			throw new IOException("An MPOF file must contain " + MANIFEST_ENTRY + " and " + PROJECT_ENTRY);
-		}
-		if (settings != null && draftCcpm != null) {
-			throw new IOException("MPOF contains both current and draft CCPM settings");
-		}
-		boolean legacyMicroprojectLevelingDelay = meta != null && MpoManifest.isLegacyMicroprojectLevelingDelay(meta);
-		boolean legacyMicroprojectAssignmentBaselineCost = meta != null
-			&& MpoManifest.isLegacyMicroprojectAssignmentBaselineCost(meta);
-		if (meta != null) MpoManifest.validateMeta(meta);
-		ManifestData manifestData = MpoManifest.readManifest(manifest, projectXml);
-		MpoManifest.validateArchiveChecksums(manifestData, mimetype, meta, settings, ccpmHistory, layout, visibility,
-				draftCcpm, operations, draftOperations, taskIdentities, projectXml, extensions.entries);
-		if (operations != null && draftOperations != null)
-			throw new IOException("MPOF contains both current and draft operation logs");
-		if (operations == null) operations = draftOperations;
-		// Parse and bound untrusted semantic records before creating or mutating a
-		// Project.  OperationLog itself predates these archive-level limits.
-		OperationLog.DocumentLog operationLog = operations == null ? null
-			: readBoundedOperationLog(operations, draftOperations == operations);
-		if (operationLog != null && manifestData.documentId() != null
-				&& !manifestData.documentId().equals(operationLog.documentId()))
-			throw new IOException("MPOF operation log document identity does not match its manifest");
-		java.util.Map<Long, Long> taskIdentityMap = taskIdentities == null ? null : MpoSidecarJson.readTaskIdentities(taskIdentities);
-		if (ccpmHistory != null) validateCcpmHistory(ccpmHistory);
-		// Freeze the validated read boundary before constructing the mutable model.
-		// The plan is deliberately built from immutable snapshot data so malformed
-		// archives fail before any Project state is changed.
-		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifestData, projectXml, extensions.entries);
-		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
-		java.util.Map<String, SubProj.LoadStatus> embeddedProjectFailures = MpoEmbeddedProjects.validateEmbeddedProjects(manifestData, extensions.entries);
-		if (legacyMicroprojectLevelingDelay) projectXml = MpoManifest.migrateLegacyLevelingDelays(projectXml);
-		if (legacyMicroprojectAssignmentBaselineCost)
+		java.util.Map<String, SubProj.LoadStatus> embeddedProjectFailures =
+			MpoEmbeddedProjects.validateEmbeddedProjects(manifestData, extensions.entries);
+		if (meta != null && MpoManifest.isLegacyMicroprojectLevelingDelay(meta))
+			projectXml = MpoManifest.migrateLegacyLevelingDelays(projectXml);
+		if (meta != null && MpoManifest.isLegacyMicroprojectAssignmentBaselineCost(meta))
 			projectXml = MpoManifest.migrateLegacyAssignmentBaselineCosts(projectXml);
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
@@ -966,7 +984,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		// documentId above is the authoritative identity at this boundary.
 		java.util.List<OperationLog.Operation> all = new java.util.ArrayList<OperationLog.Operation>(local.operations);
 		java.util.Set<String> locallyAppliedOperationIds = new java.util.LinkedHashSet<String>(local.appliedOperationIds);
-		all.addAll(external.taskIdentities() == null ? external.document().operations() : remapTaskOperations(external.document().operations(), MpoSidecarJson.readTaskIdentities(external.taskIdentities())));
+		all.addAll(external.taskIdentities() == null ? external.document().operations()
+			: remapTaskOperations(external.document().operations(), external.taskIdentities()));
 		if (all.size() > MAX_OPERATION_COUNT)
 			throw new IOException("MPOF merged operation log exceeds " + MAX_OPERATION_COUNT + " operations");
 		try {
