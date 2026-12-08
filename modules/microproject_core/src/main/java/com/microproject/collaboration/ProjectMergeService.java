@@ -299,9 +299,8 @@ public class ProjectMergeService {
 		SessionImporter importer = requireImporter(LocalSession.MPO_PROJECT_IMPORTER);
 		importer.setFileName(fileName);
 		importer.setProjectFactory(ProjectFactory.getInstance());
-		try (InputStream in = new FileInputStream(fileName)) {
-			return importer.loadProject(in);
-		}
+		importer.importFile();
+		return importer.getProject();
 	}
 
 	private Project loadPodProject(String fileName) throws Exception {

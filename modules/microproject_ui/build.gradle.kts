@@ -89,6 +89,15 @@ tasks.register<JavaExec>("imeSandbox") {
 tasks.test {
     enabled = true
     useJUnitPlatform()
+    // The full UI unit suite has exhausted Gradle's default test-worker heap
+    // on hosted Linux (#2201). Keep the application, daemon and GUI workers unchanged.
+    if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
+        && providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+        maxHeapSize = "768m"
+        doFirst {
+            logger.lifecycle("Linux CI UI unit-test worker max heap: $maxHeapSize")
+        }
+    }
     systemProperty("java.awt.headless", "true")
     systemProperty("java.util.prefs.PreferencesFactory", "com.microproject.ui.testsupport.InMemoryPreferencesFactory")
     // UiInputArchitectureTest reads the input-route inventory, so an edit to the
