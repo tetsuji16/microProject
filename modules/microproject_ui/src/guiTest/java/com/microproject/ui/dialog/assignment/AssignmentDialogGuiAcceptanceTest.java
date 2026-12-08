@@ -73,6 +73,8 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.RibbonGuiButton;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -226,8 +228,13 @@ class AssignmentDialogGuiAcceptanceTest {
 		exerciseFixedDurationReplace(directory, true);
 	}
 
-	/** Separate the scheduling/Undo proof from the host window manager's automatic modality focus policy. */
+	/**
+	 * Physical nested-modal owner handoff: click back into the still-open modeless
+	 * dialog when the modal closes, then dismiss its owner by keyboard. The
+	 * separate automatic-focus test still checks the host's focus policy.
+	 */
 	@Test
+	@GuiJourney(InputMechanism.NESTED_MODAL_OWNER_HANDOFF)
 	void physicalFixedDurationReplaceKeepsHistoryAndNativeAllocationAfterExplicitFocus(@TempDir Path directory) throws Exception {
 		exerciseFixedDurationReplace(directory, false);
 	}
