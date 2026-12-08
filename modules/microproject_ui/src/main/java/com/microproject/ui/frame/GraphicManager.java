@@ -4781,7 +4781,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Opens one local file and invokes {@code afterLoad} on the EDT after its load
 	 * job has reached a terminal state.  Callers that expand a multiple-file
 	 * chooser selection use this to submit the next file only after the local
-	 * loader has released its single-load critical section.
+	 * loader has released its single-load critical section. False means the
+	 * request was rejected before submission and will not call {@code afterLoad}.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad){
 		return loadLocalDocument(fileName, merge, afterLoad, false);
@@ -4813,11 +4814,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return true;
 			}
 		}
-		Project project;
 		if (fileName==null) {
-			project = projectFactory.createProject();
-
+			return projectFactory.createProject() != null;
 		} else {
+			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
+			if (preflightFailure != null) {
+				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
+				SwingUtilities.invokeLater(() -> Alert.error(message));
+				return false;
+			}
+
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
@@ -4826,20 +4832,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						// completion may publish into a manager that has already been closed.
 						if (frameManager == null)
 							return;
-					setMeAsLastGraphicManager();
-					if (arg0 instanceof Project) {
-						Project loadedProject = (Project)arg0;
-						// The portfolio normally creates the document frame.  Keep the
-						// standalone multi-file path resilient when that notification is
-						// delivered before the frame listener is ready.
-						if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
-							addProjectFrame(loadedProject);
-						initializeCollaboration(loadedProject);
-						if (!merge)
-							MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+					try {
+						setMeAsLastGraphicManager();
+						if (arg0 instanceof Project) {
+							Project loadedProject = (Project)arg0;
+							// The portfolio normally creates the document frame.  Keep the
+							// standalone multi-file path resilient when that notification is
+							// delivered before the frame listener is ready.
+							if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
+								addProjectFrame(loadedProject);
+							initializeCollaboration(loadedProject);
+							if (!merge)
+								MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+						}
+					} finally {
+						// Even a UI-side publication failure is a terminal open result.
+						if (afterLoad != null)
+							afterLoad.accept(arg0);
 					}
-					if (afterLoad != null)
-						afterLoad.accept(arg0);
 					};
 					if (completionMayFollowFrameSwitch)
 						SwingUtilities.invokeLater(completion);
@@ -4855,18 +4865,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return resourceMappingDialogCoordinator.show(this, getCurrentFrame());
 				}
 			});
-			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
-			if (preflightFailure != null) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
-				SwingUtilities.invokeLater(() -> Alert.error(message));
-				return false;
-			}
-
-			project=projectFactory.openProject(opt);
-
+			// The asynchronous factory returns no Project at submission time.
+			// This result describes admission, not whether the document eventually loaded.
+			projectFactory.openProject(opt);
+			return true;
 		}
-		//showWaitCursor(false);
-		return project != null;
 	}
 
 	protected void saveLocalDocument(String fileName,final boolean saveAs){
@@ -5005,9 +5008,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame existingFrame = findFrameForProjectFile(fileName);
 			if (existingFrame == null) {
 				final int next = current + 1;
-				loadLocalDocument(fileName, false,
-					ignored -> openLocalProjectsSequentially(fileNames, next), true);
-				return;
+				if (loadLocalDocument(fileName, false,
+						ignored -> openLocalProjectsSequentially(fileNames, next), true))
+					return; // Only an admitted request owes us an asynchronous completion.
+				continue;
 			}
 			setCurrentFrame(existingFrame);
 		}
