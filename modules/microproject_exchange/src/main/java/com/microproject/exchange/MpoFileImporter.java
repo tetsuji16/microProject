@@ -413,6 +413,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
 		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr);
+		delegate.restoreNativeImplicitActuals();
 		// After restoring native task schedules from the MPO sidecar, recompute the
 		// project end from the finish sentinel so it matches the scheduler's view of
 		// the restored dates (issue #1564).
@@ -808,7 +809,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	protected void verifyMergeApplicability(Project source, java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
-		Project preflight = copyProjectForTransaction(source, MpoSidecarJson.serializeProjectXml(source));
+		Project preflight = copyProjectForTransaction(source, MpoSidecarJson.serializeProjectXml(source)).project();
 		// Preflight is an internal validation pass.  Keep it independent from
 		// the overridable commit-stage seam so an injected commit failure cannot
 		// accidentally make the archive replacement happen later than intended.
@@ -952,15 +953,19 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		* their output transaction has completed successfully. */
 		/** The candidate written to an existing file: the document as reopening the capture would show it. */
 		private Project copyOfCapture(MpoCapture captured) throws IOException {
-			Project copy = copyProjectForTransaction(project, captured.serialized().xml());
+			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml());
+			Project copy = transaction.project();
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
 			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr);
+			transaction.importer().restoreNativeImplicitActuals();
 			return copy;
 		}
 
-	private Project copyProjectForTransaction(Project source, byte[] xml) throws IOException {
+	private record TransactionProject(Project project, MicrosoftImporter importer) {}
+
+	private TransactionProject copyProjectForTransaction(Project source, byte[] xml) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
@@ -1001,7 +1006,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				for (java.util.Map.Entry<String, byte[]> entry : extensions.entries.entrySet())
 					cloned.entries.put(entry.getKey(), entry.getValue().clone());
 			}
-			return copy;
+			return new TransactionProject(copy, delegate);
 		} catch (Exception exception) {
 			if (exception instanceof IOException io) throw io;
 			throw new IOException("Unable to create isolated MPO transaction project", exception);
