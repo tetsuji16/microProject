@@ -213,8 +213,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		((SpreadSheetModel) spreadSheet.getModel()).setFieldContext(fieldContext);
 		if (!subView) {
 			spreadSheet.bindCellWrap(project, taskUsage
-					? com.microproject.view.configuration.SheetColumnWraps.View.TASK_USAGE
-					: com.microproject.view.configuration.SheetColumnWraps.View.RESOURCE_USAGE);
+					? com.microproject.model.format.SheetColumnWraps.View.TASK_USAGE
+					: com.microproject.model.format.SheetColumnWraps.View.RESOURCE_USAGE);
 			spreadSheet.setWrapCommandUpdate(() -> documentFrame.getGraphicManager().refreshColumnWrapRibbonState(spreadSheet));
 		}
 

@@ -1910,7 +1910,7 @@ public class DocumentFrame extends NamedFrame implements
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
 			restoreWorkspaceFor(resourceView);
 			resourceView.getSpreadSheet().bindCellWrap(project,
-					com.microproject.view.configuration.SheetColumnWraps.View.RESOURCE_SHEET);
+					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
 			SpreadSheet sheet = resourceView.getSpreadSheet();
 			sheet.setWrapCommandUpdate(() -> graphicManager.refreshColumnWrapRibbonState(sheet));
 		}

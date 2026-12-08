@@ -37,13 +37,20 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.application.ProjectDocumentWorkflow;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.field.FieldContext;
 import com.microproject.i18n.Messages;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.TaskSheetScheduleWorkflow;
 import com.microproject.node.NodeFactory;
+import com.microproject.options.CalendarOption;
 import com.microproject.port.SessionImporter;
 import com.microproject.port.SessionImporterRegistry;
 import com.microproject.session.LocalSession;
@@ -137,6 +144,244 @@ class CloseSaveRevisionGuiAcceptanceTest {
 			assertEquals(Boolean.TRUE, confirmed.get(), "the exact retry revision must be confirmed");
 			assertNull(onEdt(() -> manager.getFrameForProject(project)));
 			reopenAndCheck(manager, project, file, AFTER);
+		} finally {
+			Alert.setPresenter(new SwingAlertPresenter());
+			Environment.setClientSide(clientSide);
+		}
+	}
+
+
+	@Test
+	void actualProgressWithTheSameDisplayedPercentStaysOpenAndSurvivesRetry(@TempDir Path folder)
+			throws Exception {
+		Path file = folder.resolve("actual-only-late.mpo");
+		Project project = project("actual-only late");
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(4L * day);
+		var assignment = AssignmentService.getInstance()
+			.newAssignment(task, project.getResourcePool().createScriptedResource(), 1.0D, 0L, this);
+		assignment.setWork(4L * day, null);
+		project.recalculate();
+		task.setImportedPercentComplete(0.5D);
+		ProjectFactory.getInstance().addProject(project, false, false);
+		boolean clientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		var chooser = UiServices.getFileChooserProvider();
+		var firstWrite = new AtomicBoolean(true);
+		var confirmed = new AtomicReference<Boolean>();
+		try (GuiProjectWindow app = GuiProjectWindow.open(project);
+				AutoCloseable writer = replaceMpoWriter(() -> new MpoFileImporter() {
+					@Override public void exportFile() throws Exception {
+						super.exportFile();
+						if (getProject() == project && firstWrite.getAndSet(false)) {
+							SwingUiDispatcher.runAndWait(() -> {
+								// Deterministic late domain edit in the real close/save job,
+								// bypassing the same-display-value shortcut of the current cell editor.
+								var context = new FieldContext();
+								context.setTaskSheetUpdate(true);
+								TaskSheetScheduleWorkflow.applyTaskPercentComplete(task,
+									TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID,
+									context, 0.5D);
+								task.setDirty(true);
+							});
+						}
+					}
+					@Override public boolean confirmSavedState() {
+						boolean result = super.confirmSavedState();
+						if (getProject() == project) confirmed.set(result);
+						return result;
+					}
+				})) {
+			GraphicManager manager = app.manager();
+			DocumentFrame original = onEdt(() -> manager.getFrameForProject(project));
+			RecordingAlerts alerts = new RecordingAlerts();
+			Alert.setPresenter(alerts);
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String suggestion, Object parent) {
+					return save ? file.toString() : null;
+				}
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				task.setDirty(true);
+				alerts.choice = Alert.CANCEL_OPTION;
+				manager.closeProject(project);
+			});
+			assertSame(original, onEdt(() -> manager.getFrameForProject(project)));
+			assertFalse(Files.exists(file), "a cancelled Close must not invoke the native writer");
+			assertNull(confirmed.get());
+
+			alerts.choice = Alert.YES_OPTION;
+			SwingUtilities.invokeAndWait(() -> manager.closeProject(project));
+			awaitIdle(manager, project);
+			assertEquals(Boolean.FALSE, confirmed.get());
+			assertSame(original, onEdt(() -> manager.getFrameForProject(project)));
+			assertTrue(onEdt(project::needsSaving));
+			assertEquals(0.5D, onEdt(task::getPercentComplete));
+			assertEquals(2L * day, onEdt(() -> assignment.getActualWork(null)));
+			NormalTask archivedTask = (NormalTask) readMpo(file).getTaskOutlineIterator().next();
+			assertEquals(0.5D, archivedTask.getPercentComplete());
+			assertEquals(0L, archivedTask.getActualWork(null), "the first archive predates the live actual work");
+			assertEquals(Messages.getString("Message.closeSaveRevisionNotConfirmed"), alerts.warning.get());
+
+			SwingUtilities.invokeAndWait(() -> manager.closeProject(project));
+			awaitIdle(manager, project);
+			assertEquals(Boolean.TRUE, confirmed.get(), "retry must save the live actuals");
+			assertNull(onEdt(() -> manager.getFrameForProject(project)));
+			NormalTask reopened = (NormalTask) readMpo(file).getTaskOutlineIterator().next();
+			assertEquals(0.5D, reopened.getPercentComplete());
+			assertEquals(2L * day, reopened.getActualWork(null));
+			assertEquals(2L * day, reopened.getRemainingWork());
+		} finally {
+			UiServices.setFileChooserProvider(chooser);
+			Alert.setPresenter(new SwingAlertPresenter());
+			Environment.setClientSide(clientSide);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void nativeSaveRefusesLateActualsWithoutRebindingOrCallingSuccess(boolean saveAs, @TempDir Path folder)
+			throws Exception {
+		Project project = project("late progress acknowledgment");
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(4L * day);
+		var assignment = AssignmentService.getInstance()
+			.newAssignment(task, project.getResourcePool().createScriptedResource(), 1.0D, 0L, this);
+		assignment.setWork(4L * day, null);
+		project.recalculate();
+		task.setImportedPercentComplete(0.5D);
+		Path original = folder.resolve("original.mpo");
+		writeNative(project, original);
+		Path target = saveAs ? folder.resolve("copy.mpo") : original;
+		var factory = ProjectFactory.getInstance();
+		factory.addProject(project, false, false);
+		boolean clientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		var injectOnce = new AtomicBoolean(true);
+		var success = new AtomicInteger();
+		var refused = new AtomicInteger();
+		var alerts = new RecordingAlerts();
+		try (GuiProjectWindow app = GuiProjectWindow.open(project);
+				AutoCloseable writer = replaceMpoWriter(() -> new MpoFileImporter() {
+					@Override public boolean confirmSavedState() {
+						boolean result = super.confirmSavedState();
+						if (getProject() == project && injectOnce.getAndSet(false)) {
+							assertTrue(result, "the edit must occur after successful preliminary confirmation");
+							var context = new FieldContext();
+							context.setTaskSheetUpdate(true);
+							TaskSheetScheduleWorkflow.applyTaskPercentComplete(task,
+								TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID, context, 0.5D);
+							task.setDirty(true);
+						}
+						return result;
+					}
+				})) {
+			Alert.setPresenter(alerts);
+			var callbacks = new ProjectDocumentWorkflow.SaveCallbacks() {
+				@Override public void persistWorkspace(Project saved) {}
+				@Override public int resolveSaveDecision(Project saved, CollaborationSession session) {
+					throw new AssertionError("fixture is not a collaboration workspace");
+				}
+				@Override public String chooseSaveAsCopyFileName(Project saved) {
+					throw new AssertionError("fixture supplied the target path");
+				}
+				@Override public void afterSave(Project saved, boolean as, boolean changed, boolean collaboration) {
+					success.incrementAndGet();
+				}
+				@Override public void afterUnconfirmedSave(Project unsaved) {
+					refused.incrementAndGet();
+				}
+				@Override public void afterExport(Project exported, String fileName) {
+					throw new AssertionError("fixture is a native save");
+				}
+			};
+			var manager = app.manager();
+			Runnable submit = () -> factory.saveProject(project, ProjectDocumentWorkflow.prepareSaveOptions(
+				project, target.toString(), saveAs, true, null, null, null, callbacks));
+			SwingUtilities.invokeAndWait(() -> {
+				task.setDirty(true);
+				submit.run();
+			});
+			awaitIdle(manager, project);
+			assertEquals(1, refused.get());
+			assertEquals(0, success.get(), "must not run success effects such as discarding recovery");
+			assertEquals(original.toString(), onEdt(project::getFileName));
+			assertTrue(onEdt(project::needsSaving));
+			assertEquals(2L * day, onEdt(() -> assignment.getActualWork(null)));
+			assertEquals(0L, ((NormalTask) readMpo(target).getTaskOutlineIterator().next()).getActualWork(null));
+			assertEquals(Messages.getString("Message.saveRevisionNotConfirmed"), alerts.warning.get());
+
+			SwingUtilities.invokeAndWait(submit);
+			awaitIdle(manager, project);
+			assertEquals(1, refused.get());
+			assertEquals(1, success.get(), "a confirmed retry should run the ordinary success effects once");
+			assertEquals(target.toString(), onEdt(project::getFileName));
+			assertFalse(onEdt(project::needsSaving));
+			assertEquals(2L * day, ((NormalTask) readMpo(target).getTaskOutlineIterator().next()).getActualWork(null));
+			if (saveAs) assertEquals(0L, ((NormalTask) readMpo(original).getTaskOutlineIterator().next()).getActualWork(null));
+		} finally {
+			Alert.setPresenter(new SwingAlertPresenter());
+			Environment.setClientSide(clientSide);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void unconfirmedNativeSaveClearsOnlyItsOwnNewProjectContinuation(boolean laterRequest, @TempDir Path folder)
+			throws Exception {
+		Project project = project("late edit followed by new project");
+		Path file = folder.resolve("project.mpo");
+		writeNative(project, file);
+		ProjectFactory.getInstance().addProject(project, false, false);
+		boolean clientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Field continuation = GraphicManager.class.getDeclaredField("afterSaveNewProject");
+		continuation.setAccessible(true);
+		var originalCalls = new AtomicInteger();
+		var laterCalls = new AtomicInteger();
+		Runnable original = originalCalls::incrementAndGet;
+		Runnable later = laterCalls::incrementAndGet;
+		var manager = new AtomicReference<GraphicManager>();
+		var alerts = new RecordingAlerts();
+		try (GuiProjectWindow app = GuiProjectWindow.open(project);
+				AutoCloseable writer = replaceMpoWriter(() -> new MpoFileImporter() {
+					@Override public boolean confirmSavedState() {
+						boolean confirmed = super.confirmSavedState();
+						if (getProject() == project && laterRequest) {
+							// An independent New Project flow can stage its own continuation.
+							setContinuation(continuation, manager.get(), later);
+						}
+						return confirmed;
+					}
+
+					@Override public void exportFile() throws Exception {
+						super.exportFile();
+						if (getProject() == project)
+							SwingUiDispatcher.runAndWait(() -> editFirstTask(project, AFTER));
+					}
+				})) {
+			Alert.setPresenter(alerts);
+			manager.set(app.manager());
+			onEdt(() -> {
+				setContinuation(continuation, app.manager(), original);
+				editFirstTask(project, "Pending");
+				app.manager().saveLocalDocument(file.toString(), false);
+				return null;
+			});
+			awaitIdle(app.manager(), project);
+			assertEquals(Messages.getString("Message.saveRevisionNotConfirmed"), alerts.warning.get());
+			assertEquals(0, originalCalls.get());
+			assertEquals(0, laterCalls.get());
+			assertSame(laterRequest ? later : null, onEdt(() -> getContinuation(continuation, app.manager())));
+			assertEquals("Pending", firstTaskName(readMpo(file)));
+			assertEquals(AFTER, onEdt(() -> firstTaskName(project)));
+			assertTrue(onEdt(project::needsSaving));
+			onEdt(() -> {
+				setContinuation(continuation, app.manager(), null);
+				return null;
+			});
 		} finally {
 			Alert.setPresenter(new SwingAlertPresenter());
 			Environment.setClientSide(clientSide);
@@ -277,6 +522,22 @@ class CloseSaveRevisionGuiAcceptanceTest {
 		assertEquals(taskName, onEdt(() -> firstTaskName(reopened)));
 		SwingUtilities.invokeAndWait(() -> manager.closeProject(reopened));
 		awaitIdle(manager, reopened);
+	}
+
+	private static void setContinuation(Field field, GraphicManager manager, Runnable value) {
+		try {
+			field.set(manager, value);
+		} catch (IllegalAccessException failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
+	private static Runnable getContinuation(Field field, GraphicManager manager) {
+		try {
+			return (Runnable) field.get(manager);
+		} catch (IllegalAccessException failure) {
+			throw new AssertionError(failure);
+		}
 	}
 
 	private static void awaitIdle(GraphicManager manager, Project project) throws Exception {

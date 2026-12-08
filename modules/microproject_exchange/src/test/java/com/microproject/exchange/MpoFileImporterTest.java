@@ -74,7 +74,7 @@ import com.microproject.node.NodeFactory;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
-import com.microproject.view.configuration.SheetColumnWraps;
+import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;

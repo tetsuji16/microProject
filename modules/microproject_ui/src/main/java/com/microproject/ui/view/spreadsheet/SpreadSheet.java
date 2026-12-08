@@ -114,7 +114,7 @@ import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
-import com.microproject.view.configuration.SheetColumnWraps;
+import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.node.ProjectSummaryRow;

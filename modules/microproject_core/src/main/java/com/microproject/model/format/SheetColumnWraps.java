@@ -21,7 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.view.configuration;
+package com.microproject.model.format;
 
 import java.util.EnumMap;
 import java.util.Map;

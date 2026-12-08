@@ -17,6 +17,7 @@ public final class ProjectMutationState {
 	private static final ThreadLocal<CoordinatorContext> CONTEXT = new ThreadLocal<>();
 	private final Deque<Scope> scopes = new ArrayDeque<>();
 	private volatile long revision;
+	private volatile long authoredProgressRevision;
 
 	/** Acquires the project mutation barrier. Scopes must be closed in LIFO order. */
 	public Scope begin() {
@@ -30,6 +31,24 @@ public final class ProjectMutationState {
 	/** Returns the latest committed revision for this project. */
 	public long revision() {
 		return revision;
+	}
+
+	/**
+	 * Process-local freshness witness for explicit user progress edits whose actuals can
+	 * change independently of the task-level percentage recorded in a native journal.
+	 */
+	public long authoredProgressRevision() {
+		return authoredProgressRevision;
+	}
+
+	/**
+	 * Marks an actual change in the current document command. Commit propagates this
+	 * fact through its nested scopes; an aborted atomic command never advances it.
+	 */
+	public void noteAuthoredProgressChange() {
+		if (!hasActiveScopeForCurrentThread())
+			throw new IllegalStateException("Authored progress requires an active model command");
+		scopes.peek().authoredProgressChanged = true;
 	}
 
 	/** Returns whether the current thread already owns a project mutation scope. */
@@ -152,10 +171,13 @@ public final class ProjectMutationState {
 		scopes.pop();
 		Scope parent = scopes.peek();
 		if (scope.committed && scope.changed) {
-			if (parent != null)
+			if (parent != null) {
 				parent.changed = true;
-			else
+				parent.authoredProgressChanged |= scope.authoredProgressChanged;
+			} else {
 				revision++;
+				if (scope.authoredProgressChanged) authoredProgressRevision++;
+			}
 		}
 		long completedRevision = revision;
 		Throwable failure = null;
@@ -231,6 +253,7 @@ public final class ProjectMutationState {
 		private final Thread owner;
 		private boolean committed;
 		private boolean changed;
+		private boolean authoredProgressChanged;
 		private boolean closed;
 		private final List<LongFunction<Runnable>> publications = new ArrayList<>();
 
