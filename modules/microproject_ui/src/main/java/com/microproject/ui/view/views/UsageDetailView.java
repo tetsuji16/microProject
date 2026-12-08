@@ -584,7 +584,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		public void setDividerLocation(int dividerLocation) {
 			this.dividerLocation = dividerLocation;
 		}
-	
+
 	}
 
 	static boolean gridLinesVisibleFromWorkspace(Workspace workspace) {

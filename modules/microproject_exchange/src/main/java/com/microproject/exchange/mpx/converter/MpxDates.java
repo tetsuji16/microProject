@@ -5,10 +5,12 @@
 package com.microproject.exchange.mpx.converter;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 
 /**
@@ -33,6 +35,20 @@ public final class MpxDates {
 
 	public static LocalDateTime toLocalDateTime(Date value) {
 		return value == null ? null : LocalDateTime.ofInstant(value.toInstant(), ZoneId.systemDefault());
+	}
+
+	/**
+	 * Reads a model wall-time millisecond count as a floating MPXJ date-time.
+	 * UTC is the model's encoding, not the project's or the host's time zone.
+	 */
+	public static LocalDateTime fromModelWallTime(Long modelWallTime) {
+		return modelWallTime == null ? null
+			: LocalDateTime.ofInstant(Instant.ofEpochMilli(modelWallTime.longValue()), ZoneOffset.UTC);
+	}
+
+	/** Encodes a floating MPXJ date-time as model wall-time milliseconds, retaining absence. */
+	public static Long toModelWallTime(LocalDateTime value) {
+		return value == null ? null : Long.valueOf(value.toInstant(ZoneOffset.UTC).toEpochMilli());
 	}
 
 	/** Converts MPX day numbers (1 = Sunday .. 7 = Saturday) to a DayOfWeek. */
