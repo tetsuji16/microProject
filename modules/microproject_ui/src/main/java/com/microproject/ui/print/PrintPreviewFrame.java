@@ -117,7 +117,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 		addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {
-				if (pageSetup!=null) pageSetup.saveSettings(true,false);
+				if (pageSetup!=null) pageSetup.saveDialogSettings();
 			}
 			@Override public void windowClosed(WindowEvent e) {
 				document.cleanUp();

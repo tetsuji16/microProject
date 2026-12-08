@@ -581,7 +581,7 @@ public class PageSetup{
 		saveSettings=new JButton(Messages.getString("PageSetupDialog.SaveSettings"));
 		saveSettings.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
-				saveSettings(true,true);
+				saveSettings(true);
 			}
 		});
 		saveSettings.setToolTipText(Messages.getString("PageSetupDialog.SaveSettings.ToolTip"));
@@ -591,7 +591,7 @@ public class PageSetup{
 		endUpdate();
 	}
 
-	protected void saveSettings(boolean local,boolean persist){
+	private void saveSettings(boolean persist) {
 		PrintSettings printSettings=new PrintSettings();
 		printSettings.setPageFormat((ExtendedPageFormat)document.getPageFormat().clone());
 		printSettings.setPdfService(document.getPrintService() instanceof PDFPrintService);
@@ -611,16 +611,13 @@ public class PageSetup{
 		}
 		printSettings.setViewSettings(viewSettings);
 
-		if (!local) printSettings.setFieldArray(document.getRenderer().getProject().getFieldArray());
-		printSettings.updateWorkspace();
-
-		PrintSettingsManager.saveSettings(printSettings,local?null:document.getRenderer().getProject(),persist);
+		PrintSettingsManager.saveSettings(printSettings, persist);
 
 	}
 
 	/** Commits page setup dialog edits to the in-memory settings used by the next print document. */
 	public void saveDialogSettings(){
-		saveSettings(true,false);
+		saveSettings(false);
 	}
 
 	private void captureScalingSettings(PrintSettings printSettings){

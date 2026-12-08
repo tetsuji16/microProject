@@ -5506,11 +5506,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	void doCalendarOptionsDialog() {
 		finishAnyOperations();
-		CalendarOption calendarOption = CalendarOption.getInstance();
-		CalendarDialogBox dialog = CalendarDialogBox.getInstance(getFrame(), calendarOption);
-		if (dialog.doModal()) {
-			dialog.getForm().copyToOption(calendarOption);
-		}
+		DocumentFrame frame = getCurrentFrame();
+		editCalendarOptions(getFrame(), frame == null ? null : frame.getProject());
+	}
+
+	/** Resolves the original document once, even if the active document changes during the modal. */
+	public void editCalendarOptions(Frame dialogOwner, Project project) {
+		FrameManager owner = frameManager;
+		DocumentFrame document = getFrameForProject(project);
+		CalendarDialogBox.editForProject(dialogOwner, project, () -> {
+			if (cleanedUp || owner == null || owner != frameManager || !owner.isActive()) return false;
+			if (project == null) return getCurrentFrame() == null;
+			if (document == null || getFrameForProject(project) != document) return false;
+			if (!project.isReadOnly() && !getProjectFactory().hasPendingClose(project)) return true;
+			document.statusBar.setMessage(Messages.getString("CalendarDialogBox.ProjectNotEditable"));
+			return false;
+		});
 	}
 
 	/** The active top view when the shared sheet Format commands apply to it (a spreadsheet-based view), else null. */
