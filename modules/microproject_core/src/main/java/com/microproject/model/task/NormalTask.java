@@ -227,7 +227,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public boolean isMilestone() {
 		return Duration.millis(getRawDuration()) == 0 || isMarkTaskAsMilestone();
 	}
+	/**
+	 * The percentage of an active local summary is derived, not an independent edit.
+	 * Manual scheduling owns its dates but does not change how progress is calculated.
+	 */
+	public boolean isPercentCompleteDerivedFromChildren() {
+		return isWbsParent() && !isInactiveTask() && !isExternal() && !isSubproject();
+	}
+
 	public double getPercentComplete() {
+		if (isPercentCompleteDerivedFromChildren())
+			return super.getPercentComplete();
 		if (importedPercentComplete != null)
 			return importedPercentComplete.doubleValue();
 		if (isZeroDuration()) { // special case for completion on milestones
@@ -2289,6 +2299,28 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (work < 0L || !isNormal() || hasRealAssignments())
 			throw new IllegalArgumentException("MPO unassigned work requires a nonnegative value on an unassigned normal leaf");
 		importedUnassignedWork = Long.valueOf(work);
+	}
+
+	/**
+	 * Finish restoring native Work only after the task and assignment sidecars are in place.
+	 * The embedded MSPDI reader gives the implicit assignment one day's Work at a reduced rate.
+	 * On a full-rate leaf, the native scalar and working duration are sufficient to recover the
+	 * assignment's rate; otherwise the scalar remains authoritative, as in older native readers.
+	 */
+	public void reconcileMpoUnassignedWork() {
+		if (importedUnassignedWork == null || !isNormal() || isSubproject() || isManuallyScheduled()
+				|| isInactiveTask() || !getCurrentSchedule().isForward() || getOwningProject() != getProject()
+				|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code()
+				|| getAssignments().size() != 1 || getActualStart() != 0L
+				|| getPercentComplete() != 0D || getPercentWorkComplete() != 0D)
+			return;
+
+		long work = importedUnassignedWork.longValue();
+		Assignment assignment = (Assignment) getAssignments().getFirst();
+		if (work == Duration.millis(getRawDuration()) && assignment.getStart() == getStart()
+				&& assignment.restoreMpoFullRateDefaultWork(work)) {
+			importedUnassignedWork = null;
+		}
 	}
 
 	public void consumeIntervals(IntervalConsumer consumer) {

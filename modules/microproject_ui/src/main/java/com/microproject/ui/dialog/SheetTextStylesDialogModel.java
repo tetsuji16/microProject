@@ -50,16 +50,23 @@ final class SheetTextStylesDialogModel {
 	private final Project project;
 	private final List<SheetTextStyleCategory> categories;
 	private final Runnable barLabelChooser;
+	private final Runnable stylesChanged;
 	private final SheetTextStyles original;
 	private final SheetTextStyles edited;
 	private SheetTextStyleCategory current;
 
 	SheetTextStylesDialogModel(Project project, List<SheetTextStyleCategory> categories, Runnable barLabelChooser) {
+		this(project, categories, barLabelChooser, () -> { });
+	}
+
+	SheetTextStylesDialogModel(Project project, List<SheetTextStyleCategory> categories, Runnable barLabelChooser,
+			Runnable stylesChanged) {
 		if (project == null || categories == null || categories.isEmpty())
 			throw new IllegalArgumentException("a project and at least one category are required");
 		this.project = project;
 		this.categories = List.copyOf(categories);
 		this.barLabelChooser = barLabelChooser;
+		this.stylesChanged = java.util.Objects.requireNonNull(stylesChanged);
 		this.original = SheetTextStyles.copyOf(project.getSheetTextStyles());
 		this.edited = original.copy();
 	}
@@ -118,7 +125,8 @@ final class SheetTextStylesDialogModel {
 		Project.DirtyState dirty = project.captureDirtyState();
 		project.setSheetTextStyles(edited);
 		project.getUndoController().getEditSupport().postEdit(
-			new SheetTextStylesEdit(project, original, edited.copy(), dirty));
+			new SheetTextStylesEdit(project, original, edited.copy(), dirty, stylesChanged));
+		stylesChanged.run();
 		return true;
 	}
 
@@ -128,12 +136,14 @@ final class SheetTextStylesDialogModel {
 		private final SheetTextStyles before;
 		private final SheetTextStyles after;
 		private final Project.DirtyState dirty;
+		private final Runnable stylesChanged;
 
-		SheetTextStylesEdit(Project project, SheetTextStyles before, SheetTextStyles after, Project.DirtyState dirty) {
+		SheetTextStylesEdit(Project project, SheetTextStyles before, SheetTextStyles after, Project.DirtyState dirty, Runnable stylesChanged) {
 			this.project = project;
 			this.before = before;
 			this.after = after;
 			this.dirty = dirty;
+			this.stylesChanged = stylesChanged;
 		}
 
 		@Override
@@ -141,6 +151,7 @@ final class SheetTextStylesDialogModel {
 			super.undo();
 			project.setSheetTextStyles(before);
 			project.restoreDirtyState(dirty);
+			stylesChanged.run();
 		}
 
 		@Override
@@ -148,6 +159,7 @@ final class SheetTextStylesDialogModel {
 			super.redo();
 			project.setSheetTextStyles(after);
 			project.restoreDirtyState(dirty);
+			stylesChanged.run();
 		}
 
 		@Override

@@ -23,10 +23,12 @@
  *******************************************************************************/
 package com.microproject.session;
 
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 
 import com.microproject.model.task.Project;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 
 public class SaveOptions implements Cloneable{
 	protected boolean local;
@@ -52,6 +54,36 @@ public class SaveOptions implements Cloneable{
 	 * without making the target the document's file name or marking it saved.
 	 */
 	protected boolean exportOnly;
+	private boolean requireCurrentRevisionForClose;
+	private Consumer<Project> unconfirmedSave;
+	private BiConsumer<Project, NativeArchiveStamp> confirmedNativeSave;
+
+	BiConsumer<Project, NativeArchiveStamp> getConfirmedNativeSave() {
+		return confirmedNativeSave;
+	}
+
+	/** Called after the native writer confirmed and acknowledged the exact live revision. */
+	public void setConfirmedNativeSave(BiConsumer<Project, NativeArchiveStamp> callback) {
+		this.confirmedNativeSave = callback;
+	}
+
+	Consumer<Project> getUnconfirmedSave() {
+		return unconfirmedSave;
+	}
+
+	/** Called when a normal native save cannot acknowledge the current live revision. */
+	public void setUnconfirmedSave(Consumer<Project> unconfirmedSave) {
+		this.unconfirmedSave = unconfirmedSave;
+	}
+
+	boolean requiresCurrentRevisionForClose() {
+		return requireCurrentRevisionForClose;
+	}
+
+	/** A save followed by Close must not treat a committed older revision as success. */
+	public void requireCurrentRevisionForClose() {
+		requireCurrentRevisionForClose = true;
+	}
 	
 	public SaveOptions() {
 	}

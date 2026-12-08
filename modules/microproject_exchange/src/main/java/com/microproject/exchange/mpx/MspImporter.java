@@ -1168,6 +1168,98 @@ public class MspImporter {
 			assignment.setStop(stop);
 	}
 
+	/**
+	 * The native task sidecar and embedded assignment answer different questions.
+	 * Keep the restored task-level Work, and hydrate an implicit assignment only
+	 * when the original native XML explicitly supplies its compatible flat actual prefix.
+	 * Called after native calendars, schedules and split sidecars have been applied.
+	 */
+	public void restoreNativeImplicitActuals() {
+		if (importMspdiUnassignedWork || mpxProjectFile == null || !state.isMspdi()) return;
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (!(state.getTask(source) instanceof NormalTask target) || !target.isNormal()
+					|| target.isWbsParent() || target.isSubproject() || target.isExternal()
+					|| target.isInactiveTask() || target.isManuallyScheduled()
+					|| target.hasRealAssignments() || target.getAssignments().size() != 1
+					|| source.getSummary() || !source.getChildTasks().isEmpty()
+					|| !target.getTaskSplitIntervals().isEmpty()
+					|| source.getResourceAssignments().size() != 1) continue;
+
+			ResourceAssignment row = source.getResourceAssignments().getFirst();
+			if (!Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(row.getResourceUniqueID())
+					|| !org.mpxj.WorkContour.FLAT.equals(row.getCachedValue(AssignmentField.WORK_CONTOUR))
+					|| hasExplicitCurrentWorkRows(row)
+					|| !(row.getCachedValue(AssignmentField.ASSIGNMENT_UNITS) instanceof Number units)
+					|| !(row.getCachedValue(AssignmentField.START) instanceof java.time.LocalDateTime start)
+					|| !(row.getCachedValue(AssignmentField.FINISH) instanceof java.time.LocalDateTime finish)
+					|| !start.equals(source.getCachedValue(TaskField.START))
+					|| !finish.equals(source.getCachedValue(TaskField.FINISH))
+					|| !start.equals(row.getCachedValue(AssignmentField.ACTUAL_START))
+					|| !start.equals(source.getCachedValue(TaskField.ACTUAL_START))
+					|| hasPositiveWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))) continue;
+
+			long work = explicitWorkMillis(row.getCachedValue(AssignmentField.WORK), defaults);
+			long actual = explicitWorkMillis(row.getCachedValue(AssignmentField.ACTUAL_WORK), defaults);
+			if (work <= 0L || actual <= 0L || actual > work
+					|| explicitWorkMillis(source.getCachedValue(TaskField.ACTUAL_WORK), defaults) != actual)
+				continue;
+
+			Object rowRemaining = row.getCachedValue(AssignmentField.REMAINING_WORK);
+			Object taskRemaining = source.getCachedValue(TaskField.REMAINING_WORK);
+			Object rowActualFinish = row.getCachedValue(AssignmentField.ACTUAL_FINISH);
+			Object taskActualFinish = source.getCachedValue(TaskField.ACTUAL_FINISH);
+			Object taskStop = source.getCachedValue(TaskField.STOP);
+			java.time.LocalDateTime stop;
+			if (actual == work) {
+				// The native writer may omit zero RemainingWork. Two explicit matching
+				// actual finishes and positive Work == ActualWork prove full completion.
+				if (!finish.equals(rowActualFinish) || !finish.equals(taskActualFinish)
+						|| (taskStop != null && !finish.equals(taskStop))
+						|| (rowRemaining != null && explicitWorkMillis(rowRemaining, defaults) != 0L)
+						|| (taskRemaining != null && explicitWorkMillis(taskRemaining, defaults) != 0L))
+					continue;
+				stop = finish;
+			} else {
+				if (!(taskStop instanceof java.time.LocalDateTime partialStop)
+						|| rowActualFinish != null || taskActualFinish != null
+						|| explicitWorkMillis(rowRemaining, defaults) != work - actual
+						|| explicitWorkMillis(taskRemaining, defaults) != work - actual)
+					continue;
+				stop = partialStop;
+			}
+			long startMillis = nativeModelTime(start);
+			long finishMillis = nativeModelTime(finish);
+			long stopMillis = nativeModelTime(stop);
+			if (target.getActualStart() != startMillis) continue;
+			Assignment assignment = target.findAssignment(ResourceImpl.getUnassignedInstance());
+			if (assignment != null)
+				assignment.restoreMpoFlatImplicitActualPrefix(startMillis, finishMillis, stopMillis,
+					work, actual, units.doubleValue() / 100D);
+		}
+	}
+
+	private static boolean hasExplicitCurrentWorkRows(ResourceAssignment row) {
+		return hasRows(row.getRawTimephasedPlannedWork())
+			|| hasRows(row.getRawTimephasedActualRegularWork())
+			|| hasRows(row.getRawTimephasedRemainingRegularWork())
+			|| hasRows(row.getRawTimephasedActualOvertimeWork())
+			|| hasRows(row.getRawTimephasedRemainingOvertimeWork());
+	}
+
+	private static boolean hasRows(List<?> rows) {
+		return rows != null && !rows.isEmpty();
+	}
+
+	private static long nativeModelTime(java.time.LocalDateTime value) {
+		return com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(value);
+	}
+
+	private static long explicitWorkMillis(Object value, org.mpxj.TimeUnitDefaultsContainer defaults) {
+		return value instanceof Duration work && Double.isFinite(work.getDuration()) && work.getDuration() >= 0D
+			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(work, defaults)) : -1L;
+	}
+
 	private static Duration declaredUnassignedWork(org.mpxj.Task mpxTask) {
 		// Prefer values read from XML, not MPXJ's calculated getters (absence is
 		// different from an explicit zero). The caller has ruled out real and custom assignments.

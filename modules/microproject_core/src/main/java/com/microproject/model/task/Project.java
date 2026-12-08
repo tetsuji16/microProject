@@ -46,6 +46,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.TreeMap;
 import java.util.logging.Logger;
 import java.util.function.Predicate;
@@ -152,9 +153,11 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.util.UiDispatch;
 
 /**
@@ -2830,9 +2833,41 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public final void markSaved() {
 		restoreDirtyState(new DirtyState(false, false));
 	}
+
+	/**
+	 * Acknowledges a completed save only while its short, non-mutating witness
+	 * still holds. Listener callbacks must not run under the mutation coordinator.
+	 */
+	public final boolean markSavedIfCurrent(java.util.function.BooleanSupplier isCurrent) {
+		java.util.Objects.requireNonNull(isCurrent, "isCurrent");
+		return ProjectMutationState.coordinated(() -> {
+			if (!isCurrent.getAsBoolean()) return false;
+			isDirty = false;
+			if (isGroupDirty) {
+				isGroupDirty = false;
+				long publication = dirtyPublicationRevision;
+				ProjectMutationState.publishAfterAllScopes(() -> {
+					if (publication == dirtyPublicationRevision && !isGroupDirty)
+						fireGroupDirtyChanged(this, true);
+				});
+			}
+			return true;
+		});
+	}
+
+	// Some legacy field commands signal dirtiness without opening a model-mutation scope.
+	private static final AtomicLongFieldUpdater<Project> DIRTY_PUBLICATION_REVISION =
+		AtomicLongFieldUpdater.newUpdater(Project.class, "dirtyPublicationRevision");
+	private transient volatile long dirtyPublicationRevision;
+
+	final long getDirtyPublicationRevision() {
+		return dirtyPublicationRevision;
+	}
+
 	public final void setGroupDirty(boolean isGroupDirty) {
 		boolean old=this.isGroupDirty;
 		this.isGroupDirty = isGroupDirty;
+		if (isGroupDirty) DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
 		if (old!=isGroupDirty){
 			fireGroupDirtyChanged(this, old);
 		}
@@ -2996,6 +3031,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		getExternalTaskManager().add(task);
 		task.markTaskAsNeedingRecalculation();
 	}
+	void collectExternalCloseInputs(Project other, List<ExternalTaskManager.CloseInput> inputs,
+			Map<Project, Map<Long, Task>> taskIndex) {
+		getExternalTaskManager().collectCloseInputs(this, other, inputs, taskIndex);
+		other.getExternalTaskManager().collectCloseInputs(other, this, inputs, taskIndex);
+	}
+
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
 		getExternalTaskManager().handleExternalTasks(project,opening, saving);
 		project.getExternalTaskManager().handleExternalTasks(this, opening,saving);
@@ -3332,7 +3373,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		this.netPresentValue = netPresentValue;
 	}
 
+	// A chooser filename is allowed to be an alias; never re-resolve it to identify the model already on screen.
+	private record OpenedFileBinding(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) { }
+	private transient volatile OpenedFileBinding openedFileBinding;
 	protected transient String fileName;
+
+	public OpenProjectFileIdentity getOpenedFileIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.identity();
+	}
+
+	public SelectedSidecarIdentity getOpenedSelectedSidecarIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.selectedSidecar();
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity) {
+		setOpenedFileIdentity(identity, null);
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) {
+		this.openedFileBinding = identity == null ? null : new OpenedFileBinding(identity, selectedSidecar);
+	}
 	protected transient CollaborationSession collaborationSession;
 	protected transient WorkspaceSetting collaborationWorkspace;
 	public String getFileName(){

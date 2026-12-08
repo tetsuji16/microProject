@@ -96,7 +96,8 @@ not bring Project Online service connections into scope.
 | S37 | [Project help](https://support.microsoft.com/en-us/project/project-help) | Lists Project Online Desktop Client, Project Professional/Standard 2024, 2021, 2019, and 2016, as well as separate Project Online/Server entries. Use only desktop help topics; cloud/service support is outside this product scope. |
 | S38 | [Format the bar chart of a Gantt Chart view](https://support.microsoft.com/en-us/project/format-the-bar-chart-of-a-gantt-chart-view) | Lists Project Online Desktop Client and Project Professional/Standard 2024, 2021, 2019, and 2016. Publication/build date not stated. Covers Gantt bar styles/format, text, bar height and link lines. |
 | S39 | [Project XML Data Interchange Schema Reference](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/project-xml-data-interchange-schema-reference?view=project-client-2016); [Introduction to Project XML Data](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/introduction-to-project-xml-data?view=project-client-2016) | Microsoft Project 2007 XML Data Interchange Schema (`mspdi_pj12.xsd`); Learn view is Project 2016 and the reference was last updated 2021-09-16. This defines the XML data contract, not current Project 2024/365 semantic compatibility. |
-| S40 | [Record a macro](https://support.microsoft.com/en-us/project/record-a-macro); [Project client programming](https://learn.microsoft.com/en-us/office/client-developer/project/project-client-programming) | The macro page lists Project Online Desktop Client and Project Professional/Standard 2024, 2021, 2019, and 2016. The programming page describes the Project 2013 desktop client; use it for the documented local VBA and add-in concepts, not as evidence of later versions' exact API. |
+| S40 | [Record a macro](https://support.microsoft.com/en-us/project/record-a-macro); [Project client programming](https://learn.microsoft.com/en-us/office/client-developer/project/project-client-programming) | The macro page lists Project Online Desktop Client, Project Standard 2024, and Project Professional/Standard 2021, 2019, and 2016; it names no builds. The programming page describes the Project 2013 desktop client; use it for the documented local VBA and add-in concepts, not as evidence of later versions' exact API. |
+| S41 | [Wrap text and change row height in a Project view](https://support.microsoft.com/en-us/project/wrap-text-and-change-row-height-in-a-project-view-in-project-desktop) | Documents Wrap Text for a column via its heading menu and separate row-height adjustment in Project Desktop. It does not establish the exact ribbon placement or native MPO persistence. |
 
 ## Current structure
 
@@ -225,13 +226,13 @@ from a filename filter or an XML trailer.
 | Format / direction | Current implementation evidence | Status | Owner | Provenance/applicability | Explicit unknown |
 |---|---|---|---|---|---|
 | MPP read | MPXJ MPPReader via `MspImporter`; `XlsxSupportTest.mspImporterCanReadMpp` opens `New Product.mpp`. | PARTIAL | #796 | S33 documents MPP as Microsoft Project's standard project-plan format; the checked-in fixture header identifies Microsoft Project 9.0 (`MSProject.MPP9`), with no editor build/edition provenance. MPXJ is implementation evidence only. | Field-level semantics and current Project 365/2024-authored input provenance remain incomplete. |
-| MPP write | No MPP writer in `ProjectWriterFactory`; `FileHelper` rejects `.mpp` writes. | EXCLUDED | #796 | S33 confirms Microsoft Project itself reads/saves MPP; product scope decision 2026-10-12 explicitly excludes implementing MPP output and keeps MPO native/default. | This product exclusion does not imply MPP read compatibility is complete. |
+| MPP write | [`ProjectWriterFactory`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java) has no MPP writer; `FileHelper` rejects user `.mpp` saves. | UNSUPPORTED | [#2187](https://github.com/tetsuji16/microProject/issues/2187) | S33 documents Microsoft's own MPP save capability; [the pinned MPXJ format evidence](msp-exchange-format-inventory.md#mpp-write-feasibility) is read-only for MPP. The historical #796 acceptance did not cover writing. | Standalone feasibility and genuine Project desktop round-trip evidence are pending. MPO remains native/default; MPP import is separate. |
 | Microsoft Project XML / MSPDI read | `MspImporter` selects MPXJ MSPDIReader; tests include Microsoft XML inputs. | PARTIAL | #796 | S33 documents Project XML import/export at the supported-format level; S39 is the Project 2007 XML interchange schema. Fixture authoring edition/build is not recorded for every XML input. | Semantic matrix and broader fixture provenance/coverage are incomplete. |
 | Microsoft Project XML / MSPDI write | `ProjectWriterFactory` maps XML to MSPDIWriter; `MpxExportTrackingTest` and `MpxProjectConverterTest` cover selected exports/reloads. | PARTIAL | #796 | S33 documents Project XML import/export at the supported-format level; S39 defines the Project 2007 XML schema. The fixtures do not establish a particular current Project edition/build. | Focused round trips do not prove full Project XML compatibility. |
 | MPX read | `MspImporter` selects MPXReader. | PARTIAL | #796 | S33 explicitly says current Microsoft Project desktop does not open or save Microsoft Project Exchange (MPX); MPXJ is the product's legacy interoperability implementation, not current-MSP parity evidence. | Exact field/version limits and field-loss matrix remain to be recorded. |
 | MPX write | `ProjectWriterFactory` maps MPX to MPXWriter. | PARTIAL | #796 | S33 explicitly says current Microsoft Project desktop does not open or save MPX; MPXJ is the product's legacy interoperability implementation. | Exact field/version limits and field-loss matrix remain to be recorded. |
-| MPO native read | `MpoFileImporter` and importer/archive tests cover native read and backward-version handling. | VERIFIED | #796 | Product-owned format; Microsoft applicability not applicable. | Retain earlier supported MPO backward reads and field-level round trips; no MSP parity claim. |
-| MPO native write | `MpoFileImporter` archive/container writer and transaction tests cover native write behavior. | VERIFIED | #796 | Product-owned format; Microsoft applicability not applicable. | Product-native contract only; no MSP parity claim. |
+| MPO native read | `MpoFileImporter` and importer/archive tests cover native read and backward-version handling. | VERIFIED | #796 | Product-owned format; Microsoft applicability not applicable. | Open earlier supported MPO files without rewriting them; retain field-level round trips. No MSP parity claim. |
+| MPO native write | `MpoFileImporter` archive/container writer and transaction tests cover native write behavior. | VERIFIED | #796 | Product-owned format; Microsoft applicability not applicable. | Explicit native saves write the latest supported MPO format. Product-native contract only; no MSP parity claim. |
 | POD compatibility | `PodRoundTripTest` covers established POD reads, MPO migration, and embedded MSPDI data; `LocalSessionSaveTest.recoverySnapshotDoesNotRenameOrMarkProjectClean` retains internal recovery serialization. | PARTIAL | #796 | Frozen microProject legacy format; Microsoft applicability not applicable. | POD remains available for Open and historical recovery reads; ordinary user saves use MPO, XML, or XLSX. Only recovery snapshots may invoke the POD writer. |
 | XLSX read | `MicroProjectXlsxReader` and `XlsxSupportTest` cover native payload, summary sheets, and MSPDI fallback. | PARTIAL | #796 | S33 says Project desktop imports/exports Excel field data, not entire projects; microProject's native XLSX payload and its MSPDI fallback are product/exchange contracts, not Microsoft Project compatibility claims. | Field-loss and external workbook semantic matrix remains incomplete. |
 | XLSX write | `MicroProjectXlsxWriter` and `XlsxSupportTest` cover native payload and MSPDI worksheet output. | PARTIAL | #796 | S33 says Project's Excel export is limited to Project field data rather than whole-project export; microProject native XLSX payload remains a product extension, with MSPDI worksheet output a separate contract. | Field-loss and external workbook semantic matrix remains incomplete. |
@@ -242,21 +243,22 @@ from a filename filter or an XML trailer.
 | SDEF export | `SDEFWriter` is registered; no importer path found. | PARTIAL | #796 | MPXJ writer path; Microsoft Project edition not applicable. | Export contract, semantics and UI advertisement need separate review. |
 
 The default project open filter accepts MPP read while the save filter rejects
-it. That is the intended product boundary: MPP is import-only and MPO is the
-native save substitute. Do not rename an XML or MPO file to .mpp.
+it. MPP is currently import-only; [#2187](https://github.com/tetsuji16/microProject/issues/2187) tracks standalone writing
+feasibility. MPO remains the native/default save format. Do not rename an XML
+or MPO file to `.mpp`.
 
 ## Local automation/extensions and excluded connected services
 
-The user explicitly excluded Microsoft Project-specific local automation and
-extension compatibility on 2026-10-12. This exclusion does not remove
-microProject-native local automation/extensions or offline collaboration from
-their applicable product scope. Project Server/PWA/Project Online and Microsoft
-Planner cloud connections are also outside the standalone product goal.
+Microsoft Project-specific local automation and extensions remain unresolved
+desktop compatibility goals. The historical M4 scope decision in #797 is not
+current acceptance evidence. microProject-native local automation and offline
+collaboration are separate. Project Server/PWA/Project Online and Microsoft
+Planner cloud connections remain outside the standalone product goal.
 
 | Surface | Current source state | Status/owner | Source/applicability and evidence |
 |---|---|---|---|
 | Microsoft Project VBA/macros and macro-facing Project object model | No Microsoft Project-compatible desktop VBA runtime or macro object model is exposed in the current UI/source scan. | MISSING; #1166 | The current repository scope leaves these local desktop features unresolved; see S40. Does not exclude microProject-native APIs. |
-| Microsoft Project COM automation/add-ins, VSTO, local Office task-pane add-ins | No Microsoft Project COM automation/add-in bridge or Office add-in host is present in the current Java desktop implementation. | EXCLUDED; #797 | Explicit user scope decision 2026-10-12; Microsoft edition not applicable. |
+| Microsoft Project COM automation/add-ins, VSTO, local Office task-pane add-ins | No Microsoft Project COM automation/add-in bridge or Office add-in host is present in the current Java desktop implementation. | MISSING; #1166 (audit), #797 (historical) | S40 documents desktop client extensibility; exact later-edition support and compatible implementation remain unverified. Not a connected-service exclusion. |
 | Project Server / PWA / Project Online cloud connection | Desktop application has project-file/local collaboration flows; no Microsoft server connection workflow was found in this audit. | EXCLUDED; #792 | Explicit standalone desktop scope; no client or dependency should be added. |
 | Microsoft Planner linking / cloud account | Backstage omits Share/Account and no cloud-linking action is in the standard ribbon catalog. | EXCLUDED; #792 | Explicit standalone desktop scope. GNOME Planner file exchange is a separate in-scope file row above; Microsoft Planner cloud service is not. |
 
@@ -288,9 +290,9 @@ and internal-API compatibility is not required.
 ## Project-file persistence boundary
 
 MPO is the primary native project format and the required save/reload target for
-new project features and MSP command acceptance. MPO must continue reading
-existing files; new optional, versioned MPO metadata may carry new feature
-state.
+new project features and MSP command acceptance. Open supported older MPO
+files without rewriting them; explicit native saves write the latest supported
+MPO format. Optional, versioned MPO metadata may carry new feature state.
 
 POD's serialized schema is frozen. Do not add serialized fields, record
 components, alter class descriptors, or otherwise change its format. New
@@ -329,12 +331,14 @@ read/write/native/frozen format direction. Microsoft support pages record the
 editions in their current “Applies to” metadata; publication/build dates are
 unknown where the pages omit them. Unobserved versions and incomplete test or
 fixture provenance are not reported as passes. For exact source pages, use
-IDs S1–S39; specification-only rows cite their governing product contract and
+IDs S1–S41; specification-only rows cite their governing product contract and
 do not claim Microsoft edition applicability. The #769 Inactivate status is now
 reconciled with the Task ribbon, shared mutation service, and Windows smoke
-evidence; broader acceptance remains open under #794. MPP write remains explicitly
-excluded. Respect Links and the two sort inventories have current
-implementation/test evidence, but their broader #794 work remains open.
+evidence; the broader ribbon audits remain open under #769 and #1166.
+MPP write was excluded from the historical #796 scope, is unsupported today,
+and remains pending under [#2187](https://github.com/tetsuji16/microProject/issues/2187).
+Respect Links and the two sort inventories have implementation/test evidence,
+but their broader #794 work remains open.
 Project Online Desktop Client in old issue wording means the standalone
 desktop application; connected Project Online services remain excluded.
 

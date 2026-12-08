@@ -24,6 +24,7 @@
 package com.microproject.session;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -36,6 +37,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -62,6 +64,7 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 
 public class LocalSession extends AbstractSession{
 	private static final Logger logger = Logger.getLogger(LocalSession.class.getName());
@@ -341,6 +344,9 @@ public class LocalSession extends AbstractSession{
     			opt.setImporter(MICROSOFT_PROJECT_IMPORTER);
     		}
     	}
+		final String selectedFile = resolvedFileName;
+		final boolean fileBacked = opt.getFileInputStream() == null;
+		AtomicReference<OpenProjectFileIdentity> loadedIdentity = new AtomicReference<>();
 	    final Job job=new Job(jobQueue,"loadProject","Loading...",true);
 		job.setQueueAdmissionKey(projectLoadAdmissionKey(resolvedFileName, opt.getId()));
 		setCancelMonitorClosure(job);
@@ -351,7 +357,21 @@ public class LocalSession extends AbstractSession{
 	    	importer.setResourceMapping(opt.getResourceMapping());
 	    	importer.setProjectFactory(ProjectFactory.getInstance());//used?
 	    	importer.setJobQueue(jobQueue);
-	        
+
+			if (fileBacked) job.addRunnable(new JobRunnable("LocalAccess: verify local read target") {
+				@Override
+				public Object run() throws IOException {
+					OpenProjectFileIdentity actual = OpenProjectFileIdentity.capture(selectedFile);
+					OpenProjectFileIdentity requested = opt.getRequestedFileIdentity();
+					if (requested != null && !requested.equals(actual))
+						throw changedReadTarget();
+					loadedIdentity.set(actual);
+					if (actual != null)
+						importer.setVerifiedFileReadPath(actual.path());
+					return null;
+				}
+			});
+
 	        job.addSwingRunnable(new JobRunnable("LocalAccess: loadProject.begin",1.0f){
 	    		public Object run() throws Exception{
 	    			ResourcePool resourcePool=null;
@@ -376,6 +396,23 @@ public class LocalSession extends AbstractSession{
 	    	    		setProgress(1.0f);
 	    	    		return null;
 	    	    	}
+				OpenProjectFileIdentity identity = loadedIdentity.get();
+				if (fileBacked && identity != null && !identity.equals(OpenProjectFileIdentity.capture(selectedFile))) {
+					// Do not publish a model whose chosen filename changed while it was read.
+					// Dispose any extracted embedded MPO projects since no frame will own them.
+					IOException changed = changedReadTarget();
+					var artifacts = PORT_REGISTRY.artifactLifecycle(opt.getImporter());
+					if (artifacts != null) {
+						try {
+							artifacts.close(project);
+						} catch (RuntimeException cleanupFailure) {
+							changed.addSuppressed(cleanupFailure);
+						}
+					}
+					throw changed;
+				}
+				project.setOpenedFileIdentity(opt.shouldBindOpenedFileIdentity() ? identity : null,
+					opt.getSelectedSidecarIdentity());
 				project.setFileName(opt.getFileName()); //overrides project name
 				// The importer keeps the file's embedded project ID.  Local files need
 				// their canonical-path ID instead, otherwise two separately opened MPO
@@ -430,6 +467,10 @@ public class LocalSession extends AbstractSession{
 		return projectId > 0L ? "local-project-load:id:" + projectId : null;
 	}
 
+	private static IOException changedReadTarget() {
+		return new IOException(Messages.getString("Message.openLocalProjectPathChanged"));
+	}
+
 	/** Resolves symlinks and junctions for queue admission; callers run this off the EDT. */
 	public static String resolveProjectLoadAdmissionKey(String fileName, long projectId) {
 		if (fileName == null || fileName.isBlank())
@@ -447,9 +488,16 @@ public class LocalSession extends AbstractSession{
 				pathIdentity = path.toAbsolutePath().normalize().toString();
 			}
 		}
-		if (File.separatorChar == '\\' || windowsDrivePath)
-			pathIdentity = pathIdentity.toLowerCase(Locale.ROOT);
-		return "local-project-load:path:" + pathIdentity;
+		return canonicalProjectLoadAdmissionKey(pathIdentity, File.separatorChar == '\\' || windowsDrivePath);
+	}
+
+	/** A verified standalone request retains its path identity until the job runs. */
+	public static String capturedProjectLoadAdmissionKey(OpenProjectFileIdentity identity) {
+		return canonicalProjectLoadAdmissionKey(identity.path().toString(), File.separatorChar == '\\');
+	}
+
+	private static String canonicalProjectLoadAdmissionKey(String path, boolean windowsPath) {
+		return "local-project-load:path:" + (windowsPath ? path.toLowerCase(Locale.ROOT) : path);
 	}
 
     
@@ -495,6 +543,7 @@ public class LocalSession extends AbstractSession{
 			}
 			final String fileName=fileN;
 			if (fileName==null) continue;
+			final boolean explicitSaveAs = opt.isSaveAs() && i == 0;
 			
 			//claur saving mpp as pod was selecting xml exporter
 			if (FileHelper.isPodFile(fileName)){ //$NON-NLS-1$
@@ -527,9 +576,33 @@ public class LocalSession extends AbstractSession{
 				public Object run() throws Exception{
 					if (!opt.isRecoverySnapshot() && !opt.isExportOnly()) {
 						// An edit made after the export committed stays unsaved.
+						boolean nativeSave = FileHelper.isMpoFile(fileName);
+						boolean bindsFile = explicitSaveAs || !fileName.equals(project.getFileName());
 						boolean saved = importer.confirmSavedState();
-						project.setFileName(fileName);
-						if (saved) project.markSaved();
+						// Resolve the committed destination before the atomic dirty-state acknowledgment.
+						// A change made during path I/O must still be seen by that final model check.
+						OpenProjectFileIdentity acceptedIdentity = saved && bindsFile
+							? OpenProjectFileIdentity.capture(fileName) : null;
+						if (saved && nativeSave && bindsFile && acceptedIdentity == null)
+							saved = false; // The new native binding cannot safely be acknowledged.
+						if (!nativeSave) project.setFileName(fileName);
+						if (saved) saved = importer.markSavedAfterConfirmation(project);
+						if (!saved && (nativeSave || opt.requiresCurrentRevisionForClose())) {
+							project.setDirty(true);
+							if (opt.requiresCurrentRevisionForClose()) {
+								cancelUnconfirmedClose(getJob());
+							} else {
+								getJob().cancel();
+								if (opt.getUnconfirmedSave() != null) opt.getUnconfirmedSave().accept(project);
+								Alert.warn(Messages.getString("Message.saveRevisionNotConfirmed"));
+							}
+							return null;
+						}
+						if (nativeSave) project.setFileName(fileName);
+						if (saved && bindsFile)
+							project.setOpenedFileIdentity(acceptedIdentity);
+						if (nativeSave && opt.getConfirmedNativeSave() != null)
+							opt.getConfirmedNativeSave().accept(project, importer.getCommittedNativeArchive());
 					}
 					if (opt.getPostSaving()!=null) opt.getPostSaving().accept(project);
 	    	    	return null;
@@ -553,6 +626,12 @@ public class LocalSession extends AbstractSession{
 		});
     	return job;
      }
+
+	/** Called on the EDT before any destructive close steps, including in a composite quit job. */
+	public static void cancelUnconfirmedClose(Job job) {
+		job.cancel();
+		Alert.warn(Messages.getString("Message.closeSaveRevisionNotConfirmed"));
+	}
 
 	private void logSaveFailure(String fileName, boolean recoverySnapshot, Exception failure) {
 		String operation = recoverySnapshot ? "Automatic recovery snapshot save failed" : "Project save failed";
@@ -595,16 +674,28 @@ public class LocalSession extends AbstractSession{
 		if (!file.isFile())
 			return -1L;
 		try {
-			String canonicalPath = file.getCanonicalPath();
-			long id = localProjectId(canonicalPath);
-			synchronized (descriptorFiles) {
-				descriptorFiles.put(Long.valueOf(id), canonicalPath);
-			}
-			return id;
+			return registerCanonicalProjectPath(file.getCanonicalPath());
 		} catch (Exception e) {
 			logger.log(Level.WARNING, "Failed to register local project file " + fileName, e);
 			return -1L;
 		}
+	}
+
+	/** Standalone Open already verified the target; validate the selected format, not the target suffix. */
+	public long registerProjectFile(String selectedFileName, OpenProjectFileIdentity identity) {
+		if (identity == null)
+			return registerProjectFile(selectedFileName);
+		if (selectedFileName == null || !FileHelper.isFileNameAllowed(selectedFileName, false))
+			return -1L;
+		return registerCanonicalProjectPath(identity.path().toString());
+	}
+
+	private long registerCanonicalProjectPath(String canonicalPath) {
+		long id = localProjectId(canonicalPath);
+		synchronized (descriptorFiles) {
+			descriptorFiles.put(Long.valueOf(id), canonicalPath);
+		}
+		return id;
 	}
 
 	private static long localProjectId(String canonicalPath) {

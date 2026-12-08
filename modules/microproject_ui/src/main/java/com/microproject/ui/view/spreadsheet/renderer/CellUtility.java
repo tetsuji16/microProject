@@ -24,11 +24,16 @@
 package com.microproject.ui.view.spreadsheet.renderer;
 
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Graphics;
+import java.awt.Insets;
 
 import javax.swing.JComponent;
 import javax.swing.JTable;
+import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.view.configuration.CellFormat;
@@ -41,6 +46,18 @@ import com.microproject.ui.view.style.CellStyleRendering;
  */
 public class CellUtility {
 	public static void setAppearance(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column, JComponent component){
+		setAppearance(table, isSelected, hasFocus, row, column, component, false);
+	}
+
+	/** The editor keeps its normal border; only wrapped body renderers reserve stable layout space. */
+	static void setRendererAppearance(JTable table, boolean isSelected, boolean hasFocus,
+			int row, int column, JComponent component) {
+		boolean wraps = table.getColumnModel() instanceof SpreadSheetColumnModel columns && columns.isCellWrap(column);
+		setAppearance(table, isSelected, hasFocus, row, column, component, wraps);
+	}
+
+	private static void setAppearance(JTable table, boolean isSelected, boolean hasFocus,
+			int row, int column, JComponent component, boolean wrappedRenderer) {
 		CommonSpreadSheetModel model = (CommonSpreadSheetModel) table.getModel();
 		GraphicNode node = model.getNode(row);
 		CellFormat cellFormat=model.getCellProperties(node);
@@ -76,7 +93,53 @@ public class CellUtility {
 		// name cells), whose own surface hides the table's native grid line.
 		// Applying the overlay here — after any renderer-internal border — is the
 		// single canonical place; do not re-wrap in individual renderers.
-		setBorderWithRowGrid(table, component, baseBorder);
+		if (wrappedRenderer) {
+			Border visibleBorder = withRowGridOverlay(table, baseBorder);
+			component.setBorder(wrappedLayoutBorder(component, visibleBorder));
+		} else {
+			setBorderWithRowGrid(table, component, baseBorder);
+		}
+	}
+
+	/**
+	 * Keep paint and measurement on the same selection-independent padding.
+	 * The active stroke and row-grid separator still paint their original border.
+	 * Reserve the stroke even with a theme that specifies no ordinary padding.
+	 */
+	static Border wrappedLayoutBorder(JComponent component, Border visibleBorder) {
+		Insets normal = FlatUiSupport.tableCellBorder().getBorderInsets(component);
+		Insets outline = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(component);
+		Insets layout = new Insets(Math.max(normal.top, outline.top), Math.max(normal.left, outline.left),
+			Math.max(normal.bottom, outline.bottom), Math.max(normal.right, outline.right));
+		if (layout.equals(visibleBorder.getBorderInsets(component))) return visibleBorder;
+		return new WrappedLayoutBorder(visibleBorder, layout);
+	}
+
+	private static final class WrappedLayoutBorder extends AbstractBorder {
+		private static final long serialVersionUID = 1L;
+		private final Border painter;
+		private final Insets layout;
+
+		private WrappedLayoutBorder(Border painter, Insets layout) {
+			this.painter = painter;
+			this.layout = layout;
+		}
+
+		@Override
+		public Insets getBorderInsets(Component component, Insets reuse) {
+			reuse.set(layout.top, layout.left, layout.bottom, layout.right);
+			return reuse;
+		}
+
+		@Override
+		public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+			painter.paintBorder(component, graphics, x, y, width, height);
+		}
+
+		@Override
+		public boolean isBorderOpaque() {
+			return painter.isBorderOpaque();
+		}
 	}
 
 	/**
