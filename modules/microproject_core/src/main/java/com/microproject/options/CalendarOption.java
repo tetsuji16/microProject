@@ -39,7 +39,7 @@ public class CalendarOption implements java.io.Serializable{
 	 */
 	private static final long serialVersionUID = -6714103946319228798L;
 	private static CalendarOption instance = null;
-	private static CalendarOption defaultInstance = null;
+	private static volatile CalendarOption defaultInstance = null;
 	private boolean showTimeInDates = false;
 	
 	public final boolean isAddedCalendarTimeIsNonStop() {
@@ -78,6 +78,11 @@ public class CalendarOption implements java.io.Serializable{
 			defaultInstance = new CalendarOption();
 		return defaultInstance;
 	}
+	/** Replaces session defaults without mutating projects that still refer to the old option. */
+	public static void setDefaultInstance(CalendarOption option) {
+		defaultInstance = java.util.Objects.requireNonNull(option);
+	}
+
 	// allow setting of options so that default options can be toggled on and off for import export
 	public static final void setInstance(CalendarOption instance) {
 		CalendarOption.instance = instance;
