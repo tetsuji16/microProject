@@ -348,23 +348,28 @@ public class AssignmentService {
 						long share = replacementWorkShare(sourceRemainingWork, replacements.size(), index);
 						if (preserveAllocations) replacement.setPlannedWorkForResourceHandover(share);
 						else replacement.setWork(share, null);
-					} else if (preserveAllocations) {
-						// A short allocation can have larger units than its peer on the same task.
-						// Reusing those units with the whole task span would multiply its planned work.
-						replacement.adjustRemainingDuration(sourceRemainingDuration, false);
-						if (replacement.getWorkContourTypeKind() != sourcePlannedContour)
-							replacement.setWorkContourTypeKind(sourcePlannedContour);
+					} else {
+						// No actual work: give the replacement the source's planned work.
+						if (preserveAllocations) {
+							// A short allocation can have larger units than its peer on the same task.
+							// Reusing those units with the whole task span would multiply its planned work.
+							replacement.adjustRemainingDuration(sourceRemainingDuration, false);
+							if (replacement.getWorkContourTypeKind() != sourcePlannedContour)
+								replacement.setWorkContourTypeKind(sourcePlannedContour);
+						} else {
+							replacement.setWork(sourceRemainingWork, null);
+						}
 					}
 					created.add(replacement);
-				}
-				if (sourceHasActualWork) {
+					}
+					if (sourceHasActualWork) {
 					if (preserveAllocations) {
 						source.retainOnlyRecordedWorkForResourceMove();
 					} else {
-						// Keep the ordinary Replace contract unchanged for other callers.
-						source.setWork(sourceActualWork, null);
+						// Fix #2212: avoid Infinity units bug for fixed-duration tasks.
+						source.retainOnlyRecordedWorkForResourceMove();
 					}
-				}
+					}
 				if (undo)
 					batchUpdate.queueAssignmentDetailAfter(detailBefore.keySet());
 			} finally {
