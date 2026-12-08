@@ -157,6 +157,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonTaskUsageDetail / RibbonResourceUsageDetail | 詳細使用状況を表示 | 詳細ビューが表示される |
 | RibbonNoTextNoSubWindow | サブウィンドウ表示を切り替える | 表示モードが切り替わる |
 | RibbonDetails | 詳細ペインを表示／非表示 | 下部ビューの表示状態が切り替わる |
+| RibbonTaskForm | ガントの異なるタスク行を選び、タスク フォームを表示 | 下部の読み取り専用フォームが選択中の行に追従し、リソースシートではフォームを表示しない |
 | RibbonArrangeAll | 全ウィンドウを整列 | 開いているプロジェクトが整列される |
 | RibbonSwitchWindows | 開いているプロジェクトの一覧から切り替え | 選んだプロジェクトのウィンドウが前面になる |
 | RibbonTeamPlanner | チームプランナーを表示 | チームプランナー画面が表示される |
