@@ -184,6 +184,66 @@ class MarkedMilestoneWorkRoundTripTest {
 		assertEquals(0L, assignment(reloaded).getStop(), "a contradictory explicit amount does not validate the old stop");
 	}
 
+	@Test
+	void nativeProjectKeepsItsPreciseFixedMaterialAndItsMarkedWorkInTheSameArchive() throws Exception {
+		long friday = Instant.parse("2026-06-05T11:00:00Z").toEpochMilli();
+		Project source = project(friday, 10 * HOUR, 8_001L, 0.5D);
+		NormalTask staffed = (NormalTask) source.createLocalTaskNode(null).getImpl();
+		staffed.setName("Material receiver");
+		staffed.setDuration(2 * HOUR);
+		var material = source.getResourcePool().newResourceInstance();
+		material.setName("Precise consumable");
+		material.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.MATERIAL);
+		material.setMaterialLabel("kg");
+		double quantity = 2.123456789D;
+		AssignmentService.getInstance().newAssignments(java.util.List.of(staffed), java.util.List.of(material),
+			quantity, 0L, this, false);
+		var held = assignment(staffed);
+		var rate = (com.microproject.model.costing.CostRate)
+			material.getCostRateTable(com.microproject.model.costing.CostRateIndex.Kind.B).newValueObject(friday - HOUR);
+		double price = 9.7554321D;
+		rate.setStandardRate(new com.microproject.datatype.Rate(price, com.microproject.datatype.TimeUnit.NON_TEMPORAL));
+		rate.setCostPerUse(1.123456789D);
+		held.setCostRateIndex(com.microproject.model.costing.CostRateIndex.Kind.B);
+		source.recalculate();
+
+		var expectedMilestone = milestoneValues(task(source));
+		assertEquals(8_001L, expectedMilestone.work());
+		assertEquals(4_000L, expectedMilestone.actual());
+		assertEquals(4_000L, expectedMilestone.remaining());
+		var expectedMaterial = materialValues(source, friday - HOUR);
+		assertEquals("kg", expectedMaterial.label());
+		assertEquals(quantity, expectedMaterial.quantity());
+		assertEquals(price, expectedMaterial.standardRate());
+		assertEquals(1.123456789D, expectedMaterial.costPerUse());
+
+		var first = save(source, Format.MPO, "marked-and-material");
+		Project reopened = reopen(first, Format.MPO);
+		assertEquals(expectedMilestone, milestoneValues(task(reopened)));
+		assertEquals(expectedMaterial, materialValues(reopened, friday - HOUR));
+		Project twice = reopen(save(reopened, Format.MPO, "marked-and-material-resaved"), Format.MPO);
+		assertEquals(expectedMilestone, milestoneValues(task(twice)));
+		assertEquals(expectedMaterial, materialValues(twice, friday - HOUR));
+	}
+
+	private static MaterialValues materialValues(Project project, long effective) {
+		NormalTask staffed = project.getTaskList().stream().filter(candidate -> "Material receiver".equals(candidate.getName()))
+			.map(NormalTask.class::cast).findFirst().orElseThrow();
+		var a = assignment(staffed);
+		var owner = a.getResource();
+		assertFalse(a.isTemporal());
+		assertEquals(com.microproject.model.resource.ResourceType.Kind.MATERIAL, owner.getResourceTypeKind());
+		assertEquals(com.microproject.model.costing.CostRateIndex.Kind.B, a.getCostRateIndexKind());
+		var dated = (com.microproject.model.costing.CostRate)
+			owner.getCostRateTable(com.microproject.model.costing.CostRateIndex.Kind.B).findActive(effective);
+		assertEquals(com.microproject.datatype.TimeUnit.NON_TEMPORAL, dated.getStandardRate().getTimeUnit());
+		return new MaterialValues(owner.getMaterialLabel(), a.getUnits(), a.getStart(), a.getEnd(),
+			dated.getStandardRate().getValue(), dated.getCostPerUse(), a.getCost(null));
+	}
+
+	private record MaterialValues(String label, double quantity, long start, long finish, double standardRate,
+		double costPerUse, double assignmentCost) { }
+
 	private static MilestoneValues milestoneValues(NormalTask task) {
 		Assignment a = assignment(task);
 		assertTrue(task.isMarkTaskAsMilestone());
