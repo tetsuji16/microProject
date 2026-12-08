@@ -182,6 +182,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonLayout | レイアウトを変更する | レイアウト変更後も操作可能 |
 | RibbonInsertColumn | 選択列の前に列を挿入する | 選んだフィールドの列が挿入される |
 | RibbonAlignLeft / RibbonAlignCenter / RibbonAlignRight | 選択列の配置を左／中央／右にする | 列の文字配置が変わり、保存して開き直しても保たれる |
+| RibbonWrapText | ガント チャート／タスク シート／タスク配分状況／リソース シート／リソース配分状況で、長い文字列があるセルを選び、書式 > 列 > 文字列の折り返しを押す | 選択列の本文だけが折り返され、行の高さが広がる。もう一度押すと解除され、オンの状態で MPO を保存して開き直すと設定が残る。 |
 | RibbonColumnSettings (RibbonHideColumn / RibbonFieldSettings) | 列を非表示にする／フィールドの設定を開く | 列が非表示になる／配置と見出し折り返しを変更できる |
 | RibbonCustomFields | カスタムフィールドを開く（列グループ） | カスタムフィールド操作が可能 |
 | RibbonFormatBarStyles (RibbonFormatBar / RibbonBarStylesItem) | 選択タスクのバー書式／バー スタイルを開く | 各ダイアログが開き、結果がガントに反映される |

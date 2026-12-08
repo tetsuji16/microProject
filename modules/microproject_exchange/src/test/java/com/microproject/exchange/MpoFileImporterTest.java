@@ -88,6 +88,215 @@ class MpoFileImporterTest {
 	final OpenedProjectContext opened = new OpenedProjectContext();
 
 	@Test
+	void authoredFlatUnassignedActualsSurviveNativeOpenAndTwoResaves(@org.junit.jupiter.api.io.TempDir Path directory)
+			throws Exception {
+		// Captured from the unmodified native writer (feca38abb5b0) after entering
+		// 50% in the actual Task Sheet. The implicit assignment's 8h is deliberately
+		// different from the task's independent displayed/planned Work of 32h.
+		byte[] original = authoredImplicitActualsFixture();
+		OperationLog log = new OperationLog();
+		OperationLog.DocumentLog previousLog = log.readJsonl(readEntries(original).get("operations/log.jsonl"));
+		assertNativeFlatActuals(loadFromBytes(original)); // stream/typed archive path
+		Path oldest = Files.write(directory.resolve("oldest.mpo"), original);
+		Project model = load(oldest.toFile()); // ordinary file-backed archive path
+		assertNativeFlatActuals(model);
+		assertArrayEquals(original, Files.readAllBytes(oldest), "opening the old file must not rewrite it");
+
+		// Existing-destination saves exercise the detached transaction capture as well as reopen.
+		for (int cycle = 0; cycle < 2; cycle++) {
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setFileName(oldest.toString());
+			writer.setProject(model);
+			writer.exportFile();
+			model = load(oldest.toFile());
+			assertNativeFlatActuals(model);
+			assertEquals(previousLog, log.readJsonl(readEntries(Files.readAllBytes(oldest)).get("operations/log.jsonl")),
+				"restoring already persisted actuals must not author a new operation");
+		}
+	}
+
+	@Test
+	void absentOrConflictingNativeAssignmentActualsAreNotInferredFromTaskPercent() throws Exception {
+		byte[] original = authoredImplicitActualsFixture();
+		Map<String, byte[]> entries = readEntries(original);
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		java.util.regex.Matcher assignment = java.util.regex.Pattern.compile(
+			"<Assignment>\\s*<UID>1</UID>\\s*<TaskUID>14</TaskUID>.*?</Assignment>",
+			java.util.regex.Pattern.DOTALL).matcher(xml);
+		assertTrue(assignment.find(), "old fixture must contain the exact authored implicit row");
+		String row = assignment.group();
+		String declaration = "<ActualWork>PT4H0M0S</ActualWork>";
+		assertTrue(row.contains(declaration));
+		for (String changed : List.of("", "<ActualWork>PT0H0M0S</ActualWork>", "<ActualWork>PT3H0M0S</ActualWork>")) {
+			String changedXml = xml.substring(0, assignment.start()) + row.replace(declaration, changed)
+				+ xml.substring(assignment.end());
+			NormalTask task = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, changedXml)).findByUniqueId(14L);
+			assertEquals(0.5D, task.getPercentComplete(), 1e-9);
+			assertEquals(32L * 3_600_000L, task.getWork(null));
+			assertEquals(0L, ((Assignment) task.getAssignments().get(0)).getActualWork(null),
+				"do not synthesize an actual prefix for an unproven assignment: " + changed);
+		}
+	}
+
+	@Test
+	void nativeFullRateActualPrefixCrossesAWeekendWithADstTransition() throws Exception {
+		long hour = 3_600_000L;
+		Project original = projectForRoundTrip();
+		long friday = java.time.Instant.parse("2030-03-08T08:00:00Z").toEpochMilli();
+		original.setStartDate(friday);
+		NormalTask task = (NormalTask) firstTask(original);
+		task.setDuration(32L * hour);
+		original.recalculate();
+		assignPositiveUniqueIds(original);
+		task.saveCurrentToSnapshot(Integer.valueOf(Snapshottable.BASELINE));
+		long baselineStart = task.getBaselineStart(Snapshottable.BASELINE);
+		long baselineFinish = task.getBaselineFinish(Snapshottable.BASELINE);
+		long baselineDuration = task.getBaselineDuration(Snapshottable.BASELINE);
+		assertEquals(32L * hour, com.microproject.datatype.Duration.millis(baselineDuration));
+		task.setPercentComplete(0.5D);
+		Assignment authored = (Assignment) task.getAssignments().get(0);
+		long monday = java.time.Instant.parse("2030-03-11T17:00:00Z").toEpochMilli();
+		assertEquals(1D, authored.getUnits());
+		assertEquals(32L * hour, authored.getWork(null));
+		assertEquals(16L * hour, authored.getActualWork(null));
+		assertEquals(monday, authored.getStop());
+		task.setImportedPercentComplete(0.625D);
+		task.setImportedPercentWorkComplete(0.37D);
+
+		Project loaded = loadFromBytes(saveProjectBytes(original));
+		NormalTask reopened = (NormalTask) loaded.findByUniqueId(task.getUniqueId());
+		Assignment restored = (Assignment) reopened.getAssignments().get(0);
+		assertEquals(1D, restored.getUnits());
+		assertEquals(32L * hour, restored.getWork(null));
+		assertEquals(16L * hour, restored.getActualWork(null));
+		assertEquals(16L * hour, restored.getRemainingWork(null));
+		assertEquals(monday, restored.getStop());
+		assertEquals(32L * hour, reopened.getWork(null));
+		assertEquals(0.625D, reopened.getImportedPercentCompleteOverride(), 1e-9);
+		assertEquals(0.37D, reopened.getPercentWorkComplete(), 1e-9);
+		assertEquals(baselineStart, reopened.getBaselineStart(Snapshottable.BASELINE));
+		assertEquals(baselineFinish, reopened.getBaselineFinish(Snapshottable.BASELINE));
+		assertEquals(com.microproject.datatype.Duration.millis(baselineDuration),
+			com.microproject.datatype.Duration.millis(reopened.getBaselineDuration(Snapshottable.BASELINE)));
+	}
+
+	@Test
+	void nativeImplicitActualsRemainCompleteAtOneHundredPercent() throws Exception {
+		long hour = 3_600_000L;
+		Project original = projectForRoundTrip();
+		original.setStartDate(java.time.Instant.parse("2030-03-08T08:00:00Z").toEpochMilli());
+		NormalTask task = (NormalTask) firstTask(original);
+		task.setDuration(32L * hour);
+		original.recalculate();
+		assignPositiveUniqueIds(original);
+		task.setPercentComplete(1D);
+		Assignment authored = (Assignment) task.getAssignments().get(0);
+		assertEquals(32L * hour, authored.getActualWork(null));
+		assertEquals(0L, authored.getRemainingWork(null));
+		long finish = authored.getActualFinish();
+		assertEquals(task.getEnd(), finish);
+
+		byte[] archived = saveProjectBytes(original);
+		Project reopened = loadFromBytes(archived);
+		NormalTask restoredTask = (NormalTask) reopened.findByUniqueId(task.getUniqueId());
+		Assignment restored = (Assignment) restoredTask.getAssignments().get(0);
+		assertEquals(32L * hour, restored.getActualWork(null));
+		assertEquals(0L, restored.getRemainingWork(null));
+		assertEquals(1D, restored.getPercentComplete());
+		assertEquals(finish, restored.getActualFinish());
+		assertEquals(finish, restored.getStop());
+
+		Map<String, byte[]> entries = readEntries(archived);
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		java.util.regex.Matcher assignment = java.util.regex.Pattern.compile(
+			"<Assignment>.*?</Assignment>", java.util.regex.Pattern.DOTALL).matcher(xml);
+		assertTrue(assignment.find());
+		String row = assignment.group();
+		assertTrue(row.contains("<ActualFinish>"));
+		String noAssignmentFinish = xml.substring(0, assignment.start())
+			+ row.replaceFirst("<ActualFinish>[^<]+</ActualFinish>", "") + xml.substring(assignment.end());
+		NormalTask unproven = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, noAssignmentFinish))
+			.findByUniqueId(task.getUniqueId());
+		assertEquals(1D, unproven.getPercentComplete());
+		assertEquals(0L, ((Assignment) unproven.getAssignments().get(0)).getActualWork(null),
+			"a 100% display and Work == ActualWork do not alone prove the assignment's actual finish");
+
+		String onlyMatchingActualFinishes = xml.replaceFirst("<Stop>[^<]+</Stop>", "");
+		assertNotEquals(xml, onlyMatchingActualFinishes);
+		NormalTask proven = (NormalTask) loadFromBytes(nativeFixtureWithContent(entries, onlyMatchingActualFinishes))
+			.findByUniqueId(task.getUniqueId());
+		assertEquals(32L * hour, ((Assignment) proven.getAssignments().get(0)).getActualWork(null));
+	}
+
+	@Test
+	void detachedNativeMergeKeepsActualPrefixWhenAnotherEditorRenamesATask(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Path shared = Files.write(directory.resolve("shared.mpo"), authoredImplicitActualsFixture());
+		Project local = load(shared.toFile());
+		Project remote = load(shared.toFile());
+		String remoteName = "Updated in a second editor";
+		String localNote = "Independent local note";
+		remote.findByUniqueId(22L).setName(remoteName);
+		local.findByUniqueId(14L).setNotes(localNote);
+
+		MpoFileImporter remoteWriter = new MpoFileImporter();
+		remoteWriter.setFileName(shared.toString());
+		remoteWriter.setProject(remote);
+		remoteWriter.exportFile();
+		MpoFileImporter localWriter = new MpoFileImporter();
+		localWriter.setFileName(shared.toString());
+		localWriter.setProject(local);
+		localWriter.exportFile();
+
+		Project merged = load(shared.toFile());
+		assertNativeFlatActuals(merged);
+		assertEquals(remoteName, merged.findByUniqueId(22L).getName());
+		assertEquals(localNote, merged.findByUniqueId(14L).getNotes());
+		assertNativeFlatActuals(local);
+	}
+
+	private static byte[] nativeFixtureWithContent(Map<String, byte[]> entries, String xml) throws IOException {
+		byte[] content = xml.getBytes(StandardCharsets.UTF_8);
+		entries.put(MpoFileImporter.PROJECT_ENTRY, content);
+		updateManifestChecksum(entries, MpoFileImporter.PROJECT_ENTRY, content);
+		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8)
+			.replaceFirst("projectSha256=\"[0-9a-f]+\"", "projectSha256=\"" + sha256(content) + "\"");
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.getBytes(StandardCharsets.UTF_8));
+		return zip(entries).toByteArray();
+	}
+
+	private byte[] authoredImplicitActualsFixture() throws IOException {
+		try (InputStream input = getClass().getResourceAsStream("legacy/native-unassigned-actuals-before-2230.mpo")) {
+			assertNotNull(input);
+			return input.readAllBytes();
+		}
+	}
+
+	private static void assertNativeFlatActuals(Project model) {
+		long hour = 3_600_000L;
+		NormalTask implicit = (NormalTask) model.findByUniqueId(14L);
+		Assignment defaultAssignment = (Assignment) implicit.getAssignments().get(0);
+		assertFalse(implicit.hasRealAssignments());
+		assertEquals(32L * hour, implicit.getWork(null));
+		assertEquals(0.5D, implicit.getImportedPercentCompleteOverride(), 1e-9);
+		assertEquals(0.13D, implicit.getPercentWorkComplete(), 1e-9);
+		assertEquals(java.time.Instant.parse("2030-03-04T08:00:00Z").toEpochMilli(), implicit.getActualStart());
+		assertEquals(8L * hour, defaultAssignment.getWork(null));
+		assertEquals(4L * hour, defaultAssignment.getActualWork(null));
+		assertEquals(4L * hour, defaultAssignment.getRemainingWork(null));
+		assertEquals(0.5D, defaultAssignment.getPercentComplete(), 1e-9);
+		assertEquals(java.time.Instant.parse("2030-03-05T17:00:00Z").toEpochMilli(), defaultAssignment.getStop());
+
+		NormalTask importedDisplayOnly = (NormalTask) model.findByUniqueId(18L);
+		assertEquals(0.5D, importedDisplayOnly.getPercentComplete(), 1e-9);
+		assertEquals(0L, ((Assignment) importedDisplayOnly.getAssignments().get(0)).getActualWork(null));
+		NormalTask assigned = (NormalTask) model.findByUniqueId(22L);
+		assertTrue(assigned.hasRealAssignments());
+		assertEquals(16L * hour, assigned.getActualWork(null));
+		assertEquals(16L * hour, assigned.getRemainingWork(null));
+	}
+
+	@Test
 	void taskSheetDurationEditSurvivesMpoSaveReloadAndRecalculate() throws Exception {
 		Project project = projectForRoundTrip();
 		project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());

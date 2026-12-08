@@ -1205,6 +1205,41 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 
+	/**
+	 * Restores an explicitly saved flat implicit assignment's actual prefix during
+	 * native import. This is hydration, not an edit: restore the saved rate
+	 * and stop together without clearing baseline data or dirtying the task.
+	 */
+	public boolean restoreMpoFlatImplicitActualPrefix(long start, long finish, long stop,
+			long work, long actualWork, double units) {
+		if (!(getTask() instanceof NormalTask task) || getResource() != ResourceImpl.getUnassignedInstance()
+				|| !isLabor() || getWorkContourTypeKind() != ContourTypes.Kind.FLAT
+				|| hasImportedTimephasedWork() || getLevelingSplitState() != null
+				|| getDelay() != 0L || getLevelingDelay() != 0L || detail.getOvertimeWork() != 0L
+				|| getPercentComplete() != 0D || getActualWork(null) != 0L
+				|| start <= 0L || start != getStart() || finish != getEnd()
+				|| stop <= start || stop > finish || !Double.isFinite(units) || units <= 0D
+				|| work <= 0L || actualWork <= 0L || actualWork > work)
+			return false;
+
+		long taskWork = task.getWork(null);
+		AssignmentDetail before = detail;
+		boolean restored = false;
+		try {
+			detail = cloneDetail();
+			detail.setUnits(units);
+			if (getWork(null) != work || getRemainingWork(null) != work || work(start, stop) != actualWork)
+				return false;
+			restored = detail.restoreNativeFlatStop(stop)
+				&& getWork(null) == work && getActualWork(null) == actualWork
+				&& getRemainingWork(null) == work - actualWork && getActualStart() == start
+				&& getStop() == stop && getEnd() == finish && task.getWork(null) == taskWork;
+			return restored;
+		} finally {
+			if (!restored) detail = before;
+		}
+	}
+
 	public void forceUnits(double units) {
 		AssignmentDetail importedProfiles = detail.hasImportedTimephasedWork() ? cloneDetail() : null;
 		long importedActualWork = importedProfiles == null ? 0L : getActualWork(null);
