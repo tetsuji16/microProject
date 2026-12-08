@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -221,6 +222,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	protected transient long lastSavedStart = 0L;
 	protected transient long lastSavedFinish = 0L;
 	protected transient boolean dirty;
+	private transient AssignmentDirtyMarks stagedAssignmentDirty;
 	protected transient long lastSavedParentId = -1L;
 	protected transient long lastSavedPosistion = 0L;
 	protected SummaryEnvelope summaryEnvelope = new SummaryEnvelope();
@@ -2028,7 +2030,37 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	public boolean isDirty() {
 		return dirty ||getStart() != getLastSavedStart() || getEnd() != getLastSavedFinish();
 	}
+	/**
+	 * Defers assignment-side dirty marks while a coordinated model command validates
+	 * its result or restores the old assignment graph. Failed changes do not look
+	 * edited (or send a dirty notification), and saved date snapshots are untouched.
+	 */
+	public final <T> T withStagedAssignmentDirtyMarks(Supplier<T> command) {
+		AssignmentDirtyMarks previous = stagedAssignmentDirty;
+		if (previous != null && previous.thread == Thread.currentThread()) return command.get();
+		AssignmentDirtyMarks staged = new AssignmentDirtyMarks();
+		stagedAssignmentDirty = staged;
+		T result;
+		try {
+			result = command.get();
+		} finally {
+			stagedAssignmentDirty = previous;
+		}
+		if (staged.dirty) setDirty(true);
+		return result;
+	}
+
+	private static final class AssignmentDirtyMarks {
+		private final Thread thread = Thread.currentThread();
+		private boolean dirty;
+	}
+
 	public void setDirty(boolean dirty) {
+		AssignmentDirtyMarks staged = stagedAssignmentDirty;
+		if (dirty && staged != null && staged.thread == Thread.currentThread()) {
+			staged.dirty = true;
+			return;
+		}
 		this.dirty = dirty;
 		if (!dirty){
 			setLastSavedStart(currentSchedule.getStart());

@@ -27,6 +27,7 @@ import java.util.ArrayList;
 
 public class TaskBackup {
 	TaskSnapshotBackup snapshot;
+	Long importedUnassignedWork;
 	ArrayList<TaskSplitInterval> taskSplitIntervals;
 	ArrayList<TaskSplitInterval> manualTaskSplitIntervals;
 	ArrayList<TaskSplitInterval> levelingTaskSplitIntervals;
