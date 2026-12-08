@@ -495,15 +495,20 @@ public class MSPDISerializer {
 		saveProjectOrThrow(project, out, false);
 	}
 
-	private void saveProjectOrThrow(Project project, OutputStream out, boolean preserveZeroUnassignedWork) throws Exception {
+	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
 		ProjectFile data = serializeProject(project);
+		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		if (standaloneMspdi)
+			exportedAssignments.forEach((target, source) -> {
+				if (MspdiSplitWorkProjection.apply(target, source)) splitWork.add(target);
+			});
 		if (job != null) job.setProgress(0.9f);
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
 		writer.write(data, serialized);
 		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray(),
-			preserveZeroUnassignedWork ? zeroUnassignedTaskWorkIds() : Set.of());
+			standaloneMspdi ? zeroUnassignedTaskWorkIds() : Set.of(), splitWork);
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -525,22 +530,23 @@ public class MSPDISerializer {
 		return java.util.Collections.unmodifiableMap(result);
 	}
 
-	private byte[] normalizeMspdiAssignmentData(byte[] xml, Set<String> zeroUnassignedTaskWork) throws Exception {
+	private byte[] normalizeMspdiAssignmentData(byte[] xml, Set<String> zeroUnassignedTaskWork,
+		Set<ResourceAssignment> splitWork) throws Exception {
 		Map<String, Map<Integer, Assignment.BaselineValues>> expected = new java.util.HashMap<>();
-		Set<String> personalContourAssignments = new java.util.HashSet<>();
-		Map<String, List<ExactWorkRow>> personalActualRows = new java.util.HashMap<>();
-		Map<String, List<ExactWorkRow>> personalRemainingRows = new java.util.HashMap<>();
+		Set<String> timedWorkAssignments = new java.util.HashSet<>();
+		Map<String, List<ExactWorkRow>> timedActualRows = new java.util.HashMap<>();
+		Map<String, List<ExactWorkRow>> timedRemainingRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, List<ExactWorkRow>>> baselineWorkRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, List<ExactCostRow>>> baselineCostRows = new java.util.HashMap<>();
 		Map<String, Map<Integer, Double>> taskBaselineFixedCosts = taskBaselineFixedCosts();
 		Map<String, Map<Integer, Double>> taskBaselineTotalCosts = taskBaselineTotalCosts();
 		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet()) {
 			Integer uid = exported.getKey().getUniqueID();
-			if (exported.getValue().getWorkContour().isPersonal()) {
-				if (uid == null || !personalContourAssignments.add(uid.toString()))
+			if (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey())) {
+				if (uid == null || !timedWorkAssignments.add(uid.toString()))
 					throw new IOException("MPXJ did not assign a unique identity to a personal-contour assignment");
-				personalActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
-				personalRemainingRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedRemainingRegularWork()));
+				timedActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
+				timedRemainingRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedRemainingRegularWork()));
 			}
 			Map<Integer, List<ExactWorkRow>> assignmentBaselineRows = new java.util.TreeMap<>();
 			Map<Integer, List<ExactCostRow>> assignmentBaselineCostRows = new java.util.TreeMap<>();
@@ -579,7 +585,7 @@ public class MSPDISerializer {
 			if (expected.put(uid.toString(), zeroWorkSlots) != null)
 				throw new IOException("MPXJ assigned duplicate identities to baseline assignments");
 		}
-		if (expected.isEmpty() && personalContourAssignments.isEmpty() && baselineWorkRows.isEmpty()
+		if (expected.isEmpty() && timedWorkAssignments.isEmpty() && baselineWorkRows.isEmpty()
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
 				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
@@ -590,7 +596,7 @@ public class MSPDISerializer {
 		java.util.Set<String> applied = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineSlots = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineCostSlots = new java.util.HashSet<>();
-		java.util.Set<String> normalizedPersonalContours = new java.util.HashSet<>();
+		java.util.Set<String> normalizedTimedWork = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskFixedCosts = new java.util.HashSet<>();
 		Set<String> normalizedZeroWork = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskTotalCosts = new java.util.HashSet<>();
@@ -630,12 +636,12 @@ public class MSPDISerializer {
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
 			org.w3c.dom.Element assignmentNode = (org.w3c.dom.Element) assignmentNodes.item(index);
 			String uid = childText(assignmentNode, "UID");
-			if (uid != null && personalContourAssignments.contains(uid)) {
-				if (!normalizedPersonalContours.add(uid))
+			if (uid != null && timedWorkAssignments.contains(uid)) {
+				if (!normalizedTimedWork.add(uid))
 					throw new IOException("MSPDI output contains duplicate personal-contour assignment identities");
-				normalizePersonalContourAssignmentScalars(assignmentNode, exportedAssignment(uid));
-				if (!normalizePersonalContourWorkRows(assignmentNode, personalActualRows.get(uid),
-					personalRemainingRows.get(uid)))
+				normalizeTimedAssignmentScalars(assignmentNode, exportedAssignment(uid));
+				if (!normalizeTimedAssignmentWorkRows(assignmentNode, timedActualRows.get(uid),
+					timedRemainingRows.get(uid)))
 					throw new IOException("MSPDI output omitted personal-contour timephased work");
 			}
 			Map<Integer, Assignment.BaselineValues> zeroWorkSlots = uid == null ? null : expected.get(uid);
@@ -648,7 +654,7 @@ public class MSPDISerializer {
 				preserveExplicitZeroBaselineWork(document, assignmentNode, slot);
 			}
 		}
-		if (!normalizedPersonalContours.equals(personalContourAssignments))
+		if (!normalizedTimedWork.equals(timedWorkAssignments))
 			throw new IOException("MSPDI output omitted a personal-contour assignment");
 		if (!applied.equals(expected.keySet()))
 			throw new IOException("MSPDI output omitted an assignment with zero baseline work");
@@ -846,7 +852,7 @@ public class MSPDISerializer {
 		throw new IOException("MSPDI output contains an unknown personal-contour assignment");
 	}
 
-	private static void normalizePersonalContourAssignmentScalars(org.w3c.dom.Element assignmentNode,
+	private static void normalizeTimedAssignmentScalars(org.w3c.dom.Element assignmentNode,
 		Assignment source) throws IOException {
 		setDurationField(assignmentNode, "Work", source.getWork(null));
 		setDurationField(assignmentNode, "ActualWork", source.getActualWork(null));
@@ -877,7 +883,7 @@ public class MSPDISerializer {
 		return List.copyOf(result);
 	}
 
-	private boolean normalizePersonalContourWorkRows(org.w3c.dom.Element assignmentNode,
+	private boolean normalizeTimedAssignmentWorkRows(org.w3c.dom.Element assignmentNode,
 		List<ExactWorkRow> actualRows, List<ExactWorkRow> remainingRows)
 			throws IOException {
 		Map<String, ExactWorkRow> expectedActual = indexWorkRows(actualRows);
