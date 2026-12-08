@@ -19,21 +19,23 @@ coverage blockers and issue review are tracked in
   and accessible UI state.
 - Project-file behavior: microProject's native `.mpo` (MPO) is the authoritative
   project format and default save format; it must preserve project data and read
-  files from earlier supported MPO versions. MPP (`.mpp`) is a separate external
-  Microsoft Project import format; reading remains in scope, while MPP writing
-  is explicitly excluded by the user's 2026-10-12 product decision and MPO is
-  the native save substitute. Project XML is another
-  external interchange format and does not substitute for MPP coverage. POD is
-  a frozen legacy import format: preserve its wire contract and fixed-fixture
-  reads, and add no new POD write behavior.
+  files from earlier supported MPO versions. Opening an older MPO must not
+  rewrite it; an explicit native save writes the latest MPO format supported
+  by this build. MPP (`.mpp`) is a separate Microsoft Project interchange
+  format. Reading is supported within the documented limits; writing is not
+  supported today and standalone feasibility is tracked in [#2187](https://github.com/tetsuji16/microProject/issues/2187).
+  MPP is never the native/default save format. Project XML/MSPDI is a separate
+  interchange format, not MPP written under another extension. POD is a frozen
+  legacy import format: preserve its wire contract and fixed-fixture reads,
+  and add no new POD write behavior.
 - Multi-project, master-project, shared-resource, reporting, and collaboration
   workflows supported by MSP desktop, including local linked projects and
-  offline collaboration. On 2026-10-12 the user explicitly excluded Microsoft
-  Project VBA/macros, the macro-facing Project object model, COM automation,
-  COM/VSTO add-ins, and local Office add-ins from scope. This exclusion does not
-  remove microProject-native local automation/extensions or local/offline
-  collaboration. Unsupported or unassessed in-scope local desktop behavior
-  blocks a complete claim.
+  offline collaboration. Microsoft Project VBA/macros, the macro-facing
+  Project object model, COM automation, COM/VSTO add-ins, and local Office
+  add-ins are unresolved desktop compatibility goals, not connected-service
+  exclusions. microProject-native local automation and offline collaboration
+  are separate contracts. Unsupported or unassessed in-scope local desktop
+  behavior blocks a complete claim.
 - Project Server, Project Web App (PWA), Project Online, Microsoft Planner cloud
   authentication/synchronization/publishing, and other connected-service APIs
   are outside this standalone product goal. Do not add connected-service
