@@ -1820,6 +1820,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageDetailView.init(getTaskNodeModelCache(), true, coord,
 					false,  ACTION_TASK_USAGE_DETAIL,addTransformerInitializationClosure());
+			taskUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageDetailView);
 		}
 		return taskUsageDetailView;
@@ -1831,6 +1832,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageDetailView.init(getResourceNodeModelCache(), false,
 					coord, false, ACTION_RESOURCE_USAGE_DETAIL,addTransformerInitializationClosure());
+			resourceUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageDetailView);
 		}
 		return resourceUsageDetailView;
@@ -2000,6 +2002,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageView.init(getTaskNodeModelCache(), true, coord, true,
 					ACTION_TASK_USAGE,addTransformerInitializationClosure());
+			taskUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageView);
 		}
 		return taskUsageView;
@@ -2011,6 +2014,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageView.init(getResourceNodeModelCache(), false, coord,
 					true, ACTION_RESOURCE_USAGE,addTransformerInitializationClosure());
+			resourceUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageView);
 		}
 		return resourceUsageView;
@@ -2949,9 +2953,8 @@ public class DocumentFrame extends NamedFrame implements
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
 			bottomPaneListener = null;
 		}
-		// Embedded MPOF files are owned by the document lifetime.  Release them
-		// before dropping the model reference so Windows can delete open handles.
-		getGraphicManager().closeProjectArtifacts(project);
+		// Native artifacts survive a view-only rebuild of the same open document.
+		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
 			calendarViewDialog.dispose();
 			calendarViewDialog = null;
@@ -3117,6 +3120,16 @@ public class DocumentFrame extends NamedFrame implements
 		if (view != null)
 			ws.views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
 	}
+	/** Keep the last snapshot if this session never constructs the lazy view. */
+	private void saveDeferredViewWorkspace(Workspace next, String id, BaseView view) {
+		if (view != null) {
+			next.saveViewWorkspace(id, view);
+		} else if (workspace != null && workspace.views != null
+				&& workspace.views.get(id) instanceof WorkspaceSetting prior) {
+			next.views.put(id, prior);
+		}
+	}
+
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
 		ws.projectId = getProject().getUniqueId();
@@ -3125,8 +3138,8 @@ public class DocumentFrame extends NamedFrame implements
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
 		ws.saveViewWorkspace(ACTION_GANTT,ganttView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE_DETAIL,taskUsageDetailView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE_DETAIL,resourceUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE_DETAIL, taskUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE_DETAIL, resourceUsageDetailView);
 		ws.saveViewWorkspace(ACTION_NETWORK,pertView);
 		ws.saveViewWorkspace(ACTION_WBS,wbsView);
 		ws.saveViewWorkspace(ACTION_RBS,rbsView);
@@ -3134,11 +3147,11 @@ public class DocumentFrame extends NamedFrame implements
 		ws.saveViewWorkspace(ACTION_HISTOGRAM,histogramView);
 		ws.saveViewWorkspace(ACTION_RESOURCES,resourceView);
 		ws.saveViewWorkspace(ACTION_PROJECTS,projectView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE,taskUsageView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE,resourceUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
 		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
-		ws.saveViewWorkspace(ACTION_CALENDAR_VIEW,calendarView);
+		saveDeferredViewWorkspace(ws, ACTION_CALENDAR_VIEW, calendarView);
 		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
 		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);
 		return ws;

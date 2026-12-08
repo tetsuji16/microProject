@@ -7,29 +7,56 @@ package com.microproject.ui.frame;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.click;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.text.DateFormat;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.ResourceBundle;
+import java.util.TimeZone;
 
 import javax.swing.AbstractButton;
+import javax.swing.JCheckBox;
 import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
+import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.exchange.mpx.MspImporter;
+import com.microproject.exchange.serialize.MSPDISerializer;
+import com.microproject.field.Field;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.dialog.TimelineDialogBox;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.editor.DateEditor;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -341,6 +368,171 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		});
 		click(robot, screenBounds(ok));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "the option dialog did not close after OK");
+	}
+
+	@Test
+	void timelineChooserAndPictureUseTheSamePlanDatesInEveryZone() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Timeline rendering.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Project project = project();
+		var task = project.getTasks().getFirst();
+		long day = Instant.parse("2030-03-13T00:00:00Z").toEpochMilli();
+		long start = Instant.parse("2030-03-13T08:00:00Z").toEpochMilli();
+		long finish = Instant.parse("2030-03-13T17:00:00Z").toEpochMilli();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+			"task sheet window did not become visible");
+		DocumentFrame document = onEdt(manager::getCurrentFrame);
+		SpreadSheet sheet = onEdt(document::getActiveSpreadSheet);
+		int row = onEdt(() -> sheet.taskNodeToViewRow(project.getTaskModel().search(task)));
+		int startColumn = onEdt(() -> dateColumn(sheet, "Field.start"));
+		Rectangle startCell = onEdt(() -> {
+			Rectangle cell = sheet.getCellRect(row, startColumn, true);
+			sheet.scrollRectToVisible(cell);
+			Point screen = sheet.getLocationOnScreen();
+			cell.translate(screen.x, screen.y);
+			return cell;
+		});
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(40);
+		click(robot, startCell);
+		onEdt(() -> {
+			assertTrue(sheet.editCellAt(row, startColumn, null), "Start cell is not editable");
+			((DateEditor.ExtDateField) sheet.getEditorComponent()).getTextField().setText("2030/03/13");
+			assertTrue(sheet.getCellEditor().stopCellEditing(), "real task-table date editor rejected Start");
+			return null;
+		});
+		assertEquals(start, onEdt(task::getStart), "task table Start must use the project clock");
+		assertEquals(finish, onEdt(task::getEnd), "task table Finish must use the project clock");
+		String inspectorDates = onEdt(() -> {
+			assertRenderedTaskDate(sheet, row, startColumn, task, start);
+			assertRenderedTaskDate(sheet, row, dateColumn(sheet, "Field.finish"), task, finish);
+			document.fixTaskInInspector(task);
+			var inspector = document.getTaskInspectorPanel();
+			assertEquals(task, inspector.getTask());
+			String contents = find(inspector, JTextComponent.class).stream().map(JTextComponent::getText)
+				.collect(java.util.stream.Collectors.joining("\n"));
+			document.showTaskInspector(false);
+			task.setDisplayOnTimeline(true);
+			return contents;
+		});
+		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+		AbstractButton viewTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(viewTab));
+		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab did not open");
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "Timeline did not open");
+		TimelineDialogBox timeline = onEdt(manager::getActiveTimelineDialog);
+		AbstractButton timelineTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
+		click(robot, screenBounds(timelineTab));
+		GuiAcceptanceSupport.await(() -> onEdt(timelineTab::isSelected), "Timeline Format tab did not open");
+		clickCommand(robot, "RibbonTimelineDateRange");
+		confirmDialog(robot, dialog -> {
+			assertTrue(find(dialog, JCheckBox.class).getFirst().isSelected(), "the default range must follow the tasks");
+			find(dialog, JCheckBox.class).getFirst().doClick();
+			var dates = find(dialog, JSpinner.class);
+			((JSpinner.DateEditor) dates.get(0).getEditor()).getTextField().setText("2030-03-13");
+			((JSpinner.DateEditor) dates.get(1).getEditor()).getTextField().setText("2030-05-02");
+		});
+		assertEquals(day, onEdt(() -> timeline.getSettings().getRangeStart()), "typing a start day must store its project midnight");
+		assertEquals(Instant.parse("2030-05-02T00:00:00Z").toEpochMilli(),
+			onEdt(() -> timeline.getSettings().getRangeEnd()), "typing a finish day must store its project midnight");
+
+		onEdt(() -> {
+			TimeZone previousZone = TimeZone.getDefault();
+			try {
+				var settings = timeline.getSettings();
+				settings.setShowToday(false);
+				settings.setCallout(task.getUniqueId(), true);
+				JTable chooser = find(window, JTable.class).stream().filter(JTable::isShowing)
+					.filter(table -> table.getModel().getClass().getSimpleName().equals("TaskChoiceModel"))
+					.findFirst().orElseThrow();
+				DateFormat reference = DateFormat.getDateInstance(DateFormat.SHORT);
+				reference.setTimeZone(TimeZone.getTimeZone("UTC"));
+				int target = chooser.convertRowIndexToView(timeline.allTasks().indexOf(task));
+				assertEquals(reference.format(new Date(start)), chooser.getValueAt(target, 2), "start column");
+				assertEquals(reference.format(new Date(finish)), chooser.getValueAt(target, 3), "finish column");
+				JPanel canvas = find(window, JPanel.class).stream().filter(JPanel::isShowing)
+					.filter(panel -> panel.getClass().getSimpleName().equals("TimelineCanvas")).findFirst().orElseThrow();
+
+				// Isolate the axis endpoints, month ticks and callout dates in the real canvas and copy image.
+				for (int mode = 0; mode < 3; mode++) {
+					settings.setShowDates(false);
+					settings.setShowTimescale(false);
+					settings.setShowTaskDates(false);
+					TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+					int[] hidden = pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL));
+					settings.setShowDates(mode == 0);
+					settings.setShowTimescale(mode == 1);
+					settings.setShowTaskDates(mode == 2);
+					int[] expectedPicture = pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL));
+					int[] expectedCanvas = canvasPixels(canvas);
+					assertFalse(Arrays.equals(hidden, expectedPicture), "date display must paint mode " + mode);
+					TimeZone.setDefault(previousZone);
+					assertArrayEquals(expectedPicture, pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)),
+						"picture date mode " + mode + ", " + previousZone.getID());
+					assertArrayEquals(expectedCanvas, canvasPixels(canvas), "canvas date mode " + mode + ", " + previousZone.getID());
+				}
+			} finally {
+				TimeZone.setDefault(previousZone);
+			}
+			return null;
+		});
+		DateFormat dateTime = DateFormat.getDateTimeInstance();
+		dateTime.setTimeZone(TimeZone.getTimeZone("UTC"));
+		String expectedDates = dateTime.format(new Date(start)) + " – " + dateTime.format(new Date(finish));
+		assertTrue(inspectorDates.contains(expectedDates), "Inspector must display " + expectedDates);
+		assertEquals(start, onEdt(task::getStart));
+		assertEquals(finish, onEdt(task::getEnd));
+		assertPersistedDates(project, task.getName(), start, finish);
+	}
+
+	private static int dateColumn(SpreadSheet sheet, String id) {
+		for (int column = 0; column < sheet.getColumnCount(); column++) {
+			if (sheet.getColumnModel().getColumn(column).getIdentifier() instanceof Field field && field.getId().equals(id))
+				return column;
+		}
+		throw new AssertionError("Missing column " + id);
+	}
+
+	private static void assertRenderedTaskDate(SpreadSheet sheet, int row, int column, Object task, long date) {
+		Field field = (Field) sheet.getColumnModel().getColumn(column).getIdentifier();
+		Component renderer = sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column);
+		assertEquals(field.getFormat(task).format(new Date(date)), ((JLabel) renderer).getText(), field.getId());
+	}
+
+	private static int[] canvasPixels(JPanel canvas) {
+		BufferedImage image = new BufferedImage(canvas.getWidth(), canvas.getHeight(), BufferedImage.TYPE_INT_RGB);
+		var graphics = image.createGraphics();
+		try {
+			canvas.printAll(graphics);
+		} finally {
+			graphics.dispose();
+		}
+		return pixels(image);
+	}
+
+	private static int[] pixels(BufferedImage image) {
+		return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+	}
+
+	private static void assertPersistedDates(Project project, String taskName, long start, long finish) throws Exception {
+		ByteArrayOutputStream mpo = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, mpo), "MPO save rejected the displayed project");
+		Project nativeReload = new MpoFileImporter().loadProject(new ByteArrayInputStream(mpo.toByteArray()));
+		ByteArrayOutputStream xml = new ByteArrayOutputStream();
+		new MSPDISerializer().saveProjectOrThrow(project, xml);
+		Project xmlReload = new MspImporter().importProject(new ByteArrayInputStream(xml.toByteArray()), "xml",
+			(progress, label) -> { });
+		for (Project reloaded : java.util.List.of(nativeReload, xmlReload)) {
+			var restored = reloaded.getTasks().stream().filter(t -> taskName.equals(t.getName())).findFirst().orElseThrow();
+			assertEquals(start, restored.getStart(), "reloaded Start");
+			assertEquals(finish, restored.getEnd(), "reloaded Finish");
+		}
 	}
 
 	private static boolean containsCheckBox(Container container) {

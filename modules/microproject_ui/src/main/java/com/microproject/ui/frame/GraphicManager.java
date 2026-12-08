@@ -179,6 +179,7 @@ import com.microproject.ui.view.chart.ResourceGraphSettings;
 import com.microproject.ui.view.views.ChartView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.PertView;
+import com.microproject.ui.view.network.NetworkBoxAlignment;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.view.views.ProjectsDialog;
@@ -374,14 +375,29 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			frameHolder.setGraphicManager(this);
 		registerForMacOSXEvents();
 	}
+	// The frame manager disposes its views synchronously on the EDT during a rebuild.
+	private boolean retainingProjectArtifactsDuringFrameCleanup;
+
 	public void cleanUp() {
+		cleanUp(false);
+	}
+
+	/** Tears down the old UI while keeping its open Project instances and native artifacts. */
+	void cleanUpForWorkspaceRebuild() {
+		cleanUp(true);
+	}
+
+	private void cleanUp(boolean rebuildingWorkspace) {
 		cleanedUp = true;
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
 		autoRecoveryManager.stop();
-		if (!projectArtifactLifecycleCoordinator.closeAll(LocalSession.MPO_PROJECT_IMPORTER))
+		if (!rebuildingWorkspace && !projectArtifactLifecycleCoordinator.closeAll(LocalSession.MPO_PROJECT_IMPORTER))
 			logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		// This releases the old manager's workspace wrapper, not the extraction
+		// sessions owned by live Projects. The replacement manager can still
+		// resolve those same Projects and their existing files.
 		projectArtifactLifecycleCoordinator.closeWorkspace();
 
 //		On quitting, a sleep interrupted exception (below) is thrown by Substance. Without changing the source
@@ -391,8 +407,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
-		if (frameManager != null)
-			frameManager.cleanUp();
+		if (frameManager != null) {
+			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
+			try {
+				frameManager.cleanUp();
+			} finally {
+				retainingProjectArtifactsDuringFrameCleanup = false;
+			}
+		}
 		// Portfolio events may already be queued on the EDT when a window closes.
 		// Mark this manager inactive before they are delivered; objectChanged()
 		// must never route a later project-open event into an emptied workspace.
@@ -880,6 +902,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project) {
+		initializeCollaboration(project, true);
+	}
+
+	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
 		if (project == null) {
 			return;
 		}
@@ -889,7 +915,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		if (project.getCollaborationSession() != null) {
 			DocumentFrame frame = getFrameForProject(project);
-			if (frame != null && project.getCollaborationWorkspace() != null) {
+			if (restoreSavedWorkspace && frame != null && project.getCollaborationWorkspace() != null) {
 				frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
 				project.setCollaborationWorkspace(null);
 			}
@@ -903,11 +929,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			session.setExternalChangeNoticeHandler(message -> SwingUtilities.invokeLater(() -> Alert.warn(message)));
 			session.setExternalReloadHandler(new CollaborationSession.ExternalProjectReloadHandler() {
 				public void reload(Project changedProject) {
-					SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject));
+					SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject, session));
 				}
 			});
 			project.setCollaborationSession(session);
-			project.setCollaborationWorkspace(session.loadWorkspace());
+			project.setCollaborationWorkspace(restoreSavedWorkspace ? session.loadWorkspace() : null);
 			session.start();
 		} catch (RuntimeException e) {
 			logger.log(java.util.logging.Level.WARNING, "Collaboration could not be initialized for " + fileName, e);
@@ -920,7 +946,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame != null && session.hasWorkspaceConflictNotice()) {
 			frame.statusBar.setMessage(WORKSPACE_CONFLICT_STATUS);
 		}
-		if (frame != null && project.getCollaborationWorkspace() != null) {
+		if (restoreSavedWorkspace && frame != null && project.getCollaborationWorkspace() != null) {
 			frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
 			project.setCollaborationWorkspace(null);
 		}
@@ -947,22 +973,32 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	/** Captures every open document's layout while its frame still exists; a failure never blocks quitting. */
-	private void persistOpenCollaborationWorkspaces() {
-		for (DocumentFrame frame : getOpenDocumentFrames()) {
-			try {
-				persistCollaborationWorkspace(frame.getProject());
-			} catch (RuntimeException e) {
-				logger.log(Level.WARNING, "Workspace could not be saved on quit", e);
-			}
+	private final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
+		@Override public boolean hasUncommittedEdit(Project project) {
+			// A warm rebuild can replace this editor owner while reusing Project.
+			// The old manager may not approve a close for the replacement's UI.
+			if (cleanedUp || frameManager == null || !frameManager.isActive()) return true;
+			DocumentFrame frame = getFrameForProject(project);
+			if (frame == null) return false;
+			SpreadSheet top = frame.getTopSpreadSheet();
+			var lowerView = frame.getActiveBottomView();
+			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
+			return (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
 		}
-	}
+		@Override public WorkspaceSetting captureWorkspace(Project project) {
+			DocumentFrame frame = getFrameForProject(project);
+			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
+		}
+	};
 
 	private void refreshProjectFromExternalFile(Project project) {
-		if (project == null) {
-			return;
-		}
-		CollaborationSession session = project.getCollaborationSession();
+		if (project != null) refreshProjectFromExternalFile(project, project.getCollaborationSession());
+	}
+
+	private void refreshProjectFromExternalFile(Project project, CollaborationSession session) {
+		// A queued reload belongs to the session that requested it, not a newer
+		// session or a same-ID document after a detach/reload.
+		if (project == null || project.getCollaborationSession() != session) return;
 		// The session advanced its detection baseline when it requested this reload.
 		// Every skip below must re-arm it, or the external change is never seen again.
 		if (project.getFileName() == null || !isActiveProject(project)) {
@@ -1030,7 +1066,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private boolean isActiveProject(Project project) {
 		DocumentFrame current = getCurrentFrame();
-		return current != null && project.equals(current.getProject());
+		return current != null && project == current.getProject();
 	}
 
 	private void repaintProject(Project project) {
@@ -2035,6 +2071,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (getActiveNetworkView() != null) getActiveNetworkView().layoutNow();
 			}
 		});
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_LEFT, networkToggle(ACTION_NETWORK_ALIGN_LEFT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.LEFT)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_MIDDLE, networkToggle(ACTION_NETWORK_ALIGN_MIDDLE, view -> view.alignSelectedBoxes(NetworkBoxAlignment.MIDDLE)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_RIGHT, networkToggle(ACTION_NETWORK_ALIGN_RIGHT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.RIGHT)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_TOP, networkToggle(ACTION_NETWORK_ALIGN_TOP, view -> view.alignSelectedBoxes(NetworkBoxAlignment.TOP)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_BOTTOM, networkToggle(ACTION_NETWORK_ALIGN_BOTTOM, view -> view.alignSelectedBoxes(NetworkBoxAlignment.BOTTOM)));
+		actionsMap.addHandler(ACTION_NETWORK_ALIGN_CENTER, networkToggle(ACTION_NETWORK_ALIGN_CENTER, view -> view.alignSelectedBoxes(NetworkBoxAlignment.CENTER)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_PREDECESSORS, ganttFormatAction(ACTION_GFMT_PATH_PREDECESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.PREDECESSORS)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_DRIVING_PREDECESSORS, ganttFormatAction(ACTION_GFMT_PATH_DRIVING_PREDECESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.DRIVING_PREDECESSORS)));
 		actionsMap.addHandler(ACTION_GFMT_PATH_SUCCESSORS, ganttFormatAction(ACTION_GFMT_PATH_SUCCESSORS, view -> view.setTaskPathKind(TaskPathAnalyzer.Kind.SUCCESSORS)));
@@ -3063,9 +3105,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	/** Gridlines of a table view: the sheet has no chart lines, so the dialog only chooses whether the sheet grid shows. */
 	/** A Gantt view keeps its own gridline state (saved in the workspace), so it is set through the view. */
+	/** A UsageDetailView (Task/Resource Usage) keeps its own gridline state (saved in the workspace), so it is set through the view. */
 	static void applySheetGridVisibility(BaseView sheetView, boolean visible) {
 		if (sheetView instanceof GanttView ganttView)
 			ganttView.setSpreadsheetGridVisible(visible);
+		else if (sheetView instanceof UsageDetailView usageDetailView)
+			usageDetailView.setSpreadsheetGridVisible(visible);
 		else
 			sheetView.getSpreadSheet().setGridVisible(visible);
 	}
@@ -4611,7 +4656,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void closeApplication(){
 		addHistory("closeApplication");
 		quitting = true;
-		persistOpenCollaborationWorkspaces();
 //		if (true) {
 //			Frame frame=getFrame();
 //			if (frame!=null)
@@ -4632,7 +4676,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			};
 
 
-			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,true,null);
+			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, true, null, closeView);
 			SessionFactory.getInstance().getLocalSession().schedule(job);
 
 		});
@@ -4774,7 +4818,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Opens one local file and invokes {@code afterLoad} on the EDT after its load
 	 * job has reached a terminal state.  Callers that expand a multiple-file
 	 * chooser selection use this to submit the next file only after the local
-	 * loader has released its single-load critical section.
+	 * loader has released its single-load critical section. False means the
+	 * request was rejected before submission and will not call {@code afterLoad}.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad){
 		return loadLocalDocument(fileName, merge, afterLoad, false);
@@ -4806,11 +4851,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return true;
 			}
 		}
-		Project project;
 		if (fileName==null) {
-			project = projectFactory.createProject();
-
+			return projectFactory.createProject() != null;
 		} else {
+			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
+			if (preflightFailure != null) {
+				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
+				SwingUtilities.invokeLater(() -> Alert.error(message));
+				return false;
+			}
+
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
@@ -4819,20 +4869,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						// completion may publish into a manager that has already been closed.
 						if (frameManager == null)
 							return;
-					setMeAsLastGraphicManager();
-					if (arg0 instanceof Project) {
-						Project loadedProject = (Project)arg0;
-						// The portfolio normally creates the document frame.  Keep the
-						// standalone multi-file path resilient when that notification is
-						// delivered before the frame listener is ready.
-						if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
-							addProjectFrame(loadedProject);
-						initializeCollaboration(loadedProject);
-						if (!merge)
-							MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+					try {
+						setMeAsLastGraphicManager();
+						if (arg0 instanceof Project) {
+							Project loadedProject = (Project)arg0;
+							// The portfolio normally creates the document frame.  Keep the
+							// standalone multi-file path resilient when that notification is
+							// delivered before the frame listener is ready.
+							if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
+								addProjectFrame(loadedProject);
+							initializeCollaboration(loadedProject);
+							if (!merge)
+								MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
+						}
+					} finally {
+						// Even a UI-side publication failure is a terminal open result.
+						if (afterLoad != null)
+							afterLoad.accept(arg0);
 					}
-					if (afterLoad != null)
-						afterLoad.accept(arg0);
 					};
 					if (completionMayFollowFrameSwitch)
 						SwingUtilities.invokeLater(completion);
@@ -4848,18 +4902,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return resourceMappingDialogCoordinator.show(this, getCurrentFrame());
 				}
 			});
-			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
-			if (preflightFailure != null) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
-				SwingUtilities.invokeLater(() -> Alert.error(message));
-				return false;
-			}
-
-			project=projectFactory.openProject(opt);
-
+			// The asynchronous factory returns no Project at submission time.
+			// This result describes admission, not whether the document eventually loaded.
+			projectFactory.openProject(opt);
+			return true;
 		}
-		//showWaitCursor(false);
-		return project != null;
 	}
 
 	protected void saveLocalDocument(String fileName,final boolean saveAs){
@@ -4870,7 +4917,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		}
 		final Project project=frame.getProject();
+		if (projectFactory.warnIfSaveBlockedByClose(project)) return;
 		final CollaborationSession collaborationSession = project.getCollaborationSession();
+		final Runnable requestedNewProject = afterSaveNewProject;
 		SaveOptions opt = com.microproject.application.ProjectDocumentWorkflow.prepareSaveOptions(project, fileName, saveAs, true,
 			collaborationSession,
 			getCollaborationUserKey(),
@@ -4895,6 +4944,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					}
 				}
 
+				public void afterUnconfirmedSave(Project unsavedProject) {
+					if (afterSaveNewProject == requestedNewProject) afterSaveNewProject = null;
+				}
+
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
 					autoRecoveryManager.discard(savedProject);
 					recentProjectStore.recordOpened(savedProject.getFileName());
@@ -4904,9 +4957,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					if (fileNameChanged && savedProject.getCollaborationSession() != null) {
 						savedProject.getCollaborationSession().stop();
 						savedProject.setCollaborationSession(null);
-						initializeCollaboration(savedProject);
 					}
-					if (collaborationEnabled && savedProject.getCollaborationSession() != null) {
+					if (savedProject.getCollaborationSession() == null && getFrameForProject(savedProject) != null) {
+						// The first native save has no session yet. Keep the current view; an
+						// overwritten Save As destination may have a stale per-user workspace.
+						initializeCollaboration(savedProject, false);
+					}
+					if (savedProject.getCollaborationSession() != null) {
 						savedProject.getCollaborationSession().afterSave();
 						persistCollaborationWorkspace(savedProject);
 					}
@@ -4954,21 +5011,29 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	protected void closeProject(Project project){
-		persistCollaborationWorkspace(project);
-		projectFactory.removeProject(project,true,true,true);
+		projectFactory.removeProject(project, true, true, true, closeView);
 	}
 
 	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
 	private void releaseClosedProject(Project project) {
-		autoRecoveryManager.discard(project);
+		Project registered = projectFactory.findFromId(project.getUniqueId());
+		if (registered == null || registered == project) autoRecoveryManager.discard(project);
 		// Subprojects do not always have a DocumentFrame; release their MPOF
 		// extraction ownership at the project-removal boundary as well.
 		closeProjectArtifacts(project);
 	}
 
+	/** A torn-down frame may be immediately rebuilt for the same still-open model. */
+	void closeProjectArtifactsFromFrameCleanup(Project project) {
+		if (!retainingProjectArtifactsDuringFrameCleanup) closeProjectArtifacts(project);
+	}
+
 	void closeProjectArtifacts(Project project) {
-		if (project != null && !projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
-			logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		if (project == null) return;
+		projectFactory.afterAcceptedCloseTransportCleanup(project, () -> {
+			if (!projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
+				logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		});
 	}
 
 	public void openLocalProject(){
@@ -4998,9 +5063,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame existingFrame = findFrameForProjectFile(fileName);
 			if (existingFrame == null) {
 				final int next = current + 1;
-				loadLocalDocument(fileName, false,
-					ignored -> openLocalProjectsSequentially(fileNames, next), true);
-				return;
+				if (loadLocalDocument(fileName, false,
+						ignored -> openLocalProjectsSequentially(fileNames, next), true))
+					return; // Only an admitted request owes us an asynchronous completion.
+				continue;
 			}
 			setCurrentFrame(existingFrame);
 		}
@@ -5169,8 +5235,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * and the existing save routine remain the single save flow.
 	 */
 	boolean saveLocalProject(boolean saveAs, Path initialFolder){
-		if (getCurrentFrame() == null || getCurrentFrame().getProject() == null) return false;
-		Project project=getCurrentFrame().getProject();
+		DocumentFrame origin = getCurrentFrame();
+		Project project = origin == null ? null : origin.getProject();
+		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
 		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
 		if (chooseSaveAs) {
@@ -5181,10 +5249,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} else if (fileName == null) {
 			fileName = SessionFactory.getInstance().getLocalSession().chooseFileName(true, project.getGuessedFileName());
 		}
-		if (fileName!=null) {
-			saveLocalDocument(fileName,chooseSaveAs);
-			return true;
-		}
+		if (fileName == null || !isSameLocalSaveOwner(origin, project, wasRegistered)
+			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		saveLocalDocument(fileName, chooseSaveAs);
+		return true;
+	}
+
+	private boolean isSameLocalSaveOwner(DocumentFrame origin, Project project, boolean wasRegistered) {
+		// An application-modal chooser runs a nested EDT loop. Close or window
+		// activation may replace the frame before the selected path comes back.
+		if (!cleanedUp && getCurrentFrame() == origin && origin.getProject() == project
+			&& (!wasRegistered || projectFactory.findFromId(project.getUniqueId()) == project)) return true;
+		Alert.warn(Messages.getString("Message.saveViewChanged"));
 		return false;
 	}
 
@@ -5215,14 +5291,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public boolean saveMasterAsMpo() {
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		if (project == null || !project.isMaster()) return false;
+		if (project == null || !project.isMaster() || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
 		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
 		suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(suggested);
 		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
 		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
 		String selected = SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
-		if (selected == null || selected.isBlank()) return false;
+		if (selected == null || selected.isBlank() || !isSameLocalSaveOwner(frame, project, wasRegistered)
+			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		if (!selected.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) selected += ".mpo";
 		saveLocalDocument(selected, true);
 		return true;
@@ -6298,6 +6376,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		{ ACTION_USAGE_DETAIL_ACTUAL_COST, "Field.actualCost" }
 	};
 
+	/** Also called on selection changes that do not mutate the document. */
+	public void syncNetworkAlignmentRibbonState() {
+		PertView view = getActiveNetworkView();
+		boolean canAlign = view != null && view.canAlignSelectedBoxes();
+		for (String action : new String[] { ACTION_NETWORK_ALIGN_LEFT, ACTION_NETWORK_ALIGN_MIDDLE,
+				ACTION_NETWORK_ALIGN_RIGHT, ACTION_NETWORK_ALIGN_TOP, ACTION_NETWORK_ALIGN_BOTTOM, ACTION_NETWORK_ALIGN_CENTER }) {
+			getMenuManager().setActionEnabled(action, canAlign);
+		}
+	}
+
 	void syncGanttViewRibbonState() {
 		boolean ganttActive = isActiveGanttView();
 		getMenuManager().setActionEnabled("TaskSplit", ganttActive && canStartSplitOnActiveGantt());
@@ -6311,6 +6399,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GRIDLINES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_SHEET_GRIDLINES, sheetActive || getActiveCalendarDialog() != null);
 		getMenuManager().setActionEnabled(ACTION_NETWORK_LAYOUT_NOW, getActiveNetworkView() != null);
+		syncNetworkAlignmentRibbonState();
 		PertView networkView = getActiveNetworkView();
 		com.microproject.ui.dialog.CalendarViewDialogBox calendarView = getActiveCalendarDialog();
 		for (String action : new String[] { ACTION_NETWORK_BOX_COLLAPSED, ACTION_NETWORK_BOX_FORMAT, ACTION_NETWORK_BOX_STYLES,
@@ -7249,7 +7338,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Captures the close job on the caller's UI/model context without waiting. */
 	private QuitOperation prepareQuitOperation() {
 		quitting = true;
-		persistOpenCollaborationWorkspaces();
 		final Object monitor = new Object();
 		final boolean[] completed = new boolean[]{false};
 
@@ -7263,7 +7351,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 		};
 		final boolean[] closeStatus=new boolean[]{false};
-		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,false,closeStatus);
+		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, false, closeStatus, closeView);
 		// Failure or a late edit skips the exit runnable. Wake the desktop quit
 		// waiter immediately, rather than waiting for its no-response timeout.
 		job.addCompletionRunnable(() -> {

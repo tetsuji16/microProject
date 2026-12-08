@@ -1035,6 +1035,16 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 				setPercentComplete(((double)actualDuration) / d);
 		}
 	}
+	/** Hydrates a verified native actual prefix without changing any task or parent state. */
+	boolean restoreNativeFlatStop(long stop) {
+		long plannedDuration = getDuration();
+		long actualDuration = getEffectiveWorkCalendar().compare(stop, getStart(), false);
+		if (plannedDuration <= 0L || actualDuration <= 0L || actualDuration > plannedDuration)
+			return false;
+		percentComplete = (double) actualDuration / plannedDuration;
+		return true;
+	}
+
 	public long getResume() {
 		long resume = 0;
 		
