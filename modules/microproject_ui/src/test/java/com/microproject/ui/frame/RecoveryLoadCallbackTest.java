@@ -17,7 +17,8 @@ import com.microproject.session.LoadOptions;
 
 class RecoveryLoadCallbackTest {
 	@Test
-	void asynchronousSuccessRestoresIdentityAndCompletesOnce() {
+	void asynchronousSuccessRestoresFilenameButDoesNotBindSnapshotIdentity(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		var entry = new AutoRecoveryStore.Entry(42, "Plan", "original.pod", Instant.now(),
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
@@ -25,19 +26,26 @@ class RecoveryLoadCallbackTest {
 		var initialized = new ArrayList<Project>();
 		GraphicManager.loadRecoveryDocument(entry, "user", options::set, initialized::add, outcomes::add);
 		assertFalse(options.get().isSync());
+		assertFalse(options.get().shouldBindOpenedFileIdentity());
 		assertTrue(outcomes.isEmpty());
 		Project project = Project.getDummy();
 		String oldFileName = project.getFileName();
+		var oldIdentity = project.getOpenedFileIdentity();
+		var snapshot = java.nio.file.Files.createFile(directory.resolve("snapshot.mpo"));
+		project.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(snapshot.toString()));
+		assertNotNull(project.getOpenedFileIdentity());
 		boolean oldDirty = project.isGroupDirty();
 		try {
 			options.get().getEndSwingClosure().accept(project);
 			options.get().getEndSwingClosure().accept(null);
 			assertEquals("original.pod", project.getFileName());
+			assertNull(project.getOpenedFileIdentity());
 			assertTrue(project.isGroupDirty());
 			assertEquals(java.util.List.of(project), initialized);
 			assertEquals(java.util.List.of(true), outcomes);
 		} finally {
 			project.setFileName(oldFileName);
+			project.setOpenedFileIdentity(oldIdentity);
 			project.setGroupDirty(oldDirty);
 		}
 	}

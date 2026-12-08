@@ -231,11 +231,21 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		extractionWorkspaceRoot = root == null ? null : root.toAbsolutePath().normalize();
 	}
 
+	private Path verifiedFileReadPath;
+
+	@Override
+	public void setVerifiedFileReadPath(Path path) {
+		verifiedFileReadPath = path;
+	}
+
 	@Override
 	public void importFile() throws Exception {
+		Path verifiedSource = verifiedFileReadPath;
+		verifiedFileReadPath = null;
 		if (fileInputStream == null) {
 			if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
-			project = finishArchive(readFileArchive(new File(fileName)));
+			File source = verifiedSource == null ? new File(fileName) : verifiedSource.toFile();
+			project = finishArchive(readFileArchive(source));
 		} else {
 			// The stream is supplied by the session/application and remains owned by
 			// that caller.  loadProject(InputStream) follows the same non-closing

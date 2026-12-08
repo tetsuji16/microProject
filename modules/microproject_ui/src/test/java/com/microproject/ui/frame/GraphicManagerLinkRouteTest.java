@@ -185,11 +185,17 @@ class GraphicManagerLinkRouteTest {
 	}
 
 	@Test
-	void frameManagerFindsOpenDocumentByCanonicalProjectFileIdentity() throws Exception {
+	void frameManagerFindsOpenDocumentByCapturedProjectFileIdentity(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+		var original = java.nio.file.Files.createFile(directory.resolve("shared.mpp"));
+		var renamed = java.nio.file.Files.createFile(directory.resolve("other.mpp"));
 		Project project = allocateWithoutConstructor(Project.class);
 		Field fileName = Project.class.getDeclaredField("fileName");
 		fileName.setAccessible(true);
-		fileName.set(project, "C:\\Plans\\Shared.mpp");
+		fileName.set(project, original.toString());
+		project.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(original.toString()));
+		// A separately maintained display or linked filename must not retarget this frame.
+		fileName.set(project, renamed.toString());
 		TestDocumentFrame documentFrame = allocateWithoutConstructor(TestDocumentFrame.class);
 		documentFrame.setProjectForTest(project);
 		com.microproject.ui.frame.workspace.FrameManager frameManager =
@@ -205,8 +211,10 @@ class GraphicManagerLinkRouteTest {
 				});
 
 		assertEquals(List.of(documentFrame), frameManager.getDocumentFrames());
-		assertSame(documentFrame, frameManager.findFrameForProjectFile("c:/plans/./shared.mpp"));
-		assertNull(frameManager.findFrameForProjectFile("C:/Plans/Other.mpp"));
+		assertSame(documentFrame, frameManager.findFrameForProjectFile(directory.resolve("./shared.mpp").toString()));
+		assertNull(frameManager.findFrameForProjectFile(renamed.toString()));
+		java.nio.file.Files.delete(original);
+		assertNull(frameManager.findFrameForProjectFile(original.toString()));
 		assertNull(frameManager.findFrameForProjectFile("  "));
 	}
 
