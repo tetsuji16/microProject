@@ -41,17 +41,21 @@ class OpenProjectFileIdentityTest {
 	}
 
 	@Test
-	void resolvesLinkBeforeParentTraversal(@TempDir Path folder) throws Exception {
+	void followsPlatformOrderForLinksAndParentTraversal(@TempDir Path folder) throws Exception {
 		Path actual = Files.createDirectories(folder.resolve("actual/deep"));
-		Path correct = Files.createFile(actual.getParent().resolve("plan.mpo"));
-		Path wrong = Files.createFile(folder.resolve("plan.mpo"));
+		Path symlinkFirst = Files.createFile(actual.getParent().resolve("plan.mpo"));
+		Path lexicalFirst = Files.createFile(folder.resolve("plan.mpo"));
 		Path alias = folder.resolve("alias");
 		symlink(alias, actual);
 
-		assertEquals(OpenProjectFileIdentity.capture(correct.toString()),
-			OpenProjectFileIdentity.capture(alias.resolve("../plan.mpo").toString()));
-		assertNotEquals(OpenProjectFileIdentity.capture(wrong.toString()),
-			OpenProjectFileIdentity.capture(alias.resolve("../plan.mpo").toString()));
+		// Win32 folds ".." before following reparse points; POSIX follows this link first.
+		boolean windows = "\\".equals(folder.getFileSystem().getSeparator());
+		Path expected = windows ? lexicalFirst : symlinkFirst;
+		Path opposite = windows ? symlinkFirst : lexicalFirst;
+		var captured = OpenProjectFileIdentity.capture(alias.resolve("../plan.mpo").toString());
+		assertNotNull(captured);
+		assertEquals(expected.toRealPath(), captured.path());
+		assertNotEquals(opposite.toRealPath(), captured.path());
 	}
 
 	private static void symlink(Path alias, Path target) throws IOException {
