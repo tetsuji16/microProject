@@ -7,7 +7,7 @@ package com.microproject.model.task;
 
 import java.io.Serializable;
 
-/** A task-owned nonworking interval, measured as working-time offsets from task start. */
+/** A task-owned nonworking interval, stored as elapsed offsets from the current task start. */
 public record TaskSplitInterval(long startOffset, long endOffset) implements Serializable {
 	private static final long serialVersionUID = 1L;
 
