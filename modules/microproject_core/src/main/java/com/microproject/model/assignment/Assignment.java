@@ -96,6 +96,7 @@ import com.microproject.model.costing.EarnedValueCalculator;
 import com.microproject.model.costing.EarnedValueFields;
 import com.microproject.model.costing.EarnedValueValues;
 import com.microproject.model.costing.HasCostRateIndex;
+import com.microproject.model.costing.CostRate;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.key.HasKey;
@@ -437,6 +438,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public void setWork(long work, FieldContext context) {
 		timeFacade.setWork(work, context);
 		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
+	void setPlannedWorkForResourceHandover(long millis) {
+		adjustRemainingDuration(detail.calcRemainingDurationForTotalWork(millis), false);
+	}
+
+	boolean supportsPlannedWorkHandover() {
+		return isLabor() && !hasImportedTimephasedWork()
+			&& getWorkContourTypeKind() != ContourTypes.Kind.CONTOURED;
 	}
 
 	private boolean addWorkingTimeIfRequired(long work,FieldContext context, boolean actual) {
@@ -2065,6 +2076,38 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		timeFacade.setRemainingWork(remainingWork, fieldContext);
 	}
 
+	/** Duration-dependent one-time charges cannot be recomputed as recorded hourly cost. */
+	boolean supportsRecordedCostHandover() {
+		if (detail.getCostContour().isPersonal()) return false;
+		// The actual-cost calculation uses the native work contour over the actual window,
+		// not the separate imported actual profile. A paid imported profile can overlap
+		// planned work in that window; recomputing it can rewrite the amount already charged.
+		if (hasImportedTimephasedWork() && getActualCost(null) != 0D) return false;
+		if ((!isTemporal() || !isProratedCost()) && getCost(null) != 0D) return false;
+		CostRateIndex.Kind table = getCostRateIndexKind();
+		if (table == null) return false;
+		long start = getStart();
+		long end = getEnd();
+		for (Object entry : getResource().getCostRateTable(table).getList()) {
+			if (entry instanceof CostRate rate && rate.getCostPerUse() != 0D
+					&& rate.getStart() < end && start < rate.getEnd()) return false;
+		}
+		return true;
+	}
+
+	/** Leaves the source allocation as history when its remaining work moves elsewhere. */
+	void retainOnlyRecordedWorkForResourceMove() {
+		if (detail.hasImportedTimephasedWork()) {
+			withImportedProfilesPreserved(() -> newDetail().retainOnlyImportedActualWork());
+		} else {
+			// Keep the actual rate and existing work contour up to Stop. A fixed-duration
+			// setWork(actual) would try to resize remaining work with a zero multiplier.
+			AssignmentDetail historical = newDetail();
+			historical.adjustRemainingDuration(0L);
+			historical.setPercentComplete(1D);
+		}
+	}
+
 	private void restoreImportedProfilesAfterScheduleEdit(AssignmentDetail importedProfiles, long actualWork) {
 		if (importedProfiles == null) return;
 		long totalWork = getWork(null);
@@ -2354,6 +2397,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public boolean isDirty() {
 		return dirty;
 	}
+	void restoreDirtyAfterRollback(boolean dirty) {
+		this.dirty = dirty;
+	}
+
 	public void setDirty(boolean dirty) {
 		this.dirty = dirty;
 		if (dirty){

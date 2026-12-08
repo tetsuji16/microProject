@@ -2711,6 +2711,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		backup.windowLateFinish=windowLateFinish;
 		backup.windowLateStart=windowLateStart;
 		backup.actualStart=actualStart;
+		backup.importedUnassignedWork = importedUnassignedWork;
 		return backup;
 	}
 
@@ -2729,6 +2730,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		windowLateFinish=b.windowLateFinish;
 		windowLateStart=b.windowLateStart;
 		actualStart=b.actualStart;
+		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
 			currentSchedule = snapshot.getCurrentSchedule();

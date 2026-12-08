@@ -32,6 +32,7 @@ import java.io.Serializable;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import com.microproject.configuration.CircularDependencyException;
 import com.microproject.datatype.Duration;
@@ -612,6 +613,26 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		if (left > 0L)
 			total.add(PersonalContourBucket.getInstance(left, 0.0D));
 		workContour = PersonalContour.getInstance(total);
+	}
+
+	/** The actual bucket span can exceed its work total (a gap or partial units). */
+	void retainOnlyImportedActualWork() {
+		long endOfActual = 0L;
+		long offset = 0L;
+		for (AbstractContourBucket bucket : importedActualWorkContour.getContourBuckets()) {
+			long span = Math.max(0L, bucket.getBucketDuration(0L));
+			offset = Math.addExact(offset, span);
+			if (span > 0L && bucket.getUnits() > 0D) endOfActual = offset;
+		}
+		if (endOfActual <= 0L || endOfActual > getDuration())
+			throw new IllegalArgumentException("The recorded work profile does not fit the source assignment");
+		duration = endOfActual;
+		// This completes the historical allocation only. Do not derive a new
+		// task-level Actual Start from imported assignment profiles.
+		percentComplete = 1D;
+		importedRemainingWorkContour = PersonalContour.getInstance(List.of(
+			PersonalContourBucket.getInstance(endOfActual, 0D)));
+		rebuildImportedTotalWorkContour(endOfActual);
 	}
 
 	private static long roundedRatio(long total, long part, long whole) {

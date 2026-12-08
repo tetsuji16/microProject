@@ -50,6 +50,8 @@ public @interface GuiJourney {
 		TASK_ROW_DRAG,
 		/** Mouse wheel scrolling or zooming over the synchronized Gantt view. */
 		GANTT_WHEEL,
+		/** Vertical resource handover in the Team Planner without a date drag. */
+		TEAM_PLANNER_VERTICAL_DRAG,
 		/** Mouse click on a task row to change the active selection. */
 		TASK_ROW_CLICK,
 		/** Right-click context menu command. */
