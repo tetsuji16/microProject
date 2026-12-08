@@ -66,6 +66,7 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.util.FilePathUtils;
 import com.microproject.util.OpenProjectFileIdentity;
+import com.microproject.options.CalendarOption;
 import com.microproject.session.CreateOptions;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
@@ -113,14 +114,14 @@ public class ProjectFactory {
 		opt.setName(Messages.format("Format.words", Messages.getString("Text.Untitled"), ++untitledCount));
 		return createProject(opt);
 	}
-	private Project createProjectAsync(CreateOptions opt) {
+	private Project createProjectAsync(CreateOptions opt, CalendarOption.NewProjectDefaults defaults) {
 		DataFactoryUndoController undoController=new DataFactoryUndoController();
 		ResourcePool resourcePool=opt.getResourcePool();
 		if (resourcePool == null){
 			resourcePool = ResourcePoolFactory.getInstance().createResourcePool(opt.getName(),undoController);
 			resourcePool.setLocal(opt.isLocal());
 		}
-		Project project = Project.createProject(resourcePool,undoController);
+		Project project = Project.createProject(resourcePool, undoController, defaults);
 		undoController.setDataFactory(project);
 		project.setName(opt.getName());
 		if (opt.isLocal()) project.setMaster(true);
@@ -134,9 +135,11 @@ public class ProjectFactory {
 	}
 
 	public Project createProject(final CreateOptions opt) {
+		CalendarOption.NewProjectDefaults selected = opt.getCalendarDefaults();
+		CalendarOption.NewProjectDefaults defaults = selected == null ? CalendarOption.captureNewProjectDefaults() : selected;
 		JobRunnable runnable=new JobRunnable("Local: create Project"){
 			public Object run() throws Exception{
-				return createProjectAsync(opt);
+				return createProjectAsync(opt, defaults);
 			}
 		};
 		if (opt.isSync()){
