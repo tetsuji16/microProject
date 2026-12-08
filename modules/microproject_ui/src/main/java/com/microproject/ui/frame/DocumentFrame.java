@@ -2949,9 +2949,8 @@ public class DocumentFrame extends NamedFrame implements
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
 			bottomPaneListener = null;
 		}
-		// Embedded MPOF files are owned by the document lifetime.  Release them
-		// before dropping the model reference so Windows can delete open handles.
-		getGraphicManager().closeProjectArtifacts(project);
+		// Native artifacts survive a view-only rebuild of the same open document.
+		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
 			calendarViewDialog.dispose();
 			calendarViewDialog = null;
