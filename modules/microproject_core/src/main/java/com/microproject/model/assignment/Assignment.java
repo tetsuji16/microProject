@@ -250,7 +250,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * work from the span.
 	 */
 	public void initializeImportedBounds(long start, long finish) {
-		if (getWork(null) != 0L || getActualWork(null) != 0L || getRemainingWork(null) != 0L)
+		if (Duration.millis(getWork(null)) != 0L || getActualWork(null) != 0L || getRemainingWork(null) != 0L)
 			throw new IllegalStateException("Imported assignment bounds must be initialized before work and progress");
 		if (start != 0L && start != getTask().getStart())
 			setStart(start);
@@ -263,6 +263,70 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		}
 	}
 
+
+	/** Whether the assignment has separately recorded overtime work. */
+	public boolean hasOvertimeWork() {
+		return detail.getOvertimeWork() != 0L;
+	}
+
+	/** Installs a fixed quantity independently of the saved working span. */
+	public void initializeImportedFixedMaterial(long start, long finish, double quantity) {
+		if (getResource().getResourceTypeKind() != com.microproject.model.resource.ResourceType.Kind.MATERIAL
+				|| !Double.isFinite(quantity) || quantity < 0D || getUnits() != 0D)
+			throw new IllegalArgumentException("Invalid imported fixed-material assignment");
+		initializeImportedBounds(start, finish);
+		detail.setRateUnit(TimeUnit.NON_TEMPORAL);
+		detail.setUnits(quantity);
+	}
+
+	/** Checks that the fixed-material model can represent this native assignment date shape. */
+	public static boolean canRepresentFixedMaterialDates(long start, long finish, long actualStart, long actualFinish, long stop) {
+		if (start == 0L || finish == 0L || finish < start) return false;
+		if (actualStart == 0L) return actualFinish == 0L && stop == 0L;
+		if (actualStart != start) return false;
+		// An explicitly entered actual start may have no completed duration. At 100%,
+		// the finish is the assignment end, while the elapsed prefix stops at whole seconds.
+		return actualFinish == 0L ? stop == 0L || stop > start && stop <= finish
+			: actualFinish == finish && stop >= start && stop <= finish;
+	}
+
+	/** Restores native material's stored span after the task's effective schedule is available. */
+	public void restoreImportedFixedMaterialBounds(long start, long finish, long actualStart, long actualFinish, long stop) {
+		if (isLabor() || isTemporal() || getLevelingDelay() != 0L)
+			throw new IllegalArgumentException("Invalid imported fixed-material dates");
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		if (getStart() != start) {
+			detail.setDelay(0L);
+			long offset = fixedMaterialScheduleDelta(calendar, start, getStart());
+			if (offset < 0L) throw new IllegalArgumentException("Material assignment starts before its effective task date");
+			detail.setDelay(offset);
+		}
+		if (getEnd() != finish) {
+			long duration = Math.addExact(getDurationMillis(), fixedMaterialScheduleDelta(calendar, finish, getEnd()));
+			if (duration < 0L) throw new IllegalArgumentException("Material assignment has a negative duration");
+			detail.setDuration(duration);
+		}
+		if (actualStart == 0L) {
+			if (getActualStart() != 0L) detail.setPercentComplete(0D);
+		} else if (actualFinish != 0L) {
+			detail.setPercentComplete(1D);
+		} else if (stop == 0L) {
+			if (getActualStart() == 0L || getStop() != 0L) {
+				detail.setPercentComplete(0D);
+				detail.setActualStart(actualStart);
+			}
+		} else if (getStop() != stop || getActualFinish() != 0L) {
+			detail.setStop(stop);
+		}
+		if (getStart() != start || getEnd() != finish || getActualStart() != actualStart
+				|| getActualFinish() != actualFinish || actualStart != 0L && getStop() != stop)
+			throw new IllegalArgumentException("MPO material dates are inconsistent with the restored task calendar");
+	}
+
+	private static long fixedMaterialScheduleDelta(WorkCalendar calendar, long to, long from) {
+		// Calendar.compare compares whole seconds. Calendar.add accepts millisecond spans.
+		return calendar.compare(to, from, false) + Math.floorMod(to, 1000L) - Math.floorMod(from, 1000L);
+	}
 
 	/** @deprecated use {@link #getRequestDemandKind()} for domain logic. */
 	@Deprecated

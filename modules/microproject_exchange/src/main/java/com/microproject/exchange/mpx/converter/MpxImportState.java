@@ -56,6 +56,7 @@ public class MpxImportState {
 	protected String projectTitle;
 	protected ResourcePool resourcePool;
 	protected boolean mspdi;
+	private boolean nativeMpoSnapshot;
 	protected ProjectFile mpxProjectFile;
 	private final List<Runnable> postScheduleValidations = new ArrayList<>();
 	private Map<Long, RawMspdiAssignmentWork> rawMspdiAssignmentWork = Map.of();
@@ -64,11 +65,17 @@ public class MpxImportState {
 	private Map<Long, Map<Integer, RawMspdiAssignmentBaseline>> rawMspdiAssignmentBaselines = Map.of();
 	private Map<Long, Map<Integer, RawMspdiTaskBaseline>> rawMspdiTaskBaselines = Map.of();
 	private Map<Long, RawMspdiResourceRates> rawMspdiResourceRates = Map.of();
+	private Map<Long, List<RawMpoMaterialRate>> rawMpoMaterialRates = Map.of();
+	private Map<Long, RawMpoMaterialAssignment> rawMpoMaterialAssignments = Map.of();
 
 	public record RawMspdiWorkInterval(int type, long start, long finish, long work) { }
 	public record RawMspdiCostInterval(int type, long start, long finish, double cost) { }
 	public record RawMspdiAssignmentBaseline(Long start, Long finish, Long work) { }
 	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost) { }
+	/** Exact native XML rate amount with model-clock bounds; null means the open interval boundary. */
+	public record RawMpoMaterialRate(int table, Long effectiveStart, Long effectiveEnd, double standardRate,
+			double costPerUse) { }
+
 	public record RawMspdiResourceRates(com.microproject.datatype.Rate standardRate,
 		com.microproject.datatype.Rate overtimeRate, Double costPerUse) { }
 
@@ -155,6 +162,21 @@ public class MpxImportState {
 		return uid == null ? null : rawMspdiResourceRates.get(uid);
 	}
 	
+	public void setRawMpoMaterialRates(Map<Long, List<RawMpoMaterialRate>> values) {
+		rawMpoMaterialRates = Map.copyOf(values);
+	}
+	public List<RawMpoMaterialRate> getRawMpoMaterialRates(Long resourceUid) {
+		return resourceUid == null ? List.of() : rawMpoMaterialRates.getOrDefault(resourceUid, List.of());
+	}
+	public record RawMpoMaterialAssignment(double quantity, long start, long finish, long actualStart,
+			long actualFinish, long stop) { }
+	public void setRawMpoMaterialAssignments(Map<Long, RawMpoMaterialAssignment> values) {
+		rawMpoMaterialAssignments = Map.copyOf(values);
+	}
+	public RawMpoMaterialAssignment getRawMpoMaterialAssignment(Integer assignmentUid) {
+		return assignmentUid == null ? null : rawMpoMaterialAssignments.get(Long.valueOf(assignmentUid.longValue()));
+	}
+
 	public ResourcePool getResourcePool() {
 		return resourcePool;
 	}
@@ -230,6 +252,13 @@ public class MpxImportState {
 	public Resource getResource(org.mpxj.Resource mpxResource){
 		return resourceMap.get(mpxResource);
 	}
+	public boolean isNativeMpoSnapshot() {
+		return nativeMpoSnapshot;
+	}
+	public void setNativeMpoSnapshot(boolean nativeMpoSnapshot) {
+		this.nativeMpoSnapshot = nativeMpoSnapshot;
+	}
+
 	public boolean isMspdi() {
 		return mspdi;
 	}

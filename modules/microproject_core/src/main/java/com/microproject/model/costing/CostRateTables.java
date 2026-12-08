@@ -44,6 +44,13 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	@Deprecated public static final int DEFAULT = CostRateIndex.Kind.A.code();
 	protected CostRateTable[] costRateTableArray;
 	String[] names = null;
+	private transient boolean materialResource;
+
+	public void setMaterialResource(boolean materialResource) {
+		this.materialResource = materialResource;
+		for (CostRateTable table : costRateTableArray)
+			if (table != null) table.setMaterialResource(materialResource);
+	}
 	
 	String getName(int index) {
 		if (names == null) {
@@ -52,8 +59,11 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 		return names[index];
 	}
 	public CostRateTable getCostRateTable(int index) {
-		if (costRateTableArray[index] == null)
-			costRateTableArray[index] = new CostRateTable(getName(index));
+		if (costRateTableArray[index] == null) {
+			CostRateTable table = new CostRateTable(getName(index));
+			table.setMaterialResource(materialResource);
+			costRateTableArray[index] = table;
+		}
 		return costRateTableArray[index];
 	}
 	/** Returns a configured table without lazily creating an empty one. */
@@ -83,6 +93,7 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 
 	
 	public void setCostRateTable(int index, CostRateTable t) {
+		if (t != null) t.setMaterialResource(materialResource);
 		costRateTableArray[index] = t;
 	}
 	public void setCostRateTable(CostRateIndex.Kind index, CostRateTable table) {
