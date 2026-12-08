@@ -23,10 +23,13 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import com.microproject.datatype.Duration;
 import com.microproject.field.FieldContext;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ConstraintType;
@@ -103,11 +106,52 @@ public final class TaskSheetScheduleWorkflow {
 		double enteredPercent = percent.doubleValue();
 		if (!Double.isFinite(enteredPercent))
 			throw new IllegalArgumentException("Percent complete must be finite");
+		Project owner = task.getOwningProject();
+		if (owner == null || !owner.getTasks().contains(task)) {
+			applyTaskPercentComplete(task, enteredPercent);
+			return true;
+		}
+		owner.runModelMutation(markApplied -> {
+			ActualProgress before = actualProgress(task);
+			boolean actualChanged;
+			try {
+				applyTaskPercentComplete(task, enteredPercent);
+			} finally {
+				// Even if this legacy operation throws after changing real actuals, the
+				// file writer must not acknowledge that partial edit as already saved.
+				actualChanged = !before.equals(actualProgress(task));
+				if (actualChanged) {
+					markApplied.run();
+					owner.getMutationState().noteAuthoredProgressChange();
+				}
+			}
+			return actualChanged;
+		});
+		return true;
+	}
+
+	private static void applyTaskPercentComplete(NormalTask task, double enteredPercent) {
 		task.setPercentComplete(enteredPercent);
 		if (!task.isWbsParent())
 			task.setImportedPercentComplete(enteredPercent);
-		return true;
 	}
+
+	private static ActualProgress actualProgress(NormalTask task) {
+		List<AssignmentProgress> assignments = new ArrayList<>();
+		for (var association : task.getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			assignments.add(new AssignmentProgress(assignment, assignment.getActualStart(),
+				assignment.getStop(), assignment.getActualWork(null), assignment.getPercentComplete()));
+		}
+		return new ActualProgress(task.getActualStart(), task.getActualFinish(),
+			task.getActualDuration(), task.getActualWork(null), assignments);
+	}
+
+	private record ActualProgress(long start, long finish, long duration, long work,
+			List<AssignmentProgress> assignments) { }
+
+	private record AssignmentProgress(Assignment assignment, long start, long stop, long work,
+			double fraction) { }
 
 	private static Long getTaskDisplayValue(Task task, String fieldId) {
 		return displayValue(task.calculateRollupSpan(), task.getSummaryEnvelope(), fieldId);

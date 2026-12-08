@@ -26,6 +26,11 @@ public interface SessionImporter {
 	default void setReplaceDifferentDocument(boolean replaceDifferentDocument) { }
 	/** Whether the open project still equals what the completed export wrote. */
 	default boolean confirmSavedState() { return true; }
+	/** Marks an already confirmed save; native writers can revalidate before clearing dirtiness. */
+	default boolean markSavedAfterConfirmation(Project savedProject) {
+		savedProject.markSaved();
+		return true;
+	}
 	boolean saveProject(Project project, OutputStream out) throws Exception;
 	Project loadProject(InputStream in) throws Exception;
 	void setFileName(String fileName);
