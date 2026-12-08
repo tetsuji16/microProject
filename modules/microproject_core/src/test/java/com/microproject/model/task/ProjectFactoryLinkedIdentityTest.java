@@ -1,0 +1,181 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.model.task;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
+import com.microproject.util.OpenProjectFileIdentity;
+
+class ProjectFactoryLinkedIdentityTest {
+	private final ProjectFactory factory = ProjectFactory.getInstance();
+	private Portfolio savedPortfolio;
+
+	@BeforeEach
+	void isolatePortfolio() {
+		savedPortfolio = factory.getPortfolio();
+		factory.portfolio = new Portfolio(factory);
+	}
+
+	@AfterEach
+	void restorePortfolio() {
+		factory.portfolio = savedPortfolio;
+	}
+
+	@Test
+	void verifiedExternalReferenceDoesNotExposeOrRetargetAProjectWithTheSameNumericId(@TempDir Path directory)
+			throws Exception {
+		Path original = Files.writeString(directory.resolve("original.mpo"), "unmodified original bytes");
+		Path copy = Files.writeString(directory.resolve("copy.mpo"), "unmodified copy bytes");
+		Project liveCopy = project("Live copy");
+		liveCopy.setUniqueId(42100L);
+		liveCopy.setFileName(copy.toString());
+		var copyIdentity = OpenProjectFileIdentity.capture(copy.toString());
+		liveCopy.setOpenedFileIdentity(copyIdentity);
+		var unsaved = liveCopy.createScriptedTask();
+		unsaved.setName("unsaved copy task");
+		liveCopy.setDirty(true);
+		factory.addProject(liveCopy, false, false);
+		Project master = project("Master");
+		master.setFileName(directory.resolve("master.mpo").toString());
+		Node referenceNode = externalReference(master, original, liveCopy.getUniqueId());
+		var reference = (DefaultSubProj) referenceNode.getImpl();
+		reference.setLoadStatus(SubProj.LoadStatus.OPEN); // stale state from an earlier session
+
+		assertNull(reference.getSubproject(), "a persisted numeric slot is not an attached local child");
+		assertEquals(SubProj.LoadStatus.NOT_LOADED, reference.getLoadStatus());
+		assertNull(factory.openSubproject(master, referenceNode, false));
+		assertEquals(SubProj.LoadStatus.UNAVAILABLE, reference.getLoadStatus());
+		assertNull(reference.getSubproject(), "other code must not retrieve a different project through a rejected row");
+		assertFalse(reference.isSubprojectOpen());
+		assertEquals(0, referenceNode.getChildCount());
+		assertSame(liveCopy, factory.findFromId(42100L));
+		assertEquals(copy.toString(), liveCopy.getFileName());
+		assertEquals(copyIdentity, liveCopy.getOpenedFileIdentity());
+		assertFalse(liveCopy.isOpenedAsSubproject());
+		assertTrue(liveCopy.needsSaving());
+		assertEquals("unsaved copy task", unsaved.getName());
+		assertEquals("unmodified original bytes", Files.readString(original));
+		assertEquals("unmodified copy bytes", Files.readString(copy));
+	}
+
+	@Test
+	void alreadyOpenVerifiedFileIsAttachedAndExposedAsTheActualReference(@TempDir Path directory)
+			throws Exception {
+		Path requested = Files.writeString(directory.resolve("intended.mpo"), "original bytes");
+		Project child = project("Open intended child");
+		child.setUniqueId(42101L);
+		child.setFileName(requested.toString());
+		child.setOpenedFileIdentity(OpenProjectFileIdentity.capture(requested.toString()));
+		var task = child.createScriptedTask();
+		task.setName("expected task");
+		factory.addProject(child, false, false);
+		Project master = project("Master");
+		master.setFileName(directory.resolve("master.mpo").toString());
+		Node referenceNode = externalReference(master, requested, child.getUniqueId());
+		var reference = (DefaultSubProj) referenceNode.getImpl();
+
+		assertSame(child, factory.openSubproject(master, referenceNode, false));
+		assertEquals(SubProj.LoadStatus.OPEN, reference.getLoadStatus());
+		assertSame(child, reference.getSubproject());
+		assertTrue(reference.isSubprojectOpen());
+		assertTrue(child.isOpenedAsSubproject());
+		assertEquals(requested.toString(), child.getFileName());
+		assertEquals("original bytes", Files.readString(requested));
+		assertSame(task, ((Node) referenceNode.getChildAt(0)).getImpl());
+	}
+
+	@Test
+	void passiveOutsideLinkDoesNotReadUntilAnExplicitRetryIsApproved(@TempDir Path directory) throws Exception {
+		Path outside = Files.writeString(directory.resolve("outside.mpo"), "outside child");
+		Path masterPath = Files.createDirectory(directory.resolve("master folder")).resolve("master.mpo");
+		Project child = project("Outside child");
+		child.setUniqueId(42102L);
+		child.setFileName(outside.toString());
+		child.setOpenedFileIdentity(OpenProjectFileIdentity.capture(outside.toString()));
+		factory.addProject(child, false, false);
+		Project master = project("Master");
+		master.setFileName(masterPath.toString());
+		Node node = externalReference(master, outside, child.getUniqueId());
+		var reference = (DefaultSubProj) node.getImpl();
+		var presenter = new LinkConsent();
+		boolean wasClient = Environment.isClientSide(), wasBatch = Environment.isBatchMode();
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(presenter);
+		try {
+			assertNull(factory.openSubproject(master, node, false));
+			assertNull(factory.openSubproject(master, node, false));
+			assertEquals(0, presenter.prompts);
+			assertEquals(SubProj.LoadStatus.UNAVAILABLE, reference.getLoadStatus());
+			assertNull(reference.getSubproject());
+			assertFalse(child.isOpenedAsSubproject());
+
+			assertNull(factory.openLinkedSubprojectFromUser(master, node, false));
+			assertEquals(1, presenter.prompts);
+			assertNull(reference.getSubproject(), "declining the persisted link leaves it unattached");
+			presenter.choice = Alert.YES_OPTION;
+			assertSame(child, factory.openLinkedSubprojectFromUser(master, node, false));
+			assertEquals(2, presenter.prompts);
+			assertSame(child, reference.getSubproject());
+			assertEquals(SubProj.LoadStatus.OPEN, reference.getLoadStatus());
+			assertEquals("outside child", Files.readString(outside));
+		} finally {
+			Alert.setPresenter(null);
+			Environment.setClientSide(wasClient);
+			Environment.setBatchMode(wasBatch);
+		}
+	}
+
+	private static final class LinkConsent implements AlertPresenter {
+		private int prompts;
+		private int choice = Alert.NO_OPTION;
+		@Override public int confirmYesNo(Object message) { prompts++; return choice; }
+		@Override public int confirm(Object message) { return choice; }
+		@Override public boolean okCancel(Object message) { return false; }
+		@Override public void warn(Object message, Object parent) { }
+		@Override public void error(Object message, Object parent) { }
+		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
+		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
+	}
+
+	private static Project project(String name) throws Exception {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		project.initialize(false, false);
+		project.setName(name);
+		project.setLocal(true);
+		return project;
+	}
+
+	private static Node externalReference(Project master, Path child, long id) {
+		var reference = new DefaultSubProj(master, id);
+		reference.setName("External link");
+		reference.setSubprojectFile(child.toString());
+		master.connectTask(reference);
+		Node node = NodeFactory.getInstance().createNode(reference);
+		master.addToDefaultOutline(null, node);
+		return node;
+	}
+}
