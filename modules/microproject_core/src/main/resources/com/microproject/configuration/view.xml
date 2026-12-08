@@ -570,7 +570,6 @@
 	<spreadsheet id="Spreadsheet.Assignment.taskUsage" category="taskAssignmentSpreadsheet" cellStyleId="CellStyle.assignments">
 		<columns>
 			<column>Field.id</column>
-			<column>Field.assignmentTaskName</column>
 			<column>Field.name</column>
 			<column>Field.work</column>
 			<column>Field.duration</column>
@@ -586,7 +585,6 @@
 	<spreadsheet id="Spreadsheet.Assignment.resourceUsage" category="resourceAssignmentSpreadsheet" cellStyleId="CellStyle.assignments" actionListId="ActionList.resource">
 		<columns>
 			<column>Field.id</column>
-			<column>Field.assignmentResourceName</column>
 			<column>Field.name</column>
 			<column>Field.work</column>
 			<column>Field.workContour</column>

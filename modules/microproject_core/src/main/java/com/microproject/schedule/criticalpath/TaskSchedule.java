@@ -744,6 +744,7 @@ public final class TaskSchedule implements Cloneable {
 			currentSchedule.setFinish(-newBegin);
 			currentSchedule.setRemainingDependencyDate(-remainingDependencyDate);
 		} else {
+			if (task instanceof NormalTask normal) normal.relocateUnassignedSplitGaps(newBegin);
 			currentSchedule.setStart(newBegin);
 			currentSchedule.setFinish(newEnd);
 			currentSchedule.setRemainingDependencyDate(remainingDependencyDate);

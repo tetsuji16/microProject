@@ -6,4 +6,4 @@
 package com.microproject.exchange;
 
 record MpoCapture(SerializedProjectXml serialized, java.util.Map<String, byte[]> entries,
-		MpoDocumentMetadata metadata, String fingerprint, MpoOperationState operationState) { }
+		MpoDocumentMetadata metadata, String fingerprint, MpoOperationState operationState, long authoredProgressRevision) { }

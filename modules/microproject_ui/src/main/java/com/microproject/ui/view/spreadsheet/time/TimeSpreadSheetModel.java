@@ -63,8 +63,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	FieldContext fieldContext = new FieldContext(); // this is re-used like a renderer
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
-	// Total column index (1-based for time intervals, 0 is field name column)
-	protected int totalColumnIndex = -1;
 	public ArrayList<Field> getFieldArray() {
 		return fieldArray;
 	}
@@ -159,25 +157,9 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		timeIntervals.add(interval);
 	}
 	
-	void setTotalColumnIndex(int index) {
-		totalColumnIndex = index;
-	}
-	
-	public int getTotalColumnIndex() {
-		return totalColumnIndex;
-	}
-	
 	
 	public Object getValueAt(int row, int col) {
 		if (col==0) return getFieldInRow(row).toString();
-		// Total column: return the total value for the field (without a specific interval)
-		if (col == totalColumnIndex) {
-			Node node=getNodeInRow(row);
-			if (node.isVoid()) return null;
-			// Clear interval to get total value
-			getFieldContext().setInterval(null);
-			return getFieldInRow(row).getValue(node, getCache().getWalkersModel(), fieldContext);
-		}
 //		Node node=getNodeInRow(row/getRowMultiple());
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return null;
@@ -190,9 +172,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		if (oldValue==null&&(value==null||"".equals(value))) return;
 
 		if (col == 0)
-			return;
-		// Total column is not editable
-		if (col == totalColumnIndex)
 			return;
 		try {
 			Node rowNode = getNodeInRow(row);
@@ -246,8 +225,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	public boolean isCellEditable(int row, int col) {
 		if (col==0) return false;
-		// Total column is not editable
-		if (col == totalColumnIndex) return false;
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return true;
 

@@ -234,6 +234,8 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	}
 	public GraphParams createSafePrintCopy(){
 		var copy = (GanttParamsImpl) clone();
+		// Each print worker owns its lazily built row geometry, including detached Wrap Text.
+		if (rowHeights != null) copy.rowHeights = rowHeights.copy();
 		if (copy.printBounds != null) {
 			copy.printBounds = (Rectangle) copy.printBounds.clone();
 		}

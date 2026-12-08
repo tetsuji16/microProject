@@ -23,6 +23,11 @@
  *******************************************************************************/
 package com.microproject.session;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.Locale;
 
 public class FileHelper {
@@ -32,6 +37,20 @@ public class FileHelper {
 	public static final int POD_FILE_TYPE=1;
 	public static final int MPO_FILE_TYPE=2;
 	public static final int MSP_FILE_TYPE=101;
+
+	/** Identity observed inside the actual native archive transaction. */
+	public record NativeArchiveStamp(Path path, Object fileKey, FileTime modified, long size) {
+		public static NativeArchiveStamp read(Path path) {
+			try {
+				BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
+				return attrs.isRegularFile()
+					? new NativeArchiveStamp(path, attrs.fileKey(), attrs.lastModifiedTime(), attrs.size()) : null;
+			} catch (IOException | SecurityException unavailable) {
+				return null;
+			}
+		}
+		public boolean isCurrent() { return equals(read(path)); }
+	}
 
 	private static boolean hasExtension(String fileName, String extension) {
 		if (fileName == null || extension == null) {

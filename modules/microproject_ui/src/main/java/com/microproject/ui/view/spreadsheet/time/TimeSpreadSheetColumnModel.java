@@ -30,7 +30,6 @@ import java.awt.Dimension;
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableColumn;
 
-import com.microproject.i18n.Messages;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.timescale.TimeInterval;
 import com.microproject.timescale.TimeIterator;
@@ -72,8 +71,7 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 		TimeInterval interval;
 		model.resetTimeIntervals();
 		//int totalW=0;
-		int i = 1;
-		for (;iterator.hasNext();i++){
+		for (int i=1;iterator.hasNext();i++){
 			interval=iterator.next();
 			int w=(int)Math.round(coord.toW(interval.getEnd1()-interval.getStart1()));
 			TableColumn col=new TableColumn(i,w);
@@ -85,16 +83,6 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 			model.addTimeInterval(interval);
 			//totalW+=w;
 		}
-		// Add total column at the end
-		int totalColumnIndex = i;
-		int totalWidth = 80; // Fixed width for total column
-		TableColumn totalCol = new TableColumn(totalColumnIndex, totalWidth);
-		totalCol.setMinWidth(totalWidth);
-		totalCol.setMaxWidth(totalWidth);
-		totalCol.setHeaderValue(Messages.getString("Column.total"));
-		addColumn(totalCol);
-		model.incrementColumnCount();
-		model.setTotalColumnIndex(totalColumnIndex);
 		//spreadSheet.setPreferredSize(new Dimension(totalW,spreadSheet.getPreferredSize().height));
 //		int totalWidth=getTotalColumnWidth();
 //		spreadSheet.setPreferredSize(new Dimension(totalWidth,spreadSheet.getPreferredSize().height));

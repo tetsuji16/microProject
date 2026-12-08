@@ -65,20 +65,32 @@ public final class FillCommand {
 		return steps;
 	}
 
+	/** One resolved copy of a fill: the source value read before any write, and the target to write it to. */
+	private record Resolved(SheetCellResolver.Cell target, Object targetObject, Object value) { }
+
 	/**
 	 * Fills the block in {@code direction}, skipping cells that cannot be resolved or are not editable.
-	 * Returns the number of cells written.
+	 * Every source value and target is resolved before the first write: a written value can hide or re-sort
+	 * rows, so a row read later may show a different task (#1898). Returns the number of cells written.
 	 */
 	public static int execute(SheetCellAccess access, int[] selectedRows, int[] selectedColumns, FillDirection direction) {
-		int written = 0;
+		List<Resolved> resolved = new ArrayList<>();
 		for (FillStep step : plan(selectedRows, selectedColumns, direction)) {
 			SheetCellResolver.Cell source = access.resolve(step.sourceRow(), step.sourceColumn());
 			SheetCellResolver.Cell target = access.resolve(step.targetRow(), step.targetColumn());
-			if (source != null && target != null && access.isEditable(target)) {
-				access.setValueReportingErrors(target, access.getValue(source));
-				written++;
-			}
+			if (source != null && target != null && access.isEditable(target))
+				resolved.add(new Resolved(target, target.node() == null ? null : target.node().getImpl(),
+					access.getValue(source)));
 		}
-		return written;
+		if (resolved.isEmpty())
+			return 0;
+		return access.applyFillBatch(resolved.stream().map(Resolved::target).toList(), () -> {
+			int written = 0;
+			for (Resolved step : resolved) {
+				if (access.setFillValue(step.target(), step.targetObject(), step.value()))
+					written++;
+			}
+			return written;
+		});
 	}
 }

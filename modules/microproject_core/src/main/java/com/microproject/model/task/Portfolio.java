@@ -52,6 +52,7 @@ import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
+import com.microproject.util.UiDispatch;
 
 /**
  *
@@ -318,6 +319,11 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	}
 
 	public Job getRemoveAllProjectsJob(JobRunnable exitRunnable,boolean calledFromSwing,boolean[] closeStatus){
+		return getRemoveAllProjectsJob(exitRunnable, calledFromSwing, closeStatus, null);
+	}
+
+	public Job getRemoveAllProjectsJob(JobRunnable exitRunnable, boolean calledFromSwing, boolean[] closeStatus,
+			ProjectFactory.CloseView closeView) {
 		boolean exitOnClose=true;
 		if (closeStatus!=null&&closeStatus.length>0) closeStatus[0]=true;
 	final Job job=new Job(SessionFactory.getInstance().getLocalSession().getJobQueue(),"removeAllProjects","Removing projects...",true);
@@ -330,7 +336,8 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			Project p = (Project)node.getImpl();
 			if (p.isOpenedAsSubproject()) // subprojects are saved with their parents
 				continue;
-			Job rJob=getRemoveProjectJob(p,calledFromSwing);
+			Job rJob = closeView == null ? getRemoveProjectJob(p, calledFromSwing)
+				: projectFactory.getRemoveProjectJob(p, true, true, calledFromSwing, closeView);
 			if (rJob==null) {
 				if (calledFromSwing) exitOnClose=false; //close cancelled.
 				if (closeStatus!=null&&closeStatus.length>0){
@@ -340,7 +347,21 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			}
 			else job.addJob(rJob);
 		}
-		if (exitOnClose) job.addRunnable(exitRunnable,!calledFromSwing,false,calledFromSwing,false);
+		if (exitOnClose) {
+			// A prior single-document Close may have emptied the portfolio
+			// while a detached first-save workspace writer is still running.
+			job.addRunnable(new JobRunnable("Local: finish first native workspaces before exit") {
+				@Override public Object run() {
+					if (!LocalProjectClose.awaitFirstNativeWorkspacesBeforeExit()) {
+						getJob().cancel();
+						if (closeStatus != null && closeStatus.length > 0) closeStatus[0] = false;
+						UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.closeCollaborationBusy")));
+					}
+					return null;
+				}
+			});
+			job.addRunnable(exitRunnable,!calledFromSwing,false,calledFromSwing,false);
+		}
 		return job;
 	}
 

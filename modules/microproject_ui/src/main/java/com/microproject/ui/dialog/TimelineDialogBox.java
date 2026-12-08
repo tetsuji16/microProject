@@ -37,9 +37,7 @@ import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.text.DateFormat;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
@@ -66,6 +64,7 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
+import com.microproject.ui.util.ScheduleDateDisplay;
 
 /** Concise, selectable project timeline suitable for status communication. */
 public final class TimelineDialogBox extends FlatLafDialog {
@@ -322,8 +321,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			return switch (column) {
 				case 0 -> task.isDisplayOnTimeline();
 				case 1 -> PrivacyDisplayMode.taskName(task);
-				case 2 -> DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(task.getStart()));
-				default -> DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(task.getEnd()));
+				case 2 -> ScheduleDateDisplay.date(DateFormat.SHORT).format(new Date(task.getStart()));
+				default -> ScheduleDateDisplay.date(DateFormat.SHORT).format(new Date(task.getEnd()));
 			};
 		}
 		@Override public void setValueAt(Object value, int row, int column) {
@@ -417,7 +416,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				int right = Math.max(LEFT + 1, width - 40);
 				List<Task> selected = getSelectedTasks();
 				int top = 10;
-				DateFormat medium = DateFormat.getDateInstance(DateFormat.MEDIUM);
+				DateFormat medium = ScheduleDateDisplay.date(DateFormat.MEDIUM);
 				for (int bar = 0; bar < settings.getBarCount(); bar++) {
 					List<Task> barTasks = tasksOfBar(bar);
 					int axisY = top + AXIS_OFFSET - 10;
@@ -455,14 +454,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 
 		private void paintTimescale(Graphics2D g, Font font, long min, long max, int right, int axisY) {
-			ZoneId zone = ZoneId.systemDefault();
-			LocalDate day = Instant.ofEpochMilli(min).atZone(zone).toLocalDate().withDayOfMonth(1);
+			LocalDate day = ScheduleDateDisplay.day(min).withDayOfMonth(1);
 			DateTimeFormatter label = DateTimeFormatter.ofPattern("MMM");
 			g.setFont(font);
 			g.setStroke(new BasicStroke(1F));
 			int lastLabelEnd = -1;
 			for (int guard = 0; guard < 600; guard++) {
-				long at = day.atStartOfDay(zone).toInstant().toEpochMilli();
+				long at = ScheduleDateDisplay.midnight(day);
 				if (at > max) break;
 				if (at >= min) {
 					int x = position(at, min, max, right);
@@ -534,7 +532,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				}
 			}
 			if (settings.isShowTaskDates()) {
-				DateFormat shortDate = DateFormat.getDateInstance(DateFormat.SHORT);
+				DateFormat shortDate = ScheduleDateDisplay.date(DateFormat.SHORT);
 				g.setFont(dateFont);
 				g.setColor(FlatUiSupport.tableForeground());
 				String dates = shortDate.format(new Date(task.getStart())) + (task.isMilestone() ? "" : " - " + shortDate.format(new Date(task.getEnd())));
