@@ -39,6 +39,7 @@ once at L3. Do not multiply the two.
 | `RIBBON_CLICK` | `TaskInformationRibbonGuiAcceptanceTest.linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency` |
 | `KEYBOARD_SHORTCUT` | `TwoDocumentShortcutIsolationGuiAcceptanceTest.physicalCtrlDeleteAndUndoStayWithEachActiveDocument` |
 | `CELL_EDIT` | `U26SpreadsheetInputTransactionGuiAcceptanceTest.robotTypesDurationAndPercentAsOneInputTransaction` |
+| `CELL_NAVIGATION` | `WrapTextFocusGuiAcceptanceTest.nameTailAndGanttHitStayVisibleAcrossMouseAndKeyboardSelection` |
 | `GANTT_DRAG` | `GanttBarDateDragGuiAcceptanceTest.robotDragBetweenBarsCreatesDependencyAndUndoRestoresModel` |
 | `TASK_ROW_DRAG` | `TaskInformationRibbonGuiAcceptanceTest.physicalTaskRowHeaderDragReordersStableTasksAndSurvivesUndoAndReload` |
 | `GANTT_WHEEL` | `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiersHaveOneScrollOwnerAndOneStep` |
