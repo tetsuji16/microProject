@@ -542,7 +542,11 @@ public class LocalSession extends AbstractSession{
 							}
 							return null;
 						}
-						if (nativeSave) project.setFileName(fileName);
+						if (nativeSave) {
+							project.setFileName(fileName);
+							if (opt.getConfirmedNativeSave() != null)
+								opt.getConfirmedNativeSave().accept(project, importer.getCommittedNativeArchive());
+						}
 					}
 					if (opt.getPostSaving()!=null) opt.getPostSaving().accept(project);
 	    	    	return null;

@@ -91,6 +91,7 @@ import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.util.RetirableFileLock;
 import com.microproject.util.SafeFileReplace;
 
@@ -111,6 +112,9 @@ public class MpoFileImporter extends FileImporter {
 	private boolean replaceDifferentDocument;
 	private volatile boolean committed;
 	private long committedAuthoredProgressRevision;
+	private NativeArchiveStamp committedNativeArchive;
+
+	@Override public NativeArchiveStamp getCommittedNativeArchive() { return committedNativeArchive; }
 	static volatile Path extractionWorkspaceRoot;
 	static final String MIMETYPE_ENTRY = "mimetype";
 	static final String MANIFEST_ENTRY = "META-INF/manifest.xml";
@@ -479,7 +483,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			try (transactionLock) {
 				try {
 					cleanupAbandonedTemporaryFiles(target);
+					committedNativeArchive = null;
 					exportFileLocked(target);
+					if (committed) committedNativeArchive = NativeArchiveStamp.read(target.toPath());
 				} finally {
 					transactionLock.retire();
 				}

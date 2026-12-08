@@ -334,7 +334,12 @@ public class ProjectFactory {
 		});
 		if (opt.isSync()) job.addSync();
 		session.getJobQueue().scheduleOrJoinRetained(job,
-				() -> openAdmissionKey(opt),
+				() -> {
+					String key = openAdmissionKey(opt);
+					if (opt.getFileInputStream() == null && FileHelper.isMpoFile(opt.getFileName()))
+						LocalProjectClose.awaitFirstNativeWorkspace(key);
+					return key;
+				},
 				ticket -> admissionTicket.set(ticket), (activeJob, ticket) -> {
 					try {
 						completion.accept(null);
@@ -1115,6 +1120,11 @@ public class ProjectFactory {
 					opt=prepareLocalCloseSaveOptions(project, suggested ->
 						SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested));
 					if (opt == null) return null;
+					if (view != null && localClose != null && opt.isSaveAs() && FileHelper.isMpoFile(opt.getFileName())) {
+						String destination = opt.getFileName();
+						opt.setConfirmedNativeSave((savedProject, receipt) ->
+							localClose.confirmFirstNativeSave(savedProject, destination, receipt));
+					}
 				}
 				job=getSaveProjectJob(project, opt, project.isLocal());
 				if (project.isLocal() && job == null) return null;
