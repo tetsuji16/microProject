@@ -75,6 +75,7 @@ class CalendarViewSettingsTest {
 		settings.setFitAsManyTasksAsPossible(true);
 		settings.setAutomaticLayout(false);
 		settings.setTaskListVisible(true);
+		settings.setGridlinesVisible(false);
 
 		CalendarViewSettings restored = new CalendarViewSettings();
 		restored.restoreSettings(settings.saveSettings());
@@ -90,6 +91,71 @@ class CalendarViewSettingsTest {
 		assertTrue(restored.isFitAsManyTasksAsPossible());
 		assertFalse(restored.isAutomaticLayout());
 		assertTrue(restored.isTaskListVisible());
+		assertFalse(restored.isGridlinesVisible());
+	}
+
+	@Test
+	void gridlinesDefaultIsVisibleAndSurvivesRoundTrip() {
+		CalendarViewSettings settings = new CalendarViewSettings();
+		assertTrue(settings.isGridlinesVisible(), "default is visible");
+
+		settings.setGridlinesVisible(false);
+		CalendarViewSettings restored = new CalendarViewSettings();
+		restored.restoreSettings(settings.saveSettings());
+		assertFalse(restored.isGridlinesVisible(), "hidden state survives round trip");
+
+		CalendarViewSettings restoredDefaults = new CalendarViewSettings();
+		restoredDefaults.restoreSettings("");
+		assertTrue(restoredDefaults.isGridlinesVisible(), "empty state restores default visible");
+	}
+
+	@Test
+	void onlyAnExplicitHiddenValueSuppressesTheLegacyDefault() {
+		CalendarViewSettings settings = new CalendarViewSettings();
+		for (String state : new String[] { "rowHeight=187", "rowHeight=187\ngridlinesVisible=true",
+				"rowHeight=187\ngridlinesVisible=off", "rowHeight=187\ngridlinesVisible=",
+				"rowHeight=187\ngridlinesVisible=fals" }) {
+			settings.setGridlinesVisible(false);
+			settings.restoreSettings(state);
+			assertTrue(settings.isGridlinesVisible(), state);
+			assertEquals(187, settings.getRowHeight(), "a missing or malformed gridlines flag must not drop other formats");
+		}
+		settings.restoreSettings("rowHeight=187\ngridlinesVisible=false");
+		assertFalse(settings.isGridlinesVisible());
+		assertEquals(187, settings.getRowHeight());
+	}
+
+	@Test
+	void savedDefaultsResetGridlinesOnAnAlreadyUsedEmbeddedCalendar() {
+		JPanel content = new JPanel();
+		DockableProjectToolView view = new DockableProjectToolView(null,
+			MenuActionConstants.ACTION_CALENDAR_VIEW, content);
+		var legacy = view.createWorkspace(0); // No provider means no saved settings, not defaults.
+
+		CalendarViewSettings settings = new CalendarViewSettings();
+		AtomicBoolean refreshed = new AtomicBoolean();
+		content.putClientProperty(ViewSettingsState.PROPERTY, settings);
+		content.putClientProperty(ViewSettingsState.REFRESH_PROPERTY, (Runnable) () -> refreshed.set(true));
+		assertEquals("", settings.saveSettings(), "all defaults are explicitly saved as empty text");
+		var defaults = view.createWorkspace(0);
+
+		settings.setGridlinesVisible(false);
+		settings.setRowHeight(190);
+		var hidden = view.createWorkspace(0);
+		view.restoreWorkspace(legacy, 0);
+		assertFalse(settings.isGridlinesVisible(), "an old workspace with no settings must not reset the view");
+		assertFalse(refreshed.get());
+
+		view.restoreWorkspace(defaults, 0);
+		assertTrue(settings.isGridlinesVisible(), "restoring visible/default settings must unhide the grid");
+		assertEquals(CalendarViewSettings.DEFAULT_ROW_HEIGHT, settings.getRowHeight());
+		assertTrue(refreshed.get(), "the cached embedded calendar must repaint its restored settings");
+
+		refreshed.set(false);
+		view.restoreWorkspace(hidden, 0);
+		assertFalse(settings.isGridlinesVisible(), "restoring an explicit hidden state must still work");
+		assertEquals(190, settings.getRowHeight());
+		assertTrue(refreshed.get());
 	}
 
 	@Test
