@@ -92,6 +92,10 @@ public interface NodeModel extends OutlineModel, TreeModel, WalkersNodeModel{
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException;
 	public Node replaceImplAndSetFieldValue(Node node, LinkedList<Node> previous, Object newImpl, Field field, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException;
 	public Node replaceImplAndSetFieldValue(Node node, LinkedList<Node> previous, Field field, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException;
+	/** The exact object created by a blank-row write, even if a listener subsequently rebinds its node. */
+	record RowMaterialization(Node node, Object value) { }
+	RowMaterialization materializeAndSetFieldValue(Node node, LinkedList<Node> previous, Field field,
+		Object eventSource, Object value, FieldContext context, int actionType) throws FieldParseException;
 	public Node replaceImpl(Node node, Object nodeImpl, Object eventSource,int actionType);
 
 

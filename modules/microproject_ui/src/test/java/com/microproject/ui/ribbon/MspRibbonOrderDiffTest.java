@@ -86,8 +86,6 @@ class MspRibbonOrderDiffTest {
 	/** Our core tab -> Microsoft tab. */
 	private static final String ASSIGNMENT_PROPERTIES =
 		"assignments have no Assignment Information dialog and no notes of their own; Task and Resource Information are reached from the Task and Resource tabs";
-	private static final String NO_FREE_PLACEMENT =
-		"Network Diagram boxes are placed automatically by dependency level; there is no free box placement, so alignment of selected boxes has no engine";
 	private static final String NO_PROJECT_SUMMARY =
 		"the task model has no project summary task (task 0) row to show; the project is not a task";
 	private static final String WRAP_TEXT =
@@ -284,7 +282,6 @@ class MspRibbonOrderDiffTest {
 	private static final Map<String, String> MISSING_CONTROLS = Map.ofEntries(
 		Map.entry("TabNetworkDiagramFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
 		Map.entry("TabCalendarFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
-		Map.entry("TabNetworkDiagramFormat/NetworkDiagramAlignMenu", NO_FREE_PLACEMENT),
 		Map.entry("TabResourceGraphFormat/GraphLabel",
 			"static caption of the Graph gallery; the Graph menu button carries its own caption"),
 		Map.entry("TabTask/DeliverablesMenu", ONLINE + " (deliverables)"),
@@ -371,6 +368,12 @@ class MspRibbonOrderDiffTest {
 
 	/** Items of popups (by ribbon id) -> the Microsoft menu child they correspond to. */
 	private static final Map<String, String> ITEM_CONTROLS = Map.ofEntries(
+		Map.entry("RibbonNetworkAlignLeft", "ObjectsAlignLeft"),
+		Map.entry("RibbonNetworkAlignMiddle", "ObjectsAlignMiddleVertical"),
+		Map.entry("RibbonNetworkAlignRight", "ObjectsAlignRight"),
+		Map.entry("RibbonNetworkAlignTop", "ObjectsAlignTop"),
+		Map.entry("RibbonNetworkAlignBottom", "ObjectsAlignBottom"),
+		Map.entry("RibbonNetworkAlignCenter", "ObjectsAlignCenterHorizontal"),
 		Map.entry("RibbonPaste", "Paste"),
 		Map.entry("RibbonPasteSpecial", "PasteSpecialDialog"),
 		Map.entry("RibbonCopy", "Copy"),
