@@ -10,7 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.text.DateFormat;
+import java.time.Instant;
+import java.util.Date;
 import java.util.Locale;
+import java.util.TimeZone;
 import java.util.ResourceBundle;
 
 import javax.swing.JLabel;
@@ -20,9 +24,12 @@ import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.field.FieldContext;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.i18n.Messages;
 
@@ -80,6 +87,56 @@ class TaskInspectorPanelTest {
 		assertEquals(secondEnd, second.getEnd());
 		assertEquals(dirty, project.needsSaving());
 		assertEquals(canUndo, undo.canUndo());
+	}
+
+	@Test
+	void plannedActualAndConstraintDatesUseTheProjectClock() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("inspector-dates", undo), undo);
+		project.initialize(false, false);
+		NormalTask task = project.createScriptedTask();
+		project.connectTask(task);
+		project.getTaskOutlines().addToAll(task, null);
+		long enteredDay = Instant.parse("2030-03-13T00:00:00Z").toEpochMilli();
+		long start = Instant.parse("2030-03-13T08:00:00Z").toEpochMilli();
+		long finish = Instant.parse("2030-03-13T17:00:00Z").toEpochMilli();
+		long constraint = Instant.parse("2030-03-12T08:00:00Z").toEpochMilli();
+		var field = Configuration.getFieldFromId("Field.start");
+		FieldContext context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		field.setText(task, field.getFormat(task).format(new Date(enteredDay)), context);
+		assertEquals(start, task.getStart());
+		assertEquals(finish, task.getEnd());
+
+		DateFormat reference = DateFormat.getDateTimeInstance();
+		reference.setTimeZone(TimeZone.getTimeZone("UTC"));
+		String startText = reference.format(new Date(start));
+		String finishText = reference.format(new Date(finish));
+		String constraintText = reference.format(new Date(constraint));
+
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+			panel.showTask(task);
+			String planned = renderedText(panel);
+			assertTrue(planned.contains(startText + " – " + finishText), planned);
+			assertTrue(planned.contains(java.text.MessageFormat.format(
+				Messages.getString("TaskInspector.ActualStartValue"), "—")), planned);
+		});
+		assertEquals(start, task.getStart());
+		assertEquals(finish, task.getEnd());
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, constraint);
+		task.setActualStart(start);
+		assertEquals(constraint, task.getConstraintDate());
+		assertEquals(start, task.getActualStart());
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+			panel.showTask(task);
+			String tracking = renderedText(panel);
+			assertTrue(tracking.contains(java.text.MessageFormat.format(
+				Messages.getString("TaskInspector.ActualStartValue"), startText)), tracking);
+			assertTrue(tracking.contains(java.text.MessageFormat.format(Messages.getString("TaskInspector.ConstraintValue"),
+				task.getConstraintTypeKind(), constraintText)), tracking);
+		});
 	}
 
 	private static String renderedText(Container container) {
