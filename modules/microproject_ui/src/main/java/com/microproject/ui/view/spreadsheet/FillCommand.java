@@ -66,7 +66,7 @@ public final class FillCommand {
 	}
 
 	/** One resolved copy of a fill: the source value read before any write, and the target to write it to. */
-	private record Resolved(SheetCellResolver.Cell target, Object value) { }
+	private record Resolved(SheetCellResolver.Cell target, Object targetObject, Object value) { }
 
 	/**
 	 * Fills the block in {@code direction}, skipping cells that cannot be resolved or are not editable.
@@ -79,10 +79,18 @@ public final class FillCommand {
 			SheetCellResolver.Cell source = access.resolve(step.sourceRow(), step.sourceColumn());
 			SheetCellResolver.Cell target = access.resolve(step.targetRow(), step.targetColumn());
 			if (source != null && target != null && access.isEditable(target))
-				resolved.add(new Resolved(target, access.getValue(source)));
+				resolved.add(new Resolved(target, target.node() == null ? null : target.node().getImpl(),
+					access.getValue(source)));
 		}
-		for (Resolved step : resolved)
-			access.setValueReportingErrors(step.target(), step.value());
-		return resolved.size();
+		if (resolved.isEmpty())
+			return 0;
+		return access.applyFillBatch(resolved.stream().map(Resolved::target).toList(), () -> {
+			int written = 0;
+			for (Resolved step : resolved) {
+				if (access.setFillValue(step.target(), step.targetObject(), step.value()))
+					written++;
+			}
+			return written;
+		});
 	}
 }

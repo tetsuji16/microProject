@@ -23,6 +23,9 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.List;
+import java.util.function.IntSupplier;
+
 import com.microproject.field.Field;
 
 /**
@@ -43,6 +46,15 @@ public interface SheetCellAccess {
 
 	/** Writes the value; a failure is reported to the user instead of being thrown. */
 	void setValueReportingErrors(SheetCellResolver.Cell cell, Object value);
+
+	/** Writes a Fill target and reports whether the write succeeded; disappearance from the projection
+	 * alone must not invalidate a target with a stable model identity. */
+	boolean setFillValue(SheetCellResolver.Cell cell, Object targetObject, Object value);
+
+	/** Applies the prepared writes under the sheet's authorization and undo unit, if available. */
+	default int applyFillBatch(List<SheetCellResolver.Cell> targets, IntSupplier write) {
+		return write.getAsInt();
+	}
 
 	/** Checks that the value would be accepted, without writing it; a rejection is thrown to the caller. */
 	void validate(SheetCellResolver.Cell cell, Object value);
