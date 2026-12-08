@@ -119,7 +119,7 @@ final class MpoSidecarJson {
 		ByteArrayOutputStream xml = new ByteArrayOutputStream();
 		com.microproject.exchange.serialize.MSPDISerializer serializer = new com.microproject.exchange.serialize.MSPDISerializer();
 		try {
-			serializer.saveProjectOrThrow(project, xml);
+			serializer.saveEmbeddedMpoProjectOrThrow(project, xml);
 			return new SerializedProjectXml(xml.toByteArray(), serializer.exportedAssignmentUniqueIds());
 		} catch (Exception exception) {
 			if (exception instanceof IOException io) throw io;
