@@ -6,22 +6,29 @@
 package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.prefs.Preferences;
 
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.menu.MenuActionMapSupport;
@@ -99,6 +106,69 @@ class WelcomeDialogGuiAcceptanceTest {
 			assertEquals(-1, findEntryIndex(),
 				"deleted project paths must not remain in the visible recent-project list");
 		});
+	}
+
+	@Test
+	void recentButtonsActOnTheDisplayedDocumentAfterItsAliasIsRetargeted(@TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Path original = Files.createFile(directory.resolve("original.mpo"));
+		Path other = Files.createFile(directory.resolve("other.mpo"));
+		Path alias = directory.resolve("alias.mpo");
+		RecentProjectStore store = new RecentProjectStore();
+		try {
+			for (String action : List.of("welcome.openSelected", "welcome.pin", "welcome.remove")) {
+				Files.deleteIfExists(alias);
+				try {
+					Files.createSymbolicLink(alias, original);
+				} catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+					Assumptions.assumeTrue(false, "Symbolic links unavailable here: " + unavailable.getMessage());
+				}
+				store.remove(original);
+				store.remove(other);
+				store.recordOpened(alias.toString());
+				store.recordOpened(other.toString());
+				SwingUtilities.invokeAndWait(() -> {
+					if (dialog != null) dialog.dispose();
+					dialog = WelcomeDialog.getRecentProjectsInstance(null,
+						MenuManager.getInstance(MenuActionMapSupport.noopActionMap()));
+					dialog.setModal(false);
+					dialog.pack();
+					RecentProjectStore.Entry selected = store.entries().stream()
+						.filter(entry -> alias.equals(entry.path())).findFirst().orElseThrow();
+					dialog.recentProjects.setSelectedValue(selected, true);
+					assertEquals(alias, dialog.recentProjects.getSelectedValue().path());
+				});
+				Files.delete(alias);
+				Files.createSymbolicLink(alias, other);
+				SwingUtilities.invokeAndWait(() -> findButton(dialog, UsabilityStrings.text(action)).doClick(0));
+				switch (action) {
+					case "welcome.openSelected" -> assertEquals(original.toRealPath().toString(), dialog.getForm().getRecentPath());
+					case "welcome.pin" -> SwingUtilities.invokeAndWait(() -> {
+						RecentProjectStore.Entry selected = dialog.recentProjects.getSelectedValue();
+						assertTrue(selected.pinned(), "The original selection must remain pinned and selected");
+						assertFalse(store.entries().stream().filter(entry -> other.equals(entry.path()))
+							.findFirst().orElseThrow().pinned(), "The unrelated row must not be pinned");
+					});
+					case "welcome.remove" -> assertEquals(List.of(other),
+						store.entries().stream().map(RecentProjectStore.Entry::path).toList());
+					default -> throw new AssertionError(action);
+				}
+			}
+		} finally {
+			store.remove(original);
+			store.remove(other);
+		}
+	}
+
+	private static JButton findButton(Container root, String text) {
+		for (Component child : root.getComponents()) {
+			if (child instanceof JButton button && text.equals(button.getText())) return button;
+			if (child instanceof Container parent) {
+				JButton nested = findButton(parent, text);
+				if (nested != null) return nested;
+			}
+		}
+		return null;
 	}
 
 	private int findEntryIndex() {

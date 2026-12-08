@@ -487,13 +487,23 @@ public class MSPDISerializer {
 	 * intentionally keeps its historical failure contract.
 	 */
 	public void saveProjectOrThrow(Project project, OutputStream out) throws Exception {
+		saveProjectOrThrow(project, out, true);
+	}
+
+	/** Writes the legacy embedded XML. The native task extension stores unassigned Work. */
+	public void saveEmbeddedMpoProjectOrThrow(Project project, OutputStream out) throws Exception {
+		saveProjectOrThrow(project, out, false);
+	}
+
+	private void saveProjectOrThrow(Project project, OutputStream out, boolean preserveZeroUnassignedWork) throws Exception {
 		ProjectFile data = serializeProject(project);
 		if (job != null) job.setProgress(0.9f);
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
 		writer.write(data, serialized);
-		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray());
+		byte[] xml = normalizeMspdiAssignmentData(serialized.toByteArray(),
+			preserveZeroUnassignedWork ? zeroUnassignedTaskWorkIds() : Set.of());
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -515,7 +525,7 @@ public class MSPDISerializer {
 		return java.util.Collections.unmodifiableMap(result);
 	}
 
-	private byte[] normalizeMspdiAssignmentData(byte[] xml) throws Exception {
+	private byte[] normalizeMspdiAssignmentData(byte[] xml, Set<String> zeroUnassignedTaskWork) throws Exception {
 		Map<String, Map<Integer, Assignment.BaselineValues>> expected = new java.util.HashMap<>();
 		Set<String> personalContourAssignments = new java.util.HashSet<>();
 		Map<String, List<ExactWorkRow>> personalActualRows = new java.util.HashMap<>();
@@ -571,7 +581,7 @@ public class MSPDISerializer {
 		}
 		if (expected.isEmpty() && personalContourAssignments.isEmpty() && baselineWorkRows.isEmpty()
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
-				&& taskBaselineTotalCosts.isEmpty()) return xml;
+				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
@@ -582,10 +592,16 @@ public class MSPDISerializer {
 		java.util.Set<String> appliedBaselineCostSlots = new java.util.HashSet<>();
 		java.util.Set<String> normalizedPersonalContours = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskFixedCosts = new java.util.HashSet<>();
+		Set<String> normalizedZeroWork = new java.util.HashSet<>();
 		java.util.Set<String> normalizedTaskTotalCosts = new java.util.HashSet<>();
 		for (int index = 0; index < taskNodes.getLength(); index++) {
 			org.w3c.dom.Element taskNode = (org.w3c.dom.Element) taskNodes.item(index);
 			String uid = MspdiProjectBoundary.childText(taskNode, "UID", namespace);
+			if (uid != null && zeroUnassignedTaskWork.contains(uid)) {
+				if (!normalizedZeroWork.add(uid))
+					throw new IOException("MSPDI output contains duplicate task identities for zero Work");
+				preserveZeroTaskWork(taskNode);
+			}
 			Map<Integer, Double> costs = uid == null ? null : taskBaselineFixedCosts.get(uid);
 			if (costs == null) continue;
 			if (!normalizedTaskFixedCosts.add(uid))
@@ -594,6 +610,8 @@ public class MSPDISerializer {
 				putTaskBaselineScalar(document, taskNode, cost.getKey().intValue(), "FixedCost",
 					cost.getValue().doubleValue());
 		}
+		if (!normalizedZeroWork.equals(zeroUnassignedTaskWork))
+			throw new IOException("MSPDI output omitted a task with explicit zero Work");
 		if (!normalizedTaskFixedCosts.equals(taskBaselineFixedCosts.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline fixed cost");
 		for (int index = 0; index < taskNodes.getLength(); index++) {
@@ -673,6 +691,30 @@ public class MSPDISerializer {
 		transformer.transform(new javax.xml.transform.dom.DOMSource(document),
 			new javax.xml.transform.stream.StreamResult(result));
 		return result.toByteArray();
+	}
+
+	private Set<String> zeroUnassignedTaskWorkIds() {
+		Set<String> ids = new java.util.HashSet<>();
+		for (Map.Entry<?, ?> transformation : taskLinker.getTransformationMap().entrySet()) {
+			if (!(transformation.getKey() instanceof NormalTask task)
+					|| !(transformation.getValue() instanceof org.mpxj.Task exported)
+					|| !task.isNormal() || task.isWbsParent() || task.hasRealAssignments()
+					|| task.getDurationMillis() <= 0L || task.getWork(null) != 0L) continue;
+			ids.add(exported.getUniqueID().toString());
+		}
+		return ids;
+	}
+
+	private static void preserveZeroTaskWork(org.w3c.dom.Element task) throws IOException {
+		if (childElement(task, "Work") != null) return;
+		// MPXJ omits zero, but on import an omitted Work falls back to the default
+		// assignment's constructor amount. MSPDI places Work after DurationFormat.
+		org.w3c.dom.Element duration = childElement(task, "DurationFormat");
+		if (duration == null) duration = childElement(task, "Duration");
+		if (duration == null) throw new IOException("MSPDI output omitted a task duration for zero Work");
+		org.w3c.dom.Element work = task.getOwnerDocument().createElementNS(task.getNamespaceURI(), "Work");
+		work.setTextContent("PT0H0M0S");
+		task.insertBefore(work, duration.getNextSibling());
 	}
 
 	private Map<String, Map<Integer, Double>> taskBaselineFixedCosts() throws IOException {

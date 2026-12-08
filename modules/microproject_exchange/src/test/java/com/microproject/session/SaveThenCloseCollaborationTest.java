@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.EventQueue;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +43,7 @@ import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.LinkedSubprojectPathPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.SubProj;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.i18n.Messages;
@@ -216,6 +219,89 @@ class SaveThenCloseCollaborationTest {
 		assertTrue(master.needsSaving());
 		assertSame(master, factory.findFromId(master.getUniqueId()));
 		assertSame(child, factory.findFromId(child.getUniqueId()));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"direct", "dotted", "existing-other"})
+	void closeSaveAsRejectsAnUnloadedMpoLinkBeforeRetryingWithDistinctTarget(String targetKind) throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		master.setMaster(true);
+		Path masterSource = folder.resolve("master.mpp");
+		Files.writeString(masterSource, "original master source");
+		byte[] masterBytes = Files.readAllBytes(masterSource);
+		master.setFileName(masterSource.toString());
+		Path childFile = folder.resolve("child.mpo");
+		Project child = namedLocalProject("child");
+		child.createScriptedTask().setName("original linked child");
+		save(child, childFile);
+		byte[] childBytes = Files.readAllBytes(childFile);
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setSubprojectFile(childFile.toString());
+		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
+		master.createScriptedTask().setName("unsaved master change");
+		factory.addProject(master, false, false);
+		master.setGroupDirty(true);
+		assertNull(reference.getSubproject(), "the child on disk is intentionally not materialized");
+		assertEquals(SubProj.LoadStatus.NOT_LOADED, reference.getLoadStatus());
+
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new ArrayList<>();
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		Path selected = switch (targetKind) {
+			case "direct" -> childFile;
+			case "dotted" -> Files.createDirectory(folder.resolve("other")).resolve("../child.mpo");
+			case "existing-other" -> {
+				Path other = folder.resolve("other.mpo");
+				save(namedLocalProject("unrelated prior file"), other);
+				yield other;
+			}
+			default -> throw new AssertionError(targetKind);
+		};
+		boolean ambiguous = "existing-other".equals(targetKind);
+		assertEquals(!ambiguous, Files.isSameFile(childFile, selected));
+		byte[] selectedBytes = Files.readAllBytes(selected);
+		AtomicReference<Path> target = new AtomicReference<>(selected);
+		UiServices.FileChooserProvider prior = UiServices.getFileChooserProvider();
+		try {
+			UiServices.setFileChooserProvider((saving, suggested, parent) -> target.get().toString());
+			assertNull(factory.getRemoveProjectJob(master, true, true, false),
+				"cannot safely replace an existing target while a linked identity is unresolved");
+			assertSame(master, factory.findFromId(master.getUniqueId()));
+			assertTrue(master.needsSaving());
+			assertEquals(masterSource.toString(), master.getFileName());
+			assertNull(reference.getSubproject());
+			assertEquals(SubProj.LoadStatus.NOT_LOADED, reference.getLoadStatus());
+			assertArrayEquals(masterBytes, Files.readAllBytes(masterSource));
+			assertArrayEquals(childBytes, Files.readAllBytes(childFile));
+			assertArrayEquals(selectedBytes, Files.readAllBytes(selected));
+
+			Path valid = folder.resolve("master-copy.mpo");
+			target.set(valid);
+			Job close = factory.getRemoveProjectJob(master, true, true, false);
+			assertNotNull(close, "an unrelated native target remains valid");
+			CountDownLatch completed = new CountDownLatch(1);
+			close.addCompletionRunnable(completed::countDown);
+			SessionFactory.getInstance().getLocalSession().schedule(close);
+			assertTrue(completed.await(15, TimeUnit.SECONDS), "the valid save and close did not finish");
+			assertNull(close.getFailureException());
+			assertNull(factory.findFromId(master.getUniqueId()));
+			assertNull(reference.getSubproject(), "planning did not open or register the persisted child");
+			assertArrayEquals(masterBytes, Files.readAllBytes(masterSource));
+			assertArrayEquals(childBytes, Files.readAllBytes(childFile));
+			assertArrayEquals(selectedBytes, Files.readAllBytes(selected));
+			try (ZipFile saved = new ZipFile(valid.toFile()); var xml = saved.getInputStream(saved.getEntry("content.xml"))) {
+				assertTrue(new String(xml.readAllBytes(), StandardCharsets.UTF_8).contains("unsaved master change"));
+			}
+		} finally {
+			UiServices.setFileChooserProvider(prior);
+		}
+		assertEquals(2, prompts.get());
+		String expectedWarning = ambiguous ? Messages.getString("Message.closeSaveUnloadedLinkNeedsNewTarget")
+			: Messages.format("Message.closeSaveTargetsLinkedProject", "child.mpo");
+		assertEquals(List.of(expectedWarning), warnings);
 	}
 
 	@Test
