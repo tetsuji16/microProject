@@ -39,6 +39,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
@@ -113,21 +114,23 @@ class FlatLafSupportTest {
 	}
 
 	@Test
-	void dialogComponentStylingCoversLegacySwingTree() {
-		FlatLafSupport.initialize();
-		JPanel content = new JPanel(new BorderLayout());
-		JButton button = new JButton("Close");
-		JTable table = new JTable(2, 2);
-		content.add(button, BorderLayout.SOUTH);
-		content.add(new JScrollPane(table), BorderLayout.CENTER);
+	void dialogComponentStylingCoversLegacySwingTree() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			FlatLafSupport.initialize();
+			JPanel content = new JPanel(new BorderLayout());
+			JButton button = new JButton("Close");
+			JTable table = new JTable(2, 2);
+			content.add(button, BorderLayout.SOUTH);
+			content.add(new JScrollPane(table), BorderLayout.CENTER);
 
-		FlatUiSupport.styleDialogComponents(content);
+			FlatUiSupport.styleDialogComponents(content);
 
-		assertEquals(FlatUiSupport.dialogSurfaceBackground(), button.getBackground());
-		assertEquals(FlatUiSupport.spreadsheetBodyBackground(), table.getBackground());
-		assertEquals(FlatUiSupport.spreadsheetGridColor(), table.getGridColor());
-		assertEquals(FlatUiSupport.dialogButtonHeight(), button.getMinimumSize().height);
-		assertEquals(FlatUiSupport.viewportBackground(), table.getParent().getBackground());
+			assertEquals(FlatUiSupport.dialogSurfaceBackground(), button.getBackground());
+			assertEquals(FlatUiSupport.spreadsheetBodyBackground(), table.getBackground());
+			assertEquals(FlatUiSupport.spreadsheetGridColor(), table.getGridColor());
+			assertEquals(FlatUiSupport.dialogButtonHeight(), button.getMinimumSize().height);
+			assertEquals(FlatUiSupport.viewportBackground(), table.getParent().getBackground());
+		});
 	}
 
 	@Test
