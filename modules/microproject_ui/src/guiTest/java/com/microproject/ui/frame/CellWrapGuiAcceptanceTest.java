@@ -18,8 +18,8 @@ import java.awt.event.KeyEvent;
 import java.awt.event.InputEvent;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +37,7 @@ import javax.swing.WindowConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.dependency.DependencyService;
@@ -83,7 +84,7 @@ class CellWrapGuiAcceptanceTest {
 
 	@Test
 	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
-	void wrapTextHasOneUndoAndRoundTripsWithIndependentPrintGeometry() throws Exception {
+	void taskSheetWrapTextAndGanttGeometryRoundTrip(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
@@ -99,12 +100,7 @@ class CellWrapGuiAcceptanceTest {
 			"the project window did not become visible");
 		DocumentFrame doc = onEdt(manager::getCurrentFrame);
 		SpreadSheet sheet = onEdt(doc::getTopSpreadSheet);
-		int name = onEdt(() -> {
-			for (int c=0; c<sheet.getColumnCount(); c++)
-				if (sheet.getColumnModel().getColumn(c).getIdentifier() instanceof Field field
-						&& "Field.name".equals(field.getId())) return c;
-			throw new AssertionError("No Name column");
-		});
+		int name = onEdt(() -> nameColumn(sheet));
 		SwingUtilities.invokeAndWait(() -> {
 			var column = sheet.getColumnModel().getColumn(name);
 			column.setPreferredWidth(155);
@@ -145,26 +141,94 @@ class CellWrapGuiAcceptanceTest {
 		assertEquals(printBefore, onEdt(() -> printSnapshot(doc)),
 			"detached print page ranges and rendered table pixels must not depend on the live viewport");
 		SwingUtilities.invokeAndWait(() -> sheet.scrollRectToVisible(sheet.getCellRect(0, name, true)));
+		captureWrapScreenshot(robot, "cell-wrap");
 		click(robot, onEdt(() -> screenCell(sheet, name)));
-		robot.keyPress(KeyEvent.VK_CONTROL);
-		robot.keyPress(KeyEvent.VK_Z);
-		robot.keyRelease(KeyEvent.VK_Z);
-		robot.keyRelease(KeyEvent.VK_CONTROL);
+		pressControlShortcut(robot, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !sheet.isColumnCellWrap("Field.name")
 				&& sheet.getRowHeight(0) == base), "one Undo must remove only the text growth");
+		verifyTaskSheetWrapText(robot, project, temp);
+	}
+
+	private void verifyTaskSheetWrapText(Robot robot, Project project, Path temp) throws Exception {
+		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+
+		AbstractButton view = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(view));
+		GuiAcceptanceSupport.await(() -> onEdt(view::isSelected), "View did not open");
+		clickCommand(robot, "RibbonTaskSheet");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> MenuActionConstants.ACTION_TASK_SHEET
+			.equals(manager.getCurrentFrame().getTopViewId())), "Task Sheet did not open");
+
+		DocumentFrame doc = onEdt(manager::getCurrentFrame);
+		SpreadSheet sheet = onEdt(doc::getTopSpreadSheet);
+		int name = onEdt(() -> nameColumn(sheet));
+		SwingUtilities.invokeAndWait(() -> {
+			var column = sheet.getColumnModel().getColumn(name);
+			column.setPreferredWidth(155);
+			column.setWidth(155);
+			sheet.scrollRectToVisible(sheet.getCellRect(0, name, true));
+		});
+		int base = onEdt(() -> sheet.getRowHeight(0));
+		int adjacentBase = onEdt(() -> sheet.getRowHeight(1));
+		int width = onEdt(() -> sheet.getColumnModel().getColumn(name).getWidth());
+		assertFalse(onEdt(() -> sheet.isColumnCellWrap("Field.name")), "Name starts unwrapped");
+		click(robot, onEdt(() -> screenCell(sheet, name)));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedRow() == 0
+			&& sheet.getSelection().getActiveColumn() == name),
+			"the real click did not select the Task Sheet Name cell");
+
+		AbstractButton format = GuiAcceptanceSupport.findShowingButtonByText(window,
+			menu.getString("TaskSheetFormat.contextualTitle"));
+		click(robot, screenBounds(format));
+		GuiAcceptanceSupport.await(() -> onEdt(format::isSelected), "Task Sheet Format did not open");
 		clickCommand(robot, "RibbonWrapText");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isColumnCellWrap("Field.name")), "second toggle did not wrap");
-		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		assertTrue(new MpoFileImporter().saveProject(project, bytes));
-		Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes.toByteArray()));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isColumnCellWrap("Field.name")
+			&& sheet.getRowHeight(0) > base && sheet.getRowHeight(1) > adjacentBase),
+			"Task Sheet Wrap Text did not grow the Name rows");
+		// The ribbon selects the whole column; Redo restores the active cell. Its outline
+		// changes renderer insets, so compare exact height on a row that is never active.
+		int adjacentWrapped = onEdt(() -> sheet.getRowHeight(1));
+		assertTrue(renderedTextInkHeight(robot, onEdt(() -> screenCell(sheet, name))) >= 20,
+			"Task Sheet Name must visibly paint multiple lines");
+
+		click(robot, onEdt(() -> screenCell(sheet, name)));
+		pressControlShortcut(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !sheet.isColumnCellWrap("Field.name")
+			&& sheet.getRowHeight(0) == base && sheet.getRowHeight(1) == adjacentBase),
+			"one Undo must restore the Name flag and both original row heights");
+		// Undo rebuilds the live table and updates the enabled document shortcuts on the EDT.
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isFocusOwner() && doc.getUndoController().canRedo()
+			&& manager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_REDO).isEnabled()),
+			"the Task Sheet must regain focus and advertise Redo before the next physical keypress");
+		pressControlShortcut(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isColumnCellWrap("Field.name")
+			&& sheet.getColumnModel().getColumn(name).getWidth() == width
+			&& sheet.getRowHeight(0) > base && sheet.getRowHeight(1) == adjacentWrapped
+			&& !doc.getUndoController().canRedo()),
+			"one Redo must restore Name wrapping and the same non-active row geometry");
+		assertTrue(renderedTextInkHeight(robot, onEdt(() -> screenCell(sheet, name))) >= 20,
+			"the active Name cell must also paint multiple lines after Redo");
+
+		Path mpo = temp.resolve("task-sheet-wrap.mpo");
+		try (var output = Files.newOutputStream(mpo)) {
+			assertTrue(new MpoFileImporter().saveProject(project, output));
+		}
+		Project reopened;
+		try (var input = Files.newInputStream(mpo)) {
+			reopened = new MpoFileImporter().loadProject(input);
+		}
 		var fields = reopened.getFieldArray();
-		assertTrue(java.util.stream.IntStream.range(1, fields.size()).anyMatch(i ->
-			"Field.name".equals(fields.get(i).getId()) && fields.isCellWrap(i)));
-		var artifacts = java.nio.file.Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
-		java.nio.file.Files.createDirectories(artifacts);
-		var bounds = onEdt(() -> new Rectangle(window.getLocationOnScreen(), window.getSize()));
-		javax.imageio.ImageIO.write(robot.createScreenCapture(bounds), "png",
-			artifacts.resolve("cell-wrap-" + Locale.getDefault().toLanguageTag() + ".png").toFile());
+		var wrappedFields = java.util.stream.IntStream.range(1, fields.size())
+			.filter(fields::isCellWrap).mapToObj(i -> fields.get(i).getId()).toList();
+		assertEquals(java.util.List.of("Field.name"), wrappedFields, "only Name must remain wrapped in the reopened MPO");
+
+		captureWrapScreenshot(robot, "cell-wrap-task-sheet");
+		click(robot, screenBounds(view));
+		GuiAcceptanceSupport.await(() -> onEdt(view::isSelected), "View did not reopen");
+		clickCommand(robot, "RibbonGantt");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> MenuActionConstants.ACTION_GANTT.equals(doc.getTopViewId())
+			&& doc.getTopSpreadSheet().isColumnCellWrap("Field.name")),
+			"Gantt must reflect Name wrapping set in Task Sheet on their shared layout");
 	}
 
 	@Test
@@ -249,6 +313,14 @@ class CellWrapGuiAcceptanceTest {
 			artifacts.resolve("cell-wrap-usage-" + Locale.getDefault().toLanguageTag() + ".png").toFile());
 	}
 
+	private void captureWrapScreenshot(Robot robot, String prefix) throws Exception {
+		var artifacts = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
+		Files.createDirectories(artifacts);
+		var bounds = onEdt(() -> new Rectangle(window.getLocationOnScreen(), window.getSize()));
+		javax.imageio.ImageIO.write(robot.createScreenCapture(bounds), "png",
+			artifacts.resolve(prefix + "-" + Locale.getDefault().toLanguageTag() + ".png").toFile());
+	}
+
 	private static JCheckBoxMenuItem showingPopupCheckBox(String text) {
 		for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
 			if (element instanceof JPopupMenu popup && popup.isShowing())
@@ -273,6 +345,20 @@ class CellWrapGuiAcceptanceTest {
 			}
 		}
 		return first == -1 ? 0 : last - first + 1;
+	}
+
+	private static int nameColumn(SpreadSheet sheet) {
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			if (sheet.getColumnModel().getColumn(column).getIdentifier() instanceof Field field
+					&& "Field.name".equals(field.getId())) return column;
+		throw new AssertionError("No Name column");
+	}
+
+	private static void pressControlShortcut(Robot robot, int key) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
 	}
 
 	private static Rectangle screenCell(SpreadSheet sheet, int column) {
