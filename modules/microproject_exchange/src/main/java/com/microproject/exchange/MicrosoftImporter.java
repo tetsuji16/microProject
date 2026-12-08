@@ -104,16 +104,20 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	/** Completes native-only hydration after the archive has restored the effective schedules. */
-	void restoreNativeImplicitActuals() {
+	void restoreNativeAssignmentSchedules() {
 		MspImporter importer = embeddedSnapshotImporter;
 		embeddedSnapshotImporter = null;
-		if (importer != null) importer.restoreNativeImplicitActuals();
+		if (importer != null) {
+			importer.restoreNativeImplicitActuals();
+			importer.restoreNativeFixedMaterialBounds();
+		}
 	}
 
 	private MspImporter createMspImporter() {
 		MspImporter importer = new MspImporter();
 		importer.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
 		importer.setImportMspdiUnassignedWork(!embeddedMpoSnapshot);
+		importer.setNativeMpoSnapshot(embeddedMpoSnapshot);
 		return importer;
 	}
 

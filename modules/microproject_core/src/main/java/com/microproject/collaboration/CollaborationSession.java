@@ -47,6 +47,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -826,6 +828,32 @@ public class CollaborationSession {
 		} finally {
 			acquisitionBatchToken.remove();
 			releaseOperationGate(batchToken);
+		}
+	}
+
+	/**
+	 * Runs a single task edit with its lease. A rejected or failed edit releases
+	 * only a lease this edit newly acquired, never a lease already held by this client.
+	 */
+	public <T> T runWithTaskEditLock(Task task, Supplier<T> edit, BooleanSupplier hasAppliedEdit) {
+		Objects.requireNonNull(task, "task");
+		Object token = acquireOperationGate();
+		acquisitionBatchToken.set(token);
+		try {
+			TaskLockManager.AcquireOutcome outcome = acquireTaskLock(task);
+			if (!outcome.acquired)
+				throw new IllegalArgumentException("Task is locked by " + describeLockOwner(task));
+			try {
+				return edit.get();
+			} finally {
+				// A publication listener may throw after a commit; check the model result
+				// instead of equating a thrown exception with a rolled-back edit.
+				if (outcome.newlyAcquired && !hasAppliedEdit.getAsBoolean())
+					releaseNewlyAcquiredLocks(Map.of(task.getUniqueId(), outcome.generation));
+			}
+		} finally {
+			acquisitionBatchToken.remove();
+			releaseOperationGate(token);
 		}
 	}
 

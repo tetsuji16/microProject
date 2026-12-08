@@ -53,6 +53,7 @@ import org.mpxj.planner.PlannerReader;
 import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 
 import com.microproject.exchange.mpx.converter.MpxAssignmentConverter;
+import com.microproject.exchange.mpx.converter.MpxDates;
 import com.microproject.exchange.mpx.converter.type.MpxAccrueTypeConverter;
 import com.microproject.exchange.mpx.converter.MpxCalendarConverter;
 import com.microproject.exchange.mpx.converter.MpxDependencyConverter;
@@ -116,6 +117,10 @@ public class MspImporter {
 
 	public void setImportMspdiUnassignedWork(boolean importMspdiUnassignedWork) {
 		this.importMspdiUnassignedWork = importMspdiUnassignedWork;
+	}
+
+	public void setNativeMpoSnapshot(boolean nativeMpoSnapshot) {
+		state.setNativeMpoSnapshot(nativeMpoSnapshot);
 	}
 
 	private record ImportedAssignmentScheduleDelays(ResourceAssignment source, Assignment target) {}
@@ -298,6 +303,8 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselines(Map.of());
 		state.setRawMspdiTaskBaselines(Map.of());
 		state.setRawMspdiResourceRates(Map.of());
+		state.setRawMpoMaterialRates(Map.of());
+		state.setRawMpoMaterialAssignments(Map.of());
 	}
 
 	private boolean hasDeclaredProjectBoundary() {
@@ -313,6 +320,8 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselines(rawData.assignmentBaselines());
 		state.setRawMspdiTaskBaselines(rawData.taskBaselines());
 		state.setRawMspdiResourceRates(rawData.resourceRates());
+		state.setRawMpoMaterialRates(rawData.materialRates());
+		state.setRawMpoMaterialAssignments(rawData.materialAssignments());
 		if (!rawData.droppedAssignmentFieldIds().isEmpty()) {
 			String warning = MessageFormat.format(Messages.getString("Message.mspdiAssignmentCustomFieldsNotImported"),
 				String.join(", ", rawData.droppedAssignmentFieldIds()));
@@ -370,6 +379,8 @@ public class MspImporter {
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines,
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates,
+		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates,
+		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments,
 		List<String> droppedAssignmentFieldIds) { }
 
 	private RawMspdiData parseRawMspdiData(byte[] xml)
@@ -387,17 +398,24 @@ public class MspImporter {
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines = new HashMap<>();
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines = new HashMap<>();
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates = new HashMap<>();
+		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates = new HashMap<>();
+		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments = new HashMap<>();
 		org.w3c.dom.NodeList resources = document.getElementsByTagNameNS(namespace, "Resource");
 		for (int index = 0; index < resources.getLength(); index++) {
 			org.w3c.dom.Element resource = (org.w3c.dom.Element) resources.item(index);
 			String rawUid = xmlChildText(resource, "UID", namespace);
 			if (rawUid == null) continue;
+			String type = xmlChildText(resource, "Type", namespace);
+			boolean material = state.isNativeMpoSnapshot() && type != null && "0".equals(type.trim());
+			if (material && materialRates.put(Long.valueOf(rawUid.trim()), readMpoMaterialRates(resource, namespace)) != null)
+				throw new IllegalArgumentException("MPO contains duplicate material resource UIDs");
 			MpxImportState.RawMspdiResourceRates rates = new MpxImportState.RawMspdiResourceRates(
 				parseMspdiResourceRate(xmlChildText(resource, "StandardRate", namespace),
 					xmlChildText(resource, "StandardRateFormat", namespace), durationDefaults),
 				parseMspdiResourceRate(xmlChildText(resource, "OvertimeRate", namespace),
 					xmlChildText(resource, "OvertimeRateFormat", namespace), durationDefaults),
-				parseMspdiResourceCost(xmlChildText(resource, "CostPerUse", namespace)));
+				material ? readMpoMaterialCostPerUse(resource, namespace)
+					: parseMspdiResourceCost(xmlChildText(resource, "CostPerUse", namespace)));
 			if ((rates.standardRate() != null || rates.overtimeRate() != null || rates.costPerUse() != null)
 				&& resourceRates.put(Long.valueOf(rawUid), rates) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate resource UIDs with scalar rates");
@@ -449,6 +467,26 @@ public class MspImporter {
 			String rawAssignmentUid = xmlChildText(assignment, "UID", namespace);
 			if (rawAssignmentUid == null) continue;
 			long assignmentUid = Long.parseLong(rawAssignmentUid);
+			String rawResourceUid = xmlChildText(assignment, "ResourceUID", namespace);
+			if (!materialRates.isEmpty() && rawResourceUid != null
+					&& materialRates.containsKey(Long.valueOf(rawResourceUid.trim()))) {
+				String rawQuantity = xmlChildText(assignment, "Units", namespace);
+				String fixedUnits = xmlChildText(assignment, "HasFixedRateUnits", namespace);
+				if (rawQuantity == null || (fixedUnits != null && ("0".equals(fixedUnits.trim())
+						|| "false".equalsIgnoreCase(fixedUnits.trim()))))
+					throw new IllegalArgumentException("MPO material requires explicit fixed Units");
+				// The XML value is the quantity. MPXJ's in-memory Units multiplies this by 100.
+				double quantity = parseFiniteDecimal(rawQuantity, "MPO material Units");
+				long start = readMaterialAssignmentDate(assignment, namespace, "Start");
+				long finish = readMaterialAssignmentDate(assignment, namespace, "Finish");
+				var material = new MpxImportState.RawMpoMaterialAssignment(quantity, start, finish,
+					readMaterialAssignmentDate(assignment, namespace, "ActualStart"),
+					readMaterialAssignmentDate(assignment, namespace, "ActualFinish"),
+					readMaterialAssignmentDate(assignment, namespace, "Stop"));
+				if (quantity < 0D || start == 0L || finish == 0L || finish < start
+						|| materialAssignments.put(Long.valueOf(assignmentUid), material) != null)
+					throw new IllegalArgumentException("Invalid or duplicate MPO material assignment bounds or quantity");
+			}
 			Map<Integer, List<MpxImportState.RawMspdiWorkInterval>> baselineSlots = new HashMap<>();
 			Map<Integer, List<MpxImportState.RawMspdiCostInterval>> baselineCostSlots = new HashMap<>();
 			Map<Integer, MpxImportState.RawMspdiAssignmentBaseline> scalarBaselineSlots = new HashMap<>();
@@ -536,7 +574,7 @@ public class MspImporter {
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
-			Map.copyOf(resourceRates), droppedAssignmentFieldIds);
+			Map.copyOf(resourceRates), Map.copyOf(materialRates), Map.copyOf(materialAssignments), droppedAssignmentFieldIds);
 	}
 
 	private static DurationDefaults rawDurationDefaults(org.w3c.dom.Element project, String namespace) {
@@ -551,6 +589,72 @@ public class MspImporter {
 			double defaultValue) {
 		String value = xmlChildText(project, field, namespace);
 		return value == null ? defaultValue : Double.parseDouble(value.trim());
+	}
+
+	private record MaterialRateKey(int table, Long start) { }
+
+	/** MPXJ rounds material rates on read; retain precise rows keyed by table and date in each resource. */
+	private static List<MpxImportState.RawMpoMaterialRate> readMpoMaterialRates(
+			org.w3c.dom.Element resource, String namespace) {
+		readMpoMaterialRate(resource, namespace);
+		Map<MaterialRateKey, MpxImportState.RawMpoMaterialRate> result = new HashMap<>();
+		for (org.w3c.dom.Element rates : xmlDirectChildren(resource, "Rates", namespace)) {
+			for (org.w3c.dom.Element row : xmlDirectChildren(rates, "Rate", namespace)) {
+				String rawTable = xmlChildText(row, "RateTable", namespace);
+				if (rawTable == null) throw new IllegalArgumentException("MPO material rate row is missing its table");
+				int table = Integer.parseInt(rawTable.trim());
+				if (table < 0 || table >= org.mpxj.CostRateTable.MAX_TABLES)
+					throw new IllegalArgumentException("Invalid MPO material rate table");
+				Long start = parseMpoRateDate(xmlChildText(row, "RatesFrom", namespace),
+					org.mpxj.common.LocalDateTimeHelper.START_DATE_NA);
+				Long finish = parseMpoRateDate(xmlChildText(row, "RatesTo", namespace),
+					org.mpxj.common.LocalDateTimeHelper.END_DATE_NA);
+				if (start != null && finish != null && finish.longValue() <= start.longValue())
+					throw new IllegalArgumentException("Invalid MPO material rate date interval");
+				double amount = readMpoMaterialRate(row, namespace);
+				Double costPerUse = readMpoMaterialCostPerUse(row, namespace);
+				var rate = new MpxImportState.RawMpoMaterialRate(table, start, finish, amount,
+					costPerUse == null ? 0D : costPerUse.doubleValue());
+				if (result.put(new MaterialRateKey(table, start), rate) != null)
+					throw new IllegalArgumentException("MPO has duplicate material rate table and effective date");
+			}
+		}
+		return result.values().stream().sorted(java.util.Comparator.comparingInt(MpxImportState.RawMpoMaterialRate::table)
+			.thenComparing(MpxImportState.RawMpoMaterialRate::effectiveStart,
+				java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList();
+	}
+
+	private static Long parseMpoRateDate(String value, java.time.LocalDateTime openBoundary) {
+		if (value == null || value.isBlank()) return null;
+		java.time.LocalDateTime date = java.time.LocalDateTime.parse(value.trim());
+		return openBoundary.equals(date) ? null : MpxDates.toModelWallTime(date);
+	}
+
+	private static long readMaterialAssignmentDate(org.w3c.dom.Element assignment, String namespace, String field) {
+		String value = xmlChildText(assignment, field, namespace);
+		if (value == null) return 0L;
+		var date = java.time.LocalDateTime.parse(value.trim());
+		if (date.getNano() % 1_000_000 != 0)
+			throw new IllegalArgumentException("MPO material " + field + " must have millisecond precision");
+		return MpxDates.toModelWallTime(date);
+	}
+
+	private static Double readMpoMaterialCostPerUse(org.w3c.dom.Element node, String namespace) {
+		String value = xmlChildText(node, "CostPerUse", namespace);
+		// MSPDI CostPerUse is measured in hundredths; convert before moving to a binary double.
+		return value == null ? null : Double.valueOf(parseFiniteDecimal(value, "MPO material CostPerUse", 2));
+	}
+
+	private static double readMpoMaterialRate(org.w3c.dom.Element scalarOrRow, String namespace) {
+		String rawStandard = xmlChildText(scalarOrRow, "StandardRate", namespace);
+		String rawOvertime = xmlChildText(scalarOrRow, "OvertimeRate", namespace);
+		double standard = rawStandard == null ? 0D : parseFiniteDecimal(rawStandard, "MPO material StandardRate");
+		String format = xmlChildText(scalarOrRow, "StandardRateFormat", namespace);
+		if (standard != 0D && (format == null || !"8".equals(format.trim())))
+			throw new IllegalArgumentException("MPO material rate must be per unit");
+		if (rawOvertime != null && parseFiniteDecimal(rawOvertime, "MPO material OvertimeRate") != 0D)
+			throw new IllegalArgumentException("MPO material overtime rates are not supported");
+		return standard;
 	}
 
 	private static com.microproject.datatype.Rate parseMspdiResourceRate(String rawValue, String rawFormat,
@@ -580,14 +684,22 @@ public class MspImporter {
 	}
 
 	private static double parseMspdiCurrency(String rawValue, String fieldName) {
+		return org.mpxj.mspdi.DatatypeConverter.parseCurrency(Double.valueOf(parseFiniteDecimal(rawValue, fieldName))).doubleValue();
+	}
+
+	private static double parseFiniteDecimal(String rawValue, String fieldName) {
+		return parseFiniteDecimal(rawValue, fieldName, 0);
+	}
+
+	private static double parseFiniteDecimal(String rawValue, String fieldName, int scale) {
 		double parsed;
 		try {
-			parsed = new java.math.BigDecimal(rawValue.trim()).doubleValue();
+			parsed = new java.math.BigDecimal(rawValue.trim()).movePointLeft(scale).doubleValue();
 		} catch (NumberFormatException exception) {
 			throw new IllegalArgumentException(fieldName + " must be numeric", exception);
 		}
 		if (!Double.isFinite(parsed)) throw new IllegalArgumentException(fieldName + " must be finite");
-		return org.mpxj.mspdi.DatatypeConverter.parseCurrency(Double.valueOf(parsed)).doubleValue();
+		return parsed;
 	}
 
 	private static double parseMspdiCost(String value) {
@@ -1096,12 +1208,19 @@ public class MspImporter {
 		boolean sourceLeaf = !mpxTask.getSummary() && mpxTask.getChildTasks().isEmpty() && !normalTask.isSubproject();
 		boolean zeroDurationMilestone = state.isMspdi() && duration == 0L && sourceLeaf
 			&& !normalTask.isExternal() && isInstantaneousMilestone(mpxTask);
-		if (!normalTask.isNormal() && !zeroDurationMilestone)
+		boolean markedMilestone = state.isMspdi() && sourceLeaf && !normalTask.isExternal()
+			&& normalTask.isMarkTaskAsMilestone() && duration > 0L
+			&& mpxTask.getCachedValue(TaskField.DURATION) instanceof Duration sourceDuration
+			&& sourceDuration.getDuration() > 0D;
+		if (!normalTask.isNormal() && !zeroDurationMilestone && !markedMilestone)
 			return;
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			if (!isUnassignedAssignment(mpxAssignment)
 					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
 				return; // imported source work already shapes the default assignment
+			if (markedMilestone && (com.microproject.exchange.mpxj.MpxjApi.workContourId(mpxAssignment) != 0
+					|| hasExplicitCurrentWorkRows(mpxAssignment)))
+				return; // a declared shape cannot be restored as a flat scalar
 		}
 		Assignment assignment = normalTask.findAssignment(ResourceImpl.getUnassignedInstance());
 		if (assignment == null)
@@ -1114,9 +1233,13 @@ public class MspImporter {
 		}
 		if (duration <= 0L)
 			return;
-		// Do not apply a source rollup to a summary or linked document's phantom assignment.
-		Duration sourceWork = sourceLeaf && importMspdiUnassignedWork && state.isMspdi()
+		// MPO's regular unassigned leaf Work is in the native task extension. Marked
+		// milestones use the same embedded Task/Work as standalone MSPDI so legacy
+		// readers do not encounter a sidecar value they would refuse to load.
+		Duration sourceWork = sourceLeaf && state.isMspdi() && (importMspdiUnassignedWork || markedMilestone)
 			? declaredUnassignedWork(mpxTask) : null;
+		if (markedMilestone && sourceWork == null)
+			return; // retain the legacy fallback if neither row declared Work
 		long work = sourceWork != null
 			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(sourceWork, MpxUtils.timeUnitDefaults(mpxProjectFile)))
 			: assignment.getWork(null);
@@ -1129,8 +1252,78 @@ public class MspImporter {
 		// Keeping the total but discarding declared actual work would incorrectly turn it
 		// all into remaining work. Restore the flat assignment's completion prefix only
 		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
-		if (sourceWork != null && work > 0L && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty())
-			restoreUnassignedActualWork(mpxTask, assignment, work);
+		if (sourceWork != null && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
+			if (markedMilestone) restoreMarkedMilestoneStop(mpxTask, assignment, work);
+			else if (work > 0L) restoreUnassignedActualWork(mpxTask, assignment, work);
+		}
+	}
+
+	/**
+	 * Restore the marked milestone's flat progress only when the explicit stop and
+	 * both halves of the working span corroborate the Task and Assignment values.
+	 * The model truncates actual and remaining independently; requiring them to
+	 * sum to Work would reject legitimate small quantities. Percent alone never
+	 * establishes the stop.
+	 */
+	private void restoreMarkedMilestoneStop(org.mpxj.Task source, Assignment target, long work) {
+		if (work < 0L || source.getResourceAssignments().size() != 1
+				|| !(source.getCachedValue(TaskField.START) instanceof java.time.LocalDateTime start)
+				|| !(source.getCachedValue(TaskField.FINISH) instanceof java.time.LocalDateTime finish)
+				|| !(source.getCachedValue(TaskField.STOP) instanceof java.time.LocalDateTime stop)
+				|| !start.equals(source.getCachedValue(TaskField.ACTUAL_START))) return;
+		ResourceAssignment row = source.getResourceAssignments().getFirst();
+		if (!Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(row.getResourceUniqueID())
+				|| !start.equals(row.getCachedValue(AssignmentField.START))
+				|| !finish.equals(row.getCachedValue(AssignmentField.FINISH))
+				|| !start.equals(row.getCachedValue(AssignmentField.ACTUAL_START))
+				|| !absentOrZeroWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))) return;
+		Object taskActualFinish = source.getCachedValue(TaskField.ACTUAL_FINISH);
+		Object assignmentActualFinish = row.getCachedValue(AssignmentField.ACTUAL_FINISH);
+		Object assignmentStop = row.getCachedValue(AssignmentField.STOP);
+		if (assignmentStop != null && !stop.equals(assignmentStop)) return;
+		if (stop.equals(finish) ? !finish.equals(taskActualFinish) || !finish.equals(assignmentActualFinish)
+				: taskActualFinish != null || assignmentActualFinish != null) return;
+
+		long startMillis = nativeModelTime(start);
+		long endMillis = nativeModelTime(finish);
+		long stopMillis = nativeModelTime(stop);
+		if (startMillis != target.getStart() || endMillis != target.getEnd()
+				|| stopMillis <= startMillis || stopMillis > endMillis || target.getWork(null) != work) return;
+		long completed = target.getEffectiveWorkCalendar().compare(stopMillis, startMillis, false);
+		long duration = target.getDurationMillis();
+		if (completed <= 0L || completed > duration
+				|| target.getEffectiveWorkCalendar().add(startMillis, completed, true) != stopMillis) return;
+		Object workValue = source.getCachedValue(TaskField.WORK);
+		Object percentComplete = source.getCachedValue(TaskField.PERCENT_COMPLETE);
+		if (work == 0L && (workValue == null || !isExplicitZero(source.getCachedValue(TaskField.PERCENT_WORK_COMPLETE))
+				|| !isExplicitZero(row.getCachedValue(AssignmentField.PERCENT_WORK_COMPLETE))
+				|| percentComplete == null)) return;
+		if (percentComplete != null && (!(percentComplete instanceof Number percent)
+				|| !Double.isFinite(percent.doubleValue())
+				|| Math.abs(percent.doubleValue() - 100D * completed / duration) > 0.5D)) return;
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		long actual = target.work(startMillis, stopMillis);
+		long remaining = stopMillis == endMillis ? 0L : target.work(stopMillis, endMillis);
+		if (workValue != null && explicitWorkMillis(workValue, defaults) != work
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.WORK), work, defaults)
+				|| !matchesDeclaredWork(source.getCachedValue(TaskField.ACTUAL_WORK), actual, defaults)
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.ACTUAL_WORK), actual, defaults)
+				|| !matchesDeclaredWork(source.getCachedValue(TaskField.REMAINING_WORK), remaining, defaults)
+				|| !matchesDeclaredWork(row.getCachedValue(AssignmentField.REMAINING_WORK), remaining, defaults))
+			return;
+		target.setStop(stopMillis);
+	}
+
+	private static boolean matchesDeclaredWork(Object value, long work, org.mpxj.TimeUnitDefaultsContainer defaults) {
+		return work >= 0L && (value == null ? work == 0L : explicitWorkMillis(value, defaults) == work);
+	}
+
+	private static boolean absentOrZeroWork(Object value) {
+		return value == null || value instanceof Duration work && work.getDuration() == 0D;
+	}
+
+	private static boolean isExplicitZero(Object value) {
+		return value instanceof Number number && number.doubleValue() == 0D;
 	}
 
 	private static boolean isInstantaneousMilestone(org.mpxj.Task source) {
@@ -1166,6 +1359,17 @@ public class MspImporter {
 		// different stop when the implicit flat contour cannot match both.
 		if (stop > start && stop <= assignment.getEnd() && assignment.work(start, stop) == actualMillis)
 			assignment.setStop(stop);
+	}
+
+	/** Runs after native task schedules/calendars have restored their effective dates. */
+	public void restoreNativeFixedMaterialBounds() {
+		if (!state.isNativeMpoSnapshot()) return;
+		for (ImportedAssignmentScheduleDelays imported : importedAssignmentScheduleDelays) {
+			var material = state.getRawMpoMaterialAssignment(imported.source().getUniqueID());
+			if (material == null) continue;
+			imported.target().restoreImportedFixedMaterialBounds(
+				material.start(), material.finish(), material.actualStart(), material.actualFinish(), material.stop());
+		}
 	}
 
 	/**

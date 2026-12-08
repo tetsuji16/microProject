@@ -27,6 +27,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 
 import com.microproject.datatype.Rate;
+import com.microproject.datatype.RateFormat;
 import com.microproject.field.FieldContext;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.interval.ValueObjectForInterval;
@@ -35,7 +36,7 @@ import com.microproject.interval.ValueObjectForIntervalTable;
  * Standard and overtime cost rates are expressesed as cost/millisecond
  * Fixed cost is a simple scalar value, not a value.
  */
-public class CostRate extends ValueObjectForInterval implements Cost {
+public class CostRate extends ValueObjectForInterval implements Cost, RateFormat.MaterialCostContext {
 	static final long serialVersionUID = 1726666221119L;
 	transient Rate standardRate = new Rate();
 	transient Rate overtimeRate = new Rate();
@@ -105,6 +106,21 @@ public class CostRate extends ValueObjectForInterval implements Cost {
 		return false;
 	}
 
+
+	@Override
+	public boolean isFixedMaterialCostRate() {
+		return table instanceof CostRateTable costTable && costTable.isMaterialResource();
+	}
+
+	/** Only implied/explicit zero rates follow the owning row's material or work context. */
+	void useZeroRateUnit(int unit) {
+		standardRate = withZeroUnit(standardRate, unit);
+		overtimeRate = withZeroUnit(overtimeRate, unit);
+	}
+
+	private static Rate withZeroUnit(Rate rate, int unit) {
+		return rate != null && rate.getValue() == 0D && rate.getTimeUnit() != unit ? new Rate(0D, unit) : rate;
+	}
 
 	private void writeObject(ObjectOutputStream s) throws IOException {
 	    s.defaultWriteObject();

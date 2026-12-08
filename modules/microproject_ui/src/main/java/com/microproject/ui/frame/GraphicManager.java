@@ -1339,16 +1339,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public ProjectDialog.Form doNewProjectDialog1() {
 		addHistory("doNewProjectDialog");
 		finishAnyOperations();
+		String managerName = determineNewProjectManagerName();
 		ProjectDialog projectDialog = ProjectDialog.getInstance(getFrame(),null);
-		// Plugin and embedded hosts may intentionally have no user. The
-		// old unconditional dereference made the physical New button appear to do
-		// nothing because the EDT exception happened before the dialog was shown.
-		var user = Environment.getUser();
-		if (user != null)
-			projectDialog.getForm().setManager(user.getName());
+		if (!managerName.isEmpty())
+			projectDialog.getForm().setManager(managerName);
 		if (!projectDialog.doModal())
 			return null; // if cancelled
 		return projectDialog.getForm();
+	}
+
+	/** Resolves the initial name without saving any defaults to Options. */
+	String determineNewProjectManagerName() {
+		var user = Environment.getUser();
+		// Embedded or plugin hosts without a user must keep the form blank.
+		if (user == null) return "";
+		GlobalPreferences current = getPreferences(); // first File > New need not have opened Options
+		String configuredName = current == null ? null : current.getConfiguredUserName();
+		if (configuredName != null && !configuredName.isBlank()) return configuredName;
+		String environmentName = user.getName();
+		return environmentName == null ? "" : environmentName;
 	}
 	protected static int project_suffix_count=1;
 //	protected static ProjectDialog.Form lastNewProjectForm;
@@ -5497,11 +5506,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	void doCalendarOptionsDialog() {
 		finishAnyOperations();
-		CalendarOption calendarOption = CalendarOption.getInstance();
-		CalendarDialogBox dialog = CalendarDialogBox.getInstance(getFrame(), calendarOption);
-		if (dialog.doModal()) {
-			dialog.getForm().copyToOption(calendarOption);
-		}
+		DocumentFrame frame = getCurrentFrame();
+		editCalendarOptions(getFrame(), frame == null ? null : frame.getProject());
+	}
+
+	/** Resolves the original document once, even if the active document changes during the modal. */
+	public void editCalendarOptions(Frame dialogOwner, Project project) {
+		FrameManager owner = frameManager;
+		DocumentFrame document = getFrameForProject(project);
+		CalendarDialogBox.editForProject(dialogOwner, project, () -> {
+			if (cleanedUp || owner == null || owner != frameManager || !owner.isActive()) return false;
+			if (project == null) return getCurrentFrame() == null;
+			if (document == null || getFrameForProject(project) != document) return false;
+			if (!project.isReadOnly() && !getProjectFactory().hasPendingClose(project)) return true;
+			document.statusBar.setMessage(Messages.getString("CalendarDialogBox.ProjectNotEditable"));
+			return false;
+		});
 	}
 
 	/** The active top view when the shared sheet Format commands apply to it (a spreadsheet-based view), else null. */

@@ -228,8 +228,11 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	protected JScrollPane createRightScrollPane() {
 		timeSpreadSheet = new TimeSpreadSheet(project);
 		timeSpreadSheet.setSpreadSheetCategory(timeSpreadsheetCategory);
-		SpreadSheetFieldArray fields = getDistributionFields();
-		timeSpreadSheet.setCache(cache, fields, fields.getCellStyle(),fields.getActionList());
+		SpreadSheetFieldArray details = getDistributionFields();
+		SpreadSheetFieldArray configured = SpreadSheetFieldArray.getConfiguredFromId(
+			timeSpreadsheetCategory, getUsageDistributionSpreadsheetId(taskUsage));
+		SpreadSheetFieldArray fields = initialDistributionOrder(details, configured);
+		timeSpreadSheet.setCache(cache, fields, fields.getCellStyle(), fields.getActionList());
 		timeSpreadSheet.setWrappedRowSource(spreadSheet);
 		((TimeSpreadSheetModel) timeSpreadSheet.getModel()).addFieldArrayListener(this);
 
@@ -249,23 +252,46 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	private SpreadSheetFieldArray getFields() {
 		String spreadsheetId = getUsageAssignmentSpreadsheetId(taskUsage);
 		String category = taskUsage ? taskAssignmentSpreadsheetCategory : resourceAssignmentSpreadsheetCategory;
-		SpreadSheetFieldArray fields = (SpreadSheetFieldArray) Dictionary.get(category, spreadsheetId);
-		if (fields != null)
+		SpreadSheetFieldArray fields = SpreadSheetFieldArray.getConfiguredFromId(category, spreadsheetId);
+		if (fields != null && !fields.isEmpty())
 			return fields;
-		// A partially loaded/old configuration must not make the entire view
-		// impossible to construct.  Reuse the canonical category fields as a
-		// safe fallback; the normal configured array is still preferred.
 		SpreadSheetFieldArray fallback = new SpreadSheetFieldArray();
-		Collection<?> categoryFields = SpreadSheetUtils.getFieldsForCategory(category);
-		if (categoryFields != null)
-			fallback.addAll((Collection) categoryFields);
+		fallback.setId(spreadsheetId);
+		fallback.setCategory(category);
+		fallback.setCellStyleId("CellStyle.assignments");
+		if (!taskUsage)
+			fallback.setActionListId("ActionList.resource");
+		for (String id : List.of("Field.id", "Field.name", "Field.work")) {
+			Field field = FieldDictionary.getInstance().getFieldFromId(id);
+			if (field != null)
+				fallback.add(field);
+		}
 		return fallback;
 	}
 
 	private SpreadSheetFieldArray getDistributionFields() {
+		// Retain the legacy Add Details catalog. The narrower XML preset chooses
+		// the first row of a new view, not which options a user can show.
 		SpreadSheetFieldArray fields = (SpreadSheetFieldArray) Dictionary.get(timeSpreadsheetCategory,
 				getUsageDistributionSpreadsheetId(taskUsage));
 		return resolveDistributionFields(fields, FieldDictionary.getInstance().getAssignmentFields());
+	}
+
+	/** Keep all Add Details choices; only the first visible row defaults to the configured detail. */
+	static SpreadSheetFieldArray initialDistributionOrder(SpreadSheetFieldArray details,
+			SpreadSheetFieldArray configured) {
+		String preferredId = configured == null || configured.isEmpty()
+			? "Field.work" : configured.getFirst().getId();
+		for (int index = 0; index < details.size(); index++) {
+			if (!preferredId.equals(details.get(index).getId()))
+				continue;
+			if (index == 0)
+				return details;
+			SpreadSheetFieldArray ordered = details.clone();
+			ordered.add(0, ordered.remove(index));
+			return ordered;
+		}
+		return details;
 	}
 
 	static SpreadSheetFieldArray resolveDistributionFields(SpreadSheetFieldArray configuredFields,
