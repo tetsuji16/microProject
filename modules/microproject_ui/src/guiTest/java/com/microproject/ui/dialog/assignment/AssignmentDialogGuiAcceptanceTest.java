@@ -31,6 +31,7 @@ import java.awt.event.KeyEvent;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.nio.file.Path;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
@@ -49,12 +50,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.datatype.Rate;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.node.Node;
 import com.microproject.options.CalendarOption;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentEntry;
 import com.microproject.model.assignment.AssignmentService;
@@ -67,6 +70,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.RibbonGuiButton;
@@ -218,7 +222,17 @@ class AssignmentDialogGuiAcceptanceTest {
 
 	/** GUI-MSP-ASSIGNMENT-02: Replace preserves actual work and moves remaining work. */
 	@Test
-	void robotReplaceWithActualWorkPreservesActualsAndSupportsUndoRedo() throws Exception {
+	void robotReplaceWithActualWorkPreservesActualsAndSupportsUndoRedo(@TempDir Path directory) throws Exception {
+		exerciseFixedDurationReplace(directory, true);
+	}
+
+	/** Separate the scheduling/Undo proof from the host window manager's automatic modality focus policy. */
+	@Test
+	void physicalFixedDurationReplaceKeepsHistoryAndNativeAllocationAfterExplicitFocus(@TempDir Path directory) throws Exception {
+		exerciseFixedDurationReplace(directory, false);
+	}
+
+	private void exerciseFixedDurationReplace(Path directory, boolean requireAutomaticFocus) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
@@ -228,19 +242,44 @@ class AssignmentDialogGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("assignment-replace-acceptance", undo), undo);
 		project.initialize(false, false);
+		long hour = com.microproject.model.calendar.WorkCalendar.MILLIS_IN_HOUR;
+		long monday = java.time.Instant.parse("2026-11-23T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
 		NormalTask task = project.createScriptedTask();
 		task.setName("Assignment replace task");
-		task.setDuration(2L * CalendarOption.getInstance().getMillisPerDay());
+		task.getCurrentSchedule().setStart(monday);
+		task.setDuration(16L * hour);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_DURATION);
+		task.setEffortDriven(false);
 		Resource original = project.getResourcePool().createScriptedResource();
 		original.setName("Original assignment resource");
 		original.setStandardRate(new Rate(20.0D, com.microproject.datatype.TimeUnit.HOURS));
 		Resource replacement = project.getResourcePool().createScriptedResource();
 		replacement.setName("Replacement assignment resource");
 		replacement.setStandardRate(new Rate(80.0D, com.microproject.datatype.TimeUnit.HOURS));
+		Resource other = project.getResourcePool().createScriptedResource();
+		other.setName("Untouched assignment resource");
 		Assignment source = AssignmentService.getInstance().newAssignment(task, original, 1.0D, 0L, this);
-		source.setActualWork(source.getWork(null) / 2L, null);
+		Assignment peer = AssignmentService.getInstance().newAssignment(task, other, 1.0D, 0L, this);
+		source.setActualWork(2L * hour, null);
+		project.recalculate();
+		undo.clear();
 		long actualWork = source.getActualWork(null);
 		long remainingWork = source.getRemainingWork();
+		long actualStart = source.getActualStart();
+		long stop = source.getStop();
+		long residualStart = source.getResume();
+		long residualFinish = source.getEnd();
+		long taskStart = task.getStart();
+		long taskFinish = task.getEnd();
+		long peerWork = peer.getWork(null);
+		long peerStart = peer.getStart();
+		long peerFinish = peer.getEnd();
+		double actualCost = source.getActualCost(null);
+		assertEquals(2L * hour, actualWork);
+		assertEquals(14L * hour, remainingWork);
+		assertEquals(16L * hour, peerWork);
 		assertTaskAssignmentTotals(task, "initial assignment");
 		showProject(project);
 		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
@@ -249,12 +288,17 @@ class AssignmentDialogGuiAcceptanceTest {
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
+		if (!requireAutomaticFocus)
+			activateWindow(robot);
 		SpreadSheet taskSheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		click(robot, cellBounds(taskSheet, rowForTask(taskSheet, task), nameColumn(taskSheet)));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).contains(task),
 			"Robot click did not select the replacement task");
-		click(robot, bounds(buttonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
-			.getString("ResourceRibbonTask.title"))));
+		AbstractButton resourceTab = buttonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ResourceRibbonTask.title"));
+		click(robot, bounds(resourceTab));
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Resource ribbon tab activation");
+		GuiAcceptanceSupport.await(resourceTab::isSelected, "Robot click did not select the Resource ribbon tab");
 		AbstractButton assignResources = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonAssignResources");
 		GuiAcceptanceSupport.await(assignResources::isEnabled, "Assign Resources remained disabled for the replacement task");
 		click(robot, bounds(assignResources));
@@ -283,9 +327,27 @@ class AssignmentDialogGuiAcceptanceTest {
 		assertEquals(0L, source.getRemainingWork());
 		assertNotNull(replacementAssignment);
 		assertEquals(0L, replacementAssignment.getActualWork(null));
-		assertEquals(remainingWork, replacementAssignment.getRemainingWork());
+		assertEquals(remainingWork, replacementAssignment.getRemainingWork(), "normal Replace must not inflate 14h");
+		assertTrue(Double.isFinite(source.getUnits()), "the source's historical Units must remain finite");
+		assertTrue(Double.isFinite(replacementAssignment.getUnits()));
+		assertEquals(actualStart, source.getActualStart());
+		assertEquals(stop, source.getStop());
+		assertEquals(actualCost, source.getActualCost(null));
+		assertEquals(residualStart, replacementAssignment.getStart());
+		assertEquals(residualFinish, replacementAssignment.getEnd());
+		assertEquals(taskStart, task.getStart());
+		assertEquals(taskFinish, task.getEnd());
+		assertEquals(SchedulingType.Kind.FIXED_DURATION, SchedulingType.Kind.fromCode(task.getSchedulingType()));
+		assertEquals(peerWork, peer.getWork(null));
+		assertEquals(peerStart, peer.getStart());
+		assertEquals(peerFinish, peer.getEnd());
 		assertTaskAssignmentTotals(task, "after Replace");
 
+		if (!requireAutomaticFocus) {
+			// Simulate the ordinary user clicking back into the still-open resource table
+			// on hosts that do not automatically activate the owner after a modal closes.
+			click(robot, cellBounds(assignmentSheet, rowForResource(assignmentSheet, replacement), nameColumn(assignmentSheet)));
+		}
 		try {
 			GuiAcceptanceSupport.await(() -> hasKeyboardFocusWithin(assignmentDialog),
 				"the modeless Assign Resources dialog did not regain active keyboard focus after Replace closed");
@@ -338,10 +400,16 @@ class AssignmentDialogGuiAcceptanceTest {
 		assertEquals(remainingWork, task.findAssignment(replacement).getRemainingWork());
 		assertTaskAssignmentTotals(task, "after physical Redo");
 
-		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		Path saved = directory.resolve("ordinary-replace.mpo");
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(saved.toString());
+		writer.exportFile();
 		MpoFileImporter importer = new MpoFileImporter();
-		assertTrue(importer.saveProject(project, saved), "MPO save rejected the redone replacement state");
-		Project reloaded = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		importer.setProjectFactory(ProjectFactory.getInstance());
+		importer.setFileName(saved.toString());
+		importer.importFile();
+		Project reloaded = importer.getProject();
 		NormalTask reloadedTask = null;
 		for (Object value : reloaded.getTaskList()) {
 			if (value instanceof NormalTask candidate && "Assignment replace task".equals(candidate.getName())) {
@@ -364,7 +432,7 @@ class AssignmentDialogGuiAcceptanceTest {
 		Assignment reloadedReplacementAssignment = reloadedTask.findAssignment(reloadedReplacement);
 		assertNotNull(reloadedSource, "MPO reload lost the original task-resource assignment association");
 		assertNotNull(reloadedReplacementAssignment, "MPO reload lost the replacement task-resource assignment association");
-		assertEquals(2, reloadedTask.getAssignments().size(), "MPO reload changed the task's exact resource assignment set");
+		assertEquals(3, reloadedTask.getAssignments().size(), "MPO reload changed the task's exact resource assignment set");
 		assertSame(reloadedTask, reloadedSource.getTask(), "reloaded source assignment must point to the reloaded task");
 		assertSame(reloadedOriginal, reloadedSource.getResource(), "reloaded source assignment must point to the named original resource");
 		assertSame(reloadedTask, reloadedReplacementAssignment.getTask(), "reloaded replacement assignment must point to the reloaded task");
@@ -375,6 +443,13 @@ class AssignmentDialogGuiAcceptanceTest {
 		assertEquals(0L, reloadedReplacementAssignment.getActualWork(null), "MPO reload added actual work to replacement");
 		assertEquals(remainingWork, reloadedReplacementAssignment.getRemainingWork(),
 			"MPO reload changed replacement remaining work");
+		assertEquals(residualStart, reloadedReplacementAssignment.getStart());
+		assertEquals(residualFinish, reloadedReplacementAssignment.getEnd());
+		assertEquals(actualStart, reloadedSource.getActualStart());
+		assertEquals(stop, reloadedSource.getStop());
+		assertEquals(actualCost, reloadedSource.getActualCost(null));
+		assertEquals(taskStart, reloadedTask.getStart());
+		assertEquals(taskFinish, reloadedTask.getEnd());
 		assertTaskAssignmentTotals(reloadedTask, "after MPO reload");
 	}
 

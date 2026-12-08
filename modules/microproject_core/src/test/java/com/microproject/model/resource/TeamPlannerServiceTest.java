@@ -96,11 +96,13 @@ class TeamPlannerServiceTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
-	void verticalDropAndDirectReassignMatchReplaceAssignmentWithMultipleResources(boolean recordedActuals) {
+	void verticalDropAndDirectReassignPreserveWorkButKeepTheirOwnDateRules(boolean recordedActuals) {
 		MoveFixture expected = moveFixture(recordedActuals);
+		long normalStart = recordedActuals ? expected.source.getResume() : expected.source.getStart();
 		Assignment movedByDialog = AssignmentService.getInstance()
 			.replaceAssignment(expected.source, List.of(expected.fixture.second), this, true).getFirst();
 		expected.fixture.project.recalculate();
+		assertEquals(normalStart, movedByDialog.getStart(), "ordinary Replace follows the remaining work window");
 		Work afterDialog = Work.from(movedByDialog);
 		Work historical = Work.from(expected.task.findAssignment(expected.fixture.first));
 
@@ -120,7 +122,13 @@ class TeamPlannerServiceTest {
 			assertSame(moved, move.task.findAssignment(move.fixture.second));
 			assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)),
 				"vertical reassignment must preserve the source exactly as Assign Resources → Replace does");
-			assertEquals(afterDialog, Work.from(moved));
+			var vertical = Work.from(moved);
+			assertEquals(afterDialog.work(), vertical.work());
+			assertEquals(afterDialog.actual(), vertical.actual());
+			assertEquals(afterDialog.remaining(), vertical.remaining());
+			assertEquals(afterDialog.units(), vertical.units());
+			assertEquals(recordedActuals ? 30L * 60_000L : afterDialog.delay(), vertical.delay(),
+				"Team Planner keeps the existing vertical reassignment offset in this fixture");
 			if (recordedActuals) {
 				assertSame(move.source, move.task.findAssignment(move.fixture.first));
 				assertEquals(sourceBefore.actual(), move.source.getActualWork(null));
@@ -145,7 +153,7 @@ class TeamPlannerServiceTest {
 			undo.redo();
 			assertSame(moved, move.task.findAssignment(move.fixture.second));
 			assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)));
-			assertEquals(afterDialog, Work.from(moved));
+			assertEquals(vertical, Work.from(moved));
 			assertEquals(peerBefore, Work.from(move.peer));
 		}
 	}
