@@ -925,7 +925,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			session.setExternalChangeNoticeHandler(message -> SwingUtilities.invokeLater(() -> Alert.warn(message)));
 			session.setExternalReloadHandler(new CollaborationSession.ExternalProjectReloadHandler() {
 				public void reload(Project changedProject) {
-					SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject));
+					SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject, session));
 				}
 			});
 			project.setCollaborationSession(session);
@@ -969,22 +969,32 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	/** Captures every open document's layout while its frame still exists; a failure never blocks quitting. */
-	private void persistOpenCollaborationWorkspaces() {
-		for (DocumentFrame frame : getOpenDocumentFrames()) {
-			try {
-				persistCollaborationWorkspace(frame.getProject());
-			} catch (RuntimeException e) {
-				logger.log(Level.WARNING, "Workspace could not be saved on quit", e);
-			}
+	private final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
+		@Override public boolean hasUncommittedEdit(Project project) {
+			// A warm rebuild can replace this editor owner while reusing Project.
+			// The old manager may not approve a close for the replacement's UI.
+			if (cleanedUp || frameManager == null || !frameManager.isActive()) return true;
+			DocumentFrame frame = getFrameForProject(project);
+			if (frame == null) return false;
+			SpreadSheet top = frame.getTopSpreadSheet();
+			var lowerView = frame.getActiveBottomView();
+			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
+			return (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
 		}
-	}
+		@Override public WorkspaceSetting captureWorkspace(Project project) {
+			DocumentFrame frame = getFrameForProject(project);
+			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
+		}
+	};
 
 	private void refreshProjectFromExternalFile(Project project) {
-		if (project == null) {
-			return;
-		}
-		CollaborationSession session = project.getCollaborationSession();
+		if (project != null) refreshProjectFromExternalFile(project, project.getCollaborationSession());
+	}
+
+	private void refreshProjectFromExternalFile(Project project, CollaborationSession session) {
+		// A queued reload belongs to the session that requested it, not a newer
+		// session or a same-ID document after a detach/reload.
+		if (project == null || project.getCollaborationSession() != session) return;
 		// The session advanced its detection baseline when it requested this reload.
 		// Every skip below must re-arm it, or the external change is never seen again.
 		if (project.getFileName() == null || !isActiveProject(project)) {
@@ -1052,7 +1062,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private boolean isActiveProject(Project project) {
 		DocumentFrame current = getCurrentFrame();
-		return current != null && project.equals(current.getProject());
+		return current != null && project == current.getProject();
 	}
 
 	private void repaintProject(Project project) {
@@ -4639,7 +4649,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void closeApplication(){
 		addHistory("closeApplication");
 		quitting = true;
-		persistOpenCollaborationWorkspaces();
 //		if (true) {
 //			Frame frame=getFrame();
 //			if (frame!=null)
@@ -4660,7 +4669,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			};
 
 
-			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,true,null);
+			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, true, null, closeView);
 			SessionFactory.getInstance().getLocalSession().schedule(job);
 
 		});
@@ -4901,6 +4910,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		}
 		final Project project=frame.getProject();
+		if (projectFactory.warnIfSaveBlockedByClose(project)) return;
 		final CollaborationSession collaborationSession = project.getCollaborationSession();
 		SaveOptions opt = com.microproject.application.ProjectDocumentWorkflow.prepareSaveOptions(project, fileName, saveAs, true,
 			collaborationSession,
@@ -4985,13 +4995,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	protected void closeProject(Project project){
-		persistCollaborationWorkspace(project);
-		projectFactory.removeProject(project,true,true,true);
+		projectFactory.removeProject(project, true, true, true, closeView);
 	}
 
 	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
 	private void releaseClosedProject(Project project) {
-		autoRecoveryManager.discard(project);
+		Project registered = projectFactory.findFromId(project.getUniqueId());
+		if (registered == null || registered == project) autoRecoveryManager.discard(project);
 		// Subprojects do not always have a DocumentFrame; release their MPOF
 		// extraction ownership at the project-removal boundary as well.
 		closeProjectArtifacts(project);
@@ -5003,8 +5013,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	void closeProjectArtifacts(Project project) {
-		if (project != null && !projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
-			logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		if (project == null) return;
+		projectFactory.afterAcceptedCloseTransportCleanup(project, () -> {
+			if (!projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
+				logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
+		});
 	}
 
 	public void openLocalProject(){
@@ -5206,8 +5219,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * and the existing save routine remain the single save flow.
 	 */
 	boolean saveLocalProject(boolean saveAs, Path initialFolder){
-		if (getCurrentFrame() == null || getCurrentFrame().getProject() == null) return false;
-		Project project=getCurrentFrame().getProject();
+		DocumentFrame origin = getCurrentFrame();
+		Project project = origin == null ? null : origin.getProject();
+		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
 		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
 		if (chooseSaveAs) {
@@ -5218,10 +5233,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} else if (fileName == null) {
 			fileName = SessionFactory.getInstance().getLocalSession().chooseFileName(true, project.getGuessedFileName());
 		}
-		if (fileName!=null) {
-			saveLocalDocument(fileName,chooseSaveAs);
-			return true;
-		}
+		if (fileName == null || !isSameLocalSaveOwner(origin, project, wasRegistered)
+			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		saveLocalDocument(fileName, chooseSaveAs);
+		return true;
+	}
+
+	private boolean isSameLocalSaveOwner(DocumentFrame origin, Project project, boolean wasRegistered) {
+		// An application-modal chooser runs a nested EDT loop. Close or window
+		// activation may replace the frame before the selected path comes back.
+		if (!cleanedUp && getCurrentFrame() == origin && origin.getProject() == project
+			&& (!wasRegistered || projectFactory.findFromId(project.getUniqueId()) == project)) return true;
+		Alert.warn(Messages.getString("Message.saveViewChanged"));
 		return false;
 	}
 
@@ -5252,14 +5275,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public boolean saveMasterAsMpo() {
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		if (project == null || !project.isMaster()) return false;
+		if (project == null || !project.isMaster() || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
 		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
 		suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(suggested);
 		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
 		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
 		String selected = SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
-		if (selected == null || selected.isBlank()) return false;
+		if (selected == null || selected.isBlank() || !isSameLocalSaveOwner(frame, project, wasRegistered)
+			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		if (!selected.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) selected += ".mpo";
 		saveLocalDocument(selected, true);
 		return true;
@@ -7297,7 +7322,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Captures the close job on the caller's UI/model context without waiting. */
 	private QuitOperation prepareQuitOperation() {
 		quitting = true;
-		persistOpenCollaborationWorkspaces();
 		final Object monitor = new Object();
 		final boolean[] completed = new boolean[]{false};
 
@@ -7311,7 +7335,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 		};
 		final boolean[] closeStatus=new boolean[]{false};
-		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,false,closeStatus);
+		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, false, closeStatus, closeView);
 		// Failure or a late edit skips the exit runnable. Wake the desktop quit
 		// waiter immediately, rather than waiting for its no-response timeout.
 		job.addCompletionRunnable(() -> {
