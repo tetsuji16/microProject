@@ -7810,9 +7810,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"opening Task Inspector must preserve the Task Usage assignment row selection");
 		assertTrue(taskInspectorContainsText(Messages.getString("TaskInspector.TaskDates")),
 			"the assignment Inspector must display its task date section");
-		String expectedInspectorDates = java.text.DateFormat.getDateTimeInstance()
-			.format(new java.util.Date(successor.getStart())) + " – "
-			+ java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(successor.getEnd()));
+		java.text.DateFormat projectDate = java.text.DateFormat.getDateTimeInstance();
+		projectDate.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+		String expectedInspectorDates = projectDate.format(new java.util.Date(successor.getStart())) + " – "
+			+ projectDate.format(new java.util.Date(successor.getEnd()));
 		assertTrue(taskInspectorContainsText(expectedInspectorDates),
 			"the assignment Inspector must display the selected task's start and finish");
 		assertNotNull(inspectorPredecessorButton("Inspector predecessor"),

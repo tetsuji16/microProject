@@ -6,7 +6,6 @@ package com.microproject.ui.dialog;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.text.DateFormat;
 import java.text.DateFormatSymbols;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -34,6 +33,7 @@ import com.microproject.datatype.DurationFormat;
 import com.microproject.model.task.ScheduleDiagnosticsService;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.util.ScheduleDateDisplay;
 
 /** Read-only, selection-following schedule facts for the selected task. */
 public final class TaskInspectorPanel extends JPanel {
@@ -197,7 +197,7 @@ public final class TaskInspectorPanel extends JPanel {
 	}
 
 	private static String date(long value) {
-		return value == 0 ? "—" : DateFormat.getDateTimeInstance().format(new java.util.Date(value));
+		return value == 0 ? "—" : ScheduleDateDisplay.dateTime(value);
 	}
 
 	private static String formatDuration(Task task, long encodedMillis) {
