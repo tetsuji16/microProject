@@ -528,6 +528,23 @@ class SheetFormatStateTest {
 	 * desktop-wide cleanup would delete extracted MPO files belonging to other
 	 * documents in the same VM.
 	 */
+	@Test
+	void wrapTextStylesUndoTargetsTheLiveFrameAfterAWorkspaceRebuild() throws Exception {
+		try (OwnedDocument owner = OwnedDocument.open("wrap text style owner");
+				OwnedDocument unrelated = OwnedDocument.open("unrelated")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame old = owner.frame;
+				var workspace = old.createWorkspace(SavableToWorkspace.VIEW);
+				owner.manager.getFrameManager().removeFrame(old);
+				owner.manager.cleanUpForWorkspaceRebuild();
+				DocumentFrame reopened = owner.reopenFrame(owner.project, workspace);
+				assertTrue(GraphicManager.liveFramesForProject(owner.project).anyMatch(frame -> frame == reopened));
+				assertFalse(GraphicManager.liveFramesForProject(owner.project).anyMatch(frame -> frame == old || frame == unrelated.frame));
+				assertTrue(GraphicManager.liveFramesForProject(unrelated.project).anyMatch(frame -> frame == unrelated.frame));
+			});
+		}
+	}
+
 	private static final class OwnedDocument implements AutoCloseable {
 		private final boolean previousNewLook = Environment.isNewLook();
 		private record OwnedFrame(GraphicManager manager, Project model) {}

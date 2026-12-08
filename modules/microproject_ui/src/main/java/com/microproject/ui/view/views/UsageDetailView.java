@@ -200,7 +200,23 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		spreadSheet.setSpreadSheetCategory((taskUsage)?taskAssignmentSpreadsheetCategory:resourceAssignmentSpreadsheetCategory); // for columns.  must do first
 		SpreadSheetFieldArray fields = getFields();
 		spreadSheet.setCache(cache, fields, fields.getCellStyle(),fields.getActionList());
+		spreadSheet.onMeasuredRowHeights(heights -> {
+			if (timeSpreadSheet != null) {
+				forceUpdateOfTimeSpreadSheet();
+				if (timeSpreadSheet.getRowHeader() != null) {
+					timeSpreadSheet.getRowHeader().revalidate();
+					timeSpreadSheet.getRowHeader().repaint();
+				}
+				timeSpreadSheet.repaint();
+			}
+		});
 		((SpreadSheetModel) spreadSheet.getModel()).setFieldContext(fieldContext);
+		if (!subView) {
+			spreadSheet.bindCellWrap(project, taskUsage
+					? com.microproject.model.format.SheetColumnWraps.View.TASK_USAGE
+					: com.microproject.model.format.SheetColumnWraps.View.RESOURCE_USAGE);
+			spreadSheet.setWrapCommandUpdate(() -> documentFrame.getGraphicManager().refreshColumnWrapRibbonState(spreadSheet));
+		}
 
 		cache.update(); //this is not required by certain views 
 
@@ -214,6 +230,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		timeSpreadSheet.setSpreadSheetCategory(timeSpreadsheetCategory);
 		SpreadSheetFieldArray fields = getDistributionFields();
 		timeSpreadSheet.setCache(cache, fields, fields.getCellStyle(),fields.getActionList());
+		timeSpreadSheet.setWrappedRowSource(spreadSheet);
 		((TimeSpreadSheetModel) timeSpreadSheet.getModel()).addFieldArrayListener(this);
 
 		timeScrollPane = new ScaledScrollPane(timeSpreadSheet, coord, documentFrame,timeSpreadSheet.getRowHeight());
@@ -361,7 +378,9 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		if (!isTimeSpreadSheetReady())
 			return;
 		// dynamic time spreadsheets don't update themselves for a stange reason fix here
-		int height=((CommonSpreadSheetModel)spreadSheet.getModel()).getRowCount()*((TimeSpreadSheetModel)timeSpreadSheet.getModel()).getRowMultiple()*GraphicConfiguration.getInstance().getRowHeight();
+		int height = timeSpreadSheet.hasMeasuredRowHeights() ? spreadSheet.getPreferredSize().height
+				: spreadSheet.getRowCount() * ((TimeSpreadSheetModel)timeSpreadSheet.getModel()).getRowMultiple()
+						* GraphicConfiguration.getInstance().getRowHeight();
 		timeSpreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd() - coord.getOrigin()), height/*spreadSheet.getPreferredSize().height*/));
 		timeSpreadSheet.setSize(timeSpreadSheet.getPreferredSize());
 		timeSpreadSheet.revalidate();

@@ -34,6 +34,8 @@ public interface SessionImporter {
 	boolean saveProject(Project project, OutputStream out) throws Exception;
 	Project loadProject(InputStream in) throws Exception;
 	void setFileName(String fileName);
+	/** Optionally use a verified file-backed read target without changing the selected name or format. */
+	default void setVerifiedFileReadPath(java.nio.file.Path path) { }
 	String getFileName();
 	void setProject(Project project);
 	Project getProject();

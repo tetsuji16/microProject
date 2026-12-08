@@ -57,6 +57,10 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.TaskSnapshot;
+import com.microproject.port.PortRegistry;
+import com.microproject.port.ProjectArtifactLifecyclePort;
+import com.microproject.session.LocalSession;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.temporary.TemporaryRoot;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.workspace.WorkspaceSetting;
@@ -244,6 +248,65 @@ class CollaborationConflictTest {
 
 		assertEquals(1, reloads.get());
 		assertFalse(session.requiresSaveConfirmation());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void boundRefreshRetiresOnlyDetachedImportAndPreservesLateOwnerEdit(boolean rejectAtCommit) throws Exception {
+		ProjectMergeService merge = new ProjectMergeService();
+		File seed = createWorkbook("Original", "Unaffected");
+		File file = tempDir.resolve("owned.mpo").toFile();
+		saveNativeMpo(merge.loadExternalProject(seed.getAbsolutePath()), file);
+		Project target = merge.loadExternalProject(file.getAbsolutePath());
+		Project external = merge.loadExternalProject(file.getAbsolutePath());
+		external.getTaskOutlineIterator().next().setName("Legitimate incoming revision");
+		saveNativeMpo(external, file);
+		target.markSaved();
+		assertFalse(target.needsSaving());
+		var identity = OpenProjectFileIdentity.capture(file.getAbsolutePath());
+		assertNotNull(identity);
+		var closed = new AtomicInteger();
+		var sidecarChecks = new AtomicInteger();
+
+		Field field = PortRegistry.class.getDeclaredField("artifactLifecycles");
+		field.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		var providers = (Map<String, ProjectArtifactLifecyclePort>) field.get(LocalSession.getPortRegistry());
+		var real = providers.get(LocalSession.MPO_PROJECT_IMPORTER);
+		providers.put(LocalSession.MPO_PROJECT_IMPORTER, new ProjectArtifactLifecyclePort() {
+			@Override public String formatKey() { return real.formatKey(); }
+			@Override public void setWorkspaceRoot(Path root) { real.setWorkspaceRoot(root); }
+			@Override public void closeAll() { fail("refresh must not close global extraction ownership"); }
+			@Override public void close(Project project) {
+				assertNotSame(target, project);
+				assertFalse(target.getMutationState().isHeldByCurrentThread());
+				closed.incrementAndGet();
+				real.close(project);
+			}
+		});
+		try {
+			var result = merge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(), identity,
+				() -> {
+					assertFalse(target.getMutationState().isHeldByCurrentThread(), "path checks cannot run under the model coordinator");
+					sidecarChecks.incrementAndGet();
+					return true;
+				},
+				() -> {
+					if (rejectAtCommit && target.getMutationState().isHeldByCurrentThread()) {
+						target.setGroupDirty(true);
+						return false;
+					}
+					return true;
+				});
+			assertEquals(2, sidecarChecks.get(), "the chosen path is verified before and after the file read only");
+			assertEquals(1, closed.get(), "the detached MPO import ownership was retired");
+			assertEquals(rejectAtCommit, result.hasLoadFailure());
+			assertEquals(rejectAtCommit, target.needsSaving());
+			assertEquals(rejectAtCommit ? "Original" : "Legitimate incoming revision",
+				target.getTaskOutlineIterator().next().getName());
+		} finally {
+			providers.put(LocalSession.MPO_PROJECT_IMPORTER, real);
+		}
 	}
 
 	@Test

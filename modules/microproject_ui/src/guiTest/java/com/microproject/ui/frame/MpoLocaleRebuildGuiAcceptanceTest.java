@@ -240,6 +240,50 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertFalse(Files.exists(bPaths.pool()));
 	}
 
+	@Test
+	void sameOpenSessionReceivesLegitimateRefreshAfterRealLocaleRebuild(@TempDir Path directory) throws Exception {
+		Path original = directory.resolve("alpha.mpo");
+		write(newProject("Origin", 887001L), original);
+		startDesktop();
+		openFiles(original);
+		Project project = loaded(original);
+		var session = onEdt(project::getCollaborationSession);
+		assertNotNull(session);
+		GraphicManager old = onEdt(window::getGraphicManager);
+		var firstFrame = onEdt(() -> old.getFrameForProject(project));
+		Robot robot = new GuiRobot();
+		changeLanguage(robot, "ja", "Japan", "ja_JP", original);
+		GraphicManager current = onEdt(window::getGraphicManager);
+		assertNotSame(old, current);
+		assertSame(project, loaded(original));
+		assertNotSame(firstFrame, onEdt(() -> current.getFrameForProject(project)));
+		assertSame(session, onEdt(project::getCollaborationSession));
+		assertEquals(com.microproject.util.OpenProjectFileIdentity.capture(original.toString()), project.getOpenedFileIdentity());
+		assertSame(project, onEdt(() -> current.getCurrentFrame().getProject()));
+
+		MpoFileImporter reader = new MpoFileImporter();
+		reader.setFileName(original.toString());
+		reader.importFile();
+		Project update = reader.getProject();
+		assertEquals(project.getDocumentId(), update.getDocumentId());
+		update.getTaskOutlineIterator().next().setName("Legitimate edit after warm rebuild");
+		Path replacement = directory.resolve("updated.mpo");
+		write(update, replacement);
+		Files.setLastModifiedTime(replacement, FileTime.fromMillis(Files.getLastModifiedTime(original).toMillis() + 5000));
+		com.microproject.util.SafeFileReplace.replaceDurably(replacement, original, true);
+		try {
+			TestAwait.awaitTrue(() -> onEdt(() ->
+						"Legitimate edit after warm rebuild".equals(project.getTaskOutlineIterator().next().getName())),
+				Duration.ofSeconds(9), "legitimate same-document refresh in the new locale owner");
+		} catch (AssertionError absent) {
+			System.out.printf("WARM-CONTROL sessionRetained=%s oldFrameManagerStopped=%s activeModelRetained=%s task=%s%n",
+				session == project.getCollaborationSession(), old.getFrameManager() == null,
+				project == current.getCurrentFrame().getProject(), project.getTaskOutlineIterator().next().getName());
+			throw absent;
+		}
+		assertEquals(List.of(), alerts.errors);
+	}
+
 	private void startDesktop() throws Exception {
 		preference.put("locale", "en_US");
 		preference.flush();

@@ -153,9 +153,11 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.util.UiDispatch;
 
 /**
@@ -3371,7 +3373,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		this.netPresentValue = netPresentValue;
 	}
 
+	// A chooser filename is allowed to be an alias; never re-resolve it to identify the model already on screen.
+	private record OpenedFileBinding(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) { }
+	private transient volatile OpenedFileBinding openedFileBinding;
 	protected transient String fileName;
+
+	public OpenProjectFileIdentity getOpenedFileIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.identity();
+	}
+
+	public SelectedSidecarIdentity getOpenedSelectedSidecarIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.selectedSidecar();
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity) {
+		setOpenedFileIdentity(identity, null);
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) {
+		this.openedFileBinding = identity == null ? null : new OpenedFileBinding(identity, selectedSidecar);
+	}
 	protected transient CollaborationSession collaborationSession;
 	protected transient WorkspaceSetting collaborationWorkspace;
 	public String getFileName(){
