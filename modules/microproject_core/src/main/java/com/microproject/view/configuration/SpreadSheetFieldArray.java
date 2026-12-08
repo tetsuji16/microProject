@@ -57,6 +57,8 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 	 * so POD files load with the default and only MPO persists the switch.
 	 */
 	transient ArrayList<Boolean> headerWraps = null;
+	/** Body text wrapping; the default is off and only native MPO persists the flags. */
+	transient ArrayList<Boolean> cellWraps = null;
 	/**
 	 * Per-column data alignment override (see the ALIGN_* constants); null or a missing entry
 	 * means the column keeps its type-based default.  Transient for the same reason as
@@ -74,6 +76,7 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		copy.widths = widths == null ? null : new ArrayList<>(widths);
 		copy.manualWidths = manualWidths == null ? null : new ArrayList<>(manualWidths);
 		copy.headerWraps = headerWraps == null ? null : new ArrayList<>(headerWraps);
+		copy.cellWraps = cellWraps == null ? null : new ArrayList<>(cellWraps);
 		copy.alignments = alignments == null ? null : new ArrayList<>(alignments);
 		return copy;
 	}
@@ -128,6 +131,17 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		return f;
 	}
 
+	/** Same editable-copy contract as {@link #withHeaderWrap}, independently of heading wrapping. */
+	public SpreadSheetFieldArray withCellWrap(int position, boolean wrap) {
+		SpreadSheetFieldArray f = makeEditableVersion();
+		f.alignColumnMetadata();
+		ArrayList<Boolean> flags = new ArrayList<>(f.size());
+		for (int index = 0; index < f.size(); index++)
+			flags.add(index == position ? wrap : f.isCellWrap(index));
+		f.setCellWraps(flags);
+		return f;
+	}
+
 	/** Same editable-copy contract as {@link #withHeaderWrap}: returns the array carrying the new alignment. */
 	public SpreadSheetFieldArray withAlignment(int position, int alignment) {
 		SpreadSheetFieldArray f = makeEditableVersion();
@@ -155,6 +169,7 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		alignMetadata(widths, -1);
 		alignMetadata(manualWidths, false);
 		alignMetadata(headerWraps, true);
+		alignMetadata(cellWraps, false);
 		alignMetadata(alignments, ALIGN_DEFAULT);
 	}
 
@@ -174,6 +189,8 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 			manualWidths.add(position, false);
 		if (headerWraps != null)
 			headerWraps.add(position, true);
+		if (cellWraps != null)
+			cellWraps.add(position, false);
 		if (alignments != null)
 			alignments.add(position, ALIGN_DEFAULT);
 	}
@@ -185,6 +202,8 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 			manualWidths.remove(position);
 		if (headerWraps != null)
 			headerWraps.remove(position);
+		if (cellWraps != null)
+			cellWraps.remove(position);
 		if (alignments != null)
 			alignments.remove(position);
 	}
@@ -193,6 +212,7 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		moveMetadata(widths, oldPosition, newPosition);
 		moveMetadata(manualWidths, oldPosition, newPosition);
 		moveMetadata(headerWraps, oldPosition, newPosition);
+		moveMetadata(cellWraps, oldPosition, newPosition);
 		moveMetadata(alignments, oldPosition, newPosition);
 	}
 
@@ -444,6 +464,17 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 	public boolean isHeaderWrap(int column) {
 		return headerWraps == null || column < 0 || column >= headerWraps.size()
 				|| !Boolean.FALSE.equals(headerWraps.get(column));
+	}
+
+	/** Whether body text in the field-array column may wrap (legacy default off). */
+	public boolean isCellWrap(int column) {
+		return cellWraps != null && column >= 0 && column < cellWraps.size()
+				&& Boolean.TRUE.equals(cellWraps.get(column));
+	}
+
+	public void setCellWraps(ArrayList<Boolean> flags) {
+		cellWraps = flags == null || flags.stream().noneMatch(Boolean.TRUE::equals)
+				? null : new ArrayList<>(flags);
 	}
 
 	/** Alignment override of this field-array column: one of the ALIGN_* constants (default ALIGN_DEFAULT). */

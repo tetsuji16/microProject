@@ -36,11 +36,13 @@ import java.util.Base64;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
@@ -56,6 +58,7 @@ import com.microproject.model.task.Task;
 import com.microproject.session.FileHelper;
 import com.microproject.util.SafeObjectInput;
 import com.microproject.workspace.WorkspaceSetting;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.RetirableFileLock;
 
 public class CollaborationSession {
@@ -63,6 +66,9 @@ public class CollaborationSession {
 	private static final long POLL_INTERVAL_MS = 2000L;
 	private static final long HEARTBEAT_INTERVAL_MS = 5000L;
 	private static final long AUTO_RELOAD_SETTLE_MS = 1500L;
+	// Detaching a frame/model happens before collaboration's accepted-close
+	// worker finishes. Its selected sidecar must remain reserved during that gap.
+	private static final Set<CollaborationSession> OPEN_SIDECAR_OWNERS = ConcurrentHashMap.newKeySet();
 
 	public static final int SAVE_CANCEL = 0;
 	public static final int SAVE_PROCEED = 1;
@@ -74,8 +80,15 @@ public class CollaborationSession {
 	}
 
 	private final Project project;
+	// The original filename still locates the sidecar and local workspace. Only data
+	// detection and reads use the immutable path actually opened by this session.
 	private final File projectFile;
+	private final File projectDataFile;
+	private final OpenProjectFileIdentity boundProjectFileIdentity;
 	private final CollaborationMetadataStore store;
+	private final SelectedSidecarIdentity selectedSidecar;
+	private final AtomicInteger metadataPollsInFlight = new AtomicInteger();
+	private volatile boolean sidecarFinalizerFinished;
 	private final TaskLockManager lockManager;
 	private final String userKey;
 	private final String displayName;
@@ -100,7 +113,7 @@ public class CollaborationSession {
 	private final CompletableFuture<Void> stopFinalization = new CompletableFuture<Void>();
 	private volatile boolean stopDeferredUntilOperationCompletes;
 	private boolean closeWaitOwnsFinalization;
-	private boolean stopFinalizationAbandoned;
+	private volatile boolean stopFinalizationAbandoned;
 	private volatile long lastKnownProjectModified;
 	private volatile long lastKnownProjectLength;
 	private volatile KnownMetadataState lastKnownMetadataState;
@@ -132,10 +145,13 @@ public class CollaborationSession {
 			boolean readInitialStats) {
 		this.project = project;
 		this.projectFile = fileName == null ? null : new File(fileName);
+		this.boundProjectFileIdentity = project == null ? null : project.getOpenedFileIdentity();
+		this.projectDataFile = boundProjectFileIdentity == null ? projectFile : boundProjectFileIdentity.path().toFile();
 		this.userKey = CollaborationUserIdentity.normalize(userKey);
 		this.displayName = this.userKey;
 		this.clientInstanceId = UUID.randomUUID().toString();
 		this.store = store;
+		this.selectedSidecar = SelectedSidecarIdentity.capture(store.getSidecarFile().getPath());
 		this.lockManager = new TaskLockManager(store, this.userKey, this.displayName, this.clientInstanceId, true,
 				() -> !stopped, this::isTaskAcquisitionAllowed);
 		if (readInitialStats) refreshKnownFileStats();
@@ -145,9 +161,57 @@ public class CollaborationSession {
 	public static void publishFirstNativeCloseWorkspace(NativeArchiveStamp archive, String userKey,
 			WorkspaceSetting workspace) {
 		if (!archive.isCurrent()) return;
+		var identity = OpenProjectFileIdentity.capture(archive.path().toString());
+		if (identity == null) return;
 		var store = new CollaborationMetadataStore(archive.path().toFile());
 		store.beginClosing();
-		new CollaborationSession(null, archive.path().toString(), userKey, store, false).saveWorkspace(workspace, true, archive);
+		new CollaborationSession(null, archive.path().toString(), userKey, store, false)
+			.saveWorkspace(workspace, true, new FirstWorkspaceTarget(archive, identity));
+	}
+
+	private record FirstWorkspaceTarget(NativeArchiveStamp archive, OpenProjectFileIdentity identity) {}
+
+	private boolean firstWorkspaceTargetChanged(FirstWorkspaceTarget target) {
+		return target != null && (!target.archive().isCurrent()
+			|| sidecarReservedByAnotherOpenFile(selectedSidecar, target.identity()));
+	}
+
+	public OpenProjectFileIdentity getBoundProjectFileIdentity() {
+		return boundProjectFileIdentity;
+	}
+
+	public static boolean sidecarReservedByAnotherOpenFile(SelectedSidecarIdentity sidecar, OpenProjectFileIdentity requested) {
+		for (CollaborationSession owner : OPEN_SIDECAR_OWNERS) {
+			if (!sidecar.matches(owner.selectedSidecar) || requested.equals(owner.boundProjectFileIdentity))
+				continue;
+			// A timed-out close can abandon its finalizer altogether. Once its
+			// in-flight operation is gone, it no longer owns this process admission.
+			if (!owner.releaseSelectedSidecarIfSettled())
+				return true;
+		}
+		return false;
+	}
+
+	private boolean releaseSelectedSidecarIfSettled() {
+		if (!sidecarFinalizerFinished
+				&& (!stopFinalizationAbandoned || operationGateToken.get() != null || lockManager.hasPendingOperations()))
+			return false;
+		// Read the in-flight count after establishing that stopping has begun.
+		// A later poll can enter the counter but will observe stopped before any I/O.
+		if (metadataPollsInFlight.get() != 0)
+			return false;
+		OPEN_SIDECAR_OWNERS.remove(this);
+		return true;
+	}
+
+	boolean ownsSidecarReservationForTests() {
+		return OPEN_SIDECAR_OWNERS.contains(this);
+	}
+
+	private File verifiedProjectDataFile() {
+		if (boundProjectFileIdentity == null) return projectDataFile;
+		return boundProjectFileIdentity.equals(OpenProjectFileIdentity.capture(projectDataFile.getPath()))
+			? projectDataFile : null;
 	}
 
 	public static CollaborationSession create(Project project, String fileName, String userKey) {
@@ -177,6 +241,8 @@ public class CollaborationSession {
 			ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
 					Thread.ofPlatform().daemon(true).name("microproject-collaboration-" + clientInstanceId).factory());
 			poller = scheduler;
+			if (boundProjectFileIdentity != null)
+				OPEN_SIDECAR_OWNERS.add(this);
 			scheduler.scheduleAtFixedRate(() -> runGuardedPoll(CollaborationSession.this::poll),
 					POLL_INTERVAL_MS, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
 		}
@@ -325,6 +391,7 @@ public class CollaborationSession {
 			if (System.nanoTime() >= deadline && !stopFinalizationStarted.get()) {
 				stopFinalizationAbandoned = true;
 				closeWaitOwnsFinalization = false;
+				releaseSelectedSidecarIfSettled();
 				return false;
 			}
 			closeWaitOwnsFinalization = false;
@@ -359,7 +426,14 @@ public class CollaborationSession {
 	private void runStopFinalizer(boolean deferred) {
 		Runnable finalizer = () -> {
 			try {
-				performStopFinalization();
+				try {
+					performStopFinalization();
+				} finally {
+					// An old polling cycle may still own metadata work even after
+					// the exact close worker finishes. It releases the reservation on exit.
+					sidecarFinalizerFinished = true;
+					releaseSelectedSidecarIfSettled();
+				}
 				stopFinalization.complete(null);
 			} catch (Throwable failure) {
 				stopFinalization.completeExceptionally(failure);
@@ -470,7 +544,7 @@ public class CollaborationSession {
 		store.mutate(metadata -> {
 			if (stopped) return;
 			CollaborationMetadataStore.upsertSession(metadata, userKey, displayName, clientInstanceId, System.currentTimeMillis());
-			store.refreshProjectStats(metadata);
+			store.refreshProjectStats(metadata, verifiedProjectDataFile());
 		});
 		if (refreshKnownState) {
 			refreshKnownState(store.load());
@@ -483,9 +557,17 @@ public class CollaborationSession {
 
 	/** Runs one change-detection cycle at the supplied time for deterministic package tests. */
 	void pollAt(long now) {
-		if (projectFile == null || stopped) {
-			return;
+		metadataPollsInFlight.incrementAndGet();
+		try {
+			if (projectFile != null && !stopped)
+				pollLiveSession(now);
+		} finally {
+			if (metadataPollsInFlight.decrementAndGet() == 0 && stopped)
+				releaseSelectedSidecarIfSettled();
 		}
+	}
+
+	private void pollLiveSession(long now) {
 		if (projectStatsRefreshPending) {
 			refreshProjectStatsIfPending();
 		}
@@ -494,8 +576,12 @@ public class CollaborationSession {
 			lastHeartbeatAt = now;
 			registerUser(false);
 		}
-		long projectModified = projectFile.exists() ? projectFile.lastModified() : 0L;
-		long projectLength = projectFile.exists() ? projectFile.length() : 0L;
+		File data = verifiedProjectDataFile();
+		// A missing or newly redirected physical pathname is not an observed revision
+		// of the opened document. Keep the last baseline until that data path returns.
+		if (data == null) return;
+		long projectModified = data.exists() ? data.lastModified() : 0L;
+		long projectLength = data.exists() ? data.length() : 0L;
 		Metadata metadata = store.load();
 		KnownMetadataState currentMetadataState = KnownMetadataState.capture(metadata, userKey, clientInstanceId);
 
@@ -570,30 +656,29 @@ public class CollaborationSession {
 	}
 
 	private void requestExternalProjectReload(long projectModified, long projectLength, KnownMetadataState currentMetadataState) {
+		ExternalProjectReloadHandler handler;
 		synchronized (stateLock) {
 			externalReloadRequested = true;
 			clearPendingExternalReload();
 			refreshKnownState(projectModified, projectLength, currentMetadataState);
 			resetExternalChangeState(false);
+			handler = externalReloadHandler;
 		}
-		ExternalProjectReloadHandler handler = externalReloadHandler;
 		if (handler != null) {
 			handler.reload(project);
 		}
 	}
 
 	private void refreshKnownFileStats() {
-		if (projectFile == null) {
-			return;
-		}
-		refreshKnownState(projectFile.exists() ? projectFile.lastModified() : 0L,
-			projectFile.exists() ? projectFile.length() : 0L,
-			KnownMetadataState.capture(store.load(), userKey, clientInstanceId));
+		if (projectFile != null)
+			refreshKnownState(store.load());
 	}
 
 	private void refreshKnownState(Metadata metadata) {
-		long projectModified = projectFile != null && projectFile.exists() ? projectFile.lastModified() : 0L;
-		long projectLength = projectFile != null && projectFile.exists() ? projectFile.length() : 0L;
+		File data = verifiedProjectDataFile();
+		if (data == null && boundProjectFileIdentity != null) return;
+		long projectModified = data != null && data.exists() ? data.lastModified() : 0L;
+		long projectLength = data != null && data.exists() ? data.length() : 0L;
 		refreshKnownState(projectModified, projectLength, KnownMetadataState.capture(metadata, userKey, clientInstanceId));
 	}
 
@@ -812,7 +897,7 @@ public class CollaborationSession {
 
 	private void refreshProjectStatsIfPending() {
 		try {
-			store.mutate(metadata -> store.refreshProjectStats(metadata));
+			store.mutate(metadata -> store.refreshProjectStats(metadata, verifiedProjectDataFile()));
 			projectStatsRefreshPending = false;
 		} catch (CollaborationLockUnavailableException e) {
 			logger.log(Level.WARNING, "Could not update collaboration metadata after save; a later poll will retry", e);
@@ -853,8 +938,9 @@ public class CollaborationSession {
 
 	/** Keeps the external-change guard armed so the next poll can retry the load. */
 	public void afterExternalProjectRefreshFailure() {
-		long modified = projectFile != null && projectFile.exists() ? projectFile.lastModified() : 0L;
-		long length = projectFile != null && projectFile.exists() ? projectFile.length() : 0L;
+		File data = verifiedProjectDataFile();
+		long modified = data == null ? lastKnownProjectModified : data.exists() ? data.lastModified() : 0L;
+		long length = data == null ? lastKnownProjectLength : data.exists() ? data.length() : 0L;
 		synchronized (stateLock) {
 			externalChangePending = true;
 			externalReloadRequested = false;
@@ -945,6 +1031,7 @@ public class CollaborationSession {
 				shouldFinalize = !closeWaitOwnsFinalization && !stopFinalizationAbandoned;
 			}
 			if (shouldFinalize) finishStop(stopDeferredUntilOperationCompletes);
+			else releaseSelectedSidecarIfSettled();
 		}
 	}
 
@@ -989,7 +1076,7 @@ public class CollaborationSession {
 		return saveWorkspace(workspace, closingSession, null);
 	}
 
-	private boolean saveWorkspace(WorkspaceSetting workspace, boolean closingSession, NativeArchiveStamp firstArchive) {
+	private boolean saveWorkspace(WorkspaceSetting workspace, boolean closingSession, FirstWorkspaceTarget firstTarget) {
 		if (workspace == null) return true;
 		if (stopped && !closingSession) return false;
 		long saveGeneration = workspaceSaveGeneration.incrementAndGet();
@@ -1004,8 +1091,11 @@ public class CollaborationSession {
 		}
 		long saveStartedAt = workspaceSaveClock.getAsLong();
 		if (saveGeneration != workspaceSaveGeneration.get()) return false;
+		// A detached Close -> Save As can leave another open file owning
+		// this selected alias's metadata. Do not stage a path-keyed fallback.
+		if (firstWorkspaceTargetChanged(firstTarget)) return false;
 		LocalWorkspaceStore localWorkspaceStore = projectFile == null ? null : new LocalWorkspaceStore(projectFile, userKey);
-		if (localWorkspaceStore != null && !workspaceBaselineKnown && firstArchive == null) {
+		if (localWorkspaceStore != null && !workspaceBaselineKnown && firstTarget == null) {
 			captureWorkspaceBaseline(store.load());
 		}
 		boolean fallbackNeeded = localWorkspaceStore != null;
@@ -1047,8 +1137,8 @@ public class CollaborationSession {
 					}
 					return false;
 				}
-				if (firstArchive != null && !firstArchive.isCurrent()) {
-					clearFirstArchiveFallback(localWorkspaceStore, saveGeneration);
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
 					return false;
 				}
 				markWorkspaceConflict(saveGeneration);
@@ -1058,17 +1148,17 @@ public class CollaborationSession {
 		}
 		boolean[] committed = new boolean[1];
 		boolean[] blockedBySidecarConflict = new boolean[1];
-		boolean[] replacedArchive = new boolean[1];
+		boolean[] targetChanged = new boolean[1];
 		try {
 			// A detached first close has no observed baseline. Do not adopt a
 			// competing same-user payload while acquiring this sidecar lock.
 			store.mutateAndAfterCommit(metadata -> {
 				if (saveGeneration != workspaceSaveGeneration.get()) return;
-				if (firstArchive != null && !firstArchive.isCurrent()) {
-					replacedArchive[0] = true;
-					// Returning from this callback would still allow the store to
-					// normalize or create metadata under the replacement's path.
-					throw new IllegalStateException("The confirmed native file was replaced");
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					targetChanged[0] = true;
+					// Returning would let the store normalize or create metadata
+					// for a replacement archive or another open document.
+					throw new IllegalStateException("The first-save workspace no longer owns its destination");
 				}
 				UserWorkspaceState existing = metadata.getPerUserWorkspace().get(userKey);
 				String existingPayload = existing == null ? null : existing.getWorkspacePayload();
@@ -1083,7 +1173,7 @@ public class CollaborationSession {
 				state.setSavedAt(saveStartedAt);
 				state.setWorkspacePayload(payload);
 				metadata.getPerUserWorkspace().put(userKey, state);
-				store.refreshProjectStats(metadata);
+				store.refreshProjectStats(metadata, verifiedProjectDataFile());
 				committed[0] = true;
 			}, metadata -> {
 				if (committed[0]) {
@@ -1093,8 +1183,8 @@ public class CollaborationSession {
 				}
 			});
 			if (!committed[0]) {
-				if (firstArchive != null && !firstArchive.isCurrent()) {
-					clearFirstArchiveFallback(localWorkspaceStore, saveGeneration);
+				if (firstWorkspaceTargetChanged(firstTarget)) {
+					clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
 					return false;
 				}
 				if (blockedBySidecarConflict[0]) {
@@ -1119,8 +1209,8 @@ public class CollaborationSession {
 			}
 			return true;
 		} catch (Exception e) {
-			if (firstArchive != null && (replacedArchive[0] || !firstArchive.isCurrent())) {
-				clearFirstArchiveFallback(localWorkspaceStore, saveGeneration);
+			if (targetChanged[0] || firstWorkspaceTargetChanged(firstTarget)) {
+				clearFirstWorkspaceFallback(localWorkspaceStore, saveGeneration);
 				return false;
 			}
 			logger.log(Level.WARNING, "Failed to save workspace state for user " + userKey, e);
@@ -1131,11 +1221,11 @@ public class CollaborationSession {
 		}
 	}
 
-	private void clearFirstArchiveFallback(LocalWorkspaceStore localStore, long generation) {
+	private void clearFirstWorkspaceFallback(LocalWorkspaceStore localStore, long generation) {
 		try {
 			localStore.clearFallbacksForSessionThrough(clientInstanceId, generation);
 		} catch (java.io.IOException cleanupFailure) {
-			logger.log(Level.WARNING, "Could not discard a first-close workspace for a replaced archive", cleanupFailure);
+			logger.log(Level.WARNING, "Could not discard a first-close workspace that lost its destination", cleanupFailure);
 		}
 	}
 
@@ -1186,7 +1276,24 @@ public class CollaborationSession {
 	}
 
 	public void setExternalReloadHandler(ExternalProjectReloadHandler externalReloadHandler) {
-		this.externalReloadHandler = externalReloadHandler;
+		synchronized (stateLock) {
+			this.externalReloadHandler = externalReloadHandler;
+		}
+	}
+
+	/** Transfers the pending notification, never loaded data or its baseline, to a rebuilt UI. */
+	public void transferExternalReloadHandler(ExternalProjectReloadHandler handler) {
+		boolean notify;
+		synchronized (stateLock) {
+			if (stopped || externalReloadHandler == handler) return;
+			notify = externalReloadRequested && handler != null;
+			externalReloadHandler = handler;
+		}
+		if (notify) handler.reload(project);
+	}
+
+	public boolean ownsExternalReloadHandler(ExternalProjectReloadHandler handler) {
+		return !stopped && externalReloadHandler == handler;
 	}
 
 	public void setExternalChangeNoticeHandler(Consumer<String> externalChangeNoticeHandler) {

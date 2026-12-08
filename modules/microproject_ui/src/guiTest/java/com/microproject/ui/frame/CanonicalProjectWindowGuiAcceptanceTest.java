@@ -80,6 +80,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		file = Files.createTempFile("canonical-window-", ".mpo");
 		Project first = project("Canonical project", file.toRealPath().toString());
 		Project alias = project("Duplicate object must not create a frame", file.getParent().resolve(".").resolve(file.getFileName()).toString());
+		first.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(first.getFileName()));
+		alias.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(alias.getFileName()));
 		DocumentFrame[] frames = new DocumentFrame[2];
 		GraphicManager[] managers = new GraphicManager[1];
 		int[] existingFrameCount = new int[1];

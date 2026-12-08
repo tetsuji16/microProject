@@ -103,6 +103,7 @@ public abstract class StartupFactory {
 			graphicManager.beginInitialization();
 			try {
 				graphicManager.initView();
+				graphicManager.rebindRestoredCollaborationHandlers();
 			} finally {
 				graphicManager.finishInitialization();
 			}

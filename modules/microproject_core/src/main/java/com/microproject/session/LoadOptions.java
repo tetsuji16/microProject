@@ -23,9 +23,12 @@
  *******************************************************************************/
 package com.microproject.session;
 
+import com.microproject.util.OpenProjectFileIdentity;
+
 import java.util.function.Consumer;
 
 import java.io.InputStream;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 
 
 import com.microproject.persistence.ResourceMappingForm;
@@ -36,6 +39,25 @@ public class LoadOptions {
 	protected boolean subproject;
 	protected boolean sync;
 	protected String fileName;
+	private OpenProjectFileIdentity requestedFileIdentity;
+	private boolean bindOpenedFileIdentity = true;
+
+	/** Recovery snapshots have no authority to identify the old filename. */
+	public boolean shouldBindOpenedFileIdentity() {
+		return bindOpenedFileIdentity;
+	}
+
+	public void setBindOpenedFileIdentity(boolean bindOpenedFileIdentity) {
+		this.bindOpenedFileIdentity = bindOpenedFileIdentity;
+	}
+
+	public OpenProjectFileIdentity getRequestedFileIdentity() {
+		return requestedFileIdentity;
+	}
+
+	public void setRequestedFileIdentity(OpenProjectFileIdentity identity) {
+		requestedFileIdentity = identity;
+	}
 	protected InputStream fileInputStream;
 	protected String importer;
 	protected boolean openAs;
@@ -44,6 +66,7 @@ public class LoadOptions {
 	protected boolean collaborationEnabled;
 	protected String collaborationUserKey;
 	protected String sidecarFileName;
+	private SelectedSidecarIdentity selectedSidecarIdentity;
 	protected boolean reloadFromCollaborationSync;
 	public boolean isLocal() {
 		return local;
@@ -122,6 +145,12 @@ public class LoadOptions {
 	}
 	public void setSidecarFileName(String sidecarFileName) {
 		this.sidecarFileName = sidecarFileName;
+		this.selectedSidecarIdentity = SelectedSidecarIdentity.capture(sidecarFileName);
+	}
+
+	/** Captured before entering the retained open job; never resolves a path at publication. */
+	public SelectedSidecarIdentity getSelectedSidecarIdentity() {
+		return selectedSidecarIdentity;
 	}
 	public boolean isReloadFromCollaborationSync() {
 		return reloadFromCollaborationSync;
