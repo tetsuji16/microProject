@@ -16,6 +16,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +63,37 @@ class ProjectCloseEndsCollaborationTest {
 		Alert.setPresenter(null);
 		Environment.setClientSide(originalClientSide);
 		Environment.setBatchMode(originalBatchMode);
+	}
+
+	@Test
+	void quittingWithAnEmptyPortfolioWaitsForAnAlreadyDetachedFirstWorkspace() throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		var publication = new CompletableFuture<Void>();
+		var exited = new CountDownLatch(1);
+		var closeStatus = new boolean[1];
+		var pendingField = LocalProjectClose.class.getDeclaredField("FIRST_NATIVE_WORKSPACES");
+		pendingField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		var pending = (Map<String, CompletableFuture<Void>>) pendingField.get(null);
+		String key = folder.resolve("already-detached.mpo").toString();
+		pending.put(key, publication);
+		try {
+			Job job = factory.getPortfolio().getRemoveAllProjectsJob(new JobRunnable("test exit") {
+				@Override public Object run() {
+					exited.countDown();
+					return null;
+				}
+			}, true, closeStatus);
+			SessionFactory.getInstance().getLocalSession().schedule(job);
+			assertFalse(exited.await(250, TimeUnit.MILLISECONDS),
+				"Quit must not exit while an accepted first native workspace is still pending");
+			publication.complete(null);
+			assertTrue(exited.await(5, TimeUnit.SECONDS), "Quit did not resume after workspace completion");
+			assertTrue(closeStatus[0]);
+		} finally {
+			publication.complete(null);
+			pending.remove(key, publication);
+		}
 	}
 
 	@Test
