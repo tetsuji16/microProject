@@ -78,7 +78,7 @@ public abstract class StartupFactory {
 	public GraphicManager restart(GraphicManager old) {
 		RootPaneContainer con = (RootPaneContainer) old.getContainer();
 		old.encodeWorkspace();
-		old.cleanUp();
+		old.cleanUpForWorkspaceRebuild();
 		con.getContentPane().removeAll();
 		GraphicManager g = instanceFromExistingSession((Container) con);
 //		g.decodeWorkspace();
