@@ -2289,38 +2289,65 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		this.actualStart = actualStart;
 	}
 
-	/**
+	/** 
 	 * Restores task-level Work from MPO without invoking the scheduling rule.
 	 * Normal {@link #setWork(long)} changes remaining work through that rule and
 	 * may adjust task dates or duration, while this MPO extension stores only a
-	 * scalar value for an unassigned leaf.
+	 * scalar value for an unassigned leaf. Milestone tasks with positive duration
+	 * are also eligible since they behave as leaf tasks for work purposes.
 	 */
 	public void restoreMpoUnassignedWork(long work) {
-		if (work < 0L || !isNormal() || hasRealAssignments())
-			throw new IllegalArgumentException("MPO unassigned work requires a nonnegative value on an unassigned normal leaf");
+		boolean canHaveUnassignedWork = !isWbsParent()
+			&& !isExternal()
+			&& !isSubproject()
+			&& !hasRealAssignments()
+			&& (isNormal() || (isMarkTaskAsMilestone() && getDurationMillis() > 0));
+		if (work < 0L || !canHaveUnassignedWork)
+			throw new IllegalArgumentException("MPO unassigned work requires a nonnegative value on an unassigned leaf task");
 		importedUnassignedWork = Long.valueOf(work);
 	}
 
-	/**
+	/** 
 	 * Finish restoring native Work only after the task and assignment sidecars are in place.
 	 * The embedded MSPDI reader gives the implicit assignment one day's Work at a reduced rate.
 	 * On a full-rate leaf, the native scalar and working duration are sufficient to recover the
 	 * assignment's rate; otherwise the scalar remains authoritative, as in older native readers.
+	 * Milestone tasks with positive duration are also reconciled if they meet the same criteria.
 	 */
 	public void reconcileMpoUnassignedWork() {
-		if (importedUnassignedWork == null || !isNormal() || isSubproject() || isManuallyScheduled()
-				|| isInactiveTask() || !getCurrentSchedule().isForward() || getOwningProject() != getProject()
-				|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code()
-				|| getAssignments().size() != 1 || getActualStart() != 0L
-				|| getPercentComplete() != 0D || getPercentWorkComplete() != 0D)
+		boolean canHaveUnassignedWork = !isWbsParent()
+			&& !isExternal()
+			&& !isSubproject()
+			&& !hasRealAssignments()
+			&& (isNormal() || (isMarkTaskAsMilestone() && getDurationMillis() > 0));
+		if (importedUnassignedWork == null || !canHaveUnassignedWork || isManuallyScheduled()
+			|| isInactiveTask() || !getCurrentSchedule().isForward() || getOwningProject() != getProject()
+			|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code()
+			|| getAssignments().size() != 1 || getActualStart() != 0L
+			|| getPercentComplete() != 0D || getPercentWorkComplete() != 0D)
 			return;
 
 		long work = importedUnassignedWork.longValue();
 		Assignment assignment = (Assignment) getAssignments().getFirst();
-		if (work == Duration.millis(getRawDuration()) && assignment.getStart() == getStart()
+		// For normal tasks, try the fast path that preserves the full-rate default assignment.
+		// For milestone tasks with duration, stretch the default assignment to the task duration.
+		boolean isMilestoneWithDuration = isMarkTaskAsMilestone() && getDurationMillis() > 0;
+		if (!isMilestoneWithDuration) {
+			if (work == Duration.millis(getRawDuration()) && assignment.getStart() == getStart()
 				&& assignment.restoreMpoFullRateDefaultWork(work)) {
-			importedUnassignedWork = null;
+				importedUnassignedWork = null;
+			}
+			return;
 		}
+		// Stretch the default assignment to the imported duration and set its work.
+		long duration = getDurationMillis();
+		assignment.adjustRemainingDuration(duration, false);
+		assignment.setWork(work, null);
+		// Match the units so the assignment's work equals the task work.
+		long stretchedWork = assignment.getWork(null);
+		if (stretchedWork > 0L && stretchedWork != work)
+			assignment.forceUnits(assignment.getUnits() * work / stretchedWork);
+		importedUnassignedWork = null;
 	}
 
 	public void consumeIntervals(IntervalConsumer consumer) {

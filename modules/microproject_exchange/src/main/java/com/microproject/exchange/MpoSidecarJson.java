@@ -1264,7 +1264,12 @@ final class MpoSidecarJson {
 						project.getWorkCalendar()));
 				if (!normalTask.isWbsParent())
 					taskNode.put("percentComplete", normalTask.getPercentComplete());
-				if (normalTask.isNormal() && !normalTask.hasRealAssignments())
+				boolean canHaveUnassignedWork = !normalTask.isWbsParent()
+					&& !normalTask.isExternal()
+					&& !normalTask.isSubproject()
+					&& !normalTask.hasRealAssignments()
+					&& (normalTask.isNormal() || (normalTask.isMarkTaskAsMilestone() && normalTask.getDurationMillis() > 0));
+				if (canHaveUnassignedWork)
 					taskNode.put("unassignedWork", normalTask.getWork(null));
 			}
 			return MpoFileImporter.jsonBytes(root);
@@ -1382,7 +1387,12 @@ final class MpoSidecarJson {
 			if (finish < start) throw new IOException("Invalid mpo task schedule boundaries");
 			if (percentComplete != null && normalTask.isWbsParent())
 				throw new IOException("MPO task schedule percent complete is only valid for leaf tasks");
-			if (unassignedWork != null && (!normalTask.isNormal() || normalTask.hasRealAssignments()))
+			boolean canHaveUnassignedWork = !normalTask.isWbsParent()
+				&& !normalTask.isExternal()
+				&& !normalTask.isSubproject()
+				&& !normalTask.hasRealAssignments()
+				&& (normalTask.isNormal() || (normalTask.isMarkTaskAsMilestone() && normalTask.getDurationMillis() > 0));
+			if (unassignedWork != null && !canHaveUnassignedWork)
 				throw new IOException("MPO task schedule unassigned work is only valid for unassigned leaf tasks");
 			WorkingCalendar taskCalendar = taskNode.has("calendar")
 				? readScheduleCalendar(taskNode.path("calendar"), calendarState, 0) : null;

@@ -1096,11 +1096,13 @@ public class MspImporter {
 		boolean sourceLeaf = !mpxTask.getSummary() && mpxTask.getChildTasks().isEmpty() && !normalTask.isSubproject();
 		boolean zeroDurationMilestone = state.isMspdi() && duration == 0L && sourceLeaf
 			&& !normalTask.isExternal() && isInstantaneousMilestone(mpxTask);
-		if (!normalTask.isNormal() && !zeroDurationMilestone)
+		boolean milestoneWithDuration = state.isMspdi() && duration > 0L && sourceLeaf
+			&& !normalTask.isExternal() && normalTask.isMarkTaskAsMilestone();
+		if (!normalTask.isNormal() && !zeroDurationMilestone && !milestoneWithDuration)
 			return;
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			if (!isUnassignedAssignment(mpxAssignment)
-					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+				|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
 				return; // imported source work already shapes the default assignment
 		}
 		Assignment assignment = normalTask.findAssignment(ResourceImpl.getUnassignedInstance());
