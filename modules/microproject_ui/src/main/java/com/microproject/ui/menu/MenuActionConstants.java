@@ -133,6 +133,12 @@ public interface MenuActionConstants {
 	public static final String ACTION_GFMT_PROJECT_SUMMARY_TASK = "GanttProjectSummaryTask";
 	public static final String ACTION_SHEET_GRIDLINES = "SheetGridlines";
 	public static final String ACTION_NETWORK_LAYOUT_NOW = "NetworkLayoutNow";
+	public static final String ACTION_NETWORK_ALIGN_LEFT = "NetworkAlignLeft";
+	public static final String ACTION_NETWORK_ALIGN_MIDDLE = "NetworkAlignMiddle";
+	public static final String ACTION_NETWORK_ALIGN_RIGHT = "NetworkAlignRight";
+	public static final String ACTION_NETWORK_ALIGN_TOP = "NetworkAlignTop";
+	public static final String ACTION_NETWORK_ALIGN_BOTTOM = "NetworkAlignBottom";
+	public static final String ACTION_NETWORK_ALIGN_CENTER = "NetworkAlignCenter";
 	public static final String ACTION_NETWORK_BOX_COLLAPSED = "NetworkBoxFieldsCollapsed";
 	public static final String ACTION_NETWORK_BOX_FORMAT = "NetworkBoxFormat";
 	public static final String ACTION_NETWORK_BOX_STYLES = "NetworkBoxStyles";
