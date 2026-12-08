@@ -218,6 +218,7 @@ import com.microproject.util.BrowserControl;
 import com.microproject.util.Environment;
 import com.microproject.util.FailureDetail;
 import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.PopupDialogSupport;
@@ -477,7 +478,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public DocumentFrame findFrameForProjectFile(String fileName) {
 		if (frameManager == null)
 			return null;
-		return frameManager.findFrameForProjectFile(fileName);
+		return findFrameForProjectIdentity(OpenProjectFileIdentity.capture(fileName));
+	}
+
+	private DocumentFrame findFrameForProjectIdentity(OpenProjectFileIdentity identity) {
+		return frameManager == null ? null : frameManager.findFrameForProjectIdentity(identity);
 	}
 
 	/** Activates a linked subproject in its own document view without duplicating its model. */
@@ -489,7 +494,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				&& !reference.getSubprojectFile().isBlank()) {
 			String linkedFile = reference.getSubprojectFile();
 			if (getCurrentFrame() != null && getCurrentFrame().getProject() != null
-					&& FilePathUtils.sameFileIdentity(getCurrentFrame().getProject().getFileName(), linkedFile))
+					&& findFrameForProjectFile(linkedFile) == getCurrentFrame())
 				return false;
 			boolean loadRequested = loadLocalDocument(linkedFile, false);
 			subproject = reference.getSubproject();
@@ -853,7 +858,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return null;
 		DocumentFrame existing = getFrameForProject(project);
 		if (existing == null)
-			existing = findFrameForProjectFile(project.getFileName());
+			existing = findFrameForProjectIdentity(project.getOpenedFileIdentity());
 		if (existing != null) {
 			setCurrentFrame(existing);
 			return existing;
@@ -927,11 +932,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		try {
 			session.setExternalChangeNoticeHandler(message -> SwingUtilities.invokeLater(() -> Alert.warn(message)));
-			session.setExternalReloadHandler(new CollaborationSession.ExternalProjectReloadHandler() {
-				public void reload(Project changedProject) {
-					SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject, session));
-				}
-			});
+			// An AutoRecovery snapshot does not prove the original alias in this
+			// process. Keep its workspace/session, but do not reload unknown data.
+			if (session.getBoundProjectFileIdentity() != null)
+				bindCollaborationRefreshHandler(project, session, false);
 			project.setCollaborationSession(session);
 			project.setCollaborationWorkspace(restoreSavedWorkspace ? session.loadWorkspace() : null);
 			session.start();
@@ -950,6 +954,33 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
 			project.setCollaborationWorkspace(null);
 		}
+	}
+
+	/** Rebinds only the exact open models restored by the explicit warm-rebuild path. */
+	void rebindRestoredCollaborationHandlers() {
+		for (DocumentFrame frame : getOpenDocumentFrames()) {
+			Project project = frame.getProject();
+			if (project == null || getFrameForProject(project) != frame) continue;
+			CollaborationSession session = project.getCollaborationSession();
+			if (session != null && session.getBoundProjectFileIdentity() != null
+					&& session.getBoundProjectFileIdentity().equals(project.getOpenedFileIdentity()))
+				bindCollaborationRefreshHandler(project, session, true);
+		}
+	}
+
+	private void bindCollaborationRefreshHandler(Project project, CollaborationSession session, boolean transfer) {
+		CollaborationSession.ExternalProjectReloadHandler owner = new CollaborationSession.ExternalProjectReloadHandler() {
+			@Override public void reload(Project changedProject) {
+				SwingUtilities.invokeLater(() -> refreshProjectFromExternalFile(changedProject, session, this));
+			}
+		};
+		if (transfer) session.transferExternalReloadHandler(owner);
+		else session.setExternalReloadHandler(owner);
+		session.setExternalChangeNoticeHandler(message -> SwingUtilities.invokeLater(() -> {
+			if (session.ownsExternalReloadHandler(owner) && project.getCollaborationSession() == session
+					&& getFrameForProject(project) != null)
+				Alert.warn(message);
+		}));
 	}
 
 	private void persistCollaborationWorkspace(Project project) {
@@ -991,21 +1022,38 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	};
 
-	private void refreshProjectFromExternalFile(Project project) {
-		if (project != null) refreshProjectFromExternalFile(project, project.getCollaborationSession());
-	}
-
-	private void refreshProjectFromExternalFile(Project project, CollaborationSession session) {
-		// A queued reload belongs to the session that requested it, not a newer
-		// session or a same-ID document after a detach/reload.
-		if (project == null || project.getCollaborationSession() != session) return;
-		// The session advanced its detection baseline when it requested this reload.
-		// Every skip below must re-arm it, or the external change is never seen again.
-		if (project.getFileName() == null || !isActiveProject(project)) {
-			if (session != null) session.afterExternalProjectRefreshFailure();
+	private void refreshProjectFromExternalFile(Project project, CollaborationSession session,
+			CollaborationSession.ExternalProjectReloadHandler reloadOwner) {
+		if (project == null || session == null || project.getCollaborationSession() != session)
+			return; // A queued request from a replaced or closed session has no owner.
+		BooleanSupplier callbackStillOwned = () -> reloadOwner == null || session.ownsExternalReloadHandler(reloadOwner);
+		if (!callbackStillOwned.getAsBoolean())
+			return; // A warm handoff transfers the outstanding notification, not this callback.
+		DocumentFrame ownerFrame = getCurrentFrame();
+		FrameManager ownerManager = frameManager;
+		long generation = documentGeneration.current();
+		OpenProjectFileIdentity source = session.getBoundProjectFileIdentity();
+		String fileName = project.getFileName();
+		BooleanSupplier stillOwnsRefresh = () -> callbackStillOwned.getAsBoolean()
+			&& frameManager == ownerManager && ownerFrame == getCurrentFrame()
+			&& ownerFrame != null && ownerFrame.getProject() == project && documentGeneration.current() == generation
+			&& project.getCollaborationSession() == session && Objects.equals(fileName, project.getFileName())
+			&& Objects.equals(source, project.getOpenedFileIdentity());
+		// The data read is pinned, but the existing sidecar keeps the selected
+		// filename. Do not use that sidecar's locks once the alias names a different file.
+		BooleanSupplier sidecarStillNamesSource = () -> source == null
+			|| source.equals(OpenProjectFileIdentity.capture(fileName));
+		// An active session whose document is not currently selected can retry after a frame switch.
+		if (fileName == null || !stillOwnsRefresh.getAsBoolean()) {
+			session.afterExternalProjectRefreshFailure();
 			return;
 		}
-		String fileName = project.getFileName();
+		if (!sidecarStillNamesSource.getAsBoolean()) {
+			session.afterExternalProjectRefreshFailure();
+			if (session.shouldWarnExternalProjectRefreshFailure())
+				ownerFrame.statusBar.setMessage(Messages.getString("Message.openLocalProjectExternalRefreshDeferred"));
+			return;
+		}
 		Set<Long> lockedTaskIds = null;
 		CollaborationSession.ExternalProjectRefreshLease refreshLease = null;
 		if (session != null) {
@@ -1023,7 +1071,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 		}
 		try {
-			ProjectMergeService.ApplyResult result = new ProjectMergeService().applyExternalTaskUpdates(project, fileName, lockedTaskIds);
+			ProjectMergeService merge = new ProjectMergeService();
+			ProjectMergeService.ApplyResult result = source == null
+				? merge.applyExternalTaskUpdates(project, fileName, lockedTaskIds)
+				: merge.refreshOpenedMpo(project, fileName, lockedTaskIds, source,
+					sidecarStillNamesSource, stillOwnsRefresh);
+			if (!stillOwnsRefresh.getAsBoolean()) {
+				if (callbackStillOwned.getAsBoolean() && project.getCollaborationSession() == session)
+					session.afterExternalProjectRefreshFailure();
+				return;
+			}
 			if (session != null && !result.hasLoadFailure()) {
 				session.afterExternalProjectRefresh(refreshLease);
 			}
@@ -1057,16 +1114,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				}
 			}
 		} catch (RuntimeException | Error failure) {
-			if (session != null) session.afterExternalProjectRefreshFailure();
+			if (callbackStillOwned.getAsBoolean() && project.getCollaborationSession() == session)
+				session.afterExternalProjectRefreshFailure();
 			throw failure;
 		} finally {
 			if (refreshLease != null) refreshLease.close();
 		}
-	}
-
-	private boolean isActiveProject(Project project) {
-		DocumentFrame current = getCurrentFrame();
-		return current != null && project == current.getProject();
 	}
 
 	private void repaintProject(Project project) {
@@ -4822,7 +4875,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * request was rejected before submission and will not call {@code afterLoad}.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad){
-		return loadLocalDocument(fileName, merge, afterLoad, false);
+		return loadLocalDocument(fileName, merge, afterLoad, false, OpenProjectFileIdentity.capture(fileName));
 	}
 
 	/**
@@ -4832,7 +4885,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * completion guard would discard every callback after the first document.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch){
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity){
 		// A background load reports failures through Alert, whose default parent is
 		// the last active manager.  Make this manager current before scheduling the
 		// job so repeated opens from different desktop windows cannot route the
@@ -4842,7 +4895,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	addHistory("loadLocalDocument",new Object[]{fileName,merge});
 		//showWaitCursor(true);
 		if (fileName != null && !merge) {
-			DocumentFrame existing = findFrameForProjectFile(fileName);
+			DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
 			if (existing != null) {
 				setCurrentFrame(existing);
 				showDocumentRibbon();
@@ -4862,7 +4915,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
-			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName));
+			opt.setRequestedFileIdentity(requestedIdentity);
+			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
 						// Some loads intentionally survive a project-frame switch, but no
@@ -4954,8 +5008,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					if (saveAsRequested) {
 						frame.setId(savedProject.getUniqueId()+""); //$NON-NLS-1$
 					}
-					if (fileNameChanged && savedProject.getCollaborationSession() != null) {
-						savedProject.getCollaborationSession().stop();
+					CollaborationSession priorSession = savedProject.getCollaborationSession();
+					if (priorSession != null && (fileNameChanged || !Objects.equals(
+							priorSession.getBoundProjectFileIdentity(), savedProject.getOpenedFileIdentity()))) {
+						priorSession.stop();
 						savedProject.setCollaborationSession(null);
 					}
 					if (savedProject.getCollaborationSession() == null && getFrameForProject(savedProject) != null) {
@@ -5060,11 +5116,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			String fileName = fileNames.get(current);
 			if (fileName == null || fileName.isBlank())
 				continue;
-			DocumentFrame existingFrame = findFrameForProjectFile(fileName);
+			OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
+			DocumentFrame existingFrame = findFrameForProjectIdentity(requestedIdentity);
 			if (existingFrame == null) {
 				final int next = current + 1;
 				if (loadLocalDocument(fileName, false,
-						ignored -> openLocalProjectsSequentially(fileNames, next), true))
+						ignored -> openLocalProjectsSequentially(fileNames, next), true, requestedIdentity))
 					return; // Only an admitted request owes us an asynchronous completion.
 				continue;
 			}
@@ -7449,6 +7506,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
 			java.util.function.Consumer<Boolean> completed) {
 		LoadOptions options = ProjectLoadWorkflow.prepareLoadOptions(entry.snapshot().toString(), true, userKey);
+		options.setBindOpenedFileIdentity(false);
 		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
 		options.setEndSwingClosure(result -> {
 			if (!delivered.compareAndSet(false, true)) return;
@@ -7456,6 +7514,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			try {
 				Project project = (Project) result;
 				if (project != null) {
+					// The snapshot does not prove the previous alias' target in this process.
+					project.setOpenedFileIdentity(null);
 					project.setFileName(entry.originalFileName());
 					project.setGroupDirty(true);
 					if (entry.originalFileName() != null) initialize.accept(project);

@@ -51,6 +51,7 @@ import java.util.logging.Logger;
 
 
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.node.Node;
 import com.microproject.node.NodeBridge;
 import com.microproject.node.model.AssignmentNodeModel;
@@ -64,6 +65,7 @@ import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.session.CreateOptions;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
@@ -257,10 +259,29 @@ public class ProjectFactory {
 		Session session=SessionFactory.getInstance().getLocalSession();
 		Job job=null;
 		final boolean recover;
-		if (opt.getId()>0){
+		// Explicit desktop opens can reject an already occupied alias before
+		// constructing an importer. Recheck just before publication for delayed loads.
+		final boolean occupiedAtRequest = UiDispatch.isDispatchThread() && wouldShareOpenSidecar(opt);
+		if (occupiedAtRequest) {
+			job = session.getEmptyJob("Local project sidecar in use", null);
+			recover = true; // This job never registers a new loading identity.
+		} else if (opt.getId()>0){
 			Project p = findFromId(opt.getId());
 			if (p != null && !opt.isOpenAs()){
-				job=session.getEmptyJob("Recover project",p);
+				// A local numeric ID may be reused after Save As or collide with a distinct path.
+				// Reuse the live model only when it is the file actually requested.
+				if (opt.isLocal() && opt.getFileName() != null && opt.getFileInputStream() == null
+						&& !matchesOpenFileRequest(p, opt)) {
+					job = session.getEmptyJob("Local project identity conflict", null);
+					job.addRunnable(new JobRunnable("Local: reject different open project") {
+						@Override
+						public Object run() throws java.io.IOException {
+							throw new java.io.IOException(Messages.getString("Message.openLocalProjectIdentityConflict"));
+						}
+					});
+				} else {
+					job=session.getEmptyJob("Recover project",p);
+				}
 				recover=true;
 			}else{
 				addLoadingProject(opt.getId());
@@ -282,6 +303,13 @@ public class ProjectFactory {
 		job.addSwingRunnable(new JobRunnable("Local: addProject"){
 			public Object run() throws Exception{
 				Project project=(Project)getPreviousResult();
+				if (occupiedAtRequest || (!recover && project != null && wouldShareOpenSidecar(opt))) {
+					if (project != null)
+						discardUnpublishedOpen(project, opt.getImporter());
+					completion.accept(null);
+					UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.openLocalProjectSidecarConflict")));
+					return null;
+				}
 				return finishProjectOpen(project, completion, loadedProject -> {
 					if (!recover){
 						if (loadedProject!=null) {
@@ -334,7 +362,9 @@ public class ProjectFactory {
 		});
 		if (opt.isSync()) job.addSync();
 		session.getJobQueue().scheduleOrJoinRetained(job,
-				() -> openAdmissionKey(opt),
+				// A refused alias must not occupy Beta's verified data key and
+				// coalesce an independent open of Beta's real file.
+				() -> occupiedAtRequest ? null : openAdmissionKey(opt),
 				ticket -> admissionTicket.set(ticket), (activeJob, ticket) -> {
 					try {
 						completion.accept(null);
@@ -349,12 +379,53 @@ public class ProjectFactory {
 		}
 	}
 
+	private boolean wouldShareOpenSidecar(LoadOptions options) {
+		OpenProjectFileIdentity requested = options.getRequestedFileIdentity();
+		if (requested == null || !options.isLocal() || options.isSubproject() || !options.isCollaborationEnabled()
+				|| !options.shouldBindOpenedFileIdentity() || options.getFileInputStream() != null
+				|| options.getSelectedSidecarIdentity() == null)
+			return false;
+		SelectedSidecarIdentity sidecar = options.getSelectedSidecarIdentity();
+		if (CollaborationSession.sidecarReservedByAnotherOpenFile(sidecar, requested))
+			return true;
+		// A registered load can be visible before its deferred UI completion starts
+		// collaboration. Reserve that selected label as well, across desktop windows.
+		AtomicBoolean occupied = new AtomicBoolean();
+		portfolio.forProjects(open -> {
+			OpenProjectFileIdentity identity = open.getOpenedFileIdentity();
+			if (!occupied.get() && !open.isOpenedAsSubproject() && identity != null && !requested.equals(identity)
+					&& sidecar.matches(open.getOpenedSelectedSidecarIdentity()))
+				occupied.set(true);
+		});
+		return occupied.get();
+	}
+
+	private static void discardUnpublishedOpen(Project project, String importer) {
+		var artifacts = LocalSession.getPortRegistry().artifactLifecycle(importer);
+		if (artifacts == null) return;
+		try {
+			artifacts.close(project);
+		} catch (RuntimeException failure) {
+			logger.log(Level.WARNING, "Could not discard a refused local project's extracted artifacts", failure);
+		}
+	}
+
+	private static boolean matchesOpenFileRequest(Project project, LoadOptions options) {
+		OpenProjectFileIdentity requested = options.getRequestedFileIdentity();
+		if (requested == null)
+			requested = OpenProjectFileIdentity.capture(options.getFileName());
+		return requested != null && requested.equals(project.getOpenedFileIdentity());
+	}
+
 	/**
 	 * Admission key of an open request. A request that carries its own input stream (the XML
 	 * recovery of an unreadable file, started from inside the load of that same file) is a
 	 * different load and must not join the active file load, which would never publish it.
 	 */
 	static String openAdmissionKey(LoadOptions opt) {
+		OpenProjectFileIdentity captured = opt.getRequestedFileIdentity();
+		if (captured != null && opt.isLocal() && !opt.isSubproject() && opt.getFileInputStream() == null)
+			return LocalSession.capturedProjectLoadAdmissionKey(captured);
 		String key = LocalSession.resolveProjectLoadAdmissionKey(opt.getFileName(), opt.getId());
 		return key != null && opt.getFileInputStream() != null ? key + ":stream" : key;
 	}
