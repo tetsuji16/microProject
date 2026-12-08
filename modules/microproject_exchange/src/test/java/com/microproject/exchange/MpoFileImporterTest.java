@@ -74,6 +74,7 @@ import com.microproject.node.NodeFactory;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.view.configuration.SheetColumnWraps;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
@@ -2631,6 +2632,88 @@ class MpoFileImporterTest {
 		assertTrue(restored.isHeaderWrap(0));
 		assertFalse(restored.isHeaderWrap(1));
 		assertTrue(restored.isHeaderWrap(2));
+	}
+
+	@Test
+	void columnCellWrapsRemainNativeAndKeepViewScopesSeparate() throws Exception {
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		Project original = projectForRoundTrip();
+		SpreadSheetFieldArray layout = new SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		original.setFieldArray(layout);
+
+		ByteArrayOutputStream legacyArchive = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(original, legacyArchive));
+		var legacyEntries = readEntries(legacyArchive.toByteArray());
+		assertFalse(new String(legacyEntries.get(MpoFileImporter.LAYOUT_ENTRY), StandardCharsets.UTF_8)
+				.contains("wrapCell"));
+		assertFalse(legacyEntries.containsKey(MpoFileImporter.SHEET_COLUMN_WRAPS_ENTRY));
+		Project legacy = loadFromBytes(legacyArchive.toByteArray());
+		assertFalse(legacy.getFieldArray().isCellWrap(0));
+		assertFalse(legacy.getFieldArray().isCellWrap(1));
+
+		setColumnWrapTestState(original, layout);
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(original, output));
+		Project loaded = loadFromBytes(output.toByteArray());
+		assertTrue(loaded.getFieldArray().isCellWrap(0));
+		assertFalse(loaded.getFieldArray().isCellWrap(1));
+		assertTrue(loaded.getFieldArray().isHeaderWrap(0));
+		assertEquals(java.util.Set.of("Field.name"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.TASK_USAGE));
+		assertEquals(java.util.Set.of("Field.name", "Field.notes"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.RESOURCE_SHEET));
+		assertEquals(java.util.Set.of("Field.notes"), SheetColumnWraps.get(
+				loaded, SheetColumnWraps.View.RESOURCE_USAGE));
+		assertTrue(SheetColumnWraps.get(legacy,
+				SheetColumnWraps.View.TASK_USAGE).isEmpty());
+	}
+
+	@Test
+	void staleSaveProtectsBothSharedTaskAndScopedCellWraps() throws Exception {
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		Project initial = projectForRoundTrip();
+		SpreadSheetFieldArray layout = new SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		initial.setFieldArray(layout);
+		File shared = File.createTempFile("mpo-cell-wrap-conflict", ".mpo");
+		shared.deleteOnExit();
+		MpoFileImporter seed = new MpoFileImporter();
+		seed.setFileName(shared.getAbsolutePath());
+		seed.setProject(initial);
+		seed.exportFile();
+
+		Project local = load(shared);
+		Project remote = load(shared);
+		setColumnWrapTestState(remote, remote.getFieldArray());
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(shared.getAbsolutePath());
+		writer.setProject(remote);
+		writer.exportFile();
+		byte[] remoteBytes = Files.readAllBytes(shared.toPath());
+
+		firstTask(local).setName("stale editor task edit");
+		writer.setProject(local);
+		var conflict = assertThrows(MpoConflictRecoveryException.class, writer::exportFile);
+		assertTrue(conflict.conflicts().stream().anyMatch(value -> value.entityId().endsWith("layout.json#wrapCell")));
+		assertTrue(conflict.conflicts().stream().anyMatch(value -> value.entityId().endsWith(MpoFileImporter.SHEET_COLUMN_WRAPS_ENTRY)));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(remoteBytes, Files.readAllBytes(shared.toPath()));
+		assertEquals("stale editor task edit", firstTask(local).getName());
+		setColumnWrapTestState(local, local.getFieldArray());
+		assertDoesNotThrow(writer::exportFile, "matching wraps resolve the save issue");
+		assertTrue(load(shared).getFieldArray().isCellWrap(0));
+	}
+
+	private static void setColumnWrapTestState(Project project, SpreadSheetFieldArray layout) {
+		layout.setCellWraps(new ArrayList<>(List.of(true, false)));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.TASK_USAGE, java.util.Set.of("Field.name"));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.RESOURCE_SHEET, java.util.Set.of("Field.name", "Field.notes"));
+		SheetColumnWraps.set(project,
+				SheetColumnWraps.View.RESOURCE_USAGE, java.util.Set.of("Field.notes"));
 	}
 
 	@Test

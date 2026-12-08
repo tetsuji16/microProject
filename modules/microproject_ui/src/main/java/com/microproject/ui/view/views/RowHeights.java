@@ -40,7 +40,12 @@ public final class RowHeights {
     private List<?> rowKeys = List.of();
     private Object boundProjectionSource;
     private long boundTopologyRevision = Long.MIN_VALUE;
-    private int[] cumulativeHeights; // cumulativeHeights[i] = sum of heights of rows 0..i-1
+    // Wrap Text adds intrinsic height on top of existing defaults/baselines and explicit overrides.
+    private Map<?, Integer> automaticByKey = Map.of();
+    private final Map<Integer, Integer> automaticByRow = new HashMap<>();
+    private Map<Object, Integer> indexByKey;
+    // Sparse Fenwick tree of deltas from default height: a viewport batch never scans all rows.
+    private final Map<Integer, Integer> prefixDeltas = new HashMap<>();
     private int rowCount = 0;
     private boolean cacheValid = false;
 
@@ -66,7 +71,9 @@ public final class RowHeights {
         RowHeights copy = new RowHeights(defaultHeight, rowCount);
         copy.overrides.putAll(overrides);
         copy.keyedOverrides.putAll(keyedOverrides);
-        copy.rowKeys = new ArrayList<>(rowKeys);
+        copy.automaticByKey = automaticByKey;
+        copy.automaticByRow.putAll(automaticByRow);
+        copy.rowKeys = rowKeys;
         copy.boundProjectionSource = boundProjectionSource;
         copy.boundTopologyRevision = boundTopologyRevision;
         copy.invalidateCache();
@@ -77,6 +84,8 @@ public final class RowHeights {
     public RowHeights withDefaultHeight(int height) {
         RowHeights copy = new RowHeights(height, rowCount);
         copy.keyedOverrides.putAll(keyedOverrides);
+        copy.automaticByKey = automaticByKey;
+        copy.automaticByRow.putAll(automaticByRow);
         if (rowKeys.size() == rowCount) {
             copy.rowKeys = rowKeys;
             copy.boundProjectionSource = boundProjectionSource;
@@ -123,6 +132,7 @@ public final class RowHeights {
         // Projection row keys are immutable snapshots, so retain the reference without copying it.
         rowKeys = keys;
         rowCount = keys.size();
+        indexByKey = null;
         overrides.clear();
         if (!keyedOverrides.isEmpty()) {
             for (int row = 0; row < rowKeys.size(); row++) {
@@ -131,7 +141,30 @@ public final class RowHeights {
                 else if (height != null) keyedOverrides.remove(rowKeys.get(row));
             }
         }
+        rebindAutomaticHeights();
         invalidateCache();
+    }
+
+    /** Replaces the complete sparse measurement layer without modifying explicit heights. */
+    public boolean setAutomaticHeights(Map<?, Integer> byKey) {
+        if (automaticByKey.equals(byKey)) return false;
+        automaticByKey = Map.copyOf(byKey);
+        rebindAutomaticHeights();
+        invalidateCache();
+        return true;
+    }
+
+    private void rebindAutomaticHeights() {
+        automaticByRow.clear();
+        if (automaticByKey.isEmpty() || rowKeys.size() != rowCount) return;
+        if (indexByKey == null) {
+            indexByKey = new HashMap<>();
+            for (int i = 0; i < rowKeys.size(); i++) indexByKey.put(rowKeys.get(i), i);
+        }
+        for (var entry : automaticByKey.entrySet()) {
+            Integer row = indexByKey.get(entry.getKey());
+            if (row != null) automaticByRow.put(row, entry.getValue());
+        }
     }
 
     /** Sets the number of rows and invalidates the cache. */
@@ -143,7 +176,11 @@ public final class RowHeights {
             overrides.keySet().removeIf(row -> row >= rowCount);
         }
         this.rowCount = rowCount;
-        if (rowKeys.size() != rowCount) rowKeys = List.of();
+        if (rowKeys.size() != rowCount) {
+            rowKeys = List.of();
+            indexByKey = null;
+            automaticByRow.clear();
+        }
         boundProjectionSource = null;
         boundTopologyRevision = Long.MIN_VALUE;
         invalidateCache();
@@ -164,7 +201,8 @@ public final class RowHeights {
     }
 
     public int heightForKey(Object key) {
-        return keyedOverrides.getOrDefault(key, defaultHeight);
+        return Math.max(keyedOverrides.getOrDefault(key, defaultHeight),
+                automaticByKey.getOrDefault(key, 0));
     }
 
     /** Sets a per-row height override. Invalidates cache. */
@@ -210,7 +248,16 @@ public final class RowHeights {
         if (row < 0 || row >= rowCount) {
             throw new IndexOutOfBoundsException("row " + row + " not in [0, " + rowCount + ")");
         }
-        return overrides.getOrDefault(row, defaultHeight);
+        return Math.max(overrides.getOrDefault(row, defaultHeight),
+                automaticByRow.getOrDefault(row, 0));
+    }
+
+    /** Visual origin of the existing bar stack inside the row; only intrinsic text growth can move it. */
+    public int contentYOf(int row) {
+        int y = yOf(row);
+        int explicit = overrides.getOrDefault(row, defaultHeight);
+        int automatic = automaticByRow.getOrDefault(row, 0);
+        return y + Math.max(0, automatic - explicit) / 2;
     }
 
     /** Returns the y-coordinate of the top of the given row. */
@@ -219,7 +266,10 @@ public final class RowHeights {
             throw new IndexOutOfBoundsException("row " + row + " not in [0, " + rowCount + "]");
         }
         ensureCache();
-        return cumulativeHeights[row];
+        int result = row * defaultHeight;
+        for (int index = row; index > 0; index -= Integer.lowestOneBit(index))
+            result += prefixDeltas.getOrDefault(index, 0);
+        return result;
     }
 
     /** Returns the total height of the first {@code rowCount} rows. */
@@ -227,36 +277,43 @@ public final class RowHeights {
         if (rowCount < 0 || rowCount > this.rowCount) {
             throw new IndexOutOfBoundsException("rowCount " + rowCount + " not in [0, " + this.rowCount + "]");
         }
-        ensureCache();
-        return cumulativeHeights[rowCount];
+        return yOf(rowCount);
     }
 
     /** Returns the row index for y; results outside the configured rows are not clamped. */
     public int rowAt(int y) {
-        if (overrides.isEmpty()) return y / defaultHeight;
-        if (y < 0) return y / defaultHeight;
+        if ((!hasOverrides()) || y < 0) return y / defaultHeight;
         ensureCache();
-        int total = cumulativeHeights[rowCount];
-        if (y >= total) {
-            return rowCount + (y - total) / defaultHeight;
-        }
-        // Binary search on cumulativeHeights
-        int lo = 0;
-        int hi = rowCount;
-        while (lo < hi) {
-            int mid = (lo + hi) >>> 1;
-            if (cumulativeHeights[mid] > y) {
-                hi = mid;
-            } else {
-                lo = mid + 1;
+        int total = yOf(rowCount);
+        if (y >= total) return rowCount + (y - total) / defaultHeight;
+        int index = 0;
+        int prefix = 0;
+        for (int bit = Integer.highestOneBit(rowCount); bit > 0; bit >>>= 1) {
+            int next = index + bit;
+            if (next > rowCount) continue;
+            int sum = prefix + bit * defaultHeight + prefixDeltas.getOrDefault(next, 0);
+            if (sum <= y) {
+                prefix = sum;
+                index = next;
             }
         }
-        return Math.max(0, lo - 1);
+        return index;
+    }
+
+    public boolean hasAutomaticHeights() {
+        return !automaticByRow.isEmpty();
+    }
+
+    /** A detached print starts from explicit heights regardless of the last live viewport. */
+    public RowHeights copyWithoutAutomaticHeights() {
+        RowHeights snapshot = copy();
+        snapshot.setAutomaticHeights(Map.of());
+        return snapshot;
     }
 
     /** Returns true if any per-row overrides are set. */
     public boolean hasOverrides() {
-        return !overrides.isEmpty();
+        return !overrides.isEmpty() || !automaticByRow.isEmpty();
     }
 
     /** Returns the number of rows with non-default heights. */
@@ -274,13 +331,17 @@ public final class RowHeights {
         if (cacheValid) {
             return;
         }
-        cumulativeHeights = new int[rowCount + 1];
-        int sum = 0;
-        cumulativeHeights[0] = 0;
-        for (int i = 0; i < rowCount; i++) {
-            sum += overrides.getOrDefault(i, defaultHeight);
-            cumulativeHeights[i + 1] = sum;
-        }
+        prefixDeltas.clear();
+        for (int row : overrides.keySet()) addHeightDelta(row);
+        for (int row : automaticByRow.keySet())
+            if (!overrides.containsKey(row)) addHeightDelta(row);
         cacheValid = true;
+    }
+
+    private void addHeightDelta(int row) {
+        int delta = heightOf(row) - defaultHeight;
+        if (delta == 0) return;
+        for (int index = row + 1; index > 0 && index <= rowCount; index += Integer.lowestOneBit(index))
+            prefixDeltas.merge(index, delta, Integer::sum);
     }
 }

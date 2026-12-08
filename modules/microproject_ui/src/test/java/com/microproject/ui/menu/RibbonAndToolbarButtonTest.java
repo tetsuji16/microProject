@@ -474,7 +474,7 @@ class RibbonAndToolbarButtonTest {
 			List.of("RibbonTextStyles", "RibbonGridlines", "RibbonLayout"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("GanttFormatRibbonBand"));
 		assertEquals(
-			List.of("RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings", "RibbonCustomFields"),
+			List.of("RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings", "RibbonCustomFields"),
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonButtonIds("SheetColumnsRibbonBand"));
 		assertEquals(
 			List.of("RibbonFormatBarStyles", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath", "RibbonShowBaseline", "RibbonSlippage"),

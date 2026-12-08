@@ -66,9 +66,9 @@ public final class SheetTextStylesDialog extends AbstractDialog {
 	}
 
 	public SheetTextStylesDialog(Frame owner, Project project, List<SheetTextStyleCategory> categories,
-			Runnable barLabelChooser) {
+			Runnable barLabelChooser, Runnable stylesChanged) {
 		super(owner, Messages.getString("SheetTextStyles.Dialog.title"), true);
-		this.model = new SheetTextStylesDialogModel(project, categories, barLabelChooser);
+		this.model = new SheetTextStylesDialogModel(project, categories, barLabelChooser, stylesChanged);
 		this.panel = new TaskTextStylePanel(owner, fields, prototype);
 		this.categoryBox = new JComboBox<>(model.categories().toArray(SheetTextStyleCategory[]::new));
 		this.categoryBox.setName("sheet-text-styles-category");

@@ -114,6 +114,7 @@ import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.view.configuration.SheetColumnWraps;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.node.ProjectSummaryRow;
@@ -139,6 +140,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	private static final Logger logger = Logger.getLogger(SpreadSheet.class.getName());
 	private static final Map<NodeModel, Map<String, List<WeakReference<SpreadSheet>>>> ACTIVE_LAYOUT_TARGETS = new WeakHashMap<>();
 	private RowHeights rowHeights;
+	private Project wrapProject;
+	private SheetColumnWraps.View wrapView;
+	private Runnable wrapCommandUpdate;
+	private String wrapActiveField;
+	private boolean wrapCommandUpdateQueued;
+	private final SheetWrapRows wrapRows = new SheetWrapRows(this);
+	private final com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel wrappedCellRenderer =
+			new com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel();
+	private transient java.util.function.Consumer<Map<?, Integer>> measuredHeightListener;
 	private NodeModel registeredLayoutModel;
 	private String registeredLayoutCategory;
 	private static final long serialVersionUID = 5958334223191182318L;
@@ -282,6 +292,54 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 		}
 		if (rowHeights.getRowCount() != getRowCount()) rowHeights.setRowCount(getRowCount());
+	}
+
+	RowHeights wrapGeometry() {
+		ensureRowHeights();
+		return rowHeights;
+	}
+
+	public boolean hasMeasuredRowHeights() {
+		return rowHeights != null && rowHeights.hasAutomaticHeights();
+	}
+
+	public void onMeasuredRowHeights(java.util.function.Consumer<Map<?, Integer>> listener) {
+		measuredHeightListener = listener;
+	}
+
+	boolean publishMeasuredRowHeights(Map<?, Integer> heights) {
+		if (!wrapGeometry().setAutomaticHeights(heights)) return false;
+		if (measuredHeightListener != null) measuredHeightListener.accept(heights);
+		if (rowHeader != null) {
+			rowHeader.revalidate();
+			rowHeader.repaint();
+		}
+		revalidate();
+		repaint();
+		return true;
+	}
+
+	private boolean isRealWrapRow(int row) {
+		return getModel() instanceof SpreadSheetModel model
+				&& model.getNode(convertRowIndexToModel(row)) != null
+				&& !model.getNode(convertRowIndexToModel(row)).isVoid();
+	}
+
+	int measureWrappedCell(int row, int column) {
+		if (!isRealWrapRow(row)) return 0;
+		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		int height = com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel.height(
+				prepared, getCellRect(row, column, false).width, getLocale());
+		return height == 0 ? 0 : height + getRowMargin();
+	}
+
+	@Override
+	public Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
+		Component prepared = super.prepareRenderer(renderer, row, column);
+		if (wrapProject == null || !(getColumnModel() instanceof SpreadSheetColumnModel columns)
+				|| !columns.isCellWrap(column) || !isRealWrapRow(row))
+			return prepared;
+		return wrappedCellRenderer.configure(prepared, true, getCellRect(row, column, false).width, getLocale());
 	}
 
 	@Override
@@ -1099,6 +1157,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	public void cleanUp() {
+		wrapRows.dispose();
+		measuredHeightListener = null;
+		wrapProject = null;
+		wrapCommandUpdate = null;
 		unregisterLayoutTarget();
 		if (getModel() instanceof CommonSpreadSheetModel commonModel) {
 			NodeModelCache currentCache = commonModel.getCache();
@@ -1475,11 +1537,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 	};
 	private final TableColumnModelListener columnHeaderHeightListener = new TableColumnModelListener() {
-		public void columnAdded(TableColumnModelEvent e) { updateColumnHeaderHeight(); }
-		public void columnRemoved(TableColumnModelEvent e) { updateColumnHeaderHeight(); }
-		public void columnMoved(TableColumnModelEvent e) { updateColumnHeaderHeight(); }
-		public void columnMarginChanged(javax.swing.event.ChangeEvent e) { updateColumnHeaderHeight(); }
-		public void columnSelectionChanged(javax.swing.event.ListSelectionEvent e) { }
+		public void columnAdded(TableColumnModelEvent e) { updateColumnHeaderHeight(); wrapRows.invalidate(); }
+		public void columnRemoved(TableColumnModelEvent e) { updateColumnHeaderHeight(); wrapRows.invalidate(); }
+		public void columnMoved(TableColumnModelEvent e) {
+			updateColumnHeaderHeight();
+			wrapRows.invalidate();
+			queueWrapCommandUpdate();
+		}
+		public void columnMarginChanged(javax.swing.event.ChangeEvent e) { updateColumnHeaderHeight(); wrapRows.invalidate(); }
+		public void columnSelectionChanged(javax.swing.event.ListSelectionEvent e) { queueWrapCommandUpdate(); }
 	};
 
 	/**
@@ -1522,6 +1588,114 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				firePropertyChange(COLUMN_HEADER_HEIGHT_PROPERTY, old, height);
 		} finally {
 			updatingColumnHeaderHeight = false;
+		}
+	}
+
+	/** Enables this persisted view option only on the five supported sheet surfaces. */
+	public void setWrapCommandUpdate(Runnable listener) {
+		wrapCommandUpdate = listener;
+		queueWrapCommandUpdate();
+	}
+
+	private void queueWrapCommandUpdate() {
+		if (wrapCommandUpdate == null || wrapCommandUpdateQueued) return;
+		wrapCommandUpdateQueued = true;
+		SwingUtilities.invokeLater(() -> {
+			wrapCommandUpdateQueued = false;
+			if (wrapCommandUpdate != null) wrapCommandUpdate.run();
+		});
+	}
+
+	public void bindCellWrap(Project project, SheetColumnWraps.View view) {
+		wrapProject = project;
+		wrapView = view;
+		wrapRows.attach();
+		refreshCellWrap();
+	}
+
+	/** Re-measure after a project text-style edit that does not publish a table-model event. */
+	public void refreshWrappedRowGeometry() {
+		wrapRows.invalidate();
+	}
+
+	private void refreshCellWrap() {
+		if (wrapView != null && wrapProject != null && getColumnModel() instanceof SpreadSheetColumnModel columns)
+			columns.setWrappedCellFields(SheetColumnWraps.get(wrapProject, wrapView));
+		if (wrapRows != null) wrapRows.invalidate();
+		queueWrapCommandUpdate();
+	}
+
+	public boolean supportsCellWrap() {
+		return wrapProject != null;
+	}
+
+	public boolean canWrapColumn(String fieldId) {
+		return supportsCellWrap() && !wrapProject.isReadOnly() && isCanModifyColumns()
+				&& wrappedFieldIndex(fieldId) >= 1;
+	}
+
+	public boolean isColumnCellWrap(String fieldId) {
+		int fieldIndex = wrappedFieldIndex(fieldId);
+		return fieldIndex >= 1 && getColumnModel() instanceof SpreadSheetColumnModel columns
+				&& columns.isCellWrap(fieldIndex - 1);
+	}
+
+	/** Resolve the actual active/singly selected column, never a first-column fallback. */
+	public String getRibbonCellWrapField() {
+		if (isEditing()) return visibleFieldId(getEditingColumn());
+		if (wrapActiveField != null)
+			return wrappedFieldIndex(wrapActiveField) > 0 ? wrapActiveField : null;
+		return isHeaderColumnSelectionActive() && getSelectedColumnCount() == 1
+				? visibleFieldId(getSelectedColumn()) : null;
+	}
+
+	private String visibleFieldId(int viewColumn) {
+		if (viewColumn < 0 || viewColumn >= getColumnCount()) return null;
+		Object field = getColumnModel().getColumn(viewColumn).getIdentifier();
+		return field instanceof Field entry ? entry.getId() : null;
+	}
+
+	private int wrappedFieldIndex(String fieldId) {
+		if (fieldId == null) return -1;
+		for (int view = 0; view < getColumnCount(); view++)
+			if (fieldId.equals(visibleFieldId(view))) return view + 1;
+		return -1;
+	}
+
+	public void toggleColumnCellWrap(String fieldId) {
+		if (canWrapColumn(fieldId)) applyColumnSettings(fieldId, null, null, !isColumnCellWrap(fieldId));
+	}
+
+	private void applyColumnSettings(String fieldId, Integer alignment, Boolean header, Boolean body) {
+		int index = wrappedFieldIndex(fieldId);
+		if (index < 1 || !isCanModifyColumns() || !(getFieldArray() instanceof SpreadSheetFieldArray fields)
+				|| index >= fields.size() || !fieldId.equals(fields.get(index).getId())) return;
+		boolean changeAlignment = alignment != null && getColumnAlignment(index) != alignment;
+		boolean changeHeader = header != null && isColumnHeaderWrap(index) != header;
+		boolean wasWrapped = isColumnCellWrap(fieldId);
+		boolean changeBody = body != null && canWrapColumn(fieldId) && wasWrapped != body;
+		if (!changeAlignment && !changeHeader && !changeBody) return;
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray after = before.clone();
+		if (changeAlignment) after = after.withAlignment(index, alignment);
+		if (changeHeader) after = after.withHeaderWrap(index, header);
+		if (changeBody) after = after.withCellWrap(index, body);
+		ScopedCellWrap scope = changeBody && wrapView != null
+				? new ScopedCellWrap(new WeakReference<>(wrapProject), wrapView, fieldId, wasWrapped, body) : null;
+		applyColumnLayoutChange(before, after, index - 1, Messages.getString(
+				alignment == null && header == null ? "SpreadSheetColumnMenu.CellWrap" : "SpreadSheetColumnMenu.FieldSettings"), scope);
+	}
+
+	private record ScopedCellWrap(WeakReference<Project> owner, SheetColumnWraps.View view,
+			String fieldId, boolean before, boolean after) {
+		void apply(boolean forward) {
+			Project project = owner.get();
+			if (project == null) return;
+			var fields = new java.util.HashSet<>(SheetColumnWraps.get(project, view));
+			if (forward ? after : before) fields.add(fieldId);
+			else fields.remove(fieldId);
+			SheetColumnWraps.set(project, view, fields);
+			project.setDirty(true);
 		}
 	}
 
@@ -1611,11 +1785,14 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			Alert.warn(Messages.getString("Message.cantEmptySpreadsheet"), this);
 	}
 
-	/** Ribbon Field Settings: alignment and header wrapping of the current column. */
+	/** Opens a single transaction for the exact field that owns the current cell. */
 	public void showFieldSettingsFromRibbon() {
-		int fieldIndex = getRibbonFieldIndex();
-		if (!(getFieldArray() instanceof SpreadSheetFieldArray fields) || fieldIndex >= fields.size())
+		String fieldId = getRibbonCellWrapField();
+		int fieldIndex = wrappedFieldIndex(fieldId);
+		if (fieldIndex < 1 || !(getFieldArray() instanceof SpreadSheetFieldArray fields) || fieldIndex >= fields.size())
 			return;
+		NodeModelCache owner = getCache();
+		boolean showing = isShowing();
 		String[] names = {
 			Messages.getString("SpreadSheetColumnMenu.AlignDefault"),
 			Messages.getString("SpreadSheetColumnMenu.AlignLeft"),
@@ -1623,17 +1800,20 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			Messages.getString("SpreadSheetColumnMenu.AlignRight") };
 		javax.swing.JComboBox<String> align = new javax.swing.JComboBox<>(names);
 		align.setSelectedIndex(getColumnAlignment(fieldIndex));
-		javax.swing.JCheckBox wrap = new javax.swing.JCheckBox(Messages.getString("SpreadSheetColumnMenu.HeaderWrap"),
+		javax.swing.JCheckBox header = new javax.swing.JCheckBox(Messages.getString("SpreadSheetColumnMenu.HeaderWrap"),
 				isColumnHeaderWrap(fieldIndex));
+		javax.swing.JCheckBox body = new javax.swing.JCheckBox(Messages.getString("SpreadSheetColumnMenu.CellWrap"),
+				isColumnCellWrap(fieldId));
 		javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, 6));
 		panel.add(new javax.swing.JLabel(Messages.getString("SpreadSheetColumnMenu.Alignment")));
 		panel.add(align);
-		panel.add(wrap);
+		panel.add(header);
+		body.setEnabled(canWrapColumn(fieldId));
+		if (supportsCellWrap()) panel.add(body);
 		if (javax.swing.JOptionPane.showConfirmDialog(this, panel, Messages.getString("SpreadSheetColumnMenu.FieldSettings"),
-				javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE) != javax.swing.JOptionPane.OK_OPTION)
-			return;
-		setColumnAlignment(fieldIndex, align.getSelectedIndex());
-		setColumnHeaderWrap(fieldIndex, wrap.isSelected());
+				javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE) != javax.swing.JOptionPane.OK_OPTION
+				|| getCache() != owner || showing && !isShowing()) return;
+		applyColumnSettings(fieldId, align.getSelectedIndex(), header.isSelected(), body.isSelected());
 	}
 
 	public void createDefaultColumnsFromModel(ArrayList fieldArray) {
@@ -1771,6 +1951,11 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			setColumnModel(spreadSheetColumnModel);
 	
 			selection = new SpreadSheetSelectionModel(this);
+			wrapActiveField = null;
+			selection.setActiveCellListener(() -> {
+				wrapActiveField = visibleFieldId(selection.getActiveColumn());
+				queueWrapCommandUpdate();
+			});
 			selection.setRowSelection(new SpreadSheetListSelectionModel(selection, true));
 			selection.setColumnSelection(new SpreadSheetListSelectionModel(selection, false));
 			setSelectionModel(selection.getRowSelection());
@@ -2180,19 +2365,26 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	 */
 	private void applyColumnLayoutChange(SpreadSheetFieldArray before, SpreadSheetFieldArray after,
 			int preferredColumn, String presentationName) {
+		applyColumnLayoutChange(before, after, preferredColumn, presentationName, null);
+	}
+
+	private void applyColumnLayoutChange(SpreadSheetFieldArray before, SpreadSheetFieldArray after,
+			int preferredColumn, String presentationName, ScopedCellWrap scope) {
 		Project project = getLayoutProject();
+		if (scope != null) scope.apply(true);
 		if (project != null) {
 			project.setFieldArray(after);
 			project.setDirty(true);
 		}
 		setFieldArrayWithWidths(after);
+		refreshCellWrap();
 		selectColumnAfterColumnChange(Math.min(preferredColumn, getColumnCount() - 1));
 
 		var cache = getCache();
 		var undoController = cache == null || cache.getModel() == null ? null : cache.getModel().getUndoController();
 		if (undoController != null) {
 			undoController.getEditSupport().postEdit(new ColumnLayoutEdit(
-					cache.getModel(), this, getSpreadSheetCategory(), project, before, after, preferredColumn, presentationName));
+					cache.getModel(), this, getSpreadSheetCategory(), project, before, after, preferredColumn, presentationName, scope));
 		}
 	}
 
@@ -2225,9 +2417,11 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		private final SpreadSheetFieldArray after;
 		private final int selectedColumn;
 		private final String presentationName;
+		private final ScopedCellWrap scope;
 
 		private ColumnLayoutEdit(NodeModel model, SpreadSheet source, String category, Project project,
-				SpreadSheetFieldArray before, SpreadSheetFieldArray after, int selectedColumn, String presentationName) {
+				SpreadSheetFieldArray before, SpreadSheetFieldArray after, int selectedColumn, String presentationName,
+				ScopedCellWrap scope) {
 			this.model = new WeakReference<>(model);
 			this.source = new WeakReference<>(source);
 			this.category = category;
@@ -2236,21 +2430,23 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			this.after = after.clone();
 			this.selectedColumn = selectedColumn;
 			this.presentationName = presentationName;
+			this.scope = scope;
 		}
 
 		@Override
 		public void undo() throws CannotUndoException {
 			super.undo();
-			apply(before, selectedColumn);
+			apply(before, selectedColumn, false);
 		}
 
 		@Override
 		public void redo() throws CannotRedoException {
 			super.redo();
-			apply(after, selectedColumn);
+			apply(after, selectedColumn, true);
 		}
 
-		private void apply(SpreadSheetFieldArray fields, int preferredColumn) {
+		private void apply(SpreadSheetFieldArray fields, int preferredColumn, boolean forward) {
+			if (scope != null) scope.apply(forward);
 			SpreadSheetFieldArray restoredFields = fields.clone();
 			Project currentProject = project.get();
 			if (currentProject != null) {
@@ -2261,6 +2457,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			if (target == null)
 				return;
 			target.setFieldArrayWithWidths(restoredFields);
+			target.refreshCellWrap();
 			target.selectColumnAfterColumnChange(Math.min(preferredColumn, target.getColumnCount() - 1));
 		}
 

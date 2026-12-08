@@ -2356,7 +2356,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonInsertProject");
 		// Gantt Chart Format tab: each needs an active Gantt view; behaviour is covered by GanttFormatRibbonTest (state, workspace, task path, gallery, alignment, outline numbers, summary tasks).
 		add(map, Strategy.STRUCTURAL_ONLY,
-			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
+			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings",
 			"RibbonFormatBarStyles", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath",
 			"RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks");
 		// Network and Calendar Format tabs: each needs the active Network/Calendar view; behaviour is covered by NetworkCalendarFormatTest (Summary Tasks, Layout Now, calendar gridlines).

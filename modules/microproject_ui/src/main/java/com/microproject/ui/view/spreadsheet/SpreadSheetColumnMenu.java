@@ -148,6 +148,16 @@ public class SpreadSheetColumnMenu extends JPopupMenu {
 			headerWrap.setSelected(sheet.isColumnHeaderWrap(col));
 			headerWrap.addActionListener(event -> sheet.setColumnHeaderWrap(col, !sheet.isColumnHeaderWrap(col)));
 			add(headerWrap);
+			Object clicked = col > 0 && col <= sheet.getColumnCount() ? sheet.getColumnModel()
+					.getColumn(col - 1).getIdentifier() : null;
+			if (clicked instanceof Field field && sheet.supportsCellWrap()) {
+				String id = field.getId();
+				JCheckBoxMenuItem bodyWrap = new JCheckBoxMenuItem(Messages.getString("SpreadSheetColumnMenu.CellWrap"),
+						sheet.isColumnCellWrap(id));
+				bodyWrap.setEnabled(sheet.canWrapColumn(id));
+				bodyWrap.addActionListener(event -> sheet.toggleColumnCellWrap(id));
+				add(bodyWrap);
+			}
 		}
 		add(find);
 		add(autoFilter);

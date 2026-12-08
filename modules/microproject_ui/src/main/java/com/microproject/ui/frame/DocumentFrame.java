@@ -1800,6 +1800,12 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 
+	void refreshWrappedRowGeometry() {
+		for (BaseView view : new BaseView[] { ganttView, taskUsageDetailView, resourceView, resourceUsageDetailView }) {
+			if (view != null && view.getSpreadSheet() != null) view.getSpreadSheet().refreshWrappedRowGeometry();
+		}
+	}
+
 	public GanttView getGanttView() {
 		if (ganttView == null) {
 			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());
@@ -1903,6 +1909,10 @@ public class DocumentFrame extends NamedFrame implements
 			resourceView = new ResourceView(getResourceNodeModelCache(),
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
 			restoreWorkspaceFor(resourceView);
+			resourceView.getSpreadSheet().bindCellWrap(project,
+					com.microproject.view.configuration.SheetColumnWraps.View.RESOURCE_SHEET);
+			SpreadSheet sheet = resourceView.getSpreadSheet();
+			sheet.setWrapCommandUpdate(() -> graphicManager.refreshColumnWrapRibbonState(sheet));
 		}
 		return resourceView;
 	}

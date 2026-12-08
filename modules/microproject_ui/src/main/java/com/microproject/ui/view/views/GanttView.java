@@ -256,6 +256,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		spreadSheet.setSpreadSheetCategory(spreadsheetCategory); // for columns.  Must do first
 		var fields = SpreadsheetViewSupport.resolveTaskFields(project.getFieldArray());
 		spreadSheet.setCache(cache, fields, fields.getCellStyle(), fields.getActionList());
+		spreadSheet.bindCellWrap(project, null);
+		spreadSheet.setWrapCommandUpdate(() -> documentFrame.getGraphicManager().refreshColumnWrapRibbonState(spreadSheet));
 		if (project.getFieldArray() != null) {
 			spreadSheet.setFieldArrayWithWidths(fields);
 			((SpreadSheetColumnModel) spreadSheet.getColumnModel()).ensureMinimumReadableWidths();
@@ -278,6 +280,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
    protected JScrollPane createRightScrollPane() {
 		gantt = new Gantt(project, "Gantt");
 		gantt.setCache(cache);
+		spreadSheet.onMeasuredRowHeights(heights -> {
+			if (gantt != null && gantt.getRowHeights().setAutomaticHeights(heights)) {
+				gantt.updateSize();
+				gantt.repaint();
+			}
+		});
 		gantt.setAnnotationFieldId(currentAnnotationFieldId);
 		gantt.setAnnotationPosition(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarTextPosition());
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());

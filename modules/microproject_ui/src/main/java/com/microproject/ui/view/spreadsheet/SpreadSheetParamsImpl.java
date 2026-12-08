@@ -194,6 +194,19 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 		}
 		colPageInfo.add(new PageInfo(start,current-1,x,w));
 
+		var heights = getRowHeights();
+		if (heights.hasAutomaticHeights()) {
+			int limit = Math.max(1, printBounds.height - configuration.getColumnHeaderHeight()
+					- configuration.getPrintFooterHeight());
+			for (int first = 0; first < cache.getSize();) {
+				int top = heights.yOf(first);
+				int end = first + 1;
+				while (end < cache.getSize() && heights.yOf(end + 1) - top <= limit) end++;
+				rowPageInfo.add(new PageInfo(first, end - 1, top, heights.yOf(end) - top));
+				first = end;
+			}
+			return;
+		}
 		int rowsPerPage=getRowsPerPage();
 		int count=cache.getSize();
 		int pageCount=count/rowsPerPage;
@@ -325,6 +338,9 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 
 	public GraphParams createSafePrintCopy(){
 		SpreadSheetParamsImpl c=(SpreadSheetParamsImpl)super.createSafePrintCopy();
+		// Table column renderers carry mutable presentation state during painting.
+		c.headerColumnModel = new SpreadSheetRowHeaderColumnModel();
+		c.setFieldArray(fieldArray.clone(), colWidth == null ? null : List.copyOf(colWidth));
 		if (c.colPageInfo!=null) c.colPageInfo=new ArrayList<>(colPageInfo);
 		if (c.rowPageInfo!=null) c.rowPageInfo=new ArrayList<>(rowPageInfo);
 		return c;
