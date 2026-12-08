@@ -2291,6 +2291,27 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = Long.valueOf(work);
 	}
 
+	/**
+	 * Finish restoring native Work only after the task and assignment sidecars are in place.
+	 * The embedded MSPDI reader gives the implicit assignment one day's Work at a reduced rate.
+	 * On a full-rate leaf, the native scalar and working duration are sufficient to recover the
+	 * assignment's rate; otherwise the scalar remains authoritative, as in older native readers.
+	 */
+	public void reconcileMpoUnassignedWork() {
+		if (importedUnassignedWork == null || !isNormal() || isSubproject() || isManuallyScheduled()
+				|| isInactiveTask() || !getCurrentSchedule().isForward() || getOwningProject() != getProject()
+				|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code()
+				|| getActualStart() != 0L || getPercentComplete() != 0D || getAssignments().size() != 1)
+			return;
+
+		long work = importedUnassignedWork.longValue();
+		Assignment assignment = (Assignment) getAssignments().getFirst();
+		if (work == Duration.millis(getRawDuration()) && assignment.getStart() == getStart()
+				&& assignment.restoreMpoFullRateDefaultWork(work)) {
+			importedUnassignedWork = null;
+		}
+	}
+
 	public void consumeIntervals(IntervalConsumer consumer) {
 		if (isWbsParent() || isSubproject()) {
 			consumer.consumeInterval(new ScheduleInterval(getStart(),getEnd()));

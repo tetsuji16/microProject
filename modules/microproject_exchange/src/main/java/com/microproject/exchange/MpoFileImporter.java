@@ -441,6 +441,12 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreBaselineProfiles(project, entries.get(BASELINE_PROFILES_ENTRY));
 		if (entries.containsKey(ASSIGNMENT_LEVELING_SPLITS_ENTRY))
 			MpoSidecarJson.restoreAssignmentLevelingSplits(project, entries.get(ASSIGNMENT_LEVELING_SPLITS_ENTRY));
+		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {
+			for (Task task : project.getTaskList()) {
+				if (task instanceof NormalTask normalTask)
+					normalTask.reconcileMpoUnassignedWork();
+			}
+		}
 		if (entries.containsKey(PERT_MANUAL_POSITIONS_ENTRY))
 			MpoSidecarJson.restorePertManualPositions(project, entries.get(PERT_MANUAL_POSITIONS_ENTRY), taskIdentities);
 		if (entries.containsKey(GANTT_DRAWINGS_ENTRY))
