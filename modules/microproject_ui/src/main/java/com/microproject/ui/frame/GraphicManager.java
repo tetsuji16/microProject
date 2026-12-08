@@ -1388,12 +1388,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getJobQueue();
 		setMeAsLastGraphicManager();
 		Project project = frame.getProject();
-		boolean needsSaving = project.needsSaving();
+		boolean unregisteredClean = !project.needsSaving()
+			&& projectFactory.findFromId(project.getUniqueId()) != project;
 		closeProject(project);
 		// A freshly constructed secondary document may not yet be registered in
 		// the portfolio.  In that case removeProject has no delete event to drive
 		// the normal frame listener, but a clean document is safe to close now.
-		if (!needsSaving) {
+		if (unregisteredClean) {
 			releaseClosedProject(project);
 			Runnable removeFrame = () -> getFrameManager().removeFrame(frame);
 			if (SwingUtilities.isEventDispatchThread())
@@ -7258,6 +7259,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		};
 		final boolean[] closeStatus=new boolean[]{false};
 		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable,false,closeStatus);
+		// Failure or a late edit skips the exit runnable. Wake the desktop quit
+		// waiter immediately, rather than waiting for its no-response timeout.
+		job.addCompletionRunnable(() -> {
+			synchronized (monitor) {
+				if (!completed[0]) {
+					closeStatus[0] = false;
+					completed[0] = true;
+					monitor.notifyAll();
+				}
+			}
+		});
 		return new QuitOperation(monitor, () -> completed[0], closeStatus, job);
 	}
 

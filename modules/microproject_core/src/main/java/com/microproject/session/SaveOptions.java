@@ -52,6 +52,16 @@ public class SaveOptions implements Cloneable{
 	 * without making the target the document's file name or marking it saved.
 	 */
 	protected boolean exportOnly;
+	private boolean requireCurrentRevisionForClose;
+
+	boolean requiresCurrentRevisionForClose() {
+		return requireCurrentRevisionForClose;
+	}
+
+	/** A save followed by Close must not treat a committed older revision as success. */
+	public void requireCurrentRevisionForClose() {
+		requireCurrentRevisionForClose = true;
+	}
 	
 	public SaveOptions() {
 	}
