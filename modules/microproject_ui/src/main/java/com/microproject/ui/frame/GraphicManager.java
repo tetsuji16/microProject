@@ -493,18 +493,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (subproject == null && reference.getSubprojectFile() != null
 				&& !reference.getSubprojectFile().isBlank()) {
 			String linkedFile = reference.getSubprojectFile();
-			if (getCurrentFrame() != null && getCurrentFrame().getProject() != null
-					&& findFrameForProjectFile(linkedFile) == getCurrentFrame())
+			Project master = reference instanceof Task task ? task.getProject() : null;
+			OpenProjectFileIdentity requested = ProjectFactory.verifyLinkedDocumentOpen(master, reference);
+			if (requested == null || !linkedFile.equals(reference.getSubprojectFile()))
 				return false;
-			boolean loadRequested = loadLocalDocument(linkedFile, false);
-			subproject = reference.getSubproject();
-			if (subproject == null) {
-				DocumentFrame loaded = findFrameForProjectFile(linkedFile);
-				if (loaded != null)
-					subproject = loaded.getProject();
-				else if (loadRequested)
-					return true; // The asynchronous load callback will create and activate the frame.
+			DocumentFrame existing = findFrameForProjectIdentity(requested);
+			if (existing != null) {
+				if (existing == getCurrentFrame())
+					return false;
+				setCurrentFrame(existing);
+				return true;
 			}
+			return loadLocalDocument(linkedFile, false, null, false, requested);
 		}
 		if (subproject == null)
 			return false;
@@ -549,16 +549,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Project child = reference.getSubproject();
 		if (child == null) {
 			String linkedFile = reference.getSubprojectFile();
-			if (linkedFile == null || linkedFile.isBlank() || !new File(linkedFile).isFile()) {
+			if (linkedFile == null || linkedFile.isBlank()) {
 				reference.setLoadStatus(SubProj.LoadStatus.MISSING);
-				Alert.warn("The linked project file is missing. The master reference was kept so it can be repaired or removed.");
+				Alert.warn(Messages.format("Message.subprojectMissing", linkedFile));
 				return false;
 			}
 			Node node = master.getTaskOutline().search(reference);
-			if (node == null)
-				return false;
-			ProjectFactory.getInstance().openSubproject(master, node, false);
-			return true;
+			return node != null && ProjectFactory.getInstance().openLinkedSubprojectFromUser(master, node, false) != null;
 		}
 		if (child.needsSaving()) {
 			UnsavedSubprojectRefreshDecision decision = chooseUnsavedSubprojectRefreshDecision(child);
@@ -776,7 +773,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		reference.setSubprojectUniqueId(localId);
 		reference.setLoadStatus(SubProj.LoadStatus.NOT_LOADED);
 		master.setDirty(true);
-		return refreshLinkedSubproject(reference);
+		Node node = master.getTaskOutline().search(reference);
+		return node != null && ProjectFactory.getInstance().openLinkedSubprojectFromUser(master, node, true) != null;
 	}
 
 	protected void setCurrentFrame(DocumentFrame frame){
