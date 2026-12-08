@@ -55,9 +55,10 @@ class GraphicManagerExternalRefreshLockTest {
 			@Override public DocumentFrame getCurrentFrame() { return testFrame; }
 		};
 		try {
-			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class);
+			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class, CollaborationSession.class,
+				CollaborationSession.ExternalProjectReloadHandler.class);
 			refresh.setAccessible(true);
-			refresh.invoke(manager, target);
+			refresh.invoke(manager, target, session, null);
 
 			assertEquals("before external refresh", targetTask.getName(),
 				"a failed lock verification must return before applying values from the changed MPO");
@@ -88,9 +89,10 @@ class GraphicManagerExternalRefreshLockTest {
 			Field requested = CollaborationSession.class.getDeclaredField("externalReloadRequested");
 			requested.setAccessible(true);
 			requested.setBoolean(session, true); // set by the session when it requested the reload
-			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class);
+			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class, CollaborationSession.class,
+				CollaborationSession.ExternalProjectReloadHandler.class);
 			refresh.setAccessible(true);
-			refresh.invoke(manager, target);
+			refresh.invoke(manager, target, session, null);
 
 			assertTrue(session.failureCallbackInvoked, "a skipped reload must re-arm the session");
 			assertFalse(requested.getBoolean(session), "the request flag must be cleared so auto reload can run again");

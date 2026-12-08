@@ -8,6 +8,7 @@ package com.microproject.exchange;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -21,7 +22,9 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -29,7 +32,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.collaboration.OperationLog;
+import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
 import com.microproject.exchange.mpx.MspImporter;
@@ -180,6 +186,46 @@ class LoadedVersusCreatedParityTest {
 		assertEquals(3L * day, reopened.getWork(null));
 	}
 
+
+	@Test
+	void nativeFileKeepsAnIndependentWorkPercentWithoutInferringAnUnstartedRate(@TempDir Path temp)
+			throws Exception {
+		Project fresh = buildProject();
+		NormalTask task = find(fresh, NativeWorkEdit.SHEET_FINISH.taskName);
+		Assignment assignment = (Assignment) task.getAssignments().getFirst();
+		assignment.forceUnits(0.5D);
+		long work = task.getDurationMillis();
+		long assignmentRemaining = assignment.getRemainingWork(null);
+		task.restoreMpoUnassignedWork(work);
+		task.setImportedPercentWorkComplete(0.37D);
+		assertEquals(0D, task.getPercentComplete(), "only the independent work ratio is declared");
+		assertEquals(0L, task.getActualStart());
+		assertEquals(0L, assignment.getActualWork(null));
+		assertTrue(assignmentRemaining < work, "fixture must not already have the full rate");
+
+		Path archive = temp.resolve("work-progress.mpo");
+		writeMpoFile(fresh, archive);
+		byte[] operations = operationLog(archive);
+		for (int i = 0; i < 2; i++) {
+			Project reopened = opened.open(readMpoFile(archive));
+			NormalTask loaded = find(reopened, task.getName());
+			Assignment loadedAssignment = (Assignment) loaded.getAssignments().getFirst();
+			assertAll(
+				() -> assertEquals(0.37D, loaded.getPercentWorkComplete(), 1e-9),
+				() -> assertEquals(0D, loaded.getPercentComplete()),
+				() -> assertEquals(0L, loaded.getActualStart()),
+				() -> assertEquals(0L, loaded.getStop()),
+				() -> assertEquals(0D, loadedAssignment.getPercentComplete()),
+				() -> assertEquals(0L, loadedAssignment.getActualDuration()),
+				() -> assertEquals(0L, loadedAssignment.getActualWork(null)),
+				() -> assertEquals(work, loaded.getWork(null)),
+				() -> assertEquals(0.5D, loadedAssignment.getUnits(), "do not infer a new rate from duration"),
+				() -> assertEquals(assignmentRemaining, loadedAssignment.getRemainingWork(null)));
+			writeMpoFile(reopened, archive);
+			assertArrayEquals(operations, operationLog(archive), "read/save must not author progress operations");
+		}
+	}
+
 	@ParameterizedTest
 	@EnumSource(NativeWorkException.class)
 	void nativeWorkRestoreLeavesOtherShapesAtTheirLegacyRate(NativeWorkException exception) throws Exception {
@@ -283,7 +329,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2157")
 	void mpoReloadProgressMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MPO, true, Attribute.PROGRESS);
 	}
@@ -336,7 +381,6 @@ class LoadedVersusCreatedParityTest {
 	}
 
 	@Test
-	@Disabled("#2157")
 	void mspdiReloadProgressMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MSPDI, true, Attribute.PROGRESS);
 	}
@@ -349,6 +393,143 @@ class LoadedVersusCreatedParityTest {
 	@Test
 	void mspdiReloadConstraintMatchesCreatedAfterTheSameEdits() throws Exception {
 		assertParity(Format.MSPDI, true, Attribute.CONSTRAINT);
+	}
+
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	void loadedManualSummaryKeepsManualDatesButRollsUpChildProgress(Format format) throws Exception {
+		Project created = opened.open(buildProject());
+		find(created, "Summary").setManuallyScheduled(true);
+		Project loaded = opened.open(reload(created, format));
+		NormalTask summary = find(loaded, "Summary");
+		assertTrue(summary.isManuallyScheduled(), "fixture must round-trip as a manual summary");
+		long start = summary.getStart();
+		long end = summary.getEnd();
+
+		enterHalfCompleteOnChild(loaded);
+		loaded.recalculate();
+
+		assertEquals(0.2D, summary.getPercentComplete(), 1.0e-9);
+		assertEquals(start, summary.getStart(), "child progress must not replace the manual start");
+		assertEquals(end, summary.getEnd(), "child progress must not replace the manual finish");
+	}
+
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	void loadedInactiveSummaryRetainsItsFrozenImportedProgress(Format format) throws Exception {
+		Project created = opened.open(buildProject());
+		NormalTask original = find(created, "Summary");
+		original.setInactiveTask(true);
+		original.setImportedPercentComplete(0.65D);
+		Project loaded = opened.open(reload(created, format));
+		NormalTask summary = find(loaded, "Summary");
+		assertTrue(summary.isInactiveTask(), "fixture must round-trip as inactive");
+
+		enterHalfCompleteOnChild(loaded);
+		loaded.recalculate();
+
+		assertEquals(0.5D, find(loaded, "Child 1").getPercentComplete(), 1.0e-9);
+		assertEquals(0.65D, summary.getPercentComplete(), 1.0e-9,
+			"inactive summaries must keep imported progress, not roll up a local edit");
+	}
+
+	@Test
+	void mpoSaveLogsTheEditedChildButNotItsDerivedSummaryProgress() throws Exception {
+		Project created = opened.open(buildProject());
+		Project loaded = opened.open(reloadThroughMpo(created));
+
+		enterHalfCompleteOnChild(loaded);
+		loaded.recalculate();
+
+		NormalTask child = find(loaded, "Child 1");
+		NormalTask summary = find(loaded, "Summary");
+		assertEquals(0.2D, summary.getPercentComplete(), 1.0e-9);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(loaded, out));
+		List<OperationLog.Operation> operations = mpoOperations(out.toByteArray());
+		assertTrue(operations.stream().anyMatch(operation -> updatesProgress(operation, child)
+			&& Double.valueOf(0.5D).equals(operation.payload().get("percentComplete"))),
+			"the child edit is still a replayable operation");
+		assertFalse(operations.stream().anyMatch(operation -> updatesProgress(operation, summary)),
+			"replaying a synthetic parent progress edit could mutate its other children");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void collaborationRefreshDoesNotTouchTheLockedSiblingOfAProgressEdit(
+		boolean updateSummaryNote, @TempDir Path folder) throws Exception {
+		Project created = opened.open(buildProject());
+		Project local = opened.open(reloadThroughMpo(created));
+		Project remote = opened.open(reloadThroughMpo(created));
+		NormalTask remoteSummary = find(remote, "Summary");
+		NormalTask changedChild = find(remote, "Child 1");
+		ProjectMergeService merge = new ProjectMergeService();
+		var baseline = merge.captureTaskStates(List.of(remoteSummary, changedChild));
+
+		enterHalfCompleteOnChild(remote);
+		if (updateSummaryNote)
+			remoteSummary.setNotes("A remote note on the summary");
+		remote.recalculate();
+		Path incoming = folder.resolve("remote.mpo");
+		try (var out = Files.newOutputStream(incoming)) {
+			assertTrue(new MpoFileImporter().saveProject(remote, out));
+		}
+
+		opened.open(local);
+		NormalTask lockedChild = find(local, "Child 2");
+		FieldContext sheet = new FieldContext();
+		sheet.setTaskSheetUpdate(true);
+		setText(lockedChild, "Field.percentComplete", "50", sheet);
+		local.recalculate();
+		List<Long> lockedDates = List.of(lockedChild.getStart(), lockedChild.getEnd(),
+			lockedChild.getActualStart(), lockedChild.getStop());
+		double lockedPercent = lockedChild.getPercentComplete();
+
+		var result = merge.applyExternalTaskUpdates(local, incoming.toString(), Set.of(lockedChild.getUniqueId()));
+		assertFalse(result.hasLoadFailure());
+		assertEquals(0.5D, find(local, "Child 1").getPercentComplete(), 1.0e-9,
+			"a real child edit must still apply");
+		assertEquals(lockedPercent, lockedChild.getPercentComplete(), 1.0e-9,
+			"derived summary progress must not be written through to a locked child");
+		assertEquals(lockedDates, List.of(lockedChild.getStart(), lockedChild.getEnd(),
+			lockedChild.getActualStart(), lockedChild.getStop()), "locked sibling dates must stay unchanged");
+		assertEquals(0.5D, find(local, "Summary").getPercentComplete(), 1.0e-9,
+			"the summary rolls up the independent local and incoming child progress");
+		if (updateSummaryNote)
+			assertEquals("A remote note on the summary", find(local, "Summary").getNotes(),
+				"a legitimate summary update must not be dropped");
+
+		var conflicts = merge.findTaskConflicts(incoming.toString(), baseline);
+		assertFalse(conflicts.hasLoadFailure());
+		assertEquals(updateSummaryNote
+				? Set.of(changedChild.getUniqueId(), remoteSummary.getUniqueId()) : Set.of(changedChild.getUniqueId()),
+			conflicts.getChangedTaskIds(), "a derived rollup alone must not look like a conflicting summary edit");
+	}
+
+	private static List<OperationLog.Operation> mpoOperations(byte[] archive) throws Exception {
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+			for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+				if (MpoFileImporter.OPERATIONS_ENTRY.equals(entry.getName()))
+					return new OperationLog().readJsonl(zip.readAllBytes()).operations();
+			}
+		}
+		throw new AssertionError("MPO archive has no operation log");
+	}
+
+	private static boolean updatesProgress(OperationLog.Operation operation, Task task) {
+		return "task.update".equals(operation.kind()) && operation.payload().containsKey("percentComplete")
+			&& operation.payload().get("legacyUniqueId") instanceof Number id
+			&& id.longValue() == task.getUniqueId();
+	}
+
+	private static void enterHalfCompleteOnChild(Project project) throws Exception {
+		FieldContext sheet = new FieldContext();
+		sheet.setTaskSheetUpdate(true);
+		setText(find(project, "Child 1"), "Field.percentComplete", "50", sheet);
+	}
+
+	private static Project reload(Project project, Format format) throws Exception {
+		return format == Format.MPO ? reloadThroughMpo(project) : reloadThroughMspdi(project);
 	}
 
 	private enum Format {
@@ -370,7 +551,7 @@ class LoadedVersusCreatedParityTest {
 	/** Builds the project, reloads it through {@code format}, optionally applies the edits to both and compares. */
 	private void assertParity(Format format, boolean edit, Attribute attribute) throws Exception {
 		Project created = opened.open(buildProject());
-		Project loaded = opened.open(format == Format.MPO ? reloadThroughMpo(created) : reloadThroughMspdi(created));
+		Project loaded = opened.open(reload(created, format));
 		ProjectInvariants.assertConsistent(loaded);
 		if (edit) {
 			for (Project project : List.of(created, loaded)) {
@@ -379,6 +560,13 @@ class LoadedVersusCreatedParityTest {
 				project.recalculate();
 				ProjectInvariants.assertConsistent(project);
 			}
+		}
+		if (edit && attribute == Attribute.PROGRESS) {
+			NormalTask summary = find(created, "Summary");
+			assertEquals(0.2D, summary.getPercentComplete(), 1.0e-9,
+				"half of a two-day child contributes one completed day out of five");
+			assertEquals(115_200_000L, Duration.millis(summary.getRemainingDuration()),
+				"four work days remain in the summary");
 		}
 		compare(format + (edit ? " after edits" : " after load") + " " + attribute,
 			snapshot(created, attribute), snapshot(loaded, attribute));
