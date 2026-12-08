@@ -70,7 +70,9 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		String notes;
 		String manager;
 		String name;
-		long startDate = CalendarOption.getInstance().makeValidStart(DateTime.gmt(new Date()), true);
+		private final CalendarOption.NewProjectDefaults calendarDefaults = CalendarOption.captureNewProjectDefaults();
+		private final long defaultDate = DateTime.midnightToday();
+		private Long startDate;
 		ResourcePool resourcePool = null;
 		boolean resourcePoolProject;
 		boolean forward = true;
@@ -126,15 +128,17 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		 * @return Returns the start.
 		 */
 		public long getStartDate() {
-			return startDate;
+			return startDate == null ? calendarDefaults.applyClock(defaultDate, forward) : startDate.longValue();
 		}
 		/**
 		 * @param start
 		 *            The start to set.
 		 */
 		public void setStartDate(long startDate) {
-			this.startDate = startDate;
+			this.startDate = Long.valueOf(startDate);
 		}
+
+		public CalendarOption.NewProjectDefaults getCalendarDefaults() { return calendarDefaults; }
 		/**
 		 * @return Returns the resourcePool.
 		 */
@@ -350,11 +354,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 //			long d = DateTime.gmt(startDateChooser.getDate()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
 			long d = DateTime.gmt((Date) startDateChooser.getValue()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
 			//		d = ((Date)startDateChooser.getValue()).getTime();
-			if (forward.isSelected()) {
-				d = CalendarOption.getInstance().makeValidStart(d, true);
-			} else {
-				d = CalendarOption.getInstance().makeValidEnd(d, true);
-			}
+			d = form.getCalendarDefaults().applyClock(d, forward.isSelected());
 			form.setStartDate(d);
 			form.setResourcePool(selectedResourcePool(resourcePool.getSelectedItem()));
 			form.setForward(forward.isSelected());

@@ -27,6 +27,11 @@ import java.awt.Frame;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.time.LocalTime;
+import java.text.ParseException;
+import java.util.Objects;
+import java.util.prefs.BackingStoreException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.function.BooleanSupplier;
@@ -51,6 +56,7 @@ import com.microproject.options.CalendarOption;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
 import com.microproject.util.TimeInputParser;
 
@@ -59,6 +65,7 @@ import com.microproject.util.TimeInputParser;
  */
 public class CalendarDialogBox extends AbstractDialog{
 	private static final long serialVersionUID = -6887419605301434923L;
+	private static final Logger LOG = Logger.getLogger(CalendarDialogBox.class.getName());
 
 	public static class Form {
         Double hoursPerDay;
@@ -78,15 +85,15 @@ public class CalendarDialogBox extends AbstractDialog{
         	daysPerMonth = Double.valueOf(option.getDaysPerMonth());
 	startTime = clockText(clock(option.getDefaultStartTime(), option.getDefaultStartHour()));
 	endTime = clockText(clock(option.getDefaultEndTime(), option.getDefaultEndHour()));
-		weekStart = Integer.toString(option.getWeekStartsOn() - 1);
-		fiscalYearStart = Integer.toString(option.getFiscalYearStartsIn() - 1);
+		weekStart = Integer.toString(weekdayIndex(option.getWeekStartsOn()));
+		fiscalYearStart = Integer.toString(fiscalMonthIndex(option.getFiscalYearStartsIn()));
 		useStartingYear = Boolean.FALSE;
 		setAsDefault = Boolean.FALSE;
         	showTimeInDates = Boolean.valueOf(option.isShowTimeInDates());
         	
         }
         public void copyToOption(CalendarOption option) {
-        	option.setHoursPerDay(hoursPerDay.doubleValue());
+			option.setCalendarHoursPerDay(hoursPerDay.doubleValue());
         	option.setHoursPerWeek(hoursPerWeek.doubleValue());
         	option.setDaysPerMonth(daysPerMonth.doubleValue());
         	option.setShowTimeInDates(showTimeInDates.booleanValue());
@@ -94,8 +101,11 @@ public class CalendarDialogBox extends AbstractDialog{
 				clock(option.getDefaultStartTime(), option.getDefaultStartHour()))));
 			option.setDefaultEndTime(clockCalendar(TimeInputParser.parseTime(endTime,
 				clock(option.getDefaultEndTime(), option.getDefaultEndHour()))));
-		option.setWeekStartsOn(parseIndex(weekStart, option.getWeekStartsOn() - 1) + 1);
-		option.setFiscalYearStartsIn(parseIndex(fiscalYearStart, option.getFiscalYearStartsIn() - 1) + 1);
+		int weekday = parseIndex(weekStart, weekdayIndex(option.getWeekStartsOn()), 7);
+		option.setWeekStartsOn(weekday == 6 ? Calendar.SUNDAY : Calendar.MONDAY + weekday);
+		int fiscal = parseIndex(fiscalYearStart, fiscalMonthIndex(option.getFiscalYearStartsIn()), 12);
+		if (fiscal != fiscalMonthIndex(option.getFiscalYearStartsIn()))
+			option.setFiscalYearStartsIn(fiscal + 1);
         	
         }
         public Double getDaysPerMonth() {
@@ -159,8 +169,21 @@ public class CalendarDialogBox extends AbstractDialog{
             this.weekStart = weekStart;
         }
 
-	private int parseIndex(String value, int fallback) {
-		try { return Integer.parseInt(value); } catch (RuntimeException ignored) { return fallback; }
+	private int parseIndex(String value, int fallback, int count) {
+		try {
+			int index = Integer.parseInt(value);
+			return index >= 0 && index < count ? index : fallback;
+		} catch (NumberFormatException invalid) {
+			return fallback;
+		}
+	}
+
+	private static int weekdayIndex(int day) {
+		return day >= Calendar.SUNDAY && day <= Calendar.SATURDAY ? (day + 5) % 7 : 6;
+	}
+
+	private static int fiscalMonthIndex(int month) {
+		return month >= 1 && month <= 12 ? month - 1 : Calendar.JANUARY;
 	}
     }	
         
@@ -203,7 +226,7 @@ public class CalendarDialogBox extends AbstractDialog{
 		CalendarOption draft = (source == null ? CalendarOption.getDefaultInstance() : source).copy();
 		if (target != null) {
 			DurationDefaults duration = target.getDurationDefaults();
-			draft.setHoursPerDay(duration.minutesPerDay() / 60.0);
+			draft.setCalendarHoursPerDay(duration.minutesPerDay() / 60.0);
 			draft.setHoursPerWeek(duration.minutesPerWeek() / 60.0);
 			draft.setDaysPerMonth(duration.daysPerMonth());
 			if (target.getDefaultStartTime() != null)
@@ -215,12 +238,12 @@ public class CalendarDialogBox extends AbstractDialog{
 	}
 
 	private static LocalTime clock(GregorianCalendar value, int fallbackHour) {
-		return value == null ? LocalTime.of(fallbackHour, 0)
-			: LocalTime.of(value.get(Calendar.HOUR_OF_DAY), value.get(Calendar.MINUTE), value.get(Calendar.SECOND));
+		return CalendarOption.timeOfDay(value, fallbackHour);
 	}
 
 	private static String clockText(LocalTime time) {
-		return time.getMinute() == 0 && time.getSecond() == 0 ? Integer.toString(time.getHour()) : time.toString();
+		return time.getMinute() == 0 && time.getSecond() == 0
+			? Integer.toString(time.getHour()) : time.toString();
 	}
 
 	/** A project clock is not an instant to convert to the user's zone. */
@@ -286,16 +309,30 @@ public class CalendarDialogBox extends AbstractDialog{
             FlatUiSupport.styleDialogButton(setAsDefault, false);
             setAsDefault.addActionListener(new ActionListener(){
                 public void actionPerformed(ActionEvent e) {
-                    if (!stillEditable.getAsBoolean() || !bind(false)) {
-                        return;
+                    if (!stillEditable.getAsBoolean()) return;
+                    try {
+                        hoursPerDay.commitEdit();
+                        hoursPerWeek.commitEdit();
+                        daysPerMonth.commitEdit();
+                        if (!stillEditable.getAsBoolean() || !bind(false)) return;
+                        if (TimeInputParser.parseTime(form.getStartTime(), null) == null
+                                || TimeInputParser.parseTime(form.getEndTime(), null) == null)
+                            throw new IllegalArgumentException("Invalid default calendar time");
+                        CalendarOption.saveDefaultInstance(defaultFromForm(form));
+                        activateWhenNoProject();
+                    } catch (ParseException | IllegalArgumentException failure) {
+                        LOG.log(Level.FINE, "Calendar defaults input is invalid", failure);
+                        Alert.error(Messages.getString("CalendarDialogBox.DefaultsInvalid"), CalendarDialogBox.this);
+                    } catch (BackingStoreException | IllegalStateException | SecurityException failure) {
+                        LOG.log(Level.WARNING, "Calendar defaults were not saved", failure);
+                        Alert.error(Messages.getString("CalendarDialogBox.DefaultsNotSaved"), CalendarDialogBox.this);
                     }
-                    applyFormToDefault(form);
                 }
             });
 
     		fiscalYearStart.addActionListener(new ActionListener(){
     		    public void actionPerformed(ActionEvent e){
-    	    	    if (fiscalYearStart.getSelectedItem().equals(Messages.getString("CalendarDialogBox.January"))){ //$NON-NLS-1$
+				if (Objects.equals(fiscalYearStart.getSelectedItem(), Messages.getString("CalendarDialogBox.January"))){ //$NON-NLS-1$
     	    	        useStartingYear.setEnabled(false);
     	    	    }else{
     	    	        useStartingYear.setEnabled(true);
@@ -307,9 +344,17 @@ public class CalendarDialogBox extends AbstractDialog{
     	}
 
 	static void applyFormToDefault(CalendarDialogBox.Form form) {
+		CalendarOption.setDefaultInstance(defaultFromForm(form));
+		activateWhenNoProject();
+	}
+
+	private static CalendarOption defaultFromForm(Form form) {
 		CalendarOption defaults = CalendarOption.getDefaultInstance().copy();
 		form.copyToOption(defaults);
-		CalendarOption.setDefaultInstance(defaults);
+		return defaults;
+	}
+
+	private static void activateWhenNoProject() {
 		if (GraphicManager.getProject() == null) Project.activateCalendarOption(null);
 	}
  

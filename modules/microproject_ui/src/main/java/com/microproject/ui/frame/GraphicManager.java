@@ -1248,7 +1248,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			case "construction" -> UsabilityStrings.text("template.name.construction");
 			default -> UsabilityStrings.text("template.name.basic");
 		});
-		long day = CalendarOption.getInstance().getMillisPerDay();
+		long day = Math.round(project.getDurationDefaults().millisPerDay());
 		NormalTask previous = null;
 		for (String[] definition : definitions) {
 			if (definition == null || definition.length == 0) {
@@ -1383,6 +1383,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		opt.setResourcePool(form.getResourcePool());
 		opt.setLocal(local);
 		opt.setName(form.getName());
+		opt.setCalendarDefaults(form.getCalendarDefaults());
 		Project project = projectFactory.createProject(opt);
 		if (project == null) {
 			showWaitCursor(false);

@@ -878,7 +878,7 @@ private static void restoreDurationDefaults(Project project, byte[] bytes) throw
 	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
 	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
 	int workUnit = requiredInt(root, "workUnit");
-	project.setDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+	project.restoreImportedDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
 }
 
 private static int requiredInt(JsonNode node, String name) throws IOException {

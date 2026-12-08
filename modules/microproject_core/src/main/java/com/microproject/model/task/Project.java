@@ -498,21 +498,39 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 
 	private Project(boolean local) {
+		this(local, null, null);
+	}
+
+	private Project(boolean local, CalendarOption.NewProjectDefaults newDefaults, DurationDefaults importedDefaults) {
 		super();
 		initSubprojectHandler();
 		hasKey =new HasKeyImpl(local,this);
 		setWorkCalendar(CalendarService.getInstance().getDefaultInstance());
 
-		start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+		if (importedDefaults != null) {
+			// Future File > New settings do not become part of an existing project's file data.
+			restoreImportedDurationDefaults(importedDefaults);
+			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
+		} else if (newDefaults == null) {
+			// Legacy constructors are unchanged.
+			start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+			calendarOption = CalendarOption.getDefaultInstance();
+			durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
+		} else {
+			start = newDefaults.applyClock(DateTime.midnightToday(), true);
+			calendarOption = newDefaults.calendar();
+			durationDefaults = newDefaults.durationDefaults();
+			defaultStartTime = newDefaults.startTime();
+			defaultFinishTime = newDefaults.finishTime();
+		}
 		start = getEffectiveWorkCalendar().adjustInsideCalendar(start,false);
 		end = start;
-		calendarOption = CalendarOption.getDefaultInstance();
-		durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
 	}
 
 
-	private Project(ResourcePool resourcePool,DataFactoryUndoController undo) {
-		this(resourcePool.isLocal());
+	private Project(ResourcePool resourcePool, DataFactoryUndoController undo,
+			CalendarOption.NewProjectDefaults newDefaults, DurationDefaults importedDefaults) {
+		this(resourcePool.isLocal(), newDefaults, importedDefaults);
 		this.resourcePool = resourcePool;
 		undoController=undo;
 	}
@@ -530,7 +548,22 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public static Project createProject(ResourcePool resourcePool,DataFactoryUndoController undo) {
-		Project project=new Project(resourcePool,undo);
+		return createProject(resourcePool, undo, null);
+	}
+
+	static Project createProject(ResourcePool resourcePool, DataFactoryUndoController undo,
+			CalendarOption.NewProjectDefaults newDefaults) {
+		return initializeProject(new Project(resourcePool, undo, newDefaults, null), undo);
+	}
+
+	/** Initializes file-backed projects from file defaults, rather than the desktop's New Project template. */
+	public static Project createImportedProject(ResourcePool resourcePool, DataFactoryUndoController undo,
+			DurationDefaults importedDefaults) {
+		return initializeProject(new Project(resourcePool, undo, null,
+			java.util.Objects.requireNonNull(importedDefaults)), undo);
+	}
+
+	private static Project initializeProject(Project project, DataFactoryUndoController undo) {
 		project.initializeProject();
 		project.setUndoController(undo); //undo not properly initialized in new Project(resourcePool,undo)
 		return project;
@@ -3560,6 +3593,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	public void setDurationDefaults(DurationDefaults durationDefaults) {
 		this.durationDefaults = java.util.Objects.requireNonNull(durationDefaults, "durationDefaults");
+	}
+
+	/** Restores declared file units and keeps the activated compatibility converter source-owned. */
+	public final void restoreImportedDurationDefaults(DurationDefaults defaults) {
+		setDurationDefaults(defaults);
+		CalendarOption option = calendarOption == null ? CalendarOption.getNewInstance() : calendarOption.copy();
+		option.setCalendarHoursPerDay(defaults.minutesPerDay() / 60D);
+		option.setHoursPerWeek(defaults.minutesPerWeek() / 60D);
+		option.setDaysPerMonth(defaults.daysPerMonth());
+		calendarOption = option;
 	}
 
 	public CalendarOption getCalendarOption() {

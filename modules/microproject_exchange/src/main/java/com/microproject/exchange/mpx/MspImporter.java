@@ -148,12 +148,10 @@ public class MspImporter {
 
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("imported", undo);
-		Project project = Project.createProject(resourcePool, undo);
-		// Task creation and duration conversion happen before the remainder of
-		// the project header is applied. Install the source unit defaults first so
-		// task constructors and converters never interpret this project through
-		// the process-wide calendar settings.
-		project.setDurationDefaults(MpxProjectConverter.durationDefaults(mpxProjectFile.getProjectProperties()));
+		// Task creation precedes the rest of the header. Start with the file's
+		// duration defaults, not settings for a new, empty desktop project.
+		Project project = Project.createImportedProject(resourcePool, undo,
+			MpxProjectConverter.durationDefaults(mpxProjectFile.getProjectProperties()));
 
 		importOptions(project);
 		progress.updateProgress(0.3f, "Options converted");
