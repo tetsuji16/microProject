@@ -1339,16 +1339,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public ProjectDialog.Form doNewProjectDialog1() {
 		addHistory("doNewProjectDialog");
 		finishAnyOperations();
+		String managerName = determineNewProjectManagerName();
 		ProjectDialog projectDialog = ProjectDialog.getInstance(getFrame(),null);
-		// Plugin and embedded hosts may intentionally have no user. The
-		// old unconditional dereference made the physical New button appear to do
-		// nothing because the EDT exception happened before the dialog was shown.
-		var user = Environment.getUser();
-		if (user != null)
-			projectDialog.getForm().setManager(user.getName());
+		if (!managerName.isEmpty())
+			projectDialog.getForm().setManager(managerName);
 		if (!projectDialog.doModal())
 			return null; // if cancelled
 		return projectDialog.getForm();
+	}
+
+	/** Resolves the initial name without saving any defaults to Options. */
+	String determineNewProjectManagerName() {
+		var user = Environment.getUser();
+		// Embedded or plugin hosts without a user must keep the form blank.
+		if (user == null) return "";
+		GlobalPreferences current = getPreferences(); // first File > New need not have opened Options
+		String configuredName = current == null ? null : current.getConfiguredUserName();
+		if (configuredName != null && !configuredName.isBlank()) return configuredName;
+		String environmentName = user.getName();
+		return environmentName == null ? "" : environmentName;
 	}
 	protected static int project_suffix_count=1;
 //	protected static ProjectDialog.Form lastNewProjectForm;
