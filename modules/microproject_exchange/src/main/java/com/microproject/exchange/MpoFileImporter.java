@@ -431,8 +431,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		}
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
-		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr);
-		delegate.restoreNativeImplicitActuals();
+		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr, delegate);
 		// After restoring native task schedules from the MPO sidecar, recompute the
 		// project end from the finish sentinel so it matches the scheduler's view of
 		// the restored dates (issue #1564).
@@ -441,7 +440,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	}
 
 	/** Applies the task data MSPDI cannot hold; opening a file and copying a model must agree on it. */
-	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries, String taskIdentities) throws IOException {
+	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries,
+			String taskIdentities, MicrosoftImporter delegate) throws IOException {
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -471,6 +471,15 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 
 if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
+
+		// Explicitly saved actuals take priority over inference for ordinary unstarted tasks.
+		delegate.restoreNativeImplicitActuals();
+		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {
+			for (Task task : project.getTaskList()) {
+				if (task instanceof NormalTask normalTask)
+					normalTask.reconcileMpoUnassignedWork();
+			}
+		}
 	}
 
 	@Override
@@ -985,8 +994,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
-			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr);
-			transaction.importer().restoreNativeImplicitActuals();
+			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer());
 			return copy;
 		}
 
