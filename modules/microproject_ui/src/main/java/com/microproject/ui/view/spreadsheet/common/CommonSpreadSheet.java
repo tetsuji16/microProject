@@ -289,6 +289,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		manualWidths.add(false);
 		var headerWraps = new ArrayList<Boolean>(cols.getColumnCount() + 1);
 		headerWraps.add(true);
+		var cellWraps = new ArrayList<Boolean>(cols.getColumnCount() + 1);
+		cellWraps.add(false);
 		var alignments = new ArrayList<Integer>(cols.getColumnCount() + 1);
 		alignments.add(SpreadSheetFieldArray.ALIGN_DEFAULT);
 		for (int i = 0; i < cols.getColumnCount(); i++) {
@@ -299,11 +301,13 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 					&& spreadSheetColumns.isWidthManuallyAdjusted(field.getId());
 			manualWidths.add(manuallyAdjusted);
 			headerWraps.add(!(cols instanceof SpreadSheetColumnModel spreadSheetColumns) || spreadSheetColumns.isHeaderWrap(i));
+			cellWraps.add(cols instanceof SpreadSheetColumnModel spreadSheetColumns && spreadSheetColumns.isCellWrap(i));
 			alignments.add(cols instanceof SpreadSheetColumnModel spreadSheetColumns ? spreadSheetColumns.getAlignment(i) : SpreadSheetFieldArray.ALIGN_DEFAULT);
 		}
 		result.setWidths(colWidths);
 		result.setManualWidths(manualWidths);
 		result.setHeaderWraps(headerWraps);
+		result.setCellWraps(cellWraps);
 		result.setAlignments(alignments);
 		return result;
 	}

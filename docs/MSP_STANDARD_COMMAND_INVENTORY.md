@@ -97,6 +97,7 @@ not bring Project Online service connections into scope.
 | S38 | [Format the bar chart of a Gantt Chart view](https://support.microsoft.com/en-us/project/format-the-bar-chart-of-a-gantt-chart-view) | Lists Project Online Desktop Client and Project Professional/Standard 2024, 2021, 2019, and 2016. Publication/build date not stated. Covers Gantt bar styles/format, text, bar height and link lines. |
 | S39 | [Project XML Data Interchange Schema Reference](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/project-xml-data-interchange-schema-reference?view=project-client-2016); [Introduction to Project XML Data](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/introduction-to-project-xml-data?view=project-client-2016) | Microsoft Project 2007 XML Data Interchange Schema (`mspdi_pj12.xsd`); Learn view is Project 2016 and the reference was last updated 2021-09-16. This defines the XML data contract, not current Project 2024/365 semantic compatibility. |
 | S40 | [Record a macro](https://support.microsoft.com/en-us/project/record-a-macro); [Project client programming](https://learn.microsoft.com/en-us/office/client-developer/project/project-client-programming) | The macro page lists Project Online Desktop Client, Project Standard 2024, and Project Professional/Standard 2021, 2019, and 2016; it names no builds. The programming page describes the Project 2013 desktop client; use it for the documented local VBA and add-in concepts, not as evidence of later versions' exact API. |
+| S41 | [Wrap text and change row height in a Project view](https://support.microsoft.com/en-us/project/wrap-text-and-change-row-height-in-a-project-view-in-project-desktop) | Documents Wrap Text for a column via its heading menu and separate row-height adjustment in Project Desktop. It does not establish the exact ribbon placement or native MPO persistence. |
 
 ## Current structure
 
@@ -330,7 +331,7 @@ read/write/native/frozen format direction. Microsoft support pages record the
 editions in their current “Applies to” metadata; publication/build dates are
 unknown where the pages omit them. Unobserved versions and incomplete test or
 fixture provenance are not reported as passes. For exact source pages, use
-IDs S1–S39; specification-only rows cite their governing product contract and
+IDs S1–S41; specification-only rows cite their governing product contract and
 do not claim Microsoft edition applicability. The #769 Inactivate status is now
 reconciled with the Task ribbon, shared mutation service, and Windows smoke
 evidence; the broader ribbon audits remain open under #769 and #1166.

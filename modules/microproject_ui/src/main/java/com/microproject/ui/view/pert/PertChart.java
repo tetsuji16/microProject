@@ -43,6 +43,11 @@ public class PertChart extends Network {
 	}
 
 	@Override
+	protected boolean supportsBoxSelection() {
+		return true;
+	}
+
+	@Override
 	public void updateUI() {
 		setUI(new PertUI(this));
 		invalidate();
