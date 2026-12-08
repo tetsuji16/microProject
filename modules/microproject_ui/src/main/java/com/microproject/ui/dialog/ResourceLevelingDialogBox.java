@@ -333,7 +333,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	private static final class ChangeTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
-		private static final String[] COLUMNS = { UsabilityStrings.text("common.task"), UsabilityStrings.text("leveling.currentStart"), UsabilityStrings.text("leveling.leveledStart"), UsabilityStrings.text("leveling.delay"), UsabilityStrings.text("common.resource") };
+		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
+			"leveling.leveledStart", "leveling.delay", "common.resource" };
 		private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 			.withZone(ZoneId.systemDefault());
 		private record Row(String taskName, long oldStart, long projectedStart, long delay, String resource) { }
@@ -373,11 +374,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 
 		public int getColumnCount() {
-			return COLUMNS.length;
+			return COLUMN_KEYS.length;
 		}
 
 		public String getColumnName(int column) {
-			return COLUMNS[column];
+			return UsabilityStrings.text(COLUMN_KEYS[column]);
 		}
 
 		public Object getValueAt(int rowIndex, int columnIndex) {
