@@ -26,6 +26,10 @@ package com.microproject.model.task;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -794,11 +798,19 @@ public class ProjectFactory {
 			if (opt.isSaveAs()) {
 				// The ordinary list includes even clean linked documents when a root
 				// Save As was selected: no root write may replace any of those files.
-				for (Project linked : collectProjectsForSave(project, opt)) {
+				List<Project> branch = collectProjectsForSave(project, opt);
+				for (Project linked : branch) {
 					if (linked != project && FilePathUtils.sameFileIdentity(opt.getFileName(), linked.getFileName())) {
 						Alert.warn(Messages.format("Message.closeSaveTargetsLinkedProject", getDisplayNameForSavePrompt(linked)));
 						return null;
 					}
+				}
+				UnloadedLinkedCloseSaveConflict unloaded = findUnloadedLinkedCloseSaveConflict(branch, opt.getFileName());
+				if (unloaded != null) {
+					Alert.warn(unloaded.exactPath()
+						? Messages.format("Message.closeSaveTargetsLinkedProject", FilePathUtils.fileName(unloaded.path()))
+						: Messages.getString("Message.closeSaveUnloadedLinkNeedsNewTarget"));
+					return null;
 				}
 			}
 			// Don't start a partial branch write if any dirty member cannot be
@@ -846,6 +858,45 @@ public class ProjectFactory {
 			return job;
 		}
 		return null;
+	}
+
+	record UnloadedLinkedCloseSaveConflict(String path, boolean exactPath) { }
+
+	/** Compares persisted link names without opening, registering, or resolving the link itself. */
+	static UnloadedLinkedCloseSaveConflict findUnloadedLinkedCloseSaveConflict(List<Project> branch, String selected) {
+		String firstUnresolved = null;
+		for (Project owner : branch) {
+			if (!owner.isLocal()) continue;
+			for (Iterator<Task> tasks = owner.getTaskOutlineIterator(); tasks.hasNext();) {
+				Task task = tasks.next();
+				if (!(task instanceof SubProj reference) || reference.getLoadStatus() != SubProj.LoadStatus.NOT_LOADED
+					|| (task.getOwningProject() != null && task.getOwningProject() != owner)) continue;
+				// Use the effective path used by restore; remembered canonical paths
+				// can be stale after a move, rebasing, or embedded extraction.
+				String link = reference.getSubprojectFile();
+				if (!FileHelper.isMpoFile(link)
+					|| LinkedSubprojectPathPolicy.classify(owner.getFileName(), link) != LinkedSubprojectPathPolicy.Decision.OPEN) continue;
+				if (LinkedSubprojectPathPolicy.sameLocalPathLexically(link, selected))
+					return new UnloadedLinkedCloseSaveConflict(link, true);
+				if (firstUnresolved == null) firstUnresolved = link;
+			}
+		}
+		// A persisted link could itself be a symlink to an existing chosen file.
+		// No serialized identity proves the two paths are distinct. Inspect only
+		// the user-selected path, without following its final link, and require
+		// a fresh name if the destination already exists or cannot be verified.
+		return firstUnresolved != null && !isDefinitelyNewCloseSaveTarget(selected)
+			? new UnloadedLinkedCloseSaveConflict(firstUnresolved, false) : null;
+	}
+
+	private static boolean isDefinitelyNewCloseSaveTarget(String selected) {
+		if (selected == null || selected.isBlank()) return false;
+		try {
+			Path target = Path.of(selected);
+			return target.isAbsolute() && Files.notExists(target, LinkOption.NOFOLLOW_LINKS);
+		} catch (InvalidPathException | SecurityException failure) {
+			return false;
+		}
 	}
 
 	private List<Project> collectProjectsForSave(Project project, SaveOptions opt) {

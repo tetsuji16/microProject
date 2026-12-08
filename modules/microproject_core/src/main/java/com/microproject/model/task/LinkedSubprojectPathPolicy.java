@@ -85,6 +85,25 @@ public final class LinkedSubprojectPathPolicy {
 		return false;
 	}
 
+	/** Compare absolute local paths using only the allowance policy's path syntax, not disk IO. */
+	static boolean sameLocalPathLexically(String first, String second) {
+		ParsedPath left = parseAbsoluteLocalPath(first);
+		ParsedPath right = parseAbsoluteLocalPath(second);
+		if (left == null || right == null || left.parts().size() != right.parts().size()) return false;
+		boolean ignoreCase = left.root().length() == 2;
+		if (!sameText(left.root(), right.root(), ignoreCase)) return false;
+		for (int i = 0; i < left.parts().size(); i++) {
+			if (!sameText(left.parts().get(i), right.parts().get(i), ignoreCase)) return false;
+		}
+		return true;
+	}
+
+	private static ParsedPath parseAbsoluteLocalPath(String fileName) {
+		if (fileName == null || fileName.isBlank()) return null;
+		String path = fileName.trim().replace('/', '\\');
+		return path.startsWith("\\\\") ? null : parse(path);
+	}
+
 	private static boolean isBelow(String root, List<String> folder, ParsedPath child) {
 		boolean ignoreCase = root.length() == 2; // drive-letter paths are case-insensitive
 		if (!sameText(root, child.root(), ignoreCase) || child.parts().size() <= folder.size())
