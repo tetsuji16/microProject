@@ -91,6 +91,13 @@ public class ProjectMergeService {
 		public boolean isSuccess() { return status == LoadStatus.SUCCESS && project != null; }
 	}
 
+	/** A summary's live rollup is not an independent remote edit or conflict. */
+	private static Double independentPercentComplete(Task task) {
+		if (task instanceof NormalTask normal && normal.isPercentCompleteDerivedFromChildren())
+			return null;
+		return Double.valueOf(task.getPercentComplete());
+	}
+
 	public static class TaskState {
 		private final long taskId;
 		private final long id;
@@ -102,11 +109,11 @@ public class ProjectMergeService {
 		private final int outlineLevel;
 		private final String predecessors;
 		private final String resourceAssignments;
-		private final double percentComplete;
+		private final Double percentComplete;
 		private final String notes;
 
 		private TaskState(long taskId, long id, String name, long start, long finish, long duration, long parentId, int outlineLevel,
-				String predecessors, String resourceAssignments, double percentComplete, String notes) {
+				String predecessors, String resourceAssignments, Double percentComplete, String notes) {
 			this.taskId = taskId;
 			this.id = id;
 			this.name = name;
@@ -131,7 +138,7 @@ public class ProjectMergeService {
 			}
 			return new TaskState(task.getUniqueId(), task.getId(), task.getName(), task.getStart(), task.getEnd(), task.getDuration(),
 				task.getParentId(OutlineCollection.DEFAULT_OUTLINE), task.getOutlineLevel(), task.getUniqueIdPredecessors(),
-				assignments, task.getPercentComplete(), task.getNotes());
+				assignments, independentPercentComplete(task), task.getNotes());
 		}
 
 		public boolean matches(TaskState other) {
@@ -144,7 +151,7 @@ public class ProjectMergeService {
 				&& duration == other.duration
 				&& parentId == other.parentId
 				&& outlineLevel == other.outlineLevel
-				&& Double.compare(percentComplete, other.percentComplete) == 0
+				&& Objects.equals(percentComplete, other.percentComplete)
 				&& Objects.equals(name, other.name)
 				&& Objects.equals(predecessors, other.predecessors)
 				&& Objects.equals(resourceAssignments, other.resourceAssignments)
@@ -671,10 +678,10 @@ public class ProjectMergeService {
 	private record ExternalTaskUpdate(Task localTask, ExternalTaskValues values, Node node) { }
 
 	private record ExternalTaskValues(String name, String notes, String predecessors, long duration,
-		long end, double percentComplete, boolean normalTask) {
+		long end, Double percentComplete, boolean normalTask) {
 		static ExternalTaskValues capture(Task task) {
 			return new ExternalTaskValues(task.getName(), task.getNotes(), task.getUniqueIdPredecessors(),
-				task.getDuration(), task.getEnd(), task.getPercentComplete(), task instanceof NormalTask);
+				task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask);
 		}
 	}
 
@@ -713,7 +720,10 @@ public class ProjectMergeService {
 			NormalTask localNormal = (NormalTask) localTask;
 			durationBatch.apply(localNormal, values.duration());
 			localNormal.setEnd(values.end());
-			localNormal.setPercentComplete(values.percentComplete());
+			// A different parent field (such as notes) may legitimately require a refresh.
+			// Do not write rolled-up progress, which can change descendant state past their locks.
+			if (values.percentComplete() != null && !localNormal.isPercentCompleteDerivedFromChildren())
+				localNormal.setPercentComplete(values.percentComplete().doubleValue());
 		}
 		try {
 			localTask.setUniqueIdPredecessors(values.predecessors());

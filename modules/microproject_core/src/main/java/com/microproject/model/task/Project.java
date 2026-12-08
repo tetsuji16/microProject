@@ -46,6 +46,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.TreeMap;
 import java.util.logging.Logger;
 import java.util.function.Predicate;
@@ -2830,9 +2831,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public final void markSaved() {
 		restoreDirtyState(new DirtyState(false, false));
 	}
+	// Some legacy field commands signal dirtiness without opening a model-mutation scope.
+	private static final AtomicLongFieldUpdater<Project> DIRTY_PUBLICATION_REVISION =
+		AtomicLongFieldUpdater.newUpdater(Project.class, "dirtyPublicationRevision");
+	private transient volatile long dirtyPublicationRevision;
+
+	final long getDirtyPublicationRevision() {
+		return dirtyPublicationRevision;
+	}
+
 	public final void setGroupDirty(boolean isGroupDirty) {
 		boolean old=this.isGroupDirty;
 		this.isGroupDirty = isGroupDirty;
+		if (isGroupDirty) DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
 		if (old!=isGroupDirty){
 			fireGroupDirtyChanged(this, old);
 		}
@@ -2996,6 +3007,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		getExternalTaskManager().add(task);
 		task.markTaskAsNeedingRecalculation();
 	}
+	void collectExternalCloseInputs(Project other, List<ExternalTaskManager.CloseInput> inputs,
+			Map<Project, Map<Long, Task>> taskIndex) {
+		getExternalTaskManager().collectCloseInputs(this, other, inputs, taskIndex);
+		other.getExternalTaskManager().collectCloseInputs(other, this, inputs, taskIndex);
+	}
+
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
 		getExternalTaskManager().handleExternalTasks(project,opening, saving);
 		project.getExternalTaskManager().handleExternalTasks(this, opening,saving);
