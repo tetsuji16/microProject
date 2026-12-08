@@ -27,11 +27,9 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 
 import com.microproject.ui.view.graph.GraphParams;
-import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.model.task.Project;
 
 public interface SVGRenderer {
-	public void init(Project project, ReferenceNodeModelCache refCache);
 	public void paint(Graphics2D g);
 	public void paint(Graphics2D g,int prow,int pcol);
 	public Dimension getCanvasSize();

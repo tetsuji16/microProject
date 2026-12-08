@@ -38,15 +38,12 @@ import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.views.GanttRowHeight;
 import com.microproject.ui.view.views.RowHeights;
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParamsImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheetRenderer;
 import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
-import com.microproject.print.PrintSettings;
 import com.microproject.configuration.Settings;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -55,7 +52,6 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskSnapshot;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.workspace.SavableToWorkspace;
 
 /*
  *
@@ -67,12 +63,6 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	protected SpreadSheetRenderer spreadSheetRenderer;
 	protected FooterRenderer footerRenderer;
 	protected Project project;
-	public void init(Project project, ReferenceNodeModelCache refCache) {
-		SpreadSheetFieldArray fieldArray=null;
-		PrintSettings printSettings=project.getPrintSettings(SavableToWorkspace.PERSIST);
-		if (printSettings!=null) fieldArray=printSettings.getFieldArray();
-		init(project,NodeModelCacheFactory.getInstance().createFilteredCache(refCache,"OfflineGantt",null),fieldArray,null,-1,true);
-	}
 	public void init(Project project, NodeModelCache cache,SpreadSheetFieldArray fieldArray,List<Integer> colWidth,int scale,boolean printGantt) {
 		this.project=project;
 		coord = new CoordinatesConverter(project);

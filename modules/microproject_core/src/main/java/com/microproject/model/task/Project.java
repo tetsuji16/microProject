@@ -3450,13 +3450,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		private static final long serialVersionUID = 6909144693873463556L;
 		WorkspaceSetting spreadsheetWorkspace;
 		HashMap<String, String> fieldAliasMap = new HashMap<>();
+		// Frozen workspace payload for legacy files and sidecars; not used by printing.
 		PrintSettings printSettings;
 		CalendarOption calendarOption;
 
 	}
 	public transient SpreadSheetFieldArray fieldArray = null;
-	public transient PrintSettings printSettings = null;
-	public transient PrintSettings tmpSettings = null;
+	// Keep the imported value opaque for legacy workspace round trips only.
+	private transient PrintSettings legacyWorkspacePrintSettings;
 	public transient CalendarOption calendarOption = null;
 	// Persisted native projects carry these defaults in their MSPDI Project header.
 	// Keep the object transient so the frozen POD serialization descriptor is unchanged.
@@ -3499,14 +3500,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		this.durationDefaults = java.util.Objects.requireNonNull(durationDefaults, "durationDefaults");
 	}
 
-	public PrintSettings getPrintSettings(int context) {
-		return context==SavableToWorkspace.PERSIST?printSettings:tmpSettings;
-	}
-
-	public void setPrintSettings(PrintSettings printSettings) {
-	this.printSettings = printSettings;
-		setGroupDirty(true);
-	}
 	public CalendarOption getCalendarOption() {
 		return calendarOption;
 	}
@@ -3538,27 +3531,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			time.get(java.util.Calendar.MINUTE), time.get(java.util.Calendar.SECOND));
 	}
 
-	public PrintSettings getTmpSettings() {
-		return tmpSettings;
-	}
-
-	public void setTmpSettings(PrintSettings tmpSettings) {
-		this.tmpSettings = tmpSettings;
-	}
-
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
 		if (ws.spreadsheetWorkspace != null) {
 			fieldArray=SpreadSheetFieldArray.restore(ws.spreadsheetWorkspace, getName(), context);
 		}
-		if (ws.printSettings!=null){
-			printSettings=ws.printSettings;
-			if (printSettings!=null){
-				printSettings.init();
-				tmpSettings=(PrintSettings)printSettings.clone();
-			}
-
-		}
+		if (ws.printSettings != null)
+			legacyWorkspacePrintSettings = ws.printSettings;
 
 		if (ws.fieldAliasMap != null)
 			FieldDictionary.setAliasMap(ws.fieldAliasMap);
@@ -3573,10 +3552,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (Environment.isClientSide()){
 			if (fieldArray != null)
 				ws.spreadsheetWorkspace = fieldArray.createWorkspace(context);
-			if (printSettings!=null){
-				ws.printSettings=printSettings;
-				printSettings.updateWorkspace();
-			}
+			ws.printSettings = legacyWorkspacePrintSettings;
 			if (calendarOption != null)
 				ws.calendarOption = calendarOption;
 		}
