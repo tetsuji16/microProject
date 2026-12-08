@@ -9,6 +9,7 @@ dependencies {
     // Route MPXJ/POI's Log4j API calls to the existing SLF4J backend instead
     // of emitting "could not find a logging provider" on packaged imports.
     implementation(libs.log4j.to.slf4j)
+    testImplementation(project(mapOf("path" to ":microproject_core", "configuration" to "testSupportElements")))
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")

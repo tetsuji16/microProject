@@ -28,8 +28,6 @@ import com.microproject.ui.view.graph.GraphZone;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.task.Task;
-import com.microproject.schedule.ScheduleInterval;
-import com.microproject.schedule.IntervalConsumer;
 
 /**
  *
@@ -59,7 +57,7 @@ public class GanttUI extends GraphUI{
 
 
     public double getBarY(int row){
-		return ((Gantt)graph).getRowHeights().yOf(row)+config.getGanttBarYOffset();
+		return ((Gantt)graph).getRowHeights().contentYOf(row)+config.getGanttBarYOffset();
     }
 
 	public GraphZone getNodeAt(double x,double y){
@@ -71,6 +69,8 @@ public class GanttUI extends GraphUI{
 		double delta=config.getSelectionSquare();
 		if (y<y0/*-delta*/||y>y0/*+delta*/+h) return null;
 		CoordinatesConverter coord=getCoord();
+		double t=coord.toTime(x);
+		double deltat=coord.toDuration(delta);
 		GanttRenderer renderer = getGanttRenderer();
 		GraphZone zone = new GraphZone();
 		if (((Gantt) graph).isProgressLineEnabled()
@@ -80,34 +80,13 @@ public class GanttUI extends GraphUI{
 			zone.setZoneId(PROGRESS_BAR_ZONE_ID);
 			return zone;
 		}
-		if (!isMouseOverBar(x, node, coord)) return null;
+		if  (node.contains(t,deltat,deltat,coord)==null) return null;
 		double progessH=config.getGanttProgressBarHeight();
 		zone.setObject(node);
 		if (y>=y0+h/2-progessH/2&&y<y0+h/2+progessH/2) zone.setZoneId(PROGRESS_BAR_ZONE_ID);
 		return zone;
 
 
-    }
-
-    /**
-     * Checks if the mouse X coordinate is over any of the task bar's visual segments.
-     * Uses the same visual bounds computation as the renderer (CoordinatesConverter.adaptSmallBarEndX)
-     * so the hit target matches the painted bar exactly.
-     */
-    private boolean isMouseOverBar(double mouseX, GraphicNode node, CoordinatesConverter coord) {
-        final boolean[] hit = {false};
-        node.consumeIntervals(new IntervalConsumer() {
-            @Override
-            public void consumeInterval(ScheduleInterval interval) {
-                if (hit[0]) return; // already found a hit
-                double x = coord.toX(interval.getStart());
-                double endX = CoordinatesConverter.adaptSmallBarEndX(x, coord.toX(interval.getEnd()), node, config);
-                if (mouseX >= x && mouseX <= endX) {
-                    hit[0] = true;
-                }
-            }
-        });
-        return hit[0];
     }
 
 	/**

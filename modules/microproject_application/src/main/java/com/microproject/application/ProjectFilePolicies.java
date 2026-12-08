@@ -60,13 +60,7 @@ public final class ProjectFilePolicies {
 	}
 
 	public static String resolveSaveImporter(String fileName) {
-		if (FileHelper.isPodFile(fileName)) {
-			throw new IllegalArgumentException("POD is import-only for user saves; save as MPO instead");
-		}
-		if (FileHelper.isMpoFile(fileName)) {
-			return LocalSession.MPO_PROJECT_IMPORTER;
-		}
-		return isPodFile(fileName) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER;
+		return LocalSession.resolveUserSaveImporter(fileName);
 	}
 
 	public static void configureLoadOptions(LoadOptions options, String fileName) {
@@ -81,8 +75,6 @@ public final class ProjectFilePolicies {
 		if (options == null) {
 			return;
 		}
-		options.setFileName(fileName);
-		options.setImporter(resolveSaveImporter(fileName));
-		options.setExportOnly(FileHelper.isExportOnlyFile(fileName));
+		LocalSession.configureUserSaveTarget(options, fileName);
 	}
 }

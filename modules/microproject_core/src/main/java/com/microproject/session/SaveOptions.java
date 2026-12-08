@@ -52,6 +52,26 @@ public class SaveOptions implements Cloneable{
 	 * without making the target the document's file name or marking it saved.
 	 */
 	protected boolean exportOnly;
+	private boolean requireCurrentRevisionForClose;
+	private Consumer<Project> unconfirmedSave;
+
+	Consumer<Project> getUnconfirmedSave() {
+		return unconfirmedSave;
+	}
+
+	/** Called when a normal native save cannot acknowledge the current live revision. */
+	public void setUnconfirmedSave(Consumer<Project> unconfirmedSave) {
+		this.unconfirmedSave = unconfirmedSave;
+	}
+
+	boolean requiresCurrentRevisionForClose() {
+		return requireCurrentRevisionForClose;
+	}
+
+	/** A save followed by Close must not treat a committed older revision as success. */
+	public void requireCurrentRevisionForClose() {
+		requireCurrentRevisionForClose = true;
+	}
 	
 	public SaveOptions() {
 	}

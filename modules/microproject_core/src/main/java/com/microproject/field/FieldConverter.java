@@ -41,6 +41,8 @@ import com.microproject.datatype.Work;
 import com.microproject.options.EditOption;
 import com.microproject.i18n.Messages;
 import com.microproject.util.DateTime;
+import com.microproject.util.FullWidthInput;
+import com.microproject.util.YearlessDateInputParser;
 /**
  * Converts field values while applying application-specific types and validation.
  */
@@ -301,13 +303,13 @@ public class FieldConverter  {
 				return date;
 			} else if (value instanceof Calendar calendar) {
 				return calendar.getTime();
-			} else if (value instanceof String rawDateText) {
-				String dateText = com.microproject.util.FullWidthInput.normalize(rawDateText);
+			} else if (value instanceof String dateText) {
+				// The task sheet's parser: the dialog and the sheet must read typed text as the same day (#2085).
 				try {
-					return EditOption.getInstance().getDateFormat().parse(dateText);
+					return YearlessDateInputParser.parse(dateText, EditOption.getInstance().getDateFormat(), null);
 				} catch (ParseException e) {
-					try {
-						return DateTime.utcShortDateFormatInstance().parse(dateText); // try without time
+					try { // a two-digit year such as 06/3/12, which the invalid-date message cites
+						return DateTime.utcShortDateFormatInstance().parse(FullWidthInput.normalize(dateText).trim());
 					} catch (ParseException e1) {
 						throw new ConversionException(Messages.getString("Message.invalidDate"));
 					}

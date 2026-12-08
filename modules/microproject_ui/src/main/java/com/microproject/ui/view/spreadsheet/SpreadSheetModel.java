@@ -25,6 +25,7 @@ package com.microproject.ui.view.spreadsheet;
 
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javax.swing.undo.AbstractUndoableEdit;
 
@@ -140,24 +141,17 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	}
 
 	public void setValueAt(Object value, int row, int col) {
-		if (isReadOnly()) return;
-		if (row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount()) return;
-		Field field=getFieldInColumn(col);
-		boolean roleField="Field.userRole".equals(field.getId()); //an exception for roles
-		// "setValueAt("+value+","+row+","+col+")");
+		writeValueAt(value, row, col, null);
+	}
 
+	boolean writeValueAt(Object value, int row, int col, Consumer<NodeModel.RowMaterialization> onMaterialized) {
+		if (isReadOnly() || row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount())
+			return false;
+		Field field=getFieldInColumn(col);
 		Object oldValue = getValueAt(row, col);
-		// if (oldValue==null&&(value==null||"".equals(value))) return;
-		if (oldValue == null && ("".equals(value)))
-			return;
-		// A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here.
-		if (field.isBoolean() && value instanceof String text) {
-			try {
-				value = field.parseYesNo(text);
-			} catch (FieldParseException e) {
-				throw new RuntimeException(e);
-			}
-		}
+		if (oldValue == null && "".equals(value))
+			return false;
+		value = toFieldValue(field, value);
 
 		Node rowNode = getNodeInRow(row);
 		TaskWrite taskWrite = null;
@@ -171,7 +165,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 				projection.topologyRevision(), field, oldValue, value);
 			taskWrite = () -> TaskCommandGateway.execute(this, intent, this);
 		}
-		writeResolved(rowNode, row, field, value, taskWrite);
+		return writeResolved(rowNode, row, field, value, taskWrite, onMaterialized);
 	}
 
 	/**
@@ -213,34 +207,64 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		TaskCommandResult run() throws FieldParseException;
 	}
 
-	/**
-	 * Clears one field of a node resolved before a multi-cell clear began. An earlier clear in the same
-	 * operation can hide or re-sort rows, so the write goes to the node and never to a re-read row (#1898).
-	 */
+	/** Clears one field of a node resolved before a multi-cell clear began; see {@link #setValueForNode}. */
 	public void clearValueForNode(Node node, Field field) {
-		if (isReadOnly() || node == null || field == null)
-			return;
-		TaskWrite taskWrite = null;
-		if (!(node instanceof ProjectSummaryRow) && !node.isVoid() && node.getImpl() instanceof Task)
-			taskWrite = () -> TaskCommandGateway.executeOnResolvedTask(this, node, field, "", this);
-		writeResolved(node, -1, field, "", taskWrite);
+		writeForNode(node, field, "");
 	}
 
 	/**
-	 * The single write dispatch behind {@link #setValueAt} and {@link #clearValueForNode}: both resolve the
+	 * Writes one field of a node resolved before a multi-cell write (clear or paste) began. An earlier write in
+	 * the same operation can hide or re-sort rows, so the write goes to the node and never to a re-read row
+	 * (#1898, #2057). A void row has no node to write to until a row-addressed write materializes it.
+	 */
+	public void setValueForNode(Node node, Field field, Object value) {
+		writeForNode(node, field, toFieldValue(field, value));
+	}
+
+	boolean writeFillValueForTask(Node node, Field field, Object value) {
+		return isCellEditableForNode(node, field) && writeForNode(node, field, toFieldValue(field, value));
+	}
+
+	private boolean writeForNode(Node node, Field field, Object value) {
+		if (isReadOnly() || node == null || field == null)
+			return false;
+		if ("".equals(value) && !(node instanceof ProjectSummaryRow) && !node.isVoid()
+				&& field.getValue(node, getCache().getWalkersModel(), fieldContext) == null)
+			return false; // nothing to write: an empty value over an empty cell, as setValueAt skips it
+		TaskWrite taskWrite = null;
+		if (!(node instanceof ProjectSummaryRow) && !node.isVoid() && node.getImpl() instanceof Task)
+			taskWrite = () -> TaskCommandGateway.executeOnResolvedTask(this, node, field, value, this);
+		return writeResolved(node, -1, field, value, taskWrite, null);
+	}
+
+	/** A Yes/No cell commits its displayed text (list, typing, paste): one conversion, here. */
+	private static Object toFieldValue(Field field, Object value) {
+		if (field.isBoolean() && value instanceof String text) {
+			try {
+				return field.parseYesNo(text);
+			} catch (FieldParseException e) {
+				throw new RuntimeException(e);
+			}
+		}
+		return value;
+	}
+
+	/**
+	 * The single write dispatch behind {@link #setValueAt} and {@link #setValueForNode}: both resolve the
 	 * node and then hand it here, so every row kind (project summary row, void row, task, dependency, other)
 	 * is written the same way on both paths. {@code row} is the model row of a row-addressed write, or -1
 	 * when the node was resolved ahead of time (a void row is then only materialized by a row-addressed write).
 	 */
-	private void writeResolved(Node rowNode, int row, Field field, Object value, TaskWrite taskWrite) {
+	private boolean writeResolved(Node rowNode, int row, Field field, Object value, TaskWrite taskWrite,
+			Consumer<NodeModel.RowMaterialization> onMaterialized) {
 		if (rowNode instanceof ProjectSummaryRow && rowNode.getImpl() instanceof Project project) {
 			var editSupport = getCache().getModel().getUndoableEditSupport();
 			if (project.isReadOnly() || editSupport == null || !"Field.name".equals(field.getId())
 					|| !(value instanceof String newName))
-				return;
+				return false;
 			String previousName = project.getName();
 			if (java.util.Objects.equals(previousName, newName) || newName.isEmpty())
-				return;
+				return false;
 			setProjectName(project, newName);
 			editSupport.postEdit(new AbstractUndoableEdit() {
 				private static final long serialVersionUID = 1L;
@@ -250,23 +274,31 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			});
 			if (committedValueListener != null)
 				committedValueListener.run();
-			return;
+			return true;
 		}
 
+		boolean written = true;
 		try {
 			if (rowNode.isVoid()) {
 				if (value == null) { // null means parse error, so generate error here
 					getCache().getModel().setFieldValue(field, rowNode, this, value, fieldContext, NodeModel.NORMAL);
 				} else if ("".equals(value) && row < 0) {
-					return; // nothing to clear in a void row
+					return false; // nothing to clear in a void row
 				} else if (row >= 0) {
 					LinkedList<Node> previousNodes = getPreviousVisibleNodesFromRow(row);
 					if (previousNodes!=null){
 						Node nextSibling=getNextNonVoidSiblingFromRow(row);
 						if(nextSibling!=null&&nextSibling.getParent()==previousNodes.getFirst()) previousNodes=null;
 					}
-					getCache().getModel()
-							.replaceImplAndSetFieldValue(rowNode, previousNodes, field, this, value, fieldContext, NodeModel.NORMAL);
+					NodeModel nodeModel = getCache().getModel();
+					if (onMaterialized == null) {
+						nodeModel.replaceImplAndSetFieldValue(rowNode, previousNodes, field, this, value, fieldContext, NodeModel.NORMAL);
+					} else {
+						onMaterialized.accept(nodeModel.materializeAndSetFieldValue(rowNode, previousNodes, field,
+							this, value, fieldContext, NodeModel.NORMAL));
+					}
+				} else {
+					return false;
 				}
 			} else if (rowNode.getImpl() instanceof Task task && taskWrite != null) {
 				TaskFieldEditOutcomeHandler outcomeHandler = taskFieldEditOutcomeHandler;
@@ -277,6 +309,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 				if (result.status() != TaskCommandResult.Status.CHANGED
 						&& result.status() != TaskCommandResult.Status.NO_CHANGE)
 					throw new IllegalStateException("Task field edit rejected: " + result.reason());
+				written = result.status() == TaskCommandResult.Status.CHANGED;
 			} else if (rowNode.getImpl() instanceof Dependency dependency && !"".equals(value)) {
 				// dependencies need specific handling at least for undo; an empty value is a clear and
 				// goes through the field parser like any other cell
@@ -296,6 +329,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		}
 		if (committedValueListener != null)
 			committedValueListener.run();
+		return written;
 	}
 
 	private static void setProjectName(Project project, String name) {
@@ -331,13 +365,13 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	}
 	
 	public boolean isCellEditable(int row, int col) {
-		if (isReadOnly()) return false;
-		if (col == 0)
+		return !isReadOnly() && row >= 0 && row < getRowCount() && col > 0 && col < getColumnCount()
+			&& isCellEditableForNode(getNodeInRow(row), getFieldInColumn(col));
+	}
+
+	private boolean isCellEditableForNode(Node node, Field field) {
+		if (isReadOnly() || node == null || field == null || field.getLookupTypes() != null)
 			return false;
-		Field field=getFieldInColumn(col);
-		if (field.getLookupTypes() != null)
-			return false;
-		Node node = getNodeInRow(row);
 		if (node instanceof ProjectSummaryRow && node.getImpl() instanceof Project project)
 			return !project.isReadOnly() && "Field.name".equals(field.getId());
 		NodeModel nodeModel=getCache().getModel();

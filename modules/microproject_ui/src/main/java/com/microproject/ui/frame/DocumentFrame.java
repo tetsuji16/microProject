@@ -100,6 +100,7 @@ import com.microproject.ui.view.views.ProjectView;
 import com.microproject.ui.view.views.ResourceView;
 import com.microproject.ui.view.views.Searchable;
 import com.microproject.ui.view.views.TreeView;
+import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.ui.toolbar.FilterToolBarManager;
 import com.microproject.association.InvalidAssociationException;
@@ -118,6 +119,7 @@ import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.ResourceInTeamFilter;
 import com.microproject.job.JobQueue;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.HasCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
@@ -126,6 +128,8 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.TaskMoveService;
@@ -176,6 +180,12 @@ public class DocumentFrame extends NamedFrame implements
 	protected ResourceView resourceView;
 	protected ProjectView projectView;
 	protected UsageDetailView taskUsageView;
+	private TaskFormView taskFormView;
+	private final java.util.concurrent.atomic.AtomicBoolean taskFormRefreshPending = new java.util.concurrent.atomic.AtomicBoolean();
+	private final ScheduleEventListener taskFormScheduleListener = event -> queueTaskFormRefresh();
+	private final ObjectEvent.Listener taskFormResourceListener = event -> queueTaskFormRefresh();
+	private ResourcePool taskFormResourcePool;
+	private volatile boolean taskFormListenersRegistered;
 	protected UsageDetailView resourceUsageView;
 	protected DockableProjectToolView timelineView;
 	protected DockableProjectToolView calendarView;
@@ -215,7 +225,8 @@ public class DocumentFrame extends NamedFrame implements
 		ACTION_HISTOGRAM,
 		ACTION_CHARTS,
 		ACTION_TASK_USAGE,
-		ACTION_RESOURCE_USAGE
+		ACTION_RESOURCE_USAGE,
+		ACTION_TASK_FORM
 	};
 	Workspace workspace;
 	FilterToolBarManager filterToolBarManager = null;
@@ -1789,6 +1800,12 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 
+	void refreshWrappedRowGeometry() {
+		for (BaseView view : new BaseView[] { ganttView, taskUsageDetailView, resourceView, resourceUsageDetailView }) {
+			if (view != null && view.getSpreadSheet() != null) view.getSpreadSheet().refreshWrappedRowGeometry();
+		}
+	}
+
 	public GanttView getGanttView() {
 		if (ganttView == null) {
 			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());
@@ -1809,6 +1826,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageDetailView.init(getTaskNodeModelCache(), true, coord,
 					false,  ACTION_TASK_USAGE_DETAIL,addTransformerInitializationClosure());
+			taskUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageDetailView);
 		}
 		return taskUsageDetailView;
@@ -1820,6 +1838,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageDetailView.init(getResourceNodeModelCache(), false,
 					coord, false, ACTION_RESOURCE_USAGE_DETAIL,addTransformerInitializationClosure());
+			resourceUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageDetailView);
 		}
 		return resourceUsageDetailView;
@@ -1890,6 +1909,10 @@ public class DocumentFrame extends NamedFrame implements
 			resourceView = new ResourceView(getResourceNodeModelCache(),
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
 			restoreWorkspaceFor(resourceView);
+			resourceView.getSpreadSheet().bindCellWrap(project,
+					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
+			SpreadSheet sheet = resourceView.getSpreadSheet();
+			sheet.setWrapCommandUpdate(() -> graphicManager.refreshColumnWrapRibbonState(sheet));
 		}
 		return resourceView;
 	}
@@ -1989,6 +2012,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageView.init(getTaskNodeModelCache(), true, coord, true,
 					ACTION_TASK_USAGE,addTransformerInitializationClosure());
+			taskUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageView);
 		}
 		return taskUsageView;
@@ -2000,6 +2024,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageView.init(getResourceNodeModelCache(), false, coord,
 					true, ACTION_RESOURCE_USAGE,addTransformerInitializationClosure());
+			resourceUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageView);
 		}
 		return resourceUsageView;
@@ -2011,6 +2036,61 @@ public class DocumentFrame extends NamedFrame implements
 		coord.toggleMinWidth(normalMinWidth);
 	}
 
+
+	boolean supportsTaskForm() {
+		SpreadSheet sheet = getTopSpreadSheet();
+		return activeTopView != null && activeTopView.showsTasks() && sheet != null
+			&& com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory
+				.equals(sheet.getSpreadSheetCategory());
+	}
+
+	private TaskFormView getTaskFormView() {
+		if (taskFormView == null) {
+			taskFormView = new TaskFormView(project);
+			if (!taskFormListenersRegistered) {
+				taskFormListenersRegistered = true;
+				project.addScheduleListener(taskFormScheduleListener);
+				bindTaskFormResourcePool(project.getResourcePool());
+			}
+		}
+		return taskFormView;
+	}
+
+	private void bindTaskFormResourcePool(ResourcePool pool) {
+		if (taskFormResourcePool == pool)
+			return;
+		if (taskFormResourcePool != null)
+			taskFormResourcePool.removeObjectListener(taskFormResourceListener);
+		taskFormResourcePool = pool;
+		if (taskFormResourcePool != null)
+			taskFormResourcePool.addObjectListener(taskFormResourceListener);
+	}
+
+	/** Schedule/object notifications may arrive off the EDT or before the upper table has rebuilt. */
+	private void queueTaskFormRefresh() {
+		if (taskFormListenersRegistered && taskFormRefreshPending.compareAndSet(false, true))
+			SwingUtilities.invokeLater(() -> {
+				taskFormRefreshPending.set(false);
+				if (taskFormListenersRegistered && project != null) {
+					// Sharing can replace the pool while leaving this document and selection intact.
+					bindTaskFormResourcePool(project.getResourcePool());
+					refreshTaskFormSelection();
+				}
+			});
+	}
+
+	/** Never use lastSelectionEvent or a previous editing row for an inactive or empty sheet. */
+	private void refreshTaskFormSelection() {
+		if (taskFormView == null || activeBottomView != taskFormView)
+			return;
+		SpreadSheet sheet = supportsTaskForm() ? getTopSpreadSheet() : null;
+		Node row = null;
+		if (sheet != null) {
+			int lead = sheet.getSelectionModel().getLeadSelectionIndex();
+			row = sheet.getNodeAtViewRow(lead >= 0 && sheet.isRowSelected(lead) ? lead : sheet.getSelectedRow());
+		}
+		taskFormView.showSelection(row);
+	}
 
 	public boolean activateView(String viewName) {
 		if (viewName == null || viewName.length() == 0) {
@@ -2064,6 +2144,10 @@ public class DocumentFrame extends NamedFrame implements
 			bottomView = getTaskUsageView();
 		else if (viewName.equals(ACTION_RESOURCE_USAGE))
 			bottomView = getResourceUsageView();
+		else if (viewName.equals(ACTION_TASK_FORM)) {
+			if (!supportsTaskForm()) return false;
+			bottomView = getTaskFormView();
+		}
 		else if (viewName.equals(ACTION_DETAILS)) {
 			if (activeBottomView != null)
 				deactivateBottomView();
@@ -2104,6 +2188,12 @@ public class DocumentFrame extends NamedFrame implements
 		ss = view.getSpreadSheet();
 		if (ss != null)
 			ss.addSelectionNodeListener(this);
+		if (taskFormView != null && activeBottomView == taskFormView) {
+			if (!supportsTaskForm())
+				deactivateBottomView();
+			else
+				refreshTaskFormSelection();
+		}
 
 		toggleMinWidth();
 		menuManager.setActionSelected(viewName,true);
@@ -2191,7 +2281,9 @@ public class DocumentFrame extends NamedFrame implements
 		refreshUndoButtons();
 		trackBottomPaneFocus(view == histogramView);
 
-		if (view instanceof SelectionNodeListener selectionListener)
+		if (view instanceof TaskFormView)
+			refreshTaskFormSelection();
+		else if (view instanceof SelectionNodeListener selectionListener)
 			pushCurrentSelectionToBottomView(selectionListener);
 
 	}
@@ -2286,6 +2378,7 @@ public class DocumentFrame extends NamedFrame implements
 			case ACTION_HISTOGRAM -> getHistogramView();
 			case ACTION_CHARTS -> getChartView();
 			case ACTION_RESOURCE_USAGE -> getResourceUsageView();
+			case ACTION_TASK_FORM -> getTaskFormView();
 			default -> getTaskUsageView();
 		};
 	}
@@ -2301,6 +2394,8 @@ public class DocumentFrame extends NamedFrame implements
 			return !topIsResource;
 		if (ACTION_RESOURCE_USAGE.equals(bottomViewName))
 			return topIsResource;
+		if (ACTION_TASK_FORM.equals(bottomViewName))
+			return supportsTaskForm();
 		return true;
 	}
 
@@ -2359,7 +2454,9 @@ public class DocumentFrame extends NamedFrame implements
 		syncTaskStateToggles();
 		statusBar.setSelectedCount(DocumentStatusBar.selectedTaskCount(e.getNodes()));
 		Component bottom = mainView.getBottomComponent();
-		if (bottom != null && bottom instanceof SelectionNodeListener)
+		if (bottom instanceof TaskFormView)
+			refreshTaskFormSelection();
+		else if (bottom instanceof SelectionNodeListener)
 			((SelectionNodeListener) bottom).selectionChanged(e);
 		graphicManager.selectionChanged(e);
 		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
@@ -2765,6 +2862,9 @@ public class DocumentFrame extends NamedFrame implements
 	private final java.util.concurrent.atomic.AtomicBoolean calendarRefreshPending = new java.util.concurrent.atomic.AtomicBoolean();
 
 	public void objectChanged(ObjectEvent objectEvent) { // rename tab if project changes
+		if (objectEvent.getObject() instanceof Task || objectEvent.getObject() instanceof Dependency
+				|| objectEvent.getObject() instanceof Assignment)
+			queueTaskFormRefresh();
 		if ((objectEvent.getObject() instanceof Task || objectEvent.getObject() instanceof Dependency)
 				&& (calendarViewDialog != null || calendarView != null)
 				&& calendarRefreshPending.compareAndSet(false, true)) {
@@ -2858,13 +2958,13 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		taskFormListenersRegistered = false;
 		if (bottomPaneListener != null) {
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
 			bottomPaneListener = null;
 		}
-		// Embedded MPOF files are owned by the document lifetime.  Release them
-		// before dropping the model reference so Windows can delete open handles.
-		getGraphicManager().closeProjectArtifacts(project);
+		// Native artifacts survive a view-only rebuild of the same open document.
+		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
 			calendarViewDialog.dispose();
 			calendarViewDialog = null;
@@ -2873,7 +2973,9 @@ public class DocumentFrame extends NamedFrame implements
 			project.removeProjectListener(this);
 			project.removeObjectListener(this);
 			project.removeScheduleListener(coord);
+			project.removeScheduleListener(taskFormScheduleListener);
 		}
+		bindTaskFormResourcePool(null);
 		// Registered in the constructor; the preferences outlive every document.
 		getGraphicManager().getPreferences().removeObjectListener(this);
 		if (getUndoController() != null &&  getUndoController().getEditSupport() != null)
@@ -2952,6 +3054,7 @@ public class DocumentFrame extends NamedFrame implements
 			new HostedViewSlot(() -> projectView, () -> projectView = null),
 			new HostedViewSlot(() -> taskUsageView, () -> taskUsageView = null),
 			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
+			new HostedViewSlot(() -> taskFormView, () -> taskFormView = null),
 			new HostedViewSlot(() -> reportView, () -> reportView = null),
 			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
 			new HostedViewSlot(() -> calendarView, () -> calendarView = null),
@@ -3027,6 +3130,16 @@ public class DocumentFrame extends NamedFrame implements
 		if (view != null)
 			ws.views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
 	}
+	/** Keep the last snapshot if this session never constructs the lazy view. */
+	private void saveDeferredViewWorkspace(Workspace next, String id, BaseView view) {
+		if (view != null) {
+			next.saveViewWorkspace(id, view);
+		} else if (workspace != null && workspace.views != null
+				&& workspace.views.get(id) instanceof WorkspaceSetting prior) {
+			next.views.put(id, prior);
+		}
+	}
+
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
 		ws.projectId = getProject().getUniqueId();
@@ -3035,8 +3148,8 @@ public class DocumentFrame extends NamedFrame implements
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
 		ws.saveViewWorkspace(ACTION_GANTT,ganttView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE_DETAIL,taskUsageDetailView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE_DETAIL,resourceUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE_DETAIL, taskUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE_DETAIL, resourceUsageDetailView);
 		ws.saveViewWorkspace(ACTION_NETWORK,pertView);
 		ws.saveViewWorkspace(ACTION_WBS,wbsView);
 		ws.saveViewWorkspace(ACTION_RBS,rbsView);
@@ -3044,11 +3157,11 @@ public class DocumentFrame extends NamedFrame implements
 		ws.saveViewWorkspace(ACTION_HISTOGRAM,histogramView);
 		ws.saveViewWorkspace(ACTION_RESOURCES,resourceView);
 		ws.saveViewWorkspace(ACTION_PROJECTS,projectView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE,taskUsageView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE,resourceUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
 		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
-		ws.saveViewWorkspace(ACTION_CALENDAR_VIEW,calendarView);
+		saveDeferredViewWorkspace(ws, ACTION_CALENDAR_VIEW, calendarView);
 		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
 		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);
 		return ws;
