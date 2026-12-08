@@ -397,6 +397,13 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		return result;
 	}
 
+	/** Looks up the XML identifier, even when the user's display language changed in process. */
+	public static SpreadSheetFieldArray getConfiguredFromId(String category, String id) {
+		if (id == null)
+			return null;
+		return Dictionary.find(category, SpreadSheetFieldArray.class, fields -> id.equals(fields.id));
+	}
+
 	public final String getMapFieldTo() {
 		return mapFieldTo;
 	}
