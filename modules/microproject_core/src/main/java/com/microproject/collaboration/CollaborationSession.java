@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -116,6 +117,7 @@ public class CollaborationSession {
 	private volatile long lastHeartbeatAt;
 	private volatile boolean projectStatsRefreshPending;
 	private volatile boolean stopped;
+	private final AtomicReference<ClosePreparation> closePreparation = new AtomicReference<>();
 
 	public CollaborationSession(Project project, String fileName, String userKey) {
 		this(project, fileName, userKey, new CollaborationMetadataStore(fileName == null ? null : new File(fileName)));
@@ -184,6 +186,54 @@ public class CollaborationSession {
 			throw fatal;
 		} catch (Throwable failure) {
 			logger.log(Level.WARNING, "Collaboration poll failed; polling continues", failure);
+		}
+	}
+
+	/**
+	 * Reserves admission for an attempted document close without stopping polling,
+	 * releasing leases, or retiring the existing session. The ticket may always
+	 * be released without stopping the session.
+	 */
+	public ClosePreparation beginClosePreparation() {
+		ClosePreparation ticket = new ClosePreparation();
+		if (stopped || !closePreparation.compareAndSet(null, ticket)) return null;
+		if (!stopped) return ticket;
+		ticket.close();
+		return null;
+	}
+
+	public final class ClosePreparation implements AutoCloseable {
+		private ClosePreparation() {}
+
+		/** In-flight refreshes and task-lock operations must leave before accepting close. */
+		public boolean isReady() {
+			return closePreparation.get() == this && !stopped && operationGateToken.get() == null
+				&& !lockManager.hasPendingOperations();
+		}
+
+		/** Waits only on the close worker, while the original document and session are still active. */
+		public boolean awaitReady(long timeoutMillis, BooleanSupplier canceled) {
+			if (com.microproject.util.UiDispatch.isDispatchThread())
+				throw new IllegalStateException("Collaboration close preparation must run off the event thread");
+			if (timeoutMillis < 0L) throw new IllegalArgumentException("timeoutMillis must not be negative");
+			long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+			while (!canceled.getAsBoolean() && closePreparation.get() == this && !stopped) {
+				if (isReady()) return true;
+				long remaining = deadline - System.nanoTime();
+				if (remaining <= 0L) break;
+				try {
+					TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(20)));
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+			return false;
+		}
+
+		@Override
+		public void close() {
+			closePreparation.compareAndSet(this, null);
 		}
 	}
 
@@ -862,9 +912,11 @@ public class CollaborationSession {
 
 	private Object acquireOperationGate() {
 		Object token = new Object();
-		if (stopped || !operationGateToken.compareAndSet(null, token))
+		if (stopped || closePreparation.get() != null || !operationGateToken.compareAndSet(null, token))
 			throw new CollaborationLockUnavailableException("Collaboration metadata operation is busy");
-		if (stopped) {
+		// Close admission and operation admission race independently. If the
+		// close ticket won after the first test, do not enter metadata code.
+		if (stopped || closePreparation.get() != null) {
 			releaseOperationGate(token);
 			throw new CollaborationLockUnavailableException("Collaboration session is closing");
 		}
@@ -885,7 +937,7 @@ public class CollaborationSession {
 		if (stopped) return false;
 		Object gate = operationGateToken.get();
 		Object batch = acquisitionBatchToken.get();
-		return gate == null || (batch != null && gate == batch);
+		return (batch != null && gate == batch) || (gate == null && closePreparation.get() == null);
 	}
 
 	private void reconcileLostLockBaselines(Map<Long, Long> lostLocks) {
