@@ -78,6 +78,45 @@ class SwingFileChooserProviderTest {
 	}
 
 	@Test
+	void chooserStartsInTheLastApprovedDirectoryForOpenAndMultiSelect() throws Exception {
+		Path lastDirectory = Files.createDirectories(userHome.resolve("last-selected"));
+
+		SystemFileChooser singleChooser = new SystemFileChooser();
+		SwingFileChooserProvider.applyInitialProjectDirectory(singleChooser, null, userHome.toFile(),
+			lastDirectory.toString());
+		assertEquals(lastDirectory.toFile(), singleChooser.getCurrentDirectory());
+
+		SystemFileChooser multiChooser = new SystemFileChooser();
+		SwingFileChooserProvider.applyInitialProjectDirectory(multiChooser, null, userHome.toFile(),
+			lastDirectory.toString());
+		assertEquals(lastDirectory.toFile(), multiChooser.getCurrentDirectory());
+	}
+
+	@Test
+	void chooserStartsInTheCanonicalFolderOnANewProfile() throws Exception {
+		Path canonical = Files.createDirectories(userHome.resolve("microProject"));
+
+		SystemFileChooser chooser = new SystemFileChooser();
+		SwingFileChooserProvider.applyInitialProjectDirectory(chooser, null, userHome.toFile(), null);
+
+		assertEquals(canonical.toFile(), chooser.getCurrentDirectory());
+	}
+
+	@Test
+	void suggestedSelectionIsNotOverriddenByTheLastApprovedDirectory() throws Exception {
+		Path lastDirectory = Files.createDirectories(userHome.resolve("last-selected"));
+		File suggested = userHome.resolve("suggested.mpo").toFile();
+
+		SystemFileChooser chooser = new SystemFileChooser();
+		chooser.setSelectedFile(suggested);
+		SwingFileChooserProvider.applyInitialProjectDirectory(chooser, suggested.toString(), userHome.toFile(),
+			lastDirectory.toString());
+
+		assertEquals(suggested, chooser.getSelectedFile());
+		assertFalse(lastDirectory.toFile().equals(chooser.getCurrentDirectory()));
+	}
+
+	@Test
 	void fileDialogsDefaultToNativeSystemDialogsUnlessDisabled() {
 		new SwingFileChooserProvider();
 		String override = System.getProperty(SwingFileChooserProvider.USE_SYSTEM_FILE_CHOOSER_PROPERTY);

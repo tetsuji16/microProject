@@ -82,13 +82,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	public synchronized String chooseFileName(boolean save, String selectedFileName, Object parent) {
 		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
 		SystemFileChooser chooser = prepareFileChooser(save, selectedFileName);
-		if (selectedFileName == null) {
-			try {
-				String lastDirectory = Preferences.userNodeForPackage(FileHelper.class).get("lastDirectory", null);
-				chooser.setCurrentDirectory(initialProjectDirectory(new File(System.getProperty("user.home")), lastDirectory));
-			} catch (Exception e) {
-			}
-		}
+		applyInitialProjectDirectory(chooser, selectedFileName, userHome(), lastProjectDirectory());
 		int result = save ? chooser.showSaveDialog(fileChooserParent) : chooser.showOpenDialog(fileChooserParent);
 		if (result != SystemFileChooser.APPROVE_OPTION) {
 			return null;
@@ -109,8 +103,34 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 				return null;
 			}
 		}
-		Preferences.userNodeForPackage(FileHelper.class).put("lastDirectory", file.getParent());
+		rememberProjectDirectory(file);
 		return fileName;
+	}
+
+	private static File userHome() {
+		String home = System.getProperty("user.home");
+		return home == null || home.isBlank() ? new File(".") : new File(home);
+	}
+
+	private static String lastProjectDirectory() {
+		return Preferences.userNodeForPackage(FileHelper.class).get("lastDirectory", null);
+	}
+
+	static void applyInitialProjectDirectory(SystemFileChooser chooser, String selectedFileName, File userHome,
+			String lastDirectory) {
+		if (selectedFileName == null) {
+			chooser.setCurrentDirectory(initialProjectDirectory(userHome, lastDirectory));
+		}
+	}
+
+	private static void rememberProjectDirectory(File selectedFile) {
+		if (selectedFile == null) {
+			return;
+		}
+		String parentDirectory = selectedFile.getParent();
+		if (parentDirectory != null) {
+			Preferences.userNodeForPackage(FileHelper.class).put("lastDirectory", parentDirectory);
+		}
 	}
 
 	static File initialProjectDirectory(File userHome, String lastDirectory) {
@@ -182,6 +202,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			return selected == null ? List.of() : List.of(selected);
 		}
 		SystemFileChooser chooser = prepareFileChooser(false, selectedFileName);
+		applyInitialProjectDirectory(chooser, selectedFileName, userHome(), lastProjectDirectory());
 		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
 		int result = chooser.showOpenDialog(fileChooserParent);
 		if (result != SystemFileChooser.APPROVE_OPTION) {
@@ -190,12 +211,13 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		File[] files = chooser.getSelectedFiles();
 		if (files == null || files.length == 0) {
 			File single = chooser.getSelectedFile();
-			return single == null ? List.of() : List.of(single.toString());
+			if (single == null) {
+				return List.of();
+			}
+			rememberProjectDirectory(single);
+			return List.of(single.toString());
 		}
-		String parentDirectory = files[0].getParent();
-		if (parentDirectory != null) {
-			Preferences.userNodeForPackage(FileHelper.class).put("lastDirectory", parentDirectory);
-		}
+		rememberProjectDirectory(files[0]);
 		return selectedFileNames(files);
 	}
 
