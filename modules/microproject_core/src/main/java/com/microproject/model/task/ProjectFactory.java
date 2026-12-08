@@ -838,6 +838,7 @@ public class ProjectFactory {
 		if (projects.size()>0){
 			Session session=SessionFactory.getInstance().getLocalSession();
 			final SaveOptions o=(SaveOptions)opt.clone();
+			if (closeAfterSave) o.requireCurrentRevisionForClose();
 			// A master-save job can contain only a dirty child, or both the
 			// master and several children.  In either case each member must retain
 			// its own file location; applying the master's requested path would
@@ -1092,7 +1093,20 @@ public class ProjectFactory {
 
 		}
 		if (job==null) job=closeProjectJob;
-		else job.addJob(closeProjectJob);
+		else {
+			if (project.isLocal()) {
+				job.addSwingRunnable(new JobRunnable("Local: check saved branch before close") {
+					@Override public Object run() {
+						// An earlier or previously clean member may have changed
+						// while a later linked member was writing its own file.
+						if (!collectProjectsForSave(project, new SaveOptions()).isEmpty())
+							LocalSession.cancelUnconfirmedClose(getJob());
+						return null;
+					}
+				});
+			}
+			job.addJob(closeProjectJob);
+		}
 
 
 		// Every close route ends here, after the save prompt and any save, so a

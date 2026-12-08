@@ -529,7 +529,13 @@ public class LocalSession extends AbstractSession{
 						// An edit made after the export committed stays unsaved.
 						boolean saved = importer.confirmSavedState();
 						project.setFileName(fileName);
-						if (saved) project.markSaved();
+						if (saved) {
+							project.markSaved();
+						} else if (opt.requiresCurrentRevisionForClose()) {
+							project.setDirty(true);
+							cancelUnconfirmedClose(getJob());
+							return null;
+						}
 					}
 					if (opt.getPostSaving()!=null) opt.getPostSaving().accept(project);
 	    	    	return null;
@@ -553,6 +559,12 @@ public class LocalSession extends AbstractSession{
 		});
     	return job;
      }
+
+	/** Called on the EDT before any destructive close steps, including in a composite quit job. */
+	public static void cancelUnconfirmedClose(Job job) {
+		job.cancel();
+		Alert.warn(Messages.getString("Message.closeSaveRevisionNotConfirmed"));
+	}
 
 	private void logSaveFailure(String fileName, boolean recoverySnapshot, Exception failure) {
 		String operation = recoverySnapshot ? "Automatic recovery snapshot save failed" : "Project save failed";
