@@ -34,6 +34,8 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.pert.PertChart;
+import com.microproject.ui.view.network.Network;
+import com.microproject.ui.view.network.NetworkBoxAlignment;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.configuration.Dictionary;
 import com.microproject.view.configuration.BarStyles;
@@ -67,6 +69,9 @@ public class PertView extends JScrollPane implements BaseView {
 		pert=new PertChart(project,"Network");
 		this.cache=NodeModelCacheFactory.getInstance().createAntiAssignmentFilteredCache(cache,getViewName(),null);
 		pert.setCache(this.cache);
+		pert.addPropertyChangeListener(Network.BOX_SELECTION_PROPERTY, event -> {
+			if (documentFrame != null) documentFrame.getGraphicManager().syncNetworkAlignmentRibbonState();
+		});
 		pert.setBarStyles((BarStyles) Dictionary.get(BarStyles.category,"pert"));
 
 
@@ -184,6 +189,14 @@ public class PertView extends JScrollPane implements BaseView {
 		pert.getDisplayOptions().setStyle(type, style);
 		pert.repaint();
 	}
+	public boolean canAlignSelectedBoxes() {
+		return pert != null && pert.canAlignSelectedBoxes();
+	}
+
+	public void alignSelectedBoxes(NetworkBoxAlignment alignment) {
+		if (pert != null) pert.alignSelectedBoxes(alignment);
+	}
+
 	/** Recomputes every box position from the dependency levels (Layout Now). */
 	public void layoutNow() {
 		if (pert == null || pert.getNetworkLayout() == null) return;

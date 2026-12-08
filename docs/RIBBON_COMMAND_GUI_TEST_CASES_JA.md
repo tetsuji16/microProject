@@ -157,6 +157,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonTaskUsageDetail / RibbonResourceUsageDetail | 詳細使用状況を表示 | 詳細ビューが表示される |
 | RibbonNoTextNoSubWindow | サブウィンドウ表示を切り替える | 表示モードが切り替わる |
 | RibbonDetails | 詳細ペインを表示／非表示 | 下部ビューの表示状態が切り替わる |
+| RibbonTaskForm | ガントの異なるタスク行を選び、タスク フォームを表示 | 下部の読み取り専用フォームが選択中の行に追従し、リソースシートではフォームを表示しない |
 | RibbonArrangeAll | 全ウィンドウを整列 | 開いているプロジェクトが整列される |
 | RibbonSwitchWindows | 開いているプロジェクトの一覧から切り替え | 選んだプロジェクトのウィンドウが前面になる |
 | RibbonTeamPlanner | チームプランナーを表示 | チームプランナー画面が表示される |
@@ -181,6 +182,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonLayout | レイアウトを変更する | レイアウト変更後も操作可能 |
 | RibbonInsertColumn | 選択列の前に列を挿入する | 選んだフィールドの列が挿入される |
 | RibbonAlignLeft / RibbonAlignCenter / RibbonAlignRight | 選択列の配置を左／中央／右にする | 列の文字配置が変わり、保存して開き直しても保たれる |
+| RibbonWrapText | ガント チャート／タスク シート／タスク配分状況／リソース シート／リソース配分状況で、長い文字列があるセルを選び、書式 > 列 > 文字列の折り返しを押す | 選択列の本文だけが折り返され、行の高さが広がる。もう一度押すと解除され、オンの状態で MPO を保存して開き直すと設定が残る。 |
 | RibbonColumnSettings (RibbonHideColumn / RibbonFieldSettings) | 列を非表示にする／フィールドの設定を開く | 列が非表示になる／配置と見出し折り返しを変更できる |
 | RibbonCustomFields | カスタムフィールドを開く（列グループ） | カスタムフィールド操作が可能 |
 | RibbonFormatBarStyles (RibbonFormatBar / RibbonBarStylesItem) | 選択タスクのバー書式／バー スタイルを開く | 各ダイアログが開き、結果がガントに反映される |
@@ -195,6 +197,13 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonProjectSummaryTask | プロジェクトの概要行を切り替える | ビューの先頭にプロジェクトの概要行が表示／非表示になり、ビューと共に保存される |
 | RibbonSummaryTasks | サマリー タスクの行を切り替える | サマリー タスクの行が表示／非表示になる |
 | RibbonNetworkLayoutNow | ネットワーク図のボックス位置を再計算 | すべてのボックスが依存関係の階層に従って再配置される |
+| RibbonNetworkAlignMenu | ネットワーク図で Ctrl+クリックして複数選択し、[書式] → [配置] を開く | 2 つ以上を選択すると 6 つの項目を実行できる。1 つ以下では無効 |
+| RibbonNetworkAlignLeft | [配置] → [左揃え] | 選択したボックスの左端が外接矩形の左端に揃う |
+| RibbonNetworkAlignMiddle | [配置] → [上下中央揃え] | 選択したボックスの Y 軸の中央が外接矩形の中央に揃う |
+| RibbonNetworkAlignRight | [配置] → [右揃え] | 選択したボックスの右端が外接矩形の右端に揃う |
+| RibbonNetworkAlignTop | [配置] → [上揃え] | 選択したボックスの上端が外接矩形の上端に揃う |
+| RibbonNetworkAlignBottom | [配置] → [下揃え] | 選択したボックスの下端が外接矩形の下端に揃う |
+| RibbonNetworkAlignCenter | [配置] → [左右中央揃え] | 選択したボックスの X 軸の中央が外接矩形の中央に揃う |
 | RibbonNetworkBoxFieldsCollapsed | ボックスを折りたたむ | 状態または表示が変わる |
 | RibbonNetworkBoxFormat | ボックス | 設定が反映される |
 | RibbonNetworkBoxStyles | ボックス スタイル | 設定が反映される |

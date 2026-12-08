@@ -24,12 +24,11 @@
 package com.microproject.application;
 
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import com.microproject.collaboration.CollaborationMetadataStore;
@@ -62,20 +61,20 @@ public final class ProjectLoadWorkflow {
 		return prepareLoadOptions(fileName, collaborationUserKey);
 	}
 
-	/** Validates the MPO archive container before a standalone project load. */
+	/** Validates the local path and, for MPO, its archive container before submitting a load. */
 	public static Exception preflightStandaloneFile(String fileName) {
-		if (!FileHelper.isMpoFile(fileName))
+		if (fileName == null)
 			return null;
 		try {
 			Path path = Path.of(fileName);
+			if (!FileHelper.isMpoFile(fileName))
+				return null;
 			if (!Files.exists(path))
 				return new NoSuchFileException(fileName);
 			try (ZipFile _ = new ZipFile(path.toFile())) {
 				return null;
 			}
-		} catch (ZipException | FileNotFoundException exception) {
-			return exception;
-		} catch (IOException exception) {
+		} catch (InvalidPathException | IOException exception) {
 			return exception;
 		}
 	}

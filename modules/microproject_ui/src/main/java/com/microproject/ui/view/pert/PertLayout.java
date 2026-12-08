@@ -97,7 +97,9 @@ public class PertLayout extends AbstractNetworkLayout {
 					centerY=origin.getY()+(ref.getMaxY()+spacing)*row+ref.getHeight()/2;
 				}
 				double shapeY = manuallyPositioned ? centerY - ref.getHeight() / 2 : centerY;
-				GeneralPath shape=texturedShape.toGeneralPath(ref.getWidth(),ref.getHeight(),centerX-ref.getWidth()/2,shapeY,null);
+				// Do not round logical vertices before zooming: unequal boxes may align on a half-pixel boundary.
+				GeneralPath shape = texturedShape.toGeneralPath(
+					ref.getWidth(), ref.getHeight(), centerX - ref.getWidth() / 2, shapeY, null, false);
 				current.setPertShape(shape,centerX,centerY);
 				Rectangle cellBounds=network.scale(shape.getBounds());
 				if (isEmpty())

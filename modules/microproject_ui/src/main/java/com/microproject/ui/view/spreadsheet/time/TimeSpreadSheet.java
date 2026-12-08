@@ -25,6 +25,8 @@ package com.microproject.ui.view.spreadsheet.time;
 
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 
 import javax.swing.table.DefaultTableColumnModel;
@@ -33,6 +35,7 @@ import javax.swing.table.TableCellRenderer;
 
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.selection.SpreadSheetListSelectionModel;
@@ -53,6 +56,58 @@ import com.microproject.ui.util.FlatUiSupport;
 public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponent{
 	protected Project project;
 	protected ArrayList fieldArray;
+	private SpreadSheet wrappedRowSource;
+
+	public void setWrappedRowSource(SpreadSheet source) {
+		wrappedRowSource = source;
+	}
+
+	public boolean hasMeasuredRowHeights() {
+		return wrappedRowSource != null && wrappedRowSource.hasMeasuredRowHeights()
+				&& getModel() instanceof TimeSpreadSheetModel time && time.getRowMultiple() > 0
+				&& wrappedRowSource.getRowCount() * time.getRowMultiple() == getRowCount();
+	}
+
+	@Override
+	public int getRowHeight(int row) {
+		if (!hasMeasuredRowHeights() || row < 0 || row >= getRowCount()) return super.getRowHeight(row);
+		int n = ((TimeSpreadSheetModel)getModel()).getRowMultiple();
+		int base = getRowHeight();
+		// Keep the detail rows unchanged; put the positive extra in the last detail row only.
+		return row % n == n - 1 ? Math.max(base, wrappedRowSource.getRowHeight(row / n) - (n - 1) * base) : base;
+	}
+
+	@Override
+	public Rectangle getCellRect(int row, int column, boolean includeSpacing) {
+		Rectangle bounds = super.getCellRect(row, column, includeSpacing);
+		if (!hasMeasuredRowHeights() || row < 0 || row >= getRowCount()) return bounds;
+		int n = ((TimeSpreadSheetModel)getModel()).getRowMultiple();
+		bounds.y = wrappedRowSource.getCellRect(row / n, 0, true).y + (row % n) * getRowHeight();
+		bounds.height = getRowHeight(row);
+		if (!includeSpacing) {
+			bounds.y += getRowMargin() / 2;
+			bounds.height -= getRowMargin();
+		}
+		return bounds;
+	}
+
+	@Override
+	public int rowAtPoint(Point point) {
+		if (!hasMeasuredRowHeights()) return super.rowAtPoint(point);
+		int group = wrappedRowSource.rowAtPoint(point);
+		if (group < 0) return -1;
+		int n = ((TimeSpreadSheetModel)getModel()).getRowMultiple();
+		int top = wrappedRowSource.getCellRect(group, 0, true).y;
+		return group * n + Math.min(n - 1, (point.y - top) / getRowHeight());
+	}
+
+	@Override
+	public Dimension getPreferredSize() {
+		Dimension size = super.getPreferredSize();
+		if (hasMeasuredRowHeights()) size.height = wrappedRowSource.getPreferredSize().height;
+		return size;
+	}
+
 	public TimeSpreadSheet(Project project) {
 		super();
 		setTableHeader(null);
@@ -111,6 +166,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	    spreadSheetModel.getCache().addNodeModelListener(this);
 	}
 	public void cleanUp() {
+		wrappedRowSource = null;
 		if (getModel() instanceof TimeSpreadSheetModel timeSpreadSheetModel && timeSpreadSheetModel.getCache() != null) {
 			timeSpreadSheetModel.getCache().removeNodeModelListener(this);
 		}

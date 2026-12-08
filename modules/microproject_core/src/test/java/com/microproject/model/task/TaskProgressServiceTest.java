@@ -322,8 +322,10 @@ class TaskProgressServiceTest {
 		Project project = Project.createProject(ResourcePool.createRourcePool("summary-progress", undo), undo);
 		project.initialize(false, false);
 		Node summaryNode = project.createLocalTaskNode(null);
-		Task summary = (Task) summaryNode.getImpl();
+		NormalTask summary = (NormalTask) summaryNode.getImpl();
 		Task child = (Task) project.createLocalTaskNode(summaryNode).getImpl();
+		// Loaders may restore a serialized summary percentage before a child changes.
+		summary.setImportedPercentComplete(0D);
 		project.recalculate();
 		project.setStatusDate(child.getEnd() + 86_400_000L);
 
@@ -334,6 +336,8 @@ class TaskProgressServiceTest {
 		assertEquals(1D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D,
 			"summary progress is derived from its child, not directly written by Mark on Track");
+		assertEquals(Double.valueOf(0D), summary.getImportedPercentCompleteOverride(),
+			"deriving a summary percentage must not clear persisted metadata");
 		result.change().undo();
 		assertEquals(0D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D,
@@ -342,4 +346,28 @@ class TaskProgressServiceTest {
 		assertEquals(1D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D);
 	}
+	@Test
+	void externalSummaryKeepsItsImportedProgressRatherThanLocalChildProgress() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("external-summary", undo), undo);
+		project.initialize(false, false);
+		Node summaryNode = project.createLocalTaskNode(null);
+		NormalTask summary = (NormalTask) summaryNode.getImpl();
+		Task child = (Task) project.createLocalTaskNode(summaryNode).getImpl();
+		project.recalculate();
+		summary.setExternal(true);
+		summary.setImportedPercentComplete(0.65D);
+		ReversibleModelChange change = new TaskProgressService().setPercentComplete(project,
+			List.of(child), 0.4D).change();
+
+		assertEquals(0.4D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+		change.undo();
+		assertEquals(0D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+		change.redo();
+		assertEquals(0.4D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+	}
+
 }

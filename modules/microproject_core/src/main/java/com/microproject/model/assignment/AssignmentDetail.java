@@ -32,6 +32,7 @@ import java.io.Serializable;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import com.microproject.configuration.CircularDependencyException;
 import com.microproject.datatype.Duration;
@@ -614,6 +615,26 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		workContour = PersonalContour.getInstance(total);
 	}
 
+	/** The actual bucket span can exceed its work total (a gap or partial units). */
+	void retainOnlyImportedActualWork() {
+		long endOfActual = 0L;
+		long offset = 0L;
+		for (AbstractContourBucket bucket : importedActualWorkContour.getContourBuckets()) {
+			long span = Math.max(0L, bucket.getBucketDuration(0L));
+			offset = Math.addExact(offset, span);
+			if (span > 0L && bucket.getUnits() > 0D) endOfActual = offset;
+		}
+		if (endOfActual <= 0L || endOfActual > getDuration())
+			throw new IllegalArgumentException("The recorded work profile does not fit the source assignment");
+		duration = endOfActual;
+		// This completes the historical allocation only. Do not derive a new
+		// task-level Actual Start from imported assignment profiles.
+		percentComplete = 1D;
+		importedRemainingWorkContour = PersonalContour.getInstance(List.of(
+			PersonalContourBucket.getInstance(endOfActual, 0D)));
+		rebuildImportedTotalWorkContour(endOfActual);
+	}
+
 	private static long roundedRatio(long total, long part, long whole) {
 		if (whole == 0L) return 0L;
 		BigInteger numerator = BigInteger.valueOf(total).multiply(BigInteger.valueOf(part));
@@ -1035,6 +1056,16 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 				setPercentComplete(((double)actualDuration) / d);
 		}
 	}
+	/** Hydrates a verified native actual prefix without changing any task or parent state. */
+	boolean restoreNativeFlatStop(long stop) {
+		long plannedDuration = getDuration();
+		long actualDuration = getEffectiveWorkCalendar().compare(stop, getStart(), false);
+		if (plannedDuration <= 0L || actualDuration <= 0L || actualDuration > plannedDuration)
+			return false;
+		percentComplete = (double) actualDuration / plannedDuration;
+		return true;
+	}
+
 	public long getResume() {
 		long resume = 0;
 		

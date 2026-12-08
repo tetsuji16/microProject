@@ -70,6 +70,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 	private AtomicBoolean nativeChooserReturned;
 	private JobQueue previousJobQueue;
 	private boolean previousJobQueueCaptured;
+	private java.lang.reflect.Field isolatedPortfolioField;
+	private com.microproject.model.task.ProjectFactory previousProjectFactory;
 
 	@AfterEach
 	void cleanUp() throws Exception {
@@ -81,6 +83,13 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		}
 		if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");
 		else System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
+		if (isolatedPortfolioField != null && manager != null)
+			GuiAcceptanceSupport.runOnEdtWithTimeout(() -> {
+				for (DocumentFrame frame : manager.getFrameManager().getDocumentFrames()) {
+					var session = frame.getProject().getCollaborationSession();
+					if (session != null) session.stop();
+				}
+			}, "Stop isolated document collaboration");
 		if (window != null)
 			GuiAcceptanceSupport.runOnEdtWithTimeout(window::dispose, "Multiple-project main window disposal");
 		if (manager != null)
@@ -111,6 +120,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			}
 		}
 		if (previousJobQueueCaptured) SessionFactory.getInstance().setJobQueue(previousJobQueue);
+		if (isolatedPortfolioField != null) isolatedPortfolioField.set(null, previousProjectFactory);
 		Environment.setClientSide(previousClientSide);
 		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
@@ -427,6 +437,253 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-command-line-multiple-project-open.png");
 	}
 
+	/** A rejected request and a job-time failure both leave the remaining open requests intact. */
+	@Test
+	void multiFileOpenContinuesAfterPreflightAndImportFailures() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
+		previousChooser = UiServices.getFileChooserProvider();
+		previousClientSide = Environment.isClientSide();
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		boolean previousBatchMode = Environment.isBatchMode();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Environment.setBatchMode(false);
+		fixtureDirectory = Files.createTempDirectory("msp-multiple-open-errors-");
+		firstFile = fixtureDirectory.resolve("alpha.mpo");
+		secondFile = fixtureDirectory.resolve("beta.mpo");
+		Path missing = fixtureDirectory.resolve("missing.mpo");
+		String malformedPath = fixtureDirectory.resolve("invalid-path") + "\0.mpo";
+		Path invalid = fixtureDirectory.resolve("cannot-import.xml");
+		Files.writeString(invalid, "not project XML");
+		writeProject(firstFile, "Alpha before errors");
+		writeProject(secondFile, "Beta after errors");
+		List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
+		com.microproject.util.Alert.setPresenter(new com.microproject.util.AlertPresenter() {
+			@Override public void error(Object message, Object parent) { errors.add(String.valueOf(message)); }
+			@Override public void warn(Object message, Object parent) { }
+			@Override public int confirmYesNo(Object message) { return com.microproject.util.Alert.NO_OPTION; }
+			@Override public int confirm(Object message) { return com.microproject.util.Alert.CANCEL_OPTION; }
+			@Override public boolean okCancel(Object message) { return false; }
+			@Override public String renameProject(String name, java.util.Set<String> names, boolean saveAs) { return null; }
+			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
+		});
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				window = new MainRibbonFrame("microProject — Multiple open failures", null);
+				manager = new GraphicManager(window);
+				window.setGraphicManager(manager);
+				manager.initView();
+				previousJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
+				previousJobQueueCaptured = true;
+				SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+				window.setSize(1020, 620);
+				window.setVisible(true);
+				manager.openLocalProjectsSequentially(new String[] {firstFile.toString(), missing.toString(),
+					malformedPath, invalid.toString(), secondFile.toString()});
+			});
+			GuiAcceptanceSupport.await(() -> errors.size() >= 3 && manager.findFrameForProjectFile(secondFile.toString()) != null,
+				"the queue did not open the last valid file after the failed requests");
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(3, errors.size(), errors.toString());
+				assertTrue(errors.get(0).contains(missing.toString()), errors.toString());
+				assertTrue(errors.get(1).contains(malformedPath), errors.toString());
+				assertTrue(errors.get(2).contains(invalid.toString()), errors.toString());
+				assertEquals(List.of(firstFile.toString(), secondFile.toString()), openedFileNames(manager.getFrameManager()));
+			});
+		} finally {
+			com.microproject.util.Alert.setPresenter(new com.microproject.ui.util.SwingAlertPresenter());
+			Environment.setBatchMode(previousBatchMode);
+		}
+	}
+
+	/** A changed link must not cause File/Open to activate a different live document. */
+	@Test
+	void robotRetargetedAliasOpensBetaRealPathWithoutReplacingDirtyAlpha() throws Exception {
+		robotRetargetedAliasOpensBetaWithoutReplacingDirtyAlpha(false, false);
+	}
+
+	@Test
+	void robotRetargetedAliasRefusesSharedSidecarThenSelectsAlreadyOpenBeta() throws Exception {
+		robotRetargetedAliasOpensBetaWithoutReplacingDirtyAlpha(true, false);
+	}
+
+	@Test
+	void robotRetargetedAliasRefusesSameSidecarThroughADifferentParentSpelling() throws Exception {
+		robotRetargetedAliasOpensBetaWithoutReplacingDirtyAlpha(true, true);
+	}
+
+	private void robotRetargetedAliasOpensBetaWithoutReplacingDirtyAlpha(boolean openThroughAlias,
+			boolean spellOriginalViaLinkedDirectory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance.");
+		previousChooser = UiServices.getFileChooserProvider();
+		previousClientSide = Environment.isClientSide();
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		new ApplicationStartupFactory(new String[0]); // install production Swing dispatch and chooser services
+		// A disposed window does not itself remove projects from the process portfolio.
+		// Keep these physical alias cases independent of previous acceptance windows.
+		previousProjectFactory = com.microproject.model.task.ProjectFactory.getInstance();
+		isolatedPortfolioField = com.microproject.model.task.ProjectFactory.class.getDeclaredField("projectFactory");
+		isolatedPortfolioField.setAccessible(true);
+		isolatedPortfolioField.set(null, com.microproject.model.task.ProjectFactory.createInstance());
+		fixtureDirectory = Files.createTempDirectory("msp-open-retargeted-alias-");
+		firstFile = fixtureDirectory.resolve("alpha.mpo");
+		secondFile = fixtureDirectory.resolve("beta.mpo");
+		writeProjectWithTask(firstFile, "Alpha Source", 887431L);
+		writeProjectWithTask(secondFile, "Beta Source", 887431L);
+		byte[] originalAlpha = Files.readAllBytes(firstFile);
+		byte[] originalBeta = Files.readAllBytes(secondFile);
+		Path alias = fixtureDirectory.resolve("link.mpo");
+		try {
+			Files.createSymbolicLink(alias, firstFile);
+		} catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
+			Assumptions.assumeTrue(false, "Symbolic links are unavailable: " + unavailable);
+		}
+		Path linkedDirectory = fixtureDirectory.resolve("alternate-parent");
+		if (spellOriginalViaLinkedDirectory)
+			Files.createSymbolicLink(linkedDirectory, fixtureDirectory);
+		Path firstAlias = spellOriginalViaLinkedDirectory ? linkedDirectory.resolve("link.mpo") : alias;
+		var requested = new AtomicReference<>(firstAlias);
+		var accepted = new java.util.concurrent.atomic.AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject — Open retargeted alias", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			previousJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
+			previousJobQueueCaptured = true;
+			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selected, Object parent) { return null; }
+				@Override public List<String> chooseFileNames(boolean save, String selected, Object parent) {
+					if (save) return List.of();
+					accepted.incrementAndGet();
+					return List.of(requested.get().toString());
+				}
+			});
+			window.setSize(1020, 620);
+			window.setLocationByPlatform(true);
+			window.setVisible(true);
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateMainWindow(robot);
+		clickFileOpen(robot);
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(firstFile.toString()) != null,
+			"File/Open of the original link did not load Alpha");
+		DocumentFrame alpha = manager.findFrameForProjectFile(firstFile.toString());
+		Project alphaProject = alpha.getProject();
+		GuiAcceptanceSupport.await(() -> alphaProject.getCollaborationSession() != null, "Alpha collaboration must be attached");
+		var alphaSession = alphaProject.getCollaborationSession();
+		var alphaTask = alphaProject.getTaskOutlineIterator().next();
+		assertTrue(alphaSession.tryAcquireTaskLock(alphaTask));
+		if (spellOriginalViaLinkedDirectory) {
+			Path alphaSidecar = Path.of(alphaSession.getSidecarFileName());
+			Path realSpelling = fixtureDirectory.resolve("link.microproject-sync.json");
+			org.junit.jupiter.api.Assertions.assertNotEquals(alphaSidecar, realSpelling);
+			assertTrue(Files.isSameFile(alphaSidecar, realSpelling), "both parent spellings reach the same metadata file");
+		}
+		SwingUtilities.invokeAndWait(() -> {
+			alphaTask.setName("Alpha unsaved edit");
+			alphaProject.setDirty(true);
+		});
+		requested.set(firstFile);
+		clickFileOpen(robot);
+		assertEquals(2, accepted.get(), "the physical File/Open route did not select the original real path");
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(List.of(alpha), manager.getFrameManager().getDocumentFrames(),
+				"the real path must reuse the already-open document for an unchanged link");
+			assertEquals(alpha, manager.getCurrentFrame());
+		});
+		Files.delete(alias);
+		Files.createSymbolicLink(alias, secondFile);
+		if (openThroughAlias) {
+			requested.set(alias);
+			clickFileOpen(robot);
+			assertEquals(3, accepted.get());
+			String reason = com.microproject.i18n.Messages.getString("Message.openLocalProjectSidecarConflict");
+			var notice = new AtomicReference<javax.swing.JDialog>();
+			GuiAcceptanceSupport.await(() -> {
+				for (java.awt.Window candidate : java.awt.Window.getWindows()) {
+					if (candidate instanceof javax.swing.JDialog dialog && dialog.isShowing()
+							&& containsOptionPaneMessage(dialog.getContentPane(), reason)) {
+						notice.set(dialog);
+						return true;
+					}
+				}
+				return false;
+			}, "the occupied alias must offer opening the physical file or closing the original");
+			assertEquals(List.of(alpha), manager.getFrameManager().getDocumentFrames());
+			assertEquals(alpha, manager.getCurrentFrame());
+			assertTrue(alphaSession.getLocalLocks().contains(alphaTask.getUniqueId()));
+			assertEquals(firstAlias.toString(), alphaProject.getFileName());
+			click(robot, notice.get().getRootPane().getDefaultButton());
+			GuiAcceptanceSupport.await(() -> !notice.get().isShowing(), "the occupied alias notice to close");
+		}
+		requested.set(secondFile);
+		clickFileOpen(robot);
+		assertEquals(openThroughAlias ? 4 : 3, accepted.get(), "the physical File/Open route did not select Beta");
+		try {
+			GuiAcceptanceSupport.await(() -> manager.getFrameManager().getDocumentFrames().size() == 2,
+				"opening Beta after the symlink changes must open a second document");
+		} catch (AssertionError absent) {
+			SwingUtilities.invokeAndWait(() -> System.out.printf(
+				"retarget open via %s; accepted=%s frames=%s active=%s Alpha dirty=%s%n",
+				requested.get(), accepted.get(), manager.getFrameManager().getDocumentFrames().stream()
+					.map(frame -> frame.getProject().getName()).toList(),
+				manager.getCurrentFrame().getProject().getName(), alphaProject.needsSaving()));
+			throw absent;
+		}
+		GuiAcceptanceSupport.await(() -> {
+			var beta = manager.findFrameForProjectFile(secondFile.toString());
+			return beta != null && beta.getProject().getCollaborationSession() != null;
+		}, "Beta collaboration must have a separate session");
+		var betaFrame = manager.findFrameForProjectFile(secondFile.toString());
+		var betaProject = betaFrame.getProject();
+		var betaTask = betaProject.getTaskOutlineIterator().next();
+		var betaSession = betaProject.getCollaborationSession();
+		assertEquals(alphaTask.getUniqueId(), betaTask.getUniqueId());
+		org.junit.jupiter.api.Assertions.assertNotEquals(alphaProject.getDocumentId(), betaProject.getDocumentId());
+		org.junit.jupiter.api.Assertions.assertNotEquals(alphaSession.getSidecarFileName(), betaSession.getSidecarFileName());
+		assertTrue(betaSession.tryAcquireTaskLock(betaTask), "direct Beta opens with its own lease namespace");
+		assertTrue(alphaSession.getLocalLocks().contains(alphaTask.getUniqueId()), "the original lease remains held");
+		if (openThroughAlias) {
+			SwingUtilities.invokeAndWait(() -> {
+				manager.setCurrentFrame(alpha);
+				// Exercise the exact File/Open callback without a fifth compositor-dependent click.
+				manager.openLocalProjectsSequentially(new String[] { alias.toString() });
+				assertEquals(betaFrame, manager.getCurrentFrame(),
+					"an already-open physical Beta can be activated without joining the occupied sidecar");
+				assertEquals(betaSession, betaProject.getCollaborationSession());
+			});
+		}
+		SwingUtilities.invokeAndWait(() -> {
+			var beta = manager.findFrameForProjectFile(secondFile.toString());
+			assertEquals(2, manager.getFrameManager().getDocumentFrames().size());
+			assertEquals(alpha, manager.findFrameForProjectFile(firstFile.toString()));
+			assertEquals(beta, manager.findFrameForProjectFile(alias.toString()));
+			assertEquals("Beta Source", beta.getProject().getName());
+			assertEquals(beta, manager.getCurrentFrame());
+			assertEquals("Alpha unsaved edit", alphaProject.getTasks().iterator().next().getName());
+			assertTrue(alphaProject.needsSaving(), "opening the other document must not discard Alpha's unsaved edit");
+		});
+		org.junit.jupiter.api.Assertions.assertArrayEquals(originalAlpha, Files.readAllBytes(firstFile));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(originalBeta, Files.readAllBytes(secondFile));
+	}
+
+	private static boolean containsOptionPaneMessage(Component component, String message) {
+		if (component instanceof javax.swing.JOptionPane pane && message.equals(pane.getMessage())) return true;
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents())
+				if (containsOptionPaneMessage(child, message)) return true;
+		return false;
+	}
+
 	/** GUI-MSP-OPEN-04: selecting a recent project adds it without replacing a dirty document. */
 	@Test
 	void recentProjectSelectionKeepsExistingDirtyDocumentOpen() throws Exception {
@@ -442,7 +699,16 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		secondFile = Files.createTempFile("msp-recent-selected-", ".mpo");
 		writeProject(firstFile, "Recent Existing A");
 		writeProject(secondFile, "Recent Selected B");
-		new RecentProjectStore().recordOpened(secondFile.toString());
+		fixtureDirectory = Files.createTempDirectory("msp-recent-alias-");
+		Path alias = fixtureDirectory.resolve("recent-link.mpo");
+		Path recentSelection;
+		try {
+			recentSelection = Files.createSymbolicLink(alias, secondFile);
+		} catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
+			// Windows hosts without symlink privileges still run the existing direct-file journey.
+			recentSelection = secondFile;
+		}
+		new RecentProjectStore().recordOpened(recentSelection.toString());
 
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — Recent project GUI acceptance", null);
@@ -469,8 +735,13 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		click(robot, fileTab);
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageHomeRecentList") != null,
 				"File > Home did not show its recent projects list");
-		JList<?> homeRecentList = findVisibleListForPath(secondFile);
-		clickRecentRow(robot, homeRecentList, secondFile);
+		JList<?> homeRecentList = findVisibleListForPath(recentSelection);
+		if (recentSelection.equals(alias)) {
+			// The Home list has already captured the other project under this alias.
+			Files.delete(alias);
+			Files.createSymbolicLink(alias, firstFile);
+		}
+		clickRecentRow(robot, homeRecentList, recentSelection);
 		try {
 			com.microproject.ui.testsupport.TestAwait.awaitTrue(
 					() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
@@ -486,6 +757,10 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		assertTrue(existingProject.needsSaving(), "Recent selection must preserve the existing dirty state");
 		assertEquals(2, frames.getAllFrames().size(), "Recent selection must add a document frame");
 
+		// The opened document has its own window. Tile them so the Robot hits the
+		// intended File tab even when both windows initially occupy the same origin.
+		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
+		robot.waitForIdle();
 		click(robot, fileTab);
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null,
 				"File tab did not reopen Backstage");
@@ -504,7 +779,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		assertSame(manager.findFrameForProjectFile(secondFile.toString()), manager.getCurrentFrame(),
 			"Open recent row must activate the already open document");
 		assertTrue(existingProject.needsSaving(), "Open recent selection must preserve the other dirty document");
-		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
 		capture(robot, "msp-recent-project-keeps-existing-document.png");
 	}
 
@@ -684,11 +958,17 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 	}
 
 	private static void writeProjectWithTask(Path target, String name) throws Exception {
+		writeProjectWithTask(target, name, 0L);
+	}
+
+	private static void writeProjectWithTask(Path target, String name, long taskUid) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name + " pool", undo), undo);
 		project.initialize(false, false);
 		project.setName(name);
-		project.createScriptedTask().setName(name);
+		var task = project.createScriptedTask();
+		task.setName(name);
+		if (taskUid > 0L) task.setUniqueId(taskUid);
 		MpoFileImporter exporter = new MpoFileImporter();
 		exporter.setProject(project);
 		exporter.setFileName(target.toString());

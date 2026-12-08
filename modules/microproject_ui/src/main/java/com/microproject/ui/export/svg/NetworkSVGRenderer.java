@@ -29,8 +29,6 @@ import java.awt.Rectangle;
 
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.model.event.CacheListener;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
 import com.microproject.ui.view.network.NetworkParamsImpl;
@@ -55,9 +53,6 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 	protected NetworkRenderer renderer;
 	protected Project project;
 	private NodeModelCache cache;
-	public void init(Project project, ReferenceNodeModelCache refCache) {
-		init(project, NodeModelCacheFactory.getInstance().createFilteredCache(refCache,"Network",null),PERT,-1);
-	}
 	/** Initializes this renderer with a dedicated cache that this renderer will close on cleanup. */
 	public void init(Project project, NodeModelCache cache,int type,int scale) {
 		if (this.cache == cache) {

@@ -30,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.microproject.ui.frame.DocumentFrame;
-import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.SavableToWorkspace;
 
 public interface FrameManager extends Serializable, SavableToWorkspace {
@@ -79,14 +79,16 @@ public interface FrameManager extends Serializable, SavableToWorkspace {
 		}
 		return null;
 	}
-	/** Finds an open document by the canonical identity of its project file. */
+	/** Resolves the incoming path only: a displayed alias is not the identity of a live document. */
 	default DocumentFrame findFrameForProjectFile(String fileName) {
-		if (fileName == null || fileName.isBlank())
+		return findFrameForProjectIdentity(OpenProjectFileIdentity.capture(fileName));
+	}
+
+	default DocumentFrame findFrameForProjectIdentity(OpenProjectFileIdentity identity) {
+		if (identity == null)
 			return null;
 		for (DocumentFrame frame : getDocumentFrames()) {
-			if (frame.getProject() == null)
-				continue;
-			if (FilePathUtils.sameFileIdentity(frame.getProject().getFileName(), fileName))
+			if (frame.getProject() != null && identity.equals(frame.getProject().getOpenedFileIdentity()))
 				return frame;
 		}
 		return null;
