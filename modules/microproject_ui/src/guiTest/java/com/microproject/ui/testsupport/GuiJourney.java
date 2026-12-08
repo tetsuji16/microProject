@@ -42,6 +42,8 @@ public @interface GuiJourney {
 		KEYBOARD_SHORTCUT,
 		/** Typing into a spreadsheet cell and committing the edit. */
 		CELL_EDIT,
+		/** Plain arrow keys move the active spreadsheet cell without editing it. */
+		CELL_NAVIGATION,
 		/** Mouse drag on the Gantt chart. */
 		GANTT_DRAG,
 		/** Mouse drag on a PERT box or its edge. */
