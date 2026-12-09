@@ -100,6 +100,7 @@ import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListene
 import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.views.SearchContext;
 import com.microproject.ui.view.views.Searchable;
+import com.microproject.model.resource.Resource;
 import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.configuration.Dictionary;
 import com.microproject.field.Field;
@@ -2063,6 +2064,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			rowHeader.clearSelection();
 		boolean restoredStableSelection = restoreStableTaskSelection(ws);
 		if (!restoredStableSelection)
+			restoredStableSelection = restoreStableResourceSelection(ws);
+		if (!restoredStableSelection)
 			restoreLegacyRowSelection(ws.selectedRows);
 		if (ws.selectedColumns != null) {
 			for (int i=0; i < ws.selectedColumns.length; i++) {
@@ -2080,6 +2083,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (p instanceof JViewport && ws.viewPosition != null) {
 			try {
 			Point stablePosition = resolveStableScrollPosition(ws);
+			if (stablePosition == null)
+				stablePosition = resolveStableResourceScrollPosition(ws);
 			((JViewport)p).setViewPosition(stablePosition == null ? ws.viewPosition : stablePosition);
 			} catch (RuntimeException e) {
 				logger.log(Level.FINE, "problem restoring viewport to point {0}", ws.viewPosition);
@@ -2100,10 +2105,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		ws.selectedColumns = selectedColumns == null ? null : selectedColumns.clone();
 		ws.fieldArrayName = getFieldArray().toString();
 		captureStableTaskSelection(ws);
+		captureStableResourceSelection(ws);
 		Container p = getParent();
 		if (p instanceof JViewport) {
 			ws.viewPosition = new Point(((JViewport)p).getViewPosition());
 			captureStableScrollAnchor(ws, ws.viewPosition);
+			captureStableResourceScrollAnchor(ws, ws.viewPosition);
 		}
 		return ws;
 	}
@@ -2146,6 +2153,47 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return true;
 	}
 
+	private boolean restoreStableResourceSelection(Workspace ws) {
+		if (!ws.hasValidStableResourceSelection())
+			return false;
+		if (!(getModel() instanceof SpreadSheetModel model) || model.getRowMultiple() != 1 || getCache() == null)
+			return false;
+		RevisionedProjectionIndex projection = getCache().getVisibleNodes().getProjectionIndex();
+		int[] viewRows = new int[ws.selectedResourceIds.length];
+		for (int index = 0; index < ws.selectedResourceIds.length; index++) {
+			int modelRow = rowForWorkspaceResource(projection, ws.selectedResourceIds[index]);
+			if (modelRow < 0)
+				return true;
+			viewRows[index] = convertRowIndexToView(modelRow);
+			if (viewRows[index] < 0)
+				return true;
+		}
+		for (int viewRow : viewRows) {
+			addRowSelectionInterval(viewRow, viewRow);
+			rowHeader.addRowSelectionInterval(viewRow, viewRow);
+		}
+		setHeaderColumnSelectionActive(ws.headerColumnSelectionActive);
+		setRowHeaderSelectionActive(ws.rowHeaderSelectionActive);
+		return true;
+	}
+
+	private Point resolveStableResourceScrollPosition(Workspace ws) {
+		if (!ws.hasValidStableResourceScrollAnchor() || !(getModel() instanceof SpreadSheetModel model)
+				|| model.getRowMultiple() != 1 || getCache() == null)
+			return null;
+		RevisionedProjectionIndex projection = getCache().getVisibleNodes().getProjectionIndex();
+		int modelRow = rowForWorkspaceResource(projection, ws.scrollAnchorResourceId);
+		if (modelRow < 0)
+			return null;
+		int viewRow = convertRowIndexToView(modelRow);
+		if (viewRow < 0)
+			return null;
+		Rectangle rowBounds = getCellRect(viewRow, 0, true);
+		int offset = Math.min(ws.scrollAnchorResourceOffset, Math.max(0, rowBounds.height - 1));
+		int x = ws.viewPosition == null ? 0 : Math.max(0, ws.viewPosition.x);
+		return new Point(x, Math.max(0, rowBounds.y + offset));
+	}
+
 	private Point resolveStableScrollPosition(Workspace ws) {
 		if (!ws.hasValidStableScrollAnchor() || !(getModel() instanceof SpreadSheetModel model)
 				|| model.getRowMultiple() != 1 || getCache() == null)
@@ -2179,6 +2227,68 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			}
 		}
 		return match;
+	}
+
+	private static int rowForWorkspaceResource(RevisionedProjectionIndex projection, long resourceId) {
+		int match = -1;
+		for (int row = 0; row < projection.size(); row++) {
+			if (!(projection.keyAt(row) instanceof ProjectionRowKey.SyntheticRow syntheticRow))
+				continue;
+			Object implementation = syntheticRow.node().getImpl();
+			if (!(implementation instanceof Resource resource) || resource.getUniqueId() != resourceId)
+				continue;
+			if (match >= 0)
+				return -1;
+			match = row;
+		}
+		return match;
+	}
+
+	private void captureStableResourceSelection(Workspace ws) {
+		if (!(getModel() instanceof SpreadSheetModel model) || model.getRowMultiple() != 1 || getCache() == null)
+			return;
+		int[] viewRows = getSelectedRows();
+		long[] resourceIds = new long[viewRows.length];
+		RevisionedProjectionIndex projection = getCache().getVisibleNodes().getProjectionIndex();
+		for (int index = 0; index < viewRows.length; index++) {
+			int modelRow = convertRowIndexToModel(viewRows[index]);
+			if (modelRow < 0 || modelRow >= projection.size())
+				return;
+			resourceIds[index] = workspaceResourceId(projection.keyAt(modelRow));
+			if (resourceIds[index] <= 0L)
+				return;
+		}
+		ws.selectedResourceIds = resourceIds;
+		ws.stableResourceSelectionPresent = true;
+		ws.headerColumnSelectionActive = isHeaderColumnSelectionActive();
+		ws.rowHeaderSelectionActive = isRowHeaderSelectionActive();
+	}
+
+	private void captureStableResourceScrollAnchor(Workspace ws, Point viewPosition) {
+		if (viewPosition == null || !(getModel() instanceof SpreadSheetModel model)
+				|| model.getRowMultiple() != 1 || getCache() == null)
+			return;
+		int viewRow = rowAtPoint(new Point(0, viewPosition.y));
+		if (viewRow < 0)
+			return;
+		int modelRow = convertRowIndexToModel(viewRow);
+		RevisionedProjectionIndex projection = getCache().getVisibleNodes().getProjectionIndex();
+		if (modelRow < 0 || modelRow >= projection.size())
+			return;
+		long resourceId = workspaceResourceId(projection.keyAt(modelRow));
+		if (resourceId <= 0L)
+			return;
+		Rectangle rowBounds = getCellRect(viewRow, 0, true);
+		ws.scrollAnchorResourceId = resourceId;
+		ws.scrollAnchorResourceOffset = Math.max(0, viewPosition.y - rowBounds.y);
+		ws.stableResourceScrollAnchorPresent = true;
+	}
+
+	private static long workspaceResourceId(ProjectionRowKey key) {
+		if (!(key instanceof ProjectionRowKey.SyntheticRow syntheticRow))
+			return -1L;
+		Object implementation = syntheticRow.node().getImpl();
+		return implementation instanceof Resource resource ? resource.getUniqueId() : -1L;
 	}
 
 	private void captureStableTaskSelection(Workspace ws) {
@@ -2251,6 +2361,11 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		long scrollAnchorTaskId;
 		int scrollAnchorOccurrence;
 		int scrollAnchorOffset;
+		boolean stableResourceSelectionPresent;
+		long[] selectedResourceIds;
+		boolean stableResourceScrollAnchorPresent;
+		long scrollAnchorResourceId;
+		int scrollAnchorResourceOffset;
 
 		boolean hasValidStableTaskSelection() {
 			if (workspaceVersion != 2 || !stableTaskSelectionPresent || selectedProjectIds == null
@@ -2270,6 +2385,61 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return workspaceVersion == 2 && stableScrollAnchorPresent
 					&& scrollAnchorProjectId > 0L && scrollAnchorTaskId > 0L
 					&& scrollAnchorOccurrence >= 0 && scrollAnchorOffset >= 0;
+		}
+
+		boolean hasValidStableResourceSelection() {
+			if (workspaceVersion != 2 || !stableResourceSelectionPresent || selectedResourceIds == null)
+				return false;
+			for (long resourceId : selectedResourceIds) {
+				if (resourceId <= 0L)
+					return false;
+			}
+			return true;
+		}
+
+		boolean hasValidStableResourceScrollAnchor() {
+			return workspaceVersion == 2 && stableResourceScrollAnchorPresent
+					&& scrollAnchorResourceId > 0L && scrollAnchorResourceOffset >= 0;
+		}
+
+		public boolean isStableResourceSelectionPresent() {
+			return stableResourceSelectionPresent;
+		}
+
+		public void setStableResourceSelectionPresent(boolean present) {
+			stableResourceSelectionPresent = present;
+		}
+
+		public long[] getSelectedResourceIds() {
+			return selectedResourceIds == null ? null : selectedResourceIds.clone();
+		}
+
+		public void setSelectedResourceIds(long[] selectedResourceIds) {
+			this.selectedResourceIds = selectedResourceIds == null ? null : selectedResourceIds.clone();
+		}
+
+		public boolean isStableResourceScrollAnchorPresent() {
+			return stableResourceScrollAnchorPresent;
+		}
+
+		public void setStableResourceScrollAnchorPresent(boolean present) {
+			stableResourceScrollAnchorPresent = present;
+		}
+
+		public long getScrollAnchorResourceId() {
+			return scrollAnchorResourceId;
+		}
+
+		public void setScrollAnchorResourceId(long value) {
+			scrollAnchorResourceId = value;
+		}
+
+		public int getScrollAnchorResourceOffset() {
+			return scrollAnchorResourceOffset;
+		}
+
+		public void setScrollAnchorResourceOffset(int value) {
+			scrollAnchorResourceOffset = value;
 		}
 
 		public int getWorkspaceVersion() {
