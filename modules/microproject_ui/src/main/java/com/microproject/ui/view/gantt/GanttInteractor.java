@@ -146,6 +146,8 @@ public class GanttInteractor extends GraphInteractor{
 	 * measured in dates.
 	 */
 	private double dragStartTime = Double.NaN;
+	private int barPressScreenX;
+	private boolean horizontalBarDrag;
 	private Popup dragFeedbackPopup;
 	private String dragFeedbackText;
 	private boolean panning;
@@ -241,6 +243,10 @@ public class GanttInteractor extends GraphInteractor{
     private NodeSelectionIntervalConsumer nodeSelectionIntervalConsumer=new NodeSelectionIntervalConsumer();
 
 	public void mousePressed(MouseEvent e) {
+		if (SwingUtilities.isLeftMouseButton(e)) {
+			barPressScreenX = e.getXOnScreen();
+			horizontalBarDrag = false;
+		}
     	if (isReadOnly()) {
 			// Read-only applies to bar editing, not to inspecting a task.  Keep
 			// Task Information available for imported/read-only projects.
@@ -335,9 +341,28 @@ public class GanttInteractor extends GraphInteractor{
     		e.consume();
     		return;
     	}
+		if (SwingUtilities.isLeftMouseButton(e) && !horizontalBarDrag && isPotentialBarLink()
+			&& Math.abs((long) e.getXOnScreen() - barPressScreenX) >= dragThresholdPixels()) {
+			horizontalBarDrag = true;
+			// Vertical-only events may have throttled scrolling. The first
+			// genuine horizontal move should take effect at the edge immediately.
+			resetDragAutoScrollThrottle();
+		}
      super.mouseDragged(e);
      updateDragFeedback(e);
     }
+
+	@Override
+	protected boolean allowsHorizontalDragAutoScroll() {
+		// Anchor the time axis during a near-edge vertical link gesture. Scrolling
+		// changes local x by itself; only motion of the native pointer sets intent.
+		return horizontalBarDrag || !isPotentialBarLink();
+	}
+
+	private boolean isPotentialBarLink() {
+		return (state.isBarEdit() || state == LINK_CREATION) && selected instanceof GraphicNode node
+			&& node.isLinkable() && node.getNode().getImpl() instanceof HasDependencies;
+	}
 
     public void mouseReleased(MouseEvent e) {
 		if (e.isPopupTrigger() || wasPopupTriggeredOnPress()) {
