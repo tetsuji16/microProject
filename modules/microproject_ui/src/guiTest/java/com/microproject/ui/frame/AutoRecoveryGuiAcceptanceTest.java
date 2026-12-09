@@ -18,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.AbstractPreferences;
 import java.util.prefs.Preferences;
@@ -26,10 +28,14 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.exchange.LocalFileImporter;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.job.Job;
+import com.microproject.job.JobRunnable;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
@@ -54,8 +60,9 @@ class AutoRecoveryGuiAcceptanceTest {
 			"GUI tests must not read or write recovery data in the user's profile");
 	}
 
-	@Test
-	void recoversSnapshotAndSavesTheRecoveredDocument() throws Exception {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void recoversSnapshotAndSavesTheRecoveredDocument(boolean rebuild) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Path source = Path.of("../../samples/Commercial construction project plan2.pod").toAbsolutePath().normalize();
 		LocalFileImporter importer = new LocalFileImporter();
@@ -68,7 +75,11 @@ class AutoRecoveryGuiAcceptanceTest {
 		AutoRecoveryStore store = new AutoRecoveryStore(temp.resolve("recovery"));
 		Preferences prefs = new MemoryPreferences();
 		prefs.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, true);
-		ProjectFactory factory = ProjectFactory.getInstance();
+		ProjectFactory previousFactory = ProjectFactory.getInstance();
+		var factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
+		factoryField.setAccessible(true);
+		ProjectFactory factory = ProjectFactory.createInstance();
+		factoryField.set(null, factory);
 		var previousJobQueue = SessionFactory.getInstance().getJobQueue();
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		MainRibbonFrame[] window = new MainRibbonFrame[1];
@@ -97,9 +108,7 @@ class AutoRecoveryGuiAcceptanceTest {
 			editName(robot, sheet, row, column, "Recovered Task");
 			GuiAcceptanceSupport.await(() -> onEdt(() -> "Recovered Task".equals(task.getName())), "edit did not commit");
 			assertEquals("Recovered Task", renderedName(sheet, row, column));
-			var field = GraphicManager.class.getDeclaredField("autoRecoveryManager");
-			field.setAccessible(true);
-			AutoRecoveryManager recovery = (AutoRecoveryManager) field.get(manager[0]);
+			AutoRecoveryManager recovery = recovery(manager[0]);
 			SwingUtilities.invokeAndWait(recovery::saveDirtyProjects);
 			GuiAcceptanceSupport.await(() -> { try { return !store.listRecoverable().isEmpty(); } catch (Exception ex) { throw new RuntimeException(ex); } }, "recovery snapshot not published");
 			SwingUtilities.invokeAndWait(() -> { manager[0].cleanUp(); window[0].dispose(); });
@@ -135,7 +144,24 @@ class AutoRecoveryGuiAcceptanceTest {
 			Project recovered = onEdt(recoveredFrame::getProject);
 			assertEquals(file.toString(), recovered.getFileName());
 			assertTrue(recovered.isGroupDirty());
-			SpreadSheet recoveredSheet = onEdt(() -> recoveredFrame.getGanttView().getSpreadSheet());
+			AutoRecoveryStore.Entry accepted = store.listRecoverable().getFirst();
+			assertLeased(store, accepted);
+			if (rebuild) {
+				// This is the same Workspace rebuild invoked by Language Apply;
+				// no preference mutation is needed for this regression test.
+				GraphicManager previous = manager[0];
+				AutoRecoveryManager retained = recovery(previous);
+				manager[0] = rebuildWhileRecoveryWaitsForOldQueue(previous, retained, store, accepted);
+				assertNotSame(previous, manager[0]);
+				assertSame(window[0], manager[0].getContainer());
+				assertSame(retained, recovery(manager[0]), "workspace rebuild lost the recovery lifetime");
+				GuiAcceptanceSupport.await(() -> onEdt(() -> manager[0].getFrameForProject(recovered) != null),
+					"workspace did not restore the exact recovered project");
+				assertSame(recovered, onEdt(() -> manager[0].getFrameForProject(recovered).getProject()));
+				assertLeased(store, accepted);
+			}
+			DocumentFrame editFrame = onEdt(() -> manager[0].getFrameForProject(recovered));
+			SpreadSheet recoveredSheet = onEdt(() -> editFrame.getGanttView().getSpreadSheet());
 			GuiAcceptanceSupport.await(() -> onEdt(() -> recoveredSheet.isShowing() && recoveredSheet.getRowCount() > 0), "recovered Gantt missing");
 			int recoveredRow = onEdt(() -> firstTaskRow(recoveredSheet));
 			int recoveredColumn = onEdt(() -> nameColumn(recoveredSheet));
@@ -154,13 +180,73 @@ class AutoRecoveryGuiAcceptanceTest {
 			Project reloaded;
 			try (var in = Files.newInputStream(file)) { reloaded = new MpoFileImporter().loadProject(in); }
 			assertTrue(reloaded.getTaskList().stream().anyMatch(item -> "Final Task".equals(item.getName())));
+			GuiAcceptanceSupport.await(() -> {
+				try { return store.listRecoverable().isEmpty(); }
+				catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+			}, "the precisely saved generation will be offered again by the next process");
 		} finally {
 			try {
 				SwingUtilities.invokeAndWait(() -> { if (manager[0] != null) manager[0].cleanUp(); if (window[0] != null) window[0].dispose(); });
 			} finally {
 				SessionFactory.getInstance().setJobQueue(previousJobQueue);
-			UiDispatch.setDispatcher(null);
+				UiDispatch.setDispatcher(null);
+				factoryField.set(null, previousFactory);
 			}
+		}
+	}
+
+	private static GraphicManager rebuildWhileRecoveryWaitsForOldQueue(GraphicManager previous,
+			AutoRecoveryManager retained, AutoRecoveryStore store, AutoRecoveryStore.Entry accepted) throws Exception {
+		var oldQueue = previous.getJobQueue();
+		var entered = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		Job blocker = new Job(oldQueue, "recovery rebuild test blocker", "Blocking old queue", false);
+		blocker.setDaemon(true);
+		blocker.addRunnable(new JobRunnable("Hold only the isolated test queue") {
+			@Override public Object run() throws Exception {
+				entered.countDown();
+				assertTrue(release.await(40, TimeUnit.SECONDS), "isolated blocker timed out waiting for test release");
+				return null;
+			}
+		});
+		GraphicManager replacement;
+		try {
+			SwingUtilities.invokeAndWait(() -> oldQueue.schedule(blocker));
+			assertTrue(entered.await(10, TimeUnit.SECONDS), "old native queue blocker did not start");
+			SwingUtilities.invokeAndWait(retained::saveDirtyProjects);
+			GuiAcceptanceSupport.await(() -> Thread.getAllStackTraces().entrySet().stream().anyMatch(stack ->
+				stack.getKey().getName().equals("saveProject_scheduler") &&
+					java.util.Arrays.stream(stack.getValue()).anyMatch(frame -> frame.getMethodName().equals("tryBeginCriticalSection"))),
+				"recovery admission did not reach the blocked old queue");
+			StartupFactory startup = new StartupFactory() { };
+			var rebuild = new FutureTask<GraphicManager>(() -> startup.restart(previous));
+			SwingUtilities.invokeLater(rebuild);
+			replacement = rebuild.get(18, TimeUnit.SECONDS);
+			assertEquals(1L, release.getCount(), "EDT rebuild must finish while the old queue is still blocked");
+		} finally {
+			release.countDown();
+		}
+		GuiAcceptanceSupport.await(() -> !oldQueue.hasExecutingJobs(), "old admissions did not finish after rebuild");
+		assertEquals(java.util.List.of(accepted), store.listRecoverable(), "the canceled old queue must not publish new recovery data");
+		// The same recovery lifetime must still be able to claim and autosave
+		// this dirty native document using only the replacement job queue.
+		SwingUtilities.invokeAndWait(retained::saveDirtyProjects);
+		GuiAcceptanceSupport.await(() -> {
+			try { return store.listRecoverable().stream().anyMatch(entry -> !entry.equals(accepted)); }
+			catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+		}, "old admission left its claim behind or the new queue is not bound");
+		return replacement;
+	}
+
+	private static AutoRecoveryManager recovery(GraphicManager manager) throws Exception {
+		var field = GraphicManager.class.getDeclaredField("autoRecoveryManager");
+		field.setAccessible(true);
+		return (AutoRecoveryManager) field.get(manager);
+	}
+
+	private static void assertLeased(AutoRecoveryStore store, AutoRecoveryStore.Entry accepted) throws Exception {
+		try (var competitor = store.tryOffer(accepted)) {
+			assertNull(competitor, "opening a recovery must hold its exact lease until saving or accepting close");
 		}
 	}
 

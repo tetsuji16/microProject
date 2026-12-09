@@ -305,18 +305,44 @@ public final class AutoRecoveryStore {
 		}
 		/** Consume only the generation actually presented; a replacement stays eligible. */
 		public void complete() throws IOException {
+			complete(false);
+		}
+
+		/**
+		 * Retires a verified recovered generation after its document was saved
+		 * or explicitly closed. Only an unshared UUID generation is deleted.
+		 * A fixed-name snapshot may already contain a compatibility writer's
+		 * newer bytes even though the matching old manifest has not changed.
+		 */
+		public void retireRecoveredGeneration() throws IOException {
+			complete(true);
+		}
+
+		private synchronized void complete(boolean retire) throws IOException {
+			if (!lock.isValid()) throw new IOException("Recovery lease is not held");
 			withLock(() -> {
 				ReadResult current = read(candidate.metadata());
-				if (candidate.equals(current.entry())) {
-					Properties properties = new Properties();
-					try (InputStream input = Files.newInputStream(candidate.metadata())) { properties.load(input); }
-					properties.setProperty("discarded", Boolean.TRUE.toString());
-					writeMetadataAtomically(candidate.metadata(), candidate.projectId(), properties);
+				if (!candidate.equals(current.entry())) return null;
+				Path snapshot = candidate.snapshot();
+				long id = candidate.projectId();
+				if (retire && !snapshot.equals(snapshotFile(id, isMpoSnapshot(snapshot)))
+						&& candidate.metadata().equals(metadataPathForSnapshot(id, snapshot))
+						&& !hasOtherReference(candidate.metadata(), snapshot)) {
+					Files.delete(candidate.metadata());
+					Files.deleteIfExists(snapshot);
+					return null;
 				}
+				// Fixed names, legacy aliases and possibly shared snapshots keep
+				// their bytes; only this exact presented manifest is consumed.
+				Properties properties = new Properties();
+				try (InputStream input = Files.newInputStream(candidate.metadata())) { properties.load(input); }
+				properties.setProperty("discarded", Boolean.TRUE.toString());
+				writeMetadataAtomically(candidate.metadata(), candidate.projectId(), properties);
 				return null;
 			});
 		}
-		@Override public void close() throws IOException { try { lock.close(); } finally { channel.close(); } }
+
+		@Override public synchronized void close() throws IOException { try { lock.close(); } finally { channel.close(); } }
 	}
 
 	/** Returns null when the generation has changed or another process is presenting it. */
