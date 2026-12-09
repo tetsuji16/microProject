@@ -32,14 +32,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.ActionEvent;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.frame.workspace.FrameHolder;
@@ -47,7 +51,14 @@ import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.document.ObjectEvent;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.SubProj;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
+import com.microproject.util.OpenProjectFileIdentity;
 
 import sun.misc.Unsafe;
 
@@ -185,11 +196,17 @@ class GraphicManagerLinkRouteTest {
 	}
 
 	@Test
-	void frameManagerFindsOpenDocumentByCanonicalProjectFileIdentity() throws Exception {
+	void frameManagerFindsOpenDocumentByCapturedProjectFileIdentity(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+		var original = java.nio.file.Files.createFile(directory.resolve("shared.mpp"));
+		var renamed = java.nio.file.Files.createFile(directory.resolve("other.mpp"));
 		Project project = allocateWithoutConstructor(Project.class);
 		Field fileName = Project.class.getDeclaredField("fileName");
 		fileName.setAccessible(true);
-		fileName.set(project, "C:\\Plans\\Shared.mpp");
+		fileName.set(project, original.toString());
+		project.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(original.toString()));
+		// A separately maintained display or linked filename must not retarget this frame.
+		fileName.set(project, renamed.toString());
 		TestDocumentFrame documentFrame = allocateWithoutConstructor(TestDocumentFrame.class);
 		documentFrame.setProjectForTest(project);
 		com.microproject.ui.frame.workspace.FrameManager frameManager =
@@ -205,8 +222,10 @@ class GraphicManagerLinkRouteTest {
 				});
 
 		assertEquals(List.of(documentFrame), frameManager.getDocumentFrames());
-		assertSame(documentFrame, frameManager.findFrameForProjectFile("c:/plans/./shared.mpp"));
-		assertNull(frameManager.findFrameForProjectFile("C:/Plans/Other.mpp"));
+		assertSame(documentFrame, frameManager.findFrameForProjectFile(directory.resolve("./shared.mpp").toString()));
+		assertNull(frameManager.findFrameForProjectFile(renamed.toString()));
+		java.nio.file.Files.delete(original);
+		assertNull(frameManager.findFrameForProjectFile(original.toString()));
 		assertNull(frameManager.findFrameForProjectFile("  "));
 	}
 
@@ -425,6 +444,95 @@ class GraphicManagerLinkRouteTest {
 		assertTrue(graphicManager.activateSubproject(reference));
 		assertEquals(List.of(child), addedProjects);
 		assertEquals(List.of(childFrame), selectedFrames);
+	}
+
+	@Test
+	void openLinkedDocumentAuthorizesOwningMasterPathBeforeAnyIndependentFrameLookup(@TempDir Path directory)
+			throws Exception {
+		Path linked = Files.writeString(directory.resolve("local-linked.mpo"), "untouched fixture");
+		Path owningPath = Files.createDirectory(directory.resolve("owning master")).resolve("master.mpo");
+		Project owner = linkedRouteProject("Owner", owningPath);
+		Project active = linkedRouteProject("Other window", directory.resolve("active.mpo"));
+		Project external = linkedRouteProject("Independent child", linked);
+		DefaultSubProj reference = new DefaultSubProj(owner, 0L);
+		reference.setSubprojectFile(linked.toString());
+
+		TestDocumentFrame activeFrame = allocateWithoutConstructor(TestDocumentFrame.class);
+		TestDocumentFrame existingFrame = allocateWithoutConstructor(TestDocumentFrame.class);
+		activeFrame.setProjectForTest(active);
+		activeFrame.setSelectedImpl(reference);
+		existingFrame.setProjectForTest(external);
+		OpenProjectFileIdentity verified = OpenProjectFileIdentity.capture(linked.toString());
+		List<OpenProjectFileIdentity> lookups = new ArrayList<>();
+		List<DocumentFrame> activated = new ArrayList<>();
+		GraphicManager manager = new GraphicManager(new JPanel()) {
+			@Override public DocumentFrame getCurrentFrame() { return activeFrame; }
+			@Override protected void setCurrentFrame(DocumentFrame frame) { activated.add(frame); }
+		};
+		FrameManager frameManager = (FrameManager)java.lang.reflect.Proxy.newProxyInstance(
+			getClass().getClassLoader(), new Class<?>[] { FrameManager.class }, (proxy, method, args) -> {
+				if (method.getName().equals("findFrameForProjectIdentity")) {
+					lookups.add((OpenProjectFileIdentity)args[0]);
+					return existingFrame;
+				}
+				return null;
+			});
+		manager.setFrameManager(frameManager);
+		var consent = new LinkedOpenConsent();
+		boolean client = Environment.isClientSide(), batch = Environment.isBatchMode();
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(consent);
+		try {
+			var action = manager.new OpenSubprojectAction();
+			var click = new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "open");
+			action.actionPerformed(click);
+			assertEquals(1, consent.prompts, "use the owning master folder, not the active window folder");
+			assertTrue(lookups.isEmpty(), "a declined path never reaches a lookup");
+			assertTrue(activated.isEmpty());
+
+			reference.setSubprojectFile("//unverified/placeholder/child.mpo");
+			action.actionPerformed(click);
+			assertEquals(1, consent.prompts, "UNC is rejected, not offered as a confirmation");
+			assertEquals(SubProj.LoadStatus.UNAVAILABLE, reference.getLoadStatus());
+			assertTrue(lookups.isEmpty(), "a refused UNC spelling never reaches a lookup");
+			assertTrue(activated.isEmpty());
+
+			reference.setSubprojectFile(linked.toString());
+			consent.response = Alert.YES_OPTION;
+			action.actionPerformed(click);
+			assertEquals(2, consent.prompts);
+			assertEquals(List.of(verified), lookups);
+			assertEquals(List.of(existingFrame), activated);
+			assertNull(reference.getSubproject(), "Open activates an independent view, not a new attachment");
+			assertEquals("untouched fixture", Files.readString(linked));
+		} finally {
+			Alert.setPresenter(null);
+			Environment.setClientSide(client);
+			Environment.setBatchMode(batch);
+			manager.cleanUp();
+		}
+	}
+
+	private static Project linkedRouteProject(String name, Path path) {
+		var undo = new DataFactoryUndoController();
+		Project p = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		p.setLocal(true);
+		p.setName(name);
+		p.setFileName(path.toString());
+		return p;
+	}
+
+	private static final class LinkedOpenConsent implements AlertPresenter {
+		private int response = Alert.NO_OPTION;
+		private int prompts;
+		@Override public int confirmYesNo(Object message) { prompts++; return response; }
+		@Override public int confirm(Object message) { return response; }
+		@Override public boolean okCancel(Object message) { return false; }
+		@Override public void warn(Object message, Object parent) { }
+		@Override public void error(Object message, Object parent) { }
+		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
+		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 
 	private static <T> T allocateWithoutConstructor(Class<T> type) throws Exception {

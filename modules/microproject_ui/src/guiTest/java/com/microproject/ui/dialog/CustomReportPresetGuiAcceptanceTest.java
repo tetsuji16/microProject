@@ -8,6 +8,7 @@ package com.microproject.ui.dialog;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.LocalFileImporter;
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -91,7 +93,7 @@ class CustomReportPresetGuiAcceptanceTest {
 	}
 
 	@Test
-	void robotSavesStablePresetAndUnknownFilterKeepsPriorPreview() throws Exception {
+	void robotSavesStablePresetAcrossMpoReopenAndUnknownFilterKeepsPriorPreview() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		Robot robot = new GuiRobot();
 		Project project = fixture();
@@ -131,10 +133,28 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertEquals(legacyPreset("Late", "Status"), project.getCustomReportPresets().get(PRESET),
 			"an explicit save under a new name must not edit the loaded legacy preset");
 		SwingUtilities.invokeAndWait(dialog::dispose);
-		open(project);
+
+		Path archive = projects.resolve("report-presets.mpo");
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(archive.toString());
+		writer.exportFile();
+		byte[] original = Files.readAllBytes(archive);
+		MpoFileImporter reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(archive.toString());
+		reader.importFile();
+		Project reopened = reader.getProject();
+		assertNotSame(project, reopened, "reopening must use the archived project, not the existing instance");
+		Map<String, String> persisted = Map.of(PRESET, legacyPreset("Late", "Status"), "Unsupported", badPreset, "a", encoded);
+		assertEquals(persisted, reopened.getCustomReportPresets());
+
+		open(reopened);
 		selectPreset(robot, "a");
 		click(robot, dialog, "report.load");
 		assertOverdueGroups();
+		assertEquals(persisted, reopened.getCustomReportPresets(), "loading a preset must not rewrite it");
+		assertArrayEquals(original, Files.readAllBytes(archive), "reopening and loading a preset must not rewrite the MPO");
 	}
 
 	private static String getSavedPreset(Project project) {

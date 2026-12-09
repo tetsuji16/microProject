@@ -42,14 +42,20 @@ public @interface GuiJourney {
 		KEYBOARD_SHORTCUT,
 		/** Typing into a spreadsheet cell and committing the edit. */
 		CELL_EDIT,
+		/** Plain arrow keys move the active spreadsheet cell without editing it. */
+		CELL_NAVIGATION,
 		/** Mouse drag on the Gantt chart. */
 		GANTT_DRAG,
 		/** Mouse drag on a PERT box or its edge. */
 		PERT_DRAG,
+		/** Shared Ctrl-click and keyboard multiselection of Network Diagram boxes followed by Align. */
+		NETWORK_BOX_MULTI_ALIGN,
 		/** Mouse drag on a task table row header. */
 		TASK_ROW_DRAG,
 		/** Mouse wheel scrolling or zooming over the synchronized Gantt view. */
 		GANTT_WHEEL,
+		/** Vertical resource handover in the Team Planner without a date drag. */
+		TEAM_PLANNER_VERTICAL_DRAG,
 		/** Mouse click on a task row to change the active selection. */
 		TASK_ROW_CLICK,
 		/** Right-click context menu command. */
@@ -60,6 +66,8 @@ public @interface GuiJourney {
 		HEADER_DOUBLE_CLICK,
 		/** Opening a modal dialog and closing it with OK or Cancel. */
 		DIALOG,
+		/** Mouse focus return from a nested modal into its modeless owner, then keyboard dismissal. */
+		NESTED_MODAL_OWNER_HANDOFF,
 		/** Native or Swing file chooser for open and save. */
 		FILE_CHOOSER,
 		/** Window shell operations such as caption drag and close. */

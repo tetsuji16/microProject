@@ -47,6 +47,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private static final double AMBER_SLOPE = 0.55D;
 	enum Zone { GREEN, AMBER, RED }
 	private final Project project;
+	private final boolean recordProjectHistory;
 	private final List<CriticalChainBufferHistory.Point> history = new ArrayList<>();
 	private CriticalChainService.Analysis analysis;
 	private boolean enabled;
@@ -54,9 +55,18 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private Consumer<UUID> selectionListener = ignored -> { };
 
 	public CriticalChainBufferChartPanel(Project project) {
+		this(project, true);
+	}
+
+	/** A tentative chart can read recorded points but never change the project’s history. */
+	public static CriticalChainBufferChartPanel createPreview(Project project) {
+		return new CriticalChainBufferChartPanel(project, false);
+	}
+
+	private CriticalChainBufferChartPanel(Project project, boolean recordProjectHistory) {
 		this.project = project;
-		CriticalChainBufferHistory saved = project == null ? null : project.findTransientDocumentState(CriticalChainBufferHistory.class);
-		if (saved != null) history.addAll(saved.points());
+		this.recordProjectHistory = recordProjectHistory;
+		loadRecordedPoints();
 		setBackground(backgroundColor());
 		ThemeManager.bindToComponent(this, () -> { setBackground(backgroundColor()); repaint(); });
 		setPreferredSize(new Dimension(620, 420));
@@ -120,13 +130,17 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 
 	/** Reloads active observations after a model mutation or Undo/Redo. */
 	public void reloadHistory() {
+		loadRecordedPoints();
+		if (selectedPoint() == null) selectedObservationId = null;
+		selectionListener.accept(selectedObservationId);
+		repaint();
+	}
+
+	private void loadRecordedPoints() {
 		history.clear();
 		CriticalChainBufferHistory saved = project == null ? null
 			: project.findTransientDocumentState(CriticalChainBufferHistory.class);
 		if (saved != null) history.addAll(saved.points());
-		if (selectedPoint() == null) selectedObservationId = null;
-		selectionListener.accept(selectedObservationId);
-		repaint();
 	}
 
 	/** Number of active observations currently available to normal views. */
@@ -135,9 +149,21 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	/** Updates the current point and retains distinct observations made during this dialog session. */
 	public void setAnalysis(CriticalChainService.Analysis analysis, boolean enabled) {
 		this.analysis = analysis;
-		if (!enabled && this.enabled) clearHistory();
+		boolean hasAnalysis = enabled && analysis != null;
+		if (recordProjectHistory) {
+			if (!enabled && this.enabled) clearHistory();
+		} else if (hasAnalysis) {
+			// Replace the prior tentative point; recorded observations are read-only here.
+			loadRecordedPoints();
+		} else {
+			history.clear();
+		}
 		this.enabled = enabled;
-		if (enabled && analysis != null) addObservation(pointFor(project, analysis.projectBuffer()));
+		if (hasAnalysis) addObservation(pointFor(project, analysis.projectBuffer()));
+		if (!recordProjectHistory && selectedObservationId != null && selectedPoint() == null) {
+			selectedObservationId = null;
+			selectionListener.accept(null);
+		}
 		repaint();
 	}
 
@@ -311,9 +337,9 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 
 	private void addObservation(CriticalChainBufferHistory.Point point) {
 		if (!history.isEmpty() && history.get(history.size() - 1).sameObservation(point)) return;
-		if (history.size() == MAX_HISTORY) history.remove(0);
+		if (recordProjectHistory && history.size() == MAX_HISTORY) history.remove(0);
 		history.add(point);
-		if (project != null) {
+		if (recordProjectHistory && project != null) {
 			CriticalChainBufferHistory saved = project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class, CriticalChainBufferHistory::new);
 			saved.add(point);
 		}
@@ -321,7 +347,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 
 	private void clearHistory() {
 		history.clear();
-		if (project != null) project.removeTransientDocumentState(CriticalChainBufferHistory.class);
+		if (recordProjectHistory && project != null) project.removeTransientDocumentState(CriticalChainBufferHistory.class);
 	}
 
 	private static int xFor(double percent, int width) { return LEFT + (int) Math.round(clamp(percent) * width / 100D); }

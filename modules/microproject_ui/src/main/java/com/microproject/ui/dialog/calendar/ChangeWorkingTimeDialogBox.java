@@ -80,7 +80,6 @@ import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Settings;
-import com.microproject.options.CalendarOption;
 import com.microproject.model.calendar.CalendarExceptionImporter;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.DayDescriptor;
@@ -866,20 +865,11 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 	    options = new JButton(Messages.getString("ChangeWorkingTimeDialogBox.Options")); //$NON-NLS-1$
 		FlatUiSupport.styleDialogButton(options, false);
-	    options.addActionListener(new ActionListener(){
-			    public void actionPerformed(ActionEvent e){
-			    	CalendarOption option = project.getCalendarOption();
-			    	if (option == null)
-			    		option = CalendarOption.getInstance();
-			    	CalendarDialogBox dialog = CalendarDialogBox.getInstance((Frame) ChangeWorkingTimeDialogBox.this.getOwner(),option);
-			    	if (dialog.doModal()) {
-			    		option = CalendarOption.getNewInstance();
-			    		dialog.getForm().copyToOption(option);
-			    		CalendarOption.setInstance(option);
-			    		project.setCalendarOption(option);
-			    	}
-			 }
-		 });
+	    Frame optionsOwner = (Frame) getOwner();
+	    GraphicManager optionsManager = GraphicManager.getInstance(optionsOwner);
+	    options.addActionListener(event -> {
+			if (optionsManager != null) optionsManager.editCalendarOptions(optionsOwner, project);
+		});
 		importNonWorkingDays = new JButton(Messages.getString("ChangeWorkingTimeDialogBox.ImportNonWorkingDays")); //$NON-NLS-1$
 		FlatUiSupport.styleDialogButton(newCalendar, false);
 		FlatUiSupport.styleDialogButton(importNonWorkingDays, false);

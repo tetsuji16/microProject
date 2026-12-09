@@ -46,6 +46,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.TreeMap;
 import java.util.logging.Logger;
 import java.util.function.Predicate;
@@ -152,9 +153,11 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.util.UiDispatch;
 
 /**
@@ -319,10 +322,29 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true);
 	}
 
+	/** Internal assignment graph callbacks take their caller's dirtiness/Undo ownership. */
+	public <T, E extends Exception> T runAtomicAssignmentGraphCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult,
+			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers) throws E {
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null);
+	}
+
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure) throws E {
+		try (var ownDirty = Task.beginIndependentAssignmentDirtyCheckpoint(this)) {
+			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted,
+				additionalManagers, atomicFailure, ownDirty);
+		}
+	}
+
+	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult,
+			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure,
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty) throws E {
 		java.util.Objects.requireNonNull(operation, "operation");
 		java.util.Objects.requireNonNull(changedResult, "changedResult");
 		java.util.Objects.requireNonNull(resultWhenEventsWereEmitted, "resultWhenEventsWereEmitted");
@@ -350,11 +372,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			result = operation.apply(() -> applied[0] = true);
 		} catch (RuntimeException | Error failure) {
 			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure);
+			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			throw failure;
 		} catch (Exception failure) {
 			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure);
+			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
 			throw typedFailure;
 		}
@@ -367,10 +389,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
 		} catch (RuntimeException | Error failure) {
 			// The operation already ran; publish its facts and release the barrier.
-			finishModelCommandFailure(mutation, initialPendingEvents, true, failure);
+			finishModelCommandFailure(mutation, initialPendingEvents, true, failure, ownDirty);
 			throw failure;
 		}
 		pending = commitEventBatch(mutation, changed);
+		if (changed && ownDirty != null) ownDirty.markApplied();
 		publishEventBatch(pending);
 		return result;
 	}
@@ -447,13 +470,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	private void finishModelCommandFailure(ProjectMutationState.Scope mutation, int initialPendingEvents,
-			boolean applied, Throwable failure) {
+			boolean applied, Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
 		try {
 			boolean hasFacts = pendingEventCount() > initialPendingEvents;
 			if (applied && !hasFacts)
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
 			if (applied || hasFacts) {
 				PendingEventBatch pending = commitEventBatch(mutation, true);
+				if (ownDirty != null) ownDirty.markApplied();
 				try {
 					publishEventBatch(pending);
 				} catch (Throwable publicationFailure) {
@@ -495,21 +519,39 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 
 	private Project(boolean local) {
+		this(local, null, null);
+	}
+
+	private Project(boolean local, CalendarOption.NewProjectDefaults newDefaults, DurationDefaults importedDefaults) {
 		super();
 		initSubprojectHandler();
 		hasKey =new HasKeyImpl(local,this);
 		setWorkCalendar(CalendarService.getInstance().getDefaultInstance());
 
-		start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+		if (importedDefaults != null) {
+			// Future File > New settings do not become part of an existing project's file data.
+			restoreImportedDurationDefaults(importedDefaults);
+			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
+		} else if (newDefaults == null) {
+			// Legacy constructors are unchanged.
+			start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+			calendarOption = CalendarOption.getDefaultInstance();
+			durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
+		} else {
+			start = newDefaults.applyClock(DateTime.midnightToday(), true);
+			calendarOption = newDefaults.calendar();
+			durationDefaults = newDefaults.durationDefaults();
+			defaultStartTime = newDefaults.startTime();
+			defaultFinishTime = newDefaults.finishTime();
+		}
 		start = getEffectiveWorkCalendar().adjustInsideCalendar(start,false);
 		end = start;
-		calendarOption = CalendarOption.getDefaultInstance();
-		durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
 	}
 
 
-	private Project(ResourcePool resourcePool,DataFactoryUndoController undo) {
-		this(resourcePool.isLocal());
+	private Project(ResourcePool resourcePool, DataFactoryUndoController undo,
+			CalendarOption.NewProjectDefaults newDefaults, DurationDefaults importedDefaults) {
+		this(resourcePool.isLocal(), newDefaults, importedDefaults);
 		this.resourcePool = resourcePool;
 		undoController=undo;
 	}
@@ -527,7 +569,22 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public static Project createProject(ResourcePool resourcePool,DataFactoryUndoController undo) {
-		Project project=new Project(resourcePool,undo);
+		return createProject(resourcePool, undo, null);
+	}
+
+	static Project createProject(ResourcePool resourcePool, DataFactoryUndoController undo,
+			CalendarOption.NewProjectDefaults newDefaults) {
+		return initializeProject(new Project(resourcePool, undo, newDefaults, null), undo);
+	}
+
+	/** Initializes file-backed projects from file defaults, rather than the desktop's New Project template. */
+	public static Project createImportedProject(ResourcePool resourcePool, DataFactoryUndoController undo,
+			DurationDefaults importedDefaults) {
+		return initializeProject(new Project(resourcePool, undo, null,
+			java.util.Objects.requireNonNull(importedDefaults)), undo);
+	}
+
+	private static Project initializeProject(Project project, DataFactoryUndoController undo) {
 		project.initializeProject();
 		project.setUndoController(undo); //undo not properly initialized in new Project(resourcePool,undo)
 		return project;
@@ -2830,9 +2887,52 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public final void markSaved() {
 		restoreDirtyState(new DirtyState(false, false));
 	}
+
+	/**
+	 * Acknowledges a completed save only while its short, non-mutating witness
+	 * still holds. Listener callbacks must not run under the mutation coordinator.
+	 */
+	public final boolean markSavedIfCurrent(java.util.function.BooleanSupplier isCurrent) {
+		java.util.Objects.requireNonNull(isCurrent, "isCurrent");
+		return ProjectMutationState.coordinated(() -> {
+			if (!isCurrent.getAsBoolean()) return false;
+			isDirty = false;
+			if (isGroupDirty) {
+				isGroupDirty = false;
+				long publication = dirtyPublicationRevision;
+				ProjectMutationState.publishAfterAllScopes(() -> {
+					if (publication == dirtyPublicationRevision && !isGroupDirty)
+						fireGroupDirtyChanged(this, true);
+				});
+			}
+			return true;
+		});
+	}
+
+	// Some legacy field commands signal dirtiness without opening a model-mutation scope.
+	private static final AtomicLongFieldUpdater<Project> DIRTY_PUBLICATION_REVISION =
+		AtomicLongFieldUpdater.newUpdater(Project.class, "dirtyPublicationRevision");
+	private transient volatile long dirtyPublicationRevision;
+
+	final long getDirtyPublicationRevision() {
+		return dirtyPublicationRevision;
+	}
+
+	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
+	final void markGroupDirtyAfterAssignmentValidation() {
+		boolean wasDirty = isGroupDirty;
+		isGroupDirty = true;
+		long revision = DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
+		if (!wasDirty) ProjectMutationState.publishAfterAllScopes(() -> {
+			if (revision == dirtyPublicationRevision && isGroupDirty)
+				fireGroupDirtyChanged(this, false);
+		});
+	}
+
 	public final void setGroupDirty(boolean isGroupDirty) {
 		boolean old=this.isGroupDirty;
 		this.isGroupDirty = isGroupDirty;
+		if (isGroupDirty) DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
 		if (old!=isGroupDirty){
 			fireGroupDirtyChanged(this, old);
 		}
@@ -2996,6 +3096,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		getExternalTaskManager().add(task);
 		task.markTaskAsNeedingRecalculation();
 	}
+	void collectExternalCloseInputs(Project other, List<ExternalTaskManager.CloseInput> inputs,
+			Map<Project, Map<Long, Task>> taskIndex) {
+		getExternalTaskManager().collectCloseInputs(this, other, inputs, taskIndex);
+		other.getExternalTaskManager().collectCloseInputs(other, this, inputs, taskIndex);
+	}
+
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
 		getExternalTaskManager().handleExternalTasks(project,opening, saving);
 		project.getExternalTaskManager().handleExternalTasks(this, opening,saving);
@@ -3332,7 +3438,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		this.netPresentValue = netPresentValue;
 	}
 
+	// A chooser filename is allowed to be an alias; never re-resolve it to identify the model already on screen.
+	private record OpenedFileBinding(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) { }
+	private transient volatile OpenedFileBinding openedFileBinding;
 	protected transient String fileName;
+
+	public OpenProjectFileIdentity getOpenedFileIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.identity();
+	}
+
+	public SelectedSidecarIdentity getOpenedSelectedSidecarIdentity() {
+		OpenedFileBinding binding = openedFileBinding;
+		return binding == null ? null : binding.selectedSidecar();
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity) {
+		setOpenedFileIdentity(identity, null);
+	}
+
+	public void setOpenedFileIdentity(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) {
+		this.openedFileBinding = identity == null ? null : new OpenedFileBinding(identity, selectedSidecar);
+	}
 	protected transient CollaborationSession collaborationSession;
 	protected transient WorkspaceSetting collaborationWorkspace;
 	public String getFileName(){
@@ -3450,13 +3577,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		private static final long serialVersionUID = 6909144693873463556L;
 		WorkspaceSetting spreadsheetWorkspace;
 		HashMap<String, String> fieldAliasMap = new HashMap<>();
+		// Frozen workspace payload for legacy files and sidecars; not used by printing.
 		PrintSettings printSettings;
 		CalendarOption calendarOption;
 
 	}
 	public transient SpreadSheetFieldArray fieldArray = null;
-	public transient PrintSettings printSettings = null;
-	public transient PrintSettings tmpSettings = null;
+	// Keep the imported value opaque for legacy workspace round trips only.
+	private transient PrintSettings legacyWorkspacePrintSettings;
 	public transient CalendarOption calendarOption = null;
 	// Persisted native projects carry these defaults in their MSPDI Project header.
 	// Keep the object transient so the frozen POD serialization descriptor is unchanged.
@@ -3499,14 +3627,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		this.durationDefaults = java.util.Objects.requireNonNull(durationDefaults, "durationDefaults");
 	}
 
-	public PrintSettings getPrintSettings(int context) {
-		return context==SavableToWorkspace.PERSIST?printSettings:tmpSettings;
+	/** Restores declared file units and keeps the activated compatibility converter source-owned. */
+	public final void restoreImportedDurationDefaults(DurationDefaults defaults) {
+		setDurationDefaults(defaults);
+		CalendarOption option = calendarOption == null ? CalendarOption.getNewInstance() : calendarOption.copy();
+		option.setCalendarHoursPerDay(defaults.minutesPerDay() / 60D);
+		option.setHoursPerWeek(defaults.minutesPerWeek() / 60D);
+		option.setDaysPerMonth(defaults.daysPerMonth());
+		calendarOption = option;
 	}
 
-	public void setPrintSettings(PrintSettings printSettings) {
-	this.printSettings = printSettings;
-		setGroupDirty(true);
-	}
 	public CalendarOption getCalendarOption() {
 		return calendarOption;
 	}
@@ -3538,27 +3668,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			time.get(java.util.Calendar.MINUTE), time.get(java.util.Calendar.SECOND));
 	}
 
-	public PrintSettings getTmpSettings() {
-		return tmpSettings;
-	}
-
-	public void setTmpSettings(PrintSettings tmpSettings) {
-		this.tmpSettings = tmpSettings;
-	}
-
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
 		if (ws.spreadsheetWorkspace != null) {
 			fieldArray=SpreadSheetFieldArray.restore(ws.spreadsheetWorkspace, getName(), context);
 		}
-		if (ws.printSettings!=null){
-			printSettings=ws.printSettings;
-			if (printSettings!=null){
-				printSettings.init();
-				tmpSettings=(PrintSettings)printSettings.clone();
-			}
-
-		}
+		if (ws.printSettings != null)
+			legacyWorkspacePrintSettings = ws.printSettings;
 
 		if (ws.fieldAliasMap != null)
 			FieldDictionary.setAliasMap(ws.fieldAliasMap);
@@ -3573,10 +3689,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (Environment.isClientSide()){
 			if (fieldArray != null)
 				ws.spreadsheetWorkspace = fieldArray.createWorkspace(context);
-			if (printSettings!=null){
-				ws.printSettings=printSettings;
-				printSettings.updateWorkspace();
-			}
+			ws.printSettings = legacyWorkspacePrintSettings;
 			if (calendarOption != null)
 				ws.calendarOption = calendarOption;
 		}

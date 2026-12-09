@@ -685,6 +685,110 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 	}
 
+	/** Physical history MPO open, CCPM Settings preview/change/Cancel, without applying anything. */
+	@Test
+	void physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "CCPM 標準システム導入 20タスク（履歴付き）.mpo");
+		Path openedPath = directory.resolve("ccpm-history.mpo");
+		Files.copy(sample, openedPath);
+		byte[] originalArchive = Files.readAllBytes(openedPath);
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		createWindow("microProject — CCPM existing history");
+		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+
+		activateWindowForRobot(robot, false);
+		clickBackstageOpenTile(robot);
+		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "File/Open did not expose the real Swing chooser");
+		Window chooser = visibleFileChooserDialog();
+		JTextField name = findFileChooserNameField(chooser);
+		click(robot, name);
+		GuiAcceptanceSupport.await(() -> isFocusOwnerOnEdt(name), "the real chooser filename box did not acquire focus");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		type(robot, openedPath.toString());
+		assertEquals(openedPath.toString(), textOnEdt(name), "Robot must type the real path into the chooser");
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(openedPath.toString()) != null,
+			"File/Open did not register the history sample");
+		Project loaded = manager.findFrameForProjectFile(openedPath.toString()).getProject();
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null && manager.getCurrentFrame().getProject() == loaded,
+			"the real opened document did not become active");
+		var originalHistory = loaded.findTransientDocumentState(CriticalChainBufferHistory.class);
+		assertNotNull(originalHistory);
+		var originalPoints = originalHistory.points();
+		var originalAudit = originalHistory.retractions();
+		assertEquals(4, originalPoints.size(), "use the distributed history sample rather than a generated empty project");
+		assertEquals(List.of(0D, 25D, 50D, 75D), originalPoints.stream().map(CriticalChainBufferHistory.Point::progressPercent).toList());
+		assertEquals(List.of(0D, 20D, 55D, 30D), originalPoints.stream().map(CriticalChainBufferHistory.Point::consumptionPercent).toList());
+		boolean initiallyDirty = loaded.needsSaving();
+		boolean canUndoBefore = loaded.getUndoController().canUndo();
+		boolean canRedoBefore = loaded.getUndoController().canRedo();
+		assertArrayEquals(originalArchive, Files.readAllBytes(openedPath), "Open must not rewrite the existing archive");
+
+		activateWindowForRobot(robot, false);
+		click(robot, findRibbonTab(window.getRibbonPanel(), "Project", "プロジェクト"));
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Project ribbon activation");
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, window.getRibbonPanel(), "RibbonCCPMSettings"));
+		GuiAcceptanceSupport.await(() -> visibleDialog(com.microproject.ui.dialog.ResourceLevelingDialogBox.class) != null,
+			"the actual Project > CCPM Settings dialog did not appear");
+		Window settings = visibleDialog(com.microproject.ui.dialog.ResourceLevelingDialogBox.class);
+		GuiAcceptanceSupport.await(settings::isActive, "Settings did not become an active modal");
+		var afterOpen = ccpmHistoryPoints(loaded);
+		AbstractButton apply = findButton(settings, UsabilityStrings.text("leveling.apply"));
+		GuiAcceptanceSupport.await(apply::isEnabled, "Settings must finish its initial candidate preview");
+
+		AbstractButton option = findButton(settings, UsabilityStrings.text("leveling.slackOnly"));
+		click(robot, option);
+		GuiAcceptanceSupport.await(() -> !apply.isEnabled(), "changing a visible option did not invalidate the candidate");
+		var afterChangingOption = ccpmHistoryPoints(loaded);
+		click(robot, findButton(settings, UsabilityStrings.text("leveling.preview")));
+		GuiAcceptanceSupport.await(apply::isEnabled, "clicking Preview did not create another candidate");
+		var afterPreview = ccpmHistoryPoints(loaded);
+		if ("ja".equals(java.util.Locale.getDefault().getLanguage())) {
+			click(robot, findButton(settings, UsabilityStrings.text("common.close")));
+		} else {
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		}
+		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "Close/Escape did not dismiss CCPM Settings without applying");
+		var afterCancel = ccpmHistoryPoints(loaded);
+		System.out.println("CCPM preview normal route: opened archive points=" + originalPoints.size() + "; settings-open=" + afterOpen.size()
+			+ "; change-option=" + afterChangingOption.size() + "; preview=" + afterPreview.size() + "; cancel=" + afterCancel.size()
+			+ "; dirty=" + initiallyDirty + "→" + loaded.needsSaving() + "; input bytes equal=" + java.util.Arrays.equals(originalArchive, Files.readAllBytes(openedPath)));
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(originalPoints, afterOpen, "opening Settings must not record a candidate point"),
+			() -> assertEquals(originalPoints, afterChangingOption, "invalidating a preview must not erase recorded points"),
+			() -> assertEquals(originalPoints, afterPreview, "another Preview must not persist its candidate point"),
+			() -> assertEquals(originalPoints, afterCancel, "Cancel must leave all original active observations untouched"),
+			() -> assertEquals(originalAudit, loaded.findTransientDocumentState(CriticalChainBufferHistory.class).retractions(), "Cancel must not change retraction audit"),
+			() -> assertEquals(initiallyDirty, loaded.needsSaving(), "preview and Cancel must preserve existing dirty state"),
+			() -> assertEquals(canUndoBefore, loaded.getUndoController().canUndo(), "preview and Cancel must not create Undo"),
+			() -> assertEquals(canRedoBefore, loaded.getUndoController().canRedo(), "preview and Cancel must not discard Redo"),
+			() -> assertArrayEquals(originalArchive, Files.readAllBytes(openedPath), "preview and Cancel must not alter the original file"));
+	}
+
+	private static void ccpmHistoryPress(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+	}
+
+	private static List<CriticalChainBufferHistory.Point> ccpmHistoryPoints(Project project) {
+		var current = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return current == null ? List.of() : current.points();
+	}
+
 	/** GUI-RIBBON-FILE-03: a persisted CCPM fever-chart history survives the physical File/Open route. */
 	@Test
 	void robotOpensCcpmHistorySampleFromTheFileRibbon() throws Exception {

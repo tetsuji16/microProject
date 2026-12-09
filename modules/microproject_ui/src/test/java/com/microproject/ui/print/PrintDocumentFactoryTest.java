@@ -98,11 +98,11 @@ class PrintDocumentFactoryTest {
 
 	private static final class TestDocument extends PrintDocument {
 		TestDocument() {
-			super(null, false, false, false, true);
+			super(false, false, false);
 		}
 
 		TestDocument(PrintService[] services, PrintService defaultService) {
-			super(null, false, false, false, true, services, defaultService);
+			super(false, false, false, services, defaultService);
 		}
 
 		@Override public void print() { }

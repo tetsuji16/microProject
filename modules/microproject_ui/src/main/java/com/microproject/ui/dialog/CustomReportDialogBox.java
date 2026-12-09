@@ -41,6 +41,8 @@ import java.util.Locale;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -119,6 +121,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		}
 	}
 	private final Project project;
+	private final Consumer<ReportModel> printReport;
 	private final List<Field> fields;
 	private final JList<Field> columns;
 	private final JComboBox<Filter> filter = new JComboBox<>(Filter.values());
@@ -142,7 +145,12 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private ReportModel reportModel;
 
 	public CustomReportDialogBox(Frame owner, Project project) {
+		this(owner, project, model -> new ReportPageable(new ReportPrintable(model), true).print());
+	}
+
+	CustomReportDialogBox(Frame owner, Project project, Consumer<ReportModel> printReport) {
 		super(owner, t("report.title"), false);
+		this.printReport = Objects.requireNonNull(printReport);
 		HelpUtil.addDocHelp(getRootPane(), "Custom_Reports");
 		getAccessibleContext().setAccessibleDescription(t("report.accessible"));
 		PopupDialogSupport.bindEscapeToDispose(this);
@@ -241,13 +249,15 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		return taskCount + " tasks  |  Cost: " + cost + "  |  Work: " + work;
 	}
 
-	private void generate() {
+	private ReportModel generate() {
 		List<Field> selected = columns.getSelectedValuesList();
 		if (selected.isEmpty()) {
+			reportModel = null;
 			previewModel.setDataVector(new Object[0][0], new Object[0]);
+			chartPreview.setChart(null);
 			showTablePreview();
 			summary.setText(t("report.blankPreview"));
-			return;
+			return null;
 		}
 		List<Task> tasks = filteredTasks(); Field sortField = (Field) sort.getSelectedItem();
 		if (sortField != null) tasks.sort(Comparator.comparing(task -> safeText(sortField, task), String.CASE_INSENSITIVE_ORDER));
@@ -281,8 +291,9 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		}
 		reportColumns.addAll(selected);
 		int[] widths = reportColumns.stream().mapToInt(field -> Math.max(60, field.getColumnWidth())).toArray();
-		reportModel = new ReportModel(t("report.title"), reportColumns, reportRows, widths,
+		ReportModel generated = new ReportModel(t("report.title"), reportColumns, reportRows, widths,
 			grouped ? 0 : -1, groupKeys, project.getName(), false, false, false);
+		reportModel = generated;
 		summary.setText(summaryText(tasks.size(), totalCost, totalWork, project.getDurationDefaults()));
 		if (selectedTemplate == ReportTemplate.CHART) {
 			chartPreview.setChart(createWorkChart(tasks));
@@ -293,6 +304,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		} else {
 			showTablePreview();
 		}
+		return generated;
 	}
 
 	private void showTablePreview() {
@@ -504,18 +516,28 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private static String decode(String value) { return new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8); }
 
 	private void exportCsv() {
-		generate();
+		ReportModel snapshot = prepareOutput();
+		if (snapshot == null) return;
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
 			new UiServices.FileChooserOptions(true, "project-report.csv", "Export custom report", "CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
-		try (OutputStream out = Files.newOutputStream(Path.of(selectedFile))) { ReportCsvWriter.write(reportModel, out); }
+		try (OutputStream out = Files.newOutputStream(Path.of(selectedFile))) {
+			// The chooser can enter a nested event loop and refresh the preview.
+			ReportCsvWriter.write(snapshot.displayLabels(), snapshot.rows(), out);
+		}
 		catch (Exception error) { Alert.error(t("report.exportError") + " " + error.getMessage()); }
 	}
 
 	private static String t(String key) { return UsabilityStrings.text(key); }
 	private void print() {
-		generate();
-		if (reportModel == null) return;
-		new ReportPageable(new ReportPrintable(reportModel), true).print();
+		ReportModel snapshot = prepareOutput();
+		if (snapshot != null) printReport.accept(snapshot);
+	}
+
+	private ReportModel prepareOutput() {
+		ReportModel snapshot = generate();
+		if (snapshot == null)
+			JOptionPane.showMessageDialog(this, t("report.selectColumn"), t("report.title"), JOptionPane.WARNING_MESSAGE);
+		return snapshot;
 	}
 }

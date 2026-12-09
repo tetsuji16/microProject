@@ -65,13 +65,17 @@ final class MpoOperationState {
 			seen.add(id);
 			TaskSnapshot current = signature(task);
 			TaskSnapshot previous = snapshots.get(id);
+			// Replaying an explicit summary progress operation can edit its descendants.
+			// A child edit's derived rollup must not become a second progress operation.
+			boolean derivedProgress = task instanceof NormalTask normal && normal.isPercentCompleteDerivedFromChildren();
 			Long currentParentId = parentId(task);
 			if (previous == null) {
 				java.util.Map<String, Object> payload = new java.util.LinkedHashMap<String, Object>();
 				payload.put("legacyUniqueId", id);
 				payload.put("name", task.getName());
 				payload.put("notes", task.getNotes());
-				payload.put("percentComplete", Double.valueOf(task.getPercentComplete()));
+				if (!derivedProgress)
+					payload.put("percentComplete", Double.valueOf(current.percentComplete()));
 				if (currentParentId != null)
 					payload.put("parentLegacyUniqueId", currentParentId);
 				addTaskOperation("task.create", id.longValue(), payload, ++sequence);
@@ -91,7 +95,7 @@ final class MpoOperationState {
 					payload.put("name", current.name());
 				if (!java.util.Objects.equals(current.notes(), previous.notes()))
 					payload.put("notes", current.notes());
-				if (Double.compare(current.percentComplete(), previous.percentComplete()) != 0)
+				if (!derivedProgress && Double.compare(current.percentComplete(), previous.percentComplete()) != 0)
 					payload.put("percentComplete", Double.valueOf(current.percentComplete()));
 				if (payload.size() > 1) {
 					addTaskOperation("task.update", id.longValue(), payload, ++sequence);

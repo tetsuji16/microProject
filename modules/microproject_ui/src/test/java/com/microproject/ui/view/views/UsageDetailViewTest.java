@@ -1,19 +1,26 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Dimension;
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
+import com.microproject.configuration.Dictionary;
 import com.microproject.field.Field;
+import com.microproject.i18n.Messages;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
@@ -51,6 +58,51 @@ class UsageDetailViewTest {
 
 		assertSame(configured, resolved);
 		assertEquals(List.of(configuredField), resolved);
+	}
+
+	@Test
+	@ResourceLock(Resources.LOCALE)
+	void configuredUsageSheetIdentitySurvivesAChangeOfDisplayLanguage() {
+		String category = "taskAssignmentSpreadsheet";
+		String id = UsageDetailView.getUsageAssignmentSpreadsheetId(true);
+		Locale previous = Locale.getDefault();
+		try {
+			Locale.setDefault(Locale.ENGLISH);
+			Messages.reset();
+			SpreadSheetFieldArray builtIn = SpreadSheetFieldArray.getConfiguredFromId(category, id);
+			assertNotNull(builtIn);
+			String englishName = Messages.getString(id);
+			String registeredName = builtIn.getName();
+			assertSame(builtIn, Dictionary.get(category, registeredName));
+			Locale.setDefault(Locale.JAPANESE);
+			Messages.reset();
+			assertNotEquals(englishName, Messages.getString(id));
+			assertSame(builtIn, SpreadSheetFieldArray.getConfiguredFromId(category, id));
+			assertSame(builtIn, Dictionary.get(category, registeredName));
+			assertNull(SpreadSheetFieldArray.getConfiguredFromId("missingUsageCategory", id));
+			assertNull(SpreadSheetFieldArray.getConfiguredFromId(category, "missingUsageTable"));
+		} finally {
+			Locale.setDefault(previous);
+			Messages.reset();
+		}
+	}
+
+	@Test
+	void workFirstDefaultRetainsTheEntireDistributionCatalog() {
+		Field percent = field("Field.percentComplete");
+		Field work = field("Field.work");
+		Field remaining = field("Field.remainingWork");
+		Field overtime = field("Field.overtimeWork");
+		SpreadSheetFieldArray original = new SpreadSheetFieldArray();
+		original.addAll(List.of(percent, overtime, remaining, work));
+		SpreadSheetFieldArray configured = new SpreadSheetFieldArray();
+		configured.add(work);
+
+		assertEquals(List.of(work, percent, overtime, remaining),
+			UsageDetailView.initialDistributionOrder(original, configured));
+		assertEquals(List.of(work, percent, overtime, remaining),
+			UsageDetailView.initialDistributionOrder(original, null));
+		assertEquals(List.of(percent, overtime, remaining, work), original);
 	}
 
 	@Test
