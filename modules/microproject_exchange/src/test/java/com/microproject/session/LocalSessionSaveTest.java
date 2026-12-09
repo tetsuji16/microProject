@@ -5,10 +5,12 @@
  *******************************************************************************/
 package com.microproject.session;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +33,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.collaboration.CollaborationMetadataStore;
 import com.microproject.collaboration.CollaborationSession;
@@ -442,6 +446,286 @@ class LocalSessionSaveTest {
 			assertEquals(Messages.getString("Message.openLocalProjectPathChanged"), job.getFailureException().getMessage());
 			assertNull(job.getCompletionResult(), "the mismatched live alias must not publish a model");
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void reopeningVerifiedSaveAsDestinationThroughFactoryKeepsTheDirtyOwner(boolean viaAlias) throws Exception {
+		var local = SessionFactory.getInstance().getLocalSession();
+		JobQueue previous = local.getJobQueue();
+		local.setJobQueue(new JobQueue("reopen-existing-save-as-file", false));
+		try {
+			Path original = tempDirectory.resolve("original.mpo");
+			Path copy = tempDirectory.resolve("copy.mpo");
+			var seed = namedProject("Project retaining its document name");
+			seed.createScriptedTask().setName("Original archive task");
+			saveAndAwait(local, seed, original, false);
+			byte[] originalBytes = Files.readAllBytes(original);
+			var factory = ProjectFactory.createInstance();
+			var initial = explicitOpenRequest(local, original);
+			Project model = openAndAwait(factory, initial);
+			assertNotNull(model);
+			var task = model.getTaskOutlineIterator().next();
+			task.setName("Saved copy content");
+			saveAndAwait(local, model, copy, true);
+			byte[] copiedBytes = Files.readAllBytes(copy);
+			task.setName("Unsaved copy edit");
+			task.setDirty(true);
+			assertTrue(model.needsSaving());
+			assertEquals(initial.getId(), model.getUniqueId(), "Save As keeps the live model's legacy numeric association");
+
+			var sidecar = CollaborationMetadataStore.buildSidecarFile(copy.toFile());
+			var owner = new CollaborationSession(model, copy.toString(), "copy-owner");
+			owner.start();
+			model.setCollaborationSession(owner);
+			try {
+				assertTrue(owner.tryAcquireTaskLock(task));
+				Path selected = copy;
+				if (viaAlias) {
+					try {
+						selected = Files.createSymbolicLink(tempDirectory.resolve("same-data-alias.mpo"), copy);
+					} catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
+						assumeTrue(false, "Symbolic links are unavailable: " + unavailable);
+					}
+				}
+				var request = explicitOpenRequest(local, selected);
+				assertTrue(request.getId() != initial.getId(), "destination absent from original numeric alias");
+				request.setCollaborationEnabled(true);
+				var selectedSidecar = CollaborationMetadataStore.buildSidecarFile(selected.toFile());
+				request.setSidecarFileName(selectedSidecar.getAbsolutePath());
+				Project live;
+				try (var importerSpy = replaceMpoImporter(() -> {
+					throw new AssertionError("the verified current owner must be found before importer creation");
+				})) {
+					live = openAndAwait(factory, request);
+				}
+				assertSame(model, live);
+				assertEquals(copy.toString(), live.getFileName());
+				assertEquals(OpenProjectFileIdentity.capture(copy.toString()), live.getOpenedFileIdentity());
+				assertEquals("Unsaved copy edit", task.getName());
+				assertTrue(live.needsSaving());
+				assertSame(owner, live.getCollaborationSession());
+				assertTrue(owner.getLocalLocks().contains(task.getUniqueId()));
+				assertTrue(sidecar.isFile());
+
+				if (viaAlias) {
+					assertFalse(selectedSidecar.isFile(), "reuse must not start a new collaboration sidecar for an alias");
+					var stale = explicitOpenRequest(local, selected);
+					Files.delete(selected);
+					Files.createSymbolicLink(selected, original);
+					try (var importerSpy = replaceMpoImporter(() -> {
+						throw new AssertionError("a stale captured owner must not import the retargeted file");
+					})) {
+						assertNull(openAndAwait(factory, stale), "reuse must still verify the captured selected path");
+					}
+					assertTrue(model.needsSaving());
+					assertSame(owner, model.getCollaborationSession());
+					assertTrue(owner.getLocalLocks().contains(task.getUniqueId()));
+					assertEquals(OpenProjectFileIdentity.capture(copy.toString()), model.getOpenedFileIdentity());
+				}
+				var owners = new java.util.concurrent.atomic.AtomicInteger();
+				factory.getPortfolio().forProjects(project -> {
+					assertSame(model, project, "only the already-open model may be registered");
+					owners.incrementAndGet();
+				});
+				assertEquals(1, owners.get());
+				assertArrayEquals(originalBytes, Files.readAllBytes(original));
+				assertArrayEquals(copiedBytes, Files.readAllBytes(copy));
+			} finally {
+				model.setCollaborationSession(null);
+				owner.stop();
+			}
+		} finally {
+			local.setJobQueue(previous);
+		}
+	}
+
+	@Test
+	void queuedOpenAdoptsTheSaveAsOwnerWhichWasBoundAfterFileSelection() throws Exception {
+		var local = SessionFactory.getInstance().getLocalSession();
+		JobQueue previous = local.getJobQueue();
+		local.setJobQueue(new JobQueue("open-selected-while-saving-as", false));
+		var writing = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		try {
+			Path original = tempDirectory.resolve("opened-original.mpo");
+			Path destination = tempDirectory.resolve("already-existing-save-as.mpo");
+			var seed = namedProject("Native source");
+			seed.createScriptedTask().setName("Persisted in original");
+			saveAndAwait(local, seed, original, false);
+			saveAndAwait(local, namedProject("Pre-existing destination file"), destination, false);
+			byte[] originalBytes = Files.readAllBytes(original);
+			var factory = ProjectFactory.createInstance();
+			Project model = openAndAwait(factory, explicitOpenRequest(local, original));
+			assertNotNull(model);
+			var task = model.getTaskOutlineIterator().next();
+			task.setName("New saved content");
+			var detached = new AtomicReference<Project>();
+			try (var importerSpy = replaceMpoImporter(() -> new MpoFileImporter() {
+				@Override public void exportFile() throws Exception {
+					writing.countDown();
+					assertTrue(release.await(15, TimeUnit.SECONDS));
+					super.exportFile();
+				}
+				@Override public void importFile() throws Exception {
+					super.importFile();
+					detached.set(getProject());
+				}
+			})) {
+				var save = new SaveOptions();
+				save.setLocal(true);
+				save.setSaveAs(true);
+				save.setFileName(destination.toString());
+				save.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+				var savedBytes = new AtomicReference<byte[]>();
+				save.setPostSaving(ignored -> {
+					task.setName("Unsaved new edit");
+					task.setDirty(true);
+					try {
+						savedBytes.set(Files.readAllBytes(destination));
+					} catch (java.io.IOException error) {
+						throw new java.io.UncheckedIOException(error);
+					}
+				});
+				Job saving = local.getSaveProjectJob(Collections.singletonList(model), save);
+				Thread exporter = new Thread(saving::execute, "save-as-to-existing");
+				exporter.start();
+				assertTrue(writing.await(10, TimeUnit.SECONDS));
+				assertEquals(original.toString(), model.getFileName(), "Save As has not bound the destination yet");
+
+				var request = explicitOpenRequest(local, destination);
+				var openDone = new CountDownLatch(1);
+				var openResult = new AtomicReference<Object>();
+				request.setEndSwingClosure(result -> {
+					openResult.set(result);
+					openDone.countDown();
+				});
+				try {
+					// File/Open has selected a real file while Save As owns the queue.
+					// Its canonical file already exists; there is not yet a frame for it.
+					SwingUtilities.invokeAndWait(() -> factory.openProject(request));
+				} finally {
+					release.countDown();
+				}
+				assertTrue(openDone.await(15, TimeUnit.SECONDS));
+				assertNotNull(savedBytes.get(), "actual confirmed native Save As must have rebound the project");
+				assertNotNull(detached.get(), "late case must reach a genuine detached native import");
+				assertTrue(detached.get() != model);
+				assertSame(model, openResult.get());
+				assertEquals(destination.toString(), model.getFileName());
+				assertTrue(model.needsSaving());
+				assertEquals("Unsaved new edit", task.getName());
+				factory.getPortfolio().forProjects(open -> assertTrue(open != detached.get(), "never publish the detached model"));
+				assertArrayEquals(originalBytes, Files.readAllBytes(original));
+				assertArrayEquals(savedBytes.get(), Files.readAllBytes(destination));
+				exporter.join(5000L);
+			}
+		} finally {
+			release.countDown();
+			local.setJobQueue(previous);
+		}
+	}
+
+	@Test
+	void admittedSameFileOpenDoesNotReuseAnOwnerWithAQueuedClose() throws Exception {
+		var local = SessionFactory.getInstance().getLocalSession();
+		JobQueue previous = local.getJobQueue();
+		var pauseOpen = new AtomicBoolean();
+		var openAdmitted = new CountDownLatch(1);
+		var releaseOpen = new CountDownLatch(1);
+		var queuedClose = new AtomicReference<Job>();
+		local.setJobQueue(new JobQueue("verified-open-with-owner-closing", false) {
+			@Override
+			public void scheduleOrJoinRetained(Job job, Supplier<String> resolver,
+					Consumer<AdmissionTicket> admitted, BiConsumer<Job, AdmissionTicket> coalesced) {
+				boolean pause = pauseOpen.getAndSet(false);
+				super.scheduleOrJoinRetained(job, resolver, ticket -> {
+					admitted.accept(ticket);
+					if (!pause) return;
+					openAdmitted.countDown();
+					try {
+						assertTrue(releaseOpen.await(15, TimeUnit.SECONDS));
+					} catch (InterruptedException failure) {
+						Thread.currentThread().interrupt();
+						throw new AssertionError(failure);
+					}
+				}, coalesced);
+			}
+
+			@Override public boolean trySchedule(Job job) {
+				if (!job.getQueueAdmissionKey().startsWith("close-local-project:"))
+					return super.trySchedule(job);
+				// The public close command has reserved the owner. Delay only
+				// the execution of the real close job until Open has published.
+				assertTrue(queuedClose.compareAndSet(null, job));
+				return true;
+			}
+		});
+		try {
+			Path file = tempDirectory.resolve("pending-close.mpo");
+			var seed = namedProject("Existing close owner");
+			seed.createScriptedTask().setName("Saved task");
+			saveAndAwait(local, seed, file, false);
+			byte[] archive = Files.readAllBytes(file);
+			var factory = ProjectFactory.createInstance();
+			var owner = openAndAwait(factory, explicitOpenRequest(local, file));
+			assertNotNull(owner);
+			var task = owner.getTaskOutlineIterator().next();
+			task.setName("Unsaved edit stays on owner");
+			task.setDirty(true);
+
+			var sameFile = explicitOpenRequest(local, file);
+			var outcome = new AtomicReference<Object>(new Object());
+			var completed = new CountDownLatch(1);
+			sameFile.setEndSwingClosure(value -> {
+				outcome.set(value);
+				completed.countDown();
+			});
+			try (var importerSpy = replaceMpoImporter(() -> {
+				throw new AssertionError("the captured same-file owner is a reuse request, not a second import");
+			})) {
+				pauseOpen.set(true);
+				SwingUtilities.invokeAndWait(() -> factory.openProject(sameFile));
+				try {
+					assertTrue(openAdmitted.await(10, TimeUnit.SECONDS));
+					assertFalse(factory.hasPendingClose(owner));
+					SwingUtilities.invokeAndWait(() -> factory.removeProject(owner, true, false, true));
+					assertNotNull(queuedClose.get());
+					assertTrue(factory.hasPendingClose(owner));
+				} finally {
+					releaseOpen.countDown();
+				}
+				assertTrue(completed.await(15, TimeUnit.SECONDS));
+			}
+			assertNull(outcome.get(), "Open must reject the owner that acquired a pending Close after Open admission");
+			assertTrue(factory.hasPendingClose(owner), "the Open refusal must not cancel the separate Close");
+			assertSame(owner, factory.findFromId(owner.getUniqueId()));
+			assertEquals(OpenProjectFileIdentity.capture(file.toString()), owner.getOpenedFileIdentity());
+			assertEquals(file.toString(), owner.getFileName());
+			assertTrue(owner.needsSaving());
+			assertEquals("Unsaved edit stays on owner", task.getName());
+			assertArrayEquals(archive, Files.readAllBytes(file));
+		} finally {
+			releaseOpen.countDown();
+			Job unfinishedClose = queuedClose.get();
+			if (unfinishedClose != null) {
+				unfinishedClose.cancel();
+				unfinishedClose.execute();
+			}
+			local.setJobQueue(previous);
+		}
+	}
+
+	private static Project openAndAwait(ProjectFactory factory, LoadOptions request) throws Exception {
+		var result = new AtomicReference<Object>();
+		var completed = new CountDownLatch(1);
+		request.setEndSwingClosure(value -> {
+			result.set(value);
+			completed.countDown();
+		});
+		SwingUtilities.invokeAndWait(() -> factory.openProject(request));
+		assertTrue(completed.await(15, TimeUnit.SECONDS));
+		return (Project) result.get();
 	}
 
 	@Test
