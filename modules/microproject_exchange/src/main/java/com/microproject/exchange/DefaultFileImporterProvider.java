@@ -15,6 +15,7 @@ import com.microproject.port.PortRegistry;
 import com.microproject.port.SessionImporterProvider;
 import com.microproject.port.SessionImporterRegistry;
 import com.microproject.session.LocalSession;
+import com.microproject.session.ProjectExportTargetPolicy;
 
 /** Registers the concrete exchange implementations with the core registry. */
 public final class DefaultFileImporterProvider implements SessionImporterProvider {
@@ -29,7 +30,10 @@ public final class DefaultFileImporterProvider implements SessionImporterProvide
 		registry.registerArtifactLifecycle(new MpoProjectArtifactLifecycleAdapter());
 		for (FormatDefinition format : FORMATS) {
 			registry.registerImport(new FileImporterPortAdapter(format.key(), format.factory()));
-			registry.registerExport(new FileImporterPortAdapter(format.key(), format.factory()));
+			// POD (LOCAL_PROJECT_IMPORTER) is import-only; do not register an export port.
+			if (ProjectExportTargetPolicy.hasUserWriter(format.key())) {
+				registry.registerExport(new FileImporterPortAdapter(format.key(), format.factory()));
+			}
 		}
 	}
 

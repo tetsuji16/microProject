@@ -57,7 +57,8 @@ class DefaultFileImporterProviderTest {
 		Set<String> stableKeys = Set.of(LocalSession.LOCAL_PROJECT_IMPORTER, LocalSession.MPO_PROJECT_IMPORTER,
 				LocalSession.MICROSOFT_PROJECT_IMPORTER);
 		assertEquals(stableKeys, portRegistry.importKeys());
-		assertEquals(stableKeys, portRegistry.exportKeys());
+		assertEquals(Set.of(LocalSession.MPO_PROJECT_IMPORTER, LocalSession.MICROSOFT_PROJECT_IMPORTER),
+				portRegistry.exportKeys());
 		Set<String> registeredSessionKeys = new HashSet<>(sessionRegistry.keys());
 		registeredSessionKeys.removeAll(Set.of("server-local", "com.microproject.exchange.LocalFileImporter",
 				"com.microproject.exchange.MpoFileImporter", "com.microproject.exchange.ServerLocalFileImporter",
