@@ -930,14 +930,25 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Task &gt; Schedule 0/25/50/75/100% Complete on the selected editable tasks. */
 	private RibbonCommandResult applyPercentComplete(CommandId command, double fraction) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "set percent complete");
+		EditableTaskTargets targets = resolveEditableTaskTargets(command, null);
 		if (targets.rejection() != null) return targets.rejection();
+		if (!com.microproject.model.task.TaskProgressService.canApplyFixedPercent(project, targets.tasks(), fraction))
+			return fixedPercentUnavailable(command, targets);
+		List<Task> changes = com.microproject.model.task.TaskProgressService.fixedPercentChanges(targets.tasks(), fraction);
+		if (!changes.isEmpty() && !CollaborationHelper.tryLockNodes(project, changes, this, "set percent complete"))
+			return rejectedWithSelection(command, LOCK_DENIED_REASON, targets.selectedIds());
 		var result = new com.microproject.model.task.TaskProgressService().setPercentComplete(project, targets.tasks(), fraction);
+		if (result.unsupportedSelection()) return fixedPercentUnavailable(command, targets);
 		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
 		restoreTaskRows(targets.nodes());
-		List<Long> affectedTaskIds = targets.tasks().stream().map(Task::getUniqueId).toList();
-		return (result.changedCount() > 0 ? RibbonCommandResult.changed(command.actionId(), affectedTaskIds)
-				: RibbonCommandResult.noChange(command.actionId(), affectedTaskIds)).withActiveView("task");
+		return new RibbonCommandResult(command.actionId(), result.changedCount() > 0
+			? RibbonCommandResult.Status.CHANGED : RibbonCommandResult.Status.NO_CHANGE,
+			"", targets.selectedIds(), result.affectedTaskIds(), "task");
+	}
+
+	private RibbonCommandResult fixedPercentUnavailable(CommandId command, EditableTaskTargets targets) {
+		if (statusBar != null) showStatusMessage(UsabilityStrings.text("progress.fixedPercentUnavailable"));
+		return rejectedWithSelection(command, "protected-or-unsupported-progress", targets.selectedIds());
 	}
 
 	/**
