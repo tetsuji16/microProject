@@ -61,6 +61,11 @@ public class MpxAssignmentConverter {
 		if (resource == null) {
 			throw new IllegalStateException("Unable to resolve resource for assignment " + mpxAssignment.getResourceUniqueID());
 		}
+		if (state.isNativeMpoSnapshot() && resource.getResourceTypeKind()
+				== com.microproject.model.resource.ResourceType.Kind.MATERIAL) {
+			fromFixedMaterial(mpxAssignment, assignment, task, resource, state);
+			return;
+		}
 		boolean customWorkContour = MpxjApi.hasCustomWorkContour(mpxAssignment);
 		int workContourType = customWorkContour ? 0 : MpxjApi.workContourId(mpxAssignment);
 		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour
@@ -104,7 +109,7 @@ public class MpxAssignmentConverter {
 		// inverse maps the scalar to the assignment span; applying Work as flat
 		// first would shrink the span and reinterpret ActualWork later.
 		assignment.setWorkContourType(workContourType);
-		assignment.setWork(sourceWork, null);
+		assignment.setImportedWorkMillis(sourceWork);
 		// MSPDI assignment PercentWorkComplete is work-based, while the model's
 		// PercentComplete is elapsed-duration based. ActualWork below determines
 		// the completion stop under the imported contour.
@@ -117,7 +122,7 @@ public class MpxAssignmentConverter {
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
 		assignment.setActualWork(sourceActualWork, null);
-		assignment.setRemainingWork(sourceRemainingWork, null);
+		assignment.setImportedRemainingWorkMillis(sourceRemainingWork);
 		// Apply the source contour after progress setters, which may intentionally
 		// convert a standard profile to a personal one. Do not call setWork again:
 		// that setter represents a user scheduling edit and may convert an imported
@@ -138,6 +143,45 @@ public class MpxAssignmentConverter {
 		restoreScheduleDelays(mpxAssignment, assignment, state);
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
+	}
+
+	private void fromFixedMaterial(org.mpxj.ResourceAssignment source, Assignment target,
+			Task task, Resource resource, MpxImportState state) {
+		var raw = state.getRawMpoMaterialAssignment(source.getUniqueID());
+		if (source.getVariableRateUnits() != null || raw == null
+				|| source.getPercentageWorkComplete() != null && source.getPercentageWorkComplete().doubleValue() != 0D
+				|| toLong(source.getActualWork(), state) != 0L || toLong(source.getOvertimeWork(), state) != 0L
+				|| toLong(source.getLevelingDelay(), state) != 0L
+				|| MpxjApi.hasCustomWorkContour(source) || MpxjApi.workContourId(source) != 0)
+			throw new IllegalArgumentException("Unsupported MPO material assignment schedule or quantity");
+		double quantity = raw.quantity();
+		if (!matchesFixedMaterialQuantity(source.getMaterial(), quantity)
+				|| !matchesFixedMaterialQuantity(source.getRemainingMaterial(), quantity))
+			throw new IllegalArgumentException("MPO fixed material quantities disagree");
+		long start = raw.start();
+		long finish = raw.finish();
+		long actualStart = raw.actualStart();
+		long actualFinish = raw.actualFinish();
+		long stop = raw.stop();
+		if (!Assignment.canRepresentFixedMaterialDates(start, finish, actualStart, actualFinish, stop))
+			throw new IllegalArgumentException("Unsupported MPO fixed material actual dates");
+		target.setTaskAndResource(task, resource);
+		target.setNotes(source.getNotes());
+		target.initializeImportedFixedMaterial(start, finish, quantity);
+		target.setCostRateIndex(source.getCostRateTableIndex());
+		restoreScheduleDelays(source, target, state);
+		if (actualStart != 0L) {
+			if (actualFinish != 0L) target.setPercentComplete(1D);
+			else if (stop == 0L) target.setActualStart(actualStart);
+			else target.setStop(stop);
+		}
+		if (source.getUniqueID() != null)
+			target.setUniqueId(source.getUniqueID().longValue());
+	}
+
+	private static boolean matchesFixedMaterialQuantity(Number declared, double quantity) {
+		// Units is the exact quantity. The Work fields carry it in an ISO duration rounded to seconds.
+		return declared == null || Math.abs(declared.doubleValue() - quantity) <= 1D / 3_600D;
 	}
 
 	/**

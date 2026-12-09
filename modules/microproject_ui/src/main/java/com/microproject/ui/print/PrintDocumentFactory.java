@@ -112,7 +112,8 @@ public class PrintDocumentFactory {
 		if (view instanceof GanttView ganttView && ganttView.getGantt() != null) {
 			((GanttSVGRenderer) renderer).setRowHeights(ganttView.getGantt().getRowHeights());
 		}
-		GraphPageable document=new GraphPageable(renderer,printOnly,pdfAsDefault,true,
+		if (renderer instanceof GanttSVGRenderer sheetRenderer) sheetRenderer.prepareWrappedGeometry();
+		GraphPageable document=new GraphPageable(renderer, printOnly, pdfAsDefault,
 				resolvedServices,resolvedDefaultService);
 		return document;
 	}

@@ -5,16 +5,25 @@
  ******************************************************************************/
 package com.microproject.ui.dialog;
 
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onScreen;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Container;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.awt.Window;
 import java.awt.Component;
 import java.awt.image.BufferedImage;
@@ -33,7 +42,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.options.CalendarOption;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
@@ -41,7 +52,10 @@ import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** GUI acceptance coverage for shared-pool over-allocation visibility. */
@@ -99,6 +113,116 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasVisibleTooltip("Project: shared-sharer"),
 			"Physical hover did not show the expected source-project tooltip");
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-shared-overload-source-project.png").toFile());
+	}
+
+	@Test
+	@GuiJourney(InputMechanism.TEAM_PLANNER_VERTICAL_DRAG)
+	void robotVerticalHandoverKeepsRecordedWorkAndPersistsOneUndoableTransfer() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Project project = newProject("vertical-handover");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long monday = CalendarOption.getInstance().makeValidStart(
+			java.time.LocalDate.of(2026, 11, 23).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), true);
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		ResourceImpl original = resource(project, "Original engineer");
+		ResourceImpl destination = resource(project, "Destination engineer");
+		ResourceImpl other = resource(project, "Other engineer");
+		NormalTask transfer = task(project, "Physical handover");
+		transfer.setDuration(2L * day);
+		NormalTask laneMarker = task(project, "Destination lane anchor");
+		AssignmentService assignments = AssignmentService.getInstance();
+		Assignment source = assignments.newAssignment(transfer, original, 1D, 0L, this);
+		Assignment colleague = assignments.newAssignment(transfer, other, 1D, 0L, this);
+		assignments.newAssignment(laneMarker, destination, 1D, 0L, this);
+		source.setActualWork(source.getWork(null) / 4, null);
+		project.recalculate();
+		long actual = source.getActualWork(null);
+		long remaining = source.getRemainingWork();
+		long colleagueWork = colleague.getWork(null);
+		long originalStart = transfer.getStart();
+		assertTrue(actual > 0 && remaining > 0, "the dragged assignment needs recorded and remaining work");
+		project.getUndoController().clear();
+
+		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, project).setVisible(true));
+		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
+		TeamPlannerDialogBox dialog = findDialog();
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = findCanvas(dialog);
+		assertNotNull(canvas);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		SwingUtilities.invokeAndWait(() -> {
+			dialog.setAlwaysOnTop(true);
+			dialog.toFront();
+			dialog.requestFocus();
+		});
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> canvas.isShowing() && canvas.getWidth() > 200, "Team Planner bars did not render");
+		// Two identical task names are visible; constrain the source lookup to the original
+		// resource's row using its order before the destination and co-assignee rows.
+		Point start = findSlot(canvas, "Physical handover");
+		Point end = findSlot(canvas, "Destination lane anchor");
+		assertNotNull(start);
+		assertNotNull(end);
+		assertTrue(start.y < end.y, "fixture: the original's bar is in the first resource row");
+		Point origin = onScreen(canvas);
+		Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"), "issue-2124");
+		Files.createDirectories(evidence);
+		ImageIO.write(robot.createScreenCapture(screenBounds(dialog)), "png", evidence.resolve("before-vertical-handover.png").toFile());
+		int x = origin.x + start.x;
+		robot.mouseMove(x, origin.y + start.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		for (int step = 1; step <= 10; step++)
+			robot.mouseMove(x, origin.y + start.y + (end.y - start.y) * step / 10);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+
+		Assignment moved = onEdt(() -> transfer.findAssignment(destination));
+		assertNotNull(moved, "physical vertical drag must reach the selected resource");
+		assertSame(source, transfer.findAssignment(original), "the old resource must retain its recorded hours");
+		assertEquals(actual, source.getActualWork(null));
+		assertEquals(0L, source.getRemainingWork());
+		assertEquals(remaining, moved.getRemainingWork());
+		assertEquals(0L, moved.getActualWork(null));
+		assertSame(colleague, transfer.findAssignment(other));
+		assertEquals(colleagueWork, colleague.getWork(null));
+		assertEquals(originalStart, transfer.getStart());
+		ImageIO.write(robot.createScreenCapture(screenBounds(dialog)), "png", evidence.resolve("after-vertical-handover.png").toFile());
+
+		SwingUtilities.invokeAndWait(project.getUndoController()::undo);
+		assertFalse(project.getUndoController().canUndo(), "one Undo reverses the physical handover");
+		assertSame(source, transfer.findAssignment(original));
+		assertEquals(remaining, source.getRemainingWork());
+		assertNull(transfer.findAssignment(destination));
+		SwingUtilities.invokeAndWait(project.getUndoController()::redo);
+		assertSame(moved, transfer.findAssignment(destination));
+		assertEquals(actual, source.getActualWork(null));
+		assertEquals(remaining, moved.getRemainingWork());
+
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, out));
+		MpoFileImporter importer = new MpoFileImporter();
+		importer.setProjectFactory(ProjectFactory.getInstance());
+		Project reopened = importer.loadProject(new ByteArrayInputStream(out.toByteArray()));
+		try {
+			var reopenedTask = (NormalTask) reopened.getTasks().stream().filter(t -> t.getName().equals(transfer.getName())).findFirst().orElseThrow();
+			Assignment historic = assignmentFor(reopenedTask, original.getName());
+			Assignment destinationWork = assignmentFor(reopenedTask, destination.getName());
+			assertEquals(actual, historic.getActualWork(null));
+			assertEquals(0L, historic.getRemainingWork());
+			assertEquals(0L, destinationWork.getActualWork(null));
+			assertEquals(remaining, destinationWork.getRemainingWork());
+			assertEquals(colleagueWork, assignmentFor(reopenedTask, other.getName()).getWork(null));
+		} finally {
+			reopened.dispose();
+		}
+	}
+
+	private static Assignment assignmentFor(NormalTask task, String name) {
+		for (var association : task.getAssignments()) {
+			if (association instanceof Assignment assignment && name.equals(assignment.getResource().getName())) return assignment;
+		}
+		throw new AssertionError("No saved assignment for " + name);
 	}
 
 	/** Windows/Office rule: Enter presses the dialog's default command; for Team Planner that is Close. */

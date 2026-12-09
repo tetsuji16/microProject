@@ -96,6 +96,7 @@ import com.microproject.model.costing.EarnedValueCalculator;
 import com.microproject.model.costing.EarnedValueFields;
 import com.microproject.model.costing.EarnedValueValues;
 import com.microproject.model.costing.HasCostRateIndex;
+import com.microproject.model.costing.CostRate;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.key.HasKey;
@@ -249,7 +250,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * work from the span.
 	 */
 	public void initializeImportedBounds(long start, long finish) {
-		if (getWork(null) != 0L || getActualWork(null) != 0L || getRemainingWork(null) != 0L)
+		if (Duration.millis(getWork(null)) != 0L || getActualWork(null) != 0L || getRemainingWork(null) != 0L)
 			throw new IllegalStateException("Imported assignment bounds must be initialized before work and progress");
 		if (start != 0L && start != getTask().getStart())
 			setStart(start);
@@ -262,6 +263,70 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		}
 	}
 
+
+	/** Whether the assignment has separately recorded overtime work. */
+	public boolean hasOvertimeWork() {
+		return detail.getOvertimeWork() != 0L;
+	}
+
+	/** Installs a fixed quantity independently of the saved working span. */
+	public void initializeImportedFixedMaterial(long start, long finish, double quantity) {
+		if (getResource().getResourceTypeKind() != com.microproject.model.resource.ResourceType.Kind.MATERIAL
+				|| !Double.isFinite(quantity) || quantity < 0D || getUnits() != 0D)
+			throw new IllegalArgumentException("Invalid imported fixed-material assignment");
+		initializeImportedBounds(start, finish);
+		detail.setRateUnit(TimeUnit.NON_TEMPORAL);
+		detail.setUnits(quantity);
+	}
+
+	/** Checks that the fixed-material model can represent this native assignment date shape. */
+	public static boolean canRepresentFixedMaterialDates(long start, long finish, long actualStart, long actualFinish, long stop) {
+		if (start == 0L || finish == 0L || finish < start) return false;
+		if (actualStart == 0L) return actualFinish == 0L && stop == 0L;
+		if (actualStart != start) return false;
+		// An explicitly entered actual start may have no completed duration. At 100%,
+		// the finish is the assignment end, while the elapsed prefix stops at whole seconds.
+		return actualFinish == 0L ? stop == 0L || stop > start && stop <= finish
+			: actualFinish == finish && stop >= start && stop <= finish;
+	}
+
+	/** Restores native material's stored span after the task's effective schedule is available. */
+	public void restoreImportedFixedMaterialBounds(long start, long finish, long actualStart, long actualFinish, long stop) {
+		if (isLabor() || isTemporal() || getLevelingDelay() != 0L)
+			throw new IllegalArgumentException("Invalid imported fixed-material dates");
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		if (getStart() != start) {
+			detail.setDelay(0L);
+			long offset = fixedMaterialScheduleDelta(calendar, start, getStart());
+			if (offset < 0L) throw new IllegalArgumentException("Material assignment starts before its effective task date");
+			detail.setDelay(offset);
+		}
+		if (getEnd() != finish) {
+			long duration = Math.addExact(getDurationMillis(), fixedMaterialScheduleDelta(calendar, finish, getEnd()));
+			if (duration < 0L) throw new IllegalArgumentException("Material assignment has a negative duration");
+			detail.setDuration(duration);
+		}
+		if (actualStart == 0L) {
+			if (getActualStart() != 0L) detail.setPercentComplete(0D);
+		} else if (actualFinish != 0L) {
+			detail.setPercentComplete(1D);
+		} else if (stop == 0L) {
+			if (getActualStart() == 0L || getStop() != 0L) {
+				detail.setPercentComplete(0D);
+				detail.setActualStart(actualStart);
+			}
+		} else if (getStop() != stop || getActualFinish() != 0L) {
+			detail.setStop(stop);
+		}
+		if (getStart() != start || getEnd() != finish || getActualStart() != actualStart
+				|| getActualFinish() != actualFinish || actualStart != 0L && getStop() != stop)
+			throw new IllegalArgumentException("MPO material dates are inconsistent with the restored task calendar");
+	}
+
+	private static long fixedMaterialScheduleDelta(WorkCalendar calendar, long to, long from) {
+		// Calendar.compare compares whole seconds. Calendar.add accepts millisecond spans.
+		return calendar.compare(to, from, false) + Math.floorMod(to, 1000L) - Math.floorMod(from, 1000L);
+	}
 
 	/** @deprecated use {@link #getRequestDemandKind()} for domain logic. */
 	@Deprecated
@@ -437,6 +502,45 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public void setWork(long work, FieldContext context) {
 		timeFacade.setWork(work, context);
 		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
+	public void setImportedWorkMillis(long workMillis) {
+		timeFacade.setWorkMillis(workMillis, null);
+		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
+	void setPlannedWorkForResourceHandover(long millis) {
+		adjustRemainingDuration(detail.calcRemainingDurationForTotalWork(millis), false);
+	}
+
+	boolean hasOrdinaryReplacementTimesheetHistory() {
+		return timesheetAssignment || lastTimesheetUpdate != 0L || getTimesheetAssignment() != null
+			|| timesheetStatus != TimesheetStatus.Kind.NO_DATA.code();
+	}
+
+	boolean isFlatOrdinaryReplacementSource() {
+		return isLabor() && isTemporal() && !hasImportedTimephasedWork()
+			&& getWorkContourTypeKind() == ContourTypes.Kind.FLAT
+			&& getLevelingSplitState() == null && getLevelingDelay() == 0L && detail.getOvertimeWork() == 0L;
+	}
+
+	/** Sets an explicit working window; neither task scheduling rules nor numeric UI setters participate. */
+	void applyOrdinaryReplacementAllocation(long start, long duration, double units) {
+		AssignmentDetail planned = newDetail();
+		planned.setUnits(units);
+		planned.setLevelingDelay(0L);
+		planned.setDelay(0L);
+		long delay = getEffectiveWorkCalendar().compare(start, getStart(), false);
+		if (delay < 0L) throw OrdinaryAssignmentReplacement.cannotPreserve();
+		planned.setDelay(delay);
+		planned.adjustRemainingDuration(duration);
+	}
+
+	boolean supportsPlannedWorkHandover() {
+		return isLabor() && !hasImportedTimephasedWork()
+			&& getWorkContourTypeKind() != ContourTypes.Kind.CONTOURED;
 	}
 
 	private boolean addWorkingTimeIfRequired(long work,FieldContext context, boolean actual) {
@@ -1204,6 +1308,65 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 
+
+	/**
+	 * Restores an explicitly saved flat implicit assignment's actual prefix during
+	 * native import. This is hydration, not an edit: restore the saved rate
+	 * and stop together without clearing baseline data or dirtying the task.
+	 */
+	public boolean restoreMpoFlatImplicitActualPrefix(long start, long finish, long stop,
+			long work, long actualWork, double units) {
+		if (!(getTask() instanceof NormalTask task) || getResource() != ResourceImpl.getUnassignedInstance()
+				|| !isLabor() || getWorkContourTypeKind() != ContourTypes.Kind.FLAT
+				|| hasImportedTimephasedWork() || getLevelingSplitState() != null
+				|| getDelay() != 0L || getLevelingDelay() != 0L || detail.getOvertimeWork() != 0L
+				|| getPercentComplete() != 0D || getActualWork(null) != 0L
+				|| start <= 0L || start != getStart() || finish != getEnd()
+				|| stop <= start || stop > finish || !Double.isFinite(units) || units <= 0D
+				|| work <= 0L || actualWork <= 0L || actualWork > work)
+			return false;
+
+		long taskWork = task.getWork(null);
+		AssignmentDetail before = detail;
+		boolean restored = false;
+		try {
+			detail = cloneDetail();
+			detail.setUnits(units);
+			if (getWork(null) != work || getRemainingWork(null) != work || work(start, stop) != actualWork)
+				return false;
+			restored = detail.restoreNativeFlatStop(stop)
+				&& getWork(null) == work && getActualWork(null) == actualWork
+				&& getRemainingWork(null) == work - actualWork && getActualStart() == start
+				&& getStop() == stop && getEnd() == finish && task.getWork(null) == taskWork;
+			return restored;
+		} finally {
+			if (!restored) detail = before;
+		}
+	}
+
+	/**
+	 * Rehydrates the implicit full-rate assignment behind an ordinary native task without recording an edit.
+	 * Return false rather than changing contours, actual work, or a span that cannot account for the exact Work.
+	 */
+	public boolean restoreMpoFullRateDefaultWork(long work) {
+		if (!isDefault() || !isLabor() || work <= 0L || getDurationMillis() != work
+				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || hasImportedTimephasedWork()
+				|| getLevelingSplitState() != null || getDelay() != 0L || getLevelingDelay() != 0L
+				|| getPercentComplete() != 0D || getStop() != 0L
+				|| getActualStart() != 0L || getActualDuration() != 0L || getActualWork(null) != 0L
+				|| detail.getOvertimeWork() != 0L || !Double.isFinite(getUnits()) || getUnits() <= 0D)
+			return false;
+
+		AssignmentDetail before = detail;
+		if (getUnits() != 1D) {
+			detail = cloneDetail();
+			detail.setUnits(1D);
+		}
+		if (getWork(null) == work && getRemainingWork(null) == work)
+			return true;
+		detail = before;
+		return false;
+	}
 
 	public void forceUnits(double units) {
 		AssignmentDetail importedProfiles = detail.hasImportedTimephasedWork() ? cloneDetail() : null;
@@ -2054,15 +2217,57 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
     }
 
     public void setRemainingWork(long remainingWork, FieldContext fieldContext) {
+		applyRemainingWork(remainingWork, fieldContext, () -> timeFacade.setRemainingWork(remainingWork, fieldContext));
+	}
+
+	/** Applies imported remaining milliseconds on top of the restored actual work. */
+	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
+		applyRemainingWork(remainingWorkMillis, null,
+			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
+	}
+
+	private void applyRemainingWork(long remainingWork, FieldContext fieldContext, Runnable edit) {
 		if (detail.hasImportedTimephasedWork() && !FieldContext.hasInterval(fieldContext)) {
 			AssignmentDetail importedProfiles = cloneDetail();
 			long importedActualWork = getActualWork(null);
 			long targetWork = Math.addExact(importedActualWork, Duration.millis(remainingWork));
-			withImportedProfilesPreserved(() -> timeFacade.setRemainingWork(remainingWork, fieldContext));
+			withImportedProfilesPreserved(edit);
 			restoreImportedProfilesAfterScheduleEdit(importedProfiles, importedActualWork, targetWork);
 			return;
 		}
-		timeFacade.setRemainingWork(remainingWork, fieldContext);
+		edit.run();
+	}
+
+	/** Duration-dependent one-time charges cannot be recomputed as recorded hourly cost. */
+	boolean supportsRecordedCostHandover() {
+		if (detail.getCostContour().isPersonal()) return false;
+		// The actual-cost calculation uses the native work contour over the actual window,
+		// not the separate imported actual profile. A paid imported profile can overlap
+		// planned work in that window; recomputing it can rewrite the amount already charged.
+		if (hasImportedTimephasedWork() && getActualCost(null) != 0D) return false;
+		if ((!isTemporal() || !isProratedCost()) && getCost(null) != 0D) return false;
+		CostRateIndex.Kind table = getCostRateIndexKind();
+		if (table == null) return false;
+		long start = getStart();
+		long end = getEnd();
+		for (Object entry : getResource().getCostRateTable(table).getList()) {
+			if (entry instanceof CostRate rate && rate.getCostPerUse() != 0D
+					&& rate.getStart() < end && start < rate.getEnd()) return false;
+		}
+		return true;
+	}
+
+	/** Leaves the source allocation as history when its remaining work moves elsewhere. */
+	void retainOnlyRecordedWorkForResourceMove() {
+		if (detail.hasImportedTimephasedWork()) {
+			withImportedProfilesPreserved(() -> newDetail().retainOnlyImportedActualWork());
+		} else {
+			// Keep the actual rate and existing work contour up to Stop. A fixed-duration
+			// setWork(actual) would try to resize remaining work with a zero multiplier.
+			AssignmentDetail historical = newDetail();
+			historical.adjustRemainingDuration(0L);
+			historical.setPercentComplete(1D);
+		}
 	}
 
 	private void restoreImportedProfilesAfterScheduleEdit(AssignmentDetail importedProfiles, long actualWork) {
@@ -2354,6 +2559,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public boolean isDirty() {
 		return dirty;
 	}
+	void restoreDirtyAfterRollback(boolean dirty) {
+		this.dirty = dirty;
+	}
+
 	public void setDirty(boolean dirty) {
 		this.dirty = dirty;
 		if (dirty){
@@ -2575,6 +2784,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			if (isLabor() && work < 60000) {
 				work = (long) (work * Duration.timeUnitFactor(TimeUnit.HOURS));
 			}
+			setWorkMillis(work, context);
+		}
+
+		void setWorkMillis(long work, FieldContext context) {
 			long remainingWork = work - getActualWork(null);
 			WorkCalendar cal = getEffectiveWorkCalendar();
 			if (!FieldContext.hasInterval(context)) {

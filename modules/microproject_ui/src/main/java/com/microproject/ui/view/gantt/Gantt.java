@@ -27,8 +27,10 @@ import java.awt.Component;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Collections;
 import java.util.HashSet;
@@ -37,6 +39,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import javax.swing.JViewport;
+import javax.swing.UIManager;
 import javax.swing.undo.AbstractUndoableEdit;
 
 import com.microproject.view.configuration.GanttBarFormatOverrides;
@@ -46,6 +49,8 @@ import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.TaskBarScreenTip;
+import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.util.MarkupEscape;
 import com.microproject.ui.view.graph.Graph;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.GraphUI;
@@ -122,6 +127,8 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	/** Stable rows selected in this view; row numbers are resolved only for paint. */
 	private Set<ProjectionRowKey> highlightedRowKeys = Collections.emptySet();
 	private Consumer<BarClick> barSelectionListener;
+	private transient Point compactBarHover;
+	private transient Point compactBarMarker;
 
 	/**
 	 * A click on the Gantt chart that drives task selection, mirroring
@@ -141,11 +148,20 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		super(model,project);
 		this.setToolTipText(Messages.getString("Text.rightClickForOptions"));
 		setFocusable(true);
-
+		MouseAdapter affordance = new MouseAdapter() {
+			@Override public void mouseMoved(MouseEvent event) { showCompactBarMarker(event.getPoint()); }
+			@Override public void mouseEntered(MouseEvent event) { showCompactBarMarker(event.getPoint()); }
+			@Override public void mouseDragged(MouseEvent event) { showCompactBarMarker(null); }
+			@Override public void mousePressed(MouseEvent event) { showCompactBarMarker(null); }
+			@Override public void mouseExited(MouseEvent event) { showCompactBarMarker(null); }
+		};
+		addMouseListener(affordance);
+		addMouseMotionListener(affordance);
 	}
 
 	public void cleanUp() {
 		barSelectionListener = null;
+		showCompactBarMarker(null);
 		var coord = getCoord();
 		if (coord != null) {
 			coord.removeTimeScaleListener(this);
@@ -254,7 +270,46 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		if (!(getUI() instanceof GanttUI ganttUi)) return null;
 		GraphZone zone = ganttUi.getNodeAt(point.x, point.y);
 		if (zone == null || !(zone.getObject() instanceof GraphicNode node)) return null;
-		return node.getNode().getImpl() instanceof Task task ? TaskBarScreenTip.forTask(task) : null;
+		if (!(node.getNode().getImpl() instanceof Task task)) return null;
+		String details = TaskBarScreenTip.forTask(task);
+		if (ganttUi.compactBarLinkMarkerAt(point, zone) == null) return details;
+		return details.substring(0, details.length() - "</html>".length()) + "<br>"
+			+ MarkupEscape.escapeHtml(UsabilityStrings.text("gantt.compactBarGestures")) + "</html>";
+	}
+
+	private void showCompactBarMarker(Point pointer) {
+		compactBarHover = pointer;
+		Point next = compactBarMarkerAt(pointer);
+		if (Objects.equals(next, compactBarMarker)) return;
+		repaintCompactBarMarker(compactBarMarker);
+		compactBarMarker = next;
+		repaintCompactBarMarker(next);
+	}
+
+	private void repaintCompactBarMarker(Point marker) {
+		if (marker != null) repaint(marker.x - 2, marker.y - 1, 5, 3);
+	}
+
+	private Point compactBarMarkerAt(Point pointer) {
+		if (pointer == null || !(getUI() instanceof GanttUI ganttUi)) return null;
+		return ganttUi.compactBarLinkMarkerAt(pointer, ganttUi.getNodeAt(pointer.x, pointer.y));
+	}
+
+	@Override protected void paintComponent(Graphics graphics) {
+		super.paintComponent(graphics);
+		if (isPaintingForPrint() || compactBarMarker == null) return;
+		// Revalidate the hover against the current scale/row after scrolling or
+		// editing. The shared Gantt data/print renderer never draws this cue.
+		Point marker = compactBarMarkerAt(compactBarHover);
+		if (!compactBarMarker.equals(marker)) return;
+		Color before = graphics.getColor();
+		Color foreground = UIManager.getColor("Label.foreground");
+		graphics.setColor(foreground == null ? Color.BLACK : foreground);
+		graphics.drawLine(marker.x - 1, marker.y, marker.x + 1, marker.y);
+		Color edge = graphics.getColor();
+		graphics.setColor(edge.getRed() + edge.getGreen() + edge.getBlue() >= 384 ? Color.BLACK : Color.WHITE);
+		graphics.drawLine(marker.x, marker.y, marker.x, marker.y);
+		graphics.setColor(before);
 	}
 
 	/** Task details on a bar; every other chart point keeps the chart-wide hint. */

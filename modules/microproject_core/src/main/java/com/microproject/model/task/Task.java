@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -221,6 +222,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	protected transient long lastSavedStart = 0L;
 	protected transient long lastSavedFinish = 0L;
 	protected transient boolean dirty;
+	private transient AssignmentDirtyMarks stagedAssignmentDirty;
 	protected transient long lastSavedParentId = -1L;
 	protected transient long lastSavedPosistion = 0L;
 	protected SummaryEnvelope summaryEnvelope = new SummaryEnvelope();
@@ -2028,7 +2030,132 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	public boolean isDirty() {
 		return dirty ||getStart() != getLastSavedStart() || getEnd() != getLastSavedFinish();
 	}
+	/**
+	 * Defers assignment-side dirty marks while a coordinated model command validates
+	 * its result or restores the old assignment graph. Failed changes do not look
+	 * edited (or send a dirty notification), and saved date snapshots are untouched.
+	 */
+	public final <T> T withStagedAssignmentDirtyMarks(Supplier<T> command) {
+		AssignmentDirtyMarks previous = stagedAssignmentDirty;
+		if (previous != null && previous.thread == Thread.currentThread()) return command.get();
+		AssignmentDirtyMarks staged = new AssignmentDirtyMarks();
+		stagedAssignmentDirty = staged;
+		T result;
+		try {
+			result = command.get();
+		} finally {
+			stagedAssignmentDirty = previous;
+		}
+		if (staged.dirty) setDirty(true);
+		return result;
+	}
+
+	/** Stages a whole validated selection without increasing call-stack depth per task. */
+	public static <T> T withStagedAssignmentDirtyMarks(Iterable<? extends Task> tasks, Supplier<T> command) {
+		var previous = new IdentityHashMap<Task, AssignmentDirtyMarks>();
+		var staged = new IdentityHashMap<Task, AssignmentDirtyMarks>();
+		var owners = ASSIGNMENT_BATCH_DIRTY_OWNERS.get();
+		if (owners == null) {
+			owners = new IdentityHashMap<>();
+			ASSIGNMENT_BATCH_DIRTY_OWNERS.set(owners);
+		}
+		var newOwners = new ArrayList<Project>();
+		for (Task task : tasks) {
+			AssignmentDirtyMarks old = task.stagedAssignmentDirty;
+			if (old != null && old.thread == Thread.currentThread()) continue;
+			previous.put(task, old);
+			AssignmentBatchDirtyOwner owner = owners.get(task.project);
+			if (owner == null && task.project != null) {
+				owner = new AssignmentBatchDirtyOwner();
+				owners.put(task.project, owner);
+				newOwners.add(task.project);
+			}
+			var marks = new AssignmentDirtyMarks(owner);
+			staged.put(task, marks);
+			task.stagedAssignmentDirty = marks;
+		}
+		T result;
+		try {
+			result = command.get();
+		} finally {
+			previous.forEach((task, old) -> task.stagedAssignmentDirty = old);
+			for (Project project : newOwners) owners.remove(project);
+			if (owners.isEmpty()) ASSIGNMENT_BATCH_DIRTY_OWNERS.remove();
+		}
+		// Only marks from these selected tasks belong to the just-verified command.
+		var projects = Collections.newSetFromMap(new IdentityHashMap<Project, Boolean>());
+		staged.forEach((task, marks) -> {
+			if (!marks.dirty) return;
+			task.dirty = true;
+			if (task.project != null) projects.add(task.project);
+		});
+		for (Project project : projects) project.markGroupDirtyAfterAssignmentValidation();
+		return result;
+	}
+
+	private static final ThreadLocal<IdentityHashMap<Project, AssignmentBatchDirtyOwner>> ASSIGNMENT_BATCH_DIRTY_OWNERS =
+		new ThreadLocal<>();
+
+	private static final class AssignmentBatchDirtyOwner {
+		IndependentAssignmentDirtyCheckpoint nested;
+	}
+
+	/** A public model command nested by a callback owns its own mutations, not the outer Replace's. */
+	static IndependentAssignmentDirtyCheckpoint beginIndependentAssignmentDirtyCheckpoint(Project project) {
+		var owners = ASSIGNMENT_BATCH_DIRTY_OWNERS.get();
+		var owner = owners == null ? null : owners.get(project);
+		return owner == null ? null : new IndependentAssignmentDirtyCheckpoint(owner);
+	}
+
+	static final class IndependentAssignmentDirtyCheckpoint implements AutoCloseable {
+		private final AssignmentBatchDirtyOwner owner;
+		private final IndependentAssignmentDirtyCheckpoint parent;
+		private final Set<Task> dirty = Collections.newSetFromMap(new IdentityHashMap<>());
+		private boolean applied;
+
+		private IndependentAssignmentDirtyCheckpoint(AssignmentBatchDirtyOwner owner) {
+			this.owner = owner;
+			parent = owner.nested;
+			owner.nested = this;
+		}
+
+		void markApplied() { applied = true; }
+
+		@Override public void close() {
+			owner.nested = parent;
+			if (!applied) return;
+			if (parent != null) {
+				parent.dirty.addAll(dirty);
+			} else {
+				// These tasks may also be selected for Replace, but these marks belong to
+				// a different, already committed edit. They must outlive a failed Replace.
+				Set<Project> projects = Collections.newSetFromMap(new IdentityHashMap<>());
+				for (Task task : dirty) {
+					task.dirty = true;
+					if (task.project != null) projects.add(task.project);
+				}
+				for (Project project : projects) project.setGroupDirty(true);
+			}
+		}
+	}
+
+	private static final class AssignmentDirtyMarks {
+		private final Thread thread = Thread.currentThread();
+		private final AssignmentBatchDirtyOwner owner;
+		private boolean dirty;
+
+		private AssignmentDirtyMarks() { this(null); }
+		private AssignmentDirtyMarks(AssignmentBatchDirtyOwner owner) { this.owner = owner; }
+	}
+
 	public void setDirty(boolean dirty) {
+		AssignmentDirtyMarks staged = stagedAssignmentDirty;
+		if (dirty && staged != null && staged.thread == Thread.currentThread()) {
+			var nested = staged.owner == null ? null : staged.owner.nested;
+			if (nested == null) staged.dirty = true;
+			else nested.dirty.add(this);
+			return;
+		}
 		this.dirty = dirty;
 		if (!dirty){
 			setLastSavedStart(currentSchedule.getStart());

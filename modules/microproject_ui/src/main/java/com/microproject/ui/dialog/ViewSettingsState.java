@@ -42,6 +42,11 @@ public interface ViewSettingsState {
 	/** The settings as text; empty when they are all defaults. */
 	String saveSettings();
 
+	/** Whether an explicitly saved empty workspace should reset this already-instantiated view.
+	 *  Other providers retain their historical behavior of ignoring empty workspace settings.
+	 */
+	default boolean restoresEmptyWorkspaceSettings() { return false; }
+
 	/** Restores settings written by {@link #saveSettings()}; unknown or malformed input keeps the defaults. */
 	void restoreSettings(String state);
 

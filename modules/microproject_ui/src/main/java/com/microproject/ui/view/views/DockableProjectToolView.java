@@ -81,8 +81,9 @@ public final class DockableProjectToolView extends JPanel implements BaseView {
 		return workspace;
 	}
 	@Override public void restoreWorkspace(WorkspaceSetting workspace, int context) {
-		if (workspace instanceof Workspace saved && saved.settings != null && !saved.settings.isEmpty()
-			&& content != null && content.getClientProperty(ViewSettingsState.PROPERTY) instanceof ViewSettingsState state) {
+		if (workspace instanceof Workspace saved && saved.settings != null
+			&& content != null && content.getClientProperty(ViewSettingsState.PROPERTY) instanceof ViewSettingsState state
+			&& (!saved.settings.isEmpty() || state.restoresEmptyWorkspaceSettings())) {
 			state.restoreSettings(saved.settings);
 			if (content.getClientProperty(ViewSettingsState.REFRESH_PROPERTY) instanceof Runnable refresh)
 				refresh.run();

@@ -61,7 +61,23 @@ public class RateFormat extends Format implements TimeUnit {
 	private boolean money;
 	public boolean percent;
 	private boolean temporal;
+	/** Selects precise per-unit money only for the material resource cost editor. */
+	public interface MaterialCostContext {
+		boolean isFixedMaterialCostRate();
+	}
+
+	private transient boolean fixedMaterialCost;
+
+	public boolean isFixedMaterialCost() {
+		return fixedMaterialCost;
+	}
+
 	public static RateFormat getInstance(Object object, boolean money, boolean percent, boolean temporal) {
+		if (money && object instanceof MaterialCostContext cost && cost.isFixedMaterialCostRate()) {
+			RateFormat format = new RateFormat(null, true, false, false);
+			format.fixedMaterialCost = true;
+			return format;
+		}
 		String timeUnit = unitLabelOfObject(object);
 		if (percent)
 			return Holder.PERCENT_INSTANCE;
@@ -134,6 +150,7 @@ public class RateFormat extends Format implements TimeUnit {
 		
 		// at this point, we have the number and are now focusing on the suffix
 		int type = TimeUnit.NON_TEMPORAL;
+		if (fixedMaterialCost && !durationPart.isEmpty()) return null;
 		int slashIndex = durationPart.indexOf(Symbols.SLASH);
 		if (slashIndex == -1) { // if no slash
 			if (timeUnitLabel == null && temporal) // temporal types use default
@@ -175,7 +192,14 @@ public class RateFormat extends Format implements TimeUnit {
 		} else {
 			rateValue *= defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
 			if (money) {
-				moneyFormat().format(Double.valueOf(rateValue),toAppendTo,pos);
+				NumberFormat format = moneyFormat();
+				if (fixedMaterialCost && Double.isFinite(rateValue)) {
+					// Keep the entered precision when the table editor is populated again.
+					format.setMaximumFractionDigits(340);
+					format.format(java.math.BigDecimal.valueOf(rateValue), toAppendTo, pos);
+				} else {
+					format.format(Double.valueOf(rateValue),toAppendTo,pos);
+				}
 			} else {
 				numberFormat().format(Double.valueOf(rateValue),toAppendTo,pos);
 				if (timeUnitLabel != null && !timeUnitLabel.equals(""))

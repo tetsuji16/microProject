@@ -46,7 +46,7 @@ public class MpxProjectConverter {
 
 	public void from(ProjectProperties mpxProjectHeader, Iterable<ProjectCalendar> sourceCalendars, Project project,
 		MpxImportState state) {
-		project.setDurationDefaults(durationDefaults(mpxProjectHeader));
+		project.restoreImportedDurationDefaults(durationDefaults(mpxProjectHeader));
 		project.setDefaultTimes(timeOfDay(mpxProjectHeader.getDefaultStartTime()),
 			timeOfDay(mpxProjectHeader.getDefaultEndTime()));
 		if (mpxProjectHeader.getName() != null)

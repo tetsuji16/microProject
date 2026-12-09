@@ -28,6 +28,9 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Objects;
 
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.util.FilePathUtils;
@@ -70,6 +73,42 @@ public class ExternalTaskManager {
 					i.remove();
 				}
 			}
+		}
+	}
+
+	/** Captures close-relevant task references without resolving file identities. */
+	void collectCloseInputs(Project owner, Project target, List<CloseInput> inputs,
+			Map<Project, Map<Long, Task>> taskIndex) {
+		if (externalTasks.isEmpty()) return;
+		Map<Long, Task> targetTasks = taskIndex.computeIfAbsent(target, project -> {
+			Map<Long, Task> index = new HashMap<>();
+			for (var tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+				Task task = tasks.next();
+				index.putIfAbsent(task.getUniqueId(), task);
+			}
+			return index;
+		});
+		for (Task placeholder : externalTasks) {
+			Task real = targetTasks.get(placeholder.getUniqueId());
+			if (real != null) inputs.add(new CloseInput(owner, placeholder, target, real,
+				placeholder.getProjectId(), placeholder.getExternalProjectFile(), target.getUniqueId(), target.getFileName()));
+		}
+	}
+
+	record CloseInput(Project owner, Task placeholder, Project target, Task real, long linkProjectId, String linkPath,
+			long targetId, String targetPath) {
+		/** Call off the EDT and outside the product coordinator; aliases may need filesystem I/O. */
+		boolean matches() {
+			return linkProjectId == targetId || FilePathUtils.sameFileIdentity(linkPath, targetPath);
+		}
+		boolean sameInput(CloseInput other) {
+			return owner == other.owner && placeholder == other.placeholder && target == other.target && real == other.real
+				&& linkProjectId == other.linkProjectId && targetId == other.targetId
+				&& Objects.equals(linkPath, other.linkPath) && Objects.equals(targetPath, other.targetPath);
+		}
+		void apply() {
+			// This is the close-only branch of treatOpenedTask: no event or I/O.
+			placeholder.setExternal(true);
 		}
 	}
 

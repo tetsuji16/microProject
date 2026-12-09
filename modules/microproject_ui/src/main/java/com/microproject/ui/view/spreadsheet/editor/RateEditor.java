@@ -40,12 +40,15 @@ import com.microproject.datatype.RateFormat;
  */
 public class RateEditor extends SimpleEditor {
 	private static final long serialVersionUID = 462846199585731624L;
+	private transient RateFormat materialCostFormat;
 
 	// NumberFormat/DecimalFormat is not thread-safe; use a fresh instance per call (issue #184).
 	public Component getTableCellEditorComponent(JTable table, Object value,
 			boolean arg2, int row, int column) {
 		SpreadSheetModel model  = (SpreadSheetModel) table.getModel();
 		Object rowObject = model.getObjectInRow(row);
+		RateFormat rowFormat = (RateFormat) RateRenderer.getFormat(table, row, column);
+		materialCostFormat = rowFormat.isFixedMaterialCost() ? rowFormat : null;
 		boolean labor = true;
 		if (rowObject instanceof CanSupplyRateUnit) 
 			labor = ((CanSupplyRateUnit)rowObject).getTimeUnitLabel() == null;
@@ -79,8 +82,9 @@ public class RateEditor extends SimpleEditor {
 	 * @see javax.swing.CellEditor#getCellEditorValue()
 	 */
 	public Object getCellEditorValue() {
-		RateFormat format = RateFormat.getInstance(timeUnit, money, percent, temporal);
-		if (durationDefaults() != null) {
+		RateFormat format = materialCostFormat == null
+			? RateFormat.getInstance(timeUnit, money, percent, temporal) : materialCostFormat;
+		if (materialCostFormat != null || durationDefaults() != null) {
 			java.text.ParsePosition position = new java.text.ParsePosition(0);
 			Object parsed = format.parseObject(component.getText(), position, durationDefaults());
 			return parsed != null && position.getIndex() == component.getText().length() ? parsed : null;

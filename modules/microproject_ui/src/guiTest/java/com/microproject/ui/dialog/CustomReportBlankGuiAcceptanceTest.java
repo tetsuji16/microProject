@@ -47,9 +47,11 @@ import org.jfree.chart.ChartPanel;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -67,8 +69,14 @@ class CustomReportBlankGuiAcceptanceTest {
 	private static final String OBSOLETE = "Obsolete fields";
 
 	@TempDir Path outputDirectory;
+	@TempDir Path projectDirectory;
 	private CustomReportDialogBox dialog;
 	private UiServices.FileChooserProvider previousChooser;
+
+	@BeforeEach
+	void captureChooser() {
+		previousChooser = UiServices.getFileChooserProvider();
+	}
 
 	@AfterEach
 	void restoreAndClose() throws Exception {
@@ -84,8 +92,19 @@ class CustomReportBlankGuiAcceptanceTest {
 	@Test
 	void robotBlankLayoutRemovedOrObsoleteColumnsRefuseCsvAndNoRowsStaysValid() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop is required for physical report operations.");
-		Project project = newProject();
-		previousChooser = UiServices.getFileChooserProvider();
+		Path nativeFile = projectDirectory.resolve("four-synthetic-report-tasks.mpo");
+		Project fixture = newProject();
+		var writer = new MpoFileImporter();
+		writer.setProject(fixture);
+		writer.setFileName(nativeFile.toString());
+		writer.exportFile();
+		byte[] savedProject = Files.readAllBytes(nativeFile);
+		var reader = new MpoFileImporter();
+		reader.setFileName(nativeFile.toString());
+		reader.importFile();
+		Project project = reader.getProject();
+		assertEquals(fixture.getCustomReportPresets(), project.getCustomReportPresets(),
+			"the synthetic report layouts must come from a reopened native project");
 		dialog = edt(() -> new CustomReportDialogBox(null, project));
 		Robot robot = showDialog();
 		Path sentinel = outputDirectory.resolve("would-be-overwritten.csv");
@@ -149,6 +168,8 @@ class CustomReportBlankGuiAcceptanceTest {
 		assertEquals(restored.displayLabels(), csvRecords(selectedPath.get()).getFirst());
 		assertEquals(restored.rows(), csvRecords(selectedPath.get()).subList(1, 5));
 		assertEquals(2, chooserCalls.get());
+		assertArrayEquals(savedProject, Files.readAllBytes(nativeFile),
+			"opening the project, switching reports, and exporting CSV never rewrite the MPO");
 	}
 
 	@Test
@@ -156,7 +177,6 @@ class CustomReportBlankGuiAcceptanceTest {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop is required for physical report operations.");
 		Project project = newProject();
 		project.getCustomReportPresets().put("Chart layout", preset("chart", "Field.name"));
-		previousChooser = UiServices.getFileChooserProvider();
 		// Observe the report handed to the printer bridge without invoking a real printer.
 		List<ReportModel> printed = new ArrayList<>();
 		dialog = edt(() -> new CustomReportDialogBox(null, project, printed::add));

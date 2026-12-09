@@ -25,23 +25,48 @@ package com.microproject.model.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.collaboration.CollaborationSession;
+import com.microproject.field.FieldContext;
+import com.microproject.i18n.Messages;
+import com.microproject.datatype.Rate;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.options.CalendarOption;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.assignment.contour.AbstractContourBucket;
+import com.microproject.model.assignment.contour.ContourTypes;
+import com.microproject.model.assignment.contour.PersonalContour;
+import com.microproject.model.assignment.contour.PersonalContourBucket;
+import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.costing.CostRate;
+import com.microproject.model.costing.CostRateIndex;
+import com.microproject.model.time.ImmutableInterval;
 import com.microproject.schedule.ConstraintType;
+import com.microproject.schedule.SchedulingType;
+import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectEvent;
+import com.microproject.model.task.ProjectListener;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TeamPlannerServiceTest {
@@ -67,6 +92,679 @@ class TeamPlannerServiceTest {
 		assertEquals(ConstraintType.SNET, task.getConstraintType());
 		var replacement = service.reassign(assignment, fixture.second, this);
 		assertEquals(fixture.second, replacement.getResource());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void verticalDropAndDirectReassignPreserveWorkButKeepTheirOwnDateRules(boolean recordedActuals) {
+		MoveFixture expected = moveFixture(recordedActuals);
+		long normalStart = recordedActuals ? expected.source.getResume() : expected.source.getStart();
+		Assignment movedByDialog = AssignmentService.getInstance()
+			.replaceAssignment(expected.source, List.of(expected.fixture.second), this, true).getFirst();
+		expected.fixture.project.recalculate();
+		assertEquals(normalStart, movedByDialog.getStart(), "ordinary Replace follows the remaining work window");
+		Work afterDialog = Work.from(movedByDialog);
+		Work historical = Work.from(expected.task.findAssignment(expected.fixture.first));
+
+		for (boolean useDrag : new boolean[] {false, true}) {
+			MoveFixture move = moveFixture(recordedActuals);
+			var undo = move.fixture.project.getUndoController();
+			Work sourceBefore = Work.from(move.source);
+			Work peerBefore = Work.from(move.peer);
+			long start = move.task.getStart();
+			boolean effortDriven = move.task.isEffortDriven();
+			int constraint = move.task.getConstraintType();
+			TeamPlannerService team = new TeamPlannerService();
+			Assignment moved = useDrag
+				? team.applyDrag(move.source, move.fixture.second, null, false, this)
+				: team.reassign(move.source, move.fixture.second, this);
+
+			assertSame(moved, move.task.findAssignment(move.fixture.second));
+			assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)),
+				"vertical reassignment must preserve the source exactly as Assign Resources → Replace does");
+			var vertical = Work.from(moved);
+			assertEquals(afterDialog.work(), vertical.work());
+			assertEquals(afterDialog.actual(), vertical.actual());
+			assertEquals(afterDialog.remaining(), vertical.remaining());
+			assertEquals(afterDialog.units(), vertical.units());
+			assertEquals(recordedActuals ? 30L * 60_000L : afterDialog.delay(), vertical.delay(),
+				"Team Planner keeps the existing vertical reassignment offset in this fixture");
+			if (recordedActuals) {
+				assertSame(move.source, move.task.findAssignment(move.fixture.first));
+				assertEquals(sourceBefore.actual(), move.source.getActualWork(null));
+				assertEquals(0L, move.source.getRemainingWork());
+				assertEquals(sourceBefore.remaining(), moved.getRemainingWork());
+			} else {
+				assertNull(move.task.findAssignment(move.fixture.first));
+			}
+			assertSame(move.peer, move.task.findAssignment(move.peer.getResource()));
+			assertEquals(peerBefore, Work.from(move.peer), "the unrelated co-assignment must not change");
+			assertEquals(start, move.task.getStart(), "vertical moves do not impose a date constraint");
+			assertEquals(constraint, move.task.getConstraintType());
+			assertEquals(effortDriven, move.task.isEffortDriven(), "the task's scheduling mode must not change");
+
+			assertTrue(undo.canUndo());
+			undo.undo();
+			assertFalse(undo.canUndo(), "one undo reverses the entire Team Planner edit");
+			assertSame(move.source, move.task.findAssignment(move.fixture.first));
+			assertEquals(sourceBefore, Work.from(move.source));
+			assertNull(move.task.findAssignment(move.fixture.second));
+			assertEquals(peerBefore, Work.from(move.peer));
+			undo.redo();
+			assertSame(moved, move.task.findAssignment(move.fixture.second));
+			assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)));
+			assertEquals(vertical, Work.from(moved));
+			assertEquals(peerBefore, Work.from(move.peer));
+		}
+	}
+
+	@Test
+	void sameOrAlreadyAssignedResourceAndReadOnlyTaskLeaveOriginalWorkIntact() {
+		MoveFixture move = moveFixture(true);
+		TeamPlannerService team = new TeamPlannerService();
+		var undo = move.fixture.project.getUndoController();
+		Work before = Work.from(move.source);
+		Work peerBefore = Work.from(move.peer);
+		assertSame(move.source, team.reassign(move.source, move.fixture.first, this));
+		assertSame(move.source, team.applyDrag(move.source, move.peer.getResource(), null, false, this));
+		long start = move.task.getStart();
+		int constraint = move.task.getConstraintType();
+		long later = move.fixture.project.getWorkCalendar().add(start, 3L * day(), false);
+		assertSame(move.source, team.applyDrag(move.source, move.peer.getResource(), later, false, this));
+		assertEquals(start, move.task.getStart(), "an invalid destination must not leave a date-only mutation");
+		assertEquals(constraint, move.task.getConstraintType());
+		assertEquals(before, Work.from(move.source));
+		assertSame(move.source, move.task.findAssignment(move.fixture.first));
+		assertEquals(peerBefore, Work.from(move.peer));
+		assertFalse(undo.canUndo(), "a no-op drop must not create an undo entry");
+
+		move.fixture.project.setReadOnly(true);
+		assertThrows(IllegalArgumentException.class, () -> team.reassign(move.source, move.fixture.second, this));
+		assertThrows(IllegalArgumentException.class, () -> team.applyDrag(move.source, move.fixture.second, null, false, this));
+		assertEquals(before, Work.from(move.source));
+		assertEquals(peerBefore, Work.from(move.peer));
+		assertNull(move.task.findAssignment(move.fixture.second));
+		assertFalse(undo.canUndo());
+	}
+
+	@Test
+	void aZeroActualMoveKeepsFractionalUnitsDelayAndNativeSingleUndo() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Unstarted and delayed");
+		long delay = day() / 4;
+		AssignmentService service = AssignmentService.getInstance();
+		Assignment source = service.newAssignment(task, fixture.first, 0.6D, delay, this);
+		fixture.project.recalculate();
+		double units = source.getUnits();
+		assertEquals(0.6D, units, 0.000001);
+		assertEquals(delay, source.getDelay());
+		var undo = fixture.project.getUndoController();
+		undo.clear();
+		int constraint = task.getConstraintType();
+		long start = task.getStart();
+
+		Assignment moved = new TeamPlannerService().applyDrag(source, fixture.second, null, false, this);
+		assertEquals(units, moved.getUnits(), 0.000001);
+		assertEquals(delay, moved.getDelay());
+		assertEquals(start, task.getStart());
+		assertEquals(constraint, task.getConstraintType());
+		assertNull(task.findAssignment(fixture.first));
+		undo.undo();
+		assertFalse(undo.canUndo());
+		assertSame(source, task.findAssignment(fixture.first));
+		undo.redo();
+		assertSame(moved, task.findAssignment(fixture.second));
+		assertEquals(units, moved.getUnits(), 0.000001);
+		assertEquals(delay, moved.getDelay());
+	}
+
+	@Test
+	void soloUnstartedAssignmentCanBeUnassignedThenPromotedButRecordedOrSharedWorkCannot() {
+		Fixture fixture = fixture();
+		NormalTask single = task(fixture.project, "Solo unstarted");
+		long delay = day() / 4;
+		AssignmentService service = AssignmentService.getInstance();
+		Assignment source = service.newAssignment(single, fixture.first, 0.6D, delay, this);
+		var undo = fixture.project.getUndoController();
+		fixture.project.recalculate();
+		undo.clear();
+		Work original = Work.from(source);
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		TeamPlannerService team = new TeamPlannerService();
+		Assignment placeholder = team.applyDrag(source, unassigned, null, false, this);
+		assertSame(placeholder, single.findAssignment(unassigned));
+		assertEquals(1, single.getAssignments().size());
+		assertFalse(single.hasRealAssignments());
+		assertEquals(original, Work.from(placeholder));
+		undo.undo();
+		assertFalse(undo.canUndo());
+		assertSame(source, single.findAssignment(fixture.first));
+		assertEquals(original, Work.from(source));
+		undo.redo();
+		assertSame(placeholder, single.findAssignment(unassigned));
+		assertEquals(original, Work.from(placeholder));
+
+		Assignment promoted = team.applyDrag(placeholder, fixture.second, null, false, this);
+		assertSame(promoted, single.findAssignment(fixture.second));
+		assertNull(single.findAssignment(unassigned));
+		assertEquals(original, Work.from(promoted));
+
+		for (boolean recorded : new boolean[] {false, true}) {
+			MoveFixture shared = moveFixture(recorded);
+			Work before = Work.from(shared.source);
+			assertThrows(IllegalArgumentException.class,
+				() -> team.applyDrag(shared.source, unassigned, null, false, this));
+			assertNull(shared.task.findAssignment(unassigned));
+			assertEquals(before, Work.from(shared.source));
+			assertFalse(shared.fixture.project.getUndoController().canUndo());
+		}
+	}
+
+	@Test
+	void noRemainingWorkAndRecordedUnassignedWorkCannotBecomeAnotherResource() {
+		MoveFixture move = moveFixture(true);
+		TeamPlannerService team = new TeamPlannerService();
+		move.source.setActualWork(move.source.getWork(null), null);
+		move.fixture.project.recalculate();
+		move.fixture.project.getUndoController().clear();
+		assertEquals(0L, move.source.getRemainingWork());
+		Work historic = Work.from(move.source);
+		assertSame(move.source, team.applyDrag(move.source, move.fixture.second, null, false, this));
+		assertEquals(historic, Work.from(move.source));
+		assertNull(move.task.findAssignment(move.fixture.second));
+		assertFalse(move.fixture.project.getUndoController().canUndo());
+
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Unassigned historical");
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		Assignment placeholder = task.findAssignment(unassigned);
+		placeholder.setActualWork(placeholder.getWork(null) / 3, null);
+		fixture.project.recalculate();
+		assertTrue(placeholder.getActualWork(null) > 0);
+		Work original = Work.from(placeholder);
+		fixture.project.getUndoController().clear();
+		assertThrows(IllegalArgumentException.class, () -> team.applyDrag(placeholder, fixture.second, null, false, this));
+		assertSame(placeholder, task.findAssignment(unassigned));
+		assertEquals(original, Work.from(placeholder));
+		assertNull(task.findAssignment(fixture.second));
+		assertFalse(fixture.project.getUndoController().canUndo());
+	}
+
+	@Test
+	void importedActualWorkBucketsStayOnTheSourceAcrossReplacementReplay() {
+		MoveFixture move = moveFixture(false);
+		long hour = WorkCalendar.MILLIS_IN_HOUR;
+		move.source.setImportedTimephasedWork(
+			PersonalContour.getInstance(new AbstractContourBucket[] {
+				PersonalContourBucket.getInstance(hour, 1D),
+				PersonalContourBucket.getInstance(hour, 0D),
+				PersonalContourBucket.getInstance(hour, 0.5D) }),
+			PersonalContour.getInstance(new AbstractContourBucket[] {
+				PersonalContourBucket.getInstance(3L * hour, 0D),
+				PersonalContourBucket.getInstance(3L * hour, 1D) }));
+		Work historic = Work.from(move.source);
+		long start = move.source.getStart();
+		long taskActualStart = move.task.getActualStart();
+		List<Long> buckets = actualWorkBuckets(move.source, start, hour);
+		assertEquals(List.of(hour, 0L, hour / 2), buckets);
+		assertTrue(historic.remaining() > 0);
+		var undo = move.fixture.project.getUndoController();
+		undo.clear();
+		var moved = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this);
+
+		assertEquals(taskActualStart, move.task.getActualStart(), "handover must not create a task-level actual start");
+		assertTrue(move.source.hasImportedTimephasedWork());
+		assertEquals(buckets, actualWorkBuckets(move.source, start, hour));
+		assertEquals(historic.actual(), move.source.getActualWork(null));
+		assertEquals(0L, move.source.getRemainingWork());
+		assertEquals(historic.remaining(), moved.getRemainingWork());
+		assertEquals(0L, moved.getActualWork(null));
+		undo.undo();
+		assertEquals(taskActualStart, move.task.getActualStart());
+		assertEquals(historic, Work.from(move.source));
+		assertEquals(buckets, actualWorkBuckets(move.source, start, hour));
+		undo.redo();
+		assertEquals(taskActualStart, move.task.getActualStart());
+		assertEquals(buckets, actualWorkBuckets(move.source, start, hour));
+		assertEquals(0L, move.source.getRemainingWork());
+		assertEquals(historic.remaining(), moved.getRemainingWork());
+	}
+
+	private static List<Long> actualWorkBuckets(Assignment a, long start, long hour) {
+		var calendar = a.getEffectiveWorkCalendar();
+		List<Long> buckets = new java.util.ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			FieldContext context = new FieldContext();
+			context.setInterval(new ImmutableInterval(calendar.add(start, i * hour, false),
+				calendar.add(start, (i + 1) * hour, true)));
+			buckets.add(a.getActualWork(context));
+		}
+		return List.copyOf(buckets);
+	}
+
+	@Test
+	void regularHourlyActualCostRemainsWithTheOriginalResourceThroughUndoRedo() {
+		MoveFixture move = moveFixture(true);
+		move.fixture.first.setStandardRate(new Rate(60D, TimeUnit.HOURS));
+		move.fixture.second.setStandardRate(new Rate(120D, TimeUnit.HOURS));
+		double actual = move.source.getActualCost(null);
+		assertTrue(actual > 0D, "fixture must accrue a real historical hourly cost");
+		var undo = move.fixture.project.getUndoController();
+		undo.clear();
+		Assignment destination = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this);
+		assertEquals(actual, move.source.getActualCost(null));
+		assertEquals(0D, destination.getActualCost(null));
+		undo.undo();
+		assertEquals(actual, move.source.getActualCost(null));
+		assertNull(move.task.findAssignment(move.fixture.second));
+		undo.redo();
+		assertEquals(actual, move.source.getActualCost(null));
+		assertEquals(0D, destination.getActualCost(null));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void changingAProratedPerUseActualCostIsRejectedWithoutPublicationOrLease(boolean nondefaultRate, @TempDir Path folder)
+			throws Exception {
+		MoveFixture move = moveFixture(true);
+		if (nondefaultRate) {
+			move.source.setCostRateIndex(CostRateIndex.Kind.B);
+			((CostRate) move.fixture.first.getCostRateTable(CostRateIndex.Kind.B).getList().getFirst()).setCostPerUse(100D);
+			assertEquals(0D, move.fixture.first.getCostPerUse(), "table A must not catch this fixture");
+		} else {
+			move.fixture.first.setCostPerUse(100D);
+		}
+		assertTrue(move.source.isProratedCost());
+		double actualCost = move.source.getActualCost(null);
+		assertTrue(actualCost > 0D && actualCost < 100D, "the recorded cost already accrued only partly");
+		Project project = move.fixture.project;
+		Path path = Files.createFile(folder.resolve("cost-lock.mpo"));
+		CollaborationSession local = new CollaborationSession(project, path.toString(), "planner");
+		CollaborationSession other = new CollaborationSession(project, path.toString(), "other");
+		project.setCollaborationSession(local);
+		project.getUndoController().clear();
+		project.markSaved();
+		move.task.setDirty(false);
+		long revision = project.getMutationState().revision();
+		long poolRevision = project.getResourcePool().getCoordinationRevision();
+		try {
+			var error = assertThrows(IllegalArgumentException.class,
+				() -> new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this));
+			assertTrue(error.getMessage().contains("recorded costs"));
+			assertEquals(actualCost, move.source.getActualCost(null));
+			assertNull(move.task.findAssignment(move.fixture.second));
+			assertSame(move.source, move.task.findAssignment(move.fixture.first));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(poolRevision, project.getResourcePool().getCoordinationRevision());
+			assertFalse(project.needsSaving());
+			assertFalse(move.task.isDirty());
+			assertFalse(project.getUndoController().canUndo());
+			assertTrue(other.tryAcquireTaskLock(move.task), "an unsupported cost shape must not take the lease");
+		} finally {
+			local.stop();
+			other.stop();
+			project.setCollaborationSession(null);
+		}
+	}
+
+	@Test
+	void collaborationLockConflictRejectsTheWholeDrag(@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(true);
+		Project project = move.fixture.project;
+		Path document = Files.createFile(folder.resolve("locked-move.mpo"));
+		CollaborationSession other = new CollaborationSession(project, document.toString(), "other-editor");
+		CollaborationSession local = new CollaborationSession(project, document.toString(), "planner-editor");
+		project.setCollaborationSession(local);
+		try {
+			assertTrue(other.tryAcquireTaskLock(move.task));
+			project.markSaved();
+			move.task.setDirty(false);
+			Work before = Work.from(move.source);
+			Work peer = Work.from(move.peer);
+			long originalStart = move.task.getStart();
+			var problem = assertThrows(IllegalArgumentException.class,
+				() -> new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this));
+			assertTrue(problem.getMessage().contains("locked"));
+			assertEquals(originalStart, move.task.getStart());
+			assertEquals(before, Work.from(move.source));
+			assertEquals(peer, Work.from(move.peer));
+			assertNull(move.task.findAssignment(move.fixture.second));
+			assertFalse(project.getUndoController().canUndo());
+			assertFalse(project.needsSaving());
+			assertFalse(move.task.isDirty());
+		} finally {
+			local.stop();
+			other.stop();
+			project.setCollaborationSession(null);
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({"FIXED_UNITS,1.0", "FIXED_UNITS,0.6", "FIXED_DURATION,1.0", "FIXED_DURATION,0.6",
+		"FIXED_WORK,1.0", "FIXED_WORK,0.6"})
+	void aShorterUnstartedAllocationDoesNotInheritThePeersFullSpan(SchedulingType.Kind schedulingType, double units) {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Different assignment spans");
+		long hour = WorkCalendar.MILLIS_IN_HOUR;
+		task.setDuration(24L * hour);
+		task.setSchedulingType(schedulingType);
+		task.setEffortDriven(false);
+		ResourceImpl coworker = fixture.project.getResourcePool().newResourceInstance();
+		AssignmentService assignments = AssignmentService.getInstance();
+		Assignment source = assignments.newAssignment(task, fixture.first, units, 0L, this);
+		Assignment peer = assignments.newAssignment(task, coworker, 1D, 0L, this);
+		source.setWork(6L * hour, null);
+		peer.setWork(24L * hour, null);
+		fixture.project.recalculate();
+		long sourceSpan = source.getRemainingDuration();
+		assertTrue(sourceSpan < peer.getRemainingDuration(), "fixture must have different assignment spans");
+		Work sourceBefore = Work.from(source);
+		Work peerBefore = Work.from(peer);
+		var undo = fixture.project.getUndoController();
+		undo.clear();
+
+		Assignment destination = new TeamPlannerService().applyDrag(source, fixture.second, null, false, this);
+		assertEquals(sourceBefore, Work.from(destination));
+		assertEquals(sourceSpan, destination.getRemainingDuration());
+		assertEquals(peerBefore, Work.from(peer));
+		undo.undo();
+		assertSame(source, task.findAssignment(fixture.first));
+		assertEquals(sourceBefore, Work.from(source));
+		assertEquals(peerBefore, Work.from(peer));
+		assertFalse(undo.canUndo());
+		undo.redo();
+		assertSame(destination, task.findAssignment(fixture.second));
+		assertEquals(sourceBefore, Work.from(destination));
+		assertEquals(peerBefore, Work.from(peer));
+	}
+
+	@Test
+	void reassignedUnstartedWorkKeepsItsStandardContour() {
+		MoveFixture move = moveFixture(false);
+		move.source.setWorkContourTypeKind(ContourTypes.Kind.FRONT_LOADED);
+		Work before = Work.from(move.source);
+		Work peer = Work.from(move.peer);
+		long span = move.source.getRemainingDuration();
+		var undo = move.fixture.project.getUndoController();
+		undo.clear();
+
+		Assignment destination = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this);
+		assertEquals(ContourTypes.Kind.FRONT_LOADED, destination.getWorkContourTypeKind());
+		assertEquals(before, Work.from(destination));
+		assertEquals(span, destination.getRemainingDuration());
+		assertEquals(peer, Work.from(move.peer));
+		undo.undo();
+		assertEquals(ContourTypes.Kind.FRONT_LOADED, move.source.getWorkContourTypeKind());
+		undo.redo();
+		assertEquals(ContourTypes.Kind.FRONT_LOADED, destination.getWorkContourTypeKind());
+		assertEquals(before, Work.from(destination));
+	}
+
+	@ParameterizedTest
+	@EnumSource(SchedulingType.Kind.class)
+	void recordedWorkMovesAcrossEveryTaskSchedulingType(SchedulingType.Kind kind) {
+		MoveFixture move = moveFixture(false);
+		move.task.setSchedulingType(kind);
+		move.task.setEffortDriven(false);
+		long actual = 2L * WorkCalendar.MILLIS_IN_HOUR;
+		move.source.setActualWork(actual, null);
+		move.fixture.project.recalculate();
+		assertEquals(actual, move.source.getActualWork(null));
+		assertTrue(move.source.getRemainingWork() > 0L);
+		long historicalStart = move.source.getActualStart();
+		long historicalStop = move.source.getStop();
+		long taskStart = move.task.getStart();
+		Work source = Work.from(move.source);
+		Work peer = Work.from(move.peer);
+		var undo = move.fixture.project.getUndoController();
+		undo.clear();
+
+		Assignment destination = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this);
+		assertEquals(actual, move.source.getActualWork(null));
+		assertEquals(0L, move.source.getRemainingWork());
+		assertEquals(source.remaining(), destination.getRemainingWork());
+		assertEquals(0L, destination.getActualWork(null));
+		assertEquals(historicalStart, move.source.getActualStart());
+		assertEquals(historicalStop, move.source.getStop());
+		assertEquals(taskStart, move.task.getStart());
+		assertEquals(peer, Work.from(move.peer));
+		assertEquals(kind, SchedulingType.Kind.fromCode(move.task.getSchedulingType()));
+		assertFalse(move.task.isEffortDriven());
+		undo.undo();
+		assertEquals(source, Work.from(move.source));
+		assertEquals(peer, Work.from(move.peer));
+		undo.redo();
+		assertEquals(actual, move.source.getActualWork(null));
+		assertEquals(source.remaining(), destination.getRemainingWork());
+		assertEquals(peer, Work.from(move.peer));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"30000,true", "60000,false"})
+	void subMinuteHistoricalWorkAndTheSupportedMpoBoundaryAreExact(long shortWork, boolean tinyActual) {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Sub-minute work");
+		task.setSchedulingType(SchedulingType.Kind.FIXED_UNITS);
+		task.setEffortDriven(false);
+		Assignment source = AssignmentService.getInstance().newAssignment(task, fixture.first, 1D, 0L, this);
+		long work = source.getWork(null);
+		long actual = tinyActual ? shortWork : work - shortWork;
+		source.setActualWork(actual, null);
+		fixture.project.recalculate();
+		assertEquals(actual, source.getActualWork(null));
+		assertEquals(work - actual, source.getRemainingWork());
+		var undo = fixture.project.getUndoController();
+		undo.clear();
+
+		Assignment destination = new TeamPlannerService().applyDrag(source, fixture.second, null, false, this);
+		assertEquals(actual, source.getActualWork(null));
+		assertEquals(0L, source.getRemainingWork());
+		assertEquals(0L, destination.getActualWork(null));
+		assertEquals(work - actual, destination.getRemainingWork());
+		undo.undo();
+		assertEquals(actual, source.getActualWork(null));
+		assertEquals(work - actual, source.getRemainingWork());
+		undo.redo();
+		assertEquals(work - actual, destination.getRemainingWork());
+	}
+
+	@Test
+	void paidImportedOverlappingWorkIsRejectedWithoutChangingTheDocument(@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		long hour = WorkCalendar.MILLIS_IN_HOUR;
+		move.task.setPercentComplete(0.5D);
+		move.fixture.first.setStandardRate(new Rate(60D, TimeUnit.HOURS));
+		move.source.setImportedTimephasedWork(
+			PersonalContour.getInstance(List.of(
+				PersonalContourBucket.getInstance(hour, 1D),
+				PersonalContourBucket.getInstance(hour, 0D),
+				PersonalContourBucket.getInstance(hour, 0.5D))),
+			PersonalContour.getInstance(List.of(
+				PersonalContourBucket.getInstance(2L * hour, 1D),
+				PersonalContourBucket.getInstance(2L * hour, 0D),
+				PersonalContourBucket.getInstance(3L * hour, 1D))));
+		assertTrue(move.source.getActualCost(null) > 0D, "the imported profile must carry paid historical cost");
+		assertRejectedWithoutSideEffects(move, false, false, folder);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void implicitRescheduleRejectionPreservesRevisionDirtyFlagsAndLease(boolean hadOwnLock, @TempDir Path folder)
+			throws Exception {
+		MoveFixture move = moveFixture(true);
+		move.fixture.second.setMaximumUnits(0.25D);
+		assertTrue(move.task.inProgress(), "the implicit schedule search must be prohibited");
+		assertRejectedWithoutSideEffects(move, true, hadOwnLock, folder);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false,30000", "true,30000", "true,59000"})
+	void unsupportedSubMinuteDestinationWorkIsRejectedBeforeLeaseOrPublication(boolean recorded, long shortWork,
+			@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		if (recorded) move.source.setActualWork(move.source.getWork(null) - shortWork, null);
+		else move.source.adjustRemainingDuration(shortWork, false);
+		move.fixture.project.recalculate();
+		assertEquals(shortWork, move.source.getRemainingWork());
+		assertEquals(Messages.getString("Message.teamPlannerSubMinuteHandover"),
+			assertRejectedWithoutSideEffects(move, false, false, folder).getMessage());
+	}
+
+	@Test
+	void savedUnassignedWorkMayNotBeOverwrittenByAPlaceholder(@TempDir Path folder) throws Exception {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Imported unassigned leaf");
+		Assignment placeholder = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		long work = 5L * WorkCalendar.MILLIS_IN_HOUR;
+		task.restoreMpoUnassignedWork(work);
+		assertEquals(8L * WorkCalendar.MILLIS_IN_HOUR, placeholder.getWork(null));
+		assertEquals(work, task.getWork(null));
+		assertEquals(Messages.getString("Message.teamPlannerUnassignedWorkMismatch"),
+			assertRejectedWithoutSideEffects(new MoveFixture(fixture, task, placeholder, null),
+				false, false, folder).getMessage());
+		assertEquals(work, task.getWork(null));
+	}
+
+	private IllegalArgumentException assertRejectedWithoutSideEffects(MoveFixture move, boolean preventOverallocation,
+			boolean hadOwnLock,
+			Path folder) throws Exception {
+		Project project = move.fixture.project;
+		Path document = Files.createFile(folder.resolve("rejected-move.mpo"));
+		CollaborationSession local = new CollaborationSession(project, document.toString(), "planner-editor");
+		CollaborationSession other = new CollaborationSession(project, document.toString(), "other-editor");
+		project.setCollaborationSession(local);
+		AtomicInteger notifications = new AtomicInteger();
+		com.microproject.document.ObjectEvent.Listener observer = event -> notifications.incrementAndGet();
+		ProjectListener dirtyObserver = new ProjectListener() {
+			@Override public void nameChanged(ProjectEvent event) { }
+			@Override public void groupDirtyChanged(ProjectEvent event) { notifications.incrementAndGet(); }
+		};
+		project.addObjectListener(observer);
+		project.getResourcePool().getObjectEventManager().addListener(observer);
+		project.getUndoController().clear();
+		project.markSaved();
+		move.task.setDirty(false);
+		move.source.setDirty(false);
+		if (move.peer != null) move.peer.setDirty(false);
+		project.addProjectListener(dirtyObserver);
+		ScheduleEventListener scheduleObserver = event -> notifications.incrementAndGet();
+		project.addScheduleListener(scheduleObserver);
+		Resource originalResource = move.source.getResource();
+		Assignment originalResourceMembership = originalResource.findAssignment(move.task);
+		Resource peerResource = move.peer == null ? null : move.peer.getResource();
+		long revision = project.getMutationState().revision();
+		long poolRevision = project.getResourcePool().getCoordinationRevision();
+		long start = move.task.getStart();
+		long finish = move.task.getEnd();
+		int constraint = move.task.getConstraintType();
+		double cost = move.source.getActualCost(null);
+		Work source = Work.from(move.source);
+		Work peer = Work.from(move.peer);
+		try {
+			if (hadOwnLock) assertTrue(local.tryAcquireTaskLock(move.task));
+			var failure = assertThrows(IllegalArgumentException.class, () -> new TeamPlannerService().applyDrag(
+				move.source, move.fixture.second, null, preventOverallocation, this));
+			assertSame(move.source, move.task.findAssignment(originalResource));
+			assertSame(originalResourceMembership, originalResource.findAssignment(move.task));
+			assertNull(move.task.findAssignment(move.fixture.second));
+			assertNull(move.fixture.second.findAssignment(move.task));
+			assertEquals(source, Work.from(move.source));
+			if (move.peer != null) {
+				assertSame(move.peer, move.task.findAssignment(peerResource));
+				assertSame(move.peer, peerResource.findAssignment(move.task));
+				assertEquals(peer, Work.from(move.peer));
+			}
+			assertEquals(cost, move.source.getActualCost(null));
+			assertEquals(start, move.task.getStart());
+			assertEquals(finish, move.task.getEnd());
+			assertEquals(constraint, move.task.getConstraintType());
+			assertEquals(0, notifications.get());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(poolRevision, project.getResourcePool().getCoordinationRevision());
+			assertFalse(project.needsSaving());
+			assertFalse(move.task.isDirty());
+			assertFalse(move.source.isDirty());
+			if (move.peer != null) assertFalse(move.peer.isDirty());
+			assertFalse(project.getUndoController().canUndo());
+			assertEquals(!hadOwnLock, other.tryAcquireTaskLock(move.task),
+				"release only a newly acquired lease on failure, preserving any pre-existing own lease");
+			return failure;
+		} finally {
+			project.removeScheduleListener(scheduleObserver);
+			project.removeProjectListener(dirtyObserver);
+			project.removeObjectListener(observer);
+			project.getResourcePool().getObjectEventManager().removeListener(observer);
+			local.stop();
+			other.stop();
+			project.setCollaborationSession(null);
+		}
+	}
+
+	@Test
+	void userAllowedOverallocationDoesNotRescheduleRecordedWork() {
+		MoveFixture move = moveFixture(true);
+		move.fixture.second.setMaximumUnits(0.25D);
+		long start = move.task.getStart();
+		int constraint = move.task.getConstraintType();
+		long actual = move.source.getActualWork(null);
+		TeamPlannerService team = new TeamPlannerService();
+
+		Assignment moved = team.applyDrag(move.source, move.fixture.second, null, false, this);
+		assertSame(moved, move.task.findAssignment(move.fixture.second));
+		assertTrue(TeamPlannerService.isOverallocated(move.fixture.second));
+		assertEquals(actual, move.source.getActualWork(null));
+		assertEquals(start, move.task.getStart());
+		assertEquals(constraint, move.task.getConstraintType());
+	}
+
+	@Test
+	void validDiagonalMoveKeepsExistingDateChangeAndOneUndo() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Diagonal");
+		Assignment original = AssignmentService.getInstance().newAssignment(task, fixture.first, 1D, 0L, this);
+		long start = task.getStart();
+		long later = fixture.project.getWorkCalendar().add(start, 3L * day(), false);
+		var undo = fixture.project.getUndoController();
+		undo.clear();
+		Assignment moved = new TeamPlannerService().applyDrag(original, fixture.second, later, false, this);
+		assertSame(moved, task.findAssignment(fixture.second));
+		assertEquals(later, task.getStart());
+		assertEquals(ConstraintType.SNET, task.getConstraintType());
+		undo.undo();
+		assertFalse(undo.canUndo());
+		assertEquals(start, task.getStart());
+		assertSame(original, task.findAssignment(fixture.first));
+		assertNull(task.findAssignment(fixture.second));
+		undo.redo();
+		assertEquals(later, task.getStart());
+		assertSame(moved, task.findAssignment(fixture.second));
+	}
+
+	private MoveFixture moveFixture(boolean actuals) {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Two-assignee work");
+		task.setDuration(2L * day());
+		ResourceImpl coAssignee = fixture.project.getResourcePool().newResourceInstance();
+		coAssignee.setName("Engineer C");
+		AssignmentService assign = AssignmentService.getInstance();
+		Assignment source = assign.newAssignment(task, fixture.first, 1.0D, 0L, this);
+		Assignment peer = assign.newAssignment(task, coAssignee, 1.0D, 0L, this);
+		if (actuals) source.setActualWork(source.getWork(null) / 4, null);
+		fixture.project.recalculate();
+		if (actuals) {
+			assertTrue(source.getActualWork(null) > 0, "fixture must have a recorded actual");
+			assertTrue(source.getRemainingWork() > 0, "fixture must have transferable remaining work");
+		}
+		fixture.project.getUndoController().clear();
+		return new MoveFixture(fixture, task, source, peer);
+	}
+
+	private record MoveFixture(Fixture fixture, NormalTask task, Assignment source, Assignment peer) { }
+
+	private record Work(long work, long actual, long remaining, double units, long delay) {
+		static Work from(Assignment a) {
+			return a == null ? null : new Work(a.getWork(null), a.getActualWork(null), a.getRemainingWork(), a.getUnits(), a.getDelay());
+		}
 	}
 
 	@Test void resourceOnlyDragToAFreeResourceKeepsTheScheduleUnderPreventOverallocation() {
@@ -95,35 +793,114 @@ class TeamPlannerServiceTest {
 		assertEquals(start, task.getStart());
 	}
 
-	@Test void rejectedDragWithAnExhaustiveSearchRestoresEverythingBeyondTheUndoLimit() {
-		Fixture fixture = fixture(); NormalTask task = task(fixture.project, "Move me");
-		// A 100% assignment always overloads a 50% resource, so the slot search runs all 401 candidates.
-		fixture.second.setMaximumUnits(0.5D);
-		var assignment = AssignmentService.getInstance().newAssignment(task, fixture.first, 1D, 0L, this);
-		int constraint = task.getConstraintType(); long start = task.getStart();
-		int limit = fixture.project.getUndoController().getLimit();
-		assertThrows(IllegalArgumentException.class,
-			() -> new TeamPlannerService().applyDrag(assignment, fixture.second, null, true, this));
-		assertSame(assignment, task.findAssignment(fixture.first), "the reassignment must be undone even after 400 candidates");
-		assertEquals(null, task.findAssignment(fixture.second));
-		assertEquals(constraint, task.getConstraintType());
-		assertEquals(start, task.getStart());
-		assertEquals(limit, fixture.project.getUndoController().getLimit(), "the undo limit must be restored");
+	@ParameterizedTest
+	@CsvSource({"false,false", "true,false", "false,true", "true,true"})
+	void exhaustedSlotSearchReleasesOnlyItsOwnNewLease(boolean diagonal, boolean hadOwnLock, @TempDir Path folder)
+			throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		NormalTask task = task(project, "Every searched day is occupied");
+		NormalTask blocker = task(project, "Long shared-resource booking");
+		blocker.setDuration(420L * day());
+		AssignmentService assignments = AssignmentService.getInstance();
+		Assignment original = assignments.newAssignment(task, fixture.first, 1D, 0L, this);
+		Assignment booking = assignments.newAssignment(blocker, fixture.second, 1D, 0L, this);
+		booking.adjustRemainingDuration(420L * day(), false);
+		project.recalculate();
+		long start = task.getStart();
+		long finish = task.getEnd();
+		int constraint = task.getConstraintType();
+		assertEquals(1D, fixture.second.getMaximumUnits());
+		assertTrue(booking.getStart() <= start && booking.getEnd() > start + 401L * 24L * 60L * 60L * 1000L,
+			"fixture must exhaust real temporal contention, not an intrinsic capacity limit: booking "
+				+ booking.getStart() + "-" + booking.getEnd() + ", task " + start);
+		long requested = project.getWorkCalendar().add(start, day(), false);
+		Work before = Work.from(original);
+		Path document = Files.createFile(folder.resolve("bounded-search.mpo"));
+		CollaborationSession local = new CollaborationSession(project, document.toString(), "planner-editor");
+		CollaborationSession other = new CollaborationSession(project, document.toString(), "other-editor");
+		project.setCollaborationSession(local);
+		project.getUndoController().clear();
+		int undoLimit = project.getUndoController().getLimit();
+		try {
+			if (hadOwnLock) assertTrue(local.tryAcquireTaskLock(task));
+			var failure = assertThrows(IllegalArgumentException.class, () -> new TeamPlannerService().applyDrag(
+				original, fixture.second, diagonal ? requested : null, true, this));
+			assertTrue(failure.getMessage().contains("No slot without overallocation"), failure.getMessage());
+			assertSame(original, task.findAssignment(fixture.first));
+			assertSame(original, fixture.first.findAssignment(task));
+			assertNull(fixture.second.findAssignment(task));
+			assertEquals(before, Work.from(original));
+			assertEquals(start, task.getStart());
+			assertEquals(finish, task.getEnd());
+			assertEquals(constraint, task.getConstraintType());
+			assertFalse(project.getUndoController().canUndo());
+			assertEquals(undoLimit, project.getUndoController().getLimit());
+			assertEquals(!hadOwnLock, other.tryAcquireTaskLock(task),
+				"the entire failed drag must release its new lease, but keep a pre-existing one");
+		} finally {
+			local.stop();
+			other.stop();
+			project.setCollaborationSession(null);
+		}
 	}
 
-	@Test void failedDragRestoresTheOriginalAssignmentAndConstraint() {
-		Fixture fixture = fixture(); NormalTask task = task(fixture.project, "In progress");
+	@Test
+	void impossibleUnitsAreRejectedBeforeTheMoveIsPublished(@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		move.fixture.second.setMaximumUnits(0.5D);
+		assertFalse(move.task.inProgress());
+		assertRejectedWithoutSideEffects(move, true, false, folder);
+	}
+
+	@Test
+	void inProgressDiagonalDragIsRejectedBeforePublicationOrTaskLock(@TempDir Path folder) throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		NormalTask task = task(project, "In progress");
 		var assignment = AssignmentService.getInstance().newAssignment(task, fixture.first, 0.5D, 0L, this);
 		task.setPercentComplete(0.5D);
+		assertTrue(task.inProgress(), "fixture must fail the existing rescheduling rule");
+		long start = task.getStart();
 		int constraint = task.getConstraintType();
-		long newStart = fixture.project.getWorkCalendar().add(task.getStart(), day() * 2L, false);
-		assertThrows(IllegalArgumentException.class,
-			() -> new TeamPlannerService().applyDrag(assignment, fixture.second, newStart, false, this));
-		assertSame(assignment, task.findAssignment(fixture.first), "the original assignment object must come back");
-		assertSame(assignment, fixture.first.findAssignment(task));
-		assertEquals(null, task.findAssignment(fixture.second));
-		assertEquals(0.5D, assignment.getUnits(), 1e-9);
-		assertEquals(constraint, task.getConstraintType());
+		var prior = Work.from(assignment);
+		long newStart = project.getWorkCalendar().add(start, day() * 2L, false);
+		Path document = Files.createFile(folder.resolve("diagonal-preflight.mpo"));
+		CollaborationSession local = new CollaborationSession(project, document.toString(), "planner-editor");
+		CollaborationSession other = new CollaborationSession(project, document.toString(), "other-editor");
+		project.setCollaborationSession(local);
+		AtomicInteger events = new AtomicInteger();
+		com.microproject.document.ObjectEvent.Listener observer = event -> events.incrementAndGet();
+		project.addObjectListener(observer);
+		project.getResourcePool().getObjectEventManager().addListener(observer);
+		project.getUndoController().clear();
+		project.markSaved();
+		task.setDirty(false);
+		long revision = project.getMutationState().revision();
+		long poolRevision = project.getResourcePool().getCoordinationRevision();
+		try {
+			assertThrows(IllegalArgumentException.class,
+				() -> new TeamPlannerService().applyDrag(assignment, fixture.second, newStart, false, this));
+			assertSame(assignment, task.findAssignment(fixture.first));
+			assertSame(assignment, fixture.first.findAssignment(task));
+			assertNull(task.findAssignment(fixture.second));
+			assertEquals(prior, Work.from(assignment));
+			assertEquals(start, task.getStart());
+			assertEquals(constraint, task.getConstraintType());
+			assertEquals(0, events.get());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(poolRevision, project.getResourcePool().getCoordinationRevision());
+			assertFalse(project.needsSaving());
+			assertFalse(task.isDirty());
+			assertFalse(project.getUndoController().canUndo());
+			assertTrue(other.tryAcquireTaskLock(task), "rejected gesture must not hold the task lease");
+		} finally {
+			project.removeObjectListener(observer);
+			project.getResourcePool().getObjectEventManager().removeListener(observer);
+			local.stop();
+			other.stop();
+			project.setCollaborationSession(null);
+		}
 	}
 
 	@Test void sharedPoolOverloadIncludesAssignmentsFromAnotherProject() {

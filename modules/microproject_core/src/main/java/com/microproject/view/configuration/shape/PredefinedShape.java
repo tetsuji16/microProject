@@ -39,13 +39,22 @@ public class PredefinedShape {
 	private double[][][] pointGrid = null; 
 
 	public GeneralPath toGeneralPath(double hScale, double vScale, double hShift, double vShift) {
+		return toGeneralPath(hScale, vScale, hShift, vShift, true);
+	}
+
+	/** The PERT editor can preserve fractional positions in logical coordinates. */
+	public GeneralPath toGeneralPath(double hScale, double vScale, double hShift, double vShift, boolean snapToPixels) {
 		GeneralPath path;
 		if (points != null) {
 			path = new GeneralPath(GeneralPath.WIND_EVEN_ODD, points.length);
-			int x, y;
+			double x, y;
 			for (int i = 0; i < points.length; i++) {
-				x = r(hScale * points[i][0] + hShift);
-				y = r(vScale * points[i][1] + vShift);
+				x = hScale * points[i][0] + hShift;
+				y = vScale * points[i][1] + vShift;
+				if (snapToPixels) {
+					x = r(x);
+					y = r(y);
+				}
 				if (i == 0)
 					path.moveTo(x, y);
 				else
@@ -53,12 +62,16 @@ public class PredefinedShape {
 			}
 		} else {
 			path = new GeneralPath(GeneralPath.WIND_EVEN_ODD, pointGrid.length);
-			int x, y;
+			double x, y;
 			for (int i = 0; i < pointGrid.length; i++) {
-				x = r(hScale * pointGrid[i][0][0] + vScale * pointGrid[i][0][1] + hShift * pointGrid[i][0][2] + vShift
-						* pointGrid[i][0][3] + hShift);
-				y = r(hScale * pointGrid[i][1][0] + vScale * pointGrid[i][1][1] + hShift * pointGrid[i][1][2] + vShift
-						* pointGrid[i][1][3] + vShift);
+				x = hScale * pointGrid[i][0][0] + vScale * pointGrid[i][0][1] + hShift * pointGrid[i][0][2] + vShift
+						* pointGrid[i][0][3] + hShift;
+				y = hScale * pointGrid[i][1][0] + vScale * pointGrid[i][1][1] + hShift * pointGrid[i][1][2] + vShift
+						* pointGrid[i][1][3] + vShift;
+				if (snapToPixels) {
+					x = r(x);
+					y = r(y);
+				}
 				if (i == 0)
 					path.moveTo(x, y);
 				else
