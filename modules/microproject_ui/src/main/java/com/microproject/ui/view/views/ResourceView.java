@@ -34,6 +34,7 @@ import javax.swing.table.TableCellRenderer;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
@@ -94,6 +95,11 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public static final int MAX_SORT_KEYS = 3;
 	/** One view-only resource sort key. */
 	public record SortKey(String fieldId, boolean ascending) {}
+	/**
+	 * Sheet row lines of this view. The view owns the state so that it can be saved in the
+	 * workspace; the sheet only renders it.
+	 */
+	private boolean spreadsheetGridVisible = true;
 	private List<SortKey> sortKeys = List.of();
 	/**
 	 * @param master 
@@ -204,6 +210,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 		spreadSheet.setHeaderClickHandler(this::sortByViewColumn);
 		((SpreadSheetModel)spreadSheet.getModel()).setFieldContext(fieldContext);
 		spreadSheet.setReadOnly(readOnly);
+		spreadSheet.setGridVisible(spreadsheetGridVisible);
 	}
 
 	private void sortByViewColumn(int viewColumn) {
@@ -313,6 +320,16 @@ public class ResourceView extends JScrollPane implements BaseView {
 		return spreadSheet;
 	}
 
+	public boolean isSpreadsheetGridVisible() {
+		return spreadsheetGridVisible;
+	}
+
+	public void setSpreadsheetGridVisible(boolean visible) {
+		spreadsheetGridVisible = visible;
+		// The view can be built before the sheet exists; the constructor applies the stored state.
+		if (spreadSheet != null) spreadSheet.setGridVisible(visible);
+	}
+
 	public UndoController getUndoController() {
 		return ((ResourcePool)document).getUndoController();
 	}
@@ -353,6 +370,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
 		spreadSheet.restoreWorkspace(ws.spreadSheet, context);
+		setSpreadsheetGridVisible(gridLinesVisibleFromWorkspace(ws));
 		if (ws.sortedFieldId != null) {
 			List<SortKey> keys = new ArrayList<>();
 			keys.add(new SortKey(ws.sortedFieldId, ws.sortAscending));
@@ -371,6 +389,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
 		ws.spreadSheet = spreadSheet.createWorkspace(context);
+		ws.gridLinesVisible = spreadsheetGridVisible;
 		ws.sortedFieldId = getSortedFieldId();
 		ws.sortAscending = isSortAscending();
 		// Secondary/tertiary keys use a separate field so the primary-key contract stays readable by older files.
@@ -382,9 +401,12 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public static class Workspace implements WorkspaceSetting { 
 		private static final long serialVersionUID = -1251204386431239291L;
 		WorkspaceSetting spreadSheet;
+		Boolean gridLinesVisible;
 		private String sortedFieldId;
 		private boolean sortAscending = true;
 		private String[] additionalSortKeys = new String[0];
+		public Boolean getGridLinesVisible() { return gridLinesVisible; }
+		public void setGridLinesVisible(Boolean gridLinesVisible) { this.gridLinesVisible = gridLinesVisible; }
 		public WorkspaceSetting getSpreadSheet() {
 			return spreadSheet;
 		}
@@ -397,6 +419,13 @@ public class ResourceView extends JScrollPane implements BaseView {
 		public void setSortAscending(boolean sortAscending) { this.sortAscending = sortAscending; }
 		public String[] getAdditionalSortKeys() { return additionalSortKeys; }
 		public void setAdditionalSortKeys(String[] additionalSortKeys) { this.additionalSortKeys = additionalSortKeys; }
+	}
+
+	static boolean gridLinesVisibleFromWorkspace(Workspace workspace) {
+		// Older serialized workspaces have no field and deserialize it as null.
+		return workspace == null || workspace.gridLinesVisible == null
+				? Gantt.DEFAULT_GRID_LINES_VISIBLE
+				: workspace.gridLinesVisible.booleanValue();
 	}
 
 	public boolean canScrollToTask() {
