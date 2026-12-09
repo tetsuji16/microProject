@@ -1503,51 +1503,25 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		return getEffectiveWorkCalendar().compare(getLateFinish(),getEarlyFinish(), false);  // note that this is same as total float
 	}
 
-	/**
-	 * Used to calculate the free slack on a given dependency
-	 *
-	 * @param dependency
-	 * @return
-	 */
+	/** Returns link slack for an effective dependency, expressed in the predecessor's working time. */
 	public static long calcFreeSlack(Dependency dependency) {
-		ScheduleWindow predecessor = (ScheduleWindow) dependency
-				.getPredecessor();
+		ScheduleWindow predecessor = (ScheduleWindow) dependency.getPredecessor();
 		ScheduleWindow successor = (ScheduleWindow) dependency.getSuccessor();
-		long t = 0;
-		WorkCalendar cal = dependency.getEffectiveWorkCalendar();
-		if (dependency.getDependencyKind() == DependencyType.Kind.FS) {
-			t = cal.compare(cal.add(successor.getEarlyStart(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyFinish(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.FF) {
-			t = cal.compare(cal.add(successor.getEarlyFinish(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyFinish(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.SS) {
-			t = cal.compare(cal.add(successor.getEarlyStart(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyStart(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.SF) {
-			t = cal.compare(cal.add(successor.getEarlyFinish(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyStart(), false);
-		}
-		return t;
+		DependencyType.Kind kind = dependency.getDependencyKind();
+		long predecessorAnchor = kind.predecessorUsesFinish() ? predecessor.getEarlyFinish() : predecessor.getEarlyStart();
+		long successorAnchor = kind.successorUsesFinish() ? successor.getEarlyFinish() : successor.getEarlyStart();
+		WorkCalendar calendar = dependency.getEffectiveWorkCalendar();
+		// Undo the encoded lag at the successor anchor, preserving the elapsed/working distinction.
+		return calendar.compare(calendar.add(successorAnchor, -dependency.getLeadValue(), true), predecessorAnchor, false);
 	}
 
-	/**
-	 * Used in calculating free slack. Free Float = For FS: Early Start (next
-	 * activity) � Lag (if any) � Early Finish*
-	 *
-	 * @param dependencyList
-	 * @param duration
-	 * @return
-	 */
+	/** Returns the smallest effective successor slack, capped at the task total slack. */
 	public long getFreeSlack() {
 		long least = getTotalSlack(); // free slack is at most the total slack
 		for (Association association : getSuccessorList()) {
 			Dependency dependency = (Dependency) association;
-			least = Math.min(least, calcFreeSlack(dependency));
+			if (dependency.isEffectiveForScheduling())
+				least = Math.min(least, calcFreeSlack(dependency));
 		}
 		return least;
 	}
