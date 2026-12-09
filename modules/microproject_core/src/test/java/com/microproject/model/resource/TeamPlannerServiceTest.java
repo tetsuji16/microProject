@@ -57,6 +57,10 @@ import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.assignment.contour.PersonalContour;
 import com.microproject.model.assignment.contour.PersonalContourBucket;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.availability.Availability;
+import com.microproject.model.availability.AvailabilityTable;
+import com.microproject.interval.InvalidValueObjectForIntervalException;
+import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.model.time.ImmutableInterval;
@@ -960,6 +964,77 @@ class TeamPlannerServiceTest {
 			"work in an assignment split gap must not be added to the other assignment's units");
 		assertFalse(new TeamPlannerService().isOverallocated(splitTask),
 			"a candidate must not be reported overallocated when the overlap exists only in its split gap");
+	}
+
+	@Test
+	void overallocationUsesDateSpecificMaximumUnitsFromAvailabilityTable() {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		ResourceImpl resource = fixture.first;
+		// Create two availability intervals: 100% units for first week, 50% units for second week
+		AvailabilityTable table = resource.getAvailabilityTable();
+		long projectStart = project.getStart();
+		long weekEnd = project.getWorkCalendar().add(projectStart, 5L * day(), false);
+		long week2Start = project.getWorkCalendar().add(weekEnd, 1L, false);
+		long week2End = project.getWorkCalendar().add(week2Start, 5L * day(), false);
+		// Default interval (first week) already at 1.0, add second week at 0.5
+		try {
+			table.newValueObject(week2Start);
+		} catch (InvalidValueObjectForIntervalException e) {
+			throw new RuntimeException(e);
+		}
+		((Availability) table.findActive(week2Start)).setMaximumUnits(0.5D);
+
+		// Task 1 in first week (100% capacity) - two tasks at 0.6 each = 1.2 > 1.0, overallocated
+		NormalTask task1 = task(project, "Week 1 task A");
+		task1.setStart(projectStart);
+		task1.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task1, resource, 0.6D, 0L, this);
+		NormalTask task1b = task(project, "Week 1 task B");
+		task1b.setStart(projectStart);
+		task1b.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task1b, resource, 0.6D, 0L, this);
+		project.recalculate();
+
+		assertTrue(TeamPlannerService.isOverallocated(resource), "resource should be overallocated in week 1 (1.2 > 1.0)");
+		assertTrue(new TeamPlannerService().isOverallocated(task1), "task1 should be overallocated in week 1");
+		assertTrue(new TeamPlannerService().isOverallocated(task1b), "task1b should be overallocated in week 1");
+
+		// Task in second week (50% capacity) - same assignments would be 1.2 > 0.5, overallocated
+		NormalTask task2 = task(project, "Week 2 task A");
+		task2.setStart(week2Start);
+		task2.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task2, resource, 0.6D, 0L, this);
+		NormalTask task2b = task(project, "Week 2 task B");
+		task2b.setStart(week2Start);
+		task2b.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task2b, resource, 0.6D, 0L, this);
+		project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(resource), "resource should be overallocated in week 2 (1.2 > 0.5)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2), "task2 should be overallocated in week 2");
+		assertTrue(new TeamPlannerService().isOverallocated(task2b), "task2b should be overallocated in week 2");
+
+		// Now reduce week 1 assignments to 0.4 each = 0.8 <= 1.0, not overallocated
+		// But week 2 still 0.6+0.6 = 1.2 > 0.5, overallocated
+		for (Object a : task1.getAssignments()) ((Assignment) a).forceUnits(0.4D);
+		for (Object a : task1b.getAssignments()) ((Assignment) a).forceUnits(0.4D);
+		project.recalculate();
+		TeamPlannerService service1 = new TeamPlannerService();
+		assertFalse(service1.isOverallocated(task1), "task1 should not be overallocated in week 1 (0.8 <= 1.0)");
+		assertFalse(service1.isOverallocated(task1b), "task1b should not be overallocated in week 1 (0.8 <= 1.0)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2), "task2 should still be overallocated in week 2 (1.2 > 0.5)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2b), "task2b should still be overallocated in week 2 (1.2 > 0.5)");
+
+		// Reduce week 2 assignments to 0.2 each = 0.4 <= 0.5, not overallocated
+		for (Object a : task2.getAssignments()) ((Assignment) a).forceUnits(0.2D);
+		for (Object a : task2b.getAssignments()) ((Assignment) a).forceUnits(0.2D);
+		project.recalculate();
+		TeamPlannerService service2 = new TeamPlannerService();
+		assertFalse(service2.isOverallocated(task1), "task1 should not be overallocated");
+		assertFalse(service2.isOverallocated(task1b), "task1b should not be overallocated");
+		assertFalse(service2.isOverallocated(task2), "task2 should not be overallocated in week 2 (0.4 <= 0.5)");
+		assertFalse(service2.isOverallocated(task2b), "task2b should not be overallocated in week 2 (0.4 <= 0.5)");
+		assertFalse(TeamPlannerService.isOverallocated(resource), "resource should not be overallocated overall");
 	}
 
 	private Fixture fixture() {

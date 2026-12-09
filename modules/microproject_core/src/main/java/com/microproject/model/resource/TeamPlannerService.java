@@ -36,6 +36,9 @@ import java.util.function.Supplier;
 import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.availability.Availability;
+import com.microproject.model.availability.AvailabilityTable;
+import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
@@ -323,7 +326,8 @@ public final class TeamPlannerService {
 				Assignment assignment = (Assignment) value;
 				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
 			}
-			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
+			double maxUnits = getMaximumUnitsAt(resource, probe);
+			if (units > maxUnits + CAPACITY_TOLERANCE) return true;
 		}
 		return false;
 	}
@@ -331,7 +335,7 @@ public final class TeamPlannerService {
 	/**
 	 * Checks whether a resource is overallocated at its current schedule.
 	 * Returns true if the total units assigned to the resource at any time point
-	 * exceeds its maximum units.
+	 * exceeds its maximum units for that time period.
 	 */
 	public static boolean isOverallocated(Resource resource) {
 		Objects.requireNonNull(resource, "resource");
@@ -349,9 +353,24 @@ public final class TeamPlannerService {
 				Assignment assignment = (Assignment) value;
 				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
 			}
-			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
+			double maxUnits = getMaximumUnitsAt(resource, probe);
+			if (units > maxUnits + CAPACITY_TOLERANCE) return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Returns the maximum units for the resource at the given time, based on its availability table.
+	 * Falls back to the current maximum units if no interval matches.
+	 */
+	static double getMaximumUnitsAt(Resource resource, long time) {
+		AvailabilityTable table = resource.getAvailabilityTable();
+		if (table == null) return resource.getMaximumUnits();
+		ValueObjectForInterval interval = table.findActive(time);
+		if (interval instanceof Availability availability) {
+			return availability.getMaximumUnits();
+		}
+		return resource.getMaximumUnits();
 	}
 
 	private static void addWorkingStarts(Assignment assignment, List<Long> probes) {
