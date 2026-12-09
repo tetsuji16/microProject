@@ -61,6 +61,7 @@ import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.ui.view.views.GanttView;
+import com.microproject.ui.view.views.ResourceView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
@@ -272,6 +273,100 @@ class SheetFormatStateTest {
 				view.get().restoreWorkspace(new UsageDetailView.Workspace(), SavableToWorkspace.PERSIST);
 				assertTrue(view.get().isSpreadsheetGridVisible());
 				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void resourceViewGridlinesRoundTripsThroughTheSerializedWorkspace() throws Exception {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
+			AtomicReference<ResourceView> view = new AtomicReference<>();
+			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.set(fx.frame.getResourceView());
+				GraphicManager.applySheetGridVisibility(view.get(), false);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
+			});
+			assertEquals(Boolean.FALSE, ((ResourceView.Workspace) saved.get()).getGridLinesVisible());
+			WorkspaceSetting loaded = serializeRoundTrip(saved.get());
+
+			HeadlessDocumentFixture.onEdt(() -> {
+				view.get().setSpreadsheetGridVisible(true);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				view.get().restoreWorkspace(loaded, SavableToWorkspace.PERSIST);
+				assertFalse(view.get().isSpreadsheetGridVisible());
+				assertFalse(view.get().getSpreadSheet().isGridVisible());
+				// a workspace saved before the switch existed leaves gridlines visible
+				ResourceView.Workspace legacy = (ResourceView.Workspace) serializeRoundTrip(
+						view.get().createWorkspace(SavableToWorkspace.PERSIST));
+				legacy.setGridLinesVisible(null);
+				assertNull(legacy.getGridLinesVisible());
+				view.get().restoreWorkspace(legacy, SavableToWorkspace.PERSIST);
+				assertTrue(view.get().isSpreadsheetGridVisible());
+				assertTrue(view.get().getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void rowLinesPreferenceSeedsBothTheTaskAndResourceSheets() throws Exception {
+		for (boolean visible : new boolean[] { false, true }) {
+			try (OwnedDocument fx = OwnedDocument.open("First")) {
+				HeadlessDocumentFixture.onEdt(() -> {
+					GanttView gantt = fx.frame.getGanttView();
+					ResourceView resource = fx.frame.getResourceView();
+					// The Preference dialog applies its choices to every open sheet after OK.
+					com.microproject.ui.dialog.PreferencesDialogBox.applySheetRowLines(fx.frame, visible);
+					assertEquals(visible, resource.isSpreadsheetGridVisible());
+					assertEquals(visible, resource.getSpreadSheet().isGridVisible());
+					assertEquals(visible, gantt.isSpreadsheetGridVisible());
+					assertEquals(visible, gantt.getSpreadSheet().isGridVisible());
+				});
+			}
+		}
+	}
+
+	@Test
+	void changingAnotherPreferenceKeepsTheChosenSheetGridlines() throws Exception {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				GlobalPreferences preferences = new GlobalPreferences();
+				preferences.setShowRowLines(true);
+				fx.frame.getGraphicManager().preferences = preferences;
+				preferences.addObjectListener(fx.frame);
+				GanttView gantt = fx.frame.getGanttView();
+				ResourceView resource = fx.frame.getResourceView();
+				GraphicManager.applySheetGridVisibility(gantt, false);
+				GraphicManager.applySheetGridVisibility(resource, true);
+
+				// An unrelated setting is changed from the Preferences dialog.
+				preferences.setUserName("gridlines-owner");
+				assertFalse(gantt.isSpreadsheetGridVisible(), "a chosen task sheet state must survive a preference change");
+				assertFalse(gantt.getSpreadSheet().isGridVisible());
+				assertTrue(resource.isSpreadsheetGridVisible(), "a chosen resource sheet state must survive a preference change");
+				assertTrue(resource.getSpreadSheet().isGridVisible());
+			});
+		}
+	}
+
+	@Test
+	void taskAndResourceSheetGridlinesToggleIndependently() throws Exception {
+		try (OwnedDocument fx = OwnedDocument.open("First")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.manager.preferences = rowLinesPreference(true);
+				GanttView gantt = fx.frame.getGanttView();
+				ResourceView resource = fx.frame.getResourceView();
+				gantt.setSpreadsheetGridVisible(true);
+				resource.setSpreadsheetGridVisible(true);
+				GraphicManager.applySheetGridVisibility(resource, false);
+				assertFalse(resource.isSpreadsheetGridVisible());
+				assertTrue(gantt.isSpreadsheetGridVisible(), "the task sheet must keep its own gridline state");
+				GraphicManager.applySheetGridVisibility(gantt, false);
+				GraphicManager.applySheetGridVisibility(resource, true);
+				assertTrue(resource.isSpreadsheetGridVisible());
+				assertFalse(gantt.isSpreadsheetGridVisible(), "the resource sheet must not change the task sheet");
 			});
 		}
 	}

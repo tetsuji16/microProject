@@ -1919,6 +1919,7 @@ public class DocumentFrame extends NamedFrame implements
 		if (resourceView == null) {
 			resourceView = new ResourceView(getResourceNodeModelCache(),
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
+			resourceView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceView);
 			resourceView.getSpreadSheet().bindCellWrap(project,
 					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
@@ -2907,8 +2908,7 @@ public class DocumentFrame extends NamedFrame implements
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
 				refreshTaskDiagnostics();
-				if (ganttView != null)
-					ganttView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
+				// Row lines are only the initial state of a sheet; an open view keeps the state the user chose.
 				if (ganttView != null)
 					ganttView.getGantt().setDefaultMilestoneShape(getGraphicManager().getPreferences().getDefaultMilestoneShape());
 			//}

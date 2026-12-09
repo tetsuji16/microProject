@@ -56,6 +56,17 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 
 	private boolean applied;
 
+	/**
+	 * Applies the "show row lines by default" choice to the sheets of an open document.
+	 * The preference is only the initial state of a sheet; every open sheet keeps its own
+	 * saved or chosen state otherwise. Applies to the task and resource sheets alike.
+	 */
+	public static void applySheetRowLines(com.microproject.ui.frame.DocumentFrame frame, boolean visible) {
+		if (frame == null) return;
+		frame.getGanttView().setSpreadsheetGridVisible(visible);
+		frame.getResourceView().setSpreadsheetGridVisible(visible);
+	}
+
 	public static void showDialog(Frame owner, GlobalPreferences preferences) {
 		showDialog(owner, preferences, null, null, false);
 	}
@@ -240,6 +251,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			if (!localeSettings.savePreferencesContent()) return;
 			applied = true;
 			preferences.setUserName(userName.getText());
+			boolean rowLinesChanged = preferences.isShowRowLines() != rowLines.isSelected();
 			preferences.setShowRowLines(rowLines.isSelected());
 			preferences.setShowTaskBarTooltip(taskBarTooltip.isSelected());
 			String previousFontFamily = preferences.getFontFamily();
@@ -277,6 +289,11 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			// Ribbon and Quick Access edits take effect in every open window once they are stored.
 			if (ribbonChanged || quickAccessChanged)
 				com.microproject.ui.shell.MicroProjectShell.rebuildOpenRibbons();
+			// A row-line choice made here applies to the sheets of every open window right away.
+			if (rowLinesChanged)
+				for (com.microproject.ui.frame.GraphicManager manager : com.microproject.ui.frame.GraphicManager.getGraphicManagers())
+					for (com.microproject.model.task.Project project : manager.getOpenProjects())
+						applySheetRowLines(manager.getFrameForProject(project), preferences.isShowRowLines());
 			// Typography and display formats are applied once, after the modal dialog is gone, and only
 			// when they changed. A theme switch below refreshes every window itself.
 			if (fontChanged)
