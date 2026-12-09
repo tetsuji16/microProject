@@ -1,0 +1,97 @@
+// Copyright (c) 2026 microProject
+// SPDX-License-Identifier: MIT
+package com.microproject.exchange;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Exact whole-file identities of known faulty standalone samples, not a repair for user-authored MPOs.
+ * These four independently verified pairs were present in v0.1.0.1290 and v0.1.0.1345.
+ * Use the publisher's complete fixed archive (including its original manifest); the original
+ * archive is never edited. An identical content.xml alone is insufficient authorization,
+ * since published archives can contain different CCPM history despite identical schedules.
+ */
+public final class LegacyCcpmSampleCatalog {
+	private static final List<Correction> ALLOWED = List.of(
+		new Correction(4368, "3737f2bfba23c239ecd61ff64824603b9c04e7682ceaa014b73205292ac56b9e",
+			"english-path", 4339, "91af2609b6eab815d8dba79874ceb3e250e06889fa83faa9d6fd8bc0f79ae0c7"),
+		new Correction(4511, "0102b947501f88b3aff2994ef0b28ef5a2855feeb810d9174c9059127e1a878e",
+			"japanese-path", 4491, "de5238b571f2a732930fc43449d1ac545101f6a07e2151e7b8e04f040f9e89ca"),
+		new Correction(5050, "d5908c4874212e58454057206ab5bbde0fc325f77bab58db4cb2ad4437b22dd5",
+			"standard-japanese", 4984, "47a5a39cabc714b75230b3c5555e9bbc98e3b69b6808ad37168a35b9da691c84"),
+		new Correction(5292, "7f86952aad5dfe0983a32b873ddfd8cb4ea8800a39c482ad48cb9cc3c5a9794f",
+			"standard-history-japanese", 5226, "93a2f88ced67acc3d453c48685f590c68063f866cf2c18eafcd4baadefc605e2"));
+
+	private LegacyCcpmSampleCatalog() { }
+
+	/**
+	 * Looks only at an explicitly chosen regular file. May be called again to verify the
+	 * exact same correction still applies after a user decision. No dialog or model is created.
+	 */
+	public static Optional<Correction> detect(Path selectedMpo) throws IOException {
+		if (selectedMpo == null || !Files.isRegularFile(selectedMpo))
+			return Optional.empty();
+		long size = Files.size(selectedMpo);
+		if (ALLOWED.stream().noneMatch(entry -> entry.oldSize == size))
+			return Optional.empty();
+		// A changed/growing file is never read beyond an allowed sample's small size.
+		byte[] read;
+		try (InputStream input = Files.newInputStream(selectedMpo)) {
+			read = input.readNBytes((int) size + 1);
+		}
+		if (read.length != size)
+			return Optional.empty();
+		String digest = sha256(read);
+		return ALLOWED.stream().filter(entry -> entry.oldSize == size && entry.oldSha.equals(digest)).findFirst();
+	}
+
+	private static String sha256(byte[] bytes) {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+		} catch (NoSuchAlgorithmException impossible) {
+			throw new IllegalStateException("SHA-256 is required by Java", impossible);
+		}
+	}
+
+	public static final class Correction {
+		private final int oldSize;
+		private final String oldSha;
+		private final String resourceBaseName;
+		private final int correctedSize;
+		private final String correctedSha;
+
+		private Correction(int oldSize, String oldSha, String resourceBaseName, int correctedSize, String correctedSha) {
+			this.oldSize = oldSize;
+			this.oldSha = oldSha;
+			this.resourceBaseName = resourceBaseName;
+			this.correctedSize = correctedSize;
+			this.correctedSha = correctedSha;
+		}
+
+		/**
+		 * Returns a fresh stream for the ordinary MPO importer. The importer must validate
+		 * the independent archive and its manifest as usual; never substitute content.xml
+		 * under the source archive's manifest or discard any of its sidecars.
+		 */
+		public InputStream openCorrected() throws IOException {
+			String resource = "legacy-ccpm/" + resourceBaseName + ".mpo";
+			try (InputStream input = LegacyCcpmSampleCatalog.class.getResourceAsStream(resource)) {
+				if (input != null) {
+					byte[] bytes = input.readNBytes(correctedSize + 1);
+					if (bytes.length == correctedSize && correctedSha.equals(sha256(bytes)))
+						return new ByteArrayInputStream(bytes);
+				}
+			}
+			throw new IOException("Verified corrected CCPM sample resource is unavailable: " + resourceBaseName);
+		}
+	}
+}

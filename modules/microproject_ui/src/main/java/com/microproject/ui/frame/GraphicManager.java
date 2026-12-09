@@ -5145,7 +5145,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void openLocalProject(){
 		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
 		if (fileNames == null || fileNames.isEmpty()) return;
-		openLocalProjectsSequentially(fileNames, 0);
+		openLocalProjectsSequentially(fileNames, 0, true);
 	}
 
 	/**
@@ -5157,11 +5157,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	void openLocalProjectsSequentially(String[] fileNames) {
 		if (fileNames == null || fileNames.length == 0)
 			return;
-		openLocalProjectsSequentially(java.util.Arrays.asList(fileNames), 0);
+		openLocalProjectsSequentially(java.util.Arrays.asList(fileNames), 0, false);
 	}
 
-	/** Opens every entry selected by the native multiple-file chooser in order. */
-	private void openLocalProjectsSequentially(List<String> fileNames, int index) {
+	/** Opens each entry in order. Only File/Open's explicit chooser may offer sample repair. */
+	private void openLocalProjectsSequentially(List<String> fileNames, int index, boolean offerLegacyRepair) {
 		for (int current = index; current < fileNames.size(); current++) {
 			String fileName = fileNames.get(current);
 			if (fileName == null || fileName.isBlank())
@@ -5170,8 +5170,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame existingFrame = findFrameForProjectIdentity(requestedIdentity);
 			if (existingFrame == null) {
 				final int next = current + 1;
-				if (loadLocalDocument(fileName, false,
-						ignored -> openLocalProjectsSequentially(fileNames, next), true, requestedIdentity))
+				Runnable advance = () -> openLocalProjectsSequentially(fileNames, next, offerLegacyRepair);
+				if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
+						new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
+							if (target == null || !loadLocalDocument(target.path(), false,
+									ignored -> advance.run(), true, target.identity()))
+								advance.run();
+						}))
+					return;
+				if (loadLocalDocument(fileName, false, ignored -> advance.run(), true, requestedIdentity))
 					return; // Only an admitted request owes us an asynchronous completion.
 				continue;
 			}
