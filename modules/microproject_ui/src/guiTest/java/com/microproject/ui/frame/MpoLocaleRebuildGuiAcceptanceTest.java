@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -56,6 +55,7 @@ import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.undo.DataFactoryUndoController;
@@ -291,9 +291,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		StandaloneDesktopTestSupport.start(
+			() -> window = new MainRibbonFrame("microProject embedded MPO locale proof", null));
 		SwingUtilities.invokeAndWait(() -> {
-			window = new MainRibbonFrame("microProject embedded MPO locale proof", null);
-			new ApplicationStartupFactory(new HashMap<>()).instanceFromNewSession(window, false);
 			if (!window.isShowing()) {
 				window.setSize(1500, 760);
 				window.setVisible(true);
