@@ -4,8 +4,13 @@
  ******************************************************************************/
 package com.microproject.model.task;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.contour.ContourTypes;
+import com.microproject.model.assignment.timesheet.TimesheetStatus;
 
 /** Small, deterministic core operations used by the MSP status commands. */
 public final class TaskProgressService {
@@ -76,10 +81,101 @@ public final class TaskProgressService {
 		Objects.requireNonNull(tasks, "tasks");
 		if (Double.isNaN(fraction) || fraction < 0D || fraction > 1D)
 			throw new IllegalArgumentException("Percent complete must be within 0..1");
-		List<Task> selected = leafTasks(tasks);
-		double[] before = selected.stream().mapToDouble(Task::getPercentComplete).toArray();
-		return applyProgressBatch(project, selected, project.isStatusDateSet() ? project.getStatusDate() : 0L,
-			task -> fraction, before);
+		return project.runAtomicModelCommand(markApplied -> {
+			long statusDate = project.isStatusDateSet() ? project.getStatusDate() : 0L;
+			if (!canApplyFixedPercent(project, tasks, fraction))
+				return new Result(0, statusDate, ReversibleModelChange.unchanged(), List.of(), true);
+			List<Task> targets = fixedPercentChanges(tasks, fraction);
+			if (targets.isEmpty()) return new Result(0, statusDate, ReversibleModelChange.unchanged());
+
+			// Capture failure rollback after acquiring the same mutation barrier
+			// used for the writes. Never roll a previously committed peer edit back.
+			ProjectTaskSnapshot rollback = ProjectTaskSnapshot.capture(project);
+			var rollbackCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
+			var historyBefore = TaskProgressHistory.capture(project, targets);
+			List<Long> affected = new ArrayList<>();
+			try {
+				for (Task task : targets) {
+					NormalTask normal = (NormalTask) task;
+					var prior = TaskSheetScheduleWorkflow.actualProgress(normal);
+					markApplied.run();
+					normal.setAuthoredPercentComplete(fraction);
+					if (!prior.equals(TaskSheetScheduleWorkflow.actualProgress(normal))) {
+						normal.setDirty(true);
+						project.setDirty(true);
+						project.getMutationState().noteAuthoredProgressChange();
+						affected.add(task.getUniqueId());
+					}
+				}
+			} catch (RuntimeException | Error failure) {
+				try {
+					rollback.restoreExact(project, TaskProgressService.class);
+					rollbackCalculationStates.forEach(Task::setCalculationStateCount);
+				} catch (RuntimeException | Error restoreFailure) {
+					failure.addSuppressed(restoreFailure);
+				}
+				throw failure;
+			}
+			var historyAfter = TaskProgressHistory.capture(project, targets);
+			return new Result(affected.size(), statusDate, TaskProgressHistory.change(historyBefore, historyAfter), affected);
+		}, result -> result.changedCount() != 0, result -> result);
+	}
+
+	/** Preflight all leaves before the UI takes a collaboration lease; never partially update unsupported selections. */
+	public static boolean canApplyFixedPercent(Project project, List<? extends Task> tasks, double fraction) {
+		return !project.isReadOnly() && leafTasks(tasks).stream().allMatch(task ->
+			task instanceof NormalTask normal && task.getOwningProject() == project
+			&& (usesAuthoredPercent(normal) || canApplyMilestonePercent(normal, fraction)));
+	}
+
+	/** The preflighted leaves which actually need mutation and a collaboration lease. */
+	public static List<Task> fixedPercentChanges(List<? extends Task> tasks, double fraction) {
+		return leafTasks(tasks).stream().distinct().filter(task -> task instanceof NormalTask normal
+			&& (Double.compare(task.getPercentComplete(), fraction) != 0
+				|| needsAuthoredPercentRepair(normal, fraction))).toList();
+	}
+
+	private static boolean canApplyMilestonePercent(NormalTask task, double fraction) {
+		return (fraction == 0D || fraction == 1D) && task.isMilestone() && task.getDurationMillis() == 0L
+			&& com.microproject.datatype.Duration.millis(task.getWork(null)) == 0L
+			&& ownsSafeAssignments(task);
+	}
+
+	/** Ordinary local leaf actuals can follow the task's duration progress command. */
+	public static boolean usesAuthoredPercent(NormalTask task) {
+		return task.isNormal() && ownsSafeAssignments(task);
+	}
+
+	private static boolean ownsSafeAssignments(NormalTask task) {
+		Project owner = task.getOwningProject();
+		if (owner == null || owner.isReadOnly() || !owner.getTasks().contains(task)
+				|| task.isReadOnly() || task.isInactiveTask() || task.isExternal()
+				|| task.isSubproject() || task.isManuallyScheduled())
+			return false;
+		for (var association : task.getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (!assignment.isLabor() || assignment.isTimesheetAssignment()
+					|| assignment.getTimesheetStatusKind() != TimesheetStatus.Kind.NO_DATA
+					|| assignment.getWorkContourType() != ContourTypes.Kind.FLAT.code()
+					|| assignment.hasImportedTimephasedWork())
+				return false;
+		}
+		return true;
+	}
+
+	static boolean needsAuthoredPercentRepair(NormalTask task, double target) {
+		if (!(target > 0D) || task.getImportedPercentCompleteOverride() == null
+				|| Double.compare(task.getPercentComplete(), target) != 0
+				|| task.getActualStart() != 0L || task.getStop() > 0L || task.getActualWork(null) != 0L)
+			return false;
+		// Existing independently recorded actuals are not a stale display scalar.
+		for (var association : task.getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (assignment.getActualStart() != 0L || assignment.getStop() != 0L
+					|| assignment.getActualWork(null) != 0L || assignment.getPercentComplete() != 0D)
+				return false;
+		}
+		return true;
 	}
 
 	/** Summary tasks are skipped: their progress is derived from their subtasks. */
@@ -141,13 +237,25 @@ public final class TaskProgressService {
 	}
 
 	private static void setProgress(Task task, double value) {
-		// Keep the explicit value for task-level schedules while also updating
-		// actual duration/assignment state in NormalTask for MPO persistence.
+		// Mark on Track keeps its separate status-date-only projection.
 		if (task instanceof NormalTask normal)
 			normal.setImportedPercentComplete(value);
 		else
 			task.setPercentComplete(value);
 	}
 
-	public record Result(int changedCount, long statusDate, ReversibleModelChange change) { }
+	public record Result(int changedCount, long statusDate, ReversibleModelChange change, List<Long> affectedTaskIds,
+			boolean unsupportedSelection) {
+		public Result {
+			affectedTaskIds = List.copyOf(affectedTaskIds);
+		}
+
+		public Result(int changedCount, long statusDate, ReversibleModelChange change, List<Long> affectedTaskIds) {
+			this(changedCount, statusDate, change, affectedTaskIds, false);
+		}
+
+		public Result(int changedCount, long statusDate, ReversibleModelChange change) {
+			this(changedCount, statusDate, change, List.of(), false);
+		}
+	}
 }
