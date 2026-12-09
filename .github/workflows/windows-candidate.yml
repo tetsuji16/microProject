@@ -1,0 +1,95 @@
+name: Windows candidate package
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  installed-launch-smoke:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'qa/windows-candidate-') }}
+    name: Install and launch Windows candidate
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test candidate process ownership checks
+        shell: pwsh
+        run: .\.github\scripts\test-windows-candidate-window-ownership.ps1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Install the release WiX toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          "$($env:USERPROFILE)\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          wix --version
+
+      - name: Build candidate using the release packaging tasks
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($env:CANDIDATE_SHA -notmatch '^[0-9a-f]{40}$' -or $head -cne $env:CANDIDATE_SHA) {
+            throw "Expected candidate source $env:CANDIDATE_SHA, got $head."
+          }
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $head | Set-Content -LiteralPath (Join-Path $evidence 'source-sha.txt')
+          $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
+          if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
+          $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Candidate packaging failed ($LASTEXITCODE)." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Verify actual MSI installation and portable ZIP launch
+        shell: pwsh
+        env:
+          CANDIDATE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:CANDIDATE_VERSION
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw "Expected one candidate MSI, found $($msi.Count)." }
+          $testArgs = @{
+            MsiPath = $msi[0].FullName
+            ZipPath = "docs/downloads/microProject-$version-app-image.zip"
+            ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
+            EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          }
+          .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
+
+      - name: Upload candidate evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-candidate-evidence-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/windows-candidate-evidence/
+          if-no-files-found: warn
+          retention-days: 7
