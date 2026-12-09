@@ -3972,8 +3972,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (Objects.equals(previousLocale, currentLocale)) {
 			return;
 		}
-		Locale.setDefault(ConfigurationFile.getLocale(currentLocale));
-		Messages.reset();
+		new GlobalPreferences().applyLocale(ConfigurationFile.getLocale(currentLocale));
 		restartApplication();
 	}
 

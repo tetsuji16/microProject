@@ -187,6 +187,31 @@ class GlobalPreferencesTest {
 	}
 
 	@Test
+	void applyLocaleSetsTheProcessLocaleAndTheUserFormatsTogether() {
+		GlobalPreferences preferences = new GlobalPreferences();
+		Locale originalLocale = Locale.getDefault();
+		String originalDatePattern = preferences.getDatePattern();
+		String originalDateTimePattern = preferences.getDateTimePattern();
+		String originalCurrencyCode = preferences.getCurrencyCode();
+		try {
+			preferences.setDatePattern("yyyy-MM-dd");
+			preferences.setDateTimePattern("yyyy-MM-dd HH:mm");
+			Locale.setDefault(Locale.GERMANY);
+			preferences.applyLocale(Locale.US);
+			assertEquals(Locale.US, Locale.getDefault(),
+				"the chosen locale must be the process locale before the next screen is built");
+			assertEquals("1970-01-01", EditOption.getInstance().getDateFormat().format(new Date(0)),
+				"the user's date format must be applied in the same step as the locale");
+		} finally {
+			preferences.setDatePattern(originalDatePattern);
+			preferences.setDateTimePattern(originalDateTimePattern);
+			preferences.setCurrencyCode(originalCurrencyCode);
+			Locale.setDefault(originalLocale);
+			preferences.applyFormatPreferences();
+		}
+	}
+
+	@Test
 	void resourceFilterPreferenceUsesRequestedValue() {
 		GlobalPreferences preferences = new GlobalPreferences();
 		boolean original = preferences.isShowProjectResourcesOnly();

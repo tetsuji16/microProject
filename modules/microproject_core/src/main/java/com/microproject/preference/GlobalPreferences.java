@@ -261,6 +261,17 @@ public class GlobalPreferences {
 		fireUpdateEvent(this, this);
 	}
 
+	/**
+	 * Applies the chosen locale to the process before the next screen is built (#2113).
+	 * Startup and an in-session language change use this one route, so labels and formats
+	 * resolve the same way in both cases.
+	 */
+	public void applyLocale(Locale locale) {
+		Locale.setDefault(locale);
+		com.microproject.i18n.Messages.reset();
+		applyFormatPreferences();
+	}
+
 	/** Applies user date patterns after the application locale has been selected. */
 	public void applyFormatPreferences() {
 		EditOption options = EditOption.getInstance();

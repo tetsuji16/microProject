@@ -92,23 +92,33 @@ public class ConfigurationFile {
 	}
 	
 	private static Locale locale=null;
+	/** The OS locale seen before the application applies its own locale (#2113). */
+	private static final Locale PROCESS_DEFAULT_LOCALE=Locale.getDefault();
 	public static Locale getLocale(){
 		if (locale==null){
 			String l=getProperty("locale");
-			if (l==null) locale=Locale.getDefault();
+			if (l==null) locale=PROCESS_DEFAULT_LOCALE;
 			else locale=getLocale(l);
 		}
 		return locale;
 	}
-	/** Parses and caches the locale for a code such as {@code en_US}; an empty code yields the default locale. */
+	/** Parses and caches the locale for a code such as {@code en_US}; an empty or {@code default} code yields the process locale. */
 	public static Locale getLocale(String code){
-		Locale defaultLocale=Locale.getDefault();
-		String[] codes=getLocaleCodes(code);
-		if (codes[0]==null) locale=defaultLocale;
-		else if (codes[1]==null) locale=new Locale(codes[0],defaultLocale.getCountry());
-		else if (codes[2]==null) locale=new Locale(codes[0],codes[1]);
-		else locale=new Locale(codes[0],codes[1],codes[2]);
+		locale=resolveLocale(code,PROCESS_DEFAULT_LOCALE);
 		return locale;
+	}
+	/**
+	 * Resolves a locale code against the process locale without changing the cached locale.
+	 * The current JVM locale is not used: an in-session language change must not change what
+	 * {@code default} means (#2113).
+	 */
+	static Locale resolveLocale(String code,Locale processDefault){
+		if (code==null||code.isEmpty()||"default".equals(code)) return processDefault;
+		String[] codes=getLocaleCodes(code);
+		if (codes[0]==null) return processDefault;
+		if (codes[1]==null) return new Locale(codes[0],processDefault.getCountry());
+		if (codes[2]==null) return new Locale(codes[0],codes[1]);
+		return new Locale(codes[0],codes[1],codes[2]);
 	}
 	/** Splits a locale code into {language, country, variant}; absent parts are {@code null}. Does not touch the cached locale. */
 	public static String[] getLocaleCodes(String code){
