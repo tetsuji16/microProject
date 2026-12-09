@@ -23,12 +23,16 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Dimension;
 import java.awt.Point;
+import java.util.Arrays;
 
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
@@ -41,6 +45,7 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
+import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.undo.DataFactoryUndoController;
@@ -48,7 +53,7 @@ import com.microproject.workspace.SavableToWorkspace;
 
 /**
  * Restoring a resource sheet workspace must resolve selection and scroll position by resource ID,
- * because ResourceView applies its saved sort after the sheet restores.
+ * including when the full Resource View restores a saved sort.
  */
 class ResourceViewWorkspaceRestoreTest {
 	@Test
@@ -80,7 +85,7 @@ class ResourceViewWorkspaceRestoreTest {
 					"the selected resource must be the saved one, not the row at the saved index");
 			});
 		} finally {
-			fixture.release();
+			fixture.close();
 		}
 	}
 
@@ -117,8 +122,130 @@ class ResourceViewWorkspaceRestoreTest {
 						+ anchorRow + ", sortedAnchorRow=" + rowOf(sheet, anchor.getUniqueId()) + ", topRow=" + topRow);
 			});
 		} finally {
-			fixture.release();
+			fixture.close();
 		}
+	}
+
+	@Test
+	void freshResourceViewRestoresAnchorAndSelectionAfterItsSavedSort() throws Exception {
+		try (Fixture source = Fixture.create(); Fixture target = Fixture.create()) {
+			SwingUtilities.invokeAndWait(() -> {
+				long anchorId = 910005L; // Echo: row 7 after descending, row 4 in the default order.
+				long firstSelected = 910003L;
+				long secondSelected = 910010L;
+				JViewport sourceViewport = layoutViewport(source.view, 80);
+				JViewport targetViewport = layoutViewport(target.view, 80);
+				SpreadSheet sourceSheet = source.view.getSpreadSheet();
+				SpreadSheet targetSheet = target.view.getSpreadSheet();
+				int defaultAnchorRow = rowOf(targetSheet, anchorId);
+				assertNull(target.view.getSortedFieldId(), "Start with the untouched Resource View projection");
+				assertTrue(source.view.applySortOrder("Field.name", false));
+				int sortedAnchorRow = rowOf(sourceSheet, anchorId);
+				assertNotEquals(defaultAnchorRow, sortedAnchorRow, "Fixture must move the anchor when sorted");
+				int sourceAnchorY = positionAt(sourceSheet, sortedAnchorRow, 3);
+				sourceViewport.setViewPosition(new Point(0, sourceAnchorY));
+				assertEquals(sourceAnchorY, sourceViewport.getViewPosition().y, "Fixture must keep the intra-row offset");
+				int firstSourceRow = rowOf(sourceSheet, firstSelected);
+				int secondSourceRow = rowOf(sourceSheet, secondSelected);
+				sourceSheet.setRowSelectionInterval(firstSourceRow, firstSourceRow);
+				sourceSheet.addRowSelectionInterval(secondSourceRow, secondSourceRow);
+				sourceSheet.getRowHeader().setRowSelectionInterval(firstSourceRow, firstSourceRow);
+				sourceSheet.getRowHeader().addRowSelectionInterval(secondSourceRow, secondSourceRow);
+				sourceSheet.setRowHeaderSelectionActive(true);
+
+				ResourceView.Workspace saved = (ResourceView.Workspace) source.view.createWorkspace(SavableToWorkspace.PERSIST);
+				CommonSpreadSheet.Workspace savedSheet = (CommonSpreadSheet.Workspace) saved.getSpreadSheet();
+				assertEquals(anchorId, savedSheet.getScrollAnchorResourceId());
+				assertEquals(3, savedSheet.getScrollAnchorResourceOffset());
+				resetSharedSorter(target.view);
+				assertEquals(defaultAnchorRow, rowOf(targetSheet, anchorId),
+						"Restoring into a fresh application's projection must not inherit the saved sort");
+
+				target.view.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+
+				assertEquals("Field.name", target.view.getSortedFieldId());
+				assertEquals(sortedAnchorRow, rowOf(targetSheet, anchorId));
+				Resource top = assertInstanceOf(Resource.class,
+						targetSheet.getNodeAtRow(targetSheet.rowAtPoint(targetViewport.getViewPosition())).getImpl());
+				assertEquals(anchorId, top.getUniqueId(), "Full ResourceView restore must anchor the final sorted projection");
+				assertEquals(positionAt(targetSheet, sortedAnchorRow, 3), targetViewport.getViewPosition().y,
+						"Restore the offset inside the same resource row");
+				int[] selectedRows = {rowOf(targetSheet, firstSelected), rowOf(targetSheet, secondSelected)};
+				Arrays.sort(selectedRows);
+				assertArrayEquals(selectedRows, targetSheet.getSelectedRows());
+				assertArrayEquals(selectedRows, targetSheet.getRowHeader().getSelectedRows());
+				assertTrue(targetSheet.isRowHeaderSelectionActive(), "Restored row-header selection remains active");
+			});
+		}
+	}
+
+	@Test
+	void freshResourceViewDoesNotSelectDeletedResourceAndFallsBackToSavedPixel() throws Exception {
+		int deletedId = 910005;
+		try (Fixture source = Fixture.create(); Fixture target = Fixture.create(deletedId)) {
+			SwingUtilities.invokeAndWait(() -> {
+				JViewport viewport = layoutViewport(source.view, 80);
+				JViewport targetViewport = layoutViewport(target.view, 80);
+				SpreadSheet sheet = source.view.getSpreadSheet();
+				assertTrue(source.view.applySortOrder("Field.name", false));
+				int row = rowOf(sheet, deletedId);
+				int pixel = positionAt(sheet, row, 3);
+				viewport.setViewPosition(new Point(0, pixel));
+				sheet.setRowSelectionInterval(row, row);
+				ResourceView.Workspace saved = (ResourceView.Workspace) source.view.createWorkspace(SavableToWorkspace.PERSIST);
+				resetSharedSorter(target.view);
+
+				target.view.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+
+				assertEquals("Field.name", target.view.getSortedFieldId());
+				assertEquals(0, target.view.getSpreadSheet().getSelectedRowCount(),
+						"Do not substitute another resource at the old selected index");
+				assertEquals(0, target.view.getSpreadSheet().getRowHeader().getSelectedRowCount());
+				assertEquals(pixel, targetViewport.getViewPosition().y, "Missing anchor retains the saved pixel fallback");
+			});
+		}
+	}
+
+	@Test
+	void freshResourceViewClampsAnchorToTheEndOfAShorterScrollableArea() throws Exception {
+		long anchorId = 910004L; // Delta close to the bottom in descending order.
+		try (Fixture source = Fixture.create(); Fixture target = Fixture.create()) {
+			SwingUtilities.invokeAndWait(() -> {
+				JViewport viewport = layoutViewport(source.view, 64);
+				JViewport targetViewport = layoutViewport(target.view, 180);
+				SpreadSheet sheet = source.view.getSpreadSheet();
+				assertTrue(source.view.applySortOrder("Field.name", false));
+				int savedY = positionAt(sheet, rowOf(sheet, anchorId), 3);
+				viewport.setViewPosition(new Point(0, savedY));
+				assertEquals(savedY, viewport.getViewPosition().y);
+				ResourceView.Workspace saved = (ResourceView.Workspace) source.view.createWorkspace(SavableToWorkspace.PERSIST);
+				resetSharedSorter(target.view);
+
+				target.view.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+
+				int lastY = Math.max(0, targetViewport.getViewSize().height - targetViewport.getExtentSize().height);
+				assertTrue(savedY > lastY, "A taller viewport must not be able to put the resource at the exact pixel");
+				assertEquals(lastY, targetViewport.getViewPosition().y, "No empty space beyond the legal scroll range");
+			});
+		}
+	}
+
+	private static void resetSharedSorter(ResourceView target) {
+		// The transformer is shared across Resource Views in the same JVM. Reset it
+		// to the new-process default only after the source's sorted workspace is saved.
+		((ViewNodeModelCache) target.getCache()).getViewTransformer().setUserSorter(null);
+	}
+
+	private static JViewport layoutViewport(ResourceView view, int height) {
+		view.setSize(new Dimension(700, height));
+		view.doLayout();
+		JViewport viewport = view.getViewport();
+		viewport.setViewSize(view.getSpreadSheet().getPreferredSize());
+		return viewport;
+	}
+
+	private static int positionAt(SpreadSheet sheet, int row, int offset) {
+		return sheet.getCellRect(row, 0, true).y + offset;
 	}
 
 	private static int rowOf(SpreadSheet sheet, long resourceId) {
@@ -130,7 +257,7 @@ class ResourceViewWorkspaceRestoreTest {
 		throw new AssertionError("resource row not found for id " + resourceId);
 	}
 
-	private static final class Fixture {
+	private static final class Fixture implements AutoCloseable {
 		private final ReferenceNodeModelCache reference;
 		private final ResourceView view;
 		private final Resource alpha;
@@ -142,6 +269,10 @@ class ResourceViewWorkspaceRestoreTest {
 		}
 
 		static Fixture create() throws Exception {
+			return create(-1L);
+		}
+
+		static Fixture create(long deletedResourceId) throws Exception {
 			Dictionary.getInstance();
 			DataFactoryUndoController undo = new DataFactoryUndoController();
 			ResourcePool pool = ResourcePool.createRourcePool("resource-workspace-restore", undo);
@@ -153,7 +284,8 @@ class ResourceViewWorkspaceRestoreTest {
 			namedResource(pool, "Bravo", 910002L);
 			namedResource(pool, "Charlie", 910003L);
 			namedResource(pool, "Delta", 910004L);
-			namedResource(pool, "Echo", 910005L);
+			if (deletedResourceId != 910005L)
+				namedResource(pool, "Echo", 910005L);
 			namedResource(pool, "Foxtrot", 910006L);
 			namedResource(pool, "Golf", 910007L);
 			namedResource(pool, "Hotel", 910008L);
@@ -190,7 +322,8 @@ class ResourceViewWorkspaceRestoreTest {
 			return -1;
 		}
 
-		void release() {
+		@Override
+		public void close() {
 			reference.close();
 		}
 	}

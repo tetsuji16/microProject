@@ -2059,14 +2059,41 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			setEditingColumn(ws.editingColumn);
 		if (getRowCount() > ws.lastEditingRow)
 			lastEditingRow = ws.lastEditingRow;
-		clearSelection();
-		if (rowHeader != null)
-			rowHeader.clearSelection();
+		clearWorkspaceSelection();
 		boolean restoredStableSelection = restoreStableTaskSelection(ws);
 		if (!restoredStableSelection)
 			restoredStableSelection = restoreStableResourceSelection(ws);
 		if (!restoredStableSelection)
 			restoreLegacyRowSelection(ws.selectedRows);
+		restoreWorkspaceColumns(ws);
+		SpreadSheetFieldArray s = (SpreadSheetFieldArray) Dictionary.get(getSpreadSheetCategory(),ws.fieldArrayName);
+		if (s != null)
+			setFieldArray(s);
+		restoreWorkspaceViewport(ws);
+	}
+
+	/** Re-resolves persisted resource identities after Resource View applies the saved sort. */
+	public void restoreResourceWorkspaceAfterSort(WorkspaceSetting workspace) {
+		if (!(workspace instanceof Workspace ws) || !(getModel() instanceof SpreadSheetModel model)
+				|| model.getRowMultiple() != 1 || getCache() == null)
+			return;
+		// Do not reinterpret legacy row indexes on the sorted projection.
+		if (ws.hasValidStableResourceSelection()) {
+			clearWorkspaceSelection();
+			restoreStableResourceSelection(ws);
+			restoreWorkspaceColumns(ws);
+		}
+		if (ws.hasValidStableResourceScrollAnchor())
+			restoreWorkspaceViewport(ws);
+	}
+
+	private void clearWorkspaceSelection() {
+		clearSelection();
+		if (rowHeader != null)
+			rowHeader.clearSelection();
+	}
+
+	private void restoreWorkspaceColumns(Workspace ws) {
 		if (ws.selectedColumns != null) {
 			for (int i=0; i < ws.selectedColumns.length; i++) {
 				try {
@@ -2076,22 +2103,25 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				}
 			}
 		}
-		SpreadSheetFieldArray s = (SpreadSheetFieldArray) Dictionary.get(getSpreadSheetCategory(),ws.fieldArrayName);
-		if (s != null)
-			setFieldArray(s);
-		Container p = getParent();
-		if (p instanceof JViewport && ws.viewPosition != null) {
-			try {
-			Point stablePosition = resolveStableScrollPosition(ws);
-			if (stablePosition == null)
-				stablePosition = resolveStableResourceScrollPosition(ws);
-			((JViewport)p).setViewPosition(stablePosition == null ? ws.viewPosition : stablePosition);
-			} catch (RuntimeException e) {
-				logger.log(Level.FINE, "problem restoring viewport to point {0}", ws.viewPosition);
-     		}
-     	}
 	}
 
+	private void restoreWorkspaceViewport(Workspace ws) {
+		if (!(getParent() instanceof JViewport viewport) || ws.viewPosition == null)
+			return;
+		try {
+			Point stablePosition = resolveStableScrollPosition(ws);
+			if (stablePosition == null) {
+				stablePosition = resolveStableResourceScrollPosition(ws);
+				if (stablePosition != null && viewport.getExtentSize().height > 0) {
+					int lastY = Math.max(0, viewport.getViewSize().height - viewport.getExtentSize().height);
+					stablePosition.y = Math.min(stablePosition.y, lastY);
+				}
+			}
+			viewport.setViewPosition(stablePosition == null ? ws.viewPosition : stablePosition);
+		} catch (RuntimeException e) {
+			logger.log(Level.FINE, "problem restoring viewport to point {0}", ws.viewPosition);
+		}
+	}
 
 
 	public WorkspaceSetting createWorkspace(int context) {
