@@ -103,7 +103,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
 		criticalChainGraph = new CriticalChainGraphPanel(project);
-		criticalChainBufferChart = new CriticalChainBufferChartPanel(project);
+		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
 		CriticalChainService.Settings settings = criticalChainService.findSettings(project);
 		workingSettings = settings == null ? new CriticalChainService.Settings() : settings.copy();
 		ccpm.setSelected(startInCriticalChainMode || workingSettings.isEnabled());
