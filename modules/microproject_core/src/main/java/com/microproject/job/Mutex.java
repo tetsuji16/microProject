@@ -23,16 +23,27 @@
  *******************************************************************************/
 package com.microproject.job;
 
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
 /**
- * A binary latch used to hand work between threads, not a lock: it is not reentrant
- * and has no owner, so any thread may {@link #unlock()} it. {@link #lock()} does not
- * wait; it reports whether this call changed the state. Use {@link #waitAndLock()}
- * to wait for and take the latch (#1891).
+ * A binary latch used to hand work between threads: it holds one value, it is not
+ * reentrant, and it has no owner, so any thread may {@link #unlock()} it.
+ * {@link #lock()} does not wait; it reports whether this call changed the state.
+ * Use {@link #waitAndLock()} to wait for and take the latch (#1891).
+ *
+ * <p>The internal mutual exclusion is a {@link ReentrantLock} with a
+ * {@link Condition} (#2022). The latch itself stays a one-value semaphore: a
+ * second {@link #lock()} on a thread that already holds it reports
+ * {@code false} instead of reentering, and releasing the latch does not release
+ * it once per nested {@code lock()} call because no nesting is counted.
  */
 public class Mutex {
-	protected boolean locked=false;
-	protected String name;
-	
+	private final ReentrantLock lock = new ReentrantLock();
+	private final Condition unlocked = lock.newCondition();
+	private final String name;
+	private boolean locked = false;
+
 	public Mutex(){
 		this("Mutex");
 	}
@@ -40,53 +51,67 @@ public class Mutex {
 		this.name=name;
 	}
 
-	public synchronized void waitUntilUnlocked(){
-		boolean interrupted=false;
-		while (locked){
-			try {
-				wait();
-			} catch (InterruptedException e) {
-				interrupted=true; // keep waiting, restore the flag once done so the wait does not spin
-			}
-		}
-		if (interrupted)
-			Thread.currentThread().interrupt();
+	public String getName(){
+		return name;
 	}
-	
-	public synchronized void waitAndLock(){
-		boolean interrupted=false;
-		while (locked){
-			try {
-				wait();
-			} catch (InterruptedException e) {
-				interrupted=true; // keep waiting, restore the flag once done so the wait does not spin
-			}
+
+	public void waitUntilUnlocked(){
+		lock.lock();
+		try {
+			while (locked)
+				unlocked.awaitUninterruptibly(); // keeps waiting; the flag is restored before this returns
+		} finally {
+			lock.unlock();
 		}
-		locked=true;
-		if (interrupted)
-			Thread.currentThread().interrupt();
 	}
-	
+
+	public void waitAndLock(){
+		lock.lock();
+		try {
+			while (locked)
+				unlocked.awaitUninterruptibly();
+			locked=true;
+		} finally {
+			lock.unlock();
+		}
+	}
+
 	/**
 	 * Sets the latch without waiting.
 	 *
 	 * @return {@code true} if this call locked it, {@code false} if it was already locked
 	 */
-	public synchronized boolean lock(){
-		if (locked)
-			return false;
-		locked=true;
-		return true;
-	}
-	public synchronized void unlock(){
-		if (locked){
-			locked=false;
-			notifyAll();
+	public boolean lock(){
+		lock.lock();
+		try {
+			if (locked)
+				return false;
+			locked=true;
+			return true;
+		} finally {
+			lock.unlock();
 		}
 	}
 
-	public synchronized boolean isLocked(){
-		return locked;
+	public void unlock(){
+		lock.lock();
+		try {
+			if (locked){
+				locked=false;
+				unlocked.signalAll();
+			}
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	public boolean isLocked(){
+		lock.lock();
+		try {
+			return locked;
+		} finally {
+			lock.unlock();
+		}
 	}
 
 }
