@@ -100,6 +100,7 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.NativeChooserProbeCompletion;
 import com.microproject.ui.testsupport.RibbonGuiButton;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
@@ -2622,9 +2623,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	 */
 	private void createStartedWindow(String title) throws Exception {
 		previousJobQueue = SessionFactory.getInstance().getJobQueue();
+		manager = StandaloneDesktopTestSupport.start(() -> window = new MainRibbonFrame(title, null));
 		SwingUtilities.invokeAndWait(() -> {
-			window = new MainRibbonFrame(title, null);
-			manager = new ApplicationStartupFactory(new HashMap<>()).instanceFromNewSession(window, false);
 			window.setGraphicManager(manager);
 			window.setAlwaysOnTop(true);
 			if (!window.isShowing()) {

@@ -381,7 +381,9 @@ public class ResourceView extends JScrollPane implements BaseView {
 					if (direction == '+' || direction == '-') keys.add(new SortKey(encoded.substring(1), direction == '+'));
 				}
 			}
-			applySortOrder(keys);
+			if (applySortOrder(keys)) {
+				spreadSheet.restoreResourceWorkspaceAfterSort(ws.spreadSheet);
+			}
 		}
 	}
 	public WorkspaceSetting createWorkspace(int context) {

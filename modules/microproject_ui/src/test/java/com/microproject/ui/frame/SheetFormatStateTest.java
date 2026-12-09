@@ -313,12 +313,11 @@ class SheetFormatStateTest {
 	@Test
 	void rowLinesPreferenceSeedsBothTheTaskAndResourceSheets() throws Exception {
 		for (boolean visible : new boolean[] { false, true }) {
-			try (OwnedDocument fx = OwnedDocument.open("First")) {
+			try (OwnedDocument fx = OwnedDocument.open("First", rowLinesPreference(visible))) {
 				HeadlessDocumentFixture.onEdt(() -> {
+					assertNull(fx.frame.resourceView, "the resource sheet has not yet been opened");
 					GanttView gantt = fx.frame.getGanttView();
 					ResourceView resource = fx.frame.getResourceView();
-					// The Preference dialog applies its choices to every open sheet after OK.
-					com.microproject.ui.dialog.PreferencesDialogBox.applySheetRowLines(fx.frame, visible);
 					assertEquals(visible, resource.isSpreadsheetGridVisible());
 					assertEquals(visible, resource.getSpreadSheet().isGridVisible());
 					assertEquals(visible, gantt.isSpreadsheetGridVisible());
@@ -650,6 +649,10 @@ class SheetFormatStateTest {
 		private DocumentFrame frame;
 
 		static OwnedDocument open(String taskName) throws Exception {
+			return open(taskName, null);
+		}
+
+		static OwnedDocument open(String taskName, GlobalPreferences preferences) throws Exception {
 			OwnedDocument owner = new OwnedDocument();
 			Environment.setNewLook(true);
 			try {
@@ -659,7 +662,7 @@ class SheetFormatStateTest {
 				owner.project.createScriptedTask().setName(taskName);
 				owner.project.recalculate();
 				HeadlessDocumentFixture.onEdt(() -> {
-					owner.frame = owner.openFrame(owner.project, null);
+					owner.frame = owner.openFrame(owner.project, preferences);
 					owner.manager = owner.frames.getLast().manager();
 					owner.frame.activateGanttView();
 				});
