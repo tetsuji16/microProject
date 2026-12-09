@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -49,6 +50,7 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.port.SessionImporter;
 import com.microproject.port.SessionImporterRegistry;
 import com.microproject.model.task.ProjectListener;
+import com.microproject.testsupport.TestAwait;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.UiDispatch;
@@ -634,7 +636,7 @@ class LocalSessionSaveTest {
 		var openAdmitted = new CountDownLatch(1);
 		var releaseOpen = new CountDownLatch(1);
 		var queuedClose = new AtomicReference<Job>();
-		local.setJobQueue(new JobQueue("verified-open-with-owner-closing", false) {
+		JobQueue queue = new JobQueue("verified-open-with-owner-closing", false) {
 			@Override
 			public void scheduleOrJoinRetained(Job job, Supplier<String> resolver,
 					Consumer<AdmissionTicket> admitted, BiConsumer<Job, AdmissionTicket> coalesced) {
@@ -660,7 +662,8 @@ class LocalSessionSaveTest {
 				assertTrue(queuedClose.compareAndSet(null, job));
 				return true;
 			}
-		});
+		};
+		local.setJobQueue(queue);
 		try {
 			Path file = tempDirectory.resolve("pending-close.mpo");
 			var seed = namedProject("Existing close owner");
@@ -670,6 +673,10 @@ class LocalSessionSaveTest {
 			var factory = ProjectFactory.createInstance();
 			var owner = openAndAwait(factory, explicitOpenRequest(local, file));
 			assertNotNull(owner);
+			// Open publishes its callback before the queue releases the retained file key.
+			// This test needs a new admission, not a request joined to the setup Open.
+			TestAwait.awaitTrue(() -> !queue.hasExecutingJobs(), Duration.ofSeconds(10),
+					"setup Open to release its file admission");
 			var task = owner.getTaskOutlineIterator().next();
 			task.setName("Unsaved edit stays on owner");
 			task.setDirty(true);
