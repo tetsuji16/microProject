@@ -28,6 +28,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.logging.Logger;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
@@ -90,6 +91,7 @@ import com.microproject.transaction.ProjectMutationState;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
+import com.microproject.util.Alert;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.util.RetirableFileLock;
@@ -109,6 +111,7 @@ public class MpoFileImporter extends FileImporter {
 	private static final java.util.concurrent.Semaphore EXPORT_LOCK_GUARD = new java.util.concurrent.Semaphore(1);
 	private static final int CAPTURE_ATTEMPTS = 3;
 	private static final Pattern SERIALIZER_CLOCK = Pattern.compile("<CurrentDate>[^<]*</CurrentDate>");
+	private static final Logger logger = Logger.getLogger(MpoFileImporter.class.getName());
 	private boolean replaceDifferentDocument;
 	private volatile boolean committed;
 	private long committedAuthoredProgressRevision;
@@ -220,11 +223,83 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	}
 
 	static byte[] jsonBytes(ObjectNode value) throws IOException {
-		try {
-			return JSON.writeValueAsBytes(value);
-		} catch (JacksonException exception) {
-			throw new IOException("Unable to write mpo JSON", exception);
-		}
+	    try {
+	        return JSON.writeValueAsBytes(value);
+	    } catch (JacksonException exception) {
+	        throw new IOException("Unable to write mpo JSON", exception);
+	    }
+	}
+
+	/**
+	 * Legacy CCPM sample entry mapping a known buggy content.xml SHA-256 to its corrected content.
+	 */
+	static final class LegacyCcpmSample {
+	    final String name;
+	    final String legacyContentXmlSha256;
+	    final String correctedContentXmlResource;
+
+	    LegacyCcpmSample(String name, String legacyContentXmlSha256, String correctedContentXmlResource) {
+	        this.name = name;
+	        this.legacyContentXmlSha256 = legacyContentXmlSha256;
+	        this.correctedContentXmlResource = correctedContentXmlResource;
+	    }
+	}
+
+	/**
+	 * Loads the legacy CCPM samples mapping from the embedded JSON resource.
+	 * Returns an unmodifiable list; empty if the resource cannot be read.
+	 */
+	static java.util.List<LegacyCcpmSample> loadLegacyCcpmSamples() {
+	    java.util.List<LegacyCcpmSample> samples = new java.util.ArrayList<>();
+	    try (InputStream in = MpoFileImporter.class.getClassLoader().getResourceAsStream(
+	            "com/microproject/exchange/legacy-ccpm-samples.json")) {
+	        if (in == null) {
+	            return java.util.Collections.emptyList();
+	        }
+	        JsonNode root = JSON.readTree(in);
+	        JsonNode array = root.get("legacyCcpmSamples");
+	        if (array != null && array.isArray()) {
+	            for (JsonNode node : array) {
+	                String name = node.get("name").asText();
+	                String legacySha = node.get("legacyContentXmlSha256").asText();
+	                String resource = node.get("correctedContentXmlResource").asText();
+	                samples.add(new LegacyCcpmSample(name, legacySha, resource));
+	            }
+	        }
+	    } catch (Exception e) {
+	        // Log but don't fail - legacy sample detection is best-effort
+	        logger.log(java.util.logging.Level.FINE, "Failed to load legacy CCPM samples mapping", e);
+	    }
+	    return java.util.Collections.unmodifiableList(samples);
+	}
+
+	/**
+	 * Computes SHA-256 of the given content.xml bytes.
+	 */
+	static String computeContentXmlSha256(byte[] contentXml) {
+	    try {
+	        MessageDigest md = MessageDigest.getInstance("SHA-256");
+	        byte[] digest = md.digest(contentXml);
+	        StringBuilder sb = new StringBuilder(digest.length * 2);
+	        for (byte b : digest) {
+	            sb.append(String.format("%02x", b));
+	        }
+	        return sb.toString();
+	    } catch (NoSuchAlgorithmException e) {
+	        throw new IllegalStateException("SHA-256 not available", e);
+	    }
+	}
+
+	/**
+	 * Loads corrected content.xml from the embedded resource.
+	 */
+	static byte[] loadCorrectedContentXml(String resourcePath) throws IOException {
+	    try (InputStream in = MpoFileImporter.class.getClassLoader().getResourceAsStream(resourcePath)) {
+	        if (in == null) {
+	            throw new IOException("Corrected content.xml resource not found: " + resourcePath);
+	        }
+	        return in.readAllBytes();
+	    }
 	}
 
 	/**
@@ -234,30 +309,60 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	* the application TemporaryWorkspace implementation.
 	*/
 	public static void setExtractionWorkspaceRoot(Path root) {
-		extractionWorkspaceRoot = root == null ? null : root.toAbsolutePath().normalize();
+	    extractionWorkspaceRoot = root == null ? null : root.toAbsolutePath().normalize();
 	}
 
 	private Path verifiedFileReadPath;
+	private JobRunnable currentJobRunnable;
 
 	@Override
 	public void setVerifiedFileReadPath(Path path) {
-		verifiedFileReadPath = path;
+	    verifiedFileReadPath = path;
 	}
 
 	@Override
 	public void importFile() throws Exception {
-		Path verifiedSource = verifiedFileReadPath;
-		verifiedFileReadPath = null;
-		if (fileInputStream == null) {
-			if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
-			File source = verifiedSource == null ? new File(fileName) : verifiedSource.toFile();
-			project = finishArchive(readFileArchive(source));
-		} else {
-			// The stream is supplied by the session/application and remains owned by
-			// that caller.  loadProject(InputStream) follows the same non-closing
-			// contract, so closing a ZIP parser must never close the session stream.
-			project = loadProject(fileInputStream);
-		}
+	    Path verifiedSource = verifiedFileReadPath;
+	    verifiedFileReadPath = null;
+	    JobRunnable runnable = currentJobRunnable;
+	    currentJobRunnable = null;
+	    if (fileInputStream == null) {
+	        if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
+	        File source = verifiedSource == null ? new File(fileName) : verifiedSource.toFile();
+	        ArchiveParts parts = readFileArchive(source);
+        
+	        // Check for legacy CCPM samples with time offset bugs
+	        if (parts.projectXml != null) {
+	            String sha256 = computeContentXmlSha256(parts.projectXml);
+	            for (LegacyCcpmSample sample : loadLegacyCcpmSamples()) {
+	                if (sample.legacyContentXmlSha256.equals(sha256)) {
+	                    // Legacy sample detected - prompt user
+	                    boolean useCorrected = false;
+	                    if (runnable != null && runnable.getJob() != null) {
+	                        String message = Messages.getStringWithParam("MpoFileImporter.LegacyCcpmSampleDetected", sample.name);
+	                        useCorrected = (runnable.getJob().confirm(message, true) == Alert.YES_OPTION);
+	                    }
+	                    if (useCorrected) {
+	                        try {
+	                            byte[] correctedXml = loadCorrectedContentXml(sample.correctedContentXmlResource);
+	                            parts.projectXml = correctedXml;
+	                        } catch (IOException e) {
+	                            logger.log(java.util.logging.Level.WARNING, "Failed to load corrected content for legacy sample: " + sample.name, e);
+	                            // Fall through to use original content
+	                        }
+	                    }
+	                    break; // Only one match possible
+	                }
+	            }
+	        }
+        
+	        project = finishArchive(parts);
+	    } else {
+	        // The stream is supplied by the session/application and remains owned by
+	        // that caller.  loadProject(InputStream) follows the same non-closing
+	        // contract, so closing a ZIP parser must never close the session stream.
+	        project = loadProject(fileInputStream);
+	    }
 	}
 
 	/**
@@ -1202,13 +1307,18 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 
 	@Override
 	public Job getImportFileJob() {
-		return job("importFile", Messages.getString("MicrosoftImporter.Importing"), new JobRunnable("Import mpo", 1.0f) {
-			public Object run() throws Exception {
-				importFile();
-				setProgress(1.0f);
-				return null;
-			}
-		});
+	    return job("importFile", Messages.getString("MicrosoftImporter.Importing"), new JobRunnable("Import mpo", 1.0f) {
+	        public Object run() throws Exception {
+	            currentJobRunnable = this;
+	            try {
+	                importFile();
+	            } finally {
+	                currentJobRunnable = null;
+	            }
+	            setProgress(1.0f);
+	            return null;
+	        }
+	    });
 	}
 
 	@Override

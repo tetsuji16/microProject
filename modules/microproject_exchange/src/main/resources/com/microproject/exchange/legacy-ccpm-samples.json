@@ -1,0 +1,29 @@
+{
+  "legacyCcpmSamples": [
+    {
+      "name": "CCPM sample English.mpo",
+      "legacyContentXmlSha256": "857d29b261ccee2b61c88bea148cb44922c3d4d1417d9c9334228931006f62ea",
+      "correctedContentXmlResource": "com/microproject/exchange/corrected-ccpm/CCPM_sample_English_content.xml"
+    },
+    {
+      "name": "CCPM path comparison English.mpo",
+      "legacyContentXmlSha256": "7e7b08bf6a6e62f22b196c34202f03a3cca1f59a053c6f1bce79c1db205a9a1e",
+      "correctedContentXmlResource": "com/microproject/exchange/corrected-ccpm/CCPM_path_comparison_English_content.xml"
+    },
+    {
+      "name": "CCPM path comparison 日本語.mpo",
+      "legacyContentXmlSha256": "f248d369fb415a2af5c1386847f409a4fd57fd54a5c06d582d269ad9c5e2edd5",
+      "correctedContentXmlResource": "com/microproject/exchange/corrected-ccpm/CCPM_path_comparison_Japanese_content.xml"
+    },
+    {
+      "name": "CCPM 標準システム導入 20タスク.mpo",
+      "legacyContentXmlSha256": "ec2649b728d15bf3a385d63f32b81c7564aae86fa0811f580c793c7e46cd8cde",
+      "correctedContentXmlResource": "com/microproject/exchange/corrected-ccpm/CCPM_standard_20task_content.xml"
+    },
+    {
+      "name": "CCPM 標準システム導入 20タスク（履歴付き）.mpo",
+      "legacyContentXmlSha256": "ec2649b728d15bf3a385d63f32b81c7564aae86fa0811f580c793c7e46cd8cde",
+      "correctedContentXmlResource": "com/microproject/exchange/corrected-ccpm/CCPM_standard_20task_history_content.xml"
+    }
+  ]
+}
