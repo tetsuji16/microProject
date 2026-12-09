@@ -335,6 +335,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	GraphicManager(Container container, java.nio.file.Path workspaceRoot,
 			com.microproject.application.AutoRecoveryStore recoveryStore, java.util.prefs.Preferences recoveryPreferences) throws HeadlessException {
+		this(container, workspaceRoot, recoveryStore, recoveryPreferences, null);
+	}
+
+	GraphicManager(Container container, AutoRecoveryManager retainedRecovery) throws HeadlessException {
+		this(container, null, null, null, retainedRecovery);
+	}
+
+	private GraphicManager(Container container, java.nio.file.Path workspaceRoot,
+			com.microproject.application.AutoRecoveryStore recoveryStore, java.util.prefs.Preferences recoveryPreferences,
+			AutoRecoveryManager retainedRecovery) throws HeadlessException {
 		if ((workspaceRoot == null || recoveryStore == null || recoveryPreferences == null)
 				&& (workspaceRoot != null || recoveryStore != null || recoveryPreferences != null))
 			throw new IllegalArgumentException("Test workspace, recovery store and preferences must be supplied together");
@@ -365,7 +375,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			// be initialized; opening ordinary project files must remain available.
 			logger.log(Level.WARNING, "Unable to initialize temporary workspace", exception);
 		}
-		autoRecoveryManager = recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
+		autoRecoveryManager = retainedRecovery != null ? retainedRecovery
+			: recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
 			: new AutoRecoveryManager(projectFactory, this, recoveryStore, java.util.Objects.requireNonNull(recoveryPreferences));
 		projectFactory.getPortfolio().addObjectListener(this);
 
@@ -380,20 +391,32 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private boolean retainingProjectArtifactsDuringFrameCleanup;
 
 	public void cleanUp() {
-		cleanUp(false);
+		cleanUp(false, false);
 	}
 
 	/** Tears down the old UI while keeping its open Project instances and native artifacts. */
 	void cleanUpForWorkspaceRebuild() {
-		cleanUp(true);
+		cleanUp(true, false);
 	}
 
-	private void cleanUp(boolean rebuildingWorkspace) {
+	/** The real desktop rebuild also passes its recovery lifetime to the replacement. */
+	AutoRecoveryManager handoffRecoveryForWorkspaceRebuild() {
+		autoRecoveryManager.pauseForWorkspaceRebuild(this);
+		try {
+			cleanUp(true, true);
+			return autoRecoveryManager;
+		} catch (RuntimeException | Error failure) {
+			autoRecoveryManager.stop();
+			throw failure;
+		}
+	}
+
+	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
-		autoRecoveryManager.stop();
+		if (!retainingRecovery) autoRecoveryManager.stopForOwner(this);
 		if (!rebuildingWorkspace && !projectArtifactLifecycleCoordinator.closeAll(LocalSession.MPO_PROJECT_IMPORTER))
 			logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
 		// This releases the old manager's workspace wrapper, not the extraction
@@ -7547,20 +7570,20 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry,
-			java.util.function.Consumer<Boolean> completed) {
+			java.util.function.Consumer<Project> completed) {
 		loadRecoveryDocument(entry, getCollaborationUserKey(), options -> projectFactory.openProject(options),
-			this::initializeCollaboration, completed);
+			project -> { if (!cleanedUp) initializeCollaboration(project); }, completed);
 	}
 
 	static void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry, String userKey,
 			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
-			java.util.function.Consumer<Boolean> completed) {
+			java.util.function.Consumer<Project> completed) {
 		LoadOptions options = ProjectLoadWorkflow.prepareLoadOptions(entry.snapshot().toString(), true, userKey);
 		options.setBindOpenedFileIdentity(false);
 		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
 		options.setEndSwingClosure(result -> {
 			if (!delivered.compareAndSet(false, true)) return;
-			boolean loaded = false;
+			Project loaded = null;
 			try {
 				Project project = (Project) result;
 				if (project != null) {
@@ -7569,7 +7592,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					project.setFileName(entry.originalFileName());
 					project.setGroupDirty(true);
 					if (entry.originalFileName() != null) initialize.accept(project);
-					loaded = true;
+					loaded = project;
 				}
 			} catch (RuntimeException ex) {
 				logger.log(Level.WARNING, "Could not initialize recovered project", ex);

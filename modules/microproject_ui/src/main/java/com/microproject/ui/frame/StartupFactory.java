@@ -76,30 +76,36 @@ public abstract class StartupFactory {
 	 * @return
 	 */
 	public GraphicManager restart(GraphicManager old) {
-		RootPaneContainer con = (RootPaneContainer) old.getContainer();
-		old.encodeWorkspace();
-		old.cleanUpForWorkspaceRebuild();
-		con.getContentPane().removeAll();
-		GraphicManager g = instanceFromExistingSession((Container) con);
-//		g.decodeWorkspace();
-
-		return g;
+		return SwingUiDispatcher.callAndWait(() -> {
+			RootPaneContainer con = (RootPaneContainer) old.getContainer();
+			old.encodeWorkspace();
+			AutoRecoveryManager recovery = old.handoffRecoveryForWorkspaceRebuild();
+			boolean rebound = false;
+			try {
+				con.getContentPane().removeAll();
+				GraphicManager replacement = instanceFromExistingSession((Container) con, recovery);
+				rebound = true;
+				return replacement;
+			} finally {
+				if (!rebound) recovery.stop();
+			}
+		});
 	}
 
 	public GraphicManager instanceFromExistingSession(Container container) {
+		return instanceFromExistingSession(container, null);
+	}
 
+	private GraphicManager instanceFromExistingSession(Container container, AutoRecoveryManager retainedRecovery) {
 		// isMemoryOk collects only when free memory is low; a forced full collection here
 		// would only delay the first window.
 		DebugUtils.isMemoryOk(true);
 
-
-		long t=System.currentTimeMillis();
-		final GraphicManager graphicManager = new GraphicManager(container);
+		final GraphicManager graphicManager = new GraphicManager(container, retainedRecovery);
 		graphicManager.setRestartAction(() -> restart(graphicManager));
 		SessionFactory.getInstance().setJobQueue(graphicManager.getJobQueue());
-		//if (Environment.isNewLook())
-			graphicManager.initLookAndFeel();
-		Runnable initialize = () -> {
+		graphicManager.initLookAndFeel();
+		SwingUiDispatcher.runAndWait(() -> {
 			graphicManager.beginInitialization();
 			try {
 				graphicManager.initView();
@@ -107,12 +113,11 @@ public abstract class StartupFactory {
 			} finally {
 				graphicManager.finishInitialization();
 			}
-		};
-		SwingUiDispatcher.runAndWait(initialize);
-//		graphicManager.invalidate();
+			if (retainedRecovery != null)
+				retainedRecovery.resumeAfterWorkspaceRebuild(graphicManager, graphicManager.getJobQueue());
+		});
 		return graphicManager;
 	}
-
 
 	/**
 	 * Starts a new desktop session in {@code container}.

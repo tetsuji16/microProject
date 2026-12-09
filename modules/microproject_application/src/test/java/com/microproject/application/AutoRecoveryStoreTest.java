@@ -25,6 +25,7 @@ package com.microproject.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -35,6 +36,8 @@ import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class AutoRecoveryStoreTest {
 	@TempDir
@@ -103,6 +106,105 @@ class AutoRecoveryStoreTest {
 		store.discardGeneration(42L, snapshot);
 		assertTrue(store.listRecoverable().isEmpty());
 		assertFalse(Files.exists(snapshot));
+	}
+
+	@Test
+	void retiringLastCanonicalUuidGenerationUnpinsLegacyDirectory() throws Exception {
+		Path home = temporaryDirectory.resolve("home");
+		Path appData = temporaryDirectory.resolve("appData");
+		AutoRecoveryStore legacy = new AutoRecoveryStore(appData.resolve("ProjectLibre/recovery"));
+		Path snapshot = legacy.newSnapshotPath(37L, true);
+		Files.writeString(snapshot, "legacy recovery");
+		legacy.recordCompletedSnapshot(37L, "Plan", null, Instant.now(), snapshot);
+		var old = legacy.listRecoverable().getFirst();
+		try (var lease = legacy.tryOffer(old)) {
+			lease.retireRecoveredGeneration();
+		}
+		assertFalse(Files.exists(snapshot));
+		assertFalse(Files.exists(old.metadata()));
+		assertEquals(appData.resolve("microProject/recovery/38.recovery.pod").toAbsolutePath(),
+			AutoRecoveryStore.forUserDirectories(home, appData).snapshotPath(38));
+	}
+
+	@ParameterizedTest(name = "fixed-name {0}, new metadata published before retirement: {1}")
+	@CsvSource({ "mpo, false", "pod, false", "mpo, true", "pod, true" })
+	void retiringFixedNameReceiptPreservesCompatibilityWritersNewBytes(String format,
+			boolean publishedBeforeRetirement) throws Exception {
+		Path directory = temporaryDirectory.resolve("legacy-writer");
+		AutoRecoveryStore recovering = new AutoRecoveryStore(directory);
+		AutoRecoveryStore writer = new AutoRecoveryStore(directory);
+		long id = 43L;
+		String original = "original." + format;
+		Path snapshot = writer.snapshotPath(id, original);
+		Instant earlier = Instant.parse("2026-08-12T01:02:03Z");
+		Instant later = earlier.plusSeconds(1);
+		Files.writeString(snapshot, "older recovered bytes");
+		writer.recordCompletedSnapshot(id, "Older", original, earlier);
+		var accepted = recovering.listRecoverable().getFirst();
+		try (var lease = recovering.tryOffer(accepted)) {
+			assertNotNull(lease);
+			assertEquals("older recovered bytes", Files.readString(accepted.snapshot()));
+			// An older writer uses the same filename and publishes its manifest
+			// only after the write. Holding the offer lease does not block it.
+			Files.writeString(snapshot, "newer unsaved bytes");
+			if (publishedBeforeRetirement) {
+				writer.recordCompletedSnapshot(id, "Newer", original, later);
+			} else {
+				assertEquals(accepted, writer.listRecoverable().getFirst());
+			}
+			lease.retireRecoveredGeneration();
+			if (!publishedBeforeRetirement) {
+				assertTrue(writer.listRecoverable().isEmpty(), "consume only the obsolete manifest");
+				assertEquals("newer unsaved bytes", Files.readString(snapshot));
+				assertTrue(Files.exists(accepted.metadata()), "keep a consumed marker for the fixed name");
+				writer.recordCompletedSnapshot(id, "Newer", original, later);
+			}
+		}
+		AutoRecoveryStore reopened = new AutoRecoveryStore(directory);
+		var entries = reopened.listRecoverable();
+		assertEquals(1, entries.size());
+		var newest = entries.getFirst();
+		assertEquals("Newer", newest.displayName());
+		assertEquals(later, newest.savedAt());
+		assertEquals(snapshot, newest.snapshot());
+		try (var lease = reopened.tryOffer(newest)) {
+			assertNotNull(lease);
+			assertEquals("newer unsaved bytes", Files.readString(newest.snapshot()));
+		}
+	}
+
+	@Test
+	void retiringExactReceiptKeepsSharedBytesAndOtherReceiptEligible() throws Exception {
+		Path directory = temporaryDirectory.resolve("shared");
+		AutoRecoveryStore store = new AutoRecoveryStore(directory);
+		Path snapshot = store.newSnapshotPath(42L, true);
+		Files.writeString(snapshot, "shared bytes");
+		store.recordCompletedSnapshot(42L, "Plan", null, Instant.now(), snapshot);
+		var exact = store.listRecoverable().getFirst();
+		Path alias = directory.resolve("42.recovery.properties");
+		Files.copy(exact.metadata(), alias);
+		try (var lease = store.tryOffer(exact)) {
+			lease.retireRecoveredGeneration();
+		}
+		assertEquals("shared bytes", Files.readString(snapshot));
+		assertTrue(Files.exists(exact.metadata()), "keep a consumed marker when another manifest references the archive");
+		assertEquals(alias, store.listRecoverable().getFirst().metadata());
+		assertEquals(1, store.listRecoverable().size());
+	}
+
+	@Test
+	void retiringEarlierReceiptDoesNotRemoveTheReplacementMetadata() throws Exception {
+		AutoRecoveryStore store = new AutoRecoveryStore(temporaryDirectory.resolve("replace"));
+		Path snapshot = store.newSnapshotPath(42L, true);
+		Files.writeString(snapshot, "still complete");
+		Instant then = Instant.now();
+		store.recordCompletedSnapshot(42L, "Previous", null, then, snapshot);
+		try (var lease = store.tryOffer(store.listRecoverable().getFirst())) {
+			store.recordCompletedSnapshot(42L, "Replacement", null, then.plusSeconds(1), snapshot);
+			lease.retireRecoveredGeneration();
+		}
+		assertEquals("Replacement", store.listRecoverable().getFirst().displayName());
+		assertEquals("still complete", Files.readString(snapshot));
 	}
 
 	@Test

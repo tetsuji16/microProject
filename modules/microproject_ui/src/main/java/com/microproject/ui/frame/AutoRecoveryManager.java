@@ -29,7 +29,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import java.util.Set;
@@ -55,8 +58,9 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
-import com.microproject.session.SessionFactory;
 import com.microproject.job.Job;
+import com.microproject.job.JobQueue;
+import com.microproject.util.UiDispatch;
 import com.microproject.ui.util.PopupDialogSupport;
 
 /** Periodically writes complete, non-destructive recovery snapshots. */
@@ -68,8 +72,15 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	static final int MAXIMUM_INTERVAL_MINUTES = 24 * 60;
 	private static final Logger LOGGER = Logger.getLogger(AutoRecoveryManager.class.getName());
 
+	private record Owner(GraphicManager manager, JobQueue queue) { }
+	private enum LeaseDisposition { RELEASE, DISMISS, RETIRE }
+
 	private final ProjectFactory projectFactory;
-	private final GraphicManager graphicManager;
+	private final Object ownerLock = new Object();
+	private volatile Owner owner;
+	private final Set<Job> admissions = Collections.newSetFromMap(new IdentityHashMap<>());
+	private boolean awaitingReplacement;
+	private boolean stopped;
 	private final AutoRecoveryStore store;
 	private final Preferences preferences;
 	private final Set<Long> savesInProgress = ConcurrentHashMap.newKeySet();
@@ -78,7 +89,11 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	private final java.util.Map<Long, Long> publicationEpochs = new java.util.HashMap<>();
 	private boolean normalShutdown;
 	private final java.util.Map<Long, java.util.Set<java.nio.file.Path>> ownedSnapshots = new java.util.HashMap<>();
-	private final java.util.Map<Long, java.util.Set<AutoRecoveryStore.OfferLease>> recoveredLeases = new java.util.HashMap<>();
+	// Guarded by publicationLock. Receipt ownership is the loaded model object,
+	// not a filename or a reused numeric ID. Store-issued leases identify the
+	// exact old generations while this desktop session continues.
+	private final Map<Project, Set<OfferCandidate>> recoveredLeases = new IdentityHashMap<>();
+	private final Set<Project> confirmedRetirements = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final String recoverySeries = java.util.UUID.randomUUID().toString();
 	private final ExecutorService recoveryExecutor;
 	private final Timer timer;
@@ -99,17 +114,14 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	AutoRecoveryManager(ProjectFactory projectFactory, GraphicManager graphicManager, AutoRecoveryStore store,
 			Preferences preferences, ExecutorService executor) {
 		this.projectFactory = projectFactory;
-		this.graphicManager = graphicManager;
+		owner = graphicManager == null ? null : new Owner(graphicManager, graphicManager.getJobQueue());
 		this.store = store;
 		this.preferences = preferences;
 		recoveryExecutor = executor;
 		timer = new Timer(recoveryDelayMillis(preferences.getInt(INTERVAL_MINUTES_PREFERENCE,
 			DEFAULT_INTERVAL_MINUTES)), event -> saveDirtyProjects());
 		timer.setRepeats(true);
-		if (isEnabled()) {
-			timer.start();
-		}
-
+		if (owner != null && isEnabled()) timer.start();
 	}
 
 	@Override
@@ -120,42 +132,90 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	@Override
 	public void setEnabled(boolean enabled) {
 		preferences.putBoolean(ENABLED_PREFERENCE, enabled);
-		if (enabled) {
-			timer.restart();
-			saveDirtyProjects();
-		} else {
+		synchronized (ownerLock) {
+			if (enabled && owner != null) timer.restart();
+			else timer.stop();
+		}
+		if (enabled) saveDirtyProjects();
+	}
+
+	void pauseForWorkspaceRebuild(GraphicManager previous) {
+		synchronized (ownerLock) {
+			if (owner == null || owner.manager() != previous || stopped)
+				throw new IllegalStateException("The workspace does not own this recovery session");
+			owner = null;
+			awaitingReplacement = true;
 			timer.stop();
+			cancelWaitingAdmissions();
+		}
+	}
+
+	void resumeAfterWorkspaceRebuild(GraphicManager replacement, JobQueue queue) {
+		synchronized (ownerLock) {
+			if (!awaitingReplacement || owner != null || stopped)
+				throw new IllegalStateException("No recovery session is awaiting a workspace");
+			owner = new Owner(replacement, queue);
+			awaitingReplacement = false;
+			if (isEnabled()) timer.restart();
+		}
+	}
+
+	void stopForOwner(GraphicManager current) {
+		synchronized (ownerLock) {
+			if (owner != null && owner.manager() == current) stop();
 		}
 	}
 
 	void stop() {
-		timer.stop();
-		// Do not interrupt an export which may currently be replacing an MPO
-		// snapshot.  Already queued saves are allowed to finish and the daemon
-		// worker cannot keep the application alive during shutdown.
-		recoveryExecutor.shutdown();
+		synchronized (ownerLock) {
+			if (stopped) return;
+			stopped = true;
+			owner = null;
+			awaitingReplacement = false;
+			timer.stop();
+			cancelWaitingAdmissions();
+			// An abandoned workspace is not a confirmed document close. Release
+			// its borrowed leases without consuming recoverable generations.
+			submitCleanup(() -> closeRecoveredLeases(false));
+			// Do not interrupt a native export or file replacement already running.
+			recoveryExecutor.shutdown();
+		}
+	}
+
+	/** Must hold ownerLock; running writers already have their own completion path. */
+	private void cancelWaitingAdmissions() {
+		for (Job job : admissions) {
+			if (!job.isAlive()) job.cancel();
+		}
 	}
 
 	@SuppressWarnings("unchecked")
 	void saveDirtyProjects() {
-		if (!isEnabled()) {
-			return;
-		}
+		Owner captured = owner;
+		if (captured == null || !isEnabled()) return;
 		Collection<Project> projects = projectFactory.getDirtyProjectList();
-		for (Project project : projects) {
-			save(project);
-		}
+		for (Project project : projects) save(project, captured);
 	}
 
 	void discard(Project project) {
-		if (project != null) discard(project.getUniqueId());
+		if (project != null) discard(project.getUniqueId(), project);
 	}
 
 	void discard(long projectId) {
+		discard(projectId, null);
+	}
+
+	private void discard(long projectId, Project ownerOfReceipt) {
 		synchronized (publicationLock) {
 			publicationEpochs.merge(projectId, 1L, Long::sum);
+			if (recoveredLeases.containsKey(ownerOfReceipt)) confirmedRetirements.add(ownerOfReceipt);
 			submitCleanup(() -> {
-				releaseRecoveredLeases(projectId);
+				Set<OfferCandidate> receipts;
+				synchronized (publicationLock) {
+					receipts = recoveredLeases.remove(ownerOfReceipt);
+					confirmedRetirements.remove(ownerOfReceipt);
+				}
+				if (receipts != null) for (var receipt : receipts) finishLease(receipt, LeaseDisposition.RETIRE);
 				java.util.Set<java.nio.file.Path> snapshots = ownedSnapshots.remove(projectId);
 				if (snapshots != null) for (var snapshot : snapshots) store.discardGeneration(projectId, snapshot);
 			});
@@ -177,18 +237,23 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	}
 
 	void offerRecoveryAtStartup(Consumer<Boolean> completed) {
+		Owner captured = owner;
+		if (captured == null) {
+			javax.swing.SwingUtilities.invokeLater(() -> completed.accept(false));
+			return;
+		}
 		try {
 			recoveryExecutor.execute(() -> {
+				if (owner != captured) return;
 				try {
 					store.cleanupOrphanGenerations(Instant.now(), AutoRecoveryStore.DEFAULT_RETENTION);
-					offerNext(new OfferQueue(store), false, completed);
-				}
-				catch (IOException ex) {
+					offerNext(captured, new OfferQueue(store), false, completed);
+				} catch (IOException ex) {
 					LOGGER.log(Level.WARNING, "Could not inspect recovery snapshots", ex);
-					javax.swing.SwingUtilities.invokeLater(() -> { showRecoveryError(); completed.accept(false); });
+					finishStartupOffer(captured, false, completed, true);
 				}
 			});
-		} catch (RejectedExecutionException ex) { javax.swing.SwingUtilities.invokeLater(() -> completed.accept(false)); }
+		} catch (RejectedExecutionException ex) { finishStartupOffer(captured, false, completed, false); }
 	}
 
 	/** Shows a recovery snapshot's save time in the user's own zone and locale, not as a UTC ISO instant. */
@@ -225,82 +290,137 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		}
 	}
 
-	private void offerNext(OfferQueue queue, boolean recovered, Consumer<Boolean> completed) {
+	private void offerNext(Owner captured, OfferQueue queue, boolean recovered, Consumer<Boolean> completed) {
+		if (owner != captured) return;
 		try {
 			OfferCandidate candidate = queue.next();
 			if (candidate != null) {
-				AutoRecoveryStore.Entry entry = candidate.entry();
-				AutoRecoveryStore.OfferLease lease = candidate.lease();
-				javax.swing.SwingUtilities.invokeLater(() -> {
-					String title = entry.displayName() == null ? UsabilityStrings.text("recovery.untitled") : entry.displayName();
-					String message = java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), title,
-						formatSavedAt(entry.savedAt()));
-					Object[] options = { withMnemonic(UsabilityStrings.text("recovery.recover"), KeyEvent.VK_R),
-						withMnemonic(UsabilityStrings.text("recovery.discard"), KeyEvent.VK_D),
-						withMnemonic(UsabilityStrings.text("recovery.later"), KeyEvent.VK_L) };
-					int choice = PopupDialogSupport.showOptionDialog(graphicManager.getFrame(), message,
-						UsabilityStrings.text("recovery.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-						null, options, options[0], JOptionPane.CLOSED_OPTION);
-					if (choice == 0) {
-						try {
-							graphicManager.loadRecoveryDocument(entry, loaded ->
-								finishOffer(lease, entry, queue, recovered || loaded, loaded, false, completed));
-						} catch (RuntimeException ex) {
-							LOGGER.log(Level.WARNING, "Could not start recovery load", ex);
-							finishOffer(lease, entry, queue, recovered, false, false, completed);
-						}
-					} else finishOffer(lease, entry, queue, recovered, choice == 1, choice == 1, completed);
-				});
+				javax.swing.SwingUtilities.invokeLater(() -> presentOffer(captured, candidate, queue, recovered, completed));
 				return;
 			}
 		} catch (IOException ex) {
 			LOGGER.log(Level.WARNING, "Could not claim recovery snapshot", ex);
-			javax.swing.SwingUtilities.invokeLater(() -> { showRecoveryError(); completed.accept(recovered); });
+			finishStartupOffer(captured, recovered, completed, true);
 			return;
 		}
-		javax.swing.SwingUtilities.invokeLater(() -> completed.accept(recovered));
+		finishStartupOffer(captured, recovered, completed, false);
 	}
 
-	private void finishOffer(AutoRecoveryStore.OfferLease lease, AutoRecoveryStore.Entry entry,
-			OfferQueue queue,
-			boolean recovered, boolean confirmed, boolean discard, Consumer<Boolean> completed) {
+	private void presentOffer(Owner captured, OfferCandidate candidate, OfferQueue queue,
+			boolean recovered, Consumer<Boolean> completed) {
+		if (owner != captured) {
+			finishOffer(captured, candidate, queue, recovered, null, false, completed);
+			return;
+		}
+		AutoRecoveryStore.Entry entry = candidate.entry();
+		String title = entry.displayName() == null ? UsabilityStrings.text("recovery.untitled") : entry.displayName();
+		String message = java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), title,
+			formatSavedAt(entry.savedAt()));
+		Object[] options = { withMnemonic(UsabilityStrings.text("recovery.recover"), KeyEvent.VK_R),
+			withMnemonic(UsabilityStrings.text("recovery.discard"), KeyEvent.VK_D),
+			withMnemonic(UsabilityStrings.text("recovery.later"), KeyEvent.VK_L) };
+		int choice;
+		try {
+			choice = PopupDialogSupport.showOptionDialog(captured.manager().getFrame(), message,
+				UsabilityStrings.text("recovery.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+				null, options, options[0], JOptionPane.CLOSED_OPTION);
+		} catch (RuntimeException ex) {
+			LOGGER.log(Level.WARNING, "Could not present recovery offer", ex);
+			finishOffer(captured, candidate, queue, recovered, null, false, completed);
+			return;
+		}
+		if (owner == captured && choice == 0) {
+			try {
+				captured.manager().loadRecoveryDocument(entry, loaded ->
+					finishOffer(captured, candidate, queue, recovered, loaded, false, completed));
+				return;
+			} catch (RuntimeException ex) {
+				LOGGER.log(Level.WARNING, "Could not start recovery load", ex);
+			}
+		}
+		finishOffer(captured, candidate, queue, recovered, null, owner == captured && choice == 1, completed);
+	}
+
+	private void finishOffer(Owner captured, OfferCandidate candidate, OfferQueue queue,
+			boolean recovered, Project loaded, boolean discard, Consumer<Boolean> completed) {
+		// Called by the load's actual EDT completion. Capture exact ownership
+		// before a rebuild can postpone worker tasks; a late or mismatched
+		// result may not adopt or consume the original generation.
+		boolean release;
+		synchronized (ownerLock) {
+			release = owner != captured || !retainRecoveredGeneration(loaded, candidate);
+		}
+		boolean accepted = recovered || loaded != null;
 		try {
 			recoveryExecutor.execute(() -> {
-				try {
-					if (confirmed && !discard) {
-						synchronized (recoveryIoLock) {
-							ownedSnapshots.computeIfAbsent(entry.projectId(), ignored -> new java.util.HashSet<>()).add(entry.snapshot());
-							recoveredLeases.computeIfAbsent(entry.projectId(), ignored -> new java.util.HashSet<>()).add(lease);
-						}
-					} else try (lease) { if (discard) lease.complete(); }
-				}
-				catch (IOException ex) {
-					LOGGER.log(Level.WARNING, "Could not complete recovery offer", ex);
-					javax.swing.SwingUtilities.invokeLater(() -> { showRecoveryError(); completed.accept(recovered); });
+				if (release && !finishLease(candidate, discard ? LeaseDisposition.DISMISS : LeaseDisposition.RELEASE)) {
+					finishStartupOffer(captured, accepted, completed, true);
 					return;
 				}
-				if (confirmed) offerNext(queue, recovered, completed);
-				else javax.swing.SwingUtilities.invokeLater(() -> completed.accept(recovered));
+				if (discard || loaded != null) offerNext(captured, queue, accepted, completed);
+				else finishStartupOffer(captured, accepted, completed, false);
 			});
 		} catch (RejectedExecutionException ex) {
-			Thread cleanup = new Thread(() -> {
-				try { synchronized (recoveryIoLock) { lease.close(); } }
-				catch (IOException closeError) { LOGGER.log(Level.WARNING, "Could not release recovery lease", closeError); }
-			}, "microProject-recovery-lease-cleanup");
-			cleanup.setDaemon(true);
-			cleanup.start();
-			completed.accept(recovered);
+			if (release) {
+				Thread cleanup = new Thread(() -> finishLease(candidate, LeaseDisposition.RELEASE), "microProject-recovery-lease-cleanup");
+				cleanup.setDaemon(true);
+				cleanup.start();
+			}
+			finishStartupOffer(captured, accepted, completed, false);
 		}
 	}
 
-	private void releaseRecoveredLeases(long projectId) throws IOException {
-		var leases = recoveredLeases.remove(projectId);
-		if (leases != null) for (var lease : leases) lease.close();
+	/** Retains an actually loaded owner's receipt, never a same-ID substitute. */
+	boolean retainRecoveredGeneration(Project loaded, OfferCandidate candidate) {
+		if (loaded == null || !loaded.isGroupDirty() || loaded.getUniqueId() != candidate.entry().projectId()
+				|| projectFactory.findFromId(loaded.getUniqueId()) != loaded) return false;
+		synchronized (publicationLock) {
+			if (normalShutdown) return false;
+			recoveredLeases.computeIfAbsent(loaded, ignored -> new java.util.HashSet<>()).add(candidate);
+			return true;
+		}
 	}
 
-	private void showRecoveryError() {
-		JOptionPane.showMessageDialog(graphicManager.getFrame(), UsabilityStrings.text("recovery.error"),
-			UsabilityStrings.text("recovery.title"), JOptionPane.WARNING_MESSAGE);
+	private void finishStartupOffer(Owner captured, boolean recovered, Consumer<Boolean> completed, boolean error) {
+		javax.swing.SwingUtilities.invokeLater(() -> {
+			if (owner != captured) return;
+			if (error) {
+				JOptionPane.showMessageDialog(captured.manager().getFrame(), UsabilityStrings.text("recovery.error"),
+					UsabilityStrings.text("recovery.title"), JOptionPane.WARNING_MESSAGE);
+			}
+			if (owner == captured) completed.accept(recovered);
+		});
+	}
+
+	private boolean finishLease(OfferCandidate receipt, LeaseDisposition disposition) {
+		// The exact receipt is consumed while the OS lease is still held.
+		// Shared or noncanonical archive bytes are never deleted.
+		try (var lease = receipt.lease()) {
+			switch (disposition) {
+				case RELEASE -> { }
+				case DISMISS -> lease.complete();
+				case RETIRE -> lease.retireRecoveredGeneration();
+			}
+		} catch (IOException ex) {
+			LOGGER.log(Level.WARNING, "Could not close recovery offer", ex);
+			return false;
+		}
+		return true;
+	}
+
+	private void closeRecoveredLeases(boolean normal) {
+		Map<Project, Set<OfferCandidate>> receipts;
+		Set<Project> confirmed = Collections.newSetFromMap(new IdentityHashMap<>());
+		synchronized (publicationLock) {
+			receipts = new IdentityHashMap<>(recoveredLeases);
+			confirmed.addAll(confirmedRetirements);
+			recoveredLeases.clear();
+			confirmedRetirements.clear();
+		}
+		receipts.forEach((project, candidates) -> {
+			boolean retire = normal && (confirmed.contains(project) || !project.isGroupDirty());
+			for (var candidate : candidates) finishLease(candidate, retire ? LeaseDisposition.RETIRE : LeaseDisposition.RELEASE);
+		});
 	}
 
 	@Override
@@ -316,8 +436,8 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		int delayMillis = recoveryDelayMillis(minutes);
 		timer.setDelay(delayMillis);
 		timer.setInitialDelay(delayMillis);
-		if (isEnabled()) {
-			timer.restart();
+		synchronized (ownerLock) {
+			if (owner != null && isEnabled()) timer.restart();
 		}
 	}
 
@@ -333,7 +453,7 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		// any publication already in progress before removing recovery metadata.
 		try {
 			synchronized (recoveryIoLock) {
-				for (long projectId : java.util.List.copyOf(recoveredLeases.keySet())) releaseRecoveredLeases(projectId);
+				closeRecoveredLeases(true);
 				for (var owned : ownedSnapshots.entrySet())
 					for (var snapshot : owned.getValue()) store.discardGeneration(owned.getKey(), snapshot);
 				ownedSnapshots.clear();
@@ -349,18 +469,18 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		return button;
 	}
 
-	private void save(Project project) {
+	private void save(Project project, Owner captured) {
 		if (project == null) {
 			return;
 		}
 		long projectId = project.getUniqueId();
 		long epoch;
 		synchronized (publicationLock) {
-			if (normalShutdown || !beginSave(projectId)) return;
+			if (owner != captured || normalShutdown || !beginSave(projectId)) return;
 			epoch = publicationEpochs.getOrDefault(projectId, 0L);
 		}
 		try {
-			recoveryExecutor.execute(() -> saveOnWorker(project, projectId, epoch));
+			recoveryExecutor.execute(() -> saveOnWorker(project, projectId, epoch, captured));
 		} catch (RejectedExecutionException ex) {
 			// stop() may race with a timer event.  A rejected task must not leave
 			// the project permanently claimed for a recovery save.
@@ -370,11 +490,15 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	}
 
 	/** Builds and schedules the complete save job away from the Swing EDT. */
-	private void saveOnWorker(Project project, long projectId, long epoch) {
+	private void saveOnWorker(Project project, long projectId, long epoch, Owner captured) {
 		java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
 		java.util.concurrent.atomic.AtomicBoolean publicationStarted = new java.util.concurrent.atomic.AtomicBoolean();
 		Runnable release = () -> { if (released.compareAndSet(false, true)) completeSave(projectId); };
 		try {
+			if (owner != captured) {
+				release.run();
+				return;
+			}
 			// Read the model inside the mutation barrier: the job builder updates
 			// project dates and must not interleave with an in-flight EDT command.
 			String originalFileName = com.microproject.transaction.ProjectMutationState.coordinated(project::getFileName);
@@ -406,14 +530,37 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			}
 			// A successful job keeps the claim until its metadata is published.
 			// The post-saving callback schedules publication before job completion.
-			job.addCompletionRunnable(() -> releaseAfterCompletion(publicationStarted, job, release));
-			SessionFactory.getInstance().getLocalSession().schedule(job);
+			job.addCompletionRunnable(() -> {
+				synchronized (ownerLock) { admissions.remove(job); }
+				releaseAfterCompletion(publicationStarted, job, release);
+			});
+			// JobQueue admission on the UI thread reserves the key and hands
+			// blocking execution to its scheduler. A worker must never hold
+			// ownerLock while waiting for a native load/save critical section.
+			javax.swing.SwingUtilities.invokeLater(() -> admitRecoveryJob(captured, job, release));
 		} catch (RuntimeException | IOException ex) {
 			// Covers job construction and queue admission failures.  If admission
 			// succeeded, Job's completion callback owns the release; this path is
 			// only reached before that callback can run.
 			release.run();
 			LOGGER.log(Level.WARNING, "Could not save recovery snapshot", ex);
+		}
+	}
+
+	private void admitRecoveryJob(Owner captured, Job job, Runnable release) {
+		synchronized (ownerLock) {
+			if (owner != captured || job.getJobQueue() != captured.queue() || !UiDispatch.isDispatchThread()) {
+				release.run();
+				return;
+			}
+			admissions.add(job);
+			try {
+				if (captured.queue().trySchedule(job)) return;
+			} catch (RuntimeException ex) {
+				LOGGER.log(Level.WARNING, "Could not schedule recovery snapshot", ex);
+			}
+			admissions.remove(job);
+			release.run();
 		}
 	}
 
