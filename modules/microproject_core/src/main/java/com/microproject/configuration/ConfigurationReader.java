@@ -29,6 +29,7 @@ import java.io.InputStream;
 import java.net.URL;
 
 import org.apache.commons.digester3.Digester;
+import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
 import java.util.logging.Logger;
 import java.util.logging.Level;
@@ -55,6 +56,32 @@ public class ConfigurationReader {
 		return result;
 	}
 
+	/** Loads a required resource, preserving missing, transport, and XML failures for startup. */
+	static void readRequired(String name, String expectedRoot, ProvidesDigesterEvents root) {
+		URL url = ConfigurationReader.class.getClassLoader().getResource(name);
+		if (url == null)
+			throw new IllegalStateException("Missing required configuration resource: " + name);
+		try (InputStream stream = url.openStream()) {
+			Digester digester = new Digester() {
+				private boolean hasDocumentRoot;
+
+				@Override
+				public void startElement(String namespace, String localName, String qualifiedName, Attributes attributes)
+						throws SAXException {
+					if (!hasDocumentRoot) {
+						hasDocumentRoot = true;
+						if (!namespace.isEmpty() || !expectedRoot.equals(localName))
+							throw new SAXException("Expected <" + expectedRoot + "> but found <" + qualifiedName + ">");
+					}
+					super.startElement(namespace, localName, qualifiedName, attributes);
+				}
+			};
+			configureDigester(digester, root).parse(stream);
+		} catch (IOException | SAXException exception) {
+			throw new IllegalStateException("Could not read required configuration resource: " + name, exception);
+		}
+	}
+
 	public static ProvidesDigesterEvents readString(String str, ProvidesDigesterEvents root) {
 		if (str == null)
 			return root;
@@ -64,18 +91,20 @@ public class ConfigurationReader {
 
 	public static ProvidesDigesterEvents readStream(InputStream stream, ProvidesDigesterEvents root) {
 		ProvidesDigesterEvents result = null;
-		Digester digester = new Digester();
-		digester.setNamespaceAware(true); // this is so we can use the JADE parser instead which is faster
-
-		digester.setValidating(false);
-		digester.push(root);
-		root.addDigesterEvents(digester);
-
+		Digester digester = configureDigester(new Digester(), root);
 		try {
 			result = (ProvidesDigesterEvents) digester.parse(stream);
 		} catch (Exception e1) { //claur
 			logger.log(Level.SEVERE, "Error parsing reading/parsing field xml configuration file.", e1);
 		}
 		return result;
+	}
+
+	private static Digester configureDigester(Digester digester, ProvidesDigesterEvents root) {
+		digester.setNamespaceAware(true);
+		digester.setValidating(false);
+		digester.push(root);
+		root.addDigesterEvents(digester);
+		return digester;
 	}
 }

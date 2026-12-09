@@ -874,6 +874,20 @@ public class DefaultNodeModel implements NodeModel {
 				ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
 			return;
 		}
+		if (isUndo(actionType) && getUndoableEditSupport() != null
+				&& node != null && node.getImpl() instanceof NormalTask task
+				&& TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID.equals(field.getId())
+				&& FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
+				&& com.microproject.model.task.TaskProgressService.usesAuthoredPercent(task)) {
+			Project project = task.getOwningProject();
+			var tasks = java.util.List.of(task);
+			var before = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
+			field.setValue(node, this, eventSource, value, context);
+			var after = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
+			ScheduleEdit.postAuthoredProgressEdit(project,
+				com.microproject.model.task.TaskProgressHistory.change(before, after));
+			return;
+		}
 		Object oldValue=field.getValue(node,this,context);
 
 //		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont

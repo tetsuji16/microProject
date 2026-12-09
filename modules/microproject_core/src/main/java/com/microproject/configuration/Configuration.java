@@ -63,7 +63,8 @@ public class Configuration implements ProvidesDigesterEvents {
 			temp.fieldDictionary = new FieldDictionary(); // initialize early so re-entrant callers (e.g. classes loaded during read()) never see a null dictionary
 			String [] files = Messages.getMetaString("ConfigurationFiles").split(";", -1);
 			for (String file : files)
-				ConfigurationReader.read(file, temp) ;
+				ConfigurationReader.readRequired(file, "configuration", temp);
+			temp.requireDesktopStructure();
 			temp.setDonePopulating(); // makes its hash table fast if using a FastHashMap
 			instance = temp; // publish only after fully built to avoid re-entrant use of a half-initialized instance
 			return instance;
@@ -72,6 +73,16 @@ public class Configuration implements ProvidesDigesterEvents {
 			buildingInstance.remove();
 		}
 	}
+	private void requireDesktopStructure() {
+		if (fieldDictionary.getFieldFromId("Field.name") == null
+				|| fieldDictionary.getFieldFromId("Field.start") == null
+				|| graphicConfiguation == null || graphicConfiguation.getRowHeight() <= 0
+				|| graphicConfiguation.getColumnHeaderHeight() <= 0 || graphicConfiguation.getGanttBarHeight() <= 0
+				|| timeScales == null
+				|| timeScales.getDefaultIndex() < 0 || timeScales.getDefaultIndex() >= timeScales.getScaleCount())
+			throw new IllegalStateException("Required configuration lacks the desktop fields, views, or timescales");
+	}
+
 	public Configuration() {
 		if (fieldDictionary == null)
 			fieldDictionary = new FieldDictionary();

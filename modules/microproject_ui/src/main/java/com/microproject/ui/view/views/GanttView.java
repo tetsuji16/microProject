@@ -291,9 +291,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
 		gantt.setTrackingView(tracking);
-		com.microproject.model.task.ProgressLineSettings progressLineSettings = project.getProgressLineSettings();
-		if (progressLineSettings != null)
-			setProgressLineEnabled(progressLineSettings.showCurrentLine() || progressLineSettings.showRecurringLines());
+		gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, DEFAULT_GANTT_BAR_STYLE));
 		ganttScrollPane = new ScaledScrollPane(gantt, coord, documentFrame, spreadSheet.getRowHeight());
 		ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, this::cancelInitialProjectFit);
@@ -799,16 +797,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
-		com.microproject.model.task.ProgressLineSettings progressLineSettings = project == null
-			? null : project.getProgressLineSettings();
-		boolean progressLineVisible = progressLineSettings == null
-			? ws.progressLineEnabled
-			: progressLineSettings.showCurrentLine() || progressLineSettings.showRecurringLines();
-		gantt.setProgressLineEnabled(progressLineVisible);
-		if (tracking)
-			trackingProgressLineEnabled = progressLineVisible;
-		else
-			standardProgressLineEnabled = progressLineVisible;
+		if (project == null || project.getProgressLineSettings() == null)
+			setProgressLineEnabled(ws.progressLineEnabled);
 		ganttScrollPane.restoreWorkspace(ws.scrollPane, context);
 		restoreDividerLocation(ws.dividerLocation);
 	}
@@ -816,7 +806,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		Workspace ws = new Workspace();
 		ws.spreadSheet = spreadSheet.createWorkspace(context);
 		ws.scrollPane = ganttScrollPane.createWorkspace(context);
-		ws.progressLineEnabled = gantt.isProgressLineEnabled();
+		ws.progressLineEnabled = gantt.isLegacyProgressLineEnabled();
 		ws.gridLinesVisible = spreadsheetGridVisible;
 		ws.projectStartLineVisible = Boolean.valueOf(gantt.isProjectStartLineVisible());
 		ws.statusDateLineVisible = Boolean.valueOf(gantt.isStatusDateLineVisible());
@@ -1016,9 +1006,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public void setTracking(boolean tracking) {
 		if (gantt != null) {
 			if (this.tracking)
-				trackingProgressLineEnabled = gantt.isProgressLineEnabled();
+				trackingProgressLineEnabled = gantt.isLegacyProgressLineEnabled();
 			else
-				standardProgressLineEnabled = gantt.isProgressLineEnabled();
+				standardProgressLineEnabled = gantt.isLegacyProgressLineEnabled();
 		}
 		this.tracking = tracking;
 		if (gantt != null) {

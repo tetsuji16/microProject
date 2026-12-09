@@ -37,10 +37,9 @@ import com.microproject.model.dependency.Dependency;
  * Task path analysis behind Microsoft Project's "Task Path" highlighting
  * (Gantt Chart Format tab). Pure graph walk over the task links; nothing is modified.
  *
- * <p>Predecessors and successors follow every link transitively. The driving variants follow only
- * links that determine the date of the task they lead to: a link is driving when its link slack
- * ({@link Task#calcFreeSlack(Dependency)}) is zero, i.e. the linked task cannot move without moving
- * the other one. Disabled links are ignored. The selected tasks themselves are never part of a result.</p>
+ * <p>Predecessors and successors follow stored enabled links transitively, even if a task is inactive.
+ * The driving variants follow only effective scheduling links with zero link slack
+ * ({@link Task#calcFreeSlack(Dependency)}). The selected tasks themselves are never part of a result.</p>
  */
 public final class TaskPathAnalyzer {
 	/** The four highlight kinds of the Task Path menu. */
@@ -72,7 +71,7 @@ public final class TaskPathAnalyzer {
 
 	/** True when the link determines the date of its successor (zero link slack). */
 	public static boolean isDriving(Dependency dependency) {
-		return !dependency.isDisabled() && Task.calcFreeSlack(dependency) == 0L;
+		return dependency.isEffectiveForScheduling() && Task.calcFreeSlack(dependency) == 0L;
 	}
 
 	/** All tasks on the given path of the selection, without the selection itself. */

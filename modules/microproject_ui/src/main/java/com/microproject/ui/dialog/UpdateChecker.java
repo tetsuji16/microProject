@@ -4,6 +4,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.URI;
@@ -18,6 +19,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -68,6 +72,11 @@ public final class UpdateChecker {
 				.build();
 	}
 
+	private static final CheckRoutes RELEASE_CHECKS = new CheckRoutes(
+		() -> !GraphicsEnvironment.isHeadless(), UpdateChecker::isUpdateCheckEnabled,
+		VersionUtils::getVersion, UpdateChecker::fetchLatestVersion, SwingUtilities::invokeLater,
+		UpdateChecker::presentNotice, () -> BrowserControl.displayURL(STORE_PRODUCT_URI));
+
 	private UpdateChecker() {
 	}
 
@@ -94,14 +103,14 @@ public final class UpdateChecker {
 	/**
 	 * Testable variant. Returns the started check thread, or null when no network
 	 * request is made (Store distribution, preference off, runtime image without
-	 * java.net.http, development build, headless).
+	 * java.net.http, development build, headless, or joining an existing check).
 	 */
 	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory) {
 		return checkInBackground(preferences, store, leftoverDirectory, UpdateChecker::isHttpTransportAvailable);
 	}
 
 	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory,
-			java.util.function.BooleanSupplier httpTransportAvailable) {
+			BooleanSupplier httpTransportAvailable) {
 		return checkInBackground(preferences, store, leftoverDirectory, httpTransportAvailable,
 			UpdateChecker::startBackgroundCleanup);
 	}
@@ -112,32 +121,11 @@ public final class UpdateChecker {
 	 * running on the calling thread (issue #1893).
 	 */
 	static Thread checkInBackground(GlobalPreferences preferences, boolean store, Path leftoverDirectory,
-			java.util.function.BooleanSupplier httpTransportAvailable, Executor cleanupExecutor) {
+			BooleanSupplier httpTransportAvailable, Executor cleanupExecutor) {
 		if (leftoverDirectory != null)
 			cleanupExecutor.execute(() -> cleanupStaleArtifacts(leftoverDirectory));
-		if (store) return null;
-		if (preferences == null || !preferences.isCheckForUpdates()) return null;
-		if (!httpTransportAvailable.getAsBoolean()) {
-			logger.fine("Skipping update check: this runtime image has no java.net.http module");
-			return null;
-		}
-		if (!isUpdateCheckEnabled()) {
-			logger.fine("Skipping update check for a local development build");
-			return null;
-		}
-		if (java.awt.GraphicsEnvironment.isHeadless()) return null;
-		return Thread.ofPlatform().name("update-check").daemon(true).start(() -> {
-			try {
-				String latest = fetchLatestVersion();
-				if (latest == null) return;
-				final String current = VersionUtils.getVersion();
-				if (current == null || isNewer(latest.trim(), current.trim())) {
-					SwingUtilities.invokeLater(() -> offerUpgrade(current, latest.trim()));
-				}
-			} catch (Exception | LinkageError e) {
-				logger.log(Level.FINE, "Update check skipped", e);
-			}
-		});
+		return RELEASE_CHECKS.checkInBackground(store,
+			() -> preferences != null && preferences.isCheckForUpdates(), httpTransportAvailable);
 	}
 
 	/**
@@ -145,38 +133,159 @@ public final class UpdateChecker {
 	 * In the Store distribution it only opens the Store page.
 	 */
 	public static void checkNow() {
-		if (isStoreDistribution()) {
-			BrowserControl.displayURL(STORE_PRODUCT_URI);
-			return;
+		RELEASE_CHECKS.checkNow(isStoreDistribution(), UpdateChecker::isHttpTransportAvailable);
+	}
+
+	enum NoticeKind { UPDATE_AVAILABLE, UP_TO_DATE, CHECK_FAILED, DEVELOPMENT_BUILD }
+
+	record UpdateNotice(NoticeKind kind, String current, String latest) {
+		UpdateNotice(NoticeKind kind) {
+			this(kind, null, null);
 		}
-		if (java.awt.GraphicsEnvironment.isHeadless()) return;
-		if (!isUpdateCheckEnabled()) {
-			SwingUtilities.invokeLater(() -> Alert.warn(UsabilityStrings.text("update.developmentBuild")));
-			return;
-		}
-		if (!isHttpTransportAvailable()) {
-			SwingUtilities.invokeLater(() -> Alert.warn(UsabilityStrings.text("update.checkFailed")));
-			return;
-		}
-		Thread.ofPlatform().name("update-check-now").daemon(true).start(() -> {
-			final String current = VersionUtils.getVersion();
-			String latest = null;
-			try {
-				latest = fetchLatestVersion();
-			} catch (Exception | LinkageError e) {
-				logger.log(Level.FINE, "Manual update check failed", e);
+	}
+
+	@FunctionalInterface
+	interface ReleaseQuery {
+		String fetch() throws IOException;
+	}
+
+	/** One release endpoint, with a shared flight covering fetch and its pending or open result. */
+	static final class CheckRoutes {
+		private final BooleanSupplier desktopAvailable;
+		private final BooleanSupplier enabled;
+		private final Supplier<String> currentVersion;
+		private final ReleaseQuery query;
+		private final Executor displayOn;
+		private final Consumer<UpdateNotice> present;
+		private final Runnable openStorePage;
+		private Flight active;
+
+		private static final class Flight {
+			boolean manualRequested;
+
+			Flight(boolean manualRequested) {
+				this.manualRequested = manualRequested;
 			}
-			final String found = latest == null ? null : latest.trim();
-			SwingUtilities.invokeLater(() -> {
-				if (found == null) {
-					Alert.warn(UsabilityStrings.text("update.checkFailed"));
-				} else if (current == null || isNewer(found, current.trim())) {
-					offerUpgrade(current, found);
-				} else {
-					Alert.warn(UsabilityStrings.text("update.upToDate").replace("{0}", current));
+		}
+
+		CheckRoutes(BooleanSupplier desktopAvailable, BooleanSupplier enabled, Supplier<String> currentVersion,
+				ReleaseQuery query, Executor displayOn, Consumer<UpdateNotice> present, Runnable openStorePage) {
+			this.desktopAvailable = desktopAvailable;
+			this.enabled = enabled;
+			this.currentVersion = currentVersion;
+			this.query = query;
+			this.displayOn = displayOn;
+			this.present = present;
+			this.openStorePage = openStorePage;
+		}
+
+		Thread checkInBackground(boolean store, BooleanSupplier preference, BooleanSupplier httpAvailable) {
+			if (store || !preference.getAsBoolean()) return null;
+			if (!httpAvailable.getAsBoolean()) {
+				logger.fine("Skipping update check: this runtime image has no java.net.http module");
+				return null;
+			}
+			if (!enabled.getAsBoolean()) {
+				logger.fine("Skipping update check for a local development build");
+				return null;
+			}
+			return desktopAvailable.getAsBoolean() ? start(false) : null;
+		}
+
+		Thread checkNow(boolean store, BooleanSupplier httpAvailable) {
+			if (store) {
+				openStorePage.run();
+				return null;
+			}
+			if (!desktopAvailable.getAsBoolean()) return null;
+			if (!enabled.getAsBoolean()) {
+				displayOn.execute(() -> present.accept(new UpdateNotice(NoticeKind.DEVELOPMENT_BUILD)));
+				return null;
+			}
+			if (!httpAvailable.getAsBoolean()) {
+				displayOn.execute(() -> present.accept(new UpdateNotice(NoticeKind.CHECK_FAILED)));
+				return null;
+			}
+			return start(true);
+		}
+
+		private Thread start(boolean manual) {
+			final Flight flight;
+			synchronized (this) {
+				if (active != null) {
+					active.manualRequested |= manual;
+					return null;
 				}
-			});
-		});
+				flight = new Flight(manual);
+				active = flight;
+			}
+
+			try {
+				return Thread.ofPlatform().name(manual ? "update-check-now" : "update-check").daemon(true)
+					.start(() -> fetchAndDispatch(flight));
+			} catch (RuntimeException | Error error) {
+				release(flight);
+				throw error;
+			}
+		}
+
+		private void fetchAndDispatch(Flight flight) {
+			boolean dispatched = false;
+			try {
+				UpdateNotice result = fetch();
+				displayOn.execute(() -> present(flight, result));
+				dispatched = true;
+			} finally {
+				if (!dispatched) release(flight);
+			}
+		}
+
+		private UpdateNotice fetch() {
+			try {
+				String current = currentVersion.get();
+				String found = query.fetch();
+				if (found != null) {
+					found = found.trim();
+					NoticeKind kind = current == null || isNewer(found, current.trim())
+						? NoticeKind.UPDATE_AVAILABLE : NoticeKind.UP_TO_DATE;
+					return new UpdateNotice(kind, current, found);
+				}
+			} catch (Exception | LinkageError e) {
+				logger.log(Level.FINE, "Update check failed", e);
+			}
+			return new UpdateNotice(NoticeKind.CHECK_FAILED);
+		}
+
+		private void present(Flight flight, UpdateNotice result) {
+			synchronized (this) {
+				if (!flight.manualRequested && result.kind() != NoticeKind.UPDATE_AVAILABLE) {
+					// A manual request must either join this decision or start the next flight.
+					release(flight);
+					return;
+				}
+			}
+			try {
+				// A modal dialog may pump more EDT events. Do not hold the lock or allow
+				// another offer while this result is visible.
+				present.accept(result);
+			} finally {
+				release(flight);
+			}
+		}
+
+		private synchronized void release(Flight flight) {
+			if (active == flight) active = null;
+		}
+	}
+
+	private static void presentNotice(UpdateNotice notice) {
+		switch (notice.kind()) {
+			case UPDATE_AVAILABLE -> offerUpgrade(notice.current(), notice.latest());
+			case UP_TO_DATE -> Alert.warn(UsabilityStrings.text("update.upToDate")
+				.replace("{0}", notice.current()));
+			case CHECK_FAILED -> Alert.warn(UsabilityStrings.text("update.checkFailed"));
+			case DEVELOPMENT_BUILD -> Alert.warn(UsabilityStrings.text("update.developmentBuild"));
+		}
 	}
 
 	static String fetchLatestReleaseJson() throws IOException {

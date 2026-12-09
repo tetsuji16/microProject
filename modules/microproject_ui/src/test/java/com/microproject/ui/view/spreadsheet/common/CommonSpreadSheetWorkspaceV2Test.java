@@ -5,6 +5,7 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,6 +38,58 @@ class CommonSpreadSheetWorkspaceV2Test {
 		assertArrayEquals(new long[] { 31L, 45L }, restored.getSelectedTaskIds());
 		assertArrayEquals(new int[] { 0, 1 }, restored.getSelectedOccurrences());
 		assertTrue(restored.hasValidStableScrollAnchor());
+	}
+
+	@Test
+	void stableResourceSelectionAndScrollAnchorSurviveWorkspaceSerialization() throws Exception {
+		CommonSpreadSheet.Workspace workspace = new CommonSpreadSheet.Workspace();
+		workspace.setWorkspaceVersion(2);
+		workspace.setStableResourceSelectionPresent(true);
+		workspace.setSelectedResourceIds(new long[] { 7L, 9L });
+		workspace.setStableResourceScrollAnchorPresent(true);
+		workspace.setScrollAnchorResourceId(9L);
+		workspace.setScrollAnchorResourceOffset(4);
+
+		CommonSpreadSheet.Workspace restored = roundTrip(workspace);
+
+		assertTrue(restored.hasValidStableResourceSelection());
+		assertArrayEquals(new long[] { 7L, 9L }, restored.getSelectedResourceIds());
+		assertTrue(restored.hasValidStableResourceScrollAnchor());
+		assertEquals(9L, restored.getScrollAnchorResourceId());
+		assertEquals(4, restored.getScrollAnchorResourceOffset());
+	}
+
+	@Test
+	void legacyResourceWorkspacesFallBackToRowAndPixelRestore() {
+		CommonSpreadSheet.Workspace legacy = new CommonSpreadSheet.Workspace();
+		legacy.setWorkspaceVersion(1);
+		legacy.setSelectedRows(new int[] { 2 });
+		legacy.setStableResourceSelectionPresent(true);
+		legacy.setSelectedResourceIds(new long[] { 7L });
+		legacy.setStableResourceScrollAnchorPresent(true);
+		legacy.setScrollAnchorResourceId(7L);
+		legacy.setScrollAnchorResourceOffset(0);
+
+		assertFalse(legacy.hasValidStableResourceSelection());
+		assertFalse(legacy.hasValidStableResourceScrollAnchor());
+
+		CommonSpreadSheet.Workspace malformed = new CommonSpreadSheet.Workspace();
+		malformed.setWorkspaceVersion(2);
+		malformed.setStableResourceSelectionPresent(true);
+		malformed.setSelectedResourceIds(new long[] { 7L, 0L });
+		assertFalse(malformed.hasValidStableResourceSelection());
+
+		malformed.setStableResourceScrollAnchorPresent(true);
+		malformed.setScrollAnchorResourceId(0L);
+		malformed.setScrollAnchorResourceOffset(0);
+		assertFalse(malformed.hasValidStableResourceScrollAnchor());
+
+		malformed.setScrollAnchorResourceId(7L);
+		malformed.setScrollAnchorResourceOffset(-1);
+		assertFalse(malformed.hasValidStableResourceScrollAnchor());
+
+		assertFalse(new CommonSpreadSheet.Workspace().hasValidStableResourceSelection());
+		assertFalse(new CommonSpreadSheet.Workspace().hasValidStableResourceScrollAnchor());
 	}
 
 	@Test

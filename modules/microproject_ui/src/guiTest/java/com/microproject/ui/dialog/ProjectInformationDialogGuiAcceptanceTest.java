@@ -27,7 +27,7 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
-import com.microproject.ui.frame.ApplicationStartupFactory;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
@@ -68,9 +68,9 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		Environment.setClientSide(true);
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
+		manager = StandaloneDesktopTestSupport.start(
+			() -> window = new MainRibbonFrame("microProject — Project Information layout acceptance", null));
 		SwingUtilities.invokeAndWait(() -> {
-			window = new MainRibbonFrame("microProject — Project Information layout acceptance", null);
-			manager = new ApplicationStartupFactory(new java.util.HashMap<>()).instanceFromNewSession(window, false);
 			window.setGraphicManager(manager);
 			window.setAlwaysOnTop(true);
 			if (!window.isShowing()) {
