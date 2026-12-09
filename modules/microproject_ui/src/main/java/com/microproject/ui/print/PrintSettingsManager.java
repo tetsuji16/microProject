@@ -31,60 +31,45 @@ import java.util.prefs.Preferences;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import com.microproject.model.task.Project;
 import com.microproject.print.PrintSettings;
 import com.microproject.util.SafeObjectInput;
-import com.microproject.workspace.SavableToWorkspace;
 
 public class PrintSettingsManager {
 	private static final Logger logger = Logger.getLogger(PrintSettingsManager.class.getName());
 	protected static PrintSettings tmpLocalSettings;
-	public static PrintSettings getSettings(Project project) {
-		if (project==null){//local
-			if (tmpLocalSettings==null){
-				byte[] buf=Preferences.userNodeForPackage(PrintSettings.class).getByteArray("printSettings",null);
-				if (buf!=null){
-					try (var in = SafeObjectInput.create(new ByteArrayInputStream(buf))) {
-						tmpLocalSettings=(PrintSettings)in.readObject();
-					} catch (Exception e) {
-						logger.log(Level.WARNING, "Failed to load persisted print settings", e);
-					}
-				}
-				if (tmpLocalSettings==null){
-					tmpLocalSettings=new PrintSettings();
-					tmpLocalSettings.setEmpty(true);
+	/** Reads the session override, the saved user default, or a new empty default. */
+	public static PrintSettings getSettings() {
+		if (tmpLocalSettings == null) {
+			byte[] buf = Preferences.userNodeForPackage(PrintSettings.class).getByteArray("printSettings", null);
+			if (buf != null) {
+				try (var in = SafeObjectInput.create(new ByteArrayInputStream(buf))) {
+					tmpLocalSettings = (PrintSettings) in.readObject();
+				} catch (Exception e) {
+					logger.log(Level.WARNING, "Failed to load persisted print settings", e);
 				}
 			}
-			return tmpLocalSettings;
-		}else{
-			PrintSettings printSettings=project.getPrintSettings(SavableToWorkspace.VIEW);
-			if (printSettings==null){
-				printSettings=new PrintSettings();
-				printSettings.setEmpty(true);
-				project.setTmpSettings(printSettings);
+			if (tmpLocalSettings == null) {
+				tmpLocalSettings = new PrintSettings();
+				tmpLocalSettings.setEmpty(true);
 			}
-			return printSettings;
 		}
+		return tmpLocalSettings;
 	}
-	public static void saveSettings(PrintSettings printSettings,Project project,boolean persist) {
-		if (project==null){//local
-			if (printSettings!=null){
-					printSettings.spreadsheetWorkspace=null; //don't save field array and sizes
-					tmpLocalSettings=printSettings;
-					if (persist){
-					try (ByteArrayOutputStream buf = new ByteArrayOutputStream();
-							ObjectOutputStream out = new ObjectOutputStream(buf)) {
-						out.writeObject(printSettings);
-						out.flush();
-						Preferences.userNodeForPackage(PrintSettings.class).putByteArray("printSettings",buf.toByteArray());
-					} catch (Exception e) {
-						logger.log(Level.WARNING, "Failed to persist print settings", e);
-					}
-			}
-			}
 
-		}else{
-			project.setPrintSettings(printSettings);
+	/** Applies the settings for this session, persisting them only when requested. */
+	public static void saveSettings(PrintSettings printSettings, boolean persist) {
+		if (printSettings == null) return;
+		printSettings.spreadsheetWorkspace = null; // The print layout uses the live view fields and widths.
+		tmpLocalSettings = printSettings;
+		if (persist) {
+			try (ByteArrayOutputStream buf = new ByteArrayOutputStream();
+					ObjectOutputStream out = new ObjectOutputStream(buf)) {
+				out.writeObject(printSettings);
+				out.flush();
+				Preferences.userNodeForPackage(PrintSettings.class).putByteArray("printSettings", buf.toByteArray());
+			} catch (Exception e) {
+				logger.log(Level.WARNING, "Failed to persist print settings", e);
+			}
 		}
 	}
 }

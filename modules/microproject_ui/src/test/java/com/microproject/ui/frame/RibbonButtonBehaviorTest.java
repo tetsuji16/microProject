@@ -79,9 +79,12 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.ui.view.gantt.Gantt;
+import com.microproject.ui.view.gantt.GanttPopupMenu;
 import com.microproject.ui.view.views.Searchable;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -1795,6 +1798,7 @@ class RibbonButtonBehaviorTest {
 		assertView(harness, "RibbonCharts", MenuActionConstants.ACTION_CHARTS);
 		assertView(harness, "RibbonTaskUsage", MenuActionConstants.ACTION_TASK_USAGE);
 		assertView(harness, "RibbonDetails", MenuActionConstants.ACTION_DETAILS);
+		assertView(harness, "RibbonTaskForm", MenuActionConstants.ACTION_TASK_FORM);
 		assertView(harness, "RibbonResourceUsage", MenuActionConstants.ACTION_RESOURCE_USAGE);
 		assertView(harness, "RibbonNoTextNoSubWindow", MenuActionConstants.ACTION_NO_SUB_WINDOW);
 
@@ -1804,6 +1808,191 @@ class RibbonButtonBehaviorTest {
 		assertToggle(harness, "RibbonLabelResourceNames", true);
 		assertToggle(harness, "RibbonLabelTaskName", true);
 		assertChooser(harness, "RibbonGridlines", MenuActionConstants.ACTION_GRIDLINES);
+	}
+
+	@Test
+	void progressLinePopupAndRibbonShareRecurringOnlySettingsAndUndo() throws Exception {
+		Harness harness = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			var project = harness.project;
+			var view = harness.frame.getGanttView();
+			var gantt = view.getGantt();
+			var recurringOnly = new ProgressLineSettings(false, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				true, 3, ProgressLineSettings.IntervalUnit.MONTH);
+			var noLines = new ProgressLineSettings(false, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				false, 3, ProgressLineSettings.IntervalUnit.MONTH);
+			assertNull(project.getProgressLineSettings());
+			assertFalse(progressLinePopupItem(gantt).isSelected());
+			assertTrue(harness.manager.applyProgressLineSettings(project, view, recurringOnly, true));
+			assertTrue(progressLinePopupItem(gantt).isSelected());
+
+			assertTrue(harness.manager.applyProgressLineSettings(project, view, noLines, true));
+			JMenuItem popupOn = progressLinePopupItem(gantt);
+			assertFalse(popupOn.isSelected());
+			popupOn.doClick(0);
+			assertEquals(recurringOnly, project.getProgressLineSettings(),
+				"the actual popup must restore recurring-only after the ribbon hides both");
+			assertTrue(progressLinePopupItem(gantt).isSelected());
+
+			progressLinePopupItem(gantt).doClick(0);
+			assertFalse(project.getProgressLineSettings().showCurrentLine());
+			assertFalse(project.getProgressLineSettings().showRecurringLines());
+			assertFalse(gantt.isProgressLineEnabled());
+			harness.manager.doUndoRedo(true);
+			assertEquals(recurringOnly, project.getProgressLineSettings());
+			assertTrue(gantt.isProgressLineEnabled());
+			harness.manager.doUndoRedo(false);
+			assertFalse(progressLinePopupItem(gantt).isSelected());
+
+			assertTrue(harness.manager.applyProgressLineSettings(project, view, recurringOnly, true));
+			assertTrue(progressLinePopupItem(gantt).isSelected());
+		});
+	}
+
+	@Test
+	void progressLineModeChangesRespectExplicitProjectSettingsAndLegacyFallback() throws Exception {
+		Harness harness = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			var project = harness.project;
+			var frame = harness.frame;
+			var view = frame.getGanttView();
+			var gantt = view.getGantt();
+			assertFalse(gantt.isProgressLineEnabled(), "legacy standard Gantt has no progress lines");
+			frame.activateTrackingGanttView();
+			assertTrue(gantt.isProgressLineEnabled(), "legacy tracking Gantt shows a status line");
+			var settings = new ProgressLineSettings(false, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				true, 2, ProgressLineSettings.IntervalUnit.WEEK);
+			assertTrue(harness.manager.applyProgressLineSettings(project, view, settings, true));
+			frame.activateGanttView();
+			assertTrue(gantt.isProgressLineEnabled(), "explicit recurrence follows into standard Gantt");
+			frame.activateTrackingGanttView();
+			assertTrue(gantt.isProgressLineEnabled());
+			harness.manager.doUndoRedo(true);
+			assertNull(project.getProgressLineSettings(), "undo restores exact absence");
+			assertTrue(gantt.isProgressLineEnabled());
+			frame.activateGanttView();
+			assertFalse(progressLinePopupItem(gantt).isSelected());
+			harness.manager.doUndoRedo(false);
+			assertTrue(progressLinePopupItem(gantt).isSelected());
+			progressLinePopupItem(gantt).doClick(0);
+			frame.activateTrackingGanttView();
+			assertFalse(gantt.isProgressLineEnabled(), "explicit off wins over the legacy Tracking default");
+			frame.activateGanttView();
+			assertFalse(gantt.isProgressLineEnabled());
+		});
+	}
+
+	@Test
+	void progressLineCommandsRejectWrongOwnerAndReadOnlyAndDoNotMaterializeNoOps() throws Exception {
+		Harness harness = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = harness.project;
+			var view = harness.frame.getGanttView();
+			var gantt = view.getGantt();
+			harness.undoController.clear();
+			project.markSaved();
+			long revision = project.getMutationState().revision();
+			assertFalse(harness.manager.applyProgressLineSettings(project, view, ProgressLineSettings.defaults(), true));
+			assertFalse(harness.manager.setProgressLineVisibility(gantt, false));
+			assertNull(project.getProgressLineSettings());
+			assertFalse(harness.undoController.canUndo());
+			assertFalse(project.isDirty());
+			JMenuItem stale = progressLinePopupItem(gantt);
+			assertTrue(stale.isEnabled());
+
+			project.setReadOnly(true);
+			assertFalse(progressLinePopupItem(gantt).isEnabled());
+			stale.doClick(0);
+			assertFalse(gantt.isProgressLineEnabled());
+			assertNull(project.getProgressLineSettings());
+			assertEquals(revision, project.getMutationState().revision());
+			project.setReadOnly(false);
+
+			DataFactoryUndoController otherUndo = new DataFactoryUndoController();
+			Project other = Project.createProject(ResourcePool.createRourcePool("Progress Lines peer", otherUndo), otherUndo);
+			boolean oldLook = Environment.isNewLook();
+			TestDocumentFrame otherFrame;
+			Environment.setNewLook(true);
+			try {
+				otherFrame = new TestDocumentFrame(harness.manager, other);
+			} finally {
+				Environment.setNewLook(oldLook);
+			}
+			harness.manager.setCurrentFrame(otherFrame);
+			otherFrame.setActive(true);
+			otherFrame.activateGanttView();
+			stale.doClick(0);
+			assertFalse(harness.manager.applyProgressLineSettings(project, view,
+				ProgressLineSettings.defaults().withVisibility(true), true));
+			assertNull(project.getProgressLineSettings());
+			assertNull(other.getProgressLineSettings());
+			assertFalse(harness.undoController.canUndo());
+			assertEquals(revision, project.getMutationState().revision());
+		});
+	}
+
+	@Test
+	void progressLinePopupRepaintsIdenticalReferenceAndRecurringLinesAfterPause() throws Exception {
+		Harness harness = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			var project = harness.project;
+			var view = harness.frame.getGanttView();
+			var gantt = view.getGantt();
+			long start = com.microproject.util.DateTime.midnightToday();
+			long day = 86_400_000L;
+			project.setStartDate(start);
+			project.setCurrentDate(start + day);
+			int offset = 0;
+			for (Task task : project.getTasks()) {
+				task.setStart(start + offset * day);
+				task.setEnd(start + (offset + 4) * day);
+				task.setPercentComplete(0.5d);
+				offset++;
+			}
+			var coord = gantt.getCoord();
+			var window = (com.microproject.ui.view.timescale.CoordinatesConverter.Workspace) coord.createWorkspace(0);
+			window.setOrigin(start - day);
+			window.setEnd(start + 12 * day);
+			coord.restoreWorkspace(window, 0);
+			gantt.getModel().updateAll(true);
+			gantt.setSize(960, 340);
+
+			var both = new ProgressLineSettings(true, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				true, 2, ProgressLineSettings.IntervalUnit.DAY);
+			assertTrue(harness.manager.applyProgressLineSettings(project, view, both, true));
+			int[] before = progressLinePixels(gantt);
+			progressLinePopupItem(gantt).doClick(0);
+			assertFalse(project.getProgressLineSettings().showCurrentLine());
+			assertFalse(project.getProgressLineSettings().showRecurringLines());
+			int[] hidden = progressLinePixels(gantt);
+			assertFalse(Arrays.equals(before, hidden),
+				"with chart geometry unchanged, hiding progress lines must change the actual Gantt paint");
+			progressLinePopupItem(gantt).doClick(0);
+			assertEquals(both, project.getProgressLineSettings());
+			assertTrue(Arrays.equals(before, progressLinePixels(gantt)),
+				"resume restores identical Gantt paint, not only the visibility state");
+		});
+	}
+
+	private static int[] progressLinePixels(Gantt gantt) {
+		var image = new java.awt.image.BufferedImage(gantt.getWidth(), gantt.getHeight(),
+			java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		try {
+			gantt.printAll(graphics);
+		} finally {
+			graphics.dispose();
+		}
+		return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+	}
+
+	private static JMenuItem progressLinePopupItem(Gantt gantt) {
+		class TestPopup extends GanttPopupMenu {
+			TestPopup() { super(gantt.getInteractor()); init(); }
+		}
+		String label = com.microproject.i18n.Messages.getString("Gantt.Popup.showProgressLine");
+		return Arrays.stream(new TestPopup().getComponents()).filter(JMenuItem.class::isInstance)
+			.map(JMenuItem.class::cast).filter(item -> label.equals(item.getText())).findFirst().orElseThrow();
 	}
 
 	@Test
@@ -2355,12 +2544,12 @@ class RibbonButtonBehaviorTest {
 			"RibbonInsertProject");
 		// Gantt Chart Format tab: each needs an active Gantt view; behaviour is covered by GanttFormatRibbonTest (state, workspace, task path, gallery, alignment, outline numbers, summary tasks).
 		add(map, Strategy.STRUCTURAL_ONLY,
-			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonColumnSettings",
+			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings",
 			"RibbonFormatBarStyles", "RibbonCriticalTasks", "RibbonSlack", "RibbonLateTasks", "RibbonTaskPath",
 			"RibbonShowBaseline", "RibbonSlippage", "RibbonGanttStyleGallery", "RibbonOutlineNumbers", "RibbonProjectSummaryTask", "RibbonSummaryTasks");
 		// Network and Calendar Format tabs: each needs the active Network/Calendar view; behaviour is covered by NetworkCalendarFormatTest (Summary Tasks, Layout Now, calendar gridlines).
 		// New Network and Calendar commands: NetworkDisplayOptionsTest / CalendarViewSettingsTest (decisions), NetworkCalendarFormatTest (PertView flags, routing swap, workspace round trip), NetworkCalendarRibbonGuiAcceptanceTest (clicks).
-		add(map, Strategy.STRUCTURAL_ONLY, "RibbonNetworkLayoutNow",
+		add(map, Strategy.STRUCTURAL_ONLY, "RibbonNetworkLayoutNow", "RibbonNetworkAlignMenu",
 			"RibbonNetworkBoxFieldsCollapsed", "RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels",
 			"RibbonNetworkStraightLinks", "RibbonNetworkProgressMarks", "RibbonCalendarTextStyles", "RibbonCalendarBarStyles", "RibbonCalendarLayoutNow",
 			"RibbonCalendarWeekHeightBestFit", "RibbonCalendarLayout", "RibbonCalendarTaskList");
@@ -2426,6 +2615,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonCharts",
 			"RibbonTaskUsage",
 			"RibbonDetails",
+			"RibbonTaskForm",
 			"RibbonResourceUsage",
 			"RibbonNoTextNoSubWindow");
 		add(map, Strategy.VIEW_ONLY, "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonScrollToToday");

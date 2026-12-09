@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
@@ -429,6 +430,218 @@ class MpoTransactionBoundaryTest {
 			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
 		}
 	}
+
+
+	@Test
+	void authoredActualsAfterReplacementDoNotAcknowledgeTheEarlierArchive() throws Exception {
+		AuthoredProgressFixture fixture = authoredProgressFixture();
+		Path target = Files.createTempFile("mpof-progress-after-replacement-", ".mpo");
+		try {
+			MpoFileImporter writer = new MpoFileImporter() {
+				@Override protected void moveTemporary(Path temporary, Path destination) throws IOException {
+					super.moveTemporary(temporary, destination);
+					try {
+						javax.swing.SwingUtilities.invokeAndWait(() -> applyAuthoredProgress(fixture.task()));
+					} catch (InterruptedException failure) {
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted before native save validation", failure);
+					} catch (java.lang.reflect.InvocationTargetException failure) {
+						throw new IOException("Could not stage the late actual progress", failure.getCause());
+					}
+				}
+			};
+			writer.setFileName(target.toString());
+			writer.setProject(fixture.project());
+			assertThrows(MpoPartialApplyException.class, writer::exportFile);
+			assertTrue(Files.size(target) > 0);
+			assertFalse(writer.confirmSavedState());
+			assertTrue(fixture.project().needsSaving());
+			assertEquals(0.5D, fixture.task().getPercentComplete(), 0.00001D);
+			assertEquals(2L * fixture.day(), fixture.assignment().getActualWork(null));
+			MpoFileImporter reader = new MpoFileImporter();
+			reader.setProjectFactory(ProjectFactory.getInstance());
+			Project reopened = reader.loadProject(new ByteArrayInputStream(Files.readAllBytes(target)));
+			NormalTask saved = (NormalTask) reopened.getTaskList().stream()
+				.filter(t -> "Authored progress".equals(t.getName())).findFirst().orElseThrow();
+			assertEquals(0.5D, saved.getPercentComplete(), 0.00001D);
+			assertEquals(0L, saved.getActualWork(null));
+		} finally {
+			Files.deleteIfExists(target);
+			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
+		}
+	}
+
+	@Test
+	void authoredActualsAfterArchiveCommitCannotBeConfirmedByUnchangedDisplayProgress() throws Exception {
+		AuthoredProgressFixture fixture = authoredProgressFixture();
+		Project project = fixture.project();
+		NormalTask task = fixture.task();
+		var assignment = fixture.assignment();
+		long day = fixture.day();
+		Path target = Files.createTempFile("mpof-progress-after-commit-", ".mpo");
+		try {
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setFileName(target.toString());
+			writer.setProject(project);
+			writer.exportFile();
+			assertTrue(writer.confirmSavedState(), "unraced archive must confirm");
+			byte[] before = Files.readAllBytes(target);
+			List<String> originalJournal = archivedOperationIds(target);
+			// The real task-sheet workflow does not rely on the cell editor's visible-value
+			// shortcut: actuals can change while its already-visible scalar stays at 50%.
+			javax.swing.SwingUtilities.invokeAndWait(() -> applyAuthoredProgress(task));
+			assertEquals(0.5D, task.getPercentComplete(), 0.00001D);
+			assertEquals(2L * day, assignment.getActualWork(null));
+			assertArrayEquals(before, Files.readAllBytes(target), "late actuals are only in the live model");
+			assertFalse(writer.confirmSavedState(), "the saved scalar did not capture this authored actual progress");
+			assertTrue(project.needsSaving());
+
+			// A retry owns the live committed generation and preserves the existing
+			// scalar journal meaning. There was no new scalar operation to append.
+			var typed = new FileImporterPortAdapter("mpo", MpoFileImporter::new);
+			assertTrue(typed.exportProject(project, new com.microproject.port.ExportPort.ExportRequest(target, true)).succeeded());
+			assertFalse(project.needsSaving());
+			assertEquals(originalJournal, archivedOperationIds(target));
+			MpoFileImporter reader = new MpoFileImporter();
+			reader.setProjectFactory(ProjectFactory.getInstance());
+			Project reopened = reader.loadProject(new ByteArrayInputStream(Files.readAllBytes(target)));
+			NormalTask saved = (NormalTask) reopened.getTaskList().stream()
+				.filter(t -> "Authored progress".equals(t.getName())).findFirst().orElseThrow();
+			assertEquals(0.5D, saved.getPercentComplete(), 0.00001D);
+			assertEquals(2L * day, saved.getActualWork(null));
+			assertEquals(2L * day, saved.getRemainingWork());
+
+			long ackedRevision = project.getMutationState().authoredProgressRevision();
+			javax.swing.SwingUtilities.invokeAndWait(() -> applyAuthoredProgress(task));
+			assertEquals(ackedRevision, project.getMutationState().authoredProgressRevision(),
+				"repeating an already-materialized percentage does not invalidate a save");
+			var noOpWriter = new MpoFileImporter();
+			noOpWriter.setFileName(target.toString());
+			noOpWriter.setProject(project);
+			noOpWriter.exportFile();
+			assertTrue(noOpWriter.confirmSavedState());
+			assertEquals(originalJournal, archivedOperationIds(target));
+		} finally {
+			Files.deleteIfExists(target);
+			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
+		}
+	}
+
+
+
+	@Test
+	void typedSaveDoesNotClearOffEdtActualEditBetweenConfirmationAndMarkSaved() throws Exception {
+		AuthoredProgressFixture fixture = authoredProgressFixture();
+		fixture.project().setDirty(true);
+		var firstCheck = new AtomicBoolean();
+		var typed = new FileImporterPortAdapter("mpo", () -> new MpoFileImporter() {
+			@Override public boolean confirmSavedState() {
+				boolean accepted = super.confirmSavedState();
+				assertTrue(accepted);
+				assertFalse(javax.swing.SwingUtilities.isEventDispatchThread());
+				firstCheck.set(true);
+				applyAuthoredProgress(fixture.task());
+				return accepted;
+			}
+		});
+		Path target = Files.createTempFile("mpof-progress-typed-race-", ".mpo");
+		try {
+			var result = typed.exportProject(fixture.project(),
+				new com.microproject.port.ExportPort.ExportRequest(target, true));
+			assertTrue(firstCheck.get());
+			assertFalse(result.succeeded());
+			assertTrue(fixture.project().needsSaving());
+			assertEquals(2L * fixture.day(), fixture.assignment().getActualWork(null));
+			assertTrue(Files.size(target) > 0L);
+		} finally {
+			Files.deleteIfExists(target);
+			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
+		}
+	}
+
+	@Test
+	void interruptedTypedSaveCannotQueueADeferredCleanAcknowledgment() throws Exception {
+		AuthoredProgressFixture fixture = authoredProgressFixture();
+		fixture.project().setDirty(true);
+		var confirmedBeforeInterruption = new AtomicBoolean();
+		var typed = new FileImporterPortAdapter("mpo", () -> new MpoFileImporter() {
+			@Override public boolean confirmSavedState() {
+				boolean accepted = super.confirmSavedState();
+				assertFalse(javax.swing.SwingUtilities.isEventDispatchThread());
+				confirmedBeforeInterruption.set(accepted);
+				Thread.currentThread().interrupt();
+				return accepted;
+			}
+		});
+		Path target = Files.createTempFile("mpof-interrupted-typed-ack-", ".mpo");
+		var edtPaused = new java.util.concurrent.CountDownLatch(1);
+		var releaseEdt = new java.util.concurrent.CountDownLatch(1);
+		javax.swing.SwingUtilities.invokeLater(() -> {
+			edtPaused.countDown();
+			try {
+				releaseEdt.await(15L, java.util.concurrent.TimeUnit.SECONDS);
+			} catch (InterruptedException failure) {
+				Thread.currentThread().interrupt();
+			}
+		});
+		try (var worker = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+			try {
+				assertTrue(edtPaused.await(5L, java.util.concurrent.TimeUnit.SECONDS));
+				var result = worker.submit(() -> {
+					try {
+						return typed.exportProject(fixture.project(),
+							new com.microproject.port.ExportPort.ExportRequest(target, true));
+					} finally {
+						Thread.interrupted(); // clear only this test's worker before shutting it down
+					}
+				}).get(8L, java.util.concurrent.TimeUnit.SECONDS);
+				assertTrue(confirmedBeforeInterruption.get());
+				assertFalse(result.succeeded(), "interrupted caller cannot accept the save");
+				assertTrue(fixture.project().needsSaving());
+				assertTrue(Files.size(target) > 0L);
+			} finally {
+				releaseEdt.countDown();
+			}
+			javax.swing.SwingUtilities.invokeAndWait(() -> { });
+			assertTrue(fixture.project().needsSaving(), "draining the EDT must not clean the cancelled acknowledgment");
+		} finally {
+			releaseEdt.countDown();
+			Files.deleteIfExists(target);
+			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
+		}
+	}
+
+	private AuthoredProgressFixture authoredProgressFixture() {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var pool = com.microproject.model.resource.ResourcePool.createRourcePool("progress-save-ack", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName("Authored progress");
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(4L * day);
+		var resource = pool.createScriptedResource();
+		var assignment = com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, resource, 1.0D, 0L, this);
+		assignment.setWork(4L * day, null);
+		project.recalculate();
+		// Start with an imported display value that has no real corresponding actuals.
+		task.setImportedPercentComplete(0.5D);
+		assertEquals(0L, assignment.getActualWork(null));
+		return new AuthoredProgressFixture(project, task, assignment, day);
+	}
+
+	private static void applyAuthoredProgress(NormalTask task) {
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		com.microproject.model.task.TaskSheetScheduleWorkflow.applyTaskPercentComplete(task,
+			com.microproject.model.task.TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID, context, 0.5D);
+		task.setDirty(true);
+	}
+
+	private record AuthoredProgressFixture(Project project, NormalTask task,
+			com.microproject.model.assignment.Assignment assignment, long day) { }
+
 
 	/** Every completed save must hold the name the project had when it reported success. */
 	@Test

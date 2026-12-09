@@ -55,32 +55,25 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 	protected int documentRowCount,documentColCount;
 	protected ViewPrintable defaultPrintable;
 
-	public GraphPageable (SVGRenderer renderer,boolean printOnly,boolean pdfAsDefault,boolean localSettings) {
-		this(renderer,false,printOnly,pdfAsDefault,localSettings);
-   }
-	/** Builds the document from printers the caller already resolved off the event thread. */
-	public GraphPageable (SVGRenderer renderer,boolean printOnly,boolean pdfAsDefault,boolean localSettings,
-			PrintService[] resolvedServices, PrintService resolvedDefaultService) {
-		this(renderer,false,printOnly,pdfAsDefault,localSettings,resolvedServices,resolvedDefaultService);
+	public GraphPageable(SVGRenderer renderer, boolean printOnly, boolean pdfAsDefault) {
+		this(renderer, printOnly, pdfAsDefault,
+			PrintDocument.lookupRealPrintServices(), PrintDocument.lookupDefaultRealPrintService());
 	}
 	/** Adapts report pages to the standard GraphPageable export pipeline. */
 	public GraphPageable(ReportPrintable reportPrintable, boolean printOnly) {
-		super(null, false, printOnly, false, true);
+		super(false, printOnly, false);
 		this.reportPrintable = java.util.Objects.requireNonNull(reportPrintable);
 	}
 	/** Adapts report pages using printers the caller already resolved. */
 	public GraphPageable(ReportPrintable reportPrintable, boolean printOnly,
 			PrintService[] resolvedServices, PrintService resolvedDefaultService) {
-		super(null, false, printOnly, false, true, resolvedServices, resolvedDefaultService);
+		super(false, printOnly, false, resolvedServices, resolvedDefaultService);
 		this.reportPrintable = java.util.Objects.requireNonNull(reportPrintable);
 	}
-	private GraphPageable (SVGRenderer renderer,boolean pdfOnly,boolean printOnly,boolean pdfAsDefault,boolean localSettings) {
-		   this(renderer,pdfOnly,printOnly,pdfAsDefault,localSettings,
-				   PrintDocument.lookupRealPrintServices(),PrintDocument.lookupDefaultRealPrintService());
-   }
-	private GraphPageable (SVGRenderer renderer,boolean pdfOnly,boolean printOnly,boolean pdfAsDefault,boolean localSettings,
+	/** Builds the document from printers the caller already resolved off the event thread. */
+	public GraphPageable(SVGRenderer renderer, boolean printOnly, boolean pdfAsDefault,
 			PrintService[] resolvedServices, PrintService resolvedDefaultService) {
-		   super(renderer.getProject(),pdfOnly,printOnly,pdfAsDefault,localSettings,resolvedServices,resolvedDefaultService);
+		   super(false, printOnly, pdfAsDefault, resolvedServices, resolvedDefaultService);
 		   FontManager.setOfflineDefaultFont(FontManager.getDefaultFont());
 		   this.renderer=renderer;
 

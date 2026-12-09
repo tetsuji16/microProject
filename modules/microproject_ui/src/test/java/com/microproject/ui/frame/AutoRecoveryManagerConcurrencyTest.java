@@ -22,6 +22,9 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.Project;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.undo.DataFactoryUndoController;
 
 class AutoRecoveryManagerConcurrencyTest {
 	@Test
@@ -339,33 +342,72 @@ class AutoRecoveryManagerConcurrencyTest {
 	}
 
 	@Test
-	void recoveredDocumentKeepsLeaseUntilExplicitSaveCleanup(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+	void recoveredDocumentKeepsLeaseUntilExactOwnerSaveCleanup(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Preferences preferences = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
 		preferences.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, false);
 		ExecutorService executor = Executors.newSingleThreadExecutor();
 		AutoRecoveryStore store = new AutoRecoveryStore(directory);
 		AutoRecoveryStore other = new AutoRecoveryStore(directory);
-		AutoRecoveryManager manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null, store, preferences, executor);
+		ProjectFactory factory = ProjectFactory.createInstance();
+		AutoRecoveryManager manager = new AutoRecoveryManager(factory, null, store, preferences, executor);
 		try {
 			Path snapshot = store.newSnapshotPath(55, true);
 			Files.writeString(snapshot, "recovery");
 			store.recordCompletedSnapshot(55, "Plan", null, java.time.Instant.now(), snapshot);
-			var entry = store.listRecoverable().getFirst();
-			var lease = store.tryOffer(entry);
-			CountDownLatch completed = new CountDownLatch(1);
-			var finish = AutoRecoveryManager.class.getDeclaredMethod("finishOffer", AutoRecoveryStore.OfferLease.class,
-				AutoRecoveryStore.Entry.class, AutoRecoveryManager.OfferQueue.class, boolean.class, boolean.class, boolean.class,
-				java.util.function.Consumer.class);
-			finish.setAccessible(true);
-			finish.invoke(manager, lease, entry, new AutoRecoveryManager.OfferQueue(store), true, true, false,
-				(java.util.function.Consumer<Boolean>) ignored -> completed.countDown());
-			assertTrue(completed.await(5, TimeUnit.SECONDS));
-			org.junit.jupiter.api.Assertions.assertNull(other.tryOffer(entry));
+			var candidate = new AutoRecoveryManager.OfferQueue(store).next();
+			Project owner = recoveryDocument(55);
+			Project sameId = recoveryDocument(55);
+			Project otherId = recoveryDocument(56);
+			factory.addProject(owner, false, false);
+			assertFalse(manager.retainRecoveredGeneration(sameId, candidate));
+			assertFalse(manager.retainRecoveredGeneration(otherId, candidate));
+			assertTrue(manager.retainRecoveredGeneration(owner, candidate));
+			org.junit.jupiter.api.Assertions.assertNull(other.tryOffer(candidate.entry()));
 			assertTrue(Files.exists(snapshot));
-			manager.discard(55);
+
+			manager.discard(sameId);
 			executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
-			assertTrue(Files.notExists(snapshot));
+			assertEquals(candidate.entry(), store.listRecoverable().getFirst());
+			org.junit.jupiter.api.Assertions.assertNull(other.tryOffer(candidate.entry()));
+
+			manager.discard(owner);
+			executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+			assertTrue(store.listRecoverable().isEmpty(), "the confirmed receipt is consumed under its operating-system lease");
+			assertTrue(Files.notExists(snapshot), "unshared canonical bytes are retired while the exact lease is held");
 		} finally { manager.stop(); preferences.removeNode(); }
+	}
+
+	@Test
+	void abandonmentReleasesExactBorrowedLeaseWithoutConsumingIt(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Preferences preferences = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		preferences.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, false);
+		ExecutorService executor = Executors.newSingleThreadExecutor();
+		AutoRecoveryStore store = new AutoRecoveryStore(directory);
+		ProjectFactory factory = ProjectFactory.createInstance();
+		AutoRecoveryManager manager = new AutoRecoveryManager(factory, null, store, preferences, executor);
+		try {
+			Path snapshot = store.newSnapshotPath(55, true);
+			Files.writeString(snapshot, "protected");
+			store.recordCompletedSnapshot(55, "Plan", null, java.time.Instant.now(), snapshot);
+			var offer = new AutoRecoveryManager.OfferQueue(store).next();
+			Project project = recoveryDocument(55);
+			factory.addProject(project, false, false);
+			assertTrue(manager.retainRecoveredGeneration(project, offer));
+			manager.stop();
+			assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+			try (var reacquired = new AutoRecoveryStore(directory).tryOffer(offer.entry())) {
+				org.junit.jupiter.api.Assertions.assertNotNull(reacquired, "without confirmed Save or Discard, the next session can recover it");
+			}
+		} finally { manager.stop(); preferences.removeNode(); }
+	}
+
+	private static Project recoveryDocument(long id) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("recovered project", undo);
+		Project project = Project.createProject(pool, undo);
+		project.setUniqueId(id);
+		project.setGroupDirty(true);
+		return project;
 	}
 
 	@Test

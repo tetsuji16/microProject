@@ -81,21 +81,23 @@ class StartupFactoryCommandStateTest {
 	void desktopOpenRequestsWaitForReadinessAndKeepOneOrderedQueueAcrossSources() {
 		var attempts = new java.util.ArrayList<String>();
 		var completion = new java.util.concurrent.atomic.AtomicReference<Runnable>();
-		DesktopProjectOpenQueue queue = new DesktopProjectOpenQueue((path, completed) -> {
+		var chooserAttempts = new java.util.ArrayList<String>();
+		DesktopProjectOpenQueue queue = new DesktopProjectOpenQueue((path, offerLegacyRepair, completed) -> {
 			attempts.add(path);
+			if (offerLegacyRepair) chooserAttempts.add(path);
 			if (path.equals("bad.mpo")) return false;
 			completion.set(completed);
 			return true;
 		});
-		queue.submit(List.of("early-a.mpo", "early-b.mpo"));
-		queue.submit(List.of("./early-a.mpo", "bad.mpo"));
-		queue.submit(List.of("cli.mpo", "./early-b.mpo"));
+		queue.submit(List.of("early-a.mpo", "early-b.mpo"), false);
+		queue.submit(List.of("./early-a.mpo", "bad.mpo"), true);
+		queue.submit(List.of("cli.mpo", "./early-b.mpo"), false);
 		assertTrue(queue.hasReceivedPaths());
 		assertEquals(List.of(), attempts, "a document must not start loading before the desktop is ready");
 
 		queue.ready();
 		queue.ready();
-		queue.submit(List.of("./early-a.mpo", "late-a.mpo", "late-b.mpo"));
+		queue.submit(List.of("./early-a.mpo", "late-a.mpo", "late-b.mpo"), false);
 		assertEquals(List.of("early-a.mpo"), attempts, "there must be only one open in flight");
 		Runnable firstCompletion = completion.getAndSet(null);
 		firstCompletion.run();
@@ -105,12 +107,13 @@ class StartupFactoryCommandStateTest {
 		assertEquals(List.of("early-a.mpo", "early-b.mpo", "bad.mpo", "cli.mpo"), attempts,
 			"a synchronous failure must advance without waiting for a callback");
 		completion.getAndSet(null).run();
-		queue.submit(List.of("./late-a.mpo", "./late-b.mpo"));
+		queue.submit(List.of("./late-a.mpo", "./late-b.mpo"), true);
 		completion.getAndSet(null).run();
 		assertEquals(List.of("early-a.mpo", "early-b.mpo", "bad.mpo", "cli.mpo", "late-a.mpo", "late-b.mpo"), attempts);
 		queue.close();
-		queue.submit(List.of("after-dispose.mpo"));
+		queue.submit(List.of("after-dispose.mpo"), false);
 		completion.getAndSet(null).run();
+		assertEquals(List.of("bad.mpo"), chooserAttempts, "repair permission must not leak to native/CLI entries");
 		assertEquals(6, attempts.size(), "a late completion cannot open anything on a disposed desktop");
 	}
 

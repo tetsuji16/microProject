@@ -47,21 +47,6 @@ public class ApplicationStartupFactory extends StartupFactory {
 		ensureSupportedOptions(opts);
 		dumpOpts();
 
-		String font=getOpt("font");
-		if (font==null){
-			String javaVendor=System.getProperty("java.vendor");
-			if (javaVendor.startsWith("IBM")){ //to avoid font bug on SLED with IBM jvm
-				font=SwingFontUtil.getValidFont(new String[]{"DejaVu Sans","Andale Sans"}); //Lucida Sans
-			}
-		}else{
-			font=font.replace('_', ' ');
-		}
-		if (font!=null){
-			Environment.resetFonts();
-			Environment.setFont(font,Environment.DEFAULT_FONT);
-			SwingFontUtil.setUIFont(font);
-		}
-
 		Object o=opts.get("fileNames");
 		List<String> fileNames;
 		if (o==null) fileNames=null;
@@ -76,6 +61,24 @@ public class ApplicationStartupFactory extends StartupFactory {
 
 		if (fileNames!=null) projectUrls=fileNames.toArray(new String[]{});
 
+	}
+
+	/** Applies the existing command-line or vendor font override after Look and Feel, on the EDT. */
+	public void applyStartupFont() {
+		String font=getOpt("font");
+		if (font==null){
+			String javaVendor=System.getProperty("java.vendor");
+			if (javaVendor.startsWith("IBM")){ //to avoid font bug on SLED with IBM jvm
+				font=SwingFontUtil.getValidFont(new String[]{"DejaVu Sans","Andale Sans"}); //Lucida Sans
+			}
+		}else{
+			font=font.replace('_', ' ');
+		}
+		if (font!=null){
+			Environment.resetFonts();
+			Environment.setFont(font,Environment.DEFAULT_FONT);
+			SwingFontUtil.setUIFont(font);
+		}
 	}
 
 	private static void ensureSupportedOptions(HashMap<String, Object> options) {

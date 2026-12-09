@@ -77,6 +77,7 @@ import com.microproject.model.assignment.TimeDistributedFields;
 import com.microproject.model.assignment.UsageDetailFields;
 import com.microproject.model.assignment.timesheet.TimesheetHelper;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
+import com.microproject.model.calendar.CalendarDefinition;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkDay;
@@ -183,6 +184,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	private transient ArrayList<TaskSplitInterval> manualTaskSplitIntervals;
 	private transient ArrayList<TaskSplitInterval> levelingTaskSplitIntervals;
 	private transient ArrayList<TaskSplitInterval> importedTaskSplitIntervals;
+	// Retain the endpoint side of an off-time break across in-memory scheduling/Undo.
+	private transient SplitRelocation splitRelocation;
+
+	record SplitRelocation(long originStart, long appliedStart, TaskSplitIntervalSet origin,
+			CalendarDefinition calendar) { }
 
 	public static NormalTask getUnassignedInstance() {
 		if (UNASSIGNED == null) {
@@ -221,7 +227,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public boolean isMilestone() {
 		return Duration.millis(getRawDuration()) == 0 || isMarkTaskAsMilestone();
 	}
+	/**
+	 * The percentage of an active local summary is derived, not an independent edit.
+	 * Manual scheduling owns its dates but does not change how progress is calculated.
+	 */
+	public boolean isPercentCompleteDerivedFromChildren() {
+		return isWbsParent() && !isInactiveTask() && !isExternal() && !isSubproject();
+	}
+
 	public double getPercentComplete() {
+		if (isPercentCompleteDerivedFromChildren())
+			return super.getPercentComplete();
 		if (importedPercentComplete != null)
 			return importedPercentComplete.doubleValue();
 		if (isZeroDuration()) { // special case for completion on milestones
@@ -1679,11 +1695,23 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public void setImportedPercentComplete(double percentComplete) {
 		if (Double.isNaN(percentComplete) || Double.isInfinite(percentComplete))
 			throw new IllegalArgumentException("Percent complete must be finite");
-		importedPercentComplete = Math.max(0.0D, Math.min(1.0D, percentComplete));
+		setTaskPercentDisplayOverride(percentComplete);
+	}
+
+	/** Explicit Task Sheet or Ribbon duration progress, not import or Mark on Track. */
+	void setAuthoredPercentComplete(double fraction) {
+		setPercentComplete(fraction);
+		// Keep exact display for a legitimate authored fraction after assignment/calendar rounding.
+		if (Math.abs(getPercentComplete() - fraction) > 1e-10D)
+			setTaskPercentDisplayOverride(fraction);
+	}
+
+	private void setTaskPercentDisplayOverride(double fraction) {
+		importedPercentComplete = Math.max(0.0D, Math.min(1.0D, fraction));
 		getCurrentSchedule().setPercentComplete(importedPercentComplete.doubleValue());
 	}
 
-	/** Returns the externally supplied task-level progress override, if any. */
+	/** Returns the task-level percentage override, if any. */
 	public Double getImportedPercentCompleteOverride() {
 		return importedPercentComplete;
 	}
@@ -1735,6 +1763,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		updateAssignmentPercentComplete(percentWorkComplete);
 		setImportedPercentComplete(durationPercentComplete);
 
+	}
+
+	Double getImportedPercentWorkCompleteOverride() {
+		return importedPercentWorkComplete;
 	}
 
 	/** Restores external task work completion without rewriting assignments. */
@@ -1862,19 +1894,19 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return (getConstraintTypeKind() == ConstraintType.Kind.ALAP) ? getLateStart() : getLateFinish();
 	}
 
-	/**
-	 * Offset the given date by the duration of the remaining duration.
-	 */
-	/**
-	 * Adds working time to a start date while skipping the split gaps. The gaps are offsets from
-	 * the task start, so they travel with the task when a predecessor moves it, and the working
-	 * time before each gap is what remains of the duration for the segments that follow.
-	 */
+	/** Adds work around the gaps projected onto this candidate schedule start. */
 	private long addWorkAroundSplits(long start, long duration, boolean useSooner) {
 		WorkCalendar calendar = getEffectiveWorkCalendar();
 		long position = start;
 		long remaining = duration;
-		for (TaskSplitInterval split : taskSplitIntervals) {
+		List<TaskSplitInterval> gaps = taskSplitIntervals;
+		long currentStart = getStart();
+		if (currentStart != start && translatesUnassignedSplitGaps()) {
+			SplitRelocation origin = currentSplitRelocation(currentStart, calendar);
+			gaps = origin == null ? translateSplitGaps(gaps, currentStart, start, calendar)
+				: translateSplitGaps(origin.origin().intervals(), origin.originStart(), start, calendar);
+		}
+		for (TaskSplitInterval split : gaps) {
 			long gapStart = start + split.startOffset();
 			long gapEnd = start + split.endOffset();
 			if (gapStart <= position) {
@@ -1887,6 +1919,69 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			position = calendar.adjustInsideCalendar(gapEnd, false);
 		}
 		return calendar.add(position, remaining, useSooner);
+	}
+
+	/**
+	 * Commit the same gap projection used to calculate the finish before the scheduler replaces
+	 * the current start. Keep the existing elapsed offsets in the task and MPO compatibility
+	 * layer; only the relocation from one scheduled start to another uses working positions.
+	 */
+	public void relocateUnassignedSplitGaps(long newStart) {
+		if (taskSplitIntervals.isEmpty() && splitRelocation == null) return;
+		long oldStart = getStart();
+		if (oldStart <= 0L || newStart <= 0L || oldStart == newStart || !translatesUnassignedSplitGaps()) return;
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		SplitRelocation anchor = currentSplitRelocation(oldStart, calendar);
+		if (anchor == null) {
+			initializeSplitProvenance();
+			anchor = new SplitRelocation(oldStart, oldStart, splitIntervals(), calendar.getConcreteInstance());
+		}
+		TaskSplitIntervalSet origin = anchor.origin();
+		long originStart = anchor.originStart();
+		applySplitIntervals(TaskSplitIntervalSet.of(
+			translateSplitGaps(origin.manual(), originStart, newStart, calendar),
+			translateSplitGaps(origin.levelingGenerated(), originStart, newStart, calendar),
+			translateSplitGaps(origin.imported(), originStart, newStart, calendar)));
+		if (newStart != originStart && !origin.intervals().isEmpty()) {
+			splitRelocation = new SplitRelocation(originStart, newStart, origin, anchor.calendar());
+		}
+	}
+
+	private SplitRelocation currentSplitRelocation(long currentStart, WorkCalendar calendar) {
+		SplitRelocation anchor = splitRelocation;
+		// Explicit schedule edits or changes to the effective calendar must use the
+		// current visible gaps as their starting point, not an obsolete projection.
+		return anchor != null && anchor.appliedStart() == currentStart
+			&& anchor.calendar() == calendar.getConcreteInstance() ? anchor : null;
+	}
+
+	private boolean translatesUnassignedSplitGaps() {
+		return !hasRealAssignments() && !isWbsParent() && !isSubproject()
+			&& !isManuallyScheduled() && !isInactiveTask() && !isReverseScheduled()
+			&& getActualStart() == 0L && getPercentComplete() == 0.0d
+			&& !Duration.isElapsed(getRawDuration());
+	}
+
+	private static List<TaskSplitInterval> translateSplitGaps(List<TaskSplitInterval> original, long oldStart,
+			long newStart, WorkCalendar calendar) {
+		if (original.isEmpty() || oldStart <= 0L || newStart <= 0L || oldStart == newStart) return original;
+		List<TaskSplitInterval> translated = new ArrayList<>(original.size());
+		for (TaskSplitInterval gap : original) {
+			long from = translateSplitBoundary(oldStart + gap.startOffset(), oldStart, newStart, calendar);
+			long to = translateSplitBoundary(oldStart + gap.endOffset(), oldStart, newStart, calendar);
+			// A purely nonworking gap may map into a continuous work interval. It has no capacity
+			// to withhold there; all positive-working gaps keep their original work length.
+			if (to > from) translated.add(new TaskSplitInterval(from - newStart, to - newStart));
+		}
+		return translated;
+	}
+
+	private static long translateSplitBoundary(long boundary, long oldStart, long newStart, WorkCalendar calendar) {
+		long workOffset = calendar.compare(boundary, oldStart, false);
+		// A close and the next open can have the same working position. Prefer the
+		// original boundary side when the destination also has a nonworking break.
+		boolean useSooner = boundary <= calendar.add(oldStart, workOffset, true);
+		return calendar.add(newStart, workOffset, useSooner);
 	}
 
 	public long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner) {
@@ -1910,7 +2005,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				start = dependencyDate;
 			if (getPercentComplete() > 0.0d)
 				start = getEffectiveWorkCalendar().add(start, Duration.millis(getActualDuration()), useSooner);
-			if (ahead && startDate >= 0 && !taskSplitIntervals.isEmpty())
+			if (ahead && startDate >= 0 && (!taskSplitIntervals.isEmpty() || splitRelocation != null))
 				return addWorkAroundSplits(start, d, useSooner);
 			return getEffectiveWorkCalendar().add(start, d, useSooner);
 		}
@@ -2149,6 +2244,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	private void applySplitIntervals(TaskSplitIntervalSet intervals) {
+		splitRelocation = null;
 		manualTaskSplitIntervals = new ArrayList<>(intervals.manual());
 		levelingTaskSplitIntervals = new ArrayList<>(intervals.levelingGenerated());
 		importedTaskSplitIntervals = new ArrayList<>(intervals.imported());
@@ -2219,6 +2315,28 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (work < 0L || !isNormal() || hasRealAssignments())
 			throw new IllegalArgumentException("MPO unassigned work requires a nonnegative value on an unassigned normal leaf");
 		importedUnassignedWork = Long.valueOf(work);
+	}
+
+	/**
+	 * Finish restoring native Work only after the task and assignment sidecars are in place.
+	 * The embedded MSPDI reader gives the implicit assignment one day's Work at a reduced rate.
+	 * On a full-rate leaf, the native scalar and working duration are sufficient to recover the
+	 * assignment's rate; otherwise the scalar remains authoritative, as in older native readers.
+	 */
+	public void reconcileMpoUnassignedWork() {
+		if (importedUnassignedWork == null || !isNormal() || isSubproject() || isManuallyScheduled()
+				|| isInactiveTask() || !getCurrentSchedule().isForward() || getOwningProject() != getProject()
+				|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code()
+				|| getAssignments().size() != 1 || getActualStart() != 0L
+				|| getPercentComplete() != 0D || getPercentWorkComplete() != 0D)
+			return;
+
+		long work = importedUnassignedWork.longValue();
+		Assignment assignment = (Assignment) getAssignments().getFirst();
+		if (work == Duration.millis(getRawDuration()) && assignment.getStart() == getStart()
+				&& assignment.restoreMpoFullRateDefaultWork(work)) {
+			importedUnassignedWork = null;
+		}
 	}
 
 	public void consumeIntervals(IntervalConsumer consumer) {
@@ -2386,6 +2504,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			copy.manualTaskSplitIntervals = manualTaskSplitIntervals == null ? null : new ArrayList<>(manualTaskSplitIntervals);
 			copy.levelingTaskSplitIntervals = levelingTaskSplitIntervals == null ? null : new ArrayList<>(levelingTaskSplitIntervals);
 			copy.importedTaskSplitIntervals = importedTaskSplitIntervals == null ? null : new ArrayList<>(importedTaskSplitIntervals);
+			copy.splitRelocation = null;
 		}
 
 
@@ -2404,6 +2523,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			n.manualTaskSplitIntervals = manualTaskSplitIntervals == null ? null : new ArrayList<>(manualTaskSplitIntervals);
 			n.levelingTaskSplitIntervals = levelingTaskSplitIntervals == null ? null : new ArrayList<>(levelingTaskSplitIntervals);
 			n.importedTaskSplitIntervals = importedTaskSplitIntervals == null ? null : new ArrayList<>(importedTaskSplitIntervals);
+			n.splitRelocation = null;
 		}
 
 		super.cloneTo(task);
@@ -2633,11 +2753,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		backup.manualTaskSplitIntervals = new ArrayList<>(manualTaskSplitIntervals);
 		backup.levelingTaskSplitIntervals = new ArrayList<>(levelingTaskSplitIntervals);
 		backup.importedTaskSplitIntervals = new ArrayList<>(importedTaskSplitIntervals);
+		backup.splitRelocation = splitRelocation;
 		backup.windowEarlyFinish=windowEarlyFinish;
 		backup.windowEarlyStart=windowEarlyStart;
 		backup.windowLateFinish=windowLateFinish;
 		backup.windowLateStart=windowLateStart;
 		backup.actualStart=actualStart;
+		backup.importedUnassignedWork = importedUnassignedWork;
+		backup.importedPercentComplete = importedPercentComplete;
+		backup.importedPercentWorkComplete = importedPercentWorkComplete;
+		backup.percentWorkCompleteOverride = percentWorkCompleteOverride;
 		return backup;
 	}
 
@@ -2650,13 +2775,18 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		manualTaskSplitIntervals = b.manualTaskSplitIntervals == null ? new ArrayList<>(taskSplitIntervals) : new ArrayList<>(b.manualTaskSplitIntervals);
 		levelingTaskSplitIntervals = b.levelingTaskSplitIntervals == null ? new ArrayList<>() : new ArrayList<>(b.levelingTaskSplitIntervals);
 		importedTaskSplitIntervals = b.importedTaskSplitIntervals == null ? new ArrayList<>() : new ArrayList<>(b.importedTaskSplitIntervals);
+		splitRelocation = b.splitRelocation;
 		windowEarlyFinish=b.windowEarlyFinish;
 		windowEarlyStart=b.windowEarlyStart;
 		windowLateFinish=b.windowLateFinish;
 		windowLateStart=b.windowLateStart;
 		actualStart=b.actualStart;
+		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			importedPercentComplete = b.importedPercentComplete;
+			importedPercentWorkComplete = b.importedPercentWorkComplete;
+			percentWorkCompleteOverride = b.percentWorkCompleteOverride;
 			currentSchedule = snapshot.getCurrentSchedule();
 			if (currentSchedule != null) {
 				currentSchedule.initSerialized(this,TaskSchedule.Kind.CURRENT);

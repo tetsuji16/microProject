@@ -4,8 +4,9 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.BorderLayout;
@@ -14,6 +15,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -27,6 +29,7 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.dialog.ViewSettingsState;
 import com.microproject.undo.DataFactoryUndoController;
 
 class DockableProjectToolViewTest {
@@ -41,6 +44,21 @@ class DockableProjectToolViewTest {
 		} finally {
 			graphics.dispose();
 		}
+	}
+
+	@Test
+	void emptyStateDoesNotResetAProviderThatHasNotOptedIn() {
+		JPanel content = new JPanel();
+		AtomicBoolean restored = new AtomicBoolean();
+		content.putClientProperty(ViewSettingsState.PROPERTY, new ViewSettingsState() {
+			@Override public String saveSettings() { return ""; }
+			@Override public void restoreSettings(String state) { restored.set(true); }
+		});
+		var view = new DockableProjectToolView(null, "Tool", content);
+
+		view.restoreWorkspace(view.createWorkspace(0), 0);
+
+		assertFalse(restored.get(), "other providers keep the legacy empty-state behavior");
 	}
 
 	@Test

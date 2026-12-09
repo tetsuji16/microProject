@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.util.ArrayList;
 
+import com.microproject.datatype.TimeUnit;
+
 import com.microproject.node.model.NodeModel;
 import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.interval.ValueObjectForIntervalTable;
@@ -34,6 +36,22 @@ import com.microproject.undo.DataFactoryUndoController;
 
 public class CostRateTable extends ValueObjectForIntervalTable{
 	static final long serialVersionUID = 555455555229L;
+	private transient boolean materialResource;
+
+	boolean isMaterialResource() {
+		return materialResource;
+	}
+
+	void setMaterialResource(boolean materialResource) {
+		boolean wasMaterialResource = this.materialResource;
+		this.materialResource = materialResource;
+		// POD reconstructs the table wrapper around deserialized entries.
+		if (materialResource) initAfterCloning();
+		if (materialResource || wasMaterialResource) {
+			int unit = materialResource ? TimeUnit.NON_TEMPORAL : TimeUnit.HOURS;
+			for (ValueObjectForInterval row : getList()) ((CostRate) row).useZeroRateUnit(unit);
+		}
+	}
 	public CostRateTable(String name) {
 		super(name);
 //		initUndo();
@@ -51,7 +69,9 @@ public class CostRateTable extends ValueObjectForIntervalTable{
 		return "costRate";
 	}
 	protected ValueObjectForInterval createValueObject(long date) {
-		return new CostRate(this,date);
+		CostRate row = new CostRate(this, date);
+		if (materialResource) row.useZeroRateUnit(TimeUnit.NON_TEMPORAL);
+		return row;
 	}
 
 	

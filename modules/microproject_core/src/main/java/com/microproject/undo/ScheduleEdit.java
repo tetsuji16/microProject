@@ -122,6 +122,22 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true);
 	}
 
+	/** Posts one exact authored progress edit instead of replaying an old fraction. */
+	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change) {
+		DataFactoryUndoController controller = project.getUndoController();
+		if (!change.hasChanged() || controller == null || controller.getEditSupport() == null) return;
+		controller.getEditSupport().postEdit(new AbstractUndoableEdit() {
+			@Override public void undo() throws CannotUndoException {
+				super.undo();
+				change.undo();
+			}
+			@Override public void redo() throws CannotRedoException {
+				super.redo();
+				change.redo();
+			}
+		});
+	}
+
 	private static void postProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
 			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
 			boolean exactRestore) {

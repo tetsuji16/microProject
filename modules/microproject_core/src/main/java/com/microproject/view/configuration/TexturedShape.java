@@ -139,12 +139,12 @@ public class TexturedShape {
 	}
 
 	public GeneralPath toGeneralPath(double w, double h, double dw, double dh, AffineTransform transform) {
-		GeneralPath theShape = getShape().toGeneralPath(w - 1, h, dw, dh);// -1
-																			// to
-																			// have
-																			// edge
-																			// inside
-																			// bounds;
+		return toGeneralPath(w, h, dw, dh, transform, true);
+	}
+
+	public GeneralPath toGeneralPath(double w, double h, double dw, double dh, AffineTransform transform, boolean snapToPixels) {
+		// Keep the right edge just inside the cell.
+		GeneralPath theShape = getShape().toGeneralPath(w - 1, h, dw, dh, snapToPixels);
 		if (transform != null)
 			theShape.transform(transform);
 		return theShape;

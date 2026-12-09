@@ -1034,11 +1034,8 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return false;
 		}
 
-		if (value != null && value.equals(getValue(object, context))) // if
-																		// not
-																		// change,
-																		// do
-																		// nothing
+		if (value != null && value.equals(getValue(object, context))
+				&& !TaskSheetScheduleWorkflow.needsTaskPercentRepair(object, id, context, value))
 			return false;
 
 		if (hasExternalType()) { // does the second pass, converting from

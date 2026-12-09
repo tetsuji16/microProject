@@ -17,10 +17,10 @@ final class DesktopProjectOpenQueue {
 	@FunctionalInterface
 	interface OpenRequest {
 		/** True only when completion will run later, on the EDT. */
-		boolean start(String path, Runnable completion);
+		boolean start(String path, boolean offerLegacyRepair, Runnable completion);
 	}
 
-	private record Request(String path, String queueKey) { }
+	private record Request(String path, String queueKey, boolean offerLegacyRepair) { }
 
 	private final OpenRequest open;
 	private final Deque<Request> pending = new ArrayDeque<>();
@@ -34,14 +34,14 @@ final class DesktopProjectOpenQueue {
 		this.open = open;
 	}
 
-	void submit(Collection<String> paths) {
+	void submit(Collection<String> paths, boolean offerLegacyRepair) {
 		if (closed) return;
 		for (String path : paths) {
 			if (path == null || path.isBlank()) continue;
 			received = true;
 			String key = queueKey(path);
 			if (pendingOrOpening.add(key))
-				pending.addLast(new Request(path, key));
+				pending.addLast(new Request(path, key, offerLegacyRepair));
 		}
 		drain();
 	}
@@ -69,7 +69,7 @@ final class DesktopProjectOpenQueue {
 			opening = request;
 			boolean awaitsCompletion = false;
 			try {
-				awaitsCompletion = open.start(request.path(), () -> complete(request));
+				awaitsCompletion = open.start(request.path(), request.offerLegacyRepair(), () -> complete(request));
 			} finally {
 				if (!awaitsCompletion) clearOpening(request);
 			}

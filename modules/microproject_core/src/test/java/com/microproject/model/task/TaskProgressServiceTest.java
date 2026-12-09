@@ -24,6 +24,226 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.node.Node;
 
 class TaskProgressServiceTest {
+
+	@Test
+	void ordinaryLeafEntriesRestoreActualsFromEqualLegacyDisplayAndUndoExactly() throws Exception {
+		for (boolean named : new boolean[] {false, true}) {
+			var cell = progressFixture(named);
+			var ribbon = progressFixture(named);
+			for (NormalTask task : List.of(cell, ribbon)) {
+				task.setImportedPercentComplete(0.5D);
+				task.setImportedPercentWorkComplete(0.2D);
+			}
+			var prior = TaskSheetScheduleWorkflow.actualProgress(ribbon);
+			var fields = new com.microproject.field.FieldContext();
+			fields.setTaskSheetUpdate(true);
+			com.microproject.configuration.Configuration.getFieldFromId("Field.percentComplete")
+				.setValue(cell, this, 0.5D, fields);
+
+			var project = ribbon.getOwningProject();
+			var service = new TaskProgressService();
+			long beforeRevision = project.getMutationState().authoredProgressRevision();
+			var result = service.setPercentComplete(project, List.of(ribbon), 0.5D);
+			assertEquals(List.of(ribbon.getUniqueId()), result.affectedTaskIds());
+			assertEquals(cell.getStart(), ribbon.getActualStart());
+			assertEquals(cell.getActualStart(), ribbon.getActualStart());
+			assertEquals(cell.getStop(), ribbon.getStop());
+			assertEquals(8L * 3_600_000L, ribbon.getActualWork(null));
+			assertEquals(cell.getActualWork(null), ribbon.getActualWork(null));
+			Assignment assignment = (Assignment) ribbon.getAssignments().getFirst();
+			assertEquals(0.5D, assignment.getPercentComplete(), 1e-9D);
+			assertEquals(8L * 3_600_000L, assignment.getRemainingWork());
+			assertTrue(project.getMutationState().authoredProgressRevision() > beforeRevision);
+			assertEquals(null, ribbon.getImportedPercentCompleteOverride());
+			assertFalse(service.setPercentComplete(project, List.of(ribbon), 0.5D).change().hasChanged());
+
+			var after = TaskSheetScheduleWorkflow.actualProgress(ribbon);
+			result.change().undo();
+			assertEquals(prior, TaskSheetScheduleWorkflow.actualProgress(ribbon));
+			assertEquals(0.2D, ribbon.getPercentWorkComplete(), 1e-9D);
+			result.change().redo();
+			assertEquals(after, TaskSheetScheduleWorkflow.actualProgress(ribbon));
+			assertEquals(0.5D, ribbon.getPercentWorkComplete(), 1e-9D);
+		}
+	}
+
+	@Test
+	void equalEntryNeverRewritesExistingIndependentActualWork() {
+		NormalTask task = progressFixture(true);
+		task.setPercentComplete(0.25D);
+		task.setImportedPercentComplete(0.5D);
+		var before = TaskSheetScheduleWorkflow.actualProgress(task);
+		var result = new TaskProgressService().setPercentComplete(task.getOwningProject(), List.of(task), 0.5D);
+		assertFalse(result.change().hasChanged());
+		assertTrue(result.affectedTaskIds().isEmpty());
+		assertEquals(before, TaskSheetScheduleWorkflow.actualProgress(task));
+		assertEquals(4L * 3_600_000L, task.getActualWork(null));
+	}
+
+	@Test
+	void progressHistoryKeepsLaterUnrelatedAndSuccessorActualsAcrossUndoAndRedo() throws Exception {
+		long hour = 3_600_000L;
+		for (boolean named : new boolean[] {false, true}) {
+			for (boolean linked : new boolean[] {false, true}) {
+				NormalTask first = progressFixture(named);
+				Project project = first.getOwningProject();
+				NormalTask later = (NormalTask) project.createLocalTaskNode(null).getImpl();
+				later.setDuration(16L * hour);
+				if (named) AssignmentService.getInstance().newAssignment(later,
+					project.getResourcePool().createScriptedResource(), 1D, 0L, this);
+				if (linked) com.microproject.model.dependency.DependencyService.getInstance().newDependency(first, later,
+					com.microproject.model.dependency.DependencyType.FS, 0L, this);
+				project.recalculate();
+				var result = new TaskProgressService().setPercentComplete(project, List.of(first), 0.5D);
+				assertEquals(List.of(first.getUniqueId()), result.affectedTaskIds());
+				long handoffStart = later.getStart();
+				if (linked) {
+					assertTrue(handoffStart > first.getStart());
+					assertTrue(handoffStart >= first.getEnd());
+				}
+
+				var field = new com.microproject.field.FieldContext();
+				field.setTaskSheetUpdate(true);
+				assertTrue(TaskSheetScheduleWorkflow.applyTaskPercentComplete(later, "Field.percentComplete", field, 0.25D));
+				var afterExternal = TaskSheetScheduleWorkflow.actualProgress(later);
+				assertEquals(4L * hour, later.getActualWork(null));
+				result.change().undo();
+				assertEquals(0D, first.getPercentComplete());
+				assertEquals(0L, first.getActualWork(null));
+				assertEquals(afterExternal, TaskSheetScheduleWorkflow.actualProgress(later));
+				assertEquals(handoffStart, later.getStart());
+
+				assertTrue(TaskSheetScheduleWorkflow.applyTaskPercentComplete(later, "Field.percentComplete", field, 0.5D));
+				var nextExternal = TaskSheetScheduleWorkflow.actualProgress(later);
+				result.change().redo();
+				assertEquals(8L * hour, first.getActualWork(null));
+				assertEquals(nextExternal, TaskSheetScheduleWorkflow.actualProgress(later));
+				assertEquals(handoffStart, later.getStart());
+			}
+		}
+	}
+
+	@Test
+	void progressHistoryNeverOverwritesANewerMutationOfTheSameOwner() {
+		NormalTask task = progressFixture(true);
+		var edit = new TaskProgressService().setPercentComplete(task.getOwningProject(), List.of(task), 0.5D).change();
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		TaskSheetScheduleWorkflow.applyTaskPercentComplete(task, "Field.percentComplete", context, 0.25D);
+		var newer = TaskSheetScheduleWorkflow.actualProgress(task);
+		edit.undo();
+		assertEquals(newer, TaskSheetScheduleWorkflow.actualProgress(task));
+		assertEquals(4L * 3_600_000L, task.getActualWork(null));
+	}
+
+	@Test
+	void staleRowsSkippedInOnePhaseCannotReenterAMultiSelectionHistoryEdit() {
+		long hour = 3_600_000L;
+		for (boolean skipDuringUndo : new boolean[] {false, true}) {
+			NormalTask conflicted = progressFixture(true);
+			Project project = conflicted.getOwningProject();
+			NormalTask other = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			other.setDuration(16L * hour);
+			project.recalculate();
+
+			var edit = new TaskProgressService().setPercentComplete(project, List.of(conflicted, other), 0.5D).change();
+			var context = new com.microproject.field.FieldContext();
+			context.setTaskSheetUpdate(true);
+			if (skipDuringUndo) {
+				// Independently returning to the old value is not an Undo receipt.
+				TaskSheetScheduleWorkflow.applyTaskPercentComplete(conflicted, "Field.percentComplete", context, 0D);
+				edit.undo();
+				assertEquals(0L, other.getActualWork(null));
+				edit.redo();
+				assertEquals(8L * hour, other.getActualWork(null));
+				assertEquals(0L, conflicted.getActualWork(null));
+			} else {
+				edit.undo();
+				// Independently returning to the new value is not a Redo receipt either.
+				TaskSheetScheduleWorkflow.applyTaskPercentComplete(conflicted, "Field.percentComplete", context, 0.5D);
+				edit.redo();
+				edit.undo();
+				assertEquals(0L, other.getActualWork(null));
+				assertEquals(8L * hour, conflicted.getActualWork(null));
+			}
+		}
+	}
+
+	@Test
+	void progressHistoryProtectsNewerAssignmentConfigurationOnTheSameTask() {
+		var updates = List.<java.util.function.Consumer<Assignment>>of(
+			assignment -> assignment.setCostRateIndex(1),
+			assignment -> assignment.forceUnits(0.75D),
+			assignment -> assignment.setDelay(3_600_000L),
+			assignment -> assignment.setOvertimeWork(3_600_000L),
+			assignment -> assignment.setRequestDemandKind(com.microproject.model.assignment.RequestDemandType.Kind.DEMAND),
+			assignment -> assignment.setNotes("Newer assignment note"));
+		for (var update : updates) {
+			NormalTask task = progressFixture(true);
+			Assignment assignment = (Assignment) task.getAssignments().getFirst();
+			var edit = new TaskProgressService().setPercentComplete(task.getOwningProject(), List.of(task), 0.5D).change();
+			update.accept(assignment);
+			var newerDetail = assignment.getDetail();
+			var newerActuals = TaskSheetScheduleWorkflow.actualProgress(task);
+			edit.undo();
+			assertSame(newerDetail, assignment.getDetail(), "Undo must not replace newer assignment configuration");
+			assertEquals(newerActuals, TaskSheetScheduleWorkflow.actualProgress(task));
+		}
+	}
+
+	@Test
+	void fixedProgressCapturesRollbackUnderItsMutationBarrierAndKeepsEarlierPeerActuals() {
+		NormalTask first = progressFixture(true);
+		Project project = first.getOwningProject();
+		long hour = 3_600_000L;
+		NormalTask peer = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		peer.setDuration(16L * hour);
+		var fail = new AtomicBoolean(false);
+		NormalTask later = new NormalTask(project) {
+			@Override public Object backupDetail() {
+				if (fail.get()) assertTrue(project.getMutationState().hasActiveScopeForCurrentThread(),
+					"both full rollback and owner history must capture after acquiring the actual command barrier");
+				return super.backupDetail();
+			}
+			@Override public void setPercentComplete(double amount) {
+				super.setPercentComplete(amount);
+				if (fail.get()) throw new IllegalStateException("injected later progress exception");
+			}
+		};
+		project.connectTask(later);
+		project.addToDefaultOutline(null, com.microproject.node.NodeFactory.getInstance().createNode(later));
+		later.setDuration(16L * hour);
+		project.recalculate();
+
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		TaskSheetScheduleWorkflow.applyTaskPercentComplete(peer, "Field.percentComplete", context, 0.25D);
+		var peerBefore = TaskSheetScheduleWorkflow.actualProgress(peer);
+		var firstBefore = TaskSheetScheduleWorkflow.actualProgress(first);
+		long revision = project.getMutationState().authoredProgressRevision();
+		fail.set(true);
+		assertThrows(IllegalStateException.class,
+			() -> new TaskProgressService().setPercentComplete(project, List.of(first, later), 0.5D));
+		assertEquals(firstBefore, TaskSheetScheduleWorkflow.actualProgress(first));
+		assertEquals(peerBefore, TaskSheetScheduleWorkflow.actualProgress(peer));
+		assertEquals(4L * hour, peer.getActualWork(null));
+		assertEquals(revision, project.getMutationState().authoredProgressRevision());
+	}
+
+	private static NormalTask progressFixture(boolean named) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("authored-percent", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setStartDate(DateTime.calendarInstance(2030, java.util.Calendar.MARCH, 11).getTimeInMillis());
+		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setDuration(16L * 3_600_000L);
+		if (named) AssignmentService.getInstance().newAssignment(task, pool.createScriptedResource(),
+			1D, 0L, TaskProgressServiceTest.class);
+		project.recalculate();
+		return task;
+	}
 	@Test
 	void markOnTrackRollsBackWholeBatchWhenLaterTaskUpdateFails() {
 		assertProgressBatchFailure(true);
@@ -41,6 +261,25 @@ class TaskProgressServiceTest {
 		NormalTask first = project.createScriptedTask();
 		first.setImportedPercentComplete(0.25D);
 		if (markOnTrack) project.setStatusDate(first.getEnd() + 7L * 86_400_000L);
+		AtomicBoolean failOnce = new AtomicBoolean(false);
+		RuntimeException injected = new IllegalStateException("injected later progress failure");
+		NormalTask failing = new NormalTask(project) {
+			@Override public void setImportedPercentComplete(double value) {
+				super.setImportedPercentComplete(value);
+				if (markOnTrack && failOnce.compareAndSet(true, false)) throw injected;
+			}
+			@Override public void setPercentComplete(double value) {
+				super.setPercentComplete(value);
+				if (!markOnTrack && failOnce.compareAndSet(true, false)) throw injected;
+			}
+		};
+		if (!markOnTrack) {
+			project.connectTask(failing);
+			project.addToDefaultOutline(null, com.microproject.node.NodeFactory.getInstance().createNode(failing));
+			failing.setDuration(8L * 3_600_000L);
+			project.recalculate();
+		}
+		failing.setImportedPercentComplete(0.10D);
 		long firstStart = first.getStart();
 		long firstEnd = first.getEnd();
 		var firstAssignment = (Assignment) first.getAssignments().get(0);
@@ -52,15 +291,6 @@ class TaskProgressServiceTest {
 		Long assignmentBaselineWork = baselineValues == null ? null : baselineValues.work();
 		double firstProgress = first.getPercentComplete();
 		boolean firstDirty = first.isDirty();
-		AtomicBoolean failOnce = new AtomicBoolean(false);
-		RuntimeException injected = new IllegalStateException("injected later progress failure");
-		NormalTask failing = new NormalTask(project) {
-			@Override public void setImportedPercentComplete(double value) {
-				super.setImportedPercentComplete(value);
-				if (failOnce.compareAndSet(true, false)) throw injected;
-			}
-		};
-		failing.setImportedPercentComplete(0.10D);
 		failOnce.set(true);
 		Assignment failingAssignment = (Assignment) failing.getAssignments().get(0);
 		double failingAssignmentPercent = failingAssignment.getPercentComplete();
@@ -322,8 +552,10 @@ class TaskProgressServiceTest {
 		Project project = Project.createProject(ResourcePool.createRourcePool("summary-progress", undo), undo);
 		project.initialize(false, false);
 		Node summaryNode = project.createLocalTaskNode(null);
-		Task summary = (Task) summaryNode.getImpl();
+		NormalTask summary = (NormalTask) summaryNode.getImpl();
 		Task child = (Task) project.createLocalTaskNode(summaryNode).getImpl();
+		// Loaders may restore a serialized summary percentage before a child changes.
+		summary.setImportedPercentComplete(0D);
 		project.recalculate();
 		project.setStatusDate(child.getEnd() + 86_400_000L);
 
@@ -334,6 +566,8 @@ class TaskProgressServiceTest {
 		assertEquals(1D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D,
 			"summary progress is derived from its child, not directly written by Mark on Track");
+		assertEquals(Double.valueOf(0D), summary.getImportedPercentCompleteOverride(),
+			"deriving a summary percentage must not clear persisted metadata");
 		result.change().undo();
 		assertEquals(0D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D,
@@ -342,4 +576,28 @@ class TaskProgressServiceTest {
 		assertEquals(1D, child.getPercentComplete(), 0.00001D);
 		assertEquals(child.getPercentComplete(), summary.getPercentComplete(), 0.00001D);
 	}
+	@Test
+	void externalSummaryKeepsItsImportedProgressRatherThanLocalChildProgress() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("external-summary", undo), undo);
+		project.initialize(false, false);
+		Node summaryNode = project.createLocalTaskNode(null);
+		NormalTask summary = (NormalTask) summaryNode.getImpl();
+		Task child = (Task) project.createLocalTaskNode(summaryNode).getImpl();
+		project.recalculate();
+		summary.setExternal(true);
+		summary.setImportedPercentComplete(0.65D);
+		ReversibleModelChange change = new TaskProgressService().setPercentComplete(project,
+			List.of(child), 0.4D).change();
+
+		assertEquals(0.4D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+		change.undo();
+		assertEquals(0D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+		change.redo();
+		assertEquals(0.4D, child.getPercentComplete(), 0.00001D);
+		assertEquals(0.65D, summary.getPercentComplete(), 0.00001D);
+	}
+
 }

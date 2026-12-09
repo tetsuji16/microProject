@@ -577,7 +577,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			this.g2 = g2;
 			this.node = node;
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
-			yrow = rowHeights.yOf(row);
+			yrow = rowHeights.contentYOf(row);
 			setLayers(BarFormat.MIN_FOREGROUND_LAYER,BarFormat.MAX_FOREGROUND_LAYER);
 		}
 
@@ -934,8 +934,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				double x1=toSign<0?tx0:tx1;
 				RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 				int yOffset=config.getGanttBarYOffset()+config.getGanttBarHeight()/2;
-				int y0=rowHeights.yOf(predecessorRow);
-				int y1=rowHeights.yOf(successorRow);
+				int y0=rowHeights.contentYOf(predecessorRow);
+				int y1=rowHeights.contentYOf(successorRow);
 				double y2=Math.max(y0,y1);
 				y0+=yOffset;
 				y1+=yOffset;
@@ -1233,7 +1233,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int row = projection.rowForNode(node);
 			if (row < 0)
 				continue;
-			double top = ((GanttParams) graphInfo).getRowHeights().yOf(row) + config.getGanttBarYOffset();
+			double top = ((GanttParams) graphInfo).getRowHeights().contentYOf(row) + config.getGanttBarYOffset();
 			double centre = top + barHeight / 2.0d;
 			if (gantt.isSlackVisible() && !node.isSummary() && !task.isMilestone() && task.getEnd() > 0L
 					&& task.getLateFinish() > task.getEnd()) {
@@ -1410,7 +1410,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	double getProgressLineY(GraphicNode node, RevisionedProjectionIndex projection) {
 		RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 		int yOffset=config.getGanttBarYOffset()+config.getGanttBarHeight()/2;
-		return rowHeights.yOf(projection.rowForNode(node))+yOffset;
+		return rowHeights.contentYOf(projection.rowForNode(node))+yOffset;
 	}
 
 	double getProgressLineY(GraphicNode node) {

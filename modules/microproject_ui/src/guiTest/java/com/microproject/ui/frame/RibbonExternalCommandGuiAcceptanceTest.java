@@ -100,6 +100,7 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.NativeChooserProbeCompletion;
 import com.microproject.ui.testsupport.RibbonGuiButton;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
@@ -274,6 +275,111 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			return offset;
 		}
 		return -1;
+	}
+
+	@Test
+	void robotCloseSaveDeclinesXlsxThenSavesNewAndImportedProjectsAsMpo() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		mppSaveDirectory = Files.createTempDirectory("close-save-mpo-");
+		Path mpp = mppSaveDirectory.resolve("import.mpp");
+		Files.copy(Path.of(System.getProperty("microproject.project.dir"), "modules",
+			"microproject_exchange", "testdata", "New Product.mpp"), mpp);
+		byte[] original = Files.readAllBytes(mpp);
+		createWindow("microProject — close Save native file acceptance");
+		Alert.setPresenter(new SwingAlertPresenter());
+		AtomicReference<Path> openPath = new AtomicReference<>(mpp);
+		AtomicReference<Path> savePath = new AtomicReference<>();
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String suggested, Object parent) {
+				return (save ? savePath : openPath).get().toString();
+			}
+			@Override public List<String> chooseFileNames(boolean save, String suggested, Object parent) {
+				return List.of(chooseFileName(save, suggested, parent));
+			}
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		AtomicReference<Project> created = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> created.set(
+			com.microproject.model.task.ProjectFactory.getInstance().createProject()));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == created.get(), "new project did not register a document frame");
+		for (boolean imported : new boolean[] {false, true}) {
+			if (imported) {
+				openPath.set(mpp);
+				activateWindowForRobot(robot);
+				clickBackstageOpenTile(robot);
+				GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpp.toString()) != null,
+					"File > Open did not load MPP fixture");
+			}
+			DocumentFrame frame = imported ? manager.findFrameForProjectFile(mpp.toString()) : manager.getCurrentFrame();
+			Project project = frame.getProject();
+			String originalPath = project.getFileName();
+			String changedName = imported ? "Edited imported task" : "Edited new task";
+			SwingUtilities.invokeAndWait(() -> {
+				Task task = imported ? project.getTaskOutlineIterator().next() : project.createScriptedTask();
+				task.setName(changedName);
+				if (imported) task.setManuallyScheduled(!task.isManuallyScheduled());
+			});
+			assertTrue(project.needsSaving());
+			List<String> expectedRows = outlineRows(project);
+			List<String> expectedTasks = taskNames(project);
+			Path xlsx = mppSaveDirectory.resolve((imported ? "imported" : "new") + ".xlsx");
+			Path mpo = mppSaveDirectory.resolve((imported ? "imported" : "new") + ".mpo");
+			savePath.set(xlsx);
+			confirmSaveFromClose(robot);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null
+				&& flatten(visibleOptionDialog()).stream().anyMatch(component ->
+					component instanceof javax.swing.JOptionPane pane && Messages.getString("Message.closeSaveExportOnly")
+						.equals(pane.getMessage())), "XLSX close-save must explain that an MPO save is needed");
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() == null, "warning did not dismiss");
+			assertEquals(frame, manager.getCurrentFrame());
+			assertEquals(originalPath, project.getFileName());
+			assertTrue(project.needsSaving());
+			assertEquals(expectedRows, outlineRows(project));
+			assertFalse(Files.exists(xlsx), "closing is not an explicit Excel export");
+
+			savePath.set(mpo);
+			confirmSaveFromClose(robot);
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(mpo) && manager.getCurrentFrame() != frame,
+				"MPO save must finish and close the original frame");
+			openPath.set(mpo);
+			activateWindowForRobot(robot);
+			clickBackstageOpenTile(robot);
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpo.toString()) != null,
+				"File > Open did not reopen the saved MPO");
+			Project reopened = manager.findFrameForProjectFile(mpo.toString()).getProject();
+			// The grid's initially generated void rows are not project data.
+			assertEquals(expectedTasks, taskNames(reopened));
+			assertTrue(taskNames(reopened).contains(changedName));
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(mpo.toString()) == null,
+				"reopened clean project did not close");
+		}
+		assertArrayEquals(original, Files.readAllBytes(mpp));
+	}
+
+	private static List<String> taskNames(Project project) {
+		List<String> names = new ArrayList<>();
+		project.getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+		return names;
+	}
+
+	private void confirmSaveFromClose(Robot robot) throws Exception {
+		activateWindowForRobot(robot);
+		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "File > Close did not prompt to save");
+		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes (Y)")));
 	}
 
 	/** GUI-MPO-SAVE-01: ordinary Save of imported MPP and POD sources asks for MPO and preserves each source. */
@@ -578,6 +684,307 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertEquals(expectedAssignmentBaselines, assignmentBaselineSemantics(reader.getProject()),
 			"MPO reopen must preserve imported assignment baseline scalar values");
 
+	}
+
+	/** Actual File/Open, denial of original overwrite, and a distinct native copy. */
+	@Test
+	void robotSavesLegacySampleCopyAndOpensItOnlyOnExplicitRequest(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Robot robot = openLegacySampleTestWindow();
+		Path original = legacyHistoryFixture(directory);
+		Path repaired = directory.resolve("separate-corrected-copy.mpo");
+		byte[] untouched = Files.readAllBytes(original);
+		int initialFrames = manager.getFrameManager().getAllFrames().size();
+
+		openLegacySampleAndWaitForDecision(robot, original);
+		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
+		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "Yes must ask for a separate file");
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() == null, "cancel corrected Save As");
+		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size());
+		assertFalse(Files.exists(repaired), "cancelling the second chooser must not save a file");
+
+		openLegacySampleAndWaitForDecision(robot, original);
+		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
+		legacyChooserEntry(robot, original, true);
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "overwrite confirmation did not appear");
+		clickLegacyOption(robot, visibleOptionDialog(), "dialog.yes");
+		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(legacySampleMessage("destinationRequired")) != null,
+			"the repaired copy must refuse the original path even after ordinary overwrite approval");
+		assertArrayEquals(untouched, Files.readAllBytes(original));
+		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size(), "do not publish an editable repaired model on refusal");
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() == null, "close the original-path refusal");
+
+		openLegacySampleAndWaitForDecision(robot, original);
+		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
+		legacyChooserEntry(robot, repaired, true);
+		String success = java.text.MessageFormat.format(legacySampleMessage("saved"), directory.toRealPath().resolve(repaired.getFileName()).toString());
+		GuiAcceptanceSupport.await(() -> Files.isRegularFile(repaired) && legacyOptionWithMessage(success) != null,
+			"the new native copy must be saved and the exact path shown");
+		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size(), "save-only must not publish a frame");
+		assertFalse(Files.exists(directory.resolve("separate-corrected-copy.microproject-sync.json")),
+			"save-only must not start a collaboration session");
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() == null, "dismiss the exact saved path");
+
+		activateWindowForRobot(robot, false);
+		clickBackstageOpenTile(robot);
+		legacyChooserEntry(robot, repaired, false);
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(repaired.toString()) != null,
+			"explicit normal File/Open must read the newly saved native copy");
+		Project fixed = manager.findFrameForProjectFile(repaired.toString()).getProject();
+		assertFalse(fixed.needsSaving());
+		assertTrue(java.nio.file.Files.isSameFile(repaired, Path.of(fixed.getFileName())));
+		assertTrue(manager.findFrameForProjectFile(original.toString()) == null, "the original is not an editable binding");
+		assertEquals(java.time.Instant.parse("2026-07-01T08:00:00Z").toEpochMilli(), fixed.getStart());
+		var points = fixed.findTransientDocumentState(CriticalChainBufferHistory.class);
+		assertNotNull(points);
+		assertEquals(List.of(0D, 25D, 50D, 75D), points.points().stream()
+			.map(CriticalChainBufferHistory.Point::progressPercent).toList());
+		assertArrayEquals(untouched, Files.readAllBytes(original));
+		assertFalse(com.microproject.exchange.MidnightCrossingCalendars.isPresentIn(repaired.toString()));
+	}
+
+	/** Escape aborts the selected file. No opens the original, with the earlier warning intact. */
+	@Test
+	void robotCancelsOrOpensOriginalLegacySampleWithoutRepair(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Robot robot = openLegacySampleTestWindow();
+		Path original = legacyHistoryFixture(directory);
+		byte[] untouched = Files.readAllBytes(original);
+		int initialFrames = manager.getFrameManager().getAllFrames().size();
+		openLegacySampleAndWaitForDecision(robot, original);
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> visibleLegacyDialog() == null, "cancel legacy open");
+		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size());
+		assertTrue(manager.findFrameForProjectFile(original.toString()) == null);
+		openLegacySampleAndWaitForDecision(robot, original);
+		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.no");
+		String warning = java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings")
+			.getString("midnightCalendar.warning");
+		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null
+			&& manager.findFrameForProjectFile(original.toString()) != null, "No must open unchanged and show the earlier warning");
+		Project opened = manager.findFrameForProjectFile(original.toString()).getProject();
+		assertEquals(java.time.Instant.parse("2026-07-01T17:00:00Z").toEpochMilli(), opened.getStart());
+		assertFalse(opened.needsSaving());
+		assertArrayEquals(untouched, Files.readAllBytes(original));
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> visibleOptionDialog() == null, "dismiss the earlier calendar warning");
+
+		Path anotherDownload = directory.resolve("another-copy-of-the-same-download.mpo");
+		Files.copy(original, anotherDownload);
+		Path savedButNotOpened = directory.resolve("new-file-with-a-live-name-conflict.mpo");
+		Path existingCompanion = Files.writeString(directory.resolve("new-file-with-a-live-name-conflict.microproject-sync.json"),
+			"independently retained current companion");
+		Path legacyCompanion = Files.writeString(directory.resolve("new-file-with-a-live-name-conflict.projectlibre-sync.json"),
+			"independently retained legacy companion");
+		openLegacySampleAndWaitForDecision(robot, anotherDownload);
+		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
+		legacyChooserEntry(robot, savedButNotOpened, true);
+		String success = java.text.MessageFormat.format(legacySampleMessage("saved"),
+			directory.toRealPath().resolve(savedButNotOpened.getFileName()).toString());
+		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(success) != null,
+			"save-only must show the new path without opening or replacing a same-name live owner");
+		assertEquals("independently retained current companion", Files.readString(existingCompanion));
+		assertEquals("independently retained legacy companion", Files.readString(legacyCompanion));
+		assertTrue(Files.isRegularFile(savedButNotOpened), "the already committed separate copy must be kept");
+		assertTrue(manager.findFrameForProjectFile(savedButNotOpened.toString()) == null);
+		assertTrue(opened == manager.findFrameForProjectFile(original.toString()).getProject(),
+			"declining automatic replacement must leave the original live model in place");
+		assertArrayEquals(untouched, Files.readAllBytes(original));
+		assertArrayEquals(untouched, Files.readAllBytes(anotherDownload));
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+	}
+
+	private Robot openLegacySampleTestWindow() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		createWindow("microProject — historical CCPM sample repair");
+		Alert.setPresenter(new SwingAlertPresenter());
+		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		return robot;
+	}
+
+	private static Path legacyHistoryFixture(Path dir) throws IOException {
+		Path path = dir.resolve("unchanged-1290-sample.mpo");
+		try (var in = RibbonExternalCommandGuiAcceptanceTest.class.getResourceAsStream("/fixtures/ccpm-history-v1290.mpo")) {
+			assertNotNull(in, "public exact old history archive; Git 0792ef5 distribution source");
+			Files.copy(in, path);
+		}
+		return path;
+	}
+
+	private void openLegacySampleAndWaitForDecision(Robot robot, Path source) throws Exception {
+		activateWindowForRobot(robot, false);
+		clickBackstageOpenTile(robot);
+		legacyChooserEntry(robot, source, false);
+		GuiAcceptanceSupport.await(() -> visibleLegacyDialog() != null, "explicit File/Open did not offer the known sample repair");
+	}
+
+	private void legacyChooserEntry(Robot robot, Path path, boolean save) throws Exception {
+		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "actual Swing file chooser missing");
+		Window chooser = visibleFileChooserDialog();
+		JTextField field = findFileChooserNameField(chooser);
+		click(robot, field);
+		GuiAcceptanceSupport.await(() -> isFocusOwnerOnEdt(field), "file entry did not acquire focus");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		// A real Ctrl+V also handles Windows drive colons and localized folder names.
+		var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previous = clipboard.getContents(null);
+		try {
+			clipboard.setContents(new java.awt.datatransfer.StringSelection(path.toString()), null);
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_V);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			GuiAcceptanceSupport.await(() -> path.toString().equals(textOnEdt(field)), "physical file path entry did not commit");
+		} finally {
+			if (previous != null) clipboard.setContents(previous, null);
+		}
+		if (save) click(robot, selectFileChooserSaveButton(chooser));
+		else ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+	}
+
+	private void clickLegacyOption(Robot robot, Window dialog, String key) throws Exception {
+		assertNotNull(dialog, "waiting for a real confirmation dialog");
+		String label = UsabilityStrings.text(key);
+		String standardLabel = UIManager.getString("OptionPane." + key.substring("dialog.".length()) + "ButtonText");
+		AbstractButton button = flatten(dialog).stream().filter(AbstractButton.class::isInstance)
+			.map(AbstractButton.class::cast).filter(b -> b.isShowing()
+				&& (label.equals(b.getText()) || (standardLabel != null && standardLabel.equals(b.getText()))))
+			.findFirst().orElseThrow(() -> new AssertionError("Missing confirmation option: " + label));
+		click(robot, button);
+	}
+
+	private static Window visibleLegacyDialog() {
+		return legacyOptionWithMessage(legacySampleMessage("prompt"));
+	}
+
+	private static String legacySampleMessage(String key) {
+		return java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings").getString("legacyCcpm." + key);
+	}
+
+	private static Window legacyOptionWithMessage(String message) {
+		for (Window candidate : Window.getWindows()) {
+			if (candidate.isShowing() && flatten(candidate).stream().anyMatch(c -> c instanceof javax.swing.JOptionPane pane
+					&& message.equals(pane.getMessage())))
+				return candidate;
+		}
+		return null;
+	}
+
+	/** Physical history MPO open, CCPM Settings preview/change/Cancel, without applying anything. */
+	@Test
+	void physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "CCPM 標準システム導入 20タスク（履歴付き）.mpo");
+		Path openedPath = directory.resolve("ccpm-history.mpo");
+		Files.copy(sample, openedPath);
+		byte[] originalArchive = Files.readAllBytes(openedPath);
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		createWindow("microProject — CCPM existing history");
+		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+
+		activateWindowForRobot(robot, false);
+		clickBackstageOpenTile(robot);
+		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "File/Open did not expose the real Swing chooser");
+		Window chooser = visibleFileChooserDialog();
+		JTextField name = findFileChooserNameField(chooser);
+		click(robot, name);
+		GuiAcceptanceSupport.await(() -> isFocusOwnerOnEdt(name), "the real chooser filename box did not acquire focus");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		type(robot, openedPath.toString());
+		assertEquals(openedPath.toString(), textOnEdt(name), "Robot must type the real path into the chooser");
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(openedPath.toString()) != null,
+			"File/Open did not register the history sample");
+		Project loaded = manager.findFrameForProjectFile(openedPath.toString()).getProject();
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null && manager.getCurrentFrame().getProject() == loaded,
+			"the real opened document did not become active");
+		var originalHistory = loaded.findTransientDocumentState(CriticalChainBufferHistory.class);
+		assertNotNull(originalHistory);
+		var originalPoints = originalHistory.points();
+		var originalAudit = originalHistory.retractions();
+		assertEquals(4, originalPoints.size(), "use the distributed history sample rather than a generated empty project");
+		assertEquals(List.of(0D, 25D, 50D, 75D), originalPoints.stream().map(CriticalChainBufferHistory.Point::progressPercent).toList());
+		assertEquals(List.of(0D, 20D, 55D, 30D), originalPoints.stream().map(CriticalChainBufferHistory.Point::consumptionPercent).toList());
+		boolean initiallyDirty = loaded.needsSaving();
+		boolean canUndoBefore = loaded.getUndoController().canUndo();
+		boolean canRedoBefore = loaded.getUndoController().canRedo();
+		assertArrayEquals(originalArchive, Files.readAllBytes(openedPath), "Open must not rewrite the existing archive");
+
+		activateWindowForRobot(robot, false);
+		click(robot, findRibbonTab(window.getRibbonPanel(), "Project", "プロジェクト"));
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Project ribbon activation");
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, window.getRibbonPanel(), "RibbonCCPMSettings"));
+		GuiAcceptanceSupport.await(() -> visibleDialog(com.microproject.ui.dialog.ResourceLevelingDialogBox.class) != null,
+			"the actual Project > CCPM Settings dialog did not appear");
+		Window settings = visibleDialog(com.microproject.ui.dialog.ResourceLevelingDialogBox.class);
+		GuiAcceptanceSupport.await(settings::isActive, "Settings did not become an active modal");
+		var afterOpen = ccpmHistoryPoints(loaded);
+		AbstractButton apply = findButton(settings, UsabilityStrings.text("leveling.apply"));
+		GuiAcceptanceSupport.await(apply::isEnabled, "Settings must finish its initial candidate preview");
+
+		AbstractButton option = findButton(settings, UsabilityStrings.text("leveling.slackOnly"));
+		click(robot, option);
+		GuiAcceptanceSupport.await(() -> !apply.isEnabled(), "changing a visible option did not invalidate the candidate");
+		var afterChangingOption = ccpmHistoryPoints(loaded);
+		click(robot, findButton(settings, UsabilityStrings.text("leveling.preview")));
+		GuiAcceptanceSupport.await(apply::isEnabled, "clicking Preview did not create another candidate");
+		var afterPreview = ccpmHistoryPoints(loaded);
+		if ("ja".equals(java.util.Locale.getDefault().getLanguage())) {
+			click(robot, findButton(settings, UsabilityStrings.text("common.close")));
+		} else {
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		}
+		GuiAcceptanceSupport.await(() -> !settings.isShowing(), "Close/Escape did not dismiss CCPM Settings without applying");
+		var afterCancel = ccpmHistoryPoints(loaded);
+		System.out.println("CCPM preview normal route: opened archive points=" + originalPoints.size() + "; settings-open=" + afterOpen.size()
+			+ "; change-option=" + afterChangingOption.size() + "; preview=" + afterPreview.size() + "; cancel=" + afterCancel.size()
+			+ "; dirty=" + initiallyDirty + "→" + loaded.needsSaving() + "; input bytes equal=" + java.util.Arrays.equals(originalArchive, Files.readAllBytes(openedPath)));
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(originalPoints, afterOpen, "opening Settings must not record a candidate point"),
+			() -> assertEquals(originalPoints, afterChangingOption, "invalidating a preview must not erase recorded points"),
+			() -> assertEquals(originalPoints, afterPreview, "another Preview must not persist its candidate point"),
+			() -> assertEquals(originalPoints, afterCancel, "Cancel must leave all original active observations untouched"),
+			() -> assertEquals(originalAudit, loaded.findTransientDocumentState(CriticalChainBufferHistory.class).retractions(), "Cancel must not change retraction audit"),
+			() -> assertEquals(initiallyDirty, loaded.needsSaving(), "preview and Cancel must preserve existing dirty state"),
+			() -> assertEquals(canUndoBefore, loaded.getUndoController().canUndo(), "preview and Cancel must not create Undo"),
+			() -> assertEquals(canRedoBefore, loaded.getUndoController().canRedo(), "preview and Cancel must not discard Redo"),
+			() -> assertArrayEquals(originalArchive, Files.readAllBytes(openedPath), "preview and Cancel must not alter the original file"));
+	}
+
+	private static void ccpmHistoryPress(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+	}
+
+	private static List<CriticalChainBufferHistory.Point> ccpmHistoryPoints(Project project) {
+		var current = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return current == null ? List.of() : current.points();
 	}
 
 	/** GUI-RIBBON-FILE-03: a persisted CCPM fever-chart history survives the physical File/Open route. */
@@ -2216,9 +2623,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	 */
 	private void createStartedWindow(String title) throws Exception {
 		previousJobQueue = SessionFactory.getInstance().getJobQueue();
+		manager = StandaloneDesktopTestSupport.start(() -> window = new MainRibbonFrame(title, null));
 		SwingUtilities.invokeAndWait(() -> {
-			window = new MainRibbonFrame(title, null);
-			manager = new ApplicationStartupFactory(new HashMap<>()).instanceFromNewSession(window, false);
 			window.setGraphicManager(manager);
 			window.setAlwaysOnTop(true);
 			if (!window.isShowing()) {

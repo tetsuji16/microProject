@@ -128,15 +128,13 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 	/** Shows or hides the grid lines between the day cells of the month grid. */
 	public void setGridlinesVisible(boolean visible) {
-		gridlinesVisible = visible;
+		settings.setGridlinesVisible(visible);
 		canvas.repaint();
 	}
 
 	public boolean isGridlinesVisible() {
-		return gridlinesVisible;
+		return settings.isGridlinesVisible();
 	}
-
-	private boolean gridlinesVisible = true;
 
 	/** The view's Format tab choices; call {@link #settingsChanged()} after changing them. */
 	public CalendarViewSettings getSettings() {
@@ -371,7 +369,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			int column = index % 7, row = index / 7, x = column * width, y = HEADER + row * cellHeight;
 			boolean currentMonth = YearMonth.from(day).equals(month);
 			g.setColor(currentMonth ? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground()); g.fillRect(x, y, width, cellHeight);
-			if (gridlinesVisible) { g.setColor(FlatUiSupport.borderColor()); g.drawRect(x, y, width, cellHeight); }
+			if (settings.isGridlinesVisible()) { g.setColor(FlatUiSupport.borderColor()); g.drawRect(x, y, width, cellHeight); }
 			if (day.equals(LocalDate.now(zone))) { g.setColor(FlatUiSupport.errorForeground()); g.setStroke(new BasicStroke(2F)); g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2); }
 			g.setColor(currentMonth ? FlatUiSupport.tableForeground() : FlatUiSupport.disabledForeground());
 			Font dayFont = g.getFont();

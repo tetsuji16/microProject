@@ -28,6 +28,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
@@ -89,6 +91,7 @@ import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
+import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.util.RetirableFileLock;
 import com.microproject.util.SafeFileReplace;
 
@@ -108,6 +111,10 @@ public class MpoFileImporter extends FileImporter {
 	private static final Pattern SERIALIZER_CLOCK = Pattern.compile("<CurrentDate>[^<]*</CurrentDate>");
 	private boolean replaceDifferentDocument;
 	private volatile boolean committed;
+	private long committedAuthoredProgressRevision;
+	private NativeArchiveStamp committedNativeArchive;
+
+	@Override public NativeArchiveStamp getCommittedNativeArchive() { return committedNativeArchive; }
 	static volatile Path extractionWorkspaceRoot;
 	static final String MIMETYPE_ENTRY = "mimetype";
 	static final String MANIFEST_ENTRY = "META-INF/manifest.xml";
@@ -127,6 +134,9 @@ public class MpoFileImporter extends FileImporter {
 	static final String TASK_MARKED_ENTRY = "microproject/task-marked.json";
 	/** Per-category sheet text styles (Text Styles dialog); not represented by MSPDI. */
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
+	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
+	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
+		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	static final String TASK_SCHEDULES_ENTRY = "microproject/task-schedules.json";
 	/** Detached saved-baseline assignment profiles not representable in MSPDI assignments. */
@@ -227,14 +237,21 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		extractionWorkspaceRoot = root == null ? null : root.toAbsolutePath().normalize();
 	}
 
+	private Path verifiedFileReadPath;
+
+	@Override
+	public void setVerifiedFileReadPath(Path path) {
+		verifiedFileReadPath = path;
+	}
+
 	@Override
 	public void importFile() throws Exception {
+		Path verifiedSource = verifiedFileReadPath;
+		verifiedFileReadPath = null;
 		if (fileInputStream == null) {
-			MpoValidationResult preflight = MpoArchiveValidator.validate(fileName == null ? null : Path.of(fileName));
-			if (!preflight.valid()) {
-				throw new IOException("MPO preflight validation failed: " + preflight.reason());
-			}
-			project = loadProject(new File(fileName));
+			if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
+			File source = verifiedSource == null ? new File(fileName) : verifiedSource.toFile();
+			project = finishArchive(readFileArchive(source));
 		} else {
 			// The stream is supplied by the session/application and remains owned by
 			// that caller.  loadProject(InputStream) follows the same non-closing
@@ -244,21 +261,21 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	}
 
 	/**
-	* Reads a file-backed MPO through its central directory before applying the
-	* stream parser.  Some valid ZIP writers use data descriptors whose local
-	* header sizes are unreliable to {@link ZipInputStream}; {@link ZipFile}
-	* resolves those entries from the authoritative central directory.  The
-	* normalized bytes still pass through {@link #loadProject(InputStream)}, so
-	* duplicate-name, mimetype, checksum and expansion-limit validation remains
-	* identical for stream and file imports.
-	*/
-	private Project loadProject(File source) throws Exception {
-		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(source.toPath(),
-			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
-		if (!budget.valid())
-			throw new IOException("MPOF archive budget rejected: " + budget.reason());
+	 * Uses one central directory for file opens and for reading the existing
+	 * destination during a save. Legacy data descriptors cannot always be read
+	 * sequentially. Bounds and semantic archive validation remain shared with
+	 * the true stream reader.
+	 */
+	private static ArchiveParts readFileArchive(File source) throws IOException {
 		ArchiveParts parts = new ArchiveParts();
 		try (ZipFile zip = new ZipFile(source, StandardCharsets.UTF_8)) {
+			MpoValidationResult preflight = MpoArchiveValidator.validateRequiredEntries(zip);
+			if (!preflight.valid())
+				throw new IOException("MPOF preflight validation failed: " + preflight.reason());
+			MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(zip,
+				MpoArchiveBudgetValidator.DEFAULT_BUDGET);
+			if (!budget.valid())
+				throw new IOException("MPOF archive budget rejected: " + budget.reason());
 			java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
 			while (entries.hasMoreElements()) {
 				ZipEntry entry = entries.nextElement();
@@ -266,13 +283,19 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 				if (entry.isDirectory()) {
 					parts.accept(entry.getName(), true, null);
 				} else {
-					try (InputStream entryInput = zip.getInputStream(entry)) {
+					// ZipFile can read legacy descriptors, but does not itself
+					// verify entry CRCs as ZipInputStream does on exhaustion.
+					CRC32 crc = new CRC32();
+					int priorBytes = parts.totalBytes[0];
+					try (InputStream entryInput = new CheckedInputStream(zip.getInputStream(entry), crc)) {
 						parts.accept(entry.getName(), false, entryInput);
 					}
+					if (parts.totalBytes[0] - priorBytes != entry.getSize() || crc.getValue() != entry.getCrc())
+						throw new IOException("MPOF entry size or checksum mismatch: " + entry.getName());
 				}
 			}
 		}
-		return finishArchive(parts);
+		return parts;
 	}
 
 	@Override
@@ -292,8 +315,53 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		return finishArchive(parts);
 	}
 
+	private record ValidatedArchive(ManifestData manifest, OperationLog.DocumentLog operationLog,
+			java.util.Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot) { }
+
+	private static ValidatedArchive validateArchive(ArchiveParts parts) throws IOException {
+		if (parts.manifest == null || parts.projectXml == null)
+			throw new IOException("An MPOF file must contain " + MANIFEST_ENTRY + " and " + PROJECT_ENTRY);
+		if (parts.settings != null && parts.draftCcpm != null)
+			throw new IOException("MPOF contains both current and draft CCPM settings");
+		if (parts.meta != null) MpoManifest.validateMeta(parts.meta);
+		ManifestData manifest = MpoManifest.readManifest(parts.manifest, parts.projectXml);
+		MpoManifest.validateArchiveChecksums(manifest, parts.mimetype, parts.meta, parts.settings,
+			parts.ccpmHistory, parts.layout, parts.visibility, parts.draftCcpm, parts.operations,
+			parts.draftOperations, parts.taskIdentities, parts.projectXml, parts.extensions.entries);
+		if (parts.operations != null && parts.draftOperations != null)
+			throw new IOException("MPOF contains both current and draft operation logs");
+		byte[] operations = parts.operations == null ? parts.draftOperations : parts.operations;
+		// Check semantic record limits before creating a model or merging changes.
+		OperationLog.DocumentLog operationLog = operations == null ? null
+			: readBoundedOperationLog(operations, parts.draftOperations == operations);
+		if (operationLog != null && manifest.documentId() != null
+				&& !manifest.documentId().equals(operationLog.documentId()))
+			throw new IOException("MPOF operation log document identity does not match its manifest");
+		java.util.Map<Long, Long> taskIdentities = parts.taskIdentities == null ? null
+			: MpoSidecarJson.readTaskIdentities(parts.taskIdentities);
+		if (parts.ccpmHistory != null) validateCcpmHistory(parts.ccpmHistory);
+		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifest, parts.projectXml, parts.extensions.entries);
+		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
+		return new ValidatedArchive(manifest, operationLog, taskIdentities, snapshot);
+	}
+
+	/** Uses the file reader without loading a second mutable model or extracting projects. */
+	static ExternalMpo readExternalArchive(File target) throws IOException {
+		ArchiveParts parts = readFileArchive(target);
+		ValidatedArchive archive = validateArchive(parts);
+		if (archive.operationLog() == null)
+			throw new IOException("Cannot merge MPOF without an operation log");
+		ManifestData manifest = archive.manifest();
+		parts.extensions.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(parts.layout);
+		return new ExternalMpo(archive.operationLog(), parts.extensions, manifest.documentId(),
+			manifest.projectUniqueId(), archive.taskIdentities(), archive.snapshot());
+	}
+
 	private Project finishArchive(ArchiveParts parts) throws Exception {
-		byte[] manifest = parts.manifest;
+		ValidatedArchive archive = validateArchive(parts);
+		ManifestData manifestData = archive.manifest();
+		OperationLog.DocumentLog operationLog = archive.operationLog();
+		java.util.Map<Long, Long> taskIdentityMap = archive.taskIdentities();
 		byte[] projectXml = parts.projectXml;
 		byte[] meta = parts.meta;
 		byte[] settings = parts.settings;
@@ -301,47 +369,18 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		byte[] layout = parts.layout;
 		byte[] visibility = parts.visibility;
 		byte[] draftCcpm = parts.draftCcpm;
-		byte[] operations = parts.operations;
-		byte[] draftOperations = parts.draftOperations;
 		byte[] taskIdentities = parts.taskIdentities;
-		byte[] mimetype = parts.mimetype;
 		MpoExtensions extensions = parts.extensions;
-		if (manifest == null || projectXml == null) {
-			throw new IOException("An MPOF file must contain " + MANIFEST_ENTRY + " and " + PROJECT_ENTRY);
-		}
-		if (settings != null && draftCcpm != null) {
-			throw new IOException("MPOF contains both current and draft CCPM settings");
-		}
-		boolean legacyMicroprojectLevelingDelay = meta != null && MpoManifest.isLegacyMicroprojectLevelingDelay(meta);
-		boolean legacyMicroprojectAssignmentBaselineCost = meta != null
-			&& MpoManifest.isLegacyMicroprojectAssignmentBaselineCost(meta);
-		if (meta != null) MpoManifest.validateMeta(meta);
-		ManifestData manifestData = MpoManifest.readManifest(manifest, projectXml);
-		MpoManifest.validateArchiveChecksums(manifestData, mimetype, meta, settings, ccpmHistory, layout, visibility,
-				draftCcpm, operations, draftOperations, taskIdentities, projectXml, extensions.entries);
-		if (operations != null && draftOperations != null)
-			throw new IOException("MPOF contains both current and draft operation logs");
-		if (operations == null) operations = draftOperations;
-		// Parse and bound untrusted semantic records before creating or mutating a
-		// Project.  OperationLog itself predates these archive-level limits.
-		OperationLog.DocumentLog operationLog = operations == null ? null
-			: readBoundedOperationLog(operations, draftOperations == operations);
-		if (operationLog != null && manifestData.documentId() != null
-				&& !manifestData.documentId().equals(operationLog.documentId()))
-			throw new IOException("MPOF operation log document identity does not match its manifest");
-		java.util.Map<Long, Long> taskIdentityMap = taskIdentities == null ? null : MpoSidecarJson.readTaskIdentities(taskIdentities);
-		if (ccpmHistory != null) validateCcpmHistory(ccpmHistory);
-		// Freeze the validated read boundary before constructing the mutable model.
-		// The plan is deliberately built from immutable snapshot data so malformed
-		// archives fail before any Project state is changed.
-		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifestData, projectXml, extensions.entries);
-		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
-		java.util.Map<String, SubProj.LoadStatus> embeddedProjectFailures = MpoEmbeddedProjects.validateEmbeddedProjects(manifestData, extensions.entries);
-		if (legacyMicroprojectLevelingDelay) projectXml = MpoManifest.migrateLegacyLevelingDelays(projectXml);
-		if (legacyMicroprojectAssignmentBaselineCost)
+		java.util.Map<String, SubProj.LoadStatus> embeddedProjectFailures =
+			MpoEmbeddedProjects.validateEmbeddedProjects(manifestData, extensions.entries);
+		if (meta != null && MpoManifest.isLegacyMicroprojectLevelingDelay(meta))
+			projectXml = MpoManifest.migrateLegacyLevelingDelays(projectXml);
+		if (meta != null && MpoManifest.isLegacyMicroprojectAssignmentBaselineCost(meta))
 			projectXml = MpoManifest.migrateLegacyAssignmentBaselineCosts(projectXml);
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
+		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
+		delegate.setEmbeddedMpoSnapshot();
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory);
 		project = delegate.loadProject(new ByteArrayInputStream(projectXml));
@@ -387,11 +426,14 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			state.json = new OperationLog().writeJsonl(state.documentId, normalized, state.appliedOperationIds);
 			state.capture(project);
 		}
-		if (!extensions.entries.isEmpty())
-			project.getOrCreateTransientDocumentState(MpoExtensions.class, MpoExtensions::new).entries.putAll(extensions.entries);
+		if (!extensions.entries.isEmpty() || layout != null) {
+			MpoExtensions baseline = project.getOrCreateTransientDocumentState(MpoExtensions.class, MpoExtensions::new);
+			baseline.entries.putAll(extensions.entries);
+			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
+		}
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
-		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr);
+		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr, delegate);
 		// After restoring native task schedules from the MPO sidecar, recompute the
 		// project end from the finish sentinel so it matches the scheduler's view of
 		// the restored dates (issue #1564).
@@ -399,8 +441,10 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		return project;
 	}
 
-	/** Applies the task data MSPDI cannot hold; opening a file and copying a model must agree on it. */
-	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries, String taskIdentities) throws IOException {
+	/** Applies native document data MSPDI cannot hold; opening a file and copying a model must agree on it. */
+	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries,
+			String taskIdentities, MicrosoftImporter delegate) throws IOException {
+		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -415,6 +459,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreSheetTextStyles(project, entries.get(SHEET_TEXT_STYLES_ENTRY));
 		else
 			project.setSheetTextStyles(SheetTextStyles.empty());
+		if (entries.containsKey(SHEET_COLUMN_WRAPS_ENTRY))
+			MpoSidecarJson.restoreSheetColumnWraps(project, entries.get(SHEET_COLUMN_WRAPS_ENTRY));
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY))
 			MpoSidecarJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY));
 		if (entries.containsKey(BASELINE_PROFILES_ENTRY))
@@ -428,6 +474,15 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 
 if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
+
+		// Restore explicit assignment dates after the native task schedule and calendar sidecars.
+		delegate.restoreNativeAssignmentSchedules();
+		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {
+			for (Task task : project.getTaskList()) {
+				if (task instanceof NormalTask normalTask)
+					normalTask.reconcileMpoUnassignedWork();
+			}
+		}
 	}
 
 	@Override
@@ -457,7 +512,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			try (transactionLock) {
 				try {
 					cleanupAbandonedTemporaryFiles(target);
+					committedNativeArchive = null;
 					exportFileLocked(target);
+					if (committed) committedNativeArchive = NativeArchiveStamp.read(target.toPath());
 				} finally {
 					transactionLock.retire();
 				}
@@ -588,16 +645,36 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
 		MpoCapture committedCapture = output;
-		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations, committedCapture);
+		var committedTaskCellWraps = MpoSidecarJson.taskCellWrapFields(committedCapture.entries().get(LAYOUT_ENTRY));
+		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations,
+			committedCapture, committedTaskCellWraps, captured.authoredProgressRevision());
 		if (appliesExternalOperations) runOnEdt(commit);
 		else commit.run();
 	}
 
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
-			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture) throws IOException {
-		// Remote operations only touch fields the journal tracks, so this cheap check
-		// on the same EDT step keeps them from overwriting an edit made just before.
-		if (hasUnjournaledChanges(project))
+			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
+			java.util.Set<String> committedTaskCellWraps, long capturedAuthoredProgressRevision) throws IOException {
+		try {
+			ProjectMutationState.coordinated(() -> {
+				try {
+					commitReplacedArchiveCoordinated(target, merge, plan, appliesExternalOperations,
+						committedCapture, committedTaskCellWraps, capturedAuthoredProgressRevision);
+				} catch (IOException failure) {
+					throw new UncheckedIOException(failure);
+				}
+			});
+		} catch (UncheckedIOException failure) {
+			throw failure.getCause();
+		}
+	}
+
+	private void commitReplacedArchiveCoordinated(File target, MpoMergePreparation merge,
+			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
+			java.util.Set<String> committedTaskCellWraps, long capturedAuthoredProgressRevision) throws IOException {
+		// The capture belongs to the original live document, not the detached merged
+		// output. Progress actuals may change without producing a different journal scalar.
+		if (authoredProgressChanged(capturedAuthoredProgressRevision) || hasUnjournaledChanges(project))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 		if (merge != null) {
@@ -618,12 +695,18 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		if (appliesExternalOperations) plan.capture(project);
 		MpoExternalMerge.commitOperationState(project, plan);
 		MpoExtensions extensions = project.getOrCreateTransientDocumentState(MpoExtensions.class, MpoExtensions::new);
-		for (String key : java.util.List.of(TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY)) {
+		extensions.taskCellWrapFields = committedTaskCellWraps;
+		for (String key : ACTIVE_SIDECAR_BASELINES) {
 			byte[] value = committedCapture.entries().get(key);
 			if (value == null) extensions.entries.remove(key);
 			else extensions.entries.put(key, value.clone());
 		}
+		committedAuthoredProgressRevision = capturedAuthoredProgressRevision;
 		committed = true;
+	}
+
+	private boolean authoredProgressChanged(long capturedAuthoredProgressRevision) {
+		return project.getMutationState().authoredProgressRevision() != capturedAuthoredProgressRevision;
 	}
 
 	/** Compares the model with the journal baseline; cheap enough for the EDT. */
@@ -642,7 +725,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			// A structural edit can invalidate the read itself.
 			throw new MpoPartialApplyException(target.toPath(), unreadable);
 		}
-		if (!captured.fingerprint().equals(current))
+		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.fingerprint().equals(current))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 	}
@@ -672,6 +755,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	/** @return the capture, or {@code null} when the model changed while it was read */
 	private static MpoCapture captureOnce(Project project) throws IOException {
+		long authoredProgressRevision = ProjectMutationState.coordinated(
+			() -> project.getMutationState().authoredProgressRevision());
 		MpoCapture captured = captureModel(project, MpoSidecarJson.serializeProject(project));
 		java.util.Map<Long, Long> taskIdentities = MpoSidecarJson.readTaskIdentities(captured.entries().get(TASK_IDENTITIES_ENTRY));
 		MpoOperationState reservation = ProjectMutationState.coordinated(() -> {
@@ -686,11 +771,23 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		});
 		if (!captured.fingerprint().equals(fingerprintOf(project))) return null;
 		reservation.remapTaskIds(taskIdentities);
-		// Reserved on the live journal so a failed write or replacement retries with
-		// the same operation IDs, and a later edit becomes a separate operation.
-		MpoExternalMerge.commitOperationState(project, reservation);
-		return new MpoCapture(captured.serialized(), captured.entries(), captured.metadata(), captured.fingerprint(),
-				reservation.copy());
+		// Reserve live operation IDs only while this progress generation still matches
+		// both content reads. A detached merge capture must not replace this witness.
+		try {
+			return ProjectMutationState.coordinated(() -> {
+				if (project.getMutationState().authoredProgressRevision() != authoredProgressRevision)
+					return null;
+				try {
+					MpoExternalMerge.commitOperationState(project, reservation);
+					return new MpoCapture(captured.serialized(), captured.entries(), captured.metadata(),
+						captured.fingerprint(), reservation.copy(), authoredProgressRevision);
+				} catch (IOException failure) {
+					throw new UncheckedIOException(failure);
+				}
+			});
+		} catch (UncheckedIOException failure) {
+			throw failure.getCause();
+		}
 	}
 
 	@FunctionalInterface
@@ -726,10 +823,14 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		this.replaceDifferentDocument = replaceDifferentDocument;
 	}
 
-	/** Runs on the EDT with the dirty-flag update, so it uses only the cheap check. */
+	/** Checks only in-memory save witnesses; the final dirty-flag acknowledgment revalidates. */
 	@Override
 	public boolean confirmSavedState() {
-		if (!committed) return false;
+		return ProjectMutationState.coordinated(this::isSaveCurrentCoordinated);
+	}
+
+	private boolean isSaveCurrentCoordinated() {
+		if (!committed || authoredProgressChanged(committedAuthoredProgressRevision)) return false;
 		try {
 			return !hasUnjournaledChanges(project);
 		} catch (RuntimeException | IOException exception) {
@@ -737,9 +838,15 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		}
 	}
 
+	@Override
+	public boolean markSavedAfterConfirmation(Project savedProject) {
+		return savedProject == project && savedProject.markSavedIfCurrent(
+			() -> !Thread.currentThread().isInterrupted() && isSaveCurrentCoordinated());
+	}
+
 	protected void verifyMergeApplicability(Project source, java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
-		Project preflight = copyProjectForTransaction(source, MpoSidecarJson.serializeProjectXml(source));
+		Project preflight = copyProjectForTransaction(source, MpoSidecarJson.serializeProjectXml(source)).project();
 		// Preflight is an internal validation pass.  Keep it independent from
 		// the overridable commit-stage seam so an injected commit failure cannot
 		// accidentally make the archive replacement happen later than intended.
@@ -774,7 +881,7 @@ private static void restoreDurationDefaults(Project project, byte[] bytes) throw
 	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
 	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
 	int workUnit = requiredInt(root, "workUnit");
-	project.setDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+	project.restoreImportedDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
 }
 
 private static int requiredInt(JsonNode node, String name) throws IOException {
@@ -818,6 +925,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (markedTasks != null) entries.put(TASK_MARKED_ENTRY, markedTasks);
 		byte[] sheetTextStyles = MpoSidecarJson.sheetTextStylesJson(project);
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
+		byte[] sheetColumnWraps = MpoSidecarJson.sheetColumnWrapsJson(project);
+		if (sheetColumnWraps != null) entries.put(SHEET_COLUMN_WRAPS_ENTRY, sheetColumnWraps);
 		entries.put(TASK_SCHEDULES_ENTRY, MpoSidecarJson.taskSchedulesJson(project, taskIdentities));
 		entries.put(BASELINE_PROFILES_ENTRY, MpoSidecarJson.baselineProfilesJson(project, taskIdentities,
 					MpoSidecarJson.resourceIdentitiesForMpo(project)));
@@ -837,20 +946,24 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
 						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
 		MpoExtensions extensions = project.findTransientDocumentState(MpoExtensions.class);
+		byte[] reportPresets = MpoReportPresets.capture(project,
+			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
+		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
+			if (MpoReportPresets.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		MpoDocumentMetadata metadata = new MpoDocumentMetadata(project.getDocumentId(), project.getUniqueId(),
 				String.valueOf(project.getName()), project.getSharedResourcePoolFile(),
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
 				MpoEmbeddedProjects.embeddedSourcesFor(project));
-		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata), null);
+		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata), null, -1L);
 	}
 
 	/** Digest of all model content an archive holds; the journal is excluded. */
@@ -883,17 +996,22 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		* their output transaction has completed successfully. */
 		/** The candidate written to an existing file: the document as reopening the capture would show it. */
 		private Project copyOfCapture(MpoCapture captured) throws IOException {
-			Project copy = copyProjectForTransaction(project, captured.serialized().xml());
+			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml());
+			Project copy = transaction.project();
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
-			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr);
+			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer());
 			return copy;
 		}
 
-	private Project copyProjectForTransaction(Project source, byte[] xml) throws IOException {
+	private record TransactionProject(Project project, MicrosoftImporter importer) {}
+
+	private TransactionProject copyProjectForTransaction(Project source, byte[] xml) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
+		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
+		delegate.setEmbeddedMpoSnapshot();
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory == null ? ProjectFactory.getInstance() : projectFactory);
 		try (InputStream in = new ByteArrayInputStream(xml)) {
@@ -930,7 +1048,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				for (java.util.Map.Entry<String, byte[]> entry : extensions.entries.entrySet())
 					cloned.entries.put(entry.getKey(), entry.getValue().clone());
 			}
-			return copy;
+			return new TransactionProject(copy, delegate);
 		} catch (Exception exception) {
 			if (exception instanceof IOException io) throw io;
 			throw new IOException("Unable to create isolated MPO transaction project", exception);
@@ -966,7 +1084,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		// documentId above is the authoritative identity at this boundary.
 		java.util.List<OperationLog.Operation> all = new java.util.ArrayList<OperationLog.Operation>(local.operations);
 		java.util.Set<String> locallyAppliedOperationIds = new java.util.LinkedHashSet<String>(local.appliedOperationIds);
-		all.addAll(external.taskIdentities() == null ? external.document().operations() : remapTaskOperations(external.document().operations(), MpoSidecarJson.readTaskIdentities(external.taskIdentities())));
+		all.addAll(external.taskIdentities() == null ? external.document().operations()
+			: remapTaskOperations(external.document().operations(), external.taskIdentities()));
 		if (all.size() > MAX_OPERATION_COUNT)
 			throw new IOException("MPOF merged operation log exceeds " + MAX_OPERATION_COUNT + " operations");
 		try {
@@ -982,7 +1101,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 					.toList();
 			java.util.List<OperationLog.Conflict> allConflicts = new java.util.ArrayList<>(conflicts);
 			MpoExtensions baselineExtensions = project.findTransientDocumentState(MpoExtensions.class);
-			for (String key : java.util.List.of(TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY)) {
+			for (String key : ACTIVE_SIDECAR_BASELINES) {
 				byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
 				byte[] remote = external.extensions().entries.get(key);
 				byte[] current = captured.entries().get(key);
@@ -990,6 +1109,13 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 					String entity = "mpo-sidecar:" + key;
 					allConflicts.add(new OperationLog.Conflict(entity, "sidecar", java.util.List.of()));
 				}
+			}
+			var baseTaskWraps = baselineExtensions == null ? java.util.Set.of() : baselineExtensions.taskCellWrapFields;
+			var remoteTaskWraps = external.extensions().taskCellWrapFields;
+			var currentTaskWraps = MpoSidecarJson.taskCellWrapFields(captured.entries().get(LAYOUT_ENTRY));
+			if (!baseTaskWraps.equals(remoteTaskWraps) && !currentTaskWraps.equals(remoteTaskWraps)) {
+				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + LAYOUT_ENTRY + "#wrapCell",
+						"sidecar", java.util.List.of()));
 			}
 			if (allConflicts.size() != conflicts.size()) {
 				java.util.Set<String> alreadyPlanned = planConflicts.stream().map(MpoMergePlan.Conflict::entryName)
@@ -1039,8 +1165,12 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		if (externalExtensions != null && !externalExtensions.entries.isEmpty()) {
 			MpoExtensions recoveryExtensions = recoveryProject.getOrCreateTransientDocumentState(MpoExtensions.class,
 					MpoExtensions::new);
-			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet())
+			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
+				// The destination retains its own report presets. The conflict
+				// copy must describe the captured local project, not revive the remote slot.
+				if (MpoReportPresets.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
+			}
 		}
 		MpoOperationState recoveryState = local.copy();
 		recoveryState.operations.clear();
