@@ -29,7 +29,10 @@ public final class DefaultFileImporterProvider implements SessionImporterProvide
 		registry.registerArtifactLifecycle(new MpoProjectArtifactLifecycleAdapter());
 		for (FormatDefinition format : FORMATS) {
 			registry.registerImport(new FileImporterPortAdapter(format.key(), format.factory()));
-			registry.registerExport(new FileImporterPortAdapter(format.key(), format.factory()));
+			// POD (LOCAL_PROJECT_IMPORTER) is import-only; do not register an export port.
+			if (!LocalSession.LOCAL_PROJECT_IMPORTER.equals(format.key())) {
+				registry.registerExport(new FileImporterPortAdapter(format.key(), format.factory()));
+			}
 		}
 	}
 
