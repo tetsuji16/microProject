@@ -62,6 +62,7 @@ import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.model.time.HasStartAndEnd;
@@ -90,7 +91,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	public static final boolean DEFAULT_GRID_LINES_VISIBLE = true;
 	/** A view-local annotation field value that suppresses all task labels. */
 	public static final String ANNOTATION_FIELD_HIDDEN = "Gantt.Annotation.Hidden";
-	private boolean progressLineEnabled = false;
+	private boolean legacyProgressLineEnabled;
 	/** Gantt Chart Format bar display switches; critical bars and baselines are on by default. */
 	private boolean criticalTasksVisible = true;
 	private boolean slackVisible;
@@ -484,11 +485,18 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	public boolean isProgressLineEnabled() {
-		return progressLineEnabled;
+		Project project = getProject();
+		ProgressLineSettings settings = project == null ? null : project.getProgressLineSettings();
+		return settings == null ? legacyProgressLineEnabled : settings.isVisible();
+	}
+
+	/** View-local fallback only for projects without native progress-line settings. */
+	public boolean isLegacyProgressLineEnabled() {
+		return legacyProgressLineEnabled;
 	}
 
 	public void setProgressLineEnabled(boolean progressLineEnabled) {
-		this.progressLineEnabled = progressLineEnabled;
+		this.legacyProgressLineEnabled = progressLineEnabled;
 		repaint();
 	}
 

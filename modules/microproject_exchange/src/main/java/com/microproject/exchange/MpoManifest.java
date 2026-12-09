@@ -291,6 +291,8 @@ final class MpoManifest {
 				MpoXml.attribute(writer, "showRecurringLines", progress.showRecurringLines());
 				MpoXml.attribute(writer, "recurringInterval", progress.recurringInterval());
 				MpoXml.attribute(writer, "recurringIntervalUnit", progress.recurringIntervalUnit());
+				if (progress.resumeMode() != null)
+					MpoXml.attribute(writer, "resumeMode", progress.resumeMode());
 			}
 			if (settings != null) {
 				writer.writeStartElement("ccpm");
@@ -366,7 +368,10 @@ final class MpoManifest {
 					com.microproject.model.task.ProgressLineSettings.ReferenceDate.valueOf(MpoFileImporter.requiredAttribute(progress, "referenceDate")),
 					Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showRecurringLines")),
 					Integer.parseInt(MpoFileImporter.requiredAttribute(progress, "recurringInterval")),
-					com.microproject.model.task.ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit"))));
+					com.microproject.model.task.ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit")),
+					progress.hasAttribute("resumeMode")
+						? com.microproject.model.task.ProgressLineSettings.ResumeMode.valueOf(progress.getAttribute("resumeMode"))
+						: null));
 			}
 			org.w3c.dom.NodeList nodes = root.getElementsByTagName("ccpm");
 			if (nodes.getLength() == 0) return;
