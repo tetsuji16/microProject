@@ -2,7 +2,7 @@
 # Launch using the generated launcher WITHOUT exec so the process stays a child
 # and inherits our stderr redirect. Logs are written inside the script.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)" || exit 1
 LAUNCHER="$ROOT/modules/microproject_ui/build/install/microproject_ui/bin/microproject_ui"
 LOG="${MICROPROJECT_LOG:-$ROOT/build/gui_dbg.log}"
 

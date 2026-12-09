@@ -3,7 +3,7 @@
 # The generated launcher is the single source of truth for classpath and JVM options.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)" || exit 1
 LAUNCHER="$ROOT/modules/microproject_ui/build/install/microproject_ui/bin/microproject_ui"
 
 if [ ! -x "$LAUNCHER" ]; then
