@@ -242,7 +242,7 @@ public final class CriticalChainService {
 	 */
 	public Analysis analysis(Project project) {
 		Settings settings = findSettings(project);
-		if (settings == null || !settings.isEnabled() || findBaseline(project) == null) return null;
+		if (settings == null || !settings.isEnabled() || !canMeasureProjectBuffer(project, findBaseline(project))) return null;
 		// Rebuild every read surface. Dependencies, assignments, calendars, and
 		// resource availability can change without changing a task's own dates.
 		Analysis analysis = preview(project, resourcesForBaseline(project), settings);
@@ -290,7 +290,7 @@ public final class CriticalChainService {
 	public PendingAnalysis prepareAnalysis(Project project) {
 		Settings settings = findSettings(project);
 		Baseline baseline = findBaseline(project);
-		if (settings == null || !settings.isEnabled() || baseline == null) return null;
+		if (settings == null || !settings.isEnabled() || !canMeasureProjectBuffer(project, baseline)) return null;
 		Settings copy = settings.copy();
 		Collection<? extends Resource> resources = resourcesForBaseline(project);
 		assertUnambiguousTaskIds(project, resources);
@@ -307,6 +307,7 @@ public final class CriticalChainService {
 			Project project = pending.project;
 			if (project.getMutationState().revision() != pending.revision
 				|| !Objects.equals(findBaseline(project), pending.baseline)
+				|| !canMeasureProjectBuffer(project, pending.baseline)
 				|| !sameSettings(findSettings(project), pending.settings)) return null;
 			try { pending.plan.assertCurrent(); } catch (IllegalStateException stale) { return null; }
 			Collection<? extends Resource> resources = resourcesForBaseline(project);
@@ -604,8 +605,9 @@ public final class CriticalChainService {
 		// captured chain. The schedule baseline remains valid as long as the
 		// buffer policy did not change.
 		boolean baselineMatches = baseline != null && Double.compare(baseline.bufferFraction(), settings.getBufferFraction()) == 0;
-		Buffer projectBuffer = buffer(baselineMatches ? baseline.projectBufferMillis() : recommendedProjectBuffer,
-			baselineMatches ? Math.max(0L, currentProjectFinish(project) - baseline.projectFinishMillis()) : 0L);
+		boolean projectBaselineMatches = baselineMatches && canMeasureProjectBuffer(project, baseline);
+		Buffer projectBuffer = buffer(projectBaselineMatches ? baseline.projectBufferMillis() : recommendedProjectBuffer,
+			projectBaselineMatches ? projectBufferConsumption(project, baseline.projectFinishMillis()) : 0L);
 		Map<Long, Buffer> feedingBuffers = LinkedHashMap.newLinkedHashMap(feeding.size());
 		for (Map.Entry<Long, Long> entry : feeding.entrySet()) {
 			long planned = baselineMatches ? baseline.feedingBufferMillis().getOrDefault(entry.getKey(), entry.getValue()) : entry.getValue();
@@ -614,6 +616,21 @@ public final class CriticalChainService {
 			feedingBuffers.put(entry.getKey(), buffer(planned, target == null ? 0L : Math.max(0L, target.getStart() - referenceStart), BufferKind.FEEDING));
 		}
 		return new Analysis(plan, ids, recommendedProjectBuffer, feeding, projectBuffer, feedingBuffers, resourcePredecessors, graphEdges, resourceBuffers);
+	}
+
+	private static boolean canMeasureProjectBuffer(Project project, Baseline baseline) {
+		// Older files may contain a zero (unscheduled) finish. A status read
+		// cannot measure that finish, but a preview or explicit Apply can build
+		// a fresh proposal without discarding the stored baseline or history.
+		return baseline != null && baseline.projectFinishMillis() > 0L && project.getEffectiveWorkCalendar() != null;
+	}
+
+	private static long projectBufferConsumption(Project project, long baselineFinish) {
+		long currentFinish = currentProjectFinish(project);
+		if (currentFinish <= baselineFinish) return 0L;
+		// The baseline budget is working duration. Measure delay on the same
+		// project-wide clock, not in elapsed time or on the last task's calendar.
+		return Math.max(0L, project.getEffectiveWorkCalendar().compare(currentFinish, baselineFinish, false));
 	}
 
 	private static long currentProjectFinish(Project project) {
