@@ -23,10 +23,13 @@
  *******************************************************************************/
 package test.com.microproject.exchange;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -35,17 +38,25 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import org.mpxj.MPXJException;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.Task;
@@ -57,16 +68,28 @@ import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.exchange.MicrosoftImporter;
 import com.microproject.exchange.BoundedInput;
+import com.microproject.exchange.DefaultFileImporterProvider;
+import com.microproject.exchange.FileImporterPortAdapter;
 import com.microproject.exchange.LocalFileImporter;
 import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
 import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.port.ImportPort;
+import com.microproject.port.PortDiagnostic;
+import com.microproject.port.PortRegistry;
+import com.microproject.port.PortResult;
 import com.microproject.exchange.mpx.MspImporter;
 import com.microproject.collaboration.CollaborationMetadataStore;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.exchange.serialize.MSPDISerializer;
+import com.microproject.job.Job;
+import com.microproject.job.JobQueue;
 import com.microproject.session.FileHelper;
+import com.microproject.session.LocalSession;
+import com.microproject.session.SessionFactory;
+import com.microproject.session.LoadOptions;
 import com.microproject.undo.DataFactoryUndoController;
 
 public class XlsxSupportTest {
@@ -723,6 +746,249 @@ public class XlsxSupportTest {
 		com.microproject.model.task.Project embeddedMpoReloaded = mpoRoundTrip(project);
 		assertTrue(embeddedMpoReloaded.getTaskList().stream()
 			.anyMatch(task -> "Embedded MSPDI fallback task".equals(task.getName())));
+	}
+
+	@Test
+	void xlsxRoutesAgreeForNativeEmbeddedSummaryAndMislabeledMspdi(@TempDir Path folder) throws Exception {
+		// Visible summary content must not override either saved representation.
+		byte[] nativeSnapshot = rewriteWorkbook(writeNativeWorkbook("Native precedence"), workbook ->
+			workbook.getSheet("Tasks").getRow(1).getCell(3).setCellValue("Summary choice"));
+		var nativeResult = assertInstanceOf(MicroProjectXlsxReader.NativeWorkbook.class,
+			new MicroProjectXlsxReader().readForImport(nativeSnapshot));
+		byte[] embeddedOnly = rewriteWorkbook(nativeSnapshot, workbook ->
+			workbook.removeSheetAt(workbook.getSheetIndex("_MicroProject_NATIVE")));
+		byte[] summaryOnly = rewriteWorkbook(embeddedOnly, workbook ->
+			workbook.removeSheetAt(workbook.getSheetIndex("_MicroProject_MSPDI")));
+		var embedded = assertInstanceOf(MicroProjectXlsxReader.ConvertedWorkbook.class,
+			new MicroProjectXlsxReader().readForImport(embeddedOnly));
+		assertNotNull(embedded.embeddedMspdiXml());
+		var summary = assertInstanceOf(MicroProjectXlsxReader.ConvertedWorkbook.class,
+			new MicroProjectXlsxReader().readForImport(summaryOnly));
+		assertNull(summary.embeddedMspdiXml());
+		byte[] xml = plainMspdi("Plain MSPDI choice");
+		byte[] legacy = toLegacyNativeWorkbook(writeNativeWorkbook("Legacy choice"));
+		var legacyNative = assertInstanceOf(MicroProjectXlsxReader.NativeWorkbook.class,
+			new MicroProjectXlsxReader().readForImport(legacy));
+		// A workbook from an unsupported older writer revision keeps its valid embedded MSPDI fallback.
+		byte[] legacyFallback = rewriteWorkbook(legacy, workbook ->
+			workbook.getSheet("_PL_NATIVE").getRow(0).getCell(0).setCellValue("RetiredLegacyNativeMarker"));
+		var legacyConverted = assertInstanceOf(MicroProjectXlsxReader.ConvertedWorkbook.class,
+			new MicroProjectXlsxReader().readForImport(legacyFallback));
+		assertNotNull(legacyConverted.embeddedMspdiXml());
+
+		assertXlsxRoutes(folder.resolve("native.XLSX"), nativeSnapshot, "Native precedence", nativeResult.project());
+		assertXlsxRoutes(folder.resolve("embedded.xlsx"), embeddedOnly, "Native precedence", null);
+		assertXlsxRoutes(folder.resolve("summary.xlsx"), summaryOnly, "Summary choice", null);
+		assertXlsxRoutes(folder.resolve("plain-msproject.xlsx"), xml, "Plain MSPDI choice", null);
+		assertXlsxRoutes(folder.resolve("legacy.xlsx"), legacy, "Legacy choice", legacyNative.project());
+		assertXlsxRoutes(folder.resolve("legacy-fallback.xlsx"), legacyFallback, "Legacy choice", null);
+	}
+
+	@Test
+	void unsupportedCanonicalWorkbookFailsBeforeFallbackAndClosesAllSuppliedStreams(@TempDir Path folder)
+			throws Exception {
+		byte[] valid = writeNativeWorkbook("Valid embedded and summary are still available");
+		byte[] version = rewriteWorkbook(valid, workbook ->
+			workbook.getSheet("_MicroProject_META").getRow(1).getCell(1).setCellValue("999"));
+		byte[] marker = rewriteWorkbook(valid, workbook ->
+			workbook.getSheet("_MicroProject_NATIVE").getRow(0).getCell(0).setCellValue("UnknownNativeVersion"));
+		var reused = new MspImporter();
+		assertNotNull(reused.importProject(new TrackedWorkbookStream(valid), "xlsx", (progress, label) -> {}));
+		assertTrue(reused.hasNativeXlsxProject());
+		for (byte[] unsupported : List.of(version, marker)) {
+			Path target = Files.write(folder.resolve(unsupported == version ? "version.xlsx" : "marker.xlsx"), unsupported);
+			var mspStream = new TrackedWorkbookStream(unsupported);
+			assertThrows(MPXJException.class, () -> reused.importProject(mspStream, "XLSX", (p, l) -> {}));
+			assertFalse(reused.hasNativeXlsxProject(), "failed read must not expose a previous native result");
+			assertConsumedAndClosed(mspStream, unsupported);
+			assertThrows(MPXJException.class, () -> reused.importProject(target.toString(), (p, l) -> {}));
+			assertThrows(MPXJException.class, () -> microsoft(target).importFile());
+			var microsoftStream = new TrackedWorkbookStream(unsupported);
+			assertThrows(MPXJException.class, () -> microsoft(target).loadProject(microsoftStream));
+			assertConsumedAndClosed(microsoftStream, unsupported);
+			var sessionFile = loadThroughLocalSession(target, null);
+			assertInstanceOf(MPXJException.class, sessionFile.getFailureException());
+			assertNull(sessionFile.getCompletionResult(), "invalid file must not publish a project");
+			var sessionInput = new TrackedWorkbookStream(unsupported);
+			var sessionStream = loadThroughLocalSession(target, sessionInput);
+			assertInstanceOf(MPXJException.class, sessionStream.getFailureException());
+			assertNull(sessionStream.getCompletionResult(), "invalid stream must not publish a project");
+			assertConsumedAndClosed(sessionInput, unsupported);
+			var typed = importThroughTypedPort(target);
+			assertFalse(typed.succeeded());
+			assertNull(typed.value(), "invalid workbook must not return a typed project");
+			assertEquals(1, typed.diagnostics().size());
+			var diagnostic = typed.diagnostics().get(0);
+			assertEquals(PortDiagnostic.Severity.ERROR, diagnostic.severity());
+			assertEquals("IMPORT_FAILED", diagnostic.code());
+			assertEquals(target.toAbsolutePath().normalize().toString(), diagnostic.location());
+			var merge = new ProjectMergeService().loadExternalProjectResult(target.toString());
+			assertEquals(ProjectMergeService.LoadStatus.INVALID_FILE, merge.getStatus());
+			assertNull(merge.getProject());
+			assertInstanceOf(MPXJException.class, merge.getCause());
+			assertArrayEquals(unsupported, Files.readAllBytes(target));
+			assertFalse(com.microproject.util.Environment.isImporting());
+		}
+	}
+
+	@Test
+	void plainMspdiWithXlsxSuffixUsesTheXlsxLimitWithoutReapplyingTheMspLimit(@TempDir Path folder)
+			throws Exception {
+		byte[] xml = plainMspdi("Preserve the workbook input limit");
+		String xlsx = BoundedInput.XLSX_MAX_IMPORT_BYTES_PROPERTY;
+		String msp = BoundedInput.MSP_MAX_IMPORT_BYTES_PROPERTY;
+		String previousXlsx = System.getProperty(xlsx);
+		String previousMsp = System.getProperty(msp);
+		try {
+			System.setProperty(xlsx, String.valueOf(xml.length));
+			System.setProperty(msp, "1");
+			assertXlsxRoutes(folder.resolve("input-cap.xlsx"), xml, "Preserve the workbook input limit", null);
+			var source = new TrackedWorkbookStream(xml);
+			assertThrows(IOException.class, () -> new MspImporter().importProject(source, "xml", (p, l) -> {}));
+			assertEquals(1, source.closes);
+		} finally {
+			restoreProperty(xlsx, previousXlsx);
+			restoreProperty(msp, previousMsp);
+		}
+	}
+
+	private static byte[] plainMspdi(String taskName) throws Exception {
+		var source = new ProjectFile();
+		source.addDefaultBaseCalendar();
+		source.addTask().setName(taskName);
+		var output = new ByteArrayOutputStream();
+		new MSPDIWriter().write(source, output);
+		return output.toByteArray();
+	}
+
+	private static void restoreProperty(String name, String previous) {
+		if (previous == null) System.clearProperty(name);
+		else System.setProperty(name, previous);
+	}
+
+	private static void assertXlsxRoutes(Path path, byte[] data, String taskName,
+			com.microproject.model.task.Project nativeReference) throws Exception {
+		Files.write(path, data);
+		var mtime = Files.getLastModifiedTime(path);
+		var directFileImporter = new MspImporter();
+		var directFile = directFileImporter.importProject(path.toString(), (p, l) -> {});
+		assertEquals(nativeReference != null, directFileImporter.hasNativeXlsxProject());
+		var directInput = new TrackedWorkbookStream(data);
+		var directStreamImporter = new MspImporter();
+		var directStream = directStreamImporter.importProject(directInput, "XLSX", (p, l) -> {});
+		assertEquals(nativeReference != null, directStreamImporter.hasNativeXlsxProject());
+		assertConsumedAndClosed(directInput, data);
+		var microsoftFile = microsoft(path);
+		microsoftFile.importFile();
+		var microsoftInput = new TrackedWorkbookStream(data);
+		var microsoftStream = microsoft(path).loadProject(microsoftInput);
+		assertConsumedAndClosed(microsoftInput, data);
+		var sessionFile = successfulSessionProject(loadThroughLocalSession(path, null));
+		var sessionInput = new TrackedWorkbookStream(data);
+		var sessionStream = successfulSessionProject(loadThroughLocalSession(path, sessionInput));
+		assertConsumedAndClosed(sessionInput, data);
+		var typed = importThroughTypedPort(path);
+		assertTrue(typed.succeeded(), () -> typed.diagnostics().toString());
+		assertNotNull(typed.value());
+		var merge = new ProjectMergeService().loadExternalProjectResult(path.toString());
+		assertEquals(ProjectMergeService.LoadStatus.SUCCESS, merge.getStatus(), () -> String.valueOf(merge.getCause()));
+		assertNotNull(merge.getProject());
+		var expected = directFile.getTaskList().stream().filter(task -> taskName.equals(task.getName()))
+			.map(XlsxSupportTest::importedTask).toList();
+		assertEquals(1, expected.size(), "the expected representation must be selected");
+		for (var project : List.of(directFile, directStream, microsoftFile.getProject(), microsoftStream,
+				sessionFile, sessionStream, typed.value(), merge.getProject())) {
+			assertEquals(List.of(taskName), project.getTaskList().stream().map(com.microproject.model.task.Task::getName).toList());
+			assertEquals(expected, project.getTaskList().stream().map(XlsxSupportTest::importedTask).toList());
+			if (nativeReference != null) {
+				assertEquals(nativeReference.getDocumentId(), project.getDocumentId());
+				assertEquals(nativeReference.getTaskList().get(0).getUniqueId(), project.getTaskList().get(0).getUniqueId());
+			}
+		}
+		assertArrayEquals(data, Files.readAllBytes(path));
+		assertEquals(mtime, Files.getLastModifiedTime(path));
+		assertFalse(com.microproject.util.Environment.isImporting());
+	}
+
+	private record ImportedTask(String name, long start, long finish, long duration) { }
+
+	private static ImportedTask importedTask(com.microproject.model.task.Task task) {
+		return new ImportedTask(task.getName(), task.getStart(), task.getEnd(), task.getDuration());
+	}
+
+	private static MicrosoftImporter microsoft(Path file) {
+		var importer = new MicrosoftImporter();
+		importer.setFileName(file.toString());
+		return importer;
+	}
+
+	private static PortResult<com.microproject.model.task.Project> importThroughTypedPort(Path file) {
+		var registry = new PortRegistry();
+		new DefaultFileImporterProvider().registerPorts(registry);
+		var port = assertInstanceOf(FileImporterPortAdapter.class,
+			registry.importPort(LocalSession.MICROSOFT_PROJECT_IMPORTER));
+		return port.importProject(new ImportPort.ImportRequest(file, ProjectFactory.getInstance()));
+	}
+
+	private static Job loadThroughLocalSession(Path file, InputStream input) throws Exception {
+		var session = SessionFactory.getInstance().getLocalSession();
+		JobQueue previous = session.getJobQueue();
+		session.setJobQueue(new JobQueue("xlsx-import-path-parity", false));
+		try {
+			var options = new LoadOptions();
+			options.setLocal(true);
+			options.setFileName(file.toString());
+			options.setFileInputStream(input);
+			Job job = session.getLoadProjectJob(options);
+			var complete = new CountDownLatch(1);
+			job.addCompletionRunnable(complete::countDown);
+			job.execute();
+			assertTrue(complete.await(15, TimeUnit.SECONDS), "the LocalSession load job did not complete");
+			return job;
+		} finally {
+			session.setJobQueue(previous);
+		}
+	}
+
+	private static com.microproject.model.task.Project successfulSessionProject(Job job) {
+		assertNull(job.getFailureException(), () -> String.valueOf(job.getFailureException()));
+		var project = assertInstanceOf(com.microproject.model.task.Project.class, job.getCompletionResult());
+		assertFalse(project.needsSaving(), "opening workbook data creates a clean local document");
+		return project;
+	}
+
+	private static void assertConsumedAndClosed(TrackedWorkbookStream stream, byte[] expected) {
+		assertEquals(expected.length, stream.readBytes, "the supplied source is consumed exactly once");
+		assertEquals(1, stream.closes, "the supplied source is closed once");
+	}
+
+	private static final class TrackedWorkbookStream extends ByteArrayInputStream {
+		private int readBytes;
+		private int closes;
+
+		private TrackedWorkbookStream(byte[] data) {
+			super(data);
+		}
+
+		@Override
+		public synchronized int read(byte[] buffer, int offset, int length) {
+			int count = super.read(buffer, offset, length);
+			if (count > 0) readBytes += count;
+			return count;
+		}
+
+		@Override
+		public synchronized int read() {
+			int result = super.read();
+			if (result != -1) readBytes++;
+			return result;
+		}
+
+		@Override
+		public void close() throws IOException {
+			closes++;
+			super.close();
+		}
 	}
 
 	private static final class HeaderTrackingMspImporter extends MspImporter {
