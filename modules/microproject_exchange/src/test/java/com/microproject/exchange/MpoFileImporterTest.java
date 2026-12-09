@@ -35,6 +35,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
@@ -6801,6 +6802,43 @@ class MpoFileImporterTest {
 		original.setProgressLineSettings(expected);
 		Project restored = load(writeTempMpo(original));
 		assertEquals(expected, restored.getProgressLineSettings());
+	}
+
+	@Test
+	void pausedProgressLineModesSurviveNativeSaveAndReopen() throws Exception {
+		for (boolean showReference : List.of(false, true)) {
+			Project project = projectForRoundTrip();
+			var visible = new ProgressLineSettings(showReference, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				true, 3, ProgressLineSettings.IntervalUnit.MONTH);
+			var paused = visible.withVisibility(false);
+			project.setProgressLineSettings(paused);
+			File archive = writeTempMpo(project);
+			byte[] beforeOpen = Files.readAllBytes(archive.toPath());
+			var beforeTime = Files.getLastModifiedTime(archive.toPath());
+			String settings = new String(readEntries(beforeOpen).get(MpoFileImporter.SETTINGS_ENTRY), StandardCharsets.UTF_8);
+			assertTrue(settings.contains("resumeMode=\"" + (showReference ? "BOTH" : "RECURRING") + "\""));
+			Project reopened = load(archive);
+			assertEquals(paused, reopened.getProgressLineSettings());
+			assertFalse(reopened.getProgressLineSettings().isVisible());
+			assertEquals(visible, reopened.getProgressLineSettings().withVisibility(true));
+			assertArrayEquals(beforeOpen, Files.readAllBytes(archive.toPath()));
+			assertEquals(beforeTime, Files.getLastModifiedTime(archive.toPath()));
+		}
+	}
+
+	@Test
+	void olderMpoWithExplicitOffProgressLinesDefaultsToReferenceOnlyWhenEnabled() throws Exception {
+		Project project = projectForRoundTrip();
+		var legacyOff = new ProgressLineSettings(false, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+			false, 3, ProgressLineSettings.IntervalUnit.MONTH);
+		project.setProgressLineSettings(legacyOff);
+		byte[] archive = saveProjectBytes(project);
+		String settings = new String(readEntries(archive).get(MpoFileImporter.SETTINGS_ENTRY), StandardCharsets.UTF_8);
+		assertFalse(settings.contains("resumeMode"), "old off settings do not gain an invented resume mode on save");
+		var restored = loadFromBytes(archive).getProgressLineSettings();
+		assertEquals(legacyOff, restored);
+		assertEquals(new ProgressLineSettings(true, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+			false, 3, ProgressLineSettings.IntervalUnit.MONTH), restored.withVisibility(true));
 	}
 
 	@Test
