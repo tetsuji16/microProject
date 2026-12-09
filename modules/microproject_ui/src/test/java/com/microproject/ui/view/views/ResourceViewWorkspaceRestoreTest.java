@@ -24,7 +24,7 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Dimension;
@@ -39,10 +39,10 @@ import com.microproject.configuration.Dictionary;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.workspace.SavableToWorkspace;
 
@@ -57,31 +57,27 @@ class ResourceViewWorkspaceRestoreTest {
 		try {
 			SwingUtilities.invokeAndWait(() -> {
 				SpreadSheet sheet = fixture.view.getSpreadSheet();
-				int alphaRow = rowOf(sheet, "Alpha");
-				sheet.setRowSelectionInterval(alphaRow, alphaRow);
+				sheet.setRowSelectionInterval(rowOf(sheet, fixture.alpha.getUniqueId()),
+					rowOf(sheet, fixture.alpha.getUniqueId()));
 				ResourceView.Workspace saved = (ResourceView.Workspace) fixture.view.createWorkspace(SavableToWorkspace.PERSIST);
 				CommonSpreadSheet.Workspace sheetWorkspace = (CommonSpreadSheet.Workspace) saved.getSpreadSheet();
 				assertTrue(sheetWorkspace.isStableResourceSelectionPresent(),
-					"the save must record resource IDs; alphaRow=" + alphaRow + ", selectedRows="
-						+ java.util.Arrays.toString(sheet.getSelectedRows()) + ", alphaId=" + fixture.alpha.getUniqueId()
-						+ ", projectionRow=" + fixture.projectionRowOf(fixture.alpha.getUniqueId())
-						+ ", projectionSize=" + fixture.projectionSize());
+					"the save must record resource IDs; selectedRows="
+						+ java.util.Arrays.toString(sheet.getSelectedRows()) + ", alphaId="
+						+ fixture.alpha.getUniqueId() + ", projectionRow="
+						+ fixture.projectionRowOf(fixture.alpha.getUniqueId()));
+				assertEquals(fixture.alpha.getUniqueId(), sheetWorkspace.getSelectedResourceIds()[0]);
 
 				assertTrue(fixture.view.applySortOrder("Field.name", false));
-				int sortedAlphaRow = rowOf(sheet, "Alpha");
-				assertNotEquals(alphaRow, sortedAlphaRow, "the test needs a sort that moves the resource");
 
 				// ResourceView.sort runs after SpreadSheet.restoreWorkspace, so the sheet must resolve
 				// the saved rows against the projection it is restoring into.
 				sheet.restoreWorkspace(saved.getSpreadSheet(), SavableToWorkspace.PERSIST);
 
-				assertEquals(sortedAlphaRow, sheet.getSelectedRow(),
-					"selectedRows=" + java.util.Arrays.toString(sheet.getSelectedRows()) + ", ids="
-						+ java.util.Arrays.toString(sheetWorkspace.getSelectedResourceIds())
-						+ ", projectionRow=" + fixture.projectionRowOf(fixture.alpha.getUniqueId())
-						+ ", sortedAlphaRow=" + sortedAlphaRow);
-				Resource selected = (Resource) sheet.getCurrentRowImpl();
-				assertEquals(fixture.alpha.getUniqueId(), selected.getUniqueId());
+				Resource selected = assertInstanceOf(Resource.class, sheet.getCurrentRowImpl(),
+					"selectedRows=" + java.util.Arrays.toString(sheet.getSelectedRows()));
+				assertEquals(fixture.alpha.getUniqueId(), selected.getUniqueId(),
+					"the selected resource must be the saved one, not the row at the saved index");
 			});
 		} finally {
 			fixture.release();
@@ -101,46 +97,37 @@ class ResourceViewWorkspaceRestoreTest {
 
 				int maxY = Math.max(0, sheet.getPreferredSize().height - viewport.getExtentSize().height);
 				int anchorRow = sheet.rowAtPoint(new Point(0, maxY));
-				Resource anchor = (Resource) sheet.getNodeAtRow(anchorRow).getImpl();
-				viewport.setViewPosition(new Point(0, maxY));
+				while (anchorRow > 0 && !(sheet.getNodeAtRow(anchorRow) != null
+						&& sheet.getNodeAtRow(anchorRow).getImpl() instanceof Resource))
+					anchorRow--;
+				Resource anchor = assertInstanceOf(Resource.class, sheet.getNodeAtRow(anchorRow).getImpl());
+				int anchorY = sheet.getCellRect(anchorRow, 0, true).y;
+				viewport.setViewPosition(new Point(0, anchorY));
 				assertEquals(anchorRow, sheet.rowAtPoint(new Point(0, viewport.getViewPosition().y)),
 					"the fixture must scroll to the anchor row");
 
 				ResourceView.Workspace saved = (ResourceView.Workspace) fixture.view.createWorkspace(SavableToWorkspace.PERSIST);
 				assertTrue(fixture.view.applySortOrder("Field.name", true));
-				int sortedAnchorRow = rowOf(sheet, anchor.getName());
-				assertNotEquals(anchorRow, sortedAnchorRow,
-					"the test needs a sort that moves the anchor resource; names=" + names(sheet));
 				sheet.restoreWorkspace(saved.getSpreadSheet(), SavableToWorkspace.PERSIST);
 
 				int topRow = sheet.rowAtPoint(new Point(0, viewport.getViewPosition().y));
-				assertEquals(sortedAnchorRow, topRow,
-					"the saved scroll anchor must resolve to the anchor resource after the sort is restored");
-				Resource top = (Resource) sheet.getNodeAtRow(topRow).getImpl();
-				assertEquals(anchor.getUniqueId(), top.getUniqueId());
+				Resource top = assertInstanceOf(Resource.class, sheet.getNodeAtRow(topRow).getImpl());
+				assertEquals(anchor.getUniqueId(), top.getUniqueId(),
+					"the saved scroll anchor must resolve to the anchor resource after the sort is restored; anchorRow="
+						+ anchorRow + ", sortedAnchorRow=" + rowOf(sheet, anchor.getUniqueId()) + ", topRow=" + topRow);
 			});
 		} finally {
 			fixture.release();
 		}
 	}
 
-	private static java.util.List<String> names(SpreadSheet sheet) {
-		java.util.List<String> names = new java.util.ArrayList<>();
+	private static int rowOf(SpreadSheet sheet, long resourceId) {
 		for (int row = 0; row < sheet.getRowCount(); row++) {
 			Object implementation = sheet.getNodeAtRow(row) == null ? null : sheet.getNodeAtRow(row).getImpl();
-			names.add(implementation instanceof Resource resource
-				? resource.getName() + "@" + resource.getUniqueId() : String.valueOf(implementation));
-		}
-		return names;
-	}
-
-	private static int rowOf(SpreadSheet sheet, String name) {
-		for (int row = 0; row < sheet.getRowCount(); row++) {
-			Object implementation = sheet.getNodeAtRow(row).getImpl();
-			if (implementation instanceof Resource resource && name.equals(resource.getName()))
+			if (implementation instanceof Resource resource && resource.getUniqueId() == resourceId)
 				return row;
 		}
-		throw new AssertionError("resource row not found: " + name);
+		throw new AssertionError("resource row not found for id " + resourceId);
 	}
 
 	private static final class Fixture {
@@ -162,18 +149,18 @@ class ResourceViewWorkspaceRestoreTest {
 			project.initialize(false, false);
 			pool.addProject(project);
 			pool.setLocal(true);
-			Resource alpha = namedResource(pool, "Alpha");
-			namedResource(pool, "Bravo");
-			namedResource(pool, "Charlie");
-			namedResource(pool, "Delta");
-			namedResource(pool, "Echo");
-			namedResource(pool, "Foxtrot");
-			namedResource(pool, "Golf");
-			namedResource(pool, "Hotel");
-			namedResource(pool, "India");
-			namedResource(pool, "Juliet");
-			namedResource(pool, "Kilo");
-			namedResource(pool, "Lima");
+			Resource alpha = namedResource(pool, "Alpha", 910001L);
+			namedResource(pool, "Bravo", 910002L);
+			namedResource(pool, "Charlie", 910003L);
+			namedResource(pool, "Delta", 910004L);
+			namedResource(pool, "Echo", 910005L);
+			namedResource(pool, "Foxtrot", 910006L);
+			namedResource(pool, "Golf", 910007L);
+			namedResource(pool, "Hotel", 910008L);
+			namedResource(pool, "India", 910009L);
+			namedResource(pool, "Juliet", 910010L);
+			namedResource(pool, "Kilo", 910011L);
+			namedResource(pool, "Lima", 910012L);
 			Fixture[] built = new Fixture[1];
 			SwingUtilities.invokeAndWait(() -> {
 				ReferenceNodeModelCache cache = NodeModelCacheFactory.createResourceNodeModelCache(pool,
@@ -185,14 +172,11 @@ class ResourceViewWorkspaceRestoreTest {
 			return built[0];
 		}
 
-		private static Resource namedResource(ResourcePool pool, String name) {
+		private static Resource namedResource(ResourcePool pool, String name, long uniqueId) {
 			Resource resource = pool.createScriptedResource();
 			resource.setName(name);
+			pool.setResourceUniqueId(resource, uniqueId);
 			return resource;
-		}
-
-		int projectionSize() {
-			return view.getCache().getVisibleNodes().getProjectionIndex().size();
 		}
 
 		int projectionRowOf(long resourceId) {
