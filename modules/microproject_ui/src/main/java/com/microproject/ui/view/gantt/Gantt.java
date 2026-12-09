@@ -127,6 +127,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	/** Stable rows selected in this view; row numbers are resolved only for paint. */
 	private Set<ProjectionRowKey> highlightedRowKeys = Collections.emptySet();
 	private Consumer<BarClick> barSelectionListener;
+	private transient Consumer<String> annotationFieldChoiceListener;
 	private transient Point compactBarHover;
 	private transient Point compactBarMarker;
 
@@ -161,6 +162,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	public void cleanUp() {
 		barSelectionListener = null;
+		annotationFieldChoiceListener = null;
 		showCompactBarMarker(null);
 		var coord = getCoord();
 		if (coord != null) {
@@ -186,6 +188,16 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	public void setAnnotationFieldId(String annotationFieldId) {
 		this.annotationFieldId = annotationFieldId;
 	}
+	/** Sends popup choices to the view that owns this chart's workspace settings. */
+	public void setAnnotationFieldChoiceListener(Consumer<String> listener) {
+		annotationFieldChoiceListener = listener;
+	}
+
+	void chooseAnnotationField(String fieldId) {
+		if (annotationFieldChoiceListener != null)
+			annotationFieldChoiceListener.accept(fieldId);
+	}
+
 	public String getAnnotationPosition() { return annotationPosition; }
 	public void setAnnotationPosition(String value) {
 		annotationPosition = GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(value)

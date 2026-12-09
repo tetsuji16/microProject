@@ -92,8 +92,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 */
 	private static final long serialVersionUID = 514828655690086836L;
 	private static final String DEFAULT_GANTT_BAR_STYLE = "standard";
-	public static final String ANNOTATION_FIELD_RESOURCE_NAMES = "Field.resourceNames";
-	public static final String ANNOTATION_FIELD_TASK_NAME = "Field.name";
+	public static final String ANNOTATION_FIELD_RESOURCE_NAMES = GlobalPreferences.GANTT_BAR_TEXT_RESOURCE_NAMES;
+	public static final String ANNOTATION_FIELD_TASK_NAME = GlobalPreferences.GANTT_BAR_TEXT_TASK_NAME;
 	private String currentBarStyleName = DEFAULT_GANTT_BAR_STYLE;
 	protected SpreadSheet spreadSheet;
 	protected Gantt gantt;
@@ -287,6 +287,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			}
 		});
 		gantt.setAnnotationFieldId(currentAnnotationFieldId);
+		gantt.setAnnotationFieldChoiceListener(this::setCurrentAnnotationFieldId);
 		gantt.setAnnotationPosition(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarTextPosition());
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
@@ -674,6 +675,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			gantt.setAnnotationFieldId(currentAnnotationFieldId);
 			gantt.getModel().updateAll(true);
 		}
+		if (documentFrame != null)
+			documentFrame.getGraphicManager().refreshGanttAnnotationRibbonState(this);
 	}
 	public boolean isResourceNameAnnotationSelected() {
 		return ANNOTATION_FIELD_RESOURCE_NAMES.equals(getCurrentAnnotationFieldId());
