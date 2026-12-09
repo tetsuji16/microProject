@@ -51,11 +51,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.prefs.Preferences;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -3194,11 +3192,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Gridlines of a table view: the sheet has no chart lines, so the dialog only chooses whether the sheet grid shows. */
 	/** A Gantt view keeps its own gridline state (saved in the workspace), so it is set through the view. */
 	/** A UsageDetailView (Task/Resource Usage) keeps its own gridline state (saved in the workspace), so it is set through the view. */
+	/** A ResourceView keeps its own gridline state (saved in the workspace), so it is set through the view. */
 	static void applySheetGridVisibility(BaseView sheetView, boolean visible) {
 		if (sheetView instanceof GanttView ganttView)
 			ganttView.setSpreadsheetGridVisible(visible);
 		else if (sheetView instanceof UsageDetailView usageDetailView)
 			usageDetailView.setSpreadsheetGridVisible(visible);
+		else if (sheetView instanceof ResourceView resourceView)
+			resourceView.setSpreadsheetGridVisible(visible);
 		else
 			sheetView.getSpreadSheet().setGridVisible(visible);
 	}
@@ -3960,19 +3961,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void showPreferences(String categoryId) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String previousLocale = pref.get("locale", "default");
+		String previousLocale = ConfigurationFile.getLocaleChoice();
 		PreferencesDialogBox.showDialog(getFrame(), getPreferences(), () -> applyLocaleChange(previousLocale),
 			autoRecoveryManager, categoryId);
 	}
 
 	private void applyLocaleChange(String previousLocale) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String currentLocale = pref.get("locale", "default");
-		if (Objects.equals(previousLocale, currentLocale)) {
+		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
-		new GlobalPreferences().applyLocale(ConfigurationFile.getLocale(currentLocale));
+		getPreferences().applyLocalePreferences();
 		restartApplication();
 	}
 

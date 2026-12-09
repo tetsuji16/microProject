@@ -19,6 +19,60 @@ import com.microproject.options.EditOption;
 
 class GlobalPreferencesTest {
 	@Test
+	void displayDateDefaultsAndTextualOverridesUseFormatLocaleWithoutChangingSchedulerFormat() {
+		Locale overall = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		String unchangedZone = java.util.TimeZone.getDefault().getID();
+		GlobalPreferences prefs = new GlobalPreferences();
+		String oldDate = prefs.getDatePattern();
+		String oldDateTime = prefs.getDateTimePattern();
+		com.microproject.options.CalendarOption calendar = com.microproject.options.CalendarOption.getInstance();
+		boolean oldShowTime = calendar.isShowTimeInDates();
+		try {
+			Locale.setDefault(Locale.US);
+			Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY);
+			Locale.setDefault(Locale.Category.DISPLAY, Locale.JAPAN);
+			calendar.setShowTimeInDates(true);
+			prefs.setDatePattern("");
+			prefs.setDateTimePattern("");
+			prefs.applyFormatPreferences();
+			Date example = new Date(0);
+			EditOption edit = EditOption.getInstance();
+			java.text.DateFormat expectedFull = java.text.DateFormat.getDateTimeInstance(
+				java.text.DateFormat.DEFAULT, java.text.DateFormat.DEFAULT, Locale.GERMANY);
+			java.text.DateFormat expectedShort = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, Locale.GERMANY);
+			expectedFull.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
+			expectedShort.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
+			assertEquals(expectedFull.format(example), edit.getDateFormat().format(example));
+			assertEquals(expectedShort.format(example), edit.getShortDateFormat().format(example));
+			assertEquals("GMT", edit.getDateFormat().getTimeZone().getID());
+			assertEquals("GMT", edit.getShortDateFormat().getTimeZone().getID());
+
+			String textualPattern = "EEEE MMMM";
+			prefs.setDatePattern(textualPattern);
+			prefs.setDateTimePattern(textualPattern);
+			prefs.applyFormatPreferences();
+			java.text.SimpleDateFormat expectedGerman = new java.text.SimpleDateFormat(textualPattern, Locale.GERMANY);
+			expectedGerman.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
+			assertEquals(expectedGerman.format(example), edit.getDateFormat().format(example));
+			assertEquals(expectedGerman.format(example), edit.getShortDateFormat().format(example));
+			assertEquals("GMT", edit.getDateFormat().getTimeZone().getID());
+			assertEquals("GMT", edit.getShortDateFormat().getTimeZone().getID());
+			assertEquals("Thursday January", com.microproject.util.DateTime.dateFormatInstance(textualPattern).format(example));
+			assertEquals(unchangedZone, java.util.TimeZone.getDefault().getID());
+		} finally {
+			calendar.setShowTimeInDates(oldShowTime);
+			Locale.setDefault(overall);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			prefs.setDatePattern(oldDate);
+			prefs.setDateTimePattern(oldDateTime);
+			prefs.applyFormatPreferences();
+		}
+	}
+
+	@Test
 	void taskDiagnosticIndicatorTogglesPersistAndAreReadableStatically() {
 		GlobalPreferences preferences = new GlobalPreferences();
 		boolean originalWarnings = preferences.isShowTaskWarnings();
@@ -184,31 +238,6 @@ class GlobalPreferencesTest {
 			com.microproject.datatype.Money.setPreferredCurrencyCode(originalActiveCurrencyCode);
 		}
 		assertTrue(preferences.getFontSize() >= 0);
-	}
-
-	@Test
-	void applyLocaleSetsTheProcessLocaleAndTheUserFormatsTogether() {
-		GlobalPreferences preferences = new GlobalPreferences();
-		Locale originalLocale = Locale.getDefault();
-		String originalDatePattern = preferences.getDatePattern();
-		String originalDateTimePattern = preferences.getDateTimePattern();
-		String originalCurrencyCode = preferences.getCurrencyCode();
-		try {
-			preferences.setDatePattern("yyyy-MM-dd");
-			preferences.setDateTimePattern("yyyy-MM-dd HH:mm");
-			Locale.setDefault(Locale.GERMANY);
-			preferences.applyLocale(Locale.US);
-			assertEquals(Locale.US, Locale.getDefault(),
-				"the chosen locale must be the process locale before the next screen is built");
-			assertEquals("1970-01-01", EditOption.getInstance().getDateFormat().format(new Date(0)),
-				"the user's date format must be applied in the same step as the locale");
-		} finally {
-			preferences.setDatePattern(originalDatePattern);
-			preferences.setDateTimePattern(originalDateTimePattern);
-			preferences.setCurrencyCode(originalCurrencyCode);
-			Locale.setDefault(originalLocale);
-			preferences.applyFormatPreferences();
-		}
 	}
 
 	@Test

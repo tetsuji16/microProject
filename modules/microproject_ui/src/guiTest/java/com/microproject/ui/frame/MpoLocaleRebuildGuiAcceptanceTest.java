@@ -20,10 +20,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.text.NumberFormat;
+import java.util.Date;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.datatype.Money;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.job.JobQueue;
 import com.microproject.i18n.Messages;
@@ -48,7 +52,10 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
 import com.microproject.node.NodeFactory;
+import com.microproject.options.CalendarOption;
+import com.microproject.options.EditOption;
 import com.microproject.preference.ConfigurationFile;
+import com.microproject.preference.GlobalPreferences;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
@@ -67,6 +74,10 @@ import com.microproject.util.UiServices;
 class MpoLocaleRebuildGuiAcceptanceTest {
 	private final Preferences preference = Preferences.userNodeForPackage(ConfigurationFile.class);
 	private final String previousPreference = preference.get("locale", null);
+	private final GlobalPreferences formats = new GlobalPreferences();
+	private final String previousDatePattern = formats.getDatePattern();
+	private final String previousDateTimePattern = formats.getDateTimePattern();
+	private final String previousCurrencyCode = formats.getCurrencyCode();
 	private final Locale previousDefault = Locale.getDefault();
 	private final Locale previousFormat = Locale.getDefault(Locale.Category.FORMAT);
 	private final Locale previousDisplay = Locale.getDefault(Locale.Category.DISPLAY);
@@ -81,6 +92,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private final AtomicReference<Path> saveTarget = new AtomicReference<>();
 	private final Alerts alerts = new Alerts();
 	private MainRibbonFrame window;
+	private Locale desktopStartLocale;
 
 	@BeforeEach
 	void isolatePortfolio() throws Exception {
@@ -110,6 +122,10 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Locale.setDefault(Locale.Category.FORMAT, previousFormat);
 		Locale.setDefault(Locale.Category.DISPLAY, previousDisplay);
 		Messages.reset();
+		formats.setDatePattern(previousDatePattern);
+		formats.setDateTimePattern(previousDateTimePattern);
+		formats.setCurrencyCode(previousCurrencyCode);
+		formats.applyFormatPreferences();
 		Environment.setRibbonUI(previousRibbon);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClient);
@@ -120,7 +136,13 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	void realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes(@TempDir Path folder) throws Exception {
 		Fixture a = makeFixture(folder.resolve("alpha"), "Alpha", 890100L);
 		Fixture b = makeFixture(folder.resolve("bravo"), "Bravo", 890200L);
-		startDesktop();
+		formats.setDatePattern("dd.MM.yyyy");
+		formats.setDateTimePattern("EEEE MMMM");
+		formats.setCurrencyCode("EUR");
+		startDesktop(ConfigurationFile.SYSTEM_DEFAULT_LOCALE);
+		LocalePresentation cold = onEdt(MpoLocaleRebuildGuiAcceptanceTest::currentPresentation);
+		assertEquals("EUR", cold.currency());
+		assertEquals("01.01.1970", cold.shortDate());
 		openFiles(a.path(), b.path());
 		Project modelA = loaded(a.path());
 		Project modelB = loaded(b.path());
@@ -132,7 +154,20 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
-		changeLanguage(robot, "ja", "Japan", "ja_JP", a.path(), b.path());
+		if ("ja".equals(desktopStartLocale.getLanguage()))
+			changeLanguage(robot, "en", "United States", "en_US", a.path(), b.path());
+		else
+			changeLanguage(robot, "ja", "Japan", "ja_JP", a.path(), b.path());
+		LocalePresentation switched = onEdt(MpoLocaleRebuildGuiAcceptanceTest::currentPresentation);
+		assertNotEquals(cold.languageLabel(), switched.languageLabel());
+		assertEquals(cold.shortDate(), switched.shortDate());
+		java.text.SimpleDateFormat expectedText = new java.text.SimpleDateFormat("EEEE MMMM",
+			Locale.getDefault(Locale.Category.FORMAT));
+		expectedText.setTimeZone(TimeZone.getTimeZone("GMT"));
+		assertEquals(expectedText.format(new Date(0)), switched.dateTime());
+		assertEquals("EEEE MMMM", new GlobalPreferences().getDateTimePattern());
+		assertEquals(cold.currency(), switched.currency());
+		assertEquals(cold.zone(), switched.zone());
 		assertSame(modelA, loaded(a.path()));
 		assertSame(modelB, loaded(b.path()));
 		Paths aJapanese = assetPaths(modelA);
@@ -146,7 +181,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		a.assertOriginalUnchanged();
 		b.assertOriginalUnchanged();
 
-		changeLanguage(robot, "en", "United States", "en_US", a.path(), b.path());
+		// Leave the other locale's country selected when choosing the OS default.
+		changeLanguage(robot, null, null, ConfigurationFile.SYSTEM_DEFAULT_LOCALE, a.path(), b.path());
+		assertEquals(cold, onEdt(MpoLocaleRebuildGuiAcceptanceTest::currentPresentation));
 		assertSame(modelA, loaded(a.path()));
 		assertSame(modelB, loaded(b.path()));
 		Paths aEnglish = assetPaths(modelA);
@@ -284,9 +321,36 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals(List.of(), alerts.errors);
 	}
 
+	private record LocalePresentation(Locale locale, Locale format, Locale display, String languageLabel,
+			String shortDate, String dateTime, String number, String currency, String zone) {}
+
+	private static LocalePresentation currentPresentation() {
+		Date example = new Date(0);
+		CalendarOption calendar = CalendarOption.getInstance();
+		boolean previousTimeDisplay = calendar.isShowTimeInDates();
+		String dateTime;
+		try {
+			calendar.setShowTimeInDates(true);
+			dateTime = EditOption.getInstance().getDateFormat().format(example);
+		} finally {
+			calendar.setShowTimeInDates(previousTimeDisplay);
+		}
+		return new LocalePresentation(Locale.getDefault(), Locale.getDefault(Locale.Category.FORMAT),
+			Locale.getDefault(Locale.Category.DISPLAY), Messages.getString("Text.Language"),
+			EditOption.getInstance().getShortDateFormat().format(example), dateTime, NumberFormat.getInstance().format(1234.5),
+			Money.getPreferredCurrencyCode(), TimeZone.getDefault().getID());
+	}
+
 	private void startDesktop() throws Exception {
-		preference.put("locale", "en_US");
+		startDesktop("en_US");
+	}
+
+	private void startDesktop(String localeChoice) throws Exception {
+		preference.put("locale", localeChoice);
 		preference.flush();
+		// The production launcher invokes this same step before it builds the frame.
+		formats.applyLocalePreferences();
+		desktopStartLocale = Locale.getDefault();
 		Environment.setClientSide(true);
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
@@ -306,7 +370,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 				}
 			});
 		});
-		assertEquals("en", Locale.getDefault().getLanguage());
+		assertEquals(desktopStartLocale, Locale.getDefault());
 	}
 
 	private void openFiles(Path... files) throws Exception {
@@ -347,8 +411,8 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			Duration.ofSeconds(15), "production Language and locale Preferences");
 		PreferencesDialogBox dialog = onEdt(MpoLocaleRebuildGuiAcceptanceTest::showingPreferences);
 		JButton apply = onEdt(() -> {
-			select(dialog, language);
-			select(dialog, country);
+			select(dialog, language == null ? Messages.getString("Text.DefaultLocale") : language);
+			if (country != null) select(dialog, country);
 			return descendants(dialog).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
 				.filter(button -> button.isShowing() && applyText.equals(button.getText())).findFirst().orElseThrow();
 		});
@@ -359,7 +423,8 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			Duration.ofSeconds(25), "actual Preferences Apply to rebuild through StartupFactory");
 		awaitOpen(docs);
 		assertEquals(code, preference.get("locale", "missing"));
-		assertEquals(language, Locale.getDefault().getLanguage());
+		assertEquals(language == null ? desktopStartLocale.getLanguage() : language,
+			Locale.getDefault().getLanguage());
 		assertSame(window, onEdt(() -> window.getGraphicManager().getContainer()));
 	}
 

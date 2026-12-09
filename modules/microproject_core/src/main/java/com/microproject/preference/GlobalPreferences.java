@@ -23,9 +23,11 @@
  *******************************************************************************/
 package com.microproject.preference;
 
+import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Currency;
 import java.util.Locale;
+import java.util.TimeZone;
 import java.util.prefs.Preferences;
 
 import com.microproject.datatype.Money;
@@ -33,7 +35,6 @@ import com.microproject.document.ObjectEvent;
 import com.microproject.document.ObjectEventManager;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
 import com.microproject.options.EditOption;
-import com.microproject.util.DateTime;
 
 public class GlobalPreferences {
 	public static final String GANTT_BAR_TEXT_RESOURCE_NAMES = "Field.resourceNames";
@@ -261,13 +262,11 @@ public class GlobalPreferences {
 		fireUpdateEvent(this, this);
 	}
 
-	/**
-	 * Applies the chosen locale to the process before the next screen is built (#2113).
-	 * Startup and an in-session language change use this one route, so labels and formats
-	 * resolve the same way in both cases.
-	 */
-	public void applyLocale(Locale locale) {
-		Locale.setDefault(locale);
+	/** Applies the selected locale, translated labels and user formats before constructing the UI. */
+	public void applyLocalePreferences() {
+		ConfigurationFile.applyLocaleChoice();
+		// App bundles follow the overall process locale; native controls may have
+		// independent DISPLAY and FORMAT category defaults.
 		com.microproject.i18n.Messages.reset();
 		applyFormatPreferences();
 	}
@@ -275,11 +274,25 @@ public class GlobalPreferences {
 	/** Applies user date patterns after the application locale has been selected. */
 	public void applyFormatPreferences() {
 		EditOption options = EditOption.getInstance();
-		options.setDateFormat(dateTimePattern.isEmpty()
-			? DateTime.utcDateFormatInstance() : DateTime.dateFormatInstance(dateTimePattern));
-		options.setShortDateFormat(datePattern.isEmpty()
-			? DateTime.utcShortDateFormatInstance() : DateTime.dateFormatInstance(datePattern));
+		options.setDateFormat((SimpleDateFormat) dateDisplayFormat(true, dateTimePattern));
+		options.setShortDateFormat(dateDisplayFormat(false, datePattern));
 		Money.setPreferredCurrencyCode(currencyCode);
+	}
+
+	/** Shared date presentation format for the application and its Preferences preview. */
+	public static DateFormat dateDisplayFormat(boolean withTime, String pattern) {
+		Locale formatLocale = Locale.getDefault(Locale.Category.FORMAT);
+		DateFormat formatter;
+		if (!pattern.isEmpty()) {
+			formatter = new SimpleDateFormat(pattern, formatLocale);
+		} else if (withTime) {
+			formatter = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, formatLocale);
+		} else {
+			formatter = DateFormat.getDateInstance(DateFormat.SHORT, formatLocale);
+		}
+		// Display project-clock values in GMT; the configured process clock zone is independent.
+		formatter.setTimeZone(TimeZone.getTimeZone("GMT"));
+		return formatter;
 	}
 
 	/** Default annotation for newly opened Gantt views; saved view settings still take precedence. */
