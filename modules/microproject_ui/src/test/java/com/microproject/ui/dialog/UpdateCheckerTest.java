@@ -6,6 +6,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,17 +22,27 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.dialog.UpdateChecker.CheckRoutes;
+import com.microproject.ui.dialog.UpdateChecker.NoticeKind;
+import com.microproject.ui.dialog.UpdateChecker.UpdateNotice;
 import com.microproject.util.VersionUtils;
 
 class UpdateCheckerTest {
@@ -226,6 +237,241 @@ class UpdateCheckerTest {
 	void cleanupIgnoresAMissingFolder() {
 		UpdateChecker.cleanupStaleArtifacts(temporaryDirectory.resolve("missing"));
 		UpdateChecker.cleanupStaleArtifacts(null);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void sharesOneHeldHttpRequestAndOneOfferInBothEntryOrders(boolean backgroundFirst) throws Exception {
+		var calls = new AtomicInteger();
+		var fetched = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		server = HttpServer.create(new InetSocketAddress(0), 0);
+		server.createContext("/release", exchange -> {
+			calls.incrementAndGet();
+			fetched.countDown();
+			try {
+				if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("test never released response");
+				byte[] body = "{\"tag_name\":\"v0.1.1\"}".getBytes(StandardCharsets.UTF_8);
+				exchange.sendResponseHeaders(200, body.length);
+				try (var out = exchange.getResponseBody()) {
+					out.write(body);
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			} finally {
+				exchange.close();
+			}
+		});
+		server.start();
+
+		URI releaseUri = endpoint("/release");
+		var ui = new TestFeedback();
+		var routes = ui.routes("0.1.0", () -> UpdateChecker.extractTagName(
+			UpdateChecker.fetchLatestReleaseJson(releaseUri, 5000)));
+		Thread leader = backgroundFirst ? automatic(routes) : manual(routes);
+		try {
+			assertTrue(fetched.await(5, TimeUnit.SECONDS));
+			assertNull(backgroundFirst ? manual(routes) : automatic(routes));
+			assertNull(manual(routes), "a second manual click joins the same check");
+			assertEquals(1, calls.get());
+			assertTrue(ui.queue.isEmpty());
+		} finally {
+			release.countDown();
+			joinCheck(leader);
+		}
+
+		ui.deliver();
+		assertEquals(1, calls.get());
+		assertEquals(List.of(new UpdateNotice(NoticeKind.UPDATE_AVAILABLE, "0.1.0", "v0.1.1")), ui.results);
+	}
+
+	@Test
+	void simultaneousEntrantsReserveOnlyOneWorker() throws Exception {
+		var calls = new AtomicInteger();
+		var ready = new CountDownLatch(2);
+		var go = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		var ui = new TestFeedback();
+		var routes = ui.routes("0.1.0", () -> {
+			calls.incrementAndGet();
+			try {
+				if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("release timed out");
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IOException("test worker interrupted", e);
+			}
+			return "0.1.1";
+		});
+
+		Thread automaticWorker = null;
+		Thread manualWorker = null;
+		try (ExecutorService entryThreads = Executors.newFixedThreadPool(2)) {
+			Future<Thread> auto = entryThreads.submit(() -> {
+				ready.countDown();
+				if (!go.await(5, TimeUnit.SECONDS)) throw new AssertionError("entry gate timed out");
+				return automatic(routes);
+			});
+			Future<Thread> explicit = entryThreads.submit(() -> {
+				ready.countDown();
+				if (!go.await(5, TimeUnit.SECONDS)) throw new AssertionError("entry gate timed out");
+				return manual(routes);
+			});
+			try {
+				assertTrue(ready.await(5, TimeUnit.SECONDS));
+				go.countDown();
+				automaticWorker = auto.get(5, TimeUnit.SECONDS);
+				manualWorker = explicit.get(5, TimeUnit.SECONDS);
+				assertTrue((automaticWorker == null) != (manualWorker == null));
+			} finally {
+				go.countDown();
+				release.countDown();
+				if (automaticWorker != null) joinCheck(automaticWorker);
+				if (manualWorker != null) joinCheck(manualWorker);
+			}
+		}
+		ui.deliver();
+		assertEquals(1, calls.get());
+		assertEquals(List.of(new UpdateNotice(NoticeKind.UPDATE_AVAILABLE, "0.1.0", "0.1.1")), ui.results);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void manualClickAfterTransportBeforeSilentStartupDeliveryGetsResult(boolean failed) throws Exception {
+		var calls = new AtomicInteger();
+		var ui = new TestFeedback();
+		var routes = ui.routes("0.1.0", () -> {
+			calls.incrementAndGet();
+			if (failed) throw new IOException("controlled offline");
+			return "v0.1.0";
+		});
+
+		joinCheck(automatic(routes));
+		ui.deliver();
+		assertTrue(ui.results.isEmpty(), "automatic latest/offline remains silent");
+
+		joinCheck(automatic(routes));
+		assertNull(manual(routes), "the queued result can still serve a manual caller");
+		ui.deliver();
+		NoticeKind expected = failed ? NoticeKind.CHECK_FAILED : NoticeKind.UP_TO_DATE;
+		assertEquals(List.of(expected), ui.results.stream().map(UpdateNotice::kind).toList());
+
+		joinCheck(manual(routes));
+		ui.deliver();
+		assertEquals(List.of(expected, expected), ui.results.stream().map(UpdateNotice::kind).toList());
+		assertEquals(3, calls.get(), "the subsequent manual request is a new attempt, not a cached failure");
+	}
+
+	@Test
+	void laterManualCheckOffersSameReleaseAgainButDoesNotDuplicateVisiblePrompt() throws Exception {
+		var calls = new AtomicInteger();
+		var ui = new TestFeedback();
+		var routes = ui.routes("0.1.0", () -> {
+			calls.incrementAndGet();
+			return "0.1.1";
+		});
+		ui.whilePresenting = () -> {
+			assertNull(manual(routes), "an event while the modal is already open must reuse it");
+			assertTrue(ui.queue.isEmpty());
+		};
+
+		joinCheck(automatic(routes));
+		ui.deliver();
+		assertEquals(1, calls.get());
+
+		joinCheck(manual(routes));
+		ui.deliver();
+		assertEquals(2, calls.get());
+		assertEquals(List.of(NoticeKind.UPDATE_AVAILABLE, NoticeKind.UPDATE_AVAILABLE),
+			ui.results.stream().map(UpdateNotice::kind).toList());
+	}
+
+	@Test
+	void installedVersionUnknownStillOffersDetectedRelease() throws Exception {
+		var ui = new TestFeedback();
+		var routes = ui.routes(null, () -> "v0.1.1");
+
+		joinCheck(manual(routes));
+		ui.deliver();
+
+		assertEquals(List.of(new UpdateNotice(NoticeKind.UPDATE_AVAILABLE, null, "v0.1.1")), ui.results);
+	}
+
+	@Test
+	void storeBypassesBothChecksAndPreferenceOffOnlyDisablesStartup() throws Exception {
+		var calls = new AtomicInteger();
+		var ui = new TestFeedback();
+		var routes = ui.routes("0.1.0", () -> {
+			calls.incrementAndGet();
+			return "0.1.1";
+		});
+		assertNull(routes.checkInBackground(true, () -> { throw new AssertionError("Store read preference"); },
+			() -> { throw new AssertionError("Store probed HTTP"); }));
+		assertNull(routes.checkNow(true, () -> { throw new AssertionError("Store probed HTTP"); }));
+		assertNull(routes.checkInBackground(false, () -> false,
+			() -> { throw new AssertionError("disabled startup probed HTTP"); }));
+		assertEquals(1, ui.storePages.get());
+		assertEquals(0, calls.get());
+		assertTrue(ui.queue.isEmpty());
+
+		joinCheck(manual(routes));
+		ui.deliver();
+		assertEquals(1, calls.get());
+		assertEquals(List.of(NoticeKind.UPDATE_AVAILABLE), ui.results.stream().map(UpdateNotice::kind).toList());
+	}
+
+	@Test
+	void missingTransportAndDevelopmentBuildOnlyGiveManualFeedback() {
+		var ui = new TestFeedback();
+		var release = ui.routes("0.1.0", () -> { throw new AssertionError("no network expected"); });
+		assertNull(release.checkInBackground(false, () -> true, () -> false));
+		assertTrue(ui.queue.isEmpty());
+		assertNull(release.checkNow(false, () -> false));
+		ui.deliver();
+
+		var development = new CheckRoutes(() -> true, () -> false, () -> "0.1.0",
+			() -> { throw new AssertionError("no network expected"); },
+			ui.queue::add, ui.results::add, () -> {});
+		assertNull(automatic(development));
+		assertTrue(ui.queue.isEmpty());
+		assertNull(manual(development));
+		ui.deliver();
+		assertEquals(List.of(NoticeKind.CHECK_FAILED, NoticeKind.DEVELOPMENT_BUILD),
+			ui.results.stream().map(UpdateNotice::kind).toList());
+	}
+
+	private static final class TestFeedback {
+		final Queue<Runnable> queue = new ConcurrentLinkedQueue<>();
+		final List<UpdateNotice> results = new ArrayList<>();
+		final AtomicInteger storePages = new AtomicInteger();
+		Runnable whilePresenting = () -> {};
+
+		CheckRoutes routes(String version, UpdateChecker.ReleaseQuery query) {
+			return new CheckRoutes(() -> true, () -> true, () -> version, query, queue::add, notice -> {
+				results.add(notice);
+				whilePresenting.run();
+			}, storePages::incrementAndGet);
+		}
+
+		void deliver() {
+			Runnable next = queue.poll();
+			assertNotNull(next, "expected a completed check queued for EDT delivery");
+			next.run();
+			assertTrue(queue.isEmpty(), "only one result may be queued for this flight");
+		}
+	}
+
+	private static Thread automatic(CheckRoutes routes) {
+		return routes.checkInBackground(false, () -> true, () -> true);
+	}
+
+	private static Thread manual(CheckRoutes routes) {
+		return routes.checkNow(false, () -> true);
+	}
+
+	private static void joinCheck(Thread worker) throws InterruptedException {
+		assertNotNull(worker, "a new check starts one worker");
+		worker.join(6000);
+		assertFalse(worker.isAlive(), "update check worker should have finished");
 	}
 
 	private void startResponse(int status, String body, long delayMillis) throws IOException {
