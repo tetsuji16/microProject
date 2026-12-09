@@ -28,8 +28,12 @@ import java.awt.Window;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.HashMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
@@ -53,7 +57,7 @@ import com.microproject.util.Environment;
 
 @SuppressWarnings("deprecation")
 public abstract class StartupFactory {
-	private static final Logger logger = Logger.getLogger(StartupFactory.class.getName());
+	private static final long COLD_CONFIGURATION_TIMEOUT_SECONDS = 30;
 	static {
 		Alert.setPresenter(new SwingAlertPresenter());
 		BrowserControl.setBrowserLauncher(new DesktopBrowserLauncher());
@@ -119,24 +123,24 @@ public abstract class StartupFactory {
 		return graphicManager;
 	}
 
-	/**
-	 * Starts a new desktop session in {@code container}.
-	 *
-	 * <p>The launcher calls this from the main thread.  Swing components, look-and-feel
-	 * refreshes and the documents opened at startup must be created on the event dispatch
-	 * thread, exactly as they are when a file is opened later from the running application;
-	 * otherwise the first window is built while another thread is laying it out and can come
-	 * up with a view that ignores input until the file is opened again.  Only the
-	 * configuration load stays on its own thread.
-	 */
-	public GraphicManager instanceFromNewSession(Container container,  final boolean doWelcome) {
-		Environment.setClientSide(true);
+	/** Synchronous cold-start entry for callers that supply an already constructed container. */
+	public GraphicManager instanceFromNewSession(Container container, boolean doWelcome) {
+		return startNewDesktopSession(() -> container, doWelcome, () -> {});
+	}
 
-		Thread loadConfigThread = new Thread(this::doLoadConfig, "loadConfig");
-		loadConfigThread.start();
+	/** The launcher supplies a frame only after process configuration has succeeded. */
+	public GraphicManager startNewDesktopSession(Supplier<? extends Container> frameFactory, boolean doWelcome,
+			Runnable configurationReady) {
+		Objects.requireNonNull(frameFactory);
+		Objects.requireNonNull(configurationReady);
+		if (SwingUtilities.isEventDispatchThread())
+			throw new IllegalStateException("Cold startup requires a non-EDT coordinator");
+		Environment.setClientSide(true);
+		awaitColdConfiguration();
+		configurationReady.run();
 
 		final GraphicManager gm = SwingUiDispatcher.callAndWait(() -> {
-			GraphicManager newGraphicManager = new GraphicManager(container);
+			GraphicManager newGraphicManager = new GraphicManager(frameFactory.get());
 			newGraphicManager.setRestartAction(() -> restart(newGraphicManager));
 			Environment.setUser(new com.microproject.user.DefaultUser());
 			newGraphicManager.setConnected(true);
@@ -144,13 +148,6 @@ public abstract class StartupFactory {
 			SessionFactory.getInstance().setJobQueue(newGraphicManager.getJobQueue());
 			return newGraphicManager;
 		});
-
-		try {
-			loadConfigThread.join();
-		} catch (InterruptedException e1) {
-			Thread.currentThread().interrupt();
-			logger.log(Level.WARNING, "Interrupted while waiting for config load", e1);
-		}
 
 		SwingUiDispatcher.runAndWait(() -> {
 			gm.beginInitialization();
@@ -165,6 +162,31 @@ public abstract class StartupFactory {
 			}
 		});
 		return gm;
+	}
+
+	private void awaitColdConfiguration() {
+		var load = new FutureTask<Void>(this::doLoadConfig, null);
+		Thread.ofPlatform().daemon(true).name("loadConfig").start(load);
+		try {
+			load.get(COLD_CONFIGURATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		} catch (InterruptedException interrupted) {
+			load.cancel(true);
+			Thread.currentThread().interrupt();
+			throw new ColdConfigurationException("Interrupted while loading application configuration", interrupted);
+		} catch (TimeoutException timeout) {
+			load.cancel(true);
+			throw new ColdConfigurationException("Timed out loading application configuration", timeout);
+		} catch (ExecutionException failed) {
+			throw new ColdConfigurationException("Could not load application configuration", failed.getCause());
+		}
+	}
+
+	public static final class ColdConfigurationException extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		private ColdConfigurationException(String message, Throwable cause) {
+			super(message, cause);
+		}
 	}
 
 	/**

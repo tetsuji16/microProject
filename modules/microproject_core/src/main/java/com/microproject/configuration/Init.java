@@ -36,10 +36,12 @@ import com.microproject.util.Environment;
 public class Init {
 	private static final Logger logger = Logger.getLogger(Init.class.getName());
 	private static Init instance = null;
+	private final boolean configurationLoaded;
+
 	private Init(boolean loadConfiguration) {
-		instance = this;
 		if (loadConfiguration) loadConfiguration();
 		FieldConverter.getInstance();
+		configurationLoaded = loadConfiguration;
 	}
 	/**
 	 *
@@ -52,14 +54,12 @@ public class Init {
 	 * Provides a means to force initialization to happen now if it hasn't happened already.
 	 *
 	 */
-	synchronized public static void initialize() {
-		if (instance == null) {
-			instance = new Init(true);
-		}
+	public static void initialize() {
+		initialize(true);
 	}
 	//for dialogs tests
 	synchronized public static void initialize(boolean loadConfiguration) {
-		if (instance == null) {
+		if (instance == null || (loadConfiguration && !instance.configurationLoaded)) {
 			instance = new Init(loadConfiguration);
 		}
 	}
