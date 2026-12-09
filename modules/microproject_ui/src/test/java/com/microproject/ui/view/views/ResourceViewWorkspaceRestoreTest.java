@@ -39,6 +39,7 @@ import com.microproject.configuration.Dictionary;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -59,6 +60,12 @@ class ResourceViewWorkspaceRestoreTest {
 				int alphaRow = rowOf(sheet, "Alpha");
 				sheet.setRowSelectionInterval(alphaRow, alphaRow);
 				ResourceView.Workspace saved = (ResourceView.Workspace) fixture.view.createWorkspace(SavableToWorkspace.PERSIST);
+				CommonSpreadSheet.Workspace sheetWorkspace = (CommonSpreadSheet.Workspace) saved.getSpreadSheet();
+				assertTrue(sheetWorkspace.isStableResourceSelectionPresent(),
+					"the save must record resource IDs; alphaRow=" + alphaRow + ", selectedRows="
+						+ java.util.Arrays.toString(sheet.getSelectedRows()) + ", alphaId=" + fixture.alpha.getUniqueId()
+						+ ", projectionRow=" + fixture.projectionRowOf(fixture.alpha.getUniqueId())
+						+ ", projectionSize=" + fixture.projectionSize());
 
 				assertTrue(fixture.view.applySortOrder("Field.name", false));
 				int sortedAlphaRow = rowOf(sheet, "Alpha");
@@ -68,7 +75,11 @@ class ResourceViewWorkspaceRestoreTest {
 				// the saved rows against the projection it is restoring into.
 				sheet.restoreWorkspace(saved.getSpreadSheet(), SavableToWorkspace.PERSIST);
 
-				assertEquals(sortedAlphaRow, sheet.getSelectedRow());
+				assertEquals(sortedAlphaRow, sheet.getSelectedRow(),
+					"selectedRows=" + java.util.Arrays.toString(sheet.getSelectedRows()) + ", ids="
+						+ java.util.Arrays.toString(sheetWorkspace.getSelectedResourceIds())
+						+ ", projectionRow=" + fixture.projectionRowOf(fixture.alpha.getUniqueId())
+						+ ", sortedAlphaRow=" + sortedAlphaRow);
 				Resource selected = (Resource) sheet.getCurrentRowImpl();
 				assertEquals(fixture.alpha.getUniqueId(), selected.getUniqueId());
 			});
@@ -178,6 +189,21 @@ class ResourceViewWorkspaceRestoreTest {
 			Resource resource = pool.createScriptedResource();
 			resource.setName(name);
 			return resource;
+		}
+
+		int projectionSize() {
+			return view.getCache().getVisibleNodes().getProjectionIndex().size();
+		}
+
+		int projectionRowOf(long resourceId) {
+			var projection = view.getCache().getVisibleNodes().getProjectionIndex();
+			for (int row = 0; row < projection.size(); row++) {
+				if (projection.keyAt(row) instanceof com.microproject.ui.view.model.cache.ProjectionRowKey.SyntheticRow synthetic
+						&& synthetic.node().getImpl() instanceof Resource resource
+						&& resource.getUniqueId() == resourceId)
+					return row;
+			}
+			return -1;
 		}
 
 		void release() {
