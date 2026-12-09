@@ -42,6 +42,12 @@ public class DependencyType {
     public enum Kind { FF(0), FS(1), SF(2), SS(3);
         private final int code; Kind(int code) { this.code = code; }
         public int code() { return code; }
+
+        /** Whether this relation starts from the predecessor's finish rather than its start. */
+        public boolean predecessorUsesFinish() { return this == FS || this == FF; }
+
+        /** Whether this relation constrains the successor's finish rather than its start. */
+        public boolean successorUsesFinish() { return this == FF || this == SF; }
         public static Kind fromCode(int code) { for (Kind value : values()) if (value.code == code) return value; throw new IllegalArgumentException("Unknown dependency type: " + code); }
     }
     /** @deprecated use {@link Kind} at new API boundaries. */
