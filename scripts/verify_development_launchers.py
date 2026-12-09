@@ -46,11 +46,35 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def checked(command, *, cwd, env, status=0, executable=None):
+def temp_entry_counts(directory):
+    # Do not print names: a path can contain the account name or other local data.
+    counts = {"PerfData pattern": 0, "launcher-argfile pattern": 0, "other": 0}
+    for path in directory.rglob("*"):
+        parts = path.relative_to(directory).parts
+        if "java-args" in parts[-1]:
+            category = "launcher-argfile pattern"
+        elif parts[0].startswith("hsperfdata_"):
+            category = "PerfData pattern"
+        else:
+            category = "other"
+        counts[category] += 1
+    return {category: count for category, count in counts.items() if count}
+
+
+def require_empty_temp(directory, route):
+    counts = temp_entry_counts(directory)
+    require(not counts, f"{route}: {sum(counts.values())} temporary entries left by category: {counts}")
+
+
+def checked(command, *, cwd, env, status=0, executable=None, route=None):
+    if route is not None:
+        require_empty_temp(Path(env["TMP"]), f"Before {route}")
     run = subprocess.run(command, executable=executable, cwd=cwd, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=40)
     require(run.returncode == status,
             f"Expected exit {status}, got {run.returncode}: {run.stdout!r}")
+    if route is not None:
+        require_empty_temp(Path(env["TMP"]), f"After {route}")
     return run.stdout
 
 
@@ -77,7 +101,8 @@ def cmd_run(batch, args, *, cwd, env, status):
     cmd = env["COMSPEC"]
     quoted = " ".join(f'"{arg}"' for arg in args)
     return checked(f'"{cmd}" /d /s /c ""{batch}" {quoted}"',
-                   executable=cmd, cwd=cwd, env=env, status=status)
+                   executable=cmd, cwd=cwd, env=env, status=status,
+                   route=f"{Path(batch).name} (expected exit {status})")
 
 
 def normalized(path):
@@ -99,7 +124,8 @@ def receipt(raw, cwd, library, args):
     ], f"UI compatibility JAR order changed: {library_path!r}")
     require(normalized(library / "probe-other.jar") in [normalized(p) for p in library_path[2:]],
             f"Classpath wildcard no longer includes other dependencies: {library_path!r}")
-    require("--enable-native-access=ALL-UNNAMED" in values["jvm"], f"Unexpected JVM options: {values['jvm']!r}")
+    required_jvm = {"--enable-native-access=ALL-UNNAMED", "-XX:-UsePerfData"}
+    require(required_jvm.issubset(values["jvm"]), f"Missing JVM options: {values['jvm']!r}")
     return values
 
 
@@ -110,8 +136,10 @@ def verify(root, distribution, bash, temp, prefix):
     scripts = project / "scripts"
     outside.mkdir()
     scripts.mkdir(parents=True)
-    isolated_temp = temp / "java-temp"
-    isolated_temp.mkdir()
+    launcher_temp = temp / "launcher-temp"
+    launcher_temp.mkdir()
+    compiler_temp = temp / "compiler-temp"
+    compiler_temp.mkdir()
     log = temp / "child output.log"
     dist = project / INSTALL
     bin_dir = dist / "bin"
@@ -134,13 +162,21 @@ def verify(root, distribution, bash, temp, prefix):
     env = os.environ.copy()
     for key in ("JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "CDPATH"):
         env.pop(key, None)
-    env.update(TMP=str(isolated_temp), TEMP=str(isolated_temp), TMPDIR=str(isolated_temp),
+    env.update(TMP=str(launcher_temp), TEMP=str(launcher_temp), TMPDIR=str(launcher_temp),
                MICROPROJECT_LOG=str(log), JAVA_OPTS="-XX:-UsePerfData",
                MICROPROJECT_UI_OPTS="-Dlauncher.probe.exit=0", LAUNCHER_PROBE_GRADLE_EXIT="0")
     java_home = env.get("JAVA_HOME")
     compiler = "javac.exe" if windows else "javac"
     javac = str(Path(java_home, "bin", compiler)) if java_home else compiler
-    checked([javac, "-d", str(classes), str(source)], cwd=outside, env=env)
+    # javac initializes a separate VM, outside the launchers' JAVA_OPTS.
+    # Do not attribute preparation side effects (for example HotSpot PerfData)
+    # to a launcher. Check its own isolated temporary directory on every route.
+    compiler_env = dict(env, TMP=str(compiler_temp), TEMP=str(compiler_temp), TMPDIR=str(compiler_temp))
+    checked([javac, "-d", str(classes), str(source)], cwd=outside, env=compiler_env)
+    compiler_entries = temp_entry_counts(compiler_temp)
+    if compiler_entries:
+        print(f"Fixture compiler temporary entry counts: {compiler_entries}", flush=True)
+    require_empty_temp(launcher_temp, "Before any launcher command")
     with ZipFile(lib / "microproject_ui.jar", "w") as jar:
         jar.write(classes / "com/microproject/ui/app/Main.class", "com/microproject/ui/app/Main.class")
     for name in ("jgoodies-forms-1.9.0.jar", "probe-other.jar"):
@@ -150,7 +186,8 @@ def verify(root, distribution, bash, temp, prefix):
     def test_unix_route(wrapper, entry, cwd, status, case_env):
         if wrapper == "launch_noexec.sh":
             log.unlink(missing_ok=True)
-        result = checked([bash, entry, *args], cwd=cwd, env=case_env, status=status)
+        result = checked([bash, entry, *args], cwd=cwd, env=case_env, status=status,
+                         route=f"{wrapper} (CDPATH={case_env.get('CDPATH')!r}, expected exit {status})")
         if wrapper == "launch_noexec.sh":
             return log.read_bytes()
         return result
@@ -162,7 +199,9 @@ def verify(root, distribution, bash, temp, prefix):
                 if cdpath is not None:
                     case_env["CDPATH"] = cdpath
                 expected = receipt(checked([bash, generated.as_posix(), *args],
-                                           cwd=cwd, env=case_env, status=status), cwd, lib, args)
+                                           cwd=cwd, env=case_env, status=status,
+                                           route=f"Generated shell launcher (expected exit {status})"),
+                                   cwd, lib, args)
                 for wrapper in WRAPPERS:
                     entry = f"scripts/{wrapper}" if relative else (scripts / wrapper).as_posix()
                     actual = test_unix_route(wrapper, entry, cwd, status, case_env)
@@ -191,9 +230,9 @@ def verify(root, distribution, bash, temp, prefix):
     generated.unlink()
     for wrapper in WRAPPERS:
         missing = checked([bash, f"scripts/{wrapper}", *args], cwd=project,
-                          env=dict(env, CDPATH="."), status=1)
+                          env=dict(env, CDPATH="."), status=1, route=f"Missing launcher via {wrapper}")
         require(b"Generated launcher not found" in missing, f"Wrong failure: {missing!r}")
-    require(not list(isolated_temp.iterdir()), "Launcher left files in the isolated temp directory")
+    require_empty_temp(launcher_temp, "After all launcher commands")
     require(not list(project.rglob("*java-args*")), "Launcher left argument files in the fixture")
 
 
