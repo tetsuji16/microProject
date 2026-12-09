@@ -1817,6 +1817,10 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
+	void refreshGanttAnnotationFromProject() {
+		if (ganttView != null) ganttView.refreshAnnotationFromProject();
+	}
+
 	public GanttView getGanttView() {
 		if (ganttView == null) {
 			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());

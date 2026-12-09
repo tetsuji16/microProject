@@ -349,6 +349,65 @@ class SaveThenCloseCollaborationTest {
 		assertNull(factory.findFromId(child.getUniqueId()));
 	}
 
+	@ParameterizedTest
+	@CsvSource({"false,false", "true,false", "false,true"})
+	void cleanMasterAnnotationSaveDoesNotScheduleOrRewriteLinkedChildren(boolean readOnly, boolean childDirty)
+			throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		master.setMaster(true);
+		Project child = namedLocalProject("child");
+		Path childFile = folder.resolve("child.mpo");
+		save(child, childFile);
+		linkInPortfolio(factory, master, child);
+		Path masterFile = folder.resolve("master.mpo");
+		save(master, masterFile);
+		byte[] originalChild = Files.readAllBytes(childFile);
+		var oldTime = java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-04-06T00:00:00Z"));
+		Files.setLastModifiedTime(childFile, oldTime);
+		var stampedChildTime = Files.getLastModifiedTime(childFile);
+		child.setReadOnly(readOnly);
+		child.setGroupDirty(childDirty);
+		assertFalse(master.needsSaving());
+		master.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+
+		var opt = new SaveOptions();
+		opt.setLocal(true);
+		LocalSession.configureUserSaveTarget(opt, masterFile.toString());
+		opt.limitAnnotationOnlyNativeSaveTo(master);
+		List<Project> scheduled = new ArrayList<>();
+		opt.setPreSaving(document -> scheduled.add((Project) document));
+		List<Project> committed = new ArrayList<>();
+		CountDownLatch committedMaster = new CountDownLatch(1);
+		opt.setPostSaving(document -> {
+			committed.add((Project) document);
+			if (document == master) committedMaster.countDown();
+		});
+		Job save = factory.getSaveProjectJob(master, opt);
+		assertNotNull(save);
+		assertEquals(1, scheduled.size(), "only the explicit MPO owner may have an archive write scheduled");
+		assertSame(master, scheduled.getFirst());
+		CountDownLatch done = new CountDownLatch(1);
+		save.addCompletionRunnable(done::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(save);
+		assertTrue(done.await(15, TimeUnit.SECONDS));
+		assertNull(save.getFailureException());
+		assertTrue(committedMaster.await(15, TimeUnit.SECONDS),
+			() -> "master save was not acknowledged: " + master.getGanttAnnotationState());
+		EventQueue.invokeAndWait(() -> { }); // flush completion callbacks posted to Swing
+		assertEquals(1, committed.size());
+		assertSame(master, committed.getFirst());
+		assertFalse(master.getGanttAnnotationState().pending());
+		assertEquals(childDirty, child.needsSaving());
+		assertArrayEquals(originalChild, Files.readAllBytes(childFile));
+		assertEquals(stampedChildTime, Files.getLastModifiedTime(childFile));
+		try (var zip = new ZipFile(masterFile.toFile()); var in = zip.getInputStream(zip.getEntry("settings.xml"))) {
+			assertTrue(new String(in.readAllBytes(), StandardCharsets.UTF_8)
+				.contains("<ganttAnnotation value=\"HIDDEN\"/>"));
+		}
+		assertNull(factory.getSaveProjectJob(child, opt), "a root-only intent cannot retarget another document");
+	}
+
 	private static void linkInPortfolio(ProjectFactory factory, Project master, Project child) {
 		DefaultSubProj subproject = new DefaultSubProj(master, child.getUniqueId());
 		Node reference = NodeFactory.getInstance().createNode(subproject);

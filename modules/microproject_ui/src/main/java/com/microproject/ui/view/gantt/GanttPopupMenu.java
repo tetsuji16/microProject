@@ -38,6 +38,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JRadioButtonMenuItem;
 
 
+import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.graph.GraphInteractor;
 import com.microproject.preference.GlobalPreferences;
@@ -82,18 +83,22 @@ public class GanttPopupMenu extends GraphPopupMenu{
     private class ProgressLineMenuAction extends JRadioButtonMenuItem implements ActionListener {
 		private static final long serialVersionUID = -7938597987478064286L;
 
+		private final Gantt gantt;
+		private final GraphicManager owner;
+
 		ProgressLineMenuAction() {
 			super(Messages.getString("Gantt.Popup.showProgressLine"));
-			if (interactor.getGraph() instanceof Gantt)
-				setSelected(((Gantt)interactor.getGraph()).isProgressLineEnabled());
+			gantt = interactor.getGraph() instanceof Gantt chart ? chart : null;
+			owner = gantt == null ? null : GraphicManager.getInstance(gantt);
+			setEnabled(owner != null && owner.canChangeProgressLineVisibility(gantt));
+			setSelected(gantt != null && gantt.isProgressLineEnabled());
 			addActionListener(this);
 		}
 
 		public void actionPerformed(ActionEvent e) {
-			if (!(interactor.getGraph() instanceof Gantt))
-				return;
-			((Gantt)interactor.getGraph()).setProgressLineEnabled(isSelected());
-			(interactor.getGraph().getModel()).updateAll(true);
+			if (owner != null)
+				owner.setProgressLineVisibility(gantt, isSelected());
+			setSelected(gantt != null && gantt.isProgressLineEnabled());
 		}
     }
 

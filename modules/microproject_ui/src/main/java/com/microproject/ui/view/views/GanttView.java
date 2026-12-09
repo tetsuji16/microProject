@@ -148,7 +148,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		super(synchronizer);
 		this.documentFrame = documentFrame;
 		this.project = documentFrame.getProject();
-		this.currentAnnotationFieldId = documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText();
+		this.currentAnnotationFieldId = annotationFieldId(project.getGanttAnnotationState().current(),
+			documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText());
 		setResizeWeight(0.0);
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
 		setNeedVoidBar(true);
@@ -292,9 +293,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
 		gantt.setTrackingView(tracking);
-		com.microproject.model.task.ProgressLineSettings progressLineSettings = project.getProgressLineSettings();
-		if (progressLineSettings != null)
-			setProgressLineEnabled(progressLineSettings.showCurrentLine() || progressLineSettings.showRecurringLines());
+		gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, DEFAULT_GANTT_BAR_STYLE));
 		ganttScrollPane = new ScaledScrollPane(gantt, coord, documentFrame, spreadSheet.getRowHeight());
 		ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, this::cancelInitialProjectFit);
@@ -670,9 +669,33 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return currentAnnotationFieldId;
 	}
 	public void setCurrentAnnotationFieldId(String fieldId) {
-		currentAnnotationFieldId = fieldId == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fieldId;
-		if (gantt != null) {
-			gantt.setAnnotationFieldId(currentAnnotationFieldId);
+		Project.GanttAnnotation selected = switch (fieldId) {
+			case ANNOTATION_FIELD_TASK_NAME -> Project.GanttAnnotation.TASK_NAME;
+			case Gantt.ANNOTATION_FIELD_HIDDEN -> Project.GanttAnnotation.HIDDEN;
+			case null, default -> Project.GanttAnnotation.RESOURCE_NAMES;
+		};
+		// An explicitly read-only document still allows local chart formatting.
+		if (!project.isReadOnly()) project.chooseGanttAnnotation(selected);
+		updateAnnotationFieldId(annotationFieldId(selected, ANNOTATION_FIELD_RESOURCE_NAMES));
+	}
+
+	public void refreshAnnotationFromProject() {
+		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), currentAnnotationFieldId));
+	}
+
+	private static String annotationFieldId(Project.GanttAnnotation annotation, String fallback) {
+		return switch (annotation) {
+			case TASK_NAME -> ANNOTATION_FIELD_TASK_NAME;
+			case RESOURCE_NAMES -> ANNOTATION_FIELD_RESOURCE_NAMES;
+			case HIDDEN -> Gantt.ANNOTATION_FIELD_HIDDEN;
+			case null -> fallback == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fallback;
+		};
+	}
+
+	private void updateAnnotationFieldId(String fieldId) {
+		currentAnnotationFieldId = fieldId;
+		if (gantt != null && !java.util.Objects.equals(gantt.getAnnotationFieldId(), fieldId)) {
+			gantt.setAnnotationFieldId(fieldId);
 			gantt.getModel().updateAll(true);
 		}
 		if (documentFrame != null)
@@ -797,21 +820,15 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (ws != null && ws.timescaleMajorLineColor != null) gantt.setTimescaleMajorLineColor(new java.awt.Color(ws.timescaleMajorLineColor.intValue(), true));
 		if (ws != null && ws.timescaleMinorLineColor != null) gantt.setTimescaleMinorLineColor(new java.awt.Color(ws.timescaleMinorLineColor.intValue(), true));
 		if (ws != null && ws.nonWorkingBoundaryColor != null) gantt.setNonWorkingBoundaryColor(new java.awt.Color(ws.nonWorkingBoundaryColor.intValue(), true));
-		setCurrentAnnotationFieldId(ws.annotationFieldId);
+		String workspaceAnnotation = ws.annotationFieldId == null
+			? documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText() : ws.annotationFieldId;
+		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), workspaceAnnotation));
 		applyBarFormat(gantt, ws);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
-		com.microproject.model.task.ProgressLineSettings progressLineSettings = project == null
-			? null : project.getProgressLineSettings();
-		boolean progressLineVisible = progressLineSettings == null
-			? ws.progressLineEnabled
-			: progressLineSettings.showCurrentLine() || progressLineSettings.showRecurringLines();
-		gantt.setProgressLineEnabled(progressLineVisible);
-		if (tracking)
-			trackingProgressLineEnabled = progressLineVisible;
-		else
-			standardProgressLineEnabled = progressLineVisible;
+		if (project == null || project.getProgressLineSettings() == null)
+			setProgressLineEnabled(ws.progressLineEnabled);
 		ganttScrollPane.restoreWorkspace(ws.scrollPane, context);
 		restoreDividerLocation(ws.dividerLocation);
 	}
@@ -819,7 +836,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		Workspace ws = new Workspace();
 		ws.spreadSheet = spreadSheet.createWorkspace(context);
 		ws.scrollPane = ganttScrollPane.createWorkspace(context);
-		ws.progressLineEnabled = gantt.isProgressLineEnabled();
+		ws.progressLineEnabled = gantt.isLegacyProgressLineEnabled();
 		ws.gridLinesVisible = spreadsheetGridVisible;
 		ws.projectStartLineVisible = Boolean.valueOf(gantt.isProjectStartLineVisible());
 		ws.statusDateLineVisible = Boolean.valueOf(gantt.isStatusDateLineVisible());
@@ -1019,9 +1036,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public void setTracking(boolean tracking) {
 		if (gantt != null) {
 			if (this.tracking)
-				trackingProgressLineEnabled = gantt.isProgressLineEnabled();
+				trackingProgressLineEnabled = gantt.isLegacyProgressLineEnabled();
 			else
-				standardProgressLineEnabled = gantt.isProgressLineEnabled();
+				standardProgressLineEnabled = gantt.isLegacyProgressLineEnabled();
 		}
 		this.tracking = tracking;
 		if (gantt != null) {

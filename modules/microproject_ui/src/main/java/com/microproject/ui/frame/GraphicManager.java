@@ -191,6 +191,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.NormalTask;
@@ -5062,6 +5063,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
 					autoRecoveryManager.discard(savedProject);
+					if (getFrameForProject(savedProject) == frame)
+						frame.refreshGanttAnnotationFromProject();
 					recentProjectStore.recordOpened(savedProject.getFileName());
 					if (saveAsRequested) {
 						frame.setId(savedProject.getUniqueId()+""); //$NON-NLS-1$
@@ -5954,7 +5957,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private static void applyGanttAnnotationChoice(GanttView view, JComboBox<GanttAnnotationChoice> choices) {
-		if (choices.getSelectedItem() instanceof GanttAnnotationChoice choice)
+		if (choices.getSelectedItem() instanceof GanttAnnotationChoice choice
+				&& !Objects.equals(view.getCurrentAnnotationFieldId(), choice.fieldId()))
 			view.setCurrentAnnotationFieldId(choice.fieldId());
 	}
 
@@ -6037,26 +6041,23 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void showProgressLinesDialog() {
 		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null || getCurrentFrame() == null || getCurrentFrame().getProject() == null)
+		DocumentFrame owner = getCurrentFrame();
+		Project project = owner == null ? null : owner.getProject();
+		if (!isProgressLineTarget(project, ganttView))
 			return;
-		Project project = getCurrentFrame().getProject();
-		com.microproject.model.task.ProgressLineSettings current = project.getProgressLineSettings();
-		if (current == null)
-			current = new com.microproject.model.task.ProgressLineSettings(ganttView.isProgressLineEnabled(),
-				com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE,
-				false, 1, com.microproject.model.task.ProgressLineSettings.IntervalUnit.WEEK);
+		ProgressLineSettings current = effectiveProgressLineSettings(project, ganttView);
 		MenuManager manager = getMenuManager();
 		JCheckBox showReference = new JCheckBox(manager.getString("ProgressLines.showCurrent"), current.showCurrentLine());
 		JRadioButton statusDate = new JRadioButton(manager.getString("ProgressLines.statusDate"),
-			current.referenceDate() == com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE);
+			current.referenceDate() == ProgressLineSettings.ReferenceDate.STATUS_DATE);
 		JRadioButton currentDate = new JRadioButton(manager.getString("ProgressLines.currentDate"),
-			current.referenceDate() == com.microproject.model.task.ProgressLineSettings.ReferenceDate.CURRENT_DATE);
+			current.referenceDate() == ProgressLineSettings.ReferenceDate.CURRENT_DATE);
 		ButtonGroup referenceDates = new ButtonGroup();
 		referenceDates.add(statusDate);
 		referenceDates.add(currentDate);
 		JCheckBox showRecurring = new JCheckBox(manager.getString("ProgressLines.showRecurring"), current.showRecurringLines());
 		JSpinner interval = new JSpinner(new SpinnerNumberModel(current.recurringInterval(), 1,
-			com.microproject.model.task.ProgressLineSettings.MAX_RECURRING_INTERVAL, 1));
+			ProgressLineSettings.MAX_RECURRING_INTERVAL, 1));
 		JComboBox<String> unit = new JComboBox<>(new String[] { manager.getString("ProgressLines.day"),
 			manager.getString("ProgressLines.week"), manager.getString("ProgressLines.month") });
 		unit.setSelectedIndex(current.recurringIntervalUnit().ordinal());
@@ -6109,53 +6110,88 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		dialog.setAlwaysOnTop(false);
 		if (choice[0] != JOptionPane.OK_OPTION)
 			return;
-		var updated = new com.microproject.model.task.ProgressLineSettings(showReference.isSelected(),
+		var updated = new ProgressLineSettings(showReference.isSelected(),
 			statusDate.isSelected()
-				? com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE
-				: com.microproject.model.task.ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				? ProgressLineSettings.ReferenceDate.STATUS_DATE
+				: ProgressLineSettings.ReferenceDate.CURRENT_DATE,
 			showRecurring.isSelected(), ((Number) interval.getValue()).intValue(),
-			com.microproject.model.task.ProgressLineSettings.IntervalUnit.values()[unit.getSelectedIndex()]);
+			ProgressLineSettings.IntervalUnit.values()[unit.getSelectedIndex()]);
 		applyProgressLineSettings(project, ganttView, updated, true);
 	}
 
-	boolean applyProgressLineSettings(Project project, GanttView ganttView,
-		com.microproject.model.task.ProgressLineSettings updated, boolean postUndo) {
-		if (project == null || ganttView == null || project.isReadOnly())
+	/** The chart popup delegates to the same edit as the ribbon dialog. */
+	public boolean canChangeProgressLineVisibility(Gantt chart) {
+		return progressLineViewFor(chart) != null;
+	}
+
+	public boolean setProgressLineVisibility(Gantt chart, boolean visible) {
+		GanttView view = progressLineViewFor(chart);
+		if (view == null)
 			return false;
-		com.microproject.model.task.ProgressLineSettings previous = project.getProgressLineSettings();
-		com.microproject.model.task.ProgressLineSettings effectivePrevious = previous == null
-			? new com.microproject.model.task.ProgressLineSettings(ganttView.getGantt().isProgressLineEnabled(),
-				com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE,
-				false, 1, com.microproject.model.task.ProgressLineSettings.IntervalUnit.WEEK)
-			: previous;
+		Project project = chart.getProject();
+		return applyProgressLineSettings(project, view,
+			effectiveProgressLineSettings(project, view).withVisibility(visible), true);
+	}
+
+	private GanttView progressLineViewFor(Gantt chart) {
+		DocumentFrame current = getCurrentFrame();
+		if (chart == null || current == null || !(current.getActiveTopView() instanceof GanttView view)
+				|| view.getGantt() != chart || !isProgressLineTarget(chart.getProject(), view))
+			return null;
+		return view;
+	}
+
+	private boolean isProgressLineTarget(Project project, GanttView view) {
+		DocumentFrame current = getCurrentFrame();
+		return project != null && !project.isReadOnly() && current != null && current.getProject() == project
+			&& view != null && current.getActiveTopView() == view && !view.isTaskSheet()
+			&& view.getGantt() != null && view.getGantt().getProject() == project;
+	}
+
+	private static ProgressLineSettings effectiveProgressLineSettings(Project project, GanttView view) {
+		ProgressLineSettings settings = project.getProgressLineSettings();
+		return settings != null ? settings : ProgressLineSettings.defaults().withVisibility(view.isProgressLineEnabled());
+	}
+
+	boolean applyProgressLineSettings(Project project, GanttView ganttView,
+		ProgressLineSettings requested, boolean postUndo) {
+		if (requested == null || !isProgressLineTarget(project, ganttView))
+			return false;
+		ProgressLineSettings previous = project.getProgressLineSettings();
+		ProgressLineSettings effectivePrevious = effectiveProgressLineSettings(project, ganttView);
+		ProgressLineSettings updated = requested.retainingVisibilityFrom(effectivePrevious);
 		if (effectivePrevious.equals(updated))
 			return false;
-		boolean previousEnabled = ganttView.getGantt().isProgressLineEnabled();
 		mutateProgressLineSettings(project, updated);
-		ganttView.getGantt().setProgressLineEnabled(updated.showCurrentLine() || updated.showRecurringLines());
-		ganttView.getGantt().repaint();
+		repaintProgressLines(project, ganttView);
 		if (postUndo && project.getUndoController() != null) {
 			project.getUndoController().getEditSupport().postEdit(new AbstractUndoableEdit() {
 				private static final long serialVersionUID = 1L;
-				private void restore(com.microproject.model.task.ProgressLineSettings settings, boolean enabled) {
+				private void restore(ProgressLineSettings settings) {
 					mutateProgressLineSettings(project, settings);
-					ganttView.getGantt().setProgressLineEnabled(enabled);
-					ganttView.getGantt().repaint();
+					repaintProgressLines(project, ganttView);
 				}
-				@Override public void undo() throws CannotUndoException { super.undo(); restore(previous, previousEnabled); }
-				@Override public void redo() throws CannotRedoException {
-					super.redo(); restore(updated, updated.showCurrentLine() || updated.showRecurringLines());
-				}
+				@Override public void undo() throws CannotUndoException { super.undo(); restore(previous); }
+				@Override public void redo() throws CannotRedoException { super.redo(); restore(updated); }
 				@Override public String getPresentationName() { return "Progress Lines"; }
 			});
 		}
-		getCurrentFrame().refreshUndoButtons();
-		syncGanttViewRibbonState();
+		DocumentFrame current = getCurrentFrame();
+		if (current != null && current.getProject() == project) {
+			current.refreshUndoButtons();
+			syncGanttViewRibbonState();
+		}
 		return true;
 	}
 
+	private static void repaintProgressLines(Project project, GanttView view) {
+		Gantt chart = view.getGantt();
+		if (chart != null && chart.getProject() == project)
+			chart.repaint();
+	}
+
 	private static void mutateProgressLineSettings(Project project,
-		com.microproject.model.task.ProgressLineSettings settings) {
+		ProgressLineSettings settings) {
 		project.runModelMutation(markApplied -> {
 			markApplied.run();
 			project.setProgressLineSettings(settings);
@@ -6623,6 +6659,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.supportsProjectSummaryTaskToggle());
 
 		updateGanttAnnotationRibbonState(ganttActive ? getCurrentFrame().getGanttView() : null);
+		updateSaveActionAvailability(false);
 		getMenuManager().setActionSelected(ACTION_GFMT_CRITICAL_TASKS, ganttActive && getCurrentFrame().getGanttView().isCriticalTasksVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_SLACK, ganttActive && getCurrentFrame().getGanttView().isSlackVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_LATE_TASKS, ganttActive && getCurrentFrame().getGanttView().isLateTasksVisible());
@@ -6646,8 +6683,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	/** Refreshes the visible label commands only for the active chart. */
 	public void refreshGanttAnnotationRibbonState(GanttView changed) {
-		if (changed == getActiveGanttView())
+		if (changed == getActiveGanttView()) {
 			updateGanttAnnotationRibbonState(changed);
+			updateSaveActionAvailability(false);
+		}
 	}
 
 	private void updateGanttAnnotationRibbonState(GanttView view) {
@@ -6702,10 +6741,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return object == null ? "null" : object.getClass().getSimpleName();
 	}
 
-	void refreshSaveStatus(boolean isSaving) {
+	private void updateSaveActionAvailability(boolean isSaving) {
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT, project != null && !isSaving && project.needsSaving());
+		boolean pending = project != null && !project.isReadOnly() && FileHelper.isMpoFile(project.getFileName())
+			&& project.getGanttAnnotationState().pending();
+		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT,
+			project != null && ((!isSaving && project.needsSaving()) || pending));
+	}
+
+	void refreshSaveStatus(boolean isSaving) {
+		updateSaveActionAvailability(isSaving);
 		FrameManager dm=getFrameManager();
 		if (dm!=null) dm.update(); //update project combo; it titles every window as not saving
 		setTitle(isSaving); // so the saving title of the current frame is applied last

@@ -29,6 +29,72 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class GanttAnnotationChooserOwnerTest {
 	@Test
+	void explicitChoiceEnablesSaveOnlyOnItsWritableMpoOwner() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Gantt annotation task")) {
+			try {
+				HeadlessDocumentFixture.onEdt(() -> {
+					var manager = fixture.manager;
+					var owner = fixture.frame;
+					var project = fixture.project;
+					project.setFileName("annotation-owner.mpo");
+					project.markSaved();
+					manager.refreshSaveStatus(false);
+					var save = manager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_SAVE_PROJECT);
+					assertFalse(save.isEnabled());
+					var view = owner.getGanttView();
+					var oldWorkspace = (GanttView.Workspace) view.createWorkspace(
+						com.microproject.workspace.SavableToWorkspace.VIEW);
+					String defaultBefore = manager.getPreferences().getDefaultGanttBarText();
+					try {
+						manager.getPreferences().setDefaultGanttBarText(GanttView.ANNOTATION_FIELD_TASK_NAME);
+						oldWorkspace.setAnnotationFieldId(null);
+						view.restoreWorkspace(oldWorkspace, com.microproject.workspace.SavableToWorkspace.VIEW);
+						assertChoice(view, GanttView.ANNOTATION_FIELD_TASK_NAME);
+						assertNull(project.getGanttAnnotationState().current());
+					} finally {
+						manager.getPreferences().setDefaultGanttBarText(defaultBefore);
+					}
+					Runnable cancel = manager.bindGanttTextStyleChooser(owner, combo -> {
+						combo.setSelectedIndex(2);
+						return JOptionPane.CANCEL_OPTION;
+					});
+					cancel.run();
+					assertFalse(save.isEnabled());
+					assertNull(project.getGanttAnnotationState().current());
+
+					Runnable apply = manager.bindGanttTextStyleChooser(owner, combo -> {
+						combo.setSelectedIndex(2);
+						return JOptionPane.OK_OPTION;
+					});
+					apply.run();
+					assertTrue(save.isEnabled());
+					assertFalse(project.needsSaving());
+					assertTrue(project.getGanttAnnotationState().pending());
+					view.restoreWorkspace(oldWorkspace, com.microproject.workspace.SavableToWorkspace.VIEW);
+					assertChoice(view, Gantt.ANNOTATION_FIELD_HIDDEN);
+					owner.activateTrackingGanttView();
+					assertSame(view, owner.getGanttView());
+					assertChoice(view, Gantt.ANNOTATION_FIELD_HIDDEN);
+
+					Project otherProject = newProject();
+					otherProject.markSaved();
+					var other = manager.addProjectFrame(otherProject);
+					assertSame(other, manager.getCurrentFrame());
+					assertFalse(save.isEnabled(), "another document cannot inherit annotation-pending Save");
+					manager.activateDocumentWindow(owner);
+					assertTrue(save.isEnabled(), "the original pending choice remains saveable");
+					project.restoreGanttAnnotation(Project.GanttAnnotation.RESOURCE_NAMES);
+					owner.refreshGanttAnnotationFromProject();
+					assertFalse(save.isEnabled());
+					assertChoice(view, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
+				});
+			} finally {
+				HeadlessDocumentFixture.onEdt(fixture.manager::cleanUpForWorkspaceRebuild);
+			}
+		}
+	}
+
+	@Test
 	void deferredTextStylesKeepsTheOriginalChartAndRejectsAClosedOwner() throws Exception {
 		try (var fixture = new HeadlessDocumentFixture("First task")) {
 			try {

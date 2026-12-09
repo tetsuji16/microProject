@@ -60,7 +60,7 @@ import com.microproject.ui.view.views.GanttView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.UiServices;
 
-/** Physical chart, ribbon and local workspace parity for #2126. */
+/** Physical chart, ribbon and native workspace parity for #2126. */
 class GanttAnnotationWorkspaceGuiAcceptanceTest {
 	private static final String RESOURCE = GanttView.ANNOTATION_FIELD_RESOURCE_NAMES;
 	private static final String TASK = GanttView.ANNOTATION_FIELD_TASK_NAME;
@@ -164,6 +164,7 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 			!first.isDirty() && !app.manager().getJobQueue().hasExecutingJobs()), "native Save As did not complete");
 		byte[] written = Files.readAllBytes(saved);
 		var writtenTime = Files.getLastModifiedTime(saved);
+		assertEquals(Project.GanttAnnotation.HIDDEN, archivedAnnotation(saved));
 		close(app, first);
 
 		selectTab(app, "FileRibbonTask.title");
@@ -178,9 +179,63 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		GanttView restoredView = onEdt(reloaded::getGanttView);
 		awaitChoice(app, restoredView, HIDDEN);
 		assertTrue(onEdt(() -> restoredView.getGantt().isAnnotationHidden()));
-		close(app, reloaded.getProject());
-		assertArrayEquals(written, Files.readAllBytes(saved), "opening and closing must not rewrite the MPO");
+		assertArrayEquals(written, Files.readAllBytes(saved), "opening must not rewrite the MPO");
 		assertEquals(writtenTime, Files.getLastModifiedTime(saved));
+
+		// The only edit after fresh Open is the chart choice. Exercise the physical Save shortcut.
+		choosePopupLabel(app, restoredView.getGantt(), "Gantt.Popup.annotationTaskNames");
+		awaitChoice(app, restoredView, TASK);
+		assertTrue(onEdt(() -> !reloaded.getProject().needsSaving()));
+		assertTrue(onEdt(() -> reloaded.getProject().getGanttAnnotationState().pending()));
+		UiServices.setFileChooserProvider((save, selected, owner) -> {
+			throw new AssertionError("ordinary Save on a clean existing MPO must not show Save As");
+		});
+		var robot = app.robot();
+		int modifier = System.getProperty("os.name", "").startsWith("Mac") ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		try {
+			robot.keyPress(KeyEvent.VK_S);
+			robot.keyRelease(KeyEvent.VK_S);
+		} finally {
+			robot.keyRelease(modifier);
+		}
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !reloaded.getProject().getGanttAnnotationState().pending()
+			&& !app.manager().getJobQueue().hasExecutingJobs()), "Ctrl+S did not acknowledge the annotation-only MPO save");
+		assertEquals(Project.GanttAnnotation.TASK_NAME, archivedAnnotation(saved));
+		close(app, reloaded.getProject());
+
+		// Copy only the archive, not its same-path per-user workspace, and use the opposite default.
+		Path copyDirectory = Files.createDirectory(saved.resolveSibling("portable-copy"));
+		Path copy = Files.copy(saved, copyDirectory.resolve("copy.mpo"));
+		byte[] portable = Files.readAllBytes(copy);
+		var portableTime = Files.getLastModifiedTime(copy);
+		onEdt(() -> { app.manager().getPreferences().setDefaultGanttBarText(RESOURCE); return null; });
+		UiServices.setFileChooserProvider((save, selected, owner) -> copy.toString());
+		selectTab(app, "FileRibbonTask.title");
+		clickNamed(app, "officeBackstageNav-open");
+		clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			DocumentFrame frame = app.manager().findFrameForProjectFile(copy.toString());
+			return frame != null && frame == app.manager().getCurrentFrame() && !app.manager().getJobQueue().hasExecutingJobs();
+		}), "the portable-only copy did not open");
+		DocumentFrame copied = onEdt(app.manager()::getCurrentFrame);
+		awaitChoice(app, onEdt(copied::getGanttView), TASK);
+		close(app, copied.getProject());
+		assertArrayEquals(portable, Files.readAllBytes(copy), "opening and closing a portable copy must not rewrite it");
+		assertEquals(portableTime, Files.getLastModifiedTime(copy));
+	}
+
+	private static Project.GanttAnnotation archivedAnnotation(Path path) throws Exception {
+		try (var zip = new java.util.zip.ZipFile(path.toFile())) {
+			var settings = zip.getEntry("settings.xml");
+			assertNotNull(settings);
+			try (var in = zip.getInputStream(settings)) {
+				String xml = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				for (var value : Project.GanttAnnotation.values())
+					if (xml.contains("<ganttAnnotation value=\"" + value.name() + "\"/>")) return value;
+			}
+		}
+		return null;
 	}
 
 	private static Project project(String name) {
