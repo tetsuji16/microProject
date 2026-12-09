@@ -20,9 +20,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -33,6 +38,7 @@ import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainServiceTest {
+	private static final long HOUR = 3_600_000L;
 	@Test
 	void analyzeApplyRefreshDiscardStaleGenerations() {
 		CriticalChainService.Generation generations = new CriticalChainService.Generation();
@@ -241,27 +247,140 @@ class CriticalChainServiceTest {
 	@Test
 	void analysisMeasuresEditedTaskFinishBeforeProjectEnvelopeRecalculation() {
 		Fixture fixture = fixture();
-		NormalTask task = task(fixture.project, "scheduled finish");
-		fixture.project.recalculate();
-
-		CriticalChainService service = new CriticalChainService();
-		service.settings(fixture.project).setEnabled(true);
-		service.apply(fixture.project, List.of(fixture.resource));
+		NormalTask task = datedTask(fixture, "2026-08-19", "scheduled finish");
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
 		long baselineFinish = service.findBaseline(fixture.project).projectFinishMillis();
-		long originalDuration = task.getDuration();
-		task.setDuration(originalDuration + CalendarOption.getInstance().getMillisPerDay());
+		task.setDuration(10L * HOUR);
 
 		assertTrue(task.getEnd() > baselineFinish, "the edited task schedule must move beyond the captured finish");
 		assertEquals(baselineFinish, fixture.project.getEnd(), "the project envelope is still awaiting schedule recalculation");
 		long delayedConsumption = service.analysis(fixture.project).projectBuffer().consumedMillis();
-		assertEquals(task.getEnd() - baselineFinish, delayedConsumption,
-			"CCPM status must measure the current task rollup, not the stale project envelope");
-		task.setDuration(originalDuration);
-		long shortenedConsumption = service.analysis(fixture.project).projectBuffer().consumedMillis();
-		assertEquals(Math.max(0L, task.getEnd() - baselineFinish), shortenedConsumption,
-			"CCPM must report the shortened leaf's actual end delta, even before the envelope recalculates");
-		assertTrue(shortenedConsumption < delayedConsumption,
-			"shortening the leaf schedule must reduce its consumed buffer even before envelope recalculation");
+		assertEquals(2L * HOUR, delayedConsumption,
+			"CCPM status must measure the edited leaf's calendar delay, not the stale project envelope");
+
+		task.setDuration(7L * HOUR);
+		assertTrue(task.getEnd() < baselineFinish);
+		assertEquals(0L, service.analysis(fixture.project).projectBuffer().consumedMillis(),
+			"a current finish earlier than the captured finish consumes no buffer");
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+		"2026-08-19, 2026-08-20, none",
+		"2026-08-21, 2026-08-24, none",
+		"2026-08-21, 2026-08-25, 2026-08-24",
+		"2026-10-30, 2026-11-02, none"
+	})
+	void projectBufferUsesWorkingTimeAcrossNightsWeekendsHolidaysAndHostDst(
+		String startDay, String finishDay, String holiday) {
+		Fixture fixture = fixture();
+		if (!"none".equals(holiday)) {
+			WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+			WorkDay exception = new WorkDay(projectTime(holiday, "00:00"));
+			exception.getWorkingHours().setNonWorking();
+			calendar.addOrReplaceException(exception);
+			fixture.project.setWorkCalendar(calendar);
+		}
+		NormalTask task = datedTask(fixture, startDay, "working-time buffer");
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+		var baseline = service.findBaseline(fixture.project);
+		assertEquals(projectTime(startDay, "17:00"), baseline.projectFinishMillis());
+		assertEquals(8L * HOUR, baseline.projectBufferMillis());
+
+		var history = fixture.project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class,
+			CriticalChainBufferHistory::new);
+		history.add(new CriticalChainBufferHistory.Point(Instant.parse("2026-08-01T09:00:00Z"),
+			"planner", "Planner", 25D, 30D, "GREEN", "old snapshot"));
+		history.recordRetraction(new CriticalChainBufferHistory.Retraction(UUID.randomUUID(),
+			Instant.parse("2026-08-01T08:00:00Z"), "planner", "Planner", "historical correction"));
+		var points = List.copyOf(history.points());
+		var retractions = List.copyOf(history.retractions());
+
+		task.setDuration(10L * HOUR);
+		assertEquals(projectTime(finishDay, "10:00"), task.getEnd());
+		assertTrue(task.getEnd() - baseline.projectFinishMillis() > 2L * HOUR);
+
+		var buffer = service.analysis(fixture.project).projectBuffer();
+		assertEquals(8L * HOUR, buffer.plannedMillis());
+		assertEquals(2L * HOUR, buffer.consumedMillis());
+		assertEquals(6L * HOUR, buffer.remainingMillis());
+		assertEquals(0.25D, buffer.consumptionRatio());
+		assertEquals(CriticalChainService.BufferStatus.GREEN, buffer.status());
+		var pending = service.prepareAnalysis(fixture.project);
+		assertEquals(buffer, service.finishAnalysis(pending, pending.work().compute()).projectBuffer(),
+			"the background status calculation must use the same project clock");
+		assertSame(baseline, service.findBaseline(fixture.project));
+		assertSame(history, fixture.project.findTransientDocumentState(CriticalChainBufferHistory.class));
+		assertEquals(points, history.points());
+		assertEquals(retractions, history.retractions());
+	}
+
+	@Test
+	void projectBufferUsesProjectCalendarEvenWhenTheLatestTaskWorksAfterHours() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask task = datedTask(fixture, "2026-08-21", "late shift");
+		WorkingCalendar lateShift = WorkingCalendar.getStandardBasedInstance();
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(20));
+		WorkDay day = new WorkDay();
+		day.setWorkingHours(hours);
+		lateShift.setWeekDays(day);
+		task.setWorkCalendar(lateShift);
+		task.setDuration(9L * HOUR);
+		fixture.project.recalculate();
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+		assertEquals(projectTime("2026-08-21", "17:00"), service.findBaseline(fixture.project).projectFinishMillis());
+
+		task.setDuration(10L * HOUR);
+		assertEquals(projectTime("2026-08-21", "18:00"), task.getEnd());
+		assertEquals(HOUR, task.getEffectiveWorkCalendar().compare(task.getEnd(),
+			service.findBaseline(fixture.project).projectFinishMillis(), false), "the task works during the new hour");
+		var buffer = service.analysis(fixture.project).projectBuffer();
+		assertEquals(0L, buffer.consumedMillis(), "the project clock has no working time in that hour");
+		assertEquals(buffer.plannedMillis(), buffer.remainingMillis());
+	}
+
+	@Test
+	void missingBaselineFinishLeavesStatusUnavailableButCanBeRepairedByApply() {
+		Fixture fixture = fixture();
+		NormalTask task = datedTask(fixture, "2026-08-21", "dated task");
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+		var baseline = service.findBaseline(fixture.project);
+		var missingFinish = new CriticalChainService.Baseline(0L, 4L * HOUR,
+			baseline.bufferFraction(), baseline.criticalTaskIds(), baseline.feedingTaskStartMillis(),
+			baseline.feedingBufferMillis(), baseline.allResources(), baseline.resourceIds());
+		var pending = service.prepareAnalysis(fixture.project);
+		var work = pending.work().compute();
+		service.restoreBaseline(fixture.project, missingFinish);
+		var history = fixture.project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class,
+			CriticalChainBufferHistory::new);
+		history.add(new CriticalChainBufferHistory.Point(Instant.parse("2026-08-01T09:00:00Z"),
+			"planner", "Planner", 25D, 30D, "GREEN", "old snapshot"));
+		history.recordRetraction(new CriticalChainBufferHistory.Retraction(UUID.randomUUID(),
+			Instant.parse("2026-08-01T08:00:00Z"), "planner", "Planner", "historical correction"));
+		var points = List.copyOf(history.points());
+		var retractions = List.copyOf(history.retractions());
+		fixture.project.setGroupDirty(false);
+		fixture.project.getUndoController().discardAllEdits();
+
+		assertNull(service.analysis(fixture.project), "a status read must not report a fabricated percentage");
+		assertNull(service.prepareAnalysis(fixture.project));
+		assertNull(service.finishAnalysis(pending, work), "an earlier background update cannot publish over invalid status");
+		var proposal = service.preview(fixture.project, List.of(fixture.resource), service.findSettings(fixture.project));
+		assertEquals(8L * HOUR, proposal.projectBuffer().plannedMillis(), "preview must ignore the old invalid project's 4h budget");
+		assertEquals(0L, proposal.projectBuffer().consumedMillis(), "the proposed fresh baseline has no measured consumption");
+		assertSame(missingFinish, service.findBaseline(fixture.project));
+		assertFalse(fixture.project.isGroupDirty());
+		assertFalse(fixture.project.getUndoController().canUndo());
+		assertEquals(points, history.points());
+		assertEquals(retractions, history.retractions());
+
+		service.apply(fixture.project, List.of(fixture.resource), service.findSettings(fixture.project));
+		assertEquals(task.getEnd(), service.findBaseline(fixture.project).projectFinishMillis());
+		assertEquals(8L * HOUR, service.analysis(fixture.project).projectBuffer().plannedMillis());
+		assertSame(history, fixture.project.findTransientDocumentState(CriticalChainBufferHistory.class));
+		assertEquals(points, history.points(), "reapplying must not require deleting old observations");
+		assertEquals(retractions, history.retractions(), "reapplying must not erase archived retractions");
 	}
 
 	@Test
@@ -535,6 +654,31 @@ class CriticalChainServiceTest {
 		task.getCurrentSchedule().setStart(project.getStart());
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
 		return task;
+	}
+
+	private NormalTask datedTask(Fixture fixture, String day, String name) {
+		long start = projectTime(day, "08:00");
+		fixture.project.setStart(start);
+		fixture.project.setStartConstraint(start);
+		NormalTask task = (NormalTask) fixture.project.createLocalTaskNode(null).getImpl();
+		task.setName(name);
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(8L * HOUR);
+		fixture.project.recalculate();
+		return task;
+	}
+
+	private static long projectTime(String day, String time) {
+		// The scheduler represents project-clock fields on a UTC-backed axis.
+		return Instant.parse(day + "T" + time + ":00Z").toEpochMilli();
+	}
+
+	private static CriticalChainService applyWithFullDurationBuffer(Fixture fixture) {
+		CriticalChainService service = new CriticalChainService();
+		service.settings(fixture.project).setEnabled(true);
+		service.settings(fixture.project).setBufferFraction(1D);
+		service.apply(fixture.project, List.of(fixture.resource));
+		return service;
 	}
 
 	private static byte[] serialize(Project project) throws Exception {

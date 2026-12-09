@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import java.awt.Point;
+
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.GraphZone;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -57,7 +59,7 @@ public class GanttUI extends GraphUI{
 
 
     public double getBarY(int row){
-		return ((Gantt)graph).getRowHeights().yOf(row)+config.getGanttBarYOffset();
+		return ((Gantt)graph).getRowHeights().contentYOf(row)+config.getGanttBarYOffset();
     }
 
 	public GraphZone getNodeAt(double x,double y){
@@ -88,6 +90,49 @@ public class GanttUI extends GraphUI{
 
 
     }
+
+	/**
+	 * A short zero-progress bar can have its apparent center claimed by the
+	 * existing progress hit box. Find an addressable upper-edge link target
+	 * on that exact displayed bar, without changing either hit region.
+	 */
+	Point compactBarLinkMarkerAt(Point pointer, GraphZone hoveredZone) {
+		if (hoveredZone == null || getInteractor().isReadOnly() || getInteractor().isSplitMode()
+				|| !(hoveredZone.getObject() instanceof GraphicNode node)
+				|| !(node.getNode().getImpl() instanceof Task task)
+				|| task.isMilestone() || task.isWbsParent() || task.isInSubproject()
+				|| task.isReadOnly() || !node.isLinkable() || node.getIntervalCount() != 1
+				|| node.getCompleted() != node.getStart()) return null;
+		CoordinatesConverter coord = getCoord();
+		double startX = coord.toX(node.getStart());
+		double endX = CoordinatesConverter.adaptSmallBarEndX(startX, coord.toX(node.getEnd()), node, config);
+		int centerX = (int) Math.round((startX + endX) / 2.0d);
+		// Leave enough painted body to mark three independently visible pixels.
+		// Use the same forward hit tolerance as the zero-progress drag.
+		if (centerX - 1 < startX || centerX + 1 >= endX
+				|| pointer.x < startX || pointer.x >= endX
+				|| coord.toTime(centerX) > node.getStart() + coord.toDuration(config.getSelectionProgress1())) return null;
+		int row = getRowAt(pointer.y);
+		double top = getBarY(row) + node.getGanttShapeOffset();
+		double centerY = top + node.getGanttShapeHeight() / 2.0d;
+		if (!matchesNodeZone(centerX, (int) Math.round(centerY), node, PROGRESS_BAR_ZONE_ID)) return null;
+		int firstY = (int) Math.ceil(top);
+		// Prefer a pixel just inside the upper edge; never point to the
+		// progress-line halo, a neighbouring bar, or outside the viewport.
+		for (int y = firstY + 1; y < centerY; y++) {
+			if (!((Gantt) graph).getVisibleRect().contains(centerX - 1, y, 3, 1)) continue;
+			if (matchesNodeZone(centerX - 1, y, node, 0)
+					&& matchesNodeZone(centerX, y, node, 0) && matchesNodeZone(centerX + 1, y, node, 0)) {
+				return new Point(centerX, y);
+			}
+		}
+		return null;
+	}
+
+	private boolean matchesNodeZone(int x, int y, GraphicNode node, int zoneId) {
+		GraphZone hit = getNodeAt(x, y);
+		return hit != null && hit.getObject() == node && hit.getZoneId() == zoneId;
+	}
 
 	/**
 	 * Returns the task represented by a visible Gantt row without requiring the

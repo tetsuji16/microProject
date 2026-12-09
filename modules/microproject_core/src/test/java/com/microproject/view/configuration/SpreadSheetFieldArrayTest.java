@@ -124,4 +124,37 @@ class SpreadSheetFieldArrayTest {
         assertIterableEquals(java.util.List.of(true, true, true, true), fields.getHeaderWraps());
         assertTrue(fields.isHeaderWrap(99));
     }
+
+    @Test
+    void bodyWrapStartsOffAndFollowsTheFieldThroughLayoutChanges() {
+        SpreadSheetFieldArray fields = new SpreadSheetFieldArray();
+        Field hiddenId = new Field();
+        Field name = new Field();
+        Field duration = new Field();
+        fields.add(hiddenId);
+        fields.add(name);
+        fields.add(duration);
+        assertFalse(fields.isCellWrap(1));
+        assertFalse(fields.isCellWrap(-1));
+        fields.withCellWrap(1, true);
+        assertTrue(fields.isCellWrap(1));
+        assertTrue(fields.isHeaderWrap(1));
+
+        SpreadSheetFieldArray copy = fields.clone();
+        copy.withCellWrap(1, false);
+        assertTrue(fields.isCellWrap(1));
+        assertFalse(copy.isCellWrap(1));
+
+        fields.insertField(1, new Field());
+        assertFalse(fields.isCellWrap(1));
+        assertTrue(fields.isCellWrap(2));
+        fields.move(2, 3);
+        assertEquals(name, fields.get(3));
+        assertTrue(fields.isCellWrap(3));
+        fields.removeField(2);
+        assertTrue(fields.isCellWrap(2));
+        fields.removeField(2);
+        assertTrue(java.util.stream.IntStream.range(0, fields.size()).noneMatch(fields::isCellWrap));
+    }
+
 }

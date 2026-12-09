@@ -29,6 +29,7 @@ import com.microproject.datatype.Duration;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.Rate;
 import com.microproject.interval.ValueObjectForInterval;
+import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
@@ -50,6 +51,12 @@ public class MpxResourceConverter {
 			: state.getMpxProjectFile().getProjectProperties());
 		// Parse and validate interval and scalar availability before changing any target fields.
 		MpxResourceAvailabilityConverter.from(mpxResource, resource.getAvailabilityTable());
+		boolean material = state.isNativeMpoSnapshot() && mpxResource.getType() == org.mpxj.ResourceType.MATERIAL;
+		if (material) {
+			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.MATERIAL);
+			if (mpxResource.getMaterialLabel() != null)
+				resource.setMaterialLabel(mpxResource.getMaterialLabel());
+		}
 		if (mpxResource.getName() != null)
 			resource.setName(mpxResource.getName());
 		if (mpxResource.getNotes() != null)
@@ -67,7 +74,12 @@ public class MpxResourceConverter {
 			resource.setUniqueId(mpxResource.getUniqueID().longValue());
 		if (mpxResource.getAccrueAt() != null)
 			resource.setAccrueAt(mpxResource.getAccrueAt().getValue());
-		for (int tableIndex = 0; tableIndex < org.mpxj.CostRateTable.MAX_TABLES; tableIndex++) {
+		Integer mpxResourceUid = mpxResource.getUniqueID();
+		Long resourceUid = mpxResourceUid == null ? null : Long.valueOf(mpxResourceUid.longValue());
+		var materialRates = state.getRawMpoMaterialRates(resourceUid);
+		if (material) {
+			importMpoMaterialRateRows(resource, materialRates);
+		} else for (int tableIndex = 0; tableIndex < org.mpxj.CostRateTable.MAX_TABLES; tableIndex++) {
 			// MPXJ and the domain both number tables A-E as 0-4.
 			org.mpxj.CostRateTable sourceTable = mpxResource.getCostRateTable(tableIndex);
 			if (sourceTable == null || sourceTable.isEmpty()) continue;
@@ -100,14 +112,16 @@ public class MpxResourceConverter {
 		// MSPDI represents table A's current value as Resource scalar fields. MPXJ's
 		// reader ignores those scalar defaults when a Rates collection is present,
 		// so prefer the values captured by MspImporter from the source XML.
-		Integer sourceUniqueId = mpxResource.getUniqueID();
-		MpxImportState.RawMspdiResourceRates rawRates = state.getRawMspdiResourceRates(
-			sourceUniqueId == null ? null : Long.valueOf(sourceUniqueId.longValue()));
-		if (rawRates != null) {
-			if (rawRates.standardRate() != null) resource.setStandardRate(rawRates.standardRate());
-			if (rawRates.overtimeRate() != null) resource.setOvertimeRate(rawRates.overtimeRate());
+		MpxImportState.RawMspdiResourceRates rawRates = state.getRawMspdiResourceRates(resourceUid);
+		// Dated table A rows are native material data; the scalar is only a fallback when A has no rows.
+		boolean explicitMaterialTableA = material && materialRates.stream().anyMatch(row -> row.table() == 0);
+		if (rawRates != null && !explicitMaterialTableA) {
+			if (rawRates.standardRate() != null)
+				resource.setStandardRate(material ? validateNativeMaterialScalar(rawRates.standardRate(), false) : rawRates.standardRate());
+			if (rawRates.overtimeRate() != null)
+				resource.setOvertimeRate(material ? validateNativeMaterialScalar(rawRates.overtimeRate(), true) : rawRates.overtimeRate());
 			if (rawRates.costPerUse() != null) resource.setCostPerUse(rawRates.costPerUse().doubleValue());
-		} else {
+		} else if (!material) {
 			if (mpxResource.getStandardRate() != null)
 				resource.setStandardRate(fromMpxRate(mpxResource.getStandardRate(), defaults));
 			if (mpxResource.getOvertimeRate() != null)
@@ -135,9 +149,36 @@ public class MpxResourceConverter {
 			com.microproject.exchange.serialize.CustomFieldsMapper.getInstance().resourceMaps, defaults);
 	}
 
+	private static void importMpoMaterialRateRows(Resource resource, java.util.List<MpxImportState.RawMpoMaterialRate> rows) {
+		var explicitEnds = new java.util.IdentityHashMap<CostRate, Long>();
+		for (MpxImportState.RawMpoMaterialRate row : rows) {
+			var table = resource.getCostRateTable(row.table());
+			CostRate entry;
+			if (row.effectiveStart() == null) entry = (CostRate) table.getList().getFirst();
+			else {
+				try { entry = (CostRate) table.newValueObject(row.effectiveStart()); }
+				catch (InvalidValueObjectForIntervalException invalid) {
+					throw new IllegalArgumentException("Invalid native material rate effective date", invalid);
+				}
+			}
+			entry.setStandardRate(new Rate(row.standardRate(), com.microproject.datatype.TimeUnit.NON_TEMPORAL));
+			entry.setOvertimeRate(new Rate(0D, com.microproject.datatype.TimeUnit.NON_TEMPORAL));
+			entry.setCostPerUse(row.costPerUse());
+			if (row.effectiveEnd() != null) explicitEnds.put(entry, row.effectiveEnd());
+		}
+		// New entries split the preceding interval; preserve the explicit end after all starts exist.
+		explicitEnds.forEach(CostRate::setEnd);
+	}
+
 	private static Rate fromMpxRate(org.mpxj.Rate rate, DurationDefaults defaults) {
 		if (rate == null) return new Rate();
 		int unit = MpxUtils.toProjectTimeUnit(rate.getUnits());
 		return new Rate(rate.getAmount() / Duration.timeUnitFactor(unit, defaults), unit);
+	}
+
+	private static Rate validateNativeMaterialScalar(Rate rate, boolean overtime) {
+		if (!Double.isFinite(rate.getValue()) || rate.getValue() != 0D && (overtime || !rate.isNonTemporal()))
+			throw new IllegalArgumentException("Unsupported MPO material scalar rate");
+		return new Rate(rate.getValue(), com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 	}
 }

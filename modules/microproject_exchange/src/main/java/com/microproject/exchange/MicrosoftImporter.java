@@ -73,7 +73,6 @@ import com.microproject.util.Environment;
 
 import org.mpxj.writer.ProjectWriter;
 import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
-import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 import java.util.logging.Logger;
 /**
  * This class is based on the project mpxj http://www.tapsterrock.com/mpxj/
@@ -93,6 +92,7 @@ public class MicrosoftImporter extends FileImporter {
 	private JobRunnable jobRunnable = null;
 	private boolean importTaskWorkSplits = true;
 	private boolean embeddedMpoSnapshot;
+	private MspImporter embeddedSnapshotImporter;
 
 	public void setImportTaskWorkSplits(boolean importTaskWorkSplits) {
 		this.importTaskWorkSplits = importTaskWorkSplits;
@@ -102,10 +102,21 @@ public class MicrosoftImporter extends FileImporter {
 		embeddedMpoSnapshot = true;
 	}
 
+	/** Completes native-only hydration after the archive has restored the effective schedules. */
+	void restoreNativeAssignmentSchedules() {
+		MspImporter importer = embeddedSnapshotImporter;
+		embeddedSnapshotImporter = null;
+		if (importer != null) {
+			importer.restoreNativeImplicitActuals();
+			importer.restoreNativeFixedMaterialBounds();
+		}
+	}
+
 	private MspImporter createMspImporter() {
 		MspImporter importer = new MspImporter();
 		importer.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
 		importer.setImportMspdiUnassignedWork(!embeddedMpoSnapshot);
+		importer.setNativeMpoSnapshot(embeddedMpoSnapshot);
 		return importer;
 	}
 
@@ -198,37 +209,42 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	private void parseInput(InputStream in, String extension) throws Exception {
+		beginParse();
+		MspImporter importer = createMspImporter();
+		Project parsed = importFromStream(importer, in, extension);
+		finishParse(importer, parsed, embeddedMpoSnapshot);
+	}
+
+	private void beginParse() {
 		logger.info("MicrosoftImporter.parse()");
-
 		Environment.setImporting(true); // will avoid certain popups
-		
+		plProject = null;
+		embeddedSnapshotImporter = null;
 		setProgress(0.1f);
-		
-		
-		MspImporter plImporter = createMspImporter();
-		if ("xlsx".equalsIgnoreCase(extension)) {
-			byte[] data;
-			try (InputStream source = in) {
-				data = BoundedInput.readXlsxImport(source);
-			}
-			Project nativeProject = MicroProjectXlsxReader.readMicroProjectProject(new java.io.ByteArrayInputStream(data));
-			if (nativeProject != null) {
-				project = nativeProject;
-				plProject = null;
-				setProgress(1f);
-				return;
-			}
-			in = new java.io.ByteArrayInputStream(data);
-		}
-		plProject=plImporter.importProject(in, extension,
-			(progress, label) -> setProgress(progress * 0.1f));
-		requireImportedProject();
-		logger.info(plProject.toString());
+	}
 
+	private Project importFromStream(MspImporter importer, InputStream in, String extension) throws Exception {
+		MspImporter.ProgressClosure progress = (value, label) -> setProgress(value * 0.1f);
+		return "xlsx".equalsIgnoreCase(extension)
+			? importer.importWorkbook(in, progress)
+			: importer.importProject(in, extension, progress);
+	}
+
+	private void finishParse(MspImporter importer, Project parsed, boolean rememberEmbeddedSnapshot) throws Exception {
+		if (importer.hasNativeXlsxProject()) {
+			project = parsed;
+			setProgress(1f);
+			return;
+		}
+		plProject = parsed;
+		requireImportedProject();
+		if (rememberEmbeddedSnapshot)
+			embeddedSnapshotImporter = importer;
+		logger.info(plProject.toString());
 		setProgress(0.2f);
 		setProgress(1f);
-
 	}
+
 	private void requireImportedProject() throws Exception {
 		if (plProject == null) {
 			String errorText = (errorDescription == null) ? Messages.getString("Message.ImportError") : errorDescription; //$NON-NLS-1$
@@ -249,43 +265,20 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	private void parseFile() throws Exception {
-		logger.info("MicrosoftImporter.parse()");
-
-		Environment.setImporting(true); // will avoid certain popups
-		
-		setProgress(0.1f);
-		
-		
-		MspImporter plImporter = createMspImporter();
-		MspImporter.ProgressClosure progress =
-			(value, label) -> setProgress(value * 0.1f);
-		if (fileInputStream == null && "xlsx".equals(getFileExtension())) {
-			byte[] data;
-			try (InputStream input = Files.newInputStream(Path.of(fileName))) {
-				data = BoundedInput.readXlsxImport(input);
-			}
-			Project nativeProject = MicroProjectXlsxReader.readMicroProjectProject(
-				new java.io.ByteArrayInputStream(data));
-			if (nativeProject != null) {
-				project = nativeProject;
-				plProject = null;
-				setProgress(1f);
-				return;
-			}
-			plProject = plImporter.importProject(new java.io.ByteArrayInputStream(data),
-				getFileExtension(), progress);
-		} else if (fileInputStream == null) {
-			plProject=plImporter.importProject(fileName, progress);
+		beginParse();
+		MspImporter importer = createMspImporter();
+		String extension = getFileExtension();
+		Project parsed;
+		if (fileInputStream != null) {
+			parsed = importFromStream(importer, fileInputStream, extension);
+		} else if ("xlsx".equalsIgnoreCase(extension)) {
+			// Open the given path without trimming it. The shared importer owns
+			// the supplied stream for the duration of the read.
+			parsed = importFromStream(importer, Files.newInputStream(Path.of(fileName)), extension);
 		} else {
-			plProject=plImporter.importProject(fileInputStream, getFileExtension(), progress);
+			parsed = importer.importProject(fileName, (value, label) -> setProgress(value * 0.1f));
 		}
-
-		requireImportedProject();
-		logger.info(plProject.toString());
-
-		setProgress(0.2f);
-		setProgress(1f);
-
+		finishParse(importer, parsed, false);
 	}
 
 	/**

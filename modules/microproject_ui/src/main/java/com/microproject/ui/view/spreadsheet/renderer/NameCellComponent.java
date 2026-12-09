@@ -249,12 +249,13 @@ public class NameCellComponent extends JPanel {
 			return editorComponent;
 		}else{
 			if (rendererComponent==null){
-				JComponent textComponent=new JLabel();
+				JComponent textComponent=new WrappedCellLabel();
 				rendererComponent=new NameCellComponent(textComponent);
 				savedRendererFont=FlatUiSupport.uiFont();
 				textComponent.setBorder(null);
 				rendererComponent.init();
 			}else rendererComponent.setFont(savedRendererFont);
+			((WrappedCellLabel) rendererComponent.getTextComponent()).setWrapping(false);
 			return rendererComponent;
 
 		}
@@ -268,8 +269,7 @@ public class NameCellComponent extends JPanel {
 //		CellUtility.setAppearance(table, value, isSelected, hasFocus, row,
 //				column, textComponent);
 		component.setOffline(false);
-		CellUtility.setAppearance(table, value, isSelected, hasFocus, row,
-				column, component);
+		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
 		// row-grid overlay is applied centrally in CellUtility.setAppearance (issue #349)
 		CommonSpreadSheetModel model = (CommonSpreadSheetModel) table.getModel();
 		component.setupNode(model, model.getNode(row), value, isSelected);
@@ -277,8 +277,17 @@ public class NameCellComponent extends JPanel {
 		return component;
 	}
 
+	// Print workers never configure the reusable on-screen Name renderer, or another worker's label.
+	private static final ThreadLocal<NameCellComponent> PRINT_RENDERER = ThreadLocal.withInitial(() -> {
+		NameCellComponent component = new NameCellComponent(new WrappedCellLabel());
+		component.init();
+		return component;
+	});
+
 	public static Component getComponent(Object value, GraphicNode node, SpreadSheetParams params){
-		NameCellComponent component = getUninitializedComponent(false);
+		NameCellComponent component = PRINT_RENDERER.get();
+		component.setFont(FlatUiSupport.uiFont());
+		((WrappedCellLabel)component.getTextComponent()).setWrapping(false);
 		CellFormat format=params.getFieldArray().getCellStyle().getCellFormat(node);
 		component.getTextComponent().setBorder(null);
 		component.setOffline(true);
@@ -303,9 +312,22 @@ public class NameCellComponent extends JPanel {
 
 
 
+	/** Same indent and icon width as the live BoxLayout, used by deterministic text measurement. */
+	int wrappedTextOffset() {
+		var insets = getInsets();
+		return insets.left + insets.right + filler.getPreferredSize().width + iconLabel.getPreferredSize().width;
+	}
+
 	public void doLayout() {
 		super.doLayout();
-		if (offline){
+		if (textComponent instanceof WrappedCellLabel label && label.isWrapping()) {
+			// BoxLayout generally gives the name its unconstrained one-line preferred width
+			// in a transient JTable renderer. Give wrapping exactly the remaining cell area.
+			var insets = getInsets();
+			int textStart = wrappedTextOffset() - insets.right;
+			label.setBounds(textStart, insets.top, Math.max(0, getWidth() - textStart - insets.right),
+					Math.max(0, getHeight() - insets.top - insets.bottom));
+		} else if (offline){
 			textComponent.setSize(getWidth()-textComponent.getX(), textComponent.getHeight());
 		}
 	}

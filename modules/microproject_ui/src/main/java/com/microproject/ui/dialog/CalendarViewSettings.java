@@ -57,6 +57,7 @@ public final class CalendarViewSettings implements ViewSettingsState {
 	private boolean fitAsManyTasksAsPossible;
 	private boolean automaticLayout = true;
 	private boolean taskListVisible;
+	private boolean gridlinesVisible = true;
 
 	/** Bar colour (RGB) for a task type, or null for the theme colour. */
 	public Integer getBarColor(BarType type) { return barColors.get(type); }
@@ -80,6 +81,13 @@ public final class CalendarViewSettings implements ViewSettingsState {
 	public boolean isTaskListVisible() { return taskListVisible; }
 	public void setTaskListVisible(boolean value) { taskListVisible = value; }
 
+	public boolean isGridlinesVisible() { return gridlinesVisible; }
+	public void setGridlinesVisible(boolean value) { gridlinesVisible = value; }
+
+	/** An empty Calendar snapshot explicitly restores its defaults, including visible gridlines. */
+	@Override
+	public boolean restoresEmptyWorkspaceSettings() { return true; }
+
 	@Override
 	public String saveSettings() {
 		Properties p = new Properties();
@@ -87,6 +95,7 @@ public final class CalendarViewSettings implements ViewSettingsState {
 		if (fitAsManyTasksAsPossible) p.setProperty("fitMany", "true");
 		if (!automaticLayout) p.setProperty("automaticLayout", "false");
 		if (taskListVisible) p.setProperty("taskListVisible", "true");
+		if (!gridlinesVisible) p.setProperty("gridlinesVisible", "false");
 		for (Map.Entry<BarType, Integer> entry : barColors.entrySet())
 			p.setProperty("bar." + entry.getKey().name(), Integer.toString(entry.getValue()));
 		for (Map.Entry<TextItem, TextStyle> entry : textStyles.entrySet())
@@ -107,6 +116,8 @@ public final class CalendarViewSettings implements ViewSettingsState {
 		fitAsManyTasksAsPossible = Codec.bool(p, "fitMany", false);
 		automaticLayout = Codec.bool(p, "automaticLayout", true);
 		taskListVisible = Codec.bool(p, "taskListVisible", false);
+		// The stored opt-out is exact; missing or malformed legacy values stay visible.
+		gridlinesVisible = !"false".equals(p.getProperty("gridlinesVisible"));
 		for (BarType type : BarType.values()) {
 			String value = p.getProperty("bar." + type.name());
 			if (value == null) continue;

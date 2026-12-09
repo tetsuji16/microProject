@@ -930,14 +930,25 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Task &gt; Schedule 0/25/50/75/100% Complete on the selected editable tasks. */
 	private RibbonCommandResult applyPercentComplete(CommandId command, double fraction) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "set percent complete");
+		EditableTaskTargets targets = resolveEditableTaskTargets(command, null);
 		if (targets.rejection() != null) return targets.rejection();
+		if (!com.microproject.model.task.TaskProgressService.canApplyFixedPercent(project, targets.tasks(), fraction))
+			return fixedPercentUnavailable(command, targets);
+		List<Task> changes = com.microproject.model.task.TaskProgressService.fixedPercentChanges(targets.tasks(), fraction);
+		if (!changes.isEmpty() && !CollaborationHelper.tryLockNodes(project, changes, this, "set percent complete"))
+			return rejectedWithSelection(command, LOCK_DENIED_REASON, targets.selectedIds());
 		var result = new com.microproject.model.task.TaskProgressService().setPercentComplete(project, targets.tasks(), fraction);
+		if (result.unsupportedSelection()) return fixedPercentUnavailable(command, targets);
 		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
 		restoreTaskRows(targets.nodes());
-		List<Long> affectedTaskIds = targets.tasks().stream().map(Task::getUniqueId).toList();
-		return (result.changedCount() > 0 ? RibbonCommandResult.changed(command.actionId(), affectedTaskIds)
-				: RibbonCommandResult.noChange(command.actionId(), affectedTaskIds)).withActiveView("task");
+		return new RibbonCommandResult(command.actionId(), result.changedCount() > 0
+			? RibbonCommandResult.Status.CHANGED : RibbonCommandResult.Status.NO_CHANGE,
+			"", targets.selectedIds(), result.affectedTaskIds(), "task");
+	}
+
+	private RibbonCommandResult fixedPercentUnavailable(CommandId command, EditableTaskTargets targets) {
+		if (statusBar != null) showStatusMessage(UsabilityStrings.text("progress.fixedPercentUnavailable"));
+		return rejectedWithSelection(command, "protected-or-unsupported-progress", targets.selectedIds());
 	}
 
 	/**
@@ -1800,6 +1811,12 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 
+	void refreshWrappedRowGeometry() {
+		for (BaseView view : new BaseView[] { ganttView, taskUsageDetailView, resourceView, resourceUsageDetailView }) {
+			if (view != null && view.getSpreadSheet() != null) view.getSpreadSheet().refreshWrappedRowGeometry();
+		}
+	}
+
 	public GanttView getGanttView() {
 		if (ganttView == null) {
 			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());
@@ -1820,6 +1837,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageDetailView.init(getTaskNodeModelCache(), true, coord,
 					false,  ACTION_TASK_USAGE_DETAIL,addTransformerInitializationClosure());
+			taskUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageDetailView);
 		}
 		return taskUsageDetailView;
@@ -1831,6 +1849,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageDetailView.init(getResourceNodeModelCache(), false,
 					coord, false, ACTION_RESOURCE_USAGE_DETAIL,addTransformerInitializationClosure());
+			resourceUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageDetailView);
 		}
 		return resourceUsageDetailView;
@@ -1900,7 +1919,12 @@ public class DocumentFrame extends NamedFrame implements
 		if (resourceView == null) {
 			resourceView = new ResourceView(getResourceNodeModelCache(),
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
+			resourceView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceView);
+			resourceView.getSpreadSheet().bindCellWrap(project,
+					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
+			SpreadSheet sheet = resourceView.getSpreadSheet();
+			sheet.setWrapCommandUpdate(() -> graphicManager.refreshColumnWrapRibbonState(sheet));
 		}
 		return resourceView;
 	}
@@ -2000,6 +2024,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			taskUsageView.init(getTaskNodeModelCache(), true, coord, true,
 					ACTION_TASK_USAGE,addTransformerInitializationClosure());
+			taskUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(taskUsageView);
 		}
 		return taskUsageView;
@@ -2011,6 +2036,7 @@ public class DocumentFrame extends NamedFrame implements
 					.getMenuManager(),mainView.getSynchronizer());
 			resourceUsageView.init(getResourceNodeModelCache(), false, coord,
 					true, ACTION_RESOURCE_USAGE,addTransformerInitializationClosure());
+			resourceUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceUsageView);
 		}
 		return resourceUsageView;
@@ -2882,8 +2908,7 @@ public class DocumentFrame extends NamedFrame implements
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
 				refreshTaskDiagnostics();
-				if (ganttView != null)
-					ganttView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
+				// Row lines are only the initial state of a sheet; an open view keeps the state the user chose.
 				if (ganttView != null)
 					ganttView.getGantt().setDefaultMilestoneShape(getGraphicManager().getPreferences().getDefaultMilestoneShape());
 			//}
@@ -2949,9 +2974,8 @@ public class DocumentFrame extends NamedFrame implements
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
 			bottomPaneListener = null;
 		}
-		// Embedded MPOF files are owned by the document lifetime.  Release them
-		// before dropping the model reference so Windows can delete open handles.
-		getGraphicManager().closeProjectArtifacts(project);
+		// Native artifacts survive a view-only rebuild of the same open document.
+		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
 			calendarViewDialog.dispose();
 			calendarViewDialog = null;
@@ -3117,6 +3141,16 @@ public class DocumentFrame extends NamedFrame implements
 		if (view != null)
 			ws.views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
 	}
+	/** Keep the last snapshot if this session never constructs the lazy view. */
+	private void saveDeferredViewWorkspace(Workspace next, String id, BaseView view) {
+		if (view != null) {
+			next.saveViewWorkspace(id, view);
+		} else if (workspace != null && workspace.views != null
+				&& workspace.views.get(id) instanceof WorkspaceSetting prior) {
+			next.views.put(id, prior);
+		}
+	}
+
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
 		ws.projectId = getProject().getUniqueId();
@@ -3125,8 +3159,8 @@ public class DocumentFrame extends NamedFrame implements
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
 		ws.saveViewWorkspace(ACTION_GANTT,ganttView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE_DETAIL,taskUsageDetailView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE_DETAIL,resourceUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE_DETAIL, taskUsageDetailView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE_DETAIL, resourceUsageDetailView);
 		ws.saveViewWorkspace(ACTION_NETWORK,pertView);
 		ws.saveViewWorkspace(ACTION_WBS,wbsView);
 		ws.saveViewWorkspace(ACTION_RBS,rbsView);
@@ -3134,11 +3168,11 @@ public class DocumentFrame extends NamedFrame implements
 		ws.saveViewWorkspace(ACTION_HISTOGRAM,histogramView);
 		ws.saveViewWorkspace(ACTION_RESOURCES,resourceView);
 		ws.saveViewWorkspace(ACTION_PROJECTS,projectView);
-		ws.saveViewWorkspace(ACTION_TASK_USAGE,taskUsageView);
-		ws.saveViewWorkspace(ACTION_RESOURCE_USAGE,resourceUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
 		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
-		ws.saveViewWorkspace(ACTION_CALENDAR_VIEW,calendarView);
+		saveDeferredViewWorkspace(ws, ACTION_CALENDAR_VIEW, calendarView);
 		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
 		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);
 		return ws;

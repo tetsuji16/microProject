@@ -21,7 +21,11 @@ record MpoMergePreparation(java.util.List<OperationLog.Operation> replayOperatio
 	void applyExtensions(Project project) {
 		if (extensions == null || extensions.entries.isEmpty()) return;
 		MpoExtensions target = project.getOrCreateTransientDocumentState(MpoExtensions.class, MpoExtensions::new);
-		for (java.util.Map.Entry<String, byte[]> entry : extensions.entries.entrySet())
+		for (java.util.Map.Entry<String, byte[]> entry : extensions.entries.entrySet()) {
+			// Report presets are compared against their active baseline and
+			// captured from the local model, never restored from this raw union.
+			if (MpoReportPresets.ENTRY.equals(entry.getKey())) continue;
 			target.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
+		}
 	}
 }

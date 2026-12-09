@@ -42,6 +42,7 @@ public class SpreadSheetSelectionModel implements Serializable {
 	 */
 	private transient int activeRow = -1;
 	private transient int activeColumn = -1;
+	private transient Runnable activeCellListener;
 
 	public SpreadSheetSelectionModel(JTable table){
 		this.table=table;
@@ -103,11 +104,15 @@ public class SpreadSheetSelectionModel implements Serializable {
 	public void setActiveCell(int row, int column) {
 		activeRow = row;
 		activeColumn = column;
+		if (activeCellListener != null) activeCellListener.run();
 	}
 
 	public void clearActiveCell() {
-		activeRow = -1;
-		activeColumn = -1;
+		setActiveCell(-1, -1);
+	}
+
+	public void setActiveCellListener(Runnable listener) {
+		activeCellListener = listener;
 	}
 
 	public int getActiveRow() {

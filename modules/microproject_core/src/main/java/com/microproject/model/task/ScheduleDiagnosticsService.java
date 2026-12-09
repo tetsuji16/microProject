@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Objects;
 
 import com.microproject.model.dependency.Dependency;
-import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.ConstraintType;
 
 /** Explains scheduling state in user-oriented terms without changing the schedule. */
@@ -119,7 +118,7 @@ public final class ScheduleDiagnosticsService {
 		boolean linked = false;
 		for (var value : task.getPredecessorList()) {
 			Dependency dependency = (Dependency) value;
-			if (dependency.isDisabled() || ((Task) dependency.getPredecessor()).isInactiveTask())
+			if (!dependency.isEffectiveForScheduling())
 				continue;
 			linked = true;
 			DependencyBoundary boundary = requiredBoundary(dependency);
@@ -187,8 +186,7 @@ public final class ScheduleDiagnosticsService {
 		Objects.requireNonNull(dependency, "dependency");
 		Task predecessor = (Task) dependency.getPredecessor();
 		Task successor = (Task) dependency.getSuccessor();
-		DependencyType.Kind kind = dependency.getDependencyKind();
-		boolean finish = kind == DependencyType.Kind.FF || kind == DependencyType.Kind.SF;
+		boolean finish = dependency.getDependencyKind().successorUsesFinish();
 		long requiredDate = dependency.calcForwardDependencyBoundary(
 			predecessor.getStart(), predecessor.getEnd(), !successor.isMilestone());
 		return new DependencyBoundary(finish, requiredDate);
@@ -197,15 +195,12 @@ public final class ScheduleDiagnosticsService {
 	public record DependencyBoundary(boolean finish, long requiredDate) { }
 
 	private static boolean violates(Dependency dependency, boolean requireManualScheduling) {
-		if (dependency.isDisabled())
+		if (!dependency.isEffectiveForScheduling())
 			return false;
-		Task predecessor = (Task) dependency.getPredecessor();
 		Task successor = (Task) dependency.getSuccessor();
 		// Auto-scheduled tasks are resolved by the scheduling engine; a user-facing
 		// conflict is meaningful only when manually entered dates override that result.
 		if (requireManualScheduling && !successor.isManuallyScheduled())
-			return false;
-		if (predecessor.isInactiveTask() || successor.isInactiveTask())
 			return false;
 
 		long requiredDate;

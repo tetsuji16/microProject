@@ -55,12 +55,12 @@ class LegacyPrintSettingsManagerTest {
 		}
 		CACHE_FIELD.set(null, null);
 
-		PrintSettings loaded = PrintSettingsManager.getSettings(null);
+		PrintSettings loaded = PrintSettingsManager.getSettings();
 		assertLegacyValues(loaded);
 
-		PrintSettingsManager.saveSettings(loaded, null, true);
+		PrintSettingsManager.saveSettings(loaded, true);
 		CACHE_FIELD.set(null, null);
-		PrintSettings reloaded = PrintSettingsManager.getSettings(null);
+		PrintSettings reloaded = PrintSettingsManager.getSettings();
 		assertNotSame(loaded, reloaded, "clearing the manager cache must deserialize a new instance");
 		assertLegacyValues(reloaded);
 	}

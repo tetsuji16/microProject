@@ -34,6 +34,7 @@ dependencies {
 	implementation(libs.slf4j.simple)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation(project(mapOf("path" to ":microproject_core", "configuration" to "testSupportElements")))
     testImplementation(libs.bundles.jackson3)
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -89,13 +90,14 @@ tasks.register<JavaExec>("imeSandbox") {
 tasks.test {
     enabled = true
     useJUnitPlatform()
-    // The full UI unit suite has exhausted Gradle's default test-worker heap
-    // on hosted Linux (#2201). Keep the application, daemon and GUI workers unchanged.
+    // The full UI unit suite has exhausted Gradle's default test-worker heap on
+    // hosted Linux (#2201) and macOS (#2227). Keep application, daemon and GUI workers unchanged.
+    val ciRunnerOs = providers.environmentVariable("RUNNER_OS").orNull
     if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
-        && providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+        && (ciRunnerOs == "Linux" || ciRunnerOs == "macOS")) {
         maxHeapSize = "768m"
         doFirst {
-            logger.lifecycle("Linux CI UI unit-test worker max heap: $maxHeapSize")
+            logger.lifecycle("$ciRunnerOs CI UI unit-test worker max heap: $maxHeapSize")
         }
     }
     systemProperty("java.awt.headless", "true")

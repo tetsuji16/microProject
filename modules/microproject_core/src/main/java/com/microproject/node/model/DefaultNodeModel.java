@@ -874,6 +874,20 @@ public class DefaultNodeModel implements NodeModel {
 				ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
 			return;
 		}
+		if (isUndo(actionType) && getUndoableEditSupport() != null
+				&& node != null && node.getImpl() instanceof NormalTask task
+				&& TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID.equals(field.getId())
+				&& FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
+				&& com.microproject.model.task.TaskProgressService.usesAuthoredPercent(task)) {
+			Project project = task.getOwningProject();
+			var tasks = java.util.List.of(task);
+			var before = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
+			field.setValue(node, this, eventSource, value, context);
+			var after = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
+			ScheduleEdit.postAuthoredProgressEdit(project,
+				com.microproject.model.task.TaskProgressHistory.change(before, after));
+			return;
+		}
 		Object oldValue=field.getValue(node,this,context);
 
 //		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont
@@ -896,6 +910,12 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	public Node replaceImplAndSetFieldValue(Node node, LinkedList<Node> previous, Field field, Object eventSource, Object value,FieldContext context,int actionType) throws FieldParseException {
+		return materializeAndSetFieldValue(node, previous, field, eventSource, value, context, actionType).node();
+	}
+
+	@Override
+	public RowMaterialization materializeAndSetFieldValue(Node node, LinkedList<Node> previous, Field field,
+			Object eventSource, Object value, FieldContext context, int actionType) throws FieldParseException {
 		//the line following a subproject is connected to the main project
 		if (previous!=null&&previous.size()>0){
 			Node p=previous.getFirst();
@@ -912,7 +932,9 @@ public class DefaultNodeModel implements NodeModel {
 				}
 				Object parentImpl = p.getImpl();
 				NodeModelDataFactory factory = getFactory(parentImpl);
-				return replaceImplAndSetFieldValue(node,newPrevious,factory.createUnvalidatedObject(this, parentImpl),field,eventSource,value,context,actionType);
+				Object created = factory.createUnvalidatedObject(this, parentImpl);
+				return new RowMaterialization(replaceImplAndSetFieldValue(node, newPrevious, created, field,
+					eventSource, value, context, actionType), created);
 
 			}
 
@@ -921,7 +943,9 @@ public class DefaultNodeModel implements NodeModel {
 		Node parent=(Node)node.getParent();
 		Object parentImpl = (parent==getHierarchy().getRoot())?null:parent.getImpl();
 		NodeModelDataFactory factory = getFactory(parentImpl);
-		return replaceImplAndSetFieldValue(node,previous,factory.createUnvalidatedObject(this, parentImpl),field,eventSource,value,context,actionType);
+		Object created = factory.createUnvalidatedObject(this, parentImpl);
+		return new RowMaterialization(replaceImplAndSetFieldValue(node, previous, created, field,
+			eventSource, value, context, actionType), created);
 	}
 
 	private NodeModelDataFactory getFactory(Object parentImpl) {

@@ -28,6 +28,7 @@ import static com.microproject.exchange.xlsx.XlsxFormatIdentifiers.*;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -36,10 +37,11 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;	import java.util.logging.Level;
-	import java.util.logging.Logger;
-	import java.util.regex.Matcher;
-	import java.util.regex.Pattern;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 
 import org.mpxj.MPXJException;
@@ -68,6 +70,12 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 	private static final String ASSIGNMENTS_SHEET = "Assignments";
 	private static final String DEPENDENCIES_SHEET = "Dependencies";
 	private byte[] embeddedMspdiXml;
+
+	/** The result selected by a single workbook read. Unreadable formats are reported as MPXJException. */
+	public sealed interface WorkbookImport permits NativeWorkbook, ConvertedWorkbook { }
+	public record NativeWorkbook(Project project) implements WorkbookImport { }
+	/** The selected embedded XML is null for a summary-only workbook. */
+	public record ConvertedWorkbook(ProjectFile projectFile, byte[] embeddedMspdiXml) implements WorkbookImport { }
 
 	private static final class WorkbookMetadata {
 		private final String kind;
@@ -101,33 +109,39 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 
 	public ProjectFile read(InputStream in) throws MPXJException {
 		embeddedMspdiXml = null;
-		try {
-			XSSFWorkbook workbook = new XSSFWorkbook(in);
-			try {
-				WorkbookMetadata metadata = readWorkbookMetadata(workbook);
-				ProjectFile payload = readPayload(workbook, metadata);
-				if (payload != null) {
-					addListenersToProject(payload);
-					return payload;
-				}
-
-				ProjectFile embeddedProject = readEmbeddedMspdi(workbook, metadata);
-				if (embeddedProject != null) {
-					addListenersToProject(embeddedProject);
-					return embeddedProject;
-				}
-
-				ProjectFile summaryProject = readSummaryProject(workbook);
-				addListenersToProject(summaryProject);
-				return summaryProject;
-			} finally {
-				workbook.close();
-			}
-		} catch (MPXJException e) {
-			throw e;
-		} catch (Exception e) {
-			throw new MPXJException("Failed to read microProject XLSX stream", e);
+		ConvertedWorkbook result;
+		try (XSSFWorkbook workbook = new XSSFWorkbook(in)) {
+			// The ProjectFile-only reader cannot return a native microProject model.
+			result = readConvertedWorkbook(workbook, readWorkbookMetadata(workbook));
+		} catch (IOException | RuntimeException failure) {
+			throw new MPXJException("Failed to read microProject XLSX stream", failure);
 		}
+		embeddedMspdiXml = result.embeddedMspdiXml();
+		return result.projectFile();
+	}
+
+	/** Reads an already bounded XLSX input once, preferring its native payload when present. */
+	public WorkbookImport readForImport(byte[] data) throws MPXJException {
+		embeddedMspdiXml = null;
+		try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(data))) {
+			WorkbookMetadata metadata = readWorkbookMetadata(workbook);
+			Project nativeProject = readNativeWorkbook(workbook, metadata);
+			if (nativeProject != null)
+				return new NativeWorkbook(nativeProject);
+			return readConvertedWorkbook(workbook, metadata);
+		} catch (IOException | RuntimeException failure) {
+			throw new MPXJException("Failed to read microProject XLSX stream", failure);
+		}
+	}
+
+	private ConvertedWorkbook readConvertedWorkbook(XSSFWorkbook workbook, WorkbookMetadata metadata) throws MPXJException {
+		ConvertedWorkbook result = readPayload(workbook, metadata);
+		if (result == null)
+			result = readEmbeddedMspdi(workbook, metadata);
+		if (result == null)
+			result = new ConvertedWorkbook(readSummaryProject(workbook), null);
+		addListenersToProject(result.projectFile());
+		return result;
 	}
 
 	/** Returns the MSPDI payload selected by this read, clearing it for reuse. */
@@ -176,58 +190,64 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 	public static Project readMicroProjectProject(InputStream in) throws Exception {
 		try (XSSFWorkbook workbook = new XSSFWorkbook(in)) {
 			MicroProjectXlsxReader reader = new MicroProjectXlsxReader();
-			WorkbookMetadata metadata = reader.readWorkbookMetadata(workbook);
-			Sheet sheet = workbook.getSheet(NATIVE_DATA_SHEET);
-			boolean canonicalPayload = sheet != null;
-			if (sheet == null && !metadata.canonical) {
-				sheet = workbook.getSheet(LEGACY_NATIVE_DATA_SHEET);
-			}
-			if (sheet == null) {
-				return null;
-			}
-			if (canonicalPayload && metadata.canonical && !CURRENT_KIND.equals(metadata.kind)) {
-				throw new MPXJException("Canonical native XLSX payload conflicts with workbook metadata");
-			}
-			try {
-				String expectedMarker = canonicalPayload ? CURRENT_NATIVE_MARKER : LEGACY_NATIVE_MARKER;
-				if (!expectedMarker.equals(reader.stringCell(sheet.getRow(0), 0))) {
-					throw new MPXJException("Invalid native XLSX payload marker");
-				}
-				StringBuilder encoded = new StringBuilder();
-				for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-					Row row = sheet.getRow(rowIndex);
-					if (row != null && row.getCell(0) != null) {
-						encoded.append(reader.stringCell(row, 0));
-					}
-				}
-				if (encoded.length() == 0) {
-					throw new MPXJException("Empty native XLSX payload");
-				}
-				byte[] serialized = Base64.getDecoder().decode(encoded.toString());
-				try (var objectIn = SafeObjectInput.create(new ByteArrayInputStream(serialized))) {
-					Object value = objectIn.readObject();
-					if (!(value instanceof DocumentData)) {
-						throw new MPXJException("Invalid native XLSX payload");
-					}
-					return new Serializer().deserializeLocalDocument((DocumentData) value);
-				}
-			} catch (Exception e) {
-				if (canonicalPayload) {
-					throw new MPXJException("Failed to read canonical MicroProject XLSX payload", e);
-				}
-				logger.log(Level.WARNING, "Ignoring unusable legacy native XLSX payload", e);
-				return null;
-			} catch (LinkageError e) {
-				if (canonicalPayload) {
-					throw new MPXJException("Failed to read canonical MicroProject XLSX payload", new Exception(e));
-				}
-				logger.log(Level.WARNING, "Ignoring unusable legacy native XLSX payload", e);
-				return null;
-			}
+			return reader.readNativeWorkbook(workbook, reader.readWorkbookMetadata(workbook));
 		}
 	}
 
-	private ProjectFile readPayload(XSSFWorkbook workbook, WorkbookMetadata metadata) throws Exception {
+	private Project readNativeWorkbook(XSSFWorkbook workbook, WorkbookMetadata metadata) throws MPXJException {
+		Sheet sheet = workbook.getSheet(NATIVE_DATA_SHEET);
+		boolean canonicalPayload = sheet != null;
+		if (sheet == null && !metadata.canonical) {
+			sheet = workbook.getSheet(LEGACY_NATIVE_DATA_SHEET);
+		}
+		if (sheet == null) {
+			return null;
+		}
+		if (canonicalPayload && metadata.canonical && !CURRENT_KIND.equals(metadata.kind)) {
+			throw new MPXJException("Canonical native XLSX payload conflicts with workbook metadata");
+		}
+		try {
+			String expectedMarker = canonicalPayload ? CURRENT_NATIVE_MARKER : LEGACY_NATIVE_MARKER;
+			if (!expectedMarker.equals(stringCell(sheet.getRow(0), 0))) {
+				throw new MPXJException("Invalid native XLSX payload marker");
+			}
+			StringBuilder encoded = new StringBuilder();
+			for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+				Row row = sheet.getRow(rowIndex);
+				if (row != null && row.getCell(0) != null) {
+					encoded.append(stringCell(row, 0));
+				}
+			}
+			if (encoded.length() == 0) {
+				throw new MPXJException("Empty native XLSX payload");
+			}
+			byte[] serialized = Base64.getDecoder().decode(encoded.toString());
+			try (var objectIn = SafeObjectInput.create(new ByteArrayInputStream(serialized))) {
+				Object value = objectIn.readObject();
+				if (!(value instanceof DocumentData)) {
+					throw new MPXJException("Invalid native XLSX payload");
+				}
+				Project project = new Serializer().deserializeLocalDocument((DocumentData) value);
+				if (project == null)
+					throw new MPXJException("Invalid native XLSX payload");
+				return project;
+			}
+		} catch (Exception e) {
+			if (canonicalPayload) {
+				throw new MPXJException("Failed to read canonical MicroProject XLSX payload", e);
+			}
+			logger.log(Level.WARNING, "Ignoring unusable legacy native XLSX payload", e);
+			return null;
+		} catch (LinkageError e) {
+			if (canonicalPayload) {
+				throw new MPXJException("Failed to read canonical MicroProject XLSX payload", new Exception(e));
+			}
+			logger.log(Level.WARNING, "Ignoring unusable legacy native XLSX payload", e);
+			return null;
+		}
+	}
+
+	private ConvertedWorkbook readPayload(XSSFWorkbook workbook, WorkbookMetadata metadata) throws MPXJException {
 		Sheet sheet = workbook.getSheet(DATA_SHEET);
 		boolean canonicalPayload = sheet != null;
 		if (sheet == null && !metadata.canonical) {
@@ -259,12 +279,10 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 			}
 			return null;
 		}
-		embeddedMspdiXml = xml.toString().getBytes(StandardCharsets.UTF_8);
-		ByteArrayInputStream in = new ByteArrayInputStream(embeddedMspdiXml);
-		return new MSPDIReader().read(in);
+		return convertMspdi(xml.toString());
 	}
 
-	private ProjectFile readEmbeddedMspdi(XSSFWorkbook workbook, WorkbookMetadata metadata) throws Exception {
+	private ConvertedWorkbook readEmbeddedMspdi(XSSFWorkbook workbook, WorkbookMetadata metadata) throws MPXJException {
 		if (metadata.canonical) {
 			return null;
 		}
@@ -284,12 +302,15 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 		if (source.length() == 0) {
 			return null;
 		}
-		embeddedMspdiXml = source.getBytes(StandardCharsets.UTF_8);
-		ByteArrayInputStream in = new ByteArrayInputStream(embeddedMspdiXml);
-		return new MSPDIReader().read(in);
+		return convertMspdi(source);
 	}
 
-	private ProjectFile readSummaryProject(XSSFWorkbook workbook) throws Exception {
+	private static ConvertedWorkbook convertMspdi(String source) throws MPXJException {
+		byte[] xml = source.getBytes(StandardCharsets.UTF_8);
+		return new ConvertedWorkbook(new MSPDIReader().read(new ByteArrayInputStream(xml)), xml);
+	}
+
+	private ProjectFile readSummaryProject(XSSFWorkbook workbook) {
 		ProjectFile project = new ProjectFile();
 		project.addDefaultBaseCalendar();
 		Map<Integer, org.mpxj.Task> tasks = readTasks(project, workbook.getSheet(TASKS_SHEET));

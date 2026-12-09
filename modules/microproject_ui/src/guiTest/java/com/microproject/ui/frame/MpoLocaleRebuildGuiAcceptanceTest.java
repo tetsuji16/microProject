@@ -1,0 +1,488 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.ui.frame;
+
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.click;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Robot;
+import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.prefs.Preferences;
+
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.job.JobQueue;
+import com.microproject.i18n.Messages;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.SubProj;
+import com.microproject.node.NodeFactory;
+import com.microproject.preference.ConfigurationFile;
+import com.microproject.session.SessionFactory;
+import com.microproject.ui.dialog.PreferencesDialogBox;
+import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.ribbon.RibbonDisplayMode;
+import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
+import com.microproject.ui.testsupport.TestAwait;
+import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
+import com.microproject.util.UiServices;
+
+class MpoLocaleRebuildGuiAcceptanceTest {
+	private final Preferences preference = Preferences.userNodeForPackage(ConfigurationFile.class);
+	private final String previousPreference = preference.get("locale", null);
+	private final Locale previousDefault = Locale.getDefault();
+	private final Locale previousFormat = Locale.getDefault(Locale.Category.FORMAT);
+	private final Locale previousDisplay = Locale.getDefault(Locale.Category.DISPLAY);
+	private final boolean previousRibbon = Environment.isRibbonUI();
+	private final boolean previousNewLook = Environment.isNewLook();
+	private final boolean previousClient = Environment.isClientSide();
+	private final RibbonDisplayMode previousMode = RibbonDisplayPreferences.load();
+	private final JobQueue previousQueue = SessionFactory.getInstance().getJobQueue();
+	private final UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+	private final ProjectFactory previousFactory = ProjectFactory.getInstance();
+	private Field factoryField;
+	private final AtomicReference<Path> saveTarget = new AtomicReference<>();
+	private final Alerts alerts = new Alerts();
+	private MainRibbonFrame window;
+
+	@BeforeEach
+	void isolatePortfolio() throws Exception {
+		// The actual startup and workspace restore both consume the process-wide
+		// factory; do not include any models installed by a separate GUI test.
+		factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
+		factoryField.setAccessible(true);
+		factoryField.set(null, ProjectFactory.createInstance());
+	}
+
+	@AfterEach
+	void cleanUp() throws Exception {
+		if (window != null) SwingUtilities.invokeAndWait(() -> {
+			for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox) open.dispose();
+			if (window.getGraphicManager() != null) window.getGraphicManager().cleanUp();
+			window.dispose();
+		});
+		SessionFactory.getInstance().setJobQueue(previousQueue);
+		UiServices.setFileChooserProvider(previousChooser);
+		Alert.setPresenter(new SwingAlertPresenter());
+		WorkspaceTransferStore.clear();
+		if (factoryField != null) factoryField.set(null, previousFactory);
+		if (previousPreference == null) preference.remove("locale");
+		else preference.put("locale", previousPreference);
+		preference.flush();
+		Locale.setDefault(previousDefault);
+		Locale.setDefault(Locale.Category.FORMAT, previousFormat);
+		Locale.setDefault(Locale.Category.DISPLAY, previousDisplay);
+		Messages.reset();
+		Environment.setRibbonUI(previousRibbon);
+		Environment.setNewLook(previousNewLook);
+		Environment.setClientSide(previousClient);
+		RibbonDisplayPreferences.save(previousMode);
+	}
+
+	@Test
+	void realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes(@TempDir Path folder) throws Exception {
+		Fixture a = makeFixture(folder.resolve("alpha"), "Alpha", 890100L);
+		Fixture b = makeFixture(folder.resolve("bravo"), "Bravo", 890200L);
+		startDesktop();
+		openFiles(a.path(), b.path());
+		Project modelA = loaded(a.path());
+		Project modelB = loaded(b.path());
+		Paths aOpening = checkedAssets(modelA, a);
+		Paths bOpening = checkedAssets(modelB, b);
+		assertNotEquals(aOpening.child().getParent(), bOpening.child().getParent());
+		a.assertOriginalUnchanged();
+		b.assertOriginalUnchanged();
+
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		changeLanguage(robot, "ja", "Japan", "ja_JP", a.path(), b.path());
+		assertSame(modelA, loaded(a.path()));
+		assertSame(modelB, loaded(b.path()));
+		Paths aJapanese = assetPaths(modelA);
+		Paths bJapanese = assetPaths(modelB);
+		boolean alphaChildInJa = Files.isRegularFile(aJapanese.child());
+		boolean alphaPoolInJa = Files.isRegularFile(aJapanese.pool());
+		boolean bravoChildInJa = Files.isRegularFile(bJapanese.child());
+		boolean bravoPoolInJa = Files.isRegularFile(bJapanese.pool());
+		if (alphaChildInJa && alphaPoolInJa) checkedAssets(modelA, a);
+		if (bravoChildInJa && bravoPoolInJa) checkedAssets(modelB, b);
+		a.assertOriginalUnchanged();
+		b.assertOriginalUnchanged();
+
+		changeLanguage(robot, "en", "United States", "en_US", a.path(), b.path());
+		assertSame(modelA, loaded(a.path()));
+		assertSame(modelB, loaded(b.path()));
+		Paths aEnglish = assetPaths(modelA);
+		Paths bEnglish = assetPaths(modelB);
+		boolean alphaChildInEn = Files.isRegularFile(aEnglish.child());
+		boolean alphaPoolInEn = Files.isRegularFile(aEnglish.pool());
+		if (alphaChildInEn && alphaPoolInEn) checkedAssets(modelA, a);
+
+		String edit = "Alpha task edited after both locale rebuilds";
+		long editId = onEdt(() -> modelA.getTaskOutlineIterator().next().getUniqueId());
+		Path saved = folder.resolve("saved-as-after-locale.mpo");
+		saveTarget.set(saved);
+		SwingUtilities.invokeAndWait(() -> {
+			var manager = window.getGraphicManager();
+			manager.activateDocumentWindow(manager.getFrameForProject(modelA));
+			modelA.getTaskOutlineIterator().next().setName(edit);
+			modelA.setDirty(true);
+			assertTrue(manager.saveLocalProject(true), "actual native Save As command did not submit");
+		});
+		TestAwait.awaitTrue(() -> onEdt(() -> !window.getGraphicManager().getJobQueue().hasExecutingJobs())
+				&& (Files.isRegularFile(saved) || !alerts.errors.isEmpty()),
+			Duration.ofSeconds(25), "actual native save job to settle");
+		a.assertOriginalUnchanged();
+		b.assertOriginalUnchanged();
+
+		if (Files.isRegularFile(saved) && alerts.errors.isEmpty()) {
+			close(modelA);
+			// Final document close, unlike view replacement, owns only this document's artifacts.
+			assertFalse(Files.exists(aEnglish.child()));
+			assertFalse(Files.exists(aEnglish.pool()));
+			checkedAssets(modelB, b);
+			openFiles(saved);
+			Project reopened = loaded(saved);
+			assertNotSame(modelA, reopened);
+			assertEquals(edit, onEdt(() -> reopened.findByUniqueId(editId).getName()));
+			assertEquals(modelA.getDocumentId(), reopened.getDocumentId());
+			checkedAssets(reopened, a);
+			close(reopened);
+		}
+		assertAll(
+			() -> assertTrue(alphaChildInJa, "JA rebuild lost Alpha's embedded child"),
+			() -> assertTrue(alphaPoolInJa, "JA rebuild lost Alpha's embedded shared-resource pool"),
+			() -> assertTrue(bravoChildInJa, "JA rebuild lost Bravo's independent embedded child"),
+			() -> assertTrue(bravoPoolInJa, "JA rebuild lost Bravo's independent embedded shared-resource pool"),
+			() -> assertTrue(alphaChildInEn, "EN rebuild did not preserve Alpha's child"),
+			() -> assertTrue(alphaPoolInEn, "EN rebuild did not preserve Alpha's pool"),
+			() -> assertTrue(Files.isRegularFile(bEnglish.child()), "EN rebuild did not preserve Bravo's child"),
+			() -> assertTrue(Files.isRegularFile(bEnglish.pool()), "EN rebuild did not preserve Bravo's pool"),
+			() -> assertTrue(Files.isRegularFile(saved) && alerts.errors.isEmpty(),
+				() -> "Save As and reopen must work after changing presentation language: " + alerts.errors)
+		);
+		close(modelB);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void closingOrDiscardingReleasesOnlyItsOwnEmbeddedChildAndSharedPool(boolean discard, @TempDir Path folder)
+			throws Exception {
+		Fixture a = makeFixture(folder.resolve("alpha"), "Close Alpha", 891100L);
+		Fixture b = makeFixture(folder.resolve("bravo"), "Close Bravo", 891200L);
+		startDesktop();
+		openFiles(a.path(), b.path());
+		Project modelA = loaded(a.path());
+		Project modelB = loaded(b.path());
+		Paths aPaths = checkedAssets(modelA, a);
+		Paths bPaths = checkedAssets(modelB, b);
+		if (discard) {
+			SwingUtilities.invokeAndWait(() -> {
+				modelA.getTaskOutlineIterator().next().setName("Discard my edit");
+				modelA.setDirty(true);
+			});
+			alerts.answer = Alert.NO_OPTION;
+		}
+		close(modelA);
+		if (discard) assertEquals(1, alerts.prompts, "the dirty edit must be discarded through the real close prompt");
+		assertFalse(Files.exists(aPaths.child()), "normal document close releases A's embedded child");
+		assertFalse(Files.exists(aPaths.pool()), "normal document close releases A's embedded shared pool");
+		checkedAssets(modelB, b);
+		a.assertOriginalUnchanged();
+		b.assertOriginalUnchanged();
+		if (discard) {
+			// Exercise the original terminal cleanup with an open document.
+			SwingUtilities.invokeAndWait(() -> {
+				window.getGraphicManager().cleanUp();
+				window.setGraphicManager(null);
+			});
+		} else {
+			close(modelB);
+		}
+		assertFalse(Files.exists(bPaths.child()));
+		assertFalse(Files.exists(bPaths.pool()));
+	}
+
+	@Test
+	void sameOpenSessionReceivesLegitimateRefreshAfterRealLocaleRebuild(@TempDir Path directory) throws Exception {
+		Path original = directory.resolve("alpha.mpo");
+		write(newProject("Origin", 887001L), original);
+		startDesktop();
+		openFiles(original);
+		Project project = loaded(original);
+		var session = onEdt(project::getCollaborationSession);
+		assertNotNull(session);
+		GraphicManager old = onEdt(window::getGraphicManager);
+		var firstFrame = onEdt(() -> old.getFrameForProject(project));
+		Robot robot = new GuiRobot();
+		changeLanguage(robot, "ja", "Japan", "ja_JP", original);
+		GraphicManager current = onEdt(window::getGraphicManager);
+		assertNotSame(old, current);
+		assertSame(project, loaded(original));
+		assertNotSame(firstFrame, onEdt(() -> current.getFrameForProject(project)));
+		assertSame(session, onEdt(project::getCollaborationSession));
+		assertEquals(com.microproject.util.OpenProjectFileIdentity.capture(original.toString()), project.getOpenedFileIdentity());
+		assertSame(project, onEdt(() -> current.getCurrentFrame().getProject()));
+
+		MpoFileImporter reader = new MpoFileImporter();
+		reader.setFileName(original.toString());
+		reader.importFile();
+		Project update = reader.getProject();
+		assertEquals(project.getDocumentId(), update.getDocumentId());
+		update.getTaskOutlineIterator().next().setName("Legitimate edit after warm rebuild");
+		Path replacement = directory.resolve("updated.mpo");
+		write(update, replacement);
+		Files.setLastModifiedTime(replacement, FileTime.fromMillis(Files.getLastModifiedTime(original).toMillis() + 5000));
+		com.microproject.util.SafeFileReplace.replaceDurably(replacement, original, true);
+		try {
+			TestAwait.awaitTrue(() -> onEdt(() ->
+						"Legitimate edit after warm rebuild".equals(project.getTaskOutlineIterator().next().getName())),
+				Duration.ofSeconds(9), "legitimate same-document refresh in the new locale owner");
+		} catch (AssertionError absent) {
+			System.out.printf("WARM-CONTROL sessionRetained=%s oldFrameManagerStopped=%s activeModelRetained=%s task=%s%n",
+				session == project.getCollaborationSession(), old.getFrameManager() == null,
+				project == current.getCurrentFrame().getProject(), project.getTaskOutlineIterator().next().getName());
+			throw absent;
+		}
+		assertEquals(List.of(), alerts.errors);
+	}
+
+	private void startDesktop() throws Exception {
+		preference.put("locale", "en_US");
+		preference.flush();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		StandaloneDesktopTestSupport.start(
+			() -> window = new MainRibbonFrame("microProject embedded MPO locale proof", null));
+		SwingUtilities.invokeAndWait(() -> {
+			if (!window.isShowing()) {
+				window.setSize(1500, 760);
+				window.setVisible(true);
+			}
+			Alert.setPresenter(alerts);
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String name, Object parent) {
+					Path target = saveTarget.get();
+					return save && target != null ? target.toString() : null;
+				}
+			});
+		});
+		assertEquals("en", Locale.getDefault().getLanguage());
+	}
+
+	private void openFiles(Path... files) throws Exception {
+		for (Path file : files) {
+			SwingUtilities.invokeAndWait(() -> window.getGraphicManager().openLocalProjectsSequentially(
+				new String[] {file.toString()}));
+			awaitOpen(file);
+		}
+	}
+
+	private void awaitOpen(Path... files) throws InterruptedException {
+		TestAwait.awaitTrue(() -> onEdt(() -> {
+			GraphicManager manager = window.getGraphicManager();
+			if (manager == null || manager.getFrameManager() == null || manager.getJobQueue().hasExecutingJobs()) return false;
+			for (Path file : files) if (manager.findFrameForProjectFile(file.toString()) == null) return false;
+			return true;
+		}), Duration.ofSeconds(25), "both standalone MPO document frames to open");
+	}
+
+	private Project loaded(Path file) {
+		return onEdt(() -> window.getGraphicManager().findFrameForProjectFile(file.toString()).getProject());
+	}
+
+	private void close(Project project) throws Exception {
+		SwingUtilities.invokeAndWait(() -> window.getGraphicManager().closeProject(project));
+		TestAwait.awaitTrue(() -> onEdt(() -> {
+			var manager = window.getGraphicManager();
+			return manager.getFrameForProject(project) == null && !manager.getJobQueue().hasExecutingJobs();
+		}), Duration.ofSeconds(25), "actual document closure");
+	}
+
+	private void changeLanguage(Robot robot, String language, String country, String code, Path... docs) throws Exception {
+		GraphicManager old = onEdt(window::getGraphicManager);
+		String applyText = UsabilityStrings.text("preferences.apply");
+		SwingUtilities.invokeLater(() -> old.new LocaleAction()
+			.actionPerformed(new ActionEvent(window, ActionEvent.ACTION_PERFORMED, "RibbonLocale")));
+		TestAwait.awaitTrue(() -> onEdt(() -> showingPreferences() != null),
+			Duration.ofSeconds(15), "production Language and locale Preferences");
+		PreferencesDialogBox dialog = onEdt(MpoLocaleRebuildGuiAcceptanceTest::showingPreferences);
+		JButton apply = onEdt(() -> {
+			select(dialog, language);
+			select(dialog, country);
+			return descendants(dialog).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
+				.filter(button -> button.isShowing() && applyText.equals(button.getText())).findFirst().orElseThrow();
+		});
+		click(robot, screenBounds(apply));
+		TestAwait.awaitTrue(() -> onEdt(() -> window.getGraphicManager() != old
+				&& window.getGraphicManager().getFrameManager() != null
+				&& GraphicManager.getLastWorkspace() == null),
+			Duration.ofSeconds(25), "actual Preferences Apply to rebuild through StartupFactory");
+		awaitOpen(docs);
+		assertEquals(code, preference.get("locale", "missing"));
+		assertEquals(language, Locale.getDefault().getLanguage());
+		assertSame(window, onEdt(() -> window.getGraphicManager().getContainer()));
+	}
+
+	private static PreferencesDialogBox showingPreferences() {
+		for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox dialog && dialog.isShowing()) return dialog;
+		return null;
+	}
+
+	private static void select(Component root, String choice) {
+		for (Component component : descendants(root)) {
+			if (component instanceof JComboBox<?> combo && combo.isShowing()) {
+				for (int i = 0; i < combo.getItemCount(); i++)
+					if (choice.equals(String.valueOf(combo.getItemAt(i)))) {
+						combo.setSelectedIndex(i);
+						return;
+					}
+			}
+		}
+		throw new AssertionError("Missing locale option: " + choice);
+	}
+
+	private static List<Component> descendants(Component component) {
+		var result = new ArrayList<Component>();
+		result.add(component);
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) result.addAll(descendants(child));
+		return result;
+	}
+
+	private static Fixture makeFixture(Path folder, String label, long id) throws Exception {
+		Files.createDirectories(folder);
+		Path childPath = folder.resolve("child.mpo");
+		Path poolPath = folder.resolve("shared.mpo");
+		Path masterPath = folder.resolve("master-" + id + ".mpo");
+		Project child = newProject(label + " child", id + 1);
+		Project pool = newProject(label + " pool", id + 2);
+		pool.getResourcePool().createScriptedResource().setName(label + " shared resource");
+		Project master = newProject(label + " master", id);
+		write(child, childPath);
+		write(pool, poolPath);
+		var reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setName(label + " embedded child reference");
+		reference.setReferenceId(java.util.UUID.nameUUIDFromBytes(label.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
+		reference.setSubprojectFile(childPath.toString());
+		master.connectTask(reference);
+		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
+		master.setSharedResourcePoolFile(poolPath.toString());
+		master.setSharedResourcePoolProjectId(pool.getUniqueId());
+		write(master, masterPath);
+		byte[] childBytes = Files.readAllBytes(childPath);
+		byte[] poolBytes = Files.readAllBytes(poolPath);
+		// The archive itself, not the author's source directory, must support reopening.
+		Files.delete(childPath);
+		Files.delete(poolPath);
+		Files.setLastModifiedTime(masterPath, FileTime.fromMillis(1_000_000_000_000L));
+		return new Fixture(masterPath, Files.readAllBytes(masterPath), Files.getLastModifiedTime(masterPath),
+			childBytes, poolBytes, reference.getReferenceId(), pool.getUniqueId());
+	}
+
+	private static Project newProject(String name, long id) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool(name + " resources", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.setUniqueId(id);
+		project.setName(name);
+		project.setLocal(true);
+		project.setMaster(true);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		task.setName(name + " task");
+		project.connectTask(task);
+		project.getTaskOutlines().addToAll(task, null);
+		return project;
+	}
+
+	private static void write(Project project, Path target) throws Exception {
+		project.setFileName(target.toString());
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(target.toString());
+		writer.exportFile();
+	}
+
+	private static Paths assetPaths(Project project) {
+		return onEdt(() -> {
+			for (var tasks = project.getTaskOutlineIterator(); tasks.hasNext();)
+				if (tasks.next() instanceof SubProj link)
+					return new Paths(Path.of(link.getSubprojectFile()), Path.of(project.getSharedResourcePoolFile()),
+						link.getReferenceId(), project.getSharedResourcePoolProjectId());
+			throw new AssertionError("Fixture has no embedded child in its master");
+		});
+	}
+
+	private static Paths checkedAssets(Project project, Fixture fixture) throws IOException {
+		Paths paths = assetPaths(project);
+		assertTrue(Files.isRegularFile(paths.child()), paths.toString());
+		assertTrue(Files.isRegularFile(paths.pool()), paths.toString());
+		assertArrayEquals(fixture.child(), Files.readAllBytes(paths.child()));
+		assertArrayEquals(fixture.pool(), Files.readAllBytes(paths.pool()));
+		assertEquals(fixture.referenceId(), paths.referenceId());
+		assertEquals(fixture.poolId(), paths.poolId());
+		return paths;
+	}
+
+	private record Paths(Path child, Path pool, String referenceId, long poolId) {}
+	private record Fixture(Path path, byte[] bytes, FileTime modified, byte[] child, byte[] pool, String referenceId, long poolId) {
+		void assertOriginalUnchanged() throws IOException {
+			assertArrayEquals(bytes, Files.readAllBytes(path));
+			assertEquals(modified, Files.getLastModifiedTime(path));
+		}
+	}
+
+	private static final class Alerts implements AlertPresenter {
+		final List<Object> errors = new CopyOnWriteArrayList<>();
+		volatile int answer = Alert.YES_OPTION;
+		volatile int prompts;
+		@Override public void warn(Object message, Object parent) { }
+		@Override public void error(Object message, Object parent) { errors.add(message); }
+		@Override public int confirmYesNo(Object message) { return confirm(message); }
+		@Override public int confirm(Object message) { prompts++; return answer; }
+		@Override public boolean okCancel(Object message) { return true; }
+		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return name; }
+		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { warn(message, parent); }
+	}
+}

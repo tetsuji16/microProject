@@ -165,6 +165,7 @@ public class EnterpriseResource implements Resource {
 			return;
 		boolean oldIsLabor = isLabor();
 		this.resourceType = resourceType;
+		costRateTables.setMaterialResource(isMaterial());
 
 		// if resource type changes to/from labor, then initialize rates
 		if (oldIsLabor != isLabor()) {
@@ -827,6 +828,7 @@ public class EnterpriseResource implements Resource {
 	    s.defaultReadObject();
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    costRateTables=CostRateTables.deserialize(s);
+	    costRateTables.setMaterialResource(isMaterial());
 	    try {
 	    	customFields=CustomFieldsImpl.deserialize(s);
 	    } catch (java.io.OptionalDataException e) {

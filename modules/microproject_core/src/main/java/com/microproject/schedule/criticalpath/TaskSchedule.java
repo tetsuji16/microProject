@@ -422,11 +422,9 @@ public final class TaskSchedule implements Cloneable {
 				TaskSchedule dependencyTaskSchedule;
 				
 				dependency = (Dependency) association;
-				if (dependency.isDisabled())
+				if (!dependency.isEffectiveForScheduling())
 					continue;
 				dependencyTask = (Task) dependency.getTask(!forward);				// get the successor(pred) task
-				if (task.isInactiveTask() || dependencyTask.isInactiveTask())
-					continue;
 				dependencyTaskSchedule = dependencyTask.getSchedule(type);
 				// if this task is the only predecessor(successor) for the successor(predecessor) task, avoid long calculation and just calculate the date, otherwise
 				// flag the task for later calculation
@@ -541,11 +539,7 @@ public final class TaskSchedule implements Cloneable {
 		AssociationList list = task.getDependencyList(forward);
 		for (Association association : list) {
 			dependency = (Dependency) association;
-			if (dependency.isDisabled())
-				continue;
-			Task predecessor = (Task) dependency.getTask(true);
-			Task successor = (Task) dependency.getTask(false);
-			if (predecessor.isInactiveTask() || successor.isInactiveTask())
+			if (!dependency.isEffectiveForScheduling())
 				continue;
 			current = dependency.getDate(forward);
 			if (result == 0)

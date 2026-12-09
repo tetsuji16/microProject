@@ -18,6 +18,7 @@ import com.microproject.port.ExportPort;
 import com.microproject.port.ImportPort;
 import com.microproject.port.PortDiagnostic;
 import com.microproject.port.PortResult;
+import com.microproject.session.ProjectExportTargetPolicy;
 
 /** Bridges the legacy FileImporter contract to the typed core ports. */
 public final class FileImporterPortAdapter implements ImportPort, ExportPort {
@@ -63,6 +64,9 @@ public final class FileImporterPortAdapter implements ImportPort, ExportPort {
 	public PortResult<Path> exportProject(Project project, ExportRequest request) {
 		Objects.requireNonNull(project, "project");
 		Objects.requireNonNull(request, "request");
+		var invalid = ProjectExportTargetPolicy.validate(formatKey, request);
+		if (invalid.isPresent())
+			return PortResult.failure(invalid.get());
 		try {
 			Path parent = request.target().getParent();
 			if (parent == null) throw new java.io.IOException("Export target has no parent directory");
@@ -73,10 +77,9 @@ public final class FileImporterPortAdapter implements ImportPort, ExportPort {
 			importer.exportFile();
 			if (request.markSaved()) {
 				// The same confirmation LocalSession applies to its save end job.
-				if (!importer.confirmSavedState())
+				if (!importer.confirmSavedState() || !importer.markSavedAfterConfirmation(project))
 					return failure("EXPORT_CHANGED_DURING_SAVE",
 							new java.io.IOException("The project changed while it was being saved"), request.target());
-				project.markSaved();
 			}
 			return PortResult.success(request.target());
 		} catch (java.io.IOException exception) {

@@ -20,7 +20,6 @@ import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.prefs.Preferences;
 
@@ -46,6 +45,7 @@ import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 
@@ -93,18 +93,21 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 		try {
 			store.put("locale", saved.code);
 			store.flush();
-			// Apply the saved locale exactly as the packaged desktop entry point does in a new JVM.
+			// Resolve the saved locale using the same configuration lookup as cold startup.
 			Locale.setDefault(ConfigurationFile.getLocale());
 			assertEquals(saved.locale, Locale.getDefault(), "the saved language must override the JVM startup language");
 			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+			// The cold configuration coordinator must run off the EDT; the frame factory runs on it.
+			StandaloneDesktopTestSupport.start(
+				() -> windows[0] = new MainRibbonFrame("Language rebuild acceptance", null));
 			SwingUtilities.invokeAndWait(() -> {
-				MainRibbonFrame window = new MainRibbonFrame("Language rebuild acceptance", null);
-				windows[0] = window;
-				window.setGraphicManager(new ApplicationStartupFactory(new HashMap<>()).instanceFromNewSession(window, false));
-				window.setSize(1450, 800);
-				window.setLocation(12, 12);
+				MainRibbonFrame window = windows[0];
+				Rectangle workArea = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				int inset = 12;
+				window.setBounds(workArea.x + inset, workArea.y + inset,
+					Math.min(1450, workArea.width - 2 * inset), Math.min(800, workArea.height - 2 * inset));
 				window.setAlwaysOnTop(true);
 				window.setVisible(true);
 			});

@@ -113,19 +113,25 @@ class GraphPageableFitToZoomTest {
 			task.setName("Fit to zoom task " + index + " 日本語のタスク名");
 		}
 		project.recalculate();
-		if (percentageScaling) {
-			PrintSettings settings = new PrintSettings();
-			settings.setScalingSettings(new ArrayList<>(List.of(new ScaleToSettings())));
-			settings.setScalingIndex(0);
-			project.setTmpSettings(settings);
-		}
 		var referenceCache = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
 		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(referenceCache, "OfflineGantt", null);
 		GanttSVGRenderer renderer = new GanttSVGRenderer();
 		renderer.init(project, cache, null, null, -1, true);
-		GraphPageable document = new GraphPageable(renderer, false, false, false, new PrintService[0], null);
-		document.setPageFormat(new ExtendedPageFormat(MediaSizeName.NA_LETTER,
-				new MediaPrintableArea(28f / 72, 28f / 72, 556f / 72, 736f / 72, MediaPrintableArea.INCH)));
-		return document;
+		PrintSettings previous = PrintSettingsManager.tmpLocalSettings;
+		try {
+			PrintSettings settings = new PrintSettings();
+			settings.setEmpty(!percentageScaling);
+			if (percentageScaling) {
+				settings.setScalingSettings(new ArrayList<>(List.of(new ScaleToSettings())));
+				settings.setScalingIndex(0);
+			}
+			PrintSettingsManager.saveSettings(settings, false);
+			GraphPageable document = new GraphPageable(renderer, false, false, new PrintService[0], null);
+			document.setPageFormat(new ExtendedPageFormat(MediaSizeName.NA_LETTER,
+					new MediaPrintableArea(28f / 72, 28f / 72, 556f / 72, 736f / 72, MediaPrintableArea.INCH)));
+			return document;
+		} finally {
+			PrintSettingsManager.tmpLocalSettings = previous;
+		}
 	}
 }

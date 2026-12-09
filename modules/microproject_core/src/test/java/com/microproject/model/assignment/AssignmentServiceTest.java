@@ -1120,6 +1120,162 @@ class AssignmentServiceTest {
 	}
 
 	@Test
+	void replaceAssignmentFixedDuration16hWith2hActualKeepsFiniteUnits() {
+		// Reproduces issue #2212 scenario 1:
+		// Fixed duration 16h, work-driven off. Both resources 100% units.
+		// Original has 2h actual work, replaced with available resource.
+		// Original's 2h actual remains but Units = Infinity (bug), new resource remaining work = 15h (107.14%).
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		long hour = 3600000L;
+		task.setDuration(16L * hour); // 16 hours fixed duration
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.FIXED_DURATION);
+		task.setEffortDriven(false); // work-driven off
+
+		ResourceImpl original = project.getResourcePool().newResourceInstance();
+		ResourceImpl other = project.getResourcePool().newResourceInstance();
+		ResourceImpl replacement = project.getResourcePool().newResourceInstance();
+
+		// Create TWO assignments: original (16h) and other (16h)
+		Assignment source = AssignmentService.getInstance().newAssignment(task, original, 1.0D, 0L, this);
+		Assignment otherAssignment = AssignmentService.getInstance().newAssignment(task, other, 1.0D, 0L, this);
+		long originalWork = source.getWork(null);
+		assertEquals(16L * hour, originalWork, "initial work should match 16h duration at 100% units");
+
+		// Set 2h actual work on original
+		source.setActualWork(2L * hour, null);
+		long actualWork = source.getActualWork(null);
+		long remainingWork = source.getRemainingWork();
+		assertEquals(2L * hour, actualWork);
+		assertEquals(14L * hour, remainingWork, "remaining work should be 14h");
+		assertEquals(1.0D, source.getUnits(), 0.001, "initial units should be 100%");
+
+		// Replace original assignment
+		List<Assignment> replacements = AssignmentService.getInstance().replaceAssignment(source,
+				List.of(replacement), this, true);
+		project.recalculate();
+
+		assertEquals(1, replacements.size());
+		Assignment replacementAssignment = replacements.get(0);
+
+		// DEBUG: Print units values
+		// System.out.println("DEBUG: Source units after replace: " + source.getUnits());
+		// System.out.println("DEBUG: Source units isInfinite: " + Double.isInfinite(source.getUnits()));
+		// System.out.println("DEBUG: Source actual work: " + source.getActualWork(null));
+		// System.out.println("DEBUG: Source remaining work: " + source.getRemainingWork());
+		// System.out.println("DEBUG: Replacement units: " + replacementAssignment.getUnits());
+		// System.out.println("DEBUG: Replacement remaining work: " + replacementAssignment.getRemainingWork());
+		// System.out.println("DEBUG: Other assignment units: " + otherAssignment.getUnits());
+		// System.out.println("DEBUG: Other assignment remaining work: " + otherAssignment.getRemainingWork());
+
+		// Source should keep actual work, have 0 remaining work, and FINITE units
+		assertSame(source, task.findAssignment(original));
+		assertEquals(actualWork, source.getActualWork(null), "source actual work should be preserved");
+		assertEquals(0L, source.getRemainingWork(), "source should have no remaining work");
+		assertTrue(Double.isFinite(source.getUnits()), "source units must not become Infinity (bug #2212)");
+		assertEquals(1.0D, source.getUnits(), 0.001, "source units should remain 100%");
+
+		// Replacement should get the remaining work (14h), not 15h (107.14%)
+		assertSame(replacementAssignment, task.findAssignment(replacement));
+		assertEquals(remainingWork, replacementAssignment.getRemainingWork(),
+				"replacement should receive the original remaining work (14h), not 15h");
+		assertEquals(1.0D, replacementAssignment.getUnits(), 0.001, "replacement units should be 100%");
+
+		// Other assignment should be unchanged
+		assertSame(otherAssignment, task.findAssignment(other));
+		assertEquals(16L * hour, otherAssignment.getWork(null), "other assignment work should be unchanged");
+		assertEquals(1.0D, otherAssignment.getUnits(), 0.001, "other assignment units should be unchanged");
+
+		// Verify Undo/Redo
+		project.getUndoController().undo();
+		assertSame(source, task.findAssignment(original));
+		assertEquals(actualWork, source.getActualWork(null));
+		assertEquals(remainingWork, source.getRemainingWork());
+		assertEquals(1.0D, source.getUnits(), 0.001, "source units should be 100% after undo");
+
+		project.getUndoController().redo();
+		Assignment redoneReplacement = task.findAssignment(replacement);
+		assertSame(replacementAssignment, redoneReplacement);
+		assertEquals(actualWork, source.getActualWork(null));
+		assertEquals(0L, source.getRemainingWork());
+		assertEquals(remainingWork, redoneReplacement.getRemainingWork());
+		assertTrue(Double.isFinite(source.getUnits()), "source units must not become Infinity after redo");
+		assertEquals(1.0D, source.getUnits(), 0.001, "source units should remain 100% after redo");
+	}
+
+	@Test
+	void replaceAssignmentFixedUnits6hWith24hPeerKeepsCorrectWork() {
+		// Reproduces issue #2212 scenario 2:
+		// Fixed units, not started, effort-driven off.
+		// 6h planned resource replaced with available resource while keeping 24h resource.
+		// Bug: new resource becomes 24h instead of 6h.
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		long hour = 3600000L;
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.FIXED_UNITS);
+		task.setEffortDriven(false); // work-driven off
+
+		ResourceImpl original = project.getResourcePool().newResourceInstance();
+		ResourceImpl other = project.getResourcePool().newResourceInstance();
+		ResourceImpl replacement = project.getResourcePool().newResourceInstance();
+
+		// Create TWO assignments: original (6h) and other (24h)
+		Assignment source = AssignmentService.getInstance().newAssignment(task, original, 1.0D, 0L, this);
+		source.setWork(6L * hour, null); // 6h work
+
+		Assignment otherAssignment = AssignmentService.getInstance().newAssignment(task, other, 1.0D, 0L, this);
+		otherAssignment.setWork(24L * hour, null); // 24h work
+
+		assertEquals(6L * hour, source.getWork(null), "original work should be 6h");
+		assertEquals(24L * hour, otherAssignment.getWork(null), "other work should be 24h");
+		assertEquals(1.0D, source.getUnits(), 0.001, "original units should be 100%");
+		assertEquals(1.0D, otherAssignment.getUnits(), 0.001, "other units should be 100%");
+
+		// Replace original assignment (6h) with replacement
+		List<Assignment> replacements = AssignmentService.getInstance().replaceAssignment(source,
+				List.of(replacement), this, true);
+		project.recalculate();
+
+		assertEquals(1, replacements.size());
+		Assignment replacementAssignment = replacements.get(0);
+
+		// DEBUG: Print values
+		// System.out.println("DEBUG2: Source work after replace: " + source.getWork(null));
+		// System.out.println("DEBUG2: Source units after replace: " + source.getUnits());
+		// System.out.println("DEBUG2: Replacement work: " + replacementAssignment.getWork(null));
+		// System.out.println("DEBUG2: Replacement units: " + replacementAssignment.getUnits());
+		// System.out.println("DEBUG2: Other work: " + otherAssignment.getWork(null));
+		// System.out.println("DEBUG2: Other units: " + otherAssignment.getUnits());
+
+		// Source should be removed (no actual work)
+		assertNull(task.findAssignment(original), "original assignment should be removed");
+
+		// Replacement should get 6h work (original's work), not 24h
+		assertSame(replacementAssignment, task.findAssignment(replacement));
+		assertEquals(6L * hour, replacementAssignment.getWork(null),
+				"replacement should receive the original work (6h), not 24h");
+		assertEquals(1.0D, replacementAssignment.getUnits(), 0.001, "replacement units should be 100%");
+
+		// Other assignment should be unchanged
+		assertSame(otherAssignment, task.findAssignment(other));
+		assertEquals(24L * hour, otherAssignment.getWork(null), "other assignment work should be unchanged");
+		assertEquals(1.0D, otherAssignment.getUnits(), 0.001, "other assignment units should be unchanged");
+
+		// Verify Undo/Redo
+		project.getUndoController().undo();
+		assertSame(source, task.findAssignment(original));
+		assertEquals(6L * hour, source.getWork(null));
+		assertEquals(1.0D, source.getUnits(), 0.001);
+
+		project.getUndoController().redo();
+		Assignment redoneReplacement = task.findAssignment(replacement);
+		assertSame(replacementAssignment, redoneReplacement);
+		assertNull(task.findAssignment(original));
+		assertEquals(6L * hour, redoneReplacement.getWork(null));
+		assertEquals(1.0D, redoneReplacement.getUnits(), 0.001);
+	}
+
+	@Test
 	void replaceAssignmentWithoutActualWorkRemovesSource() {
 		Project project = createProject();
 		NormalTask task = createTask(project);
