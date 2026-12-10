@@ -56,7 +56,13 @@ import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.assignment.contour.PersonalContour;
 import com.microproject.model.assignment.contour.PersonalContourBucket;
+import com.microproject.model.availability.Availability;
+import com.microproject.model.availability.AvailabilityTable;
+import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.format.SheetTextFormat;
+import com.microproject.model.format.SheetTextStyleCategory;
+import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.model.time.ImmutableInterval;
@@ -960,6 +966,194 @@ class TeamPlannerServiceTest {
 			"work in an assignment split gap must not be added to the other assignment's units");
 		assertFalse(new TeamPlannerService().isOverallocated(splitTask),
 			"a candidate must not be reported overallocated when the overlap exists only in its split gap");
+	}
+
+	@Test void datedCapacityChangesWhichTasksAndResourceStylesAreOverallocated() throws Exception {
+		Fixture f = fixture();
+		var planner = new TeamPlannerService();
+		long morning = f.project.getStart();
+		long nextMorning = f.project.getWorkCalendar().add(morning, day(), false);
+		f.first.setMaximumUnits(0.50D);
+		capacityFrom(f.first, nextMorning, 1D);
+		f.second.setMaximumUnits(0.75D);
+		NormalTask before = datedTask(f.project, "Only 50 percent available", morning, HOUR);
+		NormalTask after = datedTask(f.project, "Full availability", nextMorning, HOUR);
+		NormalTask lifetime = datedTask(f.project, "Fits untimed non-100-percent capacity", morning, HOUR);
+		book(before, f.first, 0.75D, HOUR);
+		book(after, f.first, 0.75D, HOUR);
+		book(lifetime, f.second, 0.75D, HOUR);
+		f.project.recalculate();
+		assertEquals(morning, before.getStart());
+		assertEquals(nextMorning, after.getStart());
+
+		var style = new SheetTextFormat("Dialog", 12, 0xcc0000, true, false, false, false, null);
+		SheetTextStyles styles = SheetTextStyles.empty();
+		styles.set(SheetTextStyleCategory.OVERALLOCATED_RESOURCES, style);
+		f.project.setSheetTextStyles(styles);
+		assertEquals(style, SheetTextStyles.resolve(f.project, f.first));
+		assertNull(SheetTextStyles.resolve(f.project, f.second));
+		assertEquals(List.of(before), planner.overallocatedTasks(f.project));
+		assertEquals(List.of(before), planner.slots(f.project).stream().filter(TeamPlannerService.Slot::overallocated)
+			.map(TeamPlannerService.Slot::task).toList());
+	}
+
+	@Test void reductionInsideAnUnchangedBookingIsDetectedAndCoincidentHandoffsAreNot() throws Exception {
+		Fixture f = fixture();
+		var planner = new TeamPlannerService();
+		long morning = f.project.getStart();
+		long switchTime = morning + 2L * HOUR;
+		capacityFrom(f.first, switchTime, 0.5D);
+		capacityFrom(f.first, switchTime + HOUR, 1D);
+		capacityFrom(f.second, switchTime, 0.5D);
+		NormalTask first = datedTask(f.project, "First spanning booking", morning + HOUR, 2L * HOUR);
+		NormalTask second = datedTask(f.project, "Second spanning booking", morning + HOUR, 2L * HOUR);
+		NormalTask ends = datedTask(f.project, "Ends at switch", morning + HOUR, HOUR);
+		NormalTask starts = datedTask(f.project, "Starts at switch", switchTime, HOUR);
+		book(first, f.first, 0.30D, 2L * HOUR);
+		book(second, f.first, 0.30D, 2L * HOUR);
+		Assignment finishesAtSwitch = book(ends, f.second, 0.50D, HOUR);
+		Assignment beginsAtSwitch = book(starts, f.second, 0.50D, HOUR);
+		f.project.recalculate();
+		assertEquals(switchTime, finishesAtSwitch.getEnd());
+		assertEquals(switchTime, beginsAtSwitch.getStart());
+		assertTrue(first.getStart() < switchTime && first.getEnd() > switchTime);
+		assertTrue(second.getStart() < switchTime && second.getEnd() > switchTime);
+		assertEquals(List.of(first, second), planner.overallocatedTasks(f.project));
+		assertFalse(TeamPlannerService.isOverallocated(f.second));
+	}
+
+	@Test void capacityDropsDuringLunchOnlyDoNotUseTheContourEnvelopeAsWork() throws Exception {
+		Fixture f = fixture();
+		long morning = f.project.getStart();
+		long noon = morning + 4L * HOUR;
+		long one = noon + HOUR;
+		assertEquals(0, f.project.getWorkCalendar().compare(one, noon, false),
+			"the fixture must have a real lunch break");
+		capacityFrom(f.first, noon, 0D);
+		capacityFrom(f.first, one, 1D);
+		NormalTask throughLunch = datedTask(f.project, "Working on both sides of lunch", morning, day());
+		book(throughLunch, f.first, 0.75D, day());
+		f.project.recalculate();
+		assertTrue(throughLunch.getStart() < noon && throughLunch.getEnd() > one);
+		assertFalse(new TeamPlannerService().isOverallocated(throughLunch));
+		assertFalse(TeamPlannerService.isOverallocated(f.first));
+	}
+
+	@Test void resourceOnlyDragMayFindLaterDatedCapacityAfterAnUnderstaffedSlot() throws Exception {
+		Fixture f = fixture();
+		long originalStart = f.project.getStart();
+		long nextMorning = f.project.getWorkCalendar().add(originalStart, day(), false);
+		f.second.setMaximumUnits(0.50D);
+		Availability high = capacityFrom(f.second, nextMorning, 1D);
+		high.setEnd(nextMorning + 4L * HOUR);
+		NormalTask movedTask = datedTask(f.project, "Move at 75 percent", originalStart, HOUR);
+		Assignment original = book(movedTask, f.first, 0.75D, HOUR);
+		f.project.recalculate();
+		assertEquals(originalStart, movedTask.getStart());
+		var undo = f.project.getUndoController();
+		undo.clear();
+		var moved = new TeamPlannerService().applyDrag(original, f.second, null, true, this);
+		assertEquals(nextMorning, movedTask.getStart(), "the later 100-percent working slot is feasible");
+		assertSame(moved, movedTask.findAssignment(f.second));
+		undo.undo();
+		assertFalse(undo.canUndo(), "handover and slot search remain one edit");
+		assertSame(original, movedTask.findAssignment(f.first));
+		assertEquals(originalStart, movedTask.getStart());
+		undo.redo();
+		assertSame(moved, movedTask.findAssignment(f.second));
+		assertEquals(nextMorning, movedTask.getStart());
+	}
+
+	private NormalTask datedTask(Project project, String name, long start, long duration) {
+		NormalTask result = task(project, name);
+		result.setDuration(duration);
+		new TeamPlannerService().reschedule(result, start, this);
+		return result;
+	}
+
+	private Assignment book(NormalTask task, Resource resource, double units, long duration) {
+		Assignment result = AssignmentService.getInstance().newAssignment(task, resource, units, 0L, this);
+		result.adjustRemainingDuration(duration, false);
+		return result;
+	}
+
+	private static Availability capacityFrom(Resource resource, long start, double units) throws Exception {
+		var row = (Availability) resource.getAvailabilityTable().newValueObject(start);
+		row.setMaximumUnits(units);
+		return row;
+	}
+
+	private static final long HOUR = 3_600_000L;
+
+	@Test
+	void overallocationUsesDateSpecificMaximumUnitsFromAvailabilityTable() {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		ResourceImpl resource = fixture.first;
+		// Create two availability intervals: 100% units for first week, 50% units for second week
+		AvailabilityTable table = resource.getAvailabilityTable();
+		long projectStart = project.getStart();
+		long weekEnd = project.getWorkCalendar().add(projectStart, 5L * day(), false);
+		long week2Start = project.getWorkCalendar().add(weekEnd, 1L, false);
+		long week2End = project.getWorkCalendar().add(week2Start, 5L * day(), false);
+		// Default interval (first week) already at 1.0, add second week at 0.5
+		try {
+			table.newValueObject(week2Start);
+		} catch (InvalidValueObjectForIntervalException e) {
+			throw new RuntimeException(e);
+		}
+		((Availability) table.findActive(week2Start)).setMaximumUnits(0.5D);
+
+		// Task 1 in first week (100% capacity) - two tasks at 0.6 each = 1.2 > 1.0, overallocated
+		NormalTask task1 = task(project, "Week 1 task A");
+		task1.setStart(projectStart);
+		task1.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task1, resource, 0.6D, 0L, this);
+		NormalTask task1b = task(project, "Week 1 task B");
+		task1b.setStart(projectStart);
+		task1b.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task1b, resource, 0.6D, 0L, this);
+		project.recalculate();
+
+		assertTrue(TeamPlannerService.isOverallocated(resource), "resource should be overallocated in week 1 (1.2 > 1.0)");
+		assertTrue(new TeamPlannerService().isOverallocated(task1), "task1 should be overallocated in week 1");
+		assertTrue(new TeamPlannerService().isOverallocated(task1b), "task1b should be overallocated in week 1");
+
+		// Task in second week (50% capacity) - same assignments would be 1.2 > 0.5, overallocated
+		NormalTask task2 = task(project, "Week 2 task A");
+		task2.setStart(week2Start);
+		task2.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task2, resource, 0.6D, 0L, this);
+		NormalTask task2b = task(project, "Week 2 task B");
+		task2b.setStart(week2Start);
+		task2b.setDuration(3L * day());
+		AssignmentService.getInstance().newAssignment(task2b, resource, 0.6D, 0L, this);
+		project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(resource), "resource should be overallocated in week 2 (1.2 > 0.5)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2), "task2 should be overallocated in week 2");
+		assertTrue(new TeamPlannerService().isOverallocated(task2b), "task2b should be overallocated in week 2");
+
+		// Now reduce week 1 assignments to 0.4 each = 0.8 <= 1.0, not overallocated
+		// But week 2 still 0.6+0.6 = 1.2 > 0.5, overallocated
+		for (Object a : task1.getAssignments()) ((Assignment) a).forceUnits(0.4D);
+		for (Object a : task1b.getAssignments()) ((Assignment) a).forceUnits(0.4D);
+		project.recalculate();
+		TeamPlannerService service1 = new TeamPlannerService();
+		assertFalse(service1.isOverallocated(task1), "task1 should not be overallocated in week 1 (0.8 <= 1.0)");
+		assertFalse(service1.isOverallocated(task1b), "task1b should not be overallocated in week 1 (0.8 <= 1.0)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2), "task2 should still be overallocated in week 2 (1.2 > 0.5)");
+		assertTrue(new TeamPlannerService().isOverallocated(task2b), "task2b should still be overallocated in week 2 (1.2 > 0.5)");
+
+		// Reduce week 2 assignments to 0.2 each = 0.4 <= 0.5, not overallocated
+		for (Object a : task2.getAssignments()) ((Assignment) a).forceUnits(0.2D);
+		for (Object a : task2b.getAssignments()) ((Assignment) a).forceUnits(0.2D);
+		project.recalculate();
+		TeamPlannerService service2 = new TeamPlannerService();
+		assertFalse(service2.isOverallocated(task1), "task1 should not be overallocated");
+		assertFalse(service2.isOverallocated(task1b), "task1b should not be overallocated");
+		assertFalse(service2.isOverallocated(task2), "task2 should not be overallocated in week 2 (0.4 <= 0.5)");
+		assertFalse(service2.isOverallocated(task2b), "task2b should not be overallocated in week 2 (0.4 <= 0.5)");
+		assertFalse(TeamPlannerService.isOverallocated(resource), "resource should not be overallocated overall");
 	}
 
 	private Fixture fixture() {
