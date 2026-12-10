@@ -56,6 +56,7 @@ import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.assignment.contour.PersonalContour;
 import com.microproject.model.assignment.contour.PersonalContourBucket;
+import com.microproject.model.assignment.timesheet.TimesheetStatus;
 import com.microproject.model.availability.Availability;
 import com.microproject.model.availability.AvailabilityTable;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
@@ -631,6 +632,35 @@ class TeamPlannerServiceTest {
 		assertEquals(work, task.getWork(null));
 	}
 
+	@ParameterizedTest
+	@EnumSource(value = TimesheetStatus.Kind.class, names = {"ENTERED", "VALIDATED"})
+	void zeroWorkTimesheetHistoryRejectsVerticalHandoverLikeOrdinaryReplace(TimesheetStatus.Kind status,
+			@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		try {
+			long timesheetUpdate = move.task.getStart();
+			move.source.setTimesheetStatus(status);
+			move.source.setLastTimesheetUpdate(timesheetUpdate);
+			assertEquals(0L, move.source.getActualWork(null));
+			assertTrue(move.source.getRemainingWork() > 0L);
+			var pending = status == TimesheetStatus.Kind.VALIDATED;
+			assertEquals(pending, move.source.isPendingTimesheetUpdate());
+
+			assertThrows(IllegalArgumentException.class, () -> AssignmentService.getInstance()
+				.replaceAssignment(move.source, List.of(move.fixture.second), this, true));
+			assertSame(move.source, move.task.findAssignment(move.fixture.first));
+			assertNull(move.task.findAssignment(move.fixture.second));
+
+			assertEquals("This assignment's recorded history cannot be transferred safely",
+				assertRejectedWithoutSideEffects(move, false, false, folder).getMessage());
+			assertEquals(status, move.source.getTimesheetStatusKind());
+			assertEquals(timesheetUpdate, move.source.getLastTimesheetUpdate());
+			assertEquals(pending, move.source.isPendingTimesheetUpdate());
+		} finally {
+			move.fixture.project.dispose();
+		}
+	}
+
 	private IllegalArgumentException assertRejectedWithoutSideEffects(MoveFixture move, boolean preventOverallocation,
 			boolean hadOwnLock,
 			Path folder) throws Exception {
@@ -669,7 +699,9 @@ class TeamPlannerServiceTest {
 		try {
 			if (hadOwnLock) assertTrue(local.tryAcquireTaskLock(move.task));
 			var failure = assertThrows(IllegalArgumentException.class, () -> new TeamPlannerService().applyDrag(
-				move.source, move.fixture.second, null, preventOverallocation, this));
+				move.source, move.fixture.second, null, preventOverallocation, this),
+				() -> "Rejected move: original still attached=" + (move.task.findAssignment(originalResource) == move.source)
+					+ ", destination attached=" + (move.task.findAssignment(move.fixture.second) != null));
 			assertSame(move.source, move.task.findAssignment(originalResource));
 			assertSame(originalResourceMembership, originalResource.findAssignment(move.task));
 			assertNull(move.task.findAssignment(move.fixture.second));
