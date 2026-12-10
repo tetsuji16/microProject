@@ -218,7 +218,8 @@ public final class TeamPlannerService {
 		Task task = assignment.getTask();
 		boolean changingResource = target != null && !target.equals(assignment.getResource());
 		AssignmentService service = AssignmentService.getInstance();
-		if (changingResource && !service.resourceMoveIsApplicable(assignment, target)) return assignment;
+		boolean rowOnly = newStart == null && !preventOverallocation;
+		if (changingResource && !service.resourceMoveIsApplicable(assignment, target, rowOnly)) return assignment;
 		// A deterministically disallowed date move must not publish an assignment
 		// update or acquire a collaboration lease before failing.
 		if (newStart != null) requireReschedulable(task);
@@ -252,8 +253,11 @@ public final class TeamPlannerService {
 				// Validate before publishing the staged reassignment.
 				requireReschedulable(task);
 			} : null;
-			Assignment result = changingResource
-				? service.moveAssignmentToResource(assignment, target, eventSource, validateHandover) : assignment;
+			Assignment result;
+			if (!changingResource) result = assignment;
+			else if (newStart == null && !preventOverallocation)
+				result = service.moveAssignmentBetweenResourceRows(assignment, target, eventSource);
+			else result = service.moveAssignmentToResource(assignment, target, eventSource, validateHandover);
 			if (changingResource && result == assignment) {
 				// A rejected/no-op resource destination must not silently turn a
 				// diagonal gesture into a date-only edit.
@@ -293,9 +297,9 @@ public final class TeamPlannerService {
 	public Assignment reassign(Assignment assignment, Resource target, Object eventSource) {
 		AssignmentService service = AssignmentService.getInstance();
 		Resource normalizedTarget = target == null ? ResourceImpl.getUnassignedInstance() : target;
-		if (!service.resourceMoveIsApplicable(assignment, normalizedTarget)) return assignment;
+		if (!service.resourceMoveIsApplicable(assignment, normalizedTarget, true)) return assignment;
 		return withHandoverLock(assignment, normalizedTarget,
-			() -> service.moveAssignmentToResource(assignment, normalizedTarget, eventSource, null));
+			() -> service.moveAssignmentBetweenResourceRows(assignment, normalizedTarget, eventSource));
 	}
 
 	private static Assignment withHandoverLock(Assignment original, Resource target, Supplier<Assignment> edit) {
