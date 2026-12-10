@@ -141,7 +141,14 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		long remaining = source.getRemainingWork();
 		long colleagueWork = colleague.getWork(null);
 		long originalStart = transfer.getStart();
+		long originalFinish = transfer.getEnd();
+		long recordedStart = source.getActualStart();
+		long recordedStop = source.getStop();
+		long remainingStart = Math.max(recordedStop, source.getResume());
+		long remainingFinish = source.getEnd();
 		assertTrue(actual > 0 && remaining > 0, "the dragged assignment needs recorded and remaining work");
+		assertTrue(remainingStart > originalStart && remainingFinish > remainingStart,
+			"fixture: remaining work has a later, nonempty working window");
 		project.getUndoController().clear();
 
 		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, project).setVisible(true));
@@ -187,17 +194,28 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		assertSame(colleague, transfer.findAssignment(other));
 		assertEquals(colleagueWork, colleague.getWork(null));
 		assertEquals(originalStart, transfer.getStart());
+		assertEquals(originalFinish, transfer.getEnd());
+		assertEquals(recordedStart, source.getActualStart());
+		assertEquals(recordedStop, source.getStop());
+		assertEquals(remainingStart, moved.getStart(), "the destination starts at the source's remaining-work cutoff");
+		assertEquals(remainingFinish, moved.getEnd());
+		long movedDelay = moved.getDelay();
 		ImageIO.write(robot.createScreenCapture(screenBounds(dialog)), "png", evidence.resolve("after-vertical-handover.png").toFile());
 
 		SwingUtilities.invokeAndWait(project.getUndoController()::undo);
 		assertFalse(project.getUndoController().canUndo(), "one Undo reverses the physical handover");
 		assertSame(source, transfer.findAssignment(original));
 		assertEquals(remaining, source.getRemainingWork());
+		assertEquals(recordedStop, source.getStop());
+		assertEquals(remainingFinish, source.getEnd());
 		assertNull(transfer.findAssignment(destination));
 		SwingUtilities.invokeAndWait(project.getUndoController()::redo);
 		assertSame(moved, transfer.findAssignment(destination));
 		assertEquals(actual, source.getActualWork(null));
 		assertEquals(remaining, moved.getRemainingWork());
+		assertEquals(remainingStart, moved.getStart());
+		assertEquals(remainingFinish, moved.getEnd());
+		assertEquals(movedDelay, moved.getDelay());
 
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(project, out));
@@ -212,6 +230,13 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			assertEquals(0L, historic.getRemainingWork());
 			assertEquals(0L, destinationWork.getActualWork(null));
 			assertEquals(remaining, destinationWork.getRemainingWork());
+			assertEquals(recordedStart, historic.getActualStart());
+			assertEquals(recordedStop, historic.getStop());
+			assertEquals(remainingStart, destinationWork.getStart());
+			assertEquals(remainingFinish, destinationWork.getEnd());
+			assertEquals(movedDelay, destinationWork.getDelay());
+			assertEquals(originalStart, reopenedTask.getStart());
+			assertEquals(originalFinish, reopenedTask.getEnd());
 			assertEquals(colleagueWork, assignmentFor(reopenedTask, other.getName()).getWork(null));
 		} finally {
 			reopened.dispose();
