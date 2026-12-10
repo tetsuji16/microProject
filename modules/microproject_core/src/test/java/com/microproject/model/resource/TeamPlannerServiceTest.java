@@ -103,7 +103,7 @@ class TeamPlannerServiceTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
-	void verticalDropAndDirectReassignPreserveWorkButKeepTheirOwnDateRules(boolean recordedActuals) {
+	void verticalDropAndDirectReassignPreserveTheOrdinaryReplacementWindow(boolean recordedActuals) {
 		MoveFixture expected = moveFixture(recordedActuals);
 		long normalStart = recordedActuals ? expected.source.getResume() : expected.source.getStart();
 		Assignment movedByDialog = AssignmentService.getInstance()
@@ -130,12 +130,9 @@ class TeamPlannerServiceTest {
 			assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)),
 				"vertical reassignment must preserve the source exactly as Assign Resources → Replace does");
 			var vertical = Work.from(moved);
-			assertEquals(afterDialog.work(), vertical.work());
-			assertEquals(afterDialog.actual(), vertical.actual());
-			assertEquals(afterDialog.remaining(), vertical.remaining());
-			assertEquals(afterDialog.units(), vertical.units());
-			assertEquals(recordedActuals ? 30L * 60_000L : afterDialog.delay(), vertical.delay(),
-				"Team Planner keeps the existing vertical reassignment offset in this fixture");
+			assertEquals(afterDialog, vertical);
+			assertEquals(movedByDialog.getStart(), moved.getStart());
+			assertEquals(movedByDialog.getEnd(), moved.getEnd());
 			if (recordedActuals) {
 				assertSame(move.source, move.task.findAssignment(move.fixture.first));
 				assertEquals(sourceBefore.actual(), move.source.getActualWork(null));
@@ -609,10 +606,16 @@ class TeamPlannerServiceTest {
 	void unsupportedSubMinuteDestinationWorkIsRejectedBeforeLeaseOrPublication(boolean recorded, long shortWork,
 			@TempDir Path folder) throws Exception {
 		MoveFixture move = moveFixture(false);
-		if (recorded) move.source.setActualWork(move.source.getWork(null) - shortWork, null);
-		else move.source.adjustRemainingDuration(shortWork, false);
+		if (recorded) {
+			// Whole seconds of work can now move only when their calendar window is exact in MPO.
+			if (shortWork == 30_000L) move.source.setDelay(1_000L);
+			move.fixture.project.recalculate();
+			move.source.setActualWork(move.source.getWork(null) - shortWork, null);
+		} else move.source.adjustRemainingDuration(shortWork, false);
 		move.fixture.project.recalculate();
 		assertEquals(shortWork, move.source.getRemainingWork());
+		if (recorded) assertThrows(AssignmentService.ReplacementCannotPreserveException.class, () ->
+			AssignmentService.getInstance().replaceAssignment(move.source, List.of(move.fixture.second), this, true));
 		assertEquals(Messages.getString("Message.teamPlannerSubMinuteHandover"),
 			assertRejectedWithoutSideEffects(move, false, false, folder).getMessage());
 	}

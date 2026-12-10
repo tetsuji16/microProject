@@ -69,8 +69,8 @@ public class AssignmentService {
 	
 	private static AssignmentService instance = null;
 	private static final ThreadLocal<Boolean> suppressNestedUndo = ThreadLocal.withInitial(() -> false);
-	// The current MPO reader passes typed durations into a legacy setter that
-	// interprets positive Work below this limit as a numeric entry in hours.
+	// A legacy handover that cannot use the exact Replace window is still
+	// unsafe below this limit. The exact path validates native representation.
 	private static final long MINIMUM_MPO_ASSIGNMENT_WORK = 60_000L;
 	public static AssignmentService getInstance() {
 		if (instance == null)
@@ -346,10 +346,42 @@ public class AssignmentService {
 	}
 
 	/**
+	 * Applies a row-only drop with no implicit date search. Reuse the ordinary
+	 * command's exact remaining-work window when it can carry the recorded
+	 * assignment; keep Team Planner's independent shapes on the existing path.
+	 * The Team Planner caller owns the task lease and any outer Undo session.
+	 */
+	public Assignment moveAssignmentBetweenResourceRows(Assignment source, Resource replacement, Object eventSource) {
+		if (!resourceMoveIsApplicable(source, replacement, true)) return source;
+		if (!canUseOrdinaryRecordedWorkWindow(source, replacement))
+			return moveAssignmentToResource(source, replacement, eventSource, null);
+
+		Project project = ((NormalTask) source.getTask()).getProject();
+		var created = runOrdinaryReplacement(project, project.getResourcePool(), List.of(source),
+			List.of(replacement), eventSource, true, new LinkedHashMap<>());
+		return created.isEmpty() ? source : created.getFirst();
+	}
+
+	private static boolean canUseOrdinaryRecordedWorkWindow(Assignment source, Resource replacement) {
+		if (source.getActualWork(null) <= 0L || source.isDefault()
+				|| replacement == ResourceImpl.getUnassignedInstance()) return false;
+		try {
+			return OrdinaryAssignmentReplacement.prepare(source, List.of(replacement)) != null;
+		} catch (ReplacementCannotPreserveException notRepresentableByReplace) {
+			return false;
+		}
+	}
+
+	/**
 	 * Validates a planned single-resource move without editing task or lock state.
 	 * Returns false for an already satisfied destination or no transferable work.
 	 */
 	public boolean resourceMoveIsApplicable(Assignment source, Resource replacement) {
+		return resourceMoveIsApplicable(source, replacement, false);
+	}
+
+	/** Row-only callers may use the native-representable ordinary work window. */
+	public boolean resourceMoveIsApplicable(Assignment source, Resource replacement, boolean rowOnly) {
 		if (source == null || replacement == null || !(source.getTask() instanceof NormalTask task)
 				|| !task.isAssignable() || task.findAssignment(source.getResource()) != source
 				|| task.getOwningProject() == null || task.getOwningProject().isSharedResourcePoolUnresolved())
@@ -375,7 +407,8 @@ public class AssignmentService {
 		if (hasHistory && workToMove <= 0L) return false;
 		if (source.isDefault() && task.getWork(null) != source.getWork(null))
 			throw new IllegalArgumentException(Messages.getString("Message.teamPlannerUnassignedWorkMismatch"));
-		if (workToMove > 0L && workToMove < MINIMUM_MPO_ASSIGNMENT_WORK)
+		if (workToMove > 0L && workToMove < MINIMUM_MPO_ASSIGNMENT_WORK
+				&& !(rowOnly && canUseOrdinaryRecordedWorkWindow(source, replacement)))
 			throw new IllegalArgumentException(Messages.getString("Message.teamPlannerSubMinuteHandover"));
 		if (hasHistory && !source.supportsRecordedCostHandover())
 			throw new IllegalArgumentException("This assignment's recorded costs would change after a handover");
