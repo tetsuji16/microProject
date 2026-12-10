@@ -55,6 +55,16 @@ public class SaveOptions implements Cloneable{
 	 */
 	protected boolean exportOnly;
 	private boolean requireCurrentRevisionForClose;
+	private Project annotationOnlyNativeSaveOwner;
+
+	/** A clean MPO editor explicitly saving its pending Gantt annotation, not its child branch. */
+	public void limitAnnotationOnlyNativeSaveTo(Project owner) {
+		annotationOnlyNativeSaveOwner = java.util.Objects.requireNonNull(owner);
+	}
+
+	public Project getAnnotationOnlyNativeSaveOwner() {
+		return annotationOnlyNativeSaveOwner;
+	}
 	private Consumer<Project> unconfirmedSave;
 	private BiConsumer<Project, NativeArchiveStamp> confirmedNativeSave;
 

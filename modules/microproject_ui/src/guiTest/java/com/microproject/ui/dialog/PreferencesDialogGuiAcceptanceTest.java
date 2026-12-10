@@ -283,6 +283,11 @@ class PreferencesDialogGuiAcceptanceTest {
 		javax.swing.JRadioButton dateCustom = findNamedComponent(dialog, javax.swing.JRadioButton.class, "preferencesDatePatternCustom");
 		assertTrue(dateOs.isSelected() && !date.isEnabled(), "An empty stored value must open as follow-the-OS with a disabled field");
 		assertEquals(PreferencesDialogBox.osDatePattern(false), date.getText(), "The OS default pattern must be shown");
+		JTextField dateTime = findNamedComponent(dialog, JTextField.class, "preferencesDateTimePattern");
+		java.text.SimpleDateFormat formatDefault = (java.text.SimpleDateFormat) java.text.DateFormat.getDateTimeInstance(
+			java.text.DateFormat.DEFAULT, java.text.DateFormat.DEFAULT, java.util.Locale.getDefault(java.util.Locale.Category.FORMAT));
+		assertEquals(formatDefault.toPattern(), dateTime.getText(),
+			"The OS date-time preview uses FORMAT, independent of the application language");
 		assertEquals(PreferencesDialogBox.osCurrencyCode(),
 			findNamedComponent(dialog, JTextField.class, "preferencesCurrencyCode").getText());
 		assertTrue(dateOs.getAccessibleContext().getAccessibleName() != null

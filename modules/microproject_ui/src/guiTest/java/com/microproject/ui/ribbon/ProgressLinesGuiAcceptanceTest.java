@@ -9,23 +9,31 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
-import java.awt.Component;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Window;
+import java.awt.event.InputEvent;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JPopupMenu;
 import javax.swing.JRadioButton;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.ui.frame.DocumentFrame;
@@ -33,6 +41,8 @@ import com.microproject.model.task.Project;
 import com.microproject.util.DateTime;
 import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.view.gantt.Gantt;
 
 /** Physical dialog journey for the Progress Lines ribbon command. */
 class ProgressLinesGuiAcceptanceTest {
@@ -102,6 +112,7 @@ class ProgressLinesGuiAcceptanceTest {
 				project.getUndoController().redo();
 				assertEquals(expected, project.getProgressLineSettings());
 			});
+			verifyPopupPauseAndResume(fixture, project, expected);
 			java.nio.file.Path savedMpo = fixture.reserveSavePath("progress-lines.mpo");
 			fixture.routeSaveChooserTo(savedMpo);
 			AbstractButton save = fixture.showCommand("RibbonSaveProject");
@@ -138,6 +149,124 @@ class ProgressLinesGuiAcceptanceTest {
 			assertFalse(fixture.isShowing(dialog));
 		}
 	}
+
+	private static void verifyPopupPauseAndResume(RibbonCommandGuiFixture fixture, Project project,
+		ProgressLineSettings enabled) throws Exception {
+		Gantt chart = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getGanttView().getGantt());
+		JRadioButtonMenuItem pause = openProgressPopup(fixture, chart, true);
+		ChartPaint before = captureVisibleChart(fixture, chart);
+		chooseProgressPopupItem(fixture, chart, pause);
+		assertFalse(fixture.onEdt(pause::isSelected), "the applied pause must leave the popup item unchecked");
+		var hidden = new ProgressLineSettings(false, enabled.referenceDate(), false, enabled.recurringInterval(),
+			enabled.recurringIntervalUnit(), ProgressLineSettings.ResumeMode.BOTH);
+		assertEquals(hidden, fixture.onEdt(project::getProgressLineSettings),
+			"the physical popup must pause both lines without losing their configuration");
+		assertFalse(fixture.onEdt(chart::isProgressLineEnabled), "the chart must honor the paused settings");
+
+		JRadioButtonMenuItem resume = openProgressPopup(fixture, chart, false);
+		ChartPaint paused = captureVisibleChart(fixture, chart);
+		chooseProgressPopupItem(fixture, chart, resume);
+		assertTrue(fixture.onEdt(resume::isSelected), "the applied resume must leave the popup item checked");
+		assertEquals(enabled, fixture.onEdt(project::getProgressLineSettings),
+			"the physical popup must restore both lines with the original reference and recurrence");
+		assertTrue(fixture.onEdt(chart::isProgressLineEnabled), "the chart must honor the restored settings");
+
+		ChartPaint resumed = captureVisibleChart(fixture, chart);
+		assertEquals(before.bounds(), paused.bounds(), "the same viewport must be painted when paused");
+		assertEquals(before.bounds(), resumed.bounds(), "the same viewport must be painted when resumed");
+		assertTrue(changedPixelCount(before.image(), paused.image()) > 12,
+			"pausing must remove a visible region of progress-line paint");
+		assertEquals(0L, changedPixelCount(before.image(), resumed.image()),
+			"resuming must restore the same progress-line rendering on the same viewport");
+	}
+
+	private static JRadioButtonMenuItem openProgressPopup(RibbonCommandGuiFixture fixture, Gantt chart,
+		boolean selected) throws Exception {
+		Point local = fixture.onEdt(() -> {
+			Rectangle visible = chart.getVisibleRect();
+			assertTrue(chart.isShowing() && visible.width >= 48 && visible.height >= 48,
+				"the active Gantt must have a safe interior for the popup gesture: " + visible);
+			// Prefer blank chart space below the three fixture tasks, away from the viewport edges.
+			return new Point(visible.x + visible.width / 4, visible.y + 3 * visible.height / 4);
+		});
+		Point screen = fixture.onEdt(() -> {
+			Point location = new Point(local);
+			SwingUtilities.convertPointToScreen(location, chart);
+			return location;
+		});
+		fixture.robot.mouseMove(screen.x, screen.y);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "Gantt popup pointer placement");
+		if (!fixture.onEdt(() -> pointerNear(chart, local))) {
+			Point scaled = WindowAcceptanceAssertions.robotPointFor(new Rectangle(screen.x, screen.y, 0, 0));
+			fixture.robot.mouseMove(scaled.x, scaled.y);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "DPI-adjusted Gantt popup pointer placement");
+		}
+		assertTrue(fixture.onEdt(() -> pointerNear(chart, local)), "the Robot must be above the intended Gantt interior");
+		try {
+			fixture.robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		} finally {
+			fixture.robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+		}
+		GuiAcceptanceSupport.await(() -> onEdtCondition(fixture, () -> showingPopupFor(chart) != null),
+			"the physical right-click must show a popup belonging to this Gantt");
+		return fixture.onEdt(() -> {
+			JPopupMenu popup = showingPopupFor(chart);
+			assertNotNull(popup, "the chart's own Gantt popup must still be showing");
+			String label = Messages.getString("Gantt.Popup.showProgressLine");
+			for (Component entry : popup.getComponents()) {
+				if (entry instanceof JRadioButtonMenuItem item && label.equals(item.getText())) {
+					assertTrue(item.isShowing() && item.isEnabled(), "the progress-lines item must be actionable");
+					assertEquals(selected, item.isSelected(), "the popup selection must follow the project setting");
+					return item;
+				}
+			}
+			throw new AssertionError("the Gantt popup did not expose its progress-lines item");
+		});
+	}
+
+	private static boolean onEdtCondition(RibbonCommandGuiFixture fixture, BooleanSupplier condition) {
+		try { return fixture.onEdt(condition::getAsBoolean); }
+		catch (Exception failure) { throw new AssertionError(failure); }
+	}
+
+	private static boolean pointerNear(Gantt chart, Point target) {
+		Point pointer = chart.getMousePosition();
+		return pointer != null && pointer.distanceSq(target) <= 9;
+	}
+
+	private static JPopupMenu showingPopupFor(Gantt chart) {
+		for (var element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+			if (element.getComponent() instanceof JPopupMenu popup && popup.getInvoker() == chart && popup.isShowing())
+				return popup;
+		}
+		return null;
+	}
+
+	private static void chooseProgressPopupItem(RibbonCommandGuiFixture fixture, Gantt chart,
+		JRadioButtonMenuItem item) throws Exception {
+		WindowAcceptanceAssertions.clickComponent(fixture.robot, item);
+		GuiAcceptanceSupport.await(() -> onEdtCondition(fixture, () -> showingPopupFor(chart) == null),
+			"the physical progress-lines choice must dismiss the chart popup");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "Gantt progress-lines popup choice");
+	}
+
+	private static ChartPaint captureVisibleChart(RibbonCommandGuiFixture fixture, Gantt chart) throws Exception {
+		return fixture.onEdt(() -> {
+			Rectangle bounds = chart.getVisibleRect();
+			assertTrue(chart.isShowing() && !bounds.isEmpty(), "the progress-lines comparison needs a visible chart");
+			BufferedImage image = new BufferedImage(bounds.width, bounds.height, BufferedImage.TYPE_INT_ARGB);
+			java.awt.Graphics2D graphics = image.createGraphics();
+			try {
+				graphics.translate(-bounds.x, -bounds.y);
+				chart.printAll(graphics);
+			} finally {
+				graphics.dispose();
+			}
+			return new ChartPaint(bounds, image);
+		});
+	}
+
+	private record ChartPaint(Rectangle bounds, BufferedImage image) { }
 
 	private static BufferedImage captureGantt(RibbonCommandGuiFixture fixture) throws Exception {
 		BufferedImage[] result = new BufferedImage[1];
