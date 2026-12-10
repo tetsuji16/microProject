@@ -46,6 +46,7 @@ import com.microproject.schedule.ConstraintType;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.availability.Availability;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -423,6 +424,115 @@ class ResourceLevelingServiceTest {
 				.map(ResourceLevelingService.Change::task).toList(), sensitivity + " buckets expose the overlapping work");
 		}
 	}
+
+	@ParameterizedTest
+	@CsvSource({ "1.0", "0.0" })
+	void datedLevelingUsesFutureRowEvenWhenCapacityTodayIsZero(double todayUnits) throws Exception {
+		Fixture fixture = fixture();
+		DatedPeriodBookings bookings = datedPeriodBookings(fixture, todayUnits);
+		ResourceLevelingService service = new ResourceLevelingService();
+		assertEquals(todayUnits, fixture.resource.getMaximumUnits());
+		ResourceLevelingService.Plan day = previewAt(service, fixture, ResourceLevelingService.Sensitivity.DAY);
+		assertEquals(List.of(), day.changes(), "integrated day capacity is 5h, covering 1.5h of assigned work");
+		assertTrue(day.unresolved().isEmpty());
+		ResourceLevelingService.Plan hour = previewAt(service, fixture, ResourceLevelingService.Sensitivity.HOUR);
+		assertEquals(List.of(bookings.second().getTask()),
+			hour.changes().stream().map(ResourceLevelingService.Change::task).toList(),
+			"before the cutover 60% fits 100%, but the second hour exceeds 50%");
+		assertTrue(hour.unresolved().isEmpty());
+		long original = bookings.second().getStart();
+		assertEquals(bookings.morning() + 3L * bookings.hour(), hour.changes().getFirst().projectedStart());
+		var undo = fixture.project.getUndoController();
+		undo.clear();
+		hour.apply(undo.getEditSupport());
+		assertEquals(bookings.morning() + 3L * bookings.hour(), bookings.second().getStart());
+		assertEquals(original, bookings.first().getStart());
+		undo.undo();
+		assertEquals(original, bookings.second().getStart());
+		assertFalse(undo.canUndo(), "applying the preview still represents a single edit");
+		undo.redo();
+		assertEquals(bookings.morning() + 3L * bookings.hour(), bookings.second().getStart());
+	}
+
+	@Test
+	void overlappingLegacyAvailabilityUsesLatestCoveringRowWithoutSummingIt() throws Exception {
+		Fixture fixture = fixture();
+		DatedPeriodBookings bookings = datedPeriodBookings(fixture, 1D);
+		bookings.before().setEnd(bookings.morning() + 3L * bookings.hour());
+		ResourceLevelingService.Plan hour = previewAt(new ResourceLevelingService(), fixture, ResourceLevelingService.Sensitivity.HOUR);
+		assertEquals(List.of(bookings.second().getTask()),
+			hour.changes().stream().map(ResourceLevelingService.Change::task).toList(),
+			"the 50% covering row overrides the earlier 100% row, not 150% combined capacity");
+		assertTrue(hour.unresolved().isEmpty());
+		assertEquals(bookings.morning() + bookings.hour(), bookings.second().getStart(),
+			"preview must not mutate the original schedule");
+	}
+
+	@Test
+	void finiteAvailabilityGapCannotBorrowExpiredCapacity() throws Exception {
+		Fixture fixture = fixture();
+		DatedPeriodBookings bookings = datedPeriodBookings(fixture, 1D);
+		bookings.after().setEnd(bookings.morning() + 2L * bookings.hour());
+		ResourceLevelingService.Plan hour = previewAt(new ResourceLevelingService(), fixture, ResourceLevelingService.Sensitivity.HOUR);
+		assertTrue(hour.changes().isEmpty());
+		assertTrue(hour.unresolved().stream().anyMatch(conflict -> conflict.task() == bookings.first().getTask()),
+			"even one spanning booking is infeasible in the explicitly uncovered hour");
+	}
+
+	@Test
+	void emptyLegacyAvailabilityUsesScalarAndInvalidatesPreviewWhenItChanges() throws Exception {
+		Fixture fixture = fixture();
+		DatedPeriodBookings bookings = datedPeriodBookings(fixture, 1D);
+		fixture.resource.getGlobalResource().setMaximumUnits(0.50D);
+		fixture.resource.getAvailabilityTable().getValueObjects().clear();
+		ResourceLevelingService.Plan hour = previewAt(new ResourceLevelingService(), fixture, ResourceLevelingService.Sensitivity.HOUR);
+		assertEquals(List.of(bookings.second().getTask()),
+			hour.changes().stream().map(ResourceLevelingService.Change::task).toList());
+		assertTrue(hour.unresolved().isEmpty());
+		long original = bookings.second().getStart();
+		fixture.resource.getGlobalResource().setMaximumUnits(0.40D);
+		assertThrows(IllegalStateException.class, hour::apply);
+		assertEquals(original, bookings.second().getStart(), "a stale preview must not partially apply");
+	}
+
+	private DatedPeriodBookings datedPeriodBookings(Fixture fixture, double todayUnits) throws Exception {
+		long hour = 3_600_000L;
+		// Pick a Monday safely after the wall-clock row regardless of the JVM's locale/timezone.
+		long morning = java.time.LocalDate.now(java.time.Clock.systemUTC()).plusWeeks(2)
+			.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
+			.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		Project project = fixture.project;
+		project.setStart(morning);
+		project.setStartConstraint(morning);
+		fixture.resource.setMaximumUnits(todayUnits);
+		var table = fixture.resource.getAvailabilityTable();
+		Availability before = (Availability) table.newValueObject(morning);
+		before.setMaximumUnits(1D);
+		Availability after = (Availability) table.newValueObject(morning + 2L * hour);
+		after.setMaximumUnits(0.50D);
+		Assignment first = datedLevelingBooking(fixture, "First", morning + hour, 2L * hour);
+		Assignment control = datedLevelingBooking(fixture, "Earlier control", morning, hour);
+		Assignment second = datedLevelingBooking(fixture, "Second", morning + hour, 2L * hour);
+		project.recalculate();
+		assertEquals(List.of(morning + hour, morning, morning + hour),
+			List.of(first, control, second).stream().map(Assignment::getStart).toList());
+		assertEquals(List.of(morning + 3L * hour, morning + hour, morning + 3L * hour),
+			List.of(first, control, second).stream().map(Assignment::getEnd).toList());
+		return new DatedPeriodBookings(morning, hour, before, after, first, second);
+	}
+
+	private Assignment datedLevelingBooking(Fixture fixture, String name, long start, long duration) {
+		NormalTask task = fixture.project.createScriptedTask();
+		task.setName(name);
+		task.setDuration(duration);
+		new TeamPlannerService().reschedule(task, start, this);
+		Assignment result = AssignmentService.getInstance().newAssignment(task, fixture.resource, 0.30D, 0L, this);
+		result.adjustRemainingDuration(duration, false);
+		return result;
+	}
+
+	private record DatedPeriodBookings(long morning, long hour, Availability before, Availability after,
+		Assignment first, Assignment second) { }
 
 	@Test
 	void sensitivityBucketsUseUtcAndConfiguredWeekStartBoundaries() {
