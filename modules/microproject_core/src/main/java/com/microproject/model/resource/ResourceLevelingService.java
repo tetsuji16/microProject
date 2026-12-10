@@ -41,6 +41,7 @@ import com.microproject.schedule.ConstraintType;
 import com.microproject.datatype.Duration;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.availability.Availability;
+import com.microproject.model.availability.DatedResourceCapacity;
 import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasTimeDistributedData;
@@ -503,13 +504,11 @@ public final class ResourceLevelingService {
 						resourcePoolRevisions.putIfAbsent(pool, pool.getCoordinationRevision());
 					}
 				}
-			List<AvailabilityInput> availability = new ArrayList<>();
-			for (ValueObjectForInterval interval : resource.getAvailabilityTable().getList())
-				availability.add(new AvailabilityInput(interval.getStart(), interval.getEnd(),
-					((Availability) interval).getMaximumUnits()));
+				List<AvailabilityInput> availability = captureAvailability(resource);
 				captureCalendar(calendars, resource.getEffectiveWorkCalendar());
-				resourceInputs.add(new ResourceInput(resource, resource.getUniqueId(), resource.getName(), resource.getMaximumUnits(), resource.getBookingTypeKind(),
-				resource.isLabor(), resource.getEffectiveWorkCalendar(), List.copyOf(resourceAssignments), List.copyOf(availability)));
+				resourceInputs.add(new ResourceInput(resource, resource.getUniqueId(), resource.getName(),
+					legacyCapacity(resource, availability), resource.getBookingTypeKind(), resource.isLabor(),
+					resource.getEffectiveWorkCalendar(), List.copyOf(resourceAssignments), availability));
 			}
 			return new PlanSourceState(projectRevisions(revisions), poolRevisions(resourcePoolRevisions),
 				resourceInputs, assignmentInputs, taskInputs, calendars);
@@ -567,21 +566,35 @@ public final class ResourceLevelingService {
 		private record ProjectRevision(Project project, long revision) { }
 		private record ResourcePoolRevision(ResourcePool pool, long revision) { }
 		private record AvailabilityInput(long start, long end, double units) { }
-		private record ResourceInput(Resource resource, long uniqueId, String name, double maximumUnits, BookingType.Kind bookingType,
+
+		private static List<AvailabilityInput> captureAvailability(Resource resource) {
+			var table = resource.getAvailabilityTable();
+			if (table == null || table.getList().isEmpty()) return List.of();
+			List<AvailabilityInput> rows = new ArrayList<>();
+			for (ValueObjectForInterval interval : table.getList())
+				rows.add(new AvailabilityInput(interval.getStart(), interval.getEnd(),
+					((Availability) interval).getMaximumUnits()));
+			return List.copyOf(rows);
+		}
+
+		/* Explicit rows are compared directly, not by whichever row is current today. */
+		private static double legacyCapacity(Resource resource, List<AvailabilityInput> availability) {
+			return availability.isEmpty() ? new DatedResourceCapacity(resource).maximumPossibleUnits() : 0D;
+		}
+
+		private record ResourceInput(Resource resource, long uniqueId, String name, double legacyCapacity, BookingType.Kind bookingType,
 			boolean labor, WorkCalendar calendar, List<Assignment> assignments, List<AvailabilityInput> availability) {
 			private boolean matches() {
 				if (resource.getUniqueId() != uniqueId || !Objects.equals(resource.getName(), name)
-					|| resource.getMaximumUnits() != maximumUnits || resource.getBookingTypeKind() != bookingType
+					|| resource.getBookingTypeKind() != bookingType
 					|| resource.isLabor() != labor || resource.getEffectiveWorkCalendar() != calendar) return false;
 				List<Assignment> currentAssignments = new ArrayList<>();
 				for (Object value : resource.getAssignments())
 					if (value instanceof Assignment assignment) currentAssignments.add(assignment);
-			if (!sameIdentitySequence(assignments, currentAssignments)) return false;
-			List<AvailabilityInput> currentAvailability = new ArrayList<>();
-			for (ValueObjectForInterval interval : resource.getAvailabilityTable().getList())
-				currentAvailability.add(new AvailabilityInput(interval.getStart(), interval.getEnd(),
-					((Availability) interval).getMaximumUnits()));
-			return availability.equals(currentAvailability);
+				if (!sameIdentitySequence(assignments, currentAssignments)) return false;
+				List<AvailabilityInput> currentAvailability = captureAvailability(resource);
+				return availability.equals(currentAvailability)
+					&& PlanSourceState.legacyCapacity(resource, currentAvailability) == legacyCapacity;
 			}
 		}
 		private record AssignmentInput(Assignment assignment, Task task, long start, long end, long delay,
@@ -643,11 +656,13 @@ public final class ResourceLevelingService {
 		private final ArrayList<Scheduled> accepted = new ArrayList<>();
 		private final Map<Long, Double> bucketLoads = new HashMap<>();
 		private final Map<Long, Double> bucketCapacities = new HashMap<>();
+		private DatedResourceCapacity capacity;
 		private final Map<Long, Scheduled> firstBucketAssignments = new HashMap<>();
 		private final Map<Assignment, List<WorkSegment>> workProfiles = new IdentityHashMap<>();
 		private final Map<Assignment, Assignment> virtualAssignments = new IdentityHashMap<>();
 
-		private void reset(int assignmentCount) {
+		private void reset(int assignmentCount, DatedResourceCapacity capacity) {
+			this.capacity = capacity;
 			assignments.ensureCapacity(assignmentCount);
 			accepted.ensureCapacity(assignmentCount * 2);
 			assignments.clear();
@@ -831,12 +846,13 @@ public final class ResourceLevelingService {
 		Map<Task, String> limitingResource, Map<Task, Split> splits,
 		Map<Assignment, List<AssignmentSplit>> assignmentSplits, List<Conflict> unresolved,
 		LevelingScratch scratch) {
-		if (resource == null || !resource.isLabor() || resource.getMaximumUnits() <= 0D
-			|| (!options.includeProposedResources()
+		if (resource == null || !resource.isLabor() || (!options.includeProposedResources()
 				&& resource.getBookingTypeKind() == BookingType.Kind.PROPOSED)) {
 			return false;
 		}
-		scratch.reset(resource.getAssignments().size());
+		DatedResourceCapacity capacity = new DatedResourceCapacity(resource);
+		if (capacity.maximumPossibleUnits() <= 0D) return false;
+		scratch.reset(resource.getAssignments().size(), capacity);
 		List<Assignment> assignments = scratch.assignments;
 		for (Object value : resource.getAssignments()) {
 			Assignment assignment = (Assignment) value;
@@ -1045,7 +1061,7 @@ public final class ResourceLevelingService {
 			long bucketEnd = nextPeriodStart(bucketStart, sensitivity);
 			double load = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch)
 				+ scratch.bucketLoads.getOrDefault(bucketStart, 0D);
-			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch.bucketCapacities);
+			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch);
 			if (load > available + 1D) return Long.valueOf(bucketStart);
 		}
 		return null;
@@ -1116,7 +1132,7 @@ public final class ResourceLevelingService {
 			long bucketEnd = nextPeriodStart(bucketStart, sensitivity);
 			double candidateLoad = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch);
 			double load = candidateLoad + scratch.bucketLoads.getOrDefault(bucketStart, 0D);
-			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch.bucketCapacities);
+			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch);
 			if (load > available + 1D) return candidateLoad > available + 1D ? Long.MAX_VALUE : bucketEnd;
 		}
 		return Long.MAX_VALUE;
@@ -1128,19 +1144,23 @@ public final class ResourceLevelingService {
 		return bucketStart == null ? null : scratch.firstBucketAssignments.get(bucketStart);
 	}
 
-	private static double bucketCapacity(Resource resource, long bucketStart, long bucketEnd, Map<Long, Double> cache) {
-		return cache.computeIfAbsent(bucketStart, ignored -> {
-			double capacity = 0D;
-			for (ValueObjectForInterval interval : resource.getAvailabilityTable().getList()) {
-				long start = Math.max(bucketStart, interval.getStart());
-				long end = Math.min(bucketEnd, interval.getEnd());
-				if (start < end) {
-					double units = ((Availability) interval).getMaximumUnits();
-					capacity += Math.max(0L, resource.getEffectiveWorkCalendar().compare(end, start, false)) * Math.max(0D, units);
-				}
-			}
-			return capacity;
+	private static double bucketCapacity(Resource resource, long bucketStart, long bucketEnd, LevelingScratch scratch) {
+		return scratch.bucketCapacities.computeIfAbsent(bucketStart, ignored -> {
+			// Keep work integrated over the selected period, using the same dated
+			// capacity intervals as the instantaneous Team Planner/Graph checks.
+			WorkCalendar calendar = resource.getEffectiveWorkCalendar();
+			long[] from = { bucketStart };
+			double[] available = { 0D };
+			scratch.capacity.forEachChange(bucketStart, bucketEnd, boundary -> {
+				available[0] += workingCapacity(calendar, scratch.capacity, from[0], boundary);
+				from[0] = boundary;
+			});
+			return available[0] + workingCapacity(calendar, scratch.capacity, from[0], bucketEnd);
 		});
+	}
+
+	private static double workingCapacity(WorkCalendar calendar, DatedResourceCapacity capacity, long start, long end) {
+		return Math.max(0L, calendar.compare(end, start, false)) * capacity.unitsAt(start);
 	}
 
 	private static void addBucketLoads(Scheduled scheduled, Sensitivity sensitivity, LevelingScratch scratch) {
