@@ -22,7 +22,7 @@ class RecoveryLoadCallbackTest {
 		var entry = new AutoRecoveryStore.Entry(42, "Plan", "original.pod", Instant.now(),
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
-		var outcomes = new ArrayList<Boolean>();
+		var outcomes = new ArrayList<Project>();
 		var initialized = new ArrayList<Project>();
 		GraphicManager.loadRecoveryDocument(entry, "user", options::set, initialized::add, outcomes::add);
 		assertFalse(options.get().isSync());
@@ -42,7 +42,8 @@ class RecoveryLoadCallbackTest {
 			assertNull(project.getOpenedFileIdentity());
 			assertTrue(project.isGroupDirty());
 			assertEquals(java.util.List.of(project), initialized);
-			assertEquals(java.util.List.of(true), outcomes);
+			assertEquals(1, outcomes.size());
+			assertSame(project, outcomes.getFirst());
 		} finally {
 			project.setFileName(oldFileName);
 			project.setOpenedFileIdentity(oldIdentity);
@@ -55,18 +56,19 @@ class RecoveryLoadCallbackTest {
 		var entry = new AutoRecoveryStore.Entry(42, "Plan", null, Instant.now(),
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
-		var outcomes = new ArrayList<Boolean>();
+		var outcomes = new ArrayList<Project>();
 		GraphicManager.loadRecoveryDocument(entry, "user", options::set, project -> fail("unexpected project"), outcomes::add);
 		options.get().getEndSwingClosure().accept(null);
 		options.get().getEndSwingClosure().accept(null);
-		assertEquals(java.util.List.of(false), outcomes);
+		assertEquals(1, outcomes.size());
+		assertNull(outcomes.getFirst());
 	}
 	@Test
 	void initializationFailureCompletesOnceAsFailure() {
 		var entry = new AutoRecoveryStore.Entry(42, "Plan", "original.pod", Instant.now(),
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
-		var outcomes = new ArrayList<Boolean>();
+		var outcomes = new ArrayList<Project>();
 		GraphicManager.loadRecoveryDocument(entry, "user", options::set,
 			project -> { throw new IllegalStateException("injected"); }, outcomes::add);
 		Project project = Project.getDummy();
@@ -75,7 +77,8 @@ class RecoveryLoadCallbackTest {
 		try {
 			options.get().getEndSwingClosure().accept(project);
 			options.get().getEndSwingClosure().accept(null);
-			assertEquals(java.util.List.of(false), outcomes);
+			assertEquals(1, outcomes.size());
+			assertNull(outcomes.getFirst());
 		} finally { project.setFileName(oldFileName); project.setGroupDirty(oldDirty); }
 	}
 

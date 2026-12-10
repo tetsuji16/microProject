@@ -65,6 +65,7 @@ import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.util.FilePathUtils;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.options.CalendarOption;
 import com.microproject.session.CreateOptions;
@@ -265,9 +266,24 @@ public class ProjectFactory {
 		// Explicit desktop opens can reject an already occupied alias before
 		// constructing an importer. Recheck just before publication for delayed loads.
 		final boolean occupiedAtRequest = UiDispatch.isDispatchThread() && wouldShareOpenSidecar(opt);
+		final OpenProjectFileIdentity verifiedStandaloneFile = standaloneOpenIdentity(opt);
+		final List<Project> alreadyOpen = occupiedAtRequest ? List.of() : standaloneOwners(verifiedStandaloneFile);
 		if (occupiedAtRequest) {
 			job = session.getEmptyJob("Local project sidecar in use", null);
 			recover = true; // This job never registers a new loading identity.
+		} else if (!alreadyOpen.isEmpty()) {
+			job = session.getEmptyJob("Recover verified local project", null);
+			job.addRunnable(new JobRunnable("Local: verify the selected project path") {
+				@Override
+				public Object run() throws java.io.IOException {
+					if (!verifiedStandaloneFile.equals(OpenProjectFileIdentity.capture(opt.getFileName())))
+						throw new java.io.IOException(Messages.getString("Message.openLocalProjectPathChanged"));
+					if (alreadyOpen.size() != 1)
+						throw openIdentityConflict();
+					return alreadyOpen.getFirst();
+				}
+			});
+			recover = true;
 		} else if (opt.getId()>0){
 			Project p = findFromId(opt.getId());
 			if (p != null && !opt.isOpenAs()){
@@ -279,7 +295,7 @@ public class ProjectFactory {
 					job.addRunnable(new JobRunnable("Local: reject different open project") {
 						@Override
 						public Object run() throws java.io.IOException {
-							throw new java.io.IOException(Messages.getString("Message.openLocalProjectIdentityConflict"));
+							throw openIdentityConflict();
 						}
 					});
 				} else {
@@ -306,15 +322,39 @@ public class ProjectFactory {
 		job.addSwingRunnable(new JobRunnable("Local: addProject"){
 			public Object run() throws Exception{
 				Project project=(Project)getPreviousResult();
-				if (occupiedAtRequest || (!recover && project != null && wouldShareOpenSidecar(opt))) {
-					if (project != null)
+				boolean checkedReuse = !alreadyOpen.isEmpty();
+				if (occupiedAtRequest || (project != null && (!recover || checkedReuse) && wouldShareOpenSidecar(opt))) {
+					if (project != null && !recover)
 						discardUnpublishedOpen(project, opt.getImporter());
 					completion.accept(null);
 					UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.openLocalProjectSidecarConflict")));
 					return null;
 				}
+				boolean reuse = recover;
+				if (project != null && verifiedStandaloneFile != null) {
+					// A Save As or another open may have attached a live owner while
+					// this request was queued. Never register a second model of that file.
+					List<Project> owners = standaloneOwners(verifiedStandaloneFile);
+					if (checkedReuse && (owners.size() != 1 || owners.getFirst() != project
+							|| hasPendingClose(project))) {
+						throw openIdentityConflict();
+					}
+					if (!recover && !owners.isEmpty()) {
+						if (owners.size() != 1 || hasPendingClose(owners.getFirst())
+								|| !verifiedStandaloneFile.equals(project.getOpenedFileIdentity())) {
+							discardUnpublishedOpen(project, opt.getImporter());
+							throw openIdentityConflict();
+						}
+						Project existing = owners.getFirst();
+						if (project != existing)
+							discardUnpublishedOpen(project, opt.getImporter());
+						project = existing;
+						reuse = true;
+					}
+				}
+				boolean alreadyRegistered = reuse;
 				return finishProjectOpen(project, completion, loadedProject -> {
-					if (!recover){
+					if (!alreadyRegistered){
 						if (loadedProject!=null) {
 							// A child belongs to the master outline; it must not create a
 							// separate top-level document frame while loading.
@@ -386,6 +426,29 @@ public class ProjectFactory {
 		} catch (Exception e) {//Forward exception + Alert
 			return null;
 		}
+	}
+
+	private static OpenProjectFileIdentity standaloneOpenIdentity(LoadOptions options) {
+		return options.isLocal() && !options.isSubproject() && !options.isOpenAs()
+				&& options.shouldBindOpenedFileIdentity() && !options.isReloadFromCollaborationSync()
+				&& options.getFileInputStream() == null ? options.getRequestedFileIdentity() : null;
+	}
+
+	private List<Project> standaloneOwners(OpenProjectFileIdentity identity) {
+		if (identity == null) return List.of();
+		return ProjectMutationState.coordinated(() -> {
+			List<Project> owners = new ArrayList<>(1);
+			portfolio.forProjects(project -> {
+				if (project.isLocal() && !project.isOpenedAsSubproject() && identity.equals(project.getOpenedFileIdentity())
+						&& owners.stream().noneMatch(owner -> owner == project))
+					owners.add(project);
+			});
+			return owners;
+		});
+	}
+
+	private static java.io.IOException openIdentityConflict() {
+		return new java.io.IOException(Messages.getString("Message.openLocalProjectIdentityConflict"));
 	}
 
 	private boolean wouldShareOpenSidecar(LoadOptions options) {
@@ -1003,7 +1066,17 @@ public class ProjectFactory {
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
 		// Close saves dirty members only. Including clean members just because
 		// a writer was chosen can overwrite a read-only master or child.
-		List<Project> projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
+		Project annotationOwner = opt.getAnnotationOnlyNativeSaveOwner();
+		List<Project> projects;
+		if (annotationOwner != null) {
+			if (annotationOwner != project || !opt.isLocal() || closeAfterSave || opt.isRecoverySnapshot()
+					|| opt.isExportOnly() || project.isReadOnly() || !FileHelper.isMpoFile(opt.getFileName())
+					|| (!opt.isSaveAs() && !java.util.Objects.equals(project.getFileName(), opt.getFileName())))
+				return null;
+			projects = List.of(project);
+		} else {
+			projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
+		}
 		if (closeAfterSave) {
 			if (opt.isSaveAs()) {
 				// The ordinary list includes even clean linked documents when a root

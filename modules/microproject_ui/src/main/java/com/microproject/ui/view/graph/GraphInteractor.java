@@ -105,10 +105,14 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
        	sourceNode=null;
     	destinationNode=null;
     	selection=true;
-    	// Reset scroll throttle so next drag starts fresh
-    	lastScrollX = Integer.MIN_VALUE;
-    	lastScrollY = Integer.MIN_VALUE;
+		resetDragAutoScrollThrottle();
     }
+
+	/** A new drag or a view-specific axis transition can start scrolling immediately. */
+	protected final void resetDragAutoScrollThrottle() {
+		lastScrollX = Integer.MIN_VALUE;
+		lastScrollY = Integer.MIN_VALUE;
+	}
 
     /** Single point where the gesture permission policy is applied to the selected node. */
     protected boolean isGesturePermitted(GestureState gesture){
@@ -316,17 +320,27 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
 		}
 	}
 
-    private void scrollToVisible(int x,int y){
-     	// Throttle: skip if mouse hasn't moved far enough since last scroll.
-     	// This prevents excessive scrollRectToVisible calls during smooth dragging.
-     	if (Math.abs(x - lastScrollX) < SCROLL_THROTTLE_PX && Math.abs(y - lastScrollY) < SCROLL_THROTTLE_PX) {
-     		return;
-     	}
-     	lastScrollX = x;
-     	lastScrollY = y;
-     	int scrollingDistance=100;
-     	getGraph().scrollRectToVisible(new Rectangle(x-scrollingDistance,y-scrollingDistance,scrollingDistance*2,scrollingDistance*2));
-    }
+	private void scrollToVisible(int x, int y) {
+		// Throttle: skip if the pointer hasn't moved far enough since last scroll.
+		if (Math.abs(x - lastScrollX) < SCROLL_THROTTLE_PX && Math.abs(y - lastScrollY) < SCROLL_THROTTLE_PX)
+			return;
+		lastScrollX = x;
+		lastScrollY = y;
+		int padding = 100;
+		Rectangle target = new Rectangle(x - padding, y - padding, 2 * padding, 2 * padding);
+		if (!allowsHorizontalDragAutoScroll()) {
+			Rectangle visible = getGraph().getVisibleRect();
+			target.x = visible.x;
+			target.width = visible.width;
+		}
+		getGraph().scrollRectToVisible(target);
+	}
+
+	/** Whether drag auto-scroll may change the horizontal viewport for this gesture. */
+	protected boolean allowsHorizontalDragAutoScroll() {
+		return true;
+	}
+
     protected boolean allowLinkSelectionToMove(){
     	return false;
     }

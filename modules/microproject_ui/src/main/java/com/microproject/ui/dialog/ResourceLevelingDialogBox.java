@@ -54,6 +54,7 @@ import javax.swing.table.AbstractTableModel;
 
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceLevelingService;
+import com.microproject.schedule.ccpm.CriticalChainPlanEligibility;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.model.task.Project;
@@ -103,7 +104,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
 		criticalChainGraph = new CriticalChainGraphPanel(project);
-		criticalChainBufferChart = new CriticalChainBufferChartPanel(project);
+		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
 		CriticalChainService.Settings settings = criticalChainService.findSettings(project);
 		workingSettings = settings == null ? new CriticalChainService.Settings() : settings.copy();
 		ccpm.setSelected(startInCriticalChainMode || workingSettings.isEnabled());
@@ -147,7 +148,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		criticalChainGraph.setAnalysis(null);
 		criticalChainBufferChart.setAnalysis(null, false);
 		apply.setEnabled(false);
-		status.setText(UsabilityStrings.text("ccpm.analysisStale"));
+		status.setText(UsabilityStrings.text(isEmptyCcpmPlan() ? "ccpm.addTaskBeforeApply" : "ccpm.analysisStale"));
 	}
 
 	private void buildUi() {
@@ -262,6 +263,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		criticalChainBufferChart.setAnalysis(analysis, ccpm.isSelected());
 		currentPlan = analysis.levelingPlan();
 		changes.setPlan(currentPlan);
+		if (isEmptyCcpmPlan()) {
+			showEmptyCcpmGuidance();
+			return;
+		}
 		// CCPM application also captures the critical-chain baseline.  It must
 		// remain available when leveling finds no date changes; otherwise a
 		// conflict-free project can never produce the baseline used by the
@@ -277,7 +282,20 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 					ChangeTableModel.humanDuration(analysis.projectBuffer().plannedMillis()), analysis.projectBuffer().status()) : ""));
 	}
 
+	private boolean isEmptyCcpmPlan() {
+		return ccpm.isSelected() && !CriticalChainPlanEligibility.hasTasks(project);
+	}
+
+	private void showEmptyCcpmGuidance() {
+		apply.setEnabled(false);
+		status.setText(UsabilityStrings.text("ccpm.addTaskBeforeApply"));
+	}
+
 	private void apply() {
+		if (isEmptyCcpmPlan()) {
+			showEmptyCcpmGuidance();
+			return;
+		}
 		if (currentPlan == null || (!currentPlan.hasChanges() && !ccpm.isSelected())) {
 			return;
 		}
@@ -333,7 +351,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	private static final class ChangeTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
-		private static final String[] COLUMNS = { UsabilityStrings.text("common.task"), UsabilityStrings.text("leveling.currentStart"), UsabilityStrings.text("leveling.leveledStart"), UsabilityStrings.text("leveling.delay"), UsabilityStrings.text("common.resource") };
+		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
+			"leveling.leveledStart", "leveling.delay", "common.resource" };
 		private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 			.withZone(ZoneId.systemDefault());
 		private record Row(String taskName, long oldStart, long projectedStart, long delay, String resource) { }
@@ -373,11 +392,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 
 		public int getColumnCount() {
-			return COLUMNS.length;
+			return COLUMN_KEYS.length;
 		}
 
 		public String getColumnName(int column) {
-			return COLUMNS[column];
+			return UsabilityStrings.text(COLUMN_KEYS[column]);
 		}
 
 		public Object getValueAt(int rowIndex, int columnIndex) {

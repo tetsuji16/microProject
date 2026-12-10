@@ -1695,11 +1695,23 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public void setImportedPercentComplete(double percentComplete) {
 		if (Double.isNaN(percentComplete) || Double.isInfinite(percentComplete))
 			throw new IllegalArgumentException("Percent complete must be finite");
-		importedPercentComplete = Math.max(0.0D, Math.min(1.0D, percentComplete));
+		setTaskPercentDisplayOverride(percentComplete);
+	}
+
+	/** Explicit Task Sheet or Ribbon duration progress, not import or Mark on Track. */
+	void setAuthoredPercentComplete(double fraction) {
+		setPercentComplete(fraction);
+		// Keep exact display for a legitimate authored fraction after assignment/calendar rounding.
+		if (Math.abs(getPercentComplete() - fraction) > 1e-10D)
+			setTaskPercentDisplayOverride(fraction);
+	}
+
+	private void setTaskPercentDisplayOverride(double fraction) {
+		importedPercentComplete = Math.max(0.0D, Math.min(1.0D, fraction));
 		getCurrentSchedule().setPercentComplete(importedPercentComplete.doubleValue());
 	}
 
-	/** Returns the externally supplied task-level progress override, if any. */
+	/** Returns the task-level percentage override, if any. */
 	public Double getImportedPercentCompleteOverride() {
 		return importedPercentComplete;
 	}
@@ -1751,6 +1763,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		updateAssignmentPercentComplete(percentWorkComplete);
 		setImportedPercentComplete(durationPercentComplete);
 
+	}
+
+	Double getImportedPercentWorkCompleteOverride() {
+		return importedPercentWorkComplete;
 	}
 
 	/** Restores external task work completion without rewriting assignments. */
@@ -2744,6 +2760,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		backup.windowLateStart=windowLateStart;
 		backup.actualStart=actualStart;
 		backup.importedUnassignedWork = importedUnassignedWork;
+		backup.importedPercentComplete = importedPercentComplete;
+		backup.importedPercentWorkComplete = importedPercentWorkComplete;
+		backup.percentWorkCompleteOverride = percentWorkCompleteOverride;
 		return backup;
 	}
 
@@ -2765,6 +2784,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			importedPercentComplete = b.importedPercentComplete;
+			importedPercentWorkComplete = b.importedPercentWorkComplete;
+			percentWorkCompleteOverride = b.percentWorkCompleteOverride;
 			currentSchedule = snapshot.getCurrentSchedule();
 			if (currentSchedule != null) {
 				currentSchedule.initSerialized(this,TaskSchedule.Kind.CURRENT);

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.app;
 
+import java.awt.GraphicsEnvironment;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,11 +39,15 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.microproject.util.Environment;
-import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.diagnostics.EdtWatchdog;
+import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.frame.StartupFactory.ColdConfigurationException;
+import com.microproject.ui.util.PopupDialogSupport;
+import com.microproject.ui.util.SwingUiDispatcher;
+import com.microproject.util.Environment;
 
 
 /**
@@ -60,14 +65,9 @@ public class Main {
 	private static final DateTimeFormatter UI_DEBUG_LOG_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
 	public static void main(String[] args) {
+		long launchTime = System.currentTimeMillis();
 		configureRuntimeLogging();
-		FlatLafSupport.initialize();
 
-		Preferences preferences = Preferences.userNodeForPackage(Main.class);
-		incrementRunNumber(preferences);
-		initializeFirstRun(preferences, System.currentTimeMillis());
-		
-//		System.setProperty("file.encoding", "UTF-8");
 		// Desktop startup uses the local-document path in StartupFactory.  Keep
 		// client-side mode explicit; its default is false for server/plugin hosts.
 		Environment.setClientSide(true);
@@ -81,14 +81,14 @@ public class Main {
 				ArrayList<String> formatedList = new ArrayList<>(nonEmptyArgs.size() + 1);
 				if (nonEmptyArgs.get(0).startsWith("--")) {
 					formatedArgs = normalizeFileNameArguments(nonEmptyArgs).toArray(new String[]{});
-					startApplication(formatedArgs);
+					startApplication(formatedArgs, launchTime);
 					return;
 				}
 				if (allExistingFiles(nonEmptyArgs)) {
 					formatedList.add("--fileNames");
 					formatedList.addAll(nonEmptyArgs);
 					formatedArgs=formatedList.toArray(new String[]{});
-					startApplication(formatedArgs);
+					startApplication(formatedArgs, launchTime);
 					return;
 				}
 				String s1,s2;
@@ -107,11 +107,47 @@ public class Main {
 			} else formatedArgs=args;
 		} else formatedArgs=args;
 
-		startApplication(formatedArgs);
+		startApplication(formatedArgs, launchTime);
 	}
 
-	private static void startApplication(final String[] args) {
-		SwingUtilities.invokeLater(() -> com.microproject.ui.view.gantt.Main.main(args));
+	private static void startApplication(final String[] args, long launchTime) {
+		Runnable start = () -> {
+			try {
+				com.microproject.ui.view.gantt.Main.startDesktop(args, () -> recordSuccessfulBootstrap(launchTime));
+			} catch (ColdConfigurationException failure) {
+				reportColdConfigurationFailure(failure);
+				System.exit(1);
+			}
+		};
+		if (SwingUtilities.isEventDispatchThread())
+			Thread.ofPlatform().name("microproject-cold-start").start(start);
+		else
+			start.run();
+	}
+
+	private static void recordSuccessfulBootstrap(long launchTime) {
+		Preferences preferences = Preferences.userNodeForPackage(Main.class);
+		incrementRunNumber(preferences);
+		initializeFirstRun(preferences, launchTime);
+	}
+
+	private static void reportColdConfigurationFailure(ColdConfigurationException failure) {
+		Logger logger = Logger.getLogger(Main.class.getName());
+		logger.log(Level.SEVERE, "microProject could not load required startup configuration", failure);
+		if (GraphicsEnvironment.isHeadless())
+			return;
+		// An interrupted coordinator still needs to report the failure on the EDT.
+		boolean interrupted = Thread.interrupted();
+		try {
+			SwingUiDispatcher.runAndWait(() -> PopupDialogSupport.showMessageDialog(null,
+				UsabilityStrings.text("startup.configuration.error"),
+				UsabilityStrings.text("startup.configuration.title"), JOptionPane.ERROR_MESSAGE));
+		} catch (RuntimeException error) {
+			logger.log(Level.WARNING, "Could not show the startup error dialog", error);
+		} finally {
+			if (interrupted)
+				Thread.currentThread().interrupt();
+		}
 	}
 
 	private static boolean allExistingFiles(ArrayList<String> args) {

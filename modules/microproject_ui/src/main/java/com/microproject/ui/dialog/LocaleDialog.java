@@ -113,6 +113,7 @@ public final class LocaleDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
 	JComboBox<String> languageCombo;
 	JComboBox<Country> countryCombo;
+	private String initialLocaleSelection;
 	JCheckBox externalCheckbox=new JCheckBox(Messages.getString("Text.ExternalLocaleUse"));
 	JTextField directoryField=new JTextField();
 	JButton directorySetButton=new JButton(Messages.getString("Text.ExternalLocaleDirectorySet"));
@@ -211,6 +212,8 @@ public final class LocaleDialog extends AbstractDialog {
 		Preferences pref=Preferences.userNodeForPackage(ConfigurationFile.class);
 		if (get) {
 			updateLocales(true);
+			initialLocaleSelection = selectedLocaleChoice();
+			syncCountryChoice();
 			boolean custom=pref.getBoolean("useExternalLocales",false);
 			externalCheckbox.setSelected(custom);
 			directoryField.setEnabled(custom);
@@ -220,19 +223,35 @@ public final class LocaleDialog extends AbstractDialog {
 			
 			directoryField.setText(pref.get("externalLocalesDirectory",""));
 		} else {
-			String language=(String)languageCombo.getSelectedItem();
-			String country=((Country)countryCombo.getSelectedItem()).getCode();
-			String trans=transOri.get(language);
-			String code=trans==null?language:trans;
-			if (!"".equals(country))
-				code+="_"+country;
-			pref.put("locale",code);
+			String choice = selectedLocaleChoice();
+			String saved = pref.get("locale", null);
+			// A format-only Apply must not replace an inherited or more specific
+			// stored locale. Repair a previously written default-country key on Apply.
+			boolean legacySystemDefault = saved != null && ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(choice)
+				&& !choice.equals(saved) && choice.equals(ConfigurationFile.canonicalLocaleChoice(saved));
+			if (!choice.equals(initialLocaleSelection) || legacySystemDefault) pref.put("locale", choice);
 			pref.putBoolean("useExternalLocales", externalCheckbox.isSelected());
 			pref.put("externalLocalesDirectory", directoryField.getText());
 		}
 		return true;
 	}
 	
+	private String selectedLanguageChoice() {
+		String selected = (String) languageCombo.getSelectedItem();
+		return ConfigurationFile.canonicalLocaleChoice(transOri.getOrDefault(selected, selected));
+	}
+
+	private String selectedLocaleChoice() {
+		String language = selectedLanguageChoice();
+		if (ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(language)) return language;
+		Country country = (Country) countryCombo.getSelectedItem();
+		return country == null || country.getCode().isEmpty() ? language : language + "_" + country.getCode();
+	}
+
+	private void syncCountryChoice() {
+		countryCombo.setEnabled(!ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(selectedLanguageChoice()));
+	}
+
 	static class Country implements Comparable<Country>{
 		String code;
 		String name;
@@ -285,7 +304,7 @@ public final class LocaleDialog extends AbstractDialog {
 
 	
 	public void updateLocales(boolean init) {
-		String currentLocaleCode=Preferences.userNodeForPackage(ConfigurationFile.class).get("locale","default");
+		String currentLocaleCode = ConfigurationFile.getLocaleChoice();
 		String currentLanguage;
 		Country currentCountry;
 		if ("default".equals(currentLocaleCode)) {
@@ -439,9 +458,10 @@ public final class LocaleDialog extends AbstractDialog {
 
 	protected void initControls() {
 		bind(true);
-        languageCombo.addActionListener(new ActionListener() {			
+        languageCombo.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
+				syncCountryChoice();
 				displayChangeMessage();
 			}
 		});

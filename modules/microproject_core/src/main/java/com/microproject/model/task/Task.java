@@ -1503,51 +1503,25 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		return getEffectiveWorkCalendar().compare(getLateFinish(),getEarlyFinish(), false);  // note that this is same as total float
 	}
 
-	/**
-	 * Used to calculate the free slack on a given dependency
-	 *
-	 * @param dependency
-	 * @return
-	 */
+	/** Returns link slack for an effective dependency, expressed in the predecessor's working time. */
 	public static long calcFreeSlack(Dependency dependency) {
-		ScheduleWindow predecessor = (ScheduleWindow) dependency
-				.getPredecessor();
+		ScheduleWindow predecessor = (ScheduleWindow) dependency.getPredecessor();
 		ScheduleWindow successor = (ScheduleWindow) dependency.getSuccessor();
-		long t = 0;
-		WorkCalendar cal = dependency.getEffectiveWorkCalendar();
-		if (dependency.getDependencyKind() == DependencyType.Kind.FS) {
-			t = cal.compare(cal.add(successor.getEarlyStart(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyFinish(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.FF) {
-			t = cal.compare(cal.add(successor.getEarlyFinish(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyFinish(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.SS) {
-			t = cal.compare(cal.add(successor.getEarlyStart(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyStart(), false);
-		} else if (dependency.getDependencyKind() == DependencyType.Kind.SF) {
-			t = cal.compare(cal.add(successor.getEarlyFinish(),
-					-dependency.getLeadValue(), true), predecessor
-					.getEarlyStart(), false);
-		}
-		return t;
+		DependencyType.Kind kind = dependency.getDependencyKind();
+		long predecessorAnchor = kind.predecessorUsesFinish() ? predecessor.getEarlyFinish() : predecessor.getEarlyStart();
+		long successorAnchor = kind.successorUsesFinish() ? successor.getEarlyFinish() : successor.getEarlyStart();
+		WorkCalendar calendar = dependency.getEffectiveWorkCalendar();
+		// Undo the encoded lag at the successor anchor, preserving the elapsed/working distinction.
+		return calendar.compare(calendar.add(successorAnchor, -dependency.getLeadValue(), true), predecessorAnchor, false);
 	}
 
-	/**
-	 * Used in calculating free slack. Free Float = For FS: Early Start (next
-	 * activity) � Lag (if any) � Early Finish*
-	 *
-	 * @param dependencyList
-	 * @param duration
-	 * @return
-	 */
+	/** Returns the smallest effective successor slack, capped at the task total slack. */
 	public long getFreeSlack() {
 		long least = getTotalSlack(); // free slack is at most the total slack
 		for (Association association : getSuccessorList()) {
 			Dependency dependency = (Dependency) association;
-			least = Math.min(least, calcFreeSlack(dependency));
+			if (dependency.isEffectiveForScheduling())
+				least = Math.min(least, calcFreeSlack(dependency));
 		}
 		return least;
 	}
@@ -2050,15 +2024,110 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		return result;
 	}
 
+	/** Stages a whole validated selection without increasing call-stack depth per task. */
+	public static <T> T withStagedAssignmentDirtyMarks(Iterable<? extends Task> tasks, Supplier<T> command) {
+		var previous = new IdentityHashMap<Task, AssignmentDirtyMarks>();
+		var staged = new IdentityHashMap<Task, AssignmentDirtyMarks>();
+		var owners = ASSIGNMENT_BATCH_DIRTY_OWNERS.get();
+		if (owners == null) {
+			owners = new IdentityHashMap<>();
+			ASSIGNMENT_BATCH_DIRTY_OWNERS.set(owners);
+		}
+		var newOwners = new ArrayList<Project>();
+		for (Task task : tasks) {
+			AssignmentDirtyMarks old = task.stagedAssignmentDirty;
+			if (old != null && old.thread == Thread.currentThread()) continue;
+			previous.put(task, old);
+			AssignmentBatchDirtyOwner owner = owners.get(task.project);
+			if (owner == null && task.project != null) {
+				owner = new AssignmentBatchDirtyOwner();
+				owners.put(task.project, owner);
+				newOwners.add(task.project);
+			}
+			var marks = new AssignmentDirtyMarks(owner);
+			staged.put(task, marks);
+			task.stagedAssignmentDirty = marks;
+		}
+		T result;
+		try {
+			result = command.get();
+		} finally {
+			previous.forEach((task, old) -> task.stagedAssignmentDirty = old);
+			for (Project project : newOwners) owners.remove(project);
+			if (owners.isEmpty()) ASSIGNMENT_BATCH_DIRTY_OWNERS.remove();
+		}
+		// Only marks from these selected tasks belong to the just-verified command.
+		var projects = Collections.newSetFromMap(new IdentityHashMap<Project, Boolean>());
+		staged.forEach((task, marks) -> {
+			if (!marks.dirty) return;
+			task.dirty = true;
+			if (task.project != null) projects.add(task.project);
+		});
+		for (Project project : projects) project.markGroupDirtyAfterAssignmentValidation();
+		return result;
+	}
+
+	private static final ThreadLocal<IdentityHashMap<Project, AssignmentBatchDirtyOwner>> ASSIGNMENT_BATCH_DIRTY_OWNERS =
+		new ThreadLocal<>();
+
+	private static final class AssignmentBatchDirtyOwner {
+		IndependentAssignmentDirtyCheckpoint nested;
+	}
+
+	/** A public model command nested by a callback owns its own mutations, not the outer Replace's. */
+	static IndependentAssignmentDirtyCheckpoint beginIndependentAssignmentDirtyCheckpoint(Project project) {
+		var owners = ASSIGNMENT_BATCH_DIRTY_OWNERS.get();
+		var owner = owners == null ? null : owners.get(project);
+		return owner == null ? null : new IndependentAssignmentDirtyCheckpoint(owner);
+	}
+
+	static final class IndependentAssignmentDirtyCheckpoint implements AutoCloseable {
+		private final AssignmentBatchDirtyOwner owner;
+		private final IndependentAssignmentDirtyCheckpoint parent;
+		private final Set<Task> dirty = Collections.newSetFromMap(new IdentityHashMap<>());
+		private boolean applied;
+
+		private IndependentAssignmentDirtyCheckpoint(AssignmentBatchDirtyOwner owner) {
+			this.owner = owner;
+			parent = owner.nested;
+			owner.nested = this;
+		}
+
+		void markApplied() { applied = true; }
+
+		@Override public void close() {
+			owner.nested = parent;
+			if (!applied) return;
+			if (parent != null) {
+				parent.dirty.addAll(dirty);
+			} else {
+				// These tasks may also be selected for Replace, but these marks belong to
+				// a different, already committed edit. They must outlive a failed Replace.
+				Set<Project> projects = Collections.newSetFromMap(new IdentityHashMap<>());
+				for (Task task : dirty) {
+					task.dirty = true;
+					if (task.project != null) projects.add(task.project);
+				}
+				for (Project project : projects) project.setGroupDirty(true);
+			}
+		}
+	}
+
 	private static final class AssignmentDirtyMarks {
 		private final Thread thread = Thread.currentThread();
+		private final AssignmentBatchDirtyOwner owner;
 		private boolean dirty;
+
+		private AssignmentDirtyMarks() { this(null); }
+		private AssignmentDirtyMarks(AssignmentBatchDirtyOwner owner) { this.owner = owner; }
 	}
 
 	public void setDirty(boolean dirty) {
 		AssignmentDirtyMarks staged = stagedAssignmentDirty;
 		if (dirty && staged != null && staged.thread == Thread.currentThread()) {
-			staged.dirty = true;
+			var nested = staged.owner == null ? null : staged.owner.nested;
+			if (nested == null) staged.dirty = true;
+			else nested.dirty.add(this);
 			return;
 		}
 		this.dirty = dirty;

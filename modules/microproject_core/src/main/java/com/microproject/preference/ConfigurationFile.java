@@ -68,13 +68,16 @@ public class ConfigurationFile {
 		return null;
 	}
 
+	public static final String SYSTEM_DEFAULT_LOCALE = "default";
+	private static final Locale PROCESS_LOCALE = Locale.getDefault();
+	private static final Locale PROCESS_DISPLAY_LOCALE = Locale.getDefault(Locale.Category.DISPLAY);
+	private static final Locale PROCESS_FORMAT_LOCALE = Locale.getDefault(Locale.Category.FORMAT);
+
 	private static Properties confProps;
 	public static String getProperty(String key){
 		if ("locale".equals(key)) {
-			String locale=Preferences.userNodeForPackage(ConfigurationFile.class).get("locale","default");
-			if (!"default".equals(locale)) {
-				return locale;
-			}
+			String saved = Preferences.userNodeForPackage(ConfigurationFile.class).get("locale", null);
+			if (saved != null) return canonicalLocaleChoice(saved);
 		}
 		if (confProps==null){
 			String home = System.getProperty("user.home");
@@ -91,25 +94,54 @@ public class ConfigurationFile {
 		return confProps.getProperty(key);
 	}
 	
-	private static Locale locale=null;
-	public static Locale getLocale(){
-		if (locale==null){
-			String l=getProperty("locale");
-			if (l==null) locale=Locale.getDefault();
-			else locale=getLocale(l);
+	/** Explicit preferences (including system default) override the old file setting. */
+	public static String getLocaleChoice() {
+		return canonicalLocaleChoice(getProperty("locale"));
+	}
+
+	/** Normalizes formerly saved default-country choices without changing stored preferences. */
+	public static String canonicalLocaleChoice(String code) {
+		if (code == null || code.isBlank()) return SYSTEM_DEFAULT_LOCALE;
+		String normalized = code.strip();
+		String token = normalized.toLowerCase(Locale.ROOT);
+		if (SYSTEM_DEFAULT_LOCALE.equals(token) || token.startsWith("default_") || token.startsWith("default-"))
+			return SYSTEM_DEFAULT_LOCALE;
+		return normalized;
+	}
+
+	private static Locale locale;
+
+	public static Locale getLocale() {
+		if (locale == null) return getLocale(getLocaleChoice());
+		return locale;
+	}
+
+	/** Resolves and caches the selected locale, relative to the original process locale. */
+	public static Locale getLocale(String code) {
+		locale = resolveLocale(code, PROCESS_LOCALE);
+		return locale;
+	}
+
+	static Locale resolveLocale(String code, Locale processLocale) {
+		String choice = canonicalLocaleChoice(code);
+		if (SYSTEM_DEFAULT_LOCALE.equals(choice)) return processLocale;
+		String[] codes = getLocaleCodes(choice);
+		if (codes[0] == null) return processLocale;
+		if (codes[1] == null) return Locale.of(codes[0], processLocale.getCountry());
+		if (codes[2] == null) return Locale.of(codes[0], codes[1]);
+		return Locale.of(codes[0], codes[1], codes[2]);
+	}
+
+	/** Applies the same stored choice at startup and when rebuilding existing windows. */
+	static void applyLocaleChoice() {
+		String choice = getLocaleChoice();
+		Locale.setDefault(getLocale(choice));
+		if (SYSTEM_DEFAULT_LOCALE.equals(choice)) {
+			Locale.setDefault(Locale.Category.DISPLAY, PROCESS_DISPLAY_LOCALE);
+			Locale.setDefault(Locale.Category.FORMAT, PROCESS_FORMAT_LOCALE);
 		}
-		return locale;
 	}
-	/** Parses and caches the locale for a code such as {@code en_US}; an empty code yields the default locale. */
-	public static Locale getLocale(String code){
-		Locale defaultLocale=Locale.getDefault();
-		String[] codes=getLocaleCodes(code);
-		if (codes[0]==null) locale=defaultLocale;
-		else if (codes[1]==null) locale=new Locale(codes[0],defaultLocale.getCountry());
-		else if (codes[2]==null) locale=new Locale(codes[0],codes[1]);
-		else locale=new Locale(codes[0],codes[1],codes[2]);
-		return locale;
-	}
+
 	/** Splits a locale code into {language, country, variant}; absent parts are {@code null}. Does not touch the cached locale. */
 	public static String[] getLocaleCodes(String code){
 		String[] codes=new String[3];

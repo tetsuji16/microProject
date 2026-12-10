@@ -23,13 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
-import java.awt.Frame;
 import java.util.HashMap;
-import java.util.Locale;
 
 import com.microproject.ui.frame.ApplicationStartupFactory;
 import com.microproject.ui.frame.MainFrameFactory;
-import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Environment;
@@ -41,29 +38,21 @@ import com.microproject.ui.util.FlatLafSupport;
 @SuppressWarnings("unchecked")
 public class Main {
 	public static void main(String[] args) {
-		FlatLafSupport.ensureInitialized();
+		startDesktop(args, () -> {});
+	}
 
+	/** Called by the packaged launcher on its non-EDT startup coordinator. */
+	public static void startDesktop(String[] args, Runnable configurationReady) {
 		System.setProperty("apple.awt.application.name","microProject");
 		System.setProperty("apple.laf.useScreenMenuBar","true");
-		Locale.setDefault(ConfigurationFile.getLocale());
-		new GlobalPreferences().applyFormatPreferences();
+		new GlobalPreferences().applyLocalePreferences();
 		HashMap<String, Object> opts = ApplicationStartupFactory.extractOpts(args);
-		boolean newLook = true;
-//		HashMap opts = ApplicationStartupFactory.extractOpts(args); // allow setting menu look on command line - primarily for testing or webstart args
-//		newLook = opts.get("menu") == null;
-
-		Environment.setNewLook(newLook);
-//		if (!Environment.isNewLaf()) {
-//			try {
-//				UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-//			} catch (Exception e) {
-//			}
-//		}
-		ApplicationStartupFactory startupFactory=new ApplicationStartupFactory(opts);
-		// Swing components are created on the event dispatch thread, including the first window
-		Frame frame = com.microproject.ui.util.SwingUiDispatcher.callAndWait(
-			() -> MainFrameFactory.createMainFrame(Messages.getContextString("Text.ApplicationTitle"), null));
-		boolean doWelcome = true; // to do see if project param exists in args
-		startupFactory.instanceFromNewSession(frame,doWelcome);
+		Environment.setNewLook(true);
+		ApplicationStartupFactory startupFactory = new ApplicationStartupFactory(opts);
+		startupFactory.startNewDesktopSession(() -> {
+			FlatLafSupport.ensureInitialized();
+			startupFactory.applyStartupFont();
+			return MainFrameFactory.createMainFrame(Messages.getContextString("Text.ApplicationTitle"), null);
+		}, true, configurationReady);
 	}
 }
