@@ -64,6 +64,7 @@ import com.microproject.session.LocalSession;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.Environment;
+import com.microproject.exchange.PodXmlRecovery;
 
 public class ProjectMergeService {
 	private static final Logger logger = Logger.getLogger(ProjectMergeService.class.getName());
@@ -322,16 +323,12 @@ public class ProjectMergeService {
 		if (nativeProject != null) {
 			return nativeProject;
 		}
-		try (InputStream embeddedXml = openEmbeddedPodXml(fileName)) {
-			if (embeddedXml != null) {
-				Project project = loadMicrosoftProject(fileName, embeddedXml);
-				if (project != null) {
-					return project;
-				}
-			}
-		} catch (Exception e) {
-			// Fall through to the serialized POD reader for files without usable XML.
+		// Try XML recovery using the shared synchronous utility
+		PodXmlRecovery.RecoveryResult result = PodXmlRecovery.recoverFromFile(new File(fileName));
+		if (result.isSuccess()) {
+			return result.getProject();
 		}
+		// Fall back to native POD reader for files without usable XML
 		return loadSerializedPodProject(fileName);
 	}
 
