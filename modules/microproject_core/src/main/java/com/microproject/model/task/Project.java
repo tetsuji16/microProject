@@ -169,6 +169,45 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
+	private transient volatile GanttAnnotationState ganttAnnotationState;
+
+	/** The default and any legacy per-user workspace choice are not stored in MPO. */
+	public enum GanttAnnotation { RESOURCE_NAMES, TASK_NAME, HIDDEN }
+
+	/** Last native selection and the current explicit choice; null represents no choice. */
+	public record GanttAnnotationState(GanttAnnotation current, GanttAnnotation saved) {
+		private static final GanttAnnotationState ABSENT = new GanttAnnotationState(null, null);
+		public boolean pending() { return current != saved; }
+	}
+
+	public GanttAnnotationState getGanttAnnotationState() {
+		GanttAnnotationState state = ganttAnnotationState;
+		return state == null ? GanttAnnotationState.ABSENT : state;
+	}
+
+	/** This is a view setting, not an edit to the task model or its undo history. */
+	public void chooseGanttAnnotation(GanttAnnotation value) {
+		java.util.Objects.requireNonNull(value);
+		ProjectMutationState.coordinated(() -> {
+			GanttAnnotationState state = getGanttAnnotationState();
+			if (state.current() != value)
+				ganttAnnotationState = new GanttAnnotationState(value, state.saved());
+		});
+	}
+
+	public void restoreGanttAnnotation(GanttAnnotation value) {
+		ganttAnnotationState = value == null ? null : new GanttAnnotationState(value, value);
+	}
+
+	/** A newer UI choice during the write must remain pending, not be overwritten. */
+	public void acknowledgeGanttAnnotationSave(GanttAnnotationState capture, GanttAnnotation committed) {
+		ProjectMutationState.coordinated(() -> {
+			GanttAnnotationState live = getGanttAnnotationState();
+			GanttAnnotation current = live == capture ? committed : live.current();
+			ganttAnnotationState = current == null && committed == null
+				? null : new GanttAnnotationState(current, committed);
+		});
+	}
 	/** Per-category sheet text styles, persisted by MPO sidecar (not POD). */
 	private transient SheetTextStyles sheetTextStyles;
 	private String manager="";

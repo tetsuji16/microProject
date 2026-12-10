@@ -64,6 +64,9 @@ public final class ProjectDocumentWorkflow {
 			return null;
 		}
 
+		boolean annotationOnly = local && !saveAs && !project.isReadOnly() && !project.needsSaving()
+			&& project.getGanttAnnotationState().pending() && FileHelper.isMpoFile(requestedFileName)
+			&& java.util.Objects.equals(project.getFileName(), requestedFileName);
 		boolean collaborationEnabled = collaborationSession != null;
 		if (collaborationEnabled && callbacks != null && !FileHelper.isExportOnlyFile(requestedFileName)) {
 			callbacks.persistWorkspace(project);
@@ -87,6 +90,9 @@ public final class ProjectDocumentWorkflow {
 		options.setLocal(local);
 		options.setSaveAs(saveAs);
 		ProjectFilePolicies.configureSaveOptions(options, requestedFileName);
+		// A nested collaboration dialog can change the data/target before Save commences.
+		if (annotationOnly && FileHelper.isMpoFile(options.getFileName()) && !project.needsSaving())
+			options.limitAnnotationOnlyNativeSaveTo(project);
 		final boolean exportOnly = options.isExportOnly();
 		if (callbacks != null) {
 			options.setUnconfirmedSave(callbacks::afterUnconfirmedSave);

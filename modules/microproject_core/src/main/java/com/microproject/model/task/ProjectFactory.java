@@ -1066,7 +1066,17 @@ public class ProjectFactory {
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
 		// Close saves dirty members only. Including clean members just because
 		// a writer was chosen can overwrite a read-only master or child.
-		List<Project> projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
+		Project annotationOwner = opt.getAnnotationOnlyNativeSaveOwner();
+		List<Project> projects;
+		if (annotationOwner != null) {
+			if (annotationOwner != project || !opt.isLocal() || closeAfterSave || opt.isRecoverySnapshot()
+					|| opt.isExportOnly() || project.isReadOnly() || !FileHelper.isMpoFile(opt.getFileName())
+					|| (!opt.isSaveAs() && !java.util.Objects.equals(project.getFileName(), opt.getFileName())))
+				return null;
+			projects = List.of(project);
+		} else {
+			projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
+		}
 		if (closeAfterSave) {
 			if (opt.isSaveAs()) {
 				// The ordinary list includes even clean linked documents when a root

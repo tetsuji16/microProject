@@ -92,8 +92,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 */
 	private static final long serialVersionUID = 514828655690086836L;
 	private static final String DEFAULT_GANTT_BAR_STYLE = "standard";
-	public static final String ANNOTATION_FIELD_RESOURCE_NAMES = "Field.resourceNames";
-	public static final String ANNOTATION_FIELD_TASK_NAME = "Field.name";
+	public static final String ANNOTATION_FIELD_RESOURCE_NAMES = GlobalPreferences.GANTT_BAR_TEXT_RESOURCE_NAMES;
+	public static final String ANNOTATION_FIELD_TASK_NAME = GlobalPreferences.GANTT_BAR_TEXT_TASK_NAME;
 	private String currentBarStyleName = DEFAULT_GANTT_BAR_STYLE;
 	protected SpreadSheet spreadSheet;
 	protected Gantt gantt;
@@ -148,7 +148,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		super(synchronizer);
 		this.documentFrame = documentFrame;
 		this.project = documentFrame.getProject();
-		this.currentAnnotationFieldId = documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText();
+		this.currentAnnotationFieldId = annotationFieldId(project.getGanttAnnotationState().current(),
+			documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText());
 		setResizeWeight(0.0);
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
 		setNeedVoidBar(true);
@@ -287,6 +288,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			}
 		});
 		gantt.setAnnotationFieldId(currentAnnotationFieldId);
+		gantt.setAnnotationFieldChoiceListener(this::setCurrentAnnotationFieldId);
 		gantt.setAnnotationPosition(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarTextPosition());
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
@@ -667,11 +669,37 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return currentAnnotationFieldId;
 	}
 	public void setCurrentAnnotationFieldId(String fieldId) {
-		currentAnnotationFieldId = fieldId == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fieldId;
-		if (gantt != null) {
-			gantt.setAnnotationFieldId(currentAnnotationFieldId);
+		Project.GanttAnnotation selected = switch (fieldId) {
+			case ANNOTATION_FIELD_TASK_NAME -> Project.GanttAnnotation.TASK_NAME;
+			case Gantt.ANNOTATION_FIELD_HIDDEN -> Project.GanttAnnotation.HIDDEN;
+			case null, default -> Project.GanttAnnotation.RESOURCE_NAMES;
+		};
+		// An explicitly read-only document still allows local chart formatting.
+		if (!project.isReadOnly()) project.chooseGanttAnnotation(selected);
+		updateAnnotationFieldId(annotationFieldId(selected, ANNOTATION_FIELD_RESOURCE_NAMES));
+	}
+
+	public void refreshAnnotationFromProject() {
+		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), currentAnnotationFieldId));
+	}
+
+	private static String annotationFieldId(Project.GanttAnnotation annotation, String fallback) {
+		return switch (annotation) {
+			case TASK_NAME -> ANNOTATION_FIELD_TASK_NAME;
+			case RESOURCE_NAMES -> ANNOTATION_FIELD_RESOURCE_NAMES;
+			case HIDDEN -> Gantt.ANNOTATION_FIELD_HIDDEN;
+			case null -> fallback == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fallback;
+		};
+	}
+
+	private void updateAnnotationFieldId(String fieldId) {
+		currentAnnotationFieldId = fieldId;
+		if (gantt != null && !java.util.Objects.equals(gantt.getAnnotationFieldId(), fieldId)) {
+			gantt.setAnnotationFieldId(fieldId);
 			gantt.getModel().updateAll(true);
 		}
+		if (documentFrame != null)
+			documentFrame.getGraphicManager().refreshGanttAnnotationRibbonState(this);
 	}
 	public boolean isResourceNameAnnotationSelected() {
 		return ANNOTATION_FIELD_RESOURCE_NAMES.equals(getCurrentAnnotationFieldId());
@@ -792,7 +820,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (ws != null && ws.timescaleMajorLineColor != null) gantt.setTimescaleMajorLineColor(new java.awt.Color(ws.timescaleMajorLineColor.intValue(), true));
 		if (ws != null && ws.timescaleMinorLineColor != null) gantt.setTimescaleMinorLineColor(new java.awt.Color(ws.timescaleMinorLineColor.intValue(), true));
 		if (ws != null && ws.nonWorkingBoundaryColor != null) gantt.setNonWorkingBoundaryColor(new java.awt.Color(ws.nonWorkingBoundaryColor.intValue(), true));
-		setCurrentAnnotationFieldId(ws.annotationFieldId);
+		String workspaceAnnotation = ws.annotationFieldId == null
+			? documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText() : ws.annotationFieldId;
+		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), workspaceAnnotation));
 		applyBarFormat(gantt, ws);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());

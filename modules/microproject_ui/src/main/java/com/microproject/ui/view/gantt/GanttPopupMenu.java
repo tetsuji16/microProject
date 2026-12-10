@@ -41,8 +41,7 @@ import javax.swing.JRadioButtonMenuItem;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.graph.GraphInteractor;
-import com.microproject.ui.view.graph.GraphModel;
-import com.microproject.ui.view.gantt.Gantt;
+import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.view.graph.GraphPopupMenu;
 import com.microproject.view.configuration.BarStyle;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
@@ -61,8 +60,6 @@ public class GanttPopupMenu extends GraphPopupMenu{
 		0x5B9BD5, 0x4472C4, 0x70AD47, 0xFFC000,
 		0xED7D31, 0xC00000, 0xA5A5A5, 0x7030A0
 	};
-	private static final String ANNOTATION_FIELD_RESOURCE_NAMES = "Field.resourceNames";
-	private static final String ANNOTATION_FIELD_TASK_NAME = "Field.name";
 
 
     private class AssignmentsMenuAction extends JRadioButtonMenuItem implements ActionListener {
@@ -112,14 +109,14 @@ public class GanttPopupMenu extends GraphPopupMenu{
 		AnnotationTextMenuAction(String messageKey, String fieldId) {
 			super(Messages.getString(messageKey));
 			this.fieldId = fieldId;
-			setSelected(fieldId.equals(getCurrentAnnotationFieldId()));
+			String current = interactor.getGraph() instanceof Gantt gantt ? gantt.getAnnotationFieldId() : null;
+			setSelected(fieldId.equals(current == null ? GlobalPreferences.GANTT_BAR_TEXT_RESOURCE_NAMES : current));
 			addActionListener(this);
 		}
 
 		public void actionPerformed(ActionEvent e) {
-			if (!isSelected())
-				return;
-			applyAnnotationField(fieldId);
+			if (isSelected() && interactor.getGraph() instanceof Gantt gantt)
+				gantt.chooseAnnotationField(fieldId);
 		}
     }
    
@@ -173,8 +170,8 @@ public class GanttPopupMenu extends GraphPopupMenu{
         final JMenu annotationText=new JMenu(Messages.getString("Gantt.Popup.annotationTextMenu"));
         final ButtonGroup annotationTextGroup = new ButtonGroup();
 		JRadioButtonMenuItem hiddenItem = new AnnotationTextMenuAction("Gantt.Popup.annotationHidden", Gantt.ANNOTATION_FIELD_HIDDEN);
-        JRadioButtonMenuItem resourceNamesItem = new AnnotationTextMenuAction("Gantt.Popup.annotationResourceNames", ANNOTATION_FIELD_RESOURCE_NAMES);
-        JRadioButtonMenuItem taskNamesItem = new AnnotationTextMenuAction("Gantt.Popup.annotationTaskNames", ANNOTATION_FIELD_TASK_NAME);
+        JRadioButtonMenuItem resourceNamesItem = new AnnotationTextMenuAction("Gantt.Popup.annotationResourceNames", GlobalPreferences.GANTT_BAR_TEXT_RESOURCE_NAMES);
+        JRadioButtonMenuItem taskNamesItem = new AnnotationTextMenuAction("Gantt.Popup.annotationTaskNames", GlobalPreferences.GANTT_BAR_TEXT_TASK_NAME);
 		annotationTextGroup.add(hiddenItem);
         annotationTextGroup.add(resourceNamesItem);
         annotationTextGroup.add(taskNamesItem);
@@ -253,28 +250,6 @@ public class GanttPopupMenu extends GraphPopupMenu{
 			graphics.setColor(MicroProjectTheme.tokens().borderColor());
 			graphics.drawRect(x, y, getIconWidth() - 1, getIconHeight() - 1);
 		}
-	}
-
-	private String getCurrentAnnotationFieldId() {
-		if (interactor.getGraph() instanceof Gantt) {
-			String fieldId = ((Gantt) interactor.getGraph()).getAnnotationFieldId();
-			return fieldId == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fieldId;
-		}
-		Object firstAnnotationField = interactor.getGraph().getBarStyles().getRows().stream()
-				.filter(style -> style != null && style.isAnnotation())
-				.findFirst()
-				.orElse(null);
-		if (!(firstAnnotationField instanceof BarStyle))
-			return ANNOTATION_FIELD_RESOURCE_NAMES;
-		String fieldId = ((BarStyle)firstAnnotationField).getBarFormat().getFieldId();
-		return fieldId == null ? ANNOTATION_FIELD_RESOURCE_NAMES : fieldId;
-	}
-
-	private void applyAnnotationField(final String fieldId) {
-		if (interactor.getGraph() instanceof Gantt) {
-			((Gantt) interactor.getGraph()).setAnnotationFieldId(fieldId);
-		}
-		(interactor.getGraph().getModel()).updateAll(true);
 	}
 
 }
