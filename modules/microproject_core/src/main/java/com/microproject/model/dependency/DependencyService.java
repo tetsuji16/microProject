@@ -72,6 +72,26 @@ public class DependencyService {
 	public Dependency newDependency(Object predecessor, Object successor, DependencyType.Kind dependencyType,
 			long lead, Object eventSource, Project undoProject) throws InvalidAssociationException {
 		java.util.Objects.requireNonNull(dependencyType, "dependencyType");
+		validateExplicitLinkEndpoints(predecessor, successor);
+		Task predecessorTask = (Task)predecessor;
+		Task successorTask = (Task)successor;
+
+		Dependency dependency = Dependency.getInstance((HasDependencies) predecessor, (HasDependencies) successor,
+				dependencyType, lead);
+		DependencyGraphSnapshot snapshot = new DependencyGraphSnapshot(List.of(dependency), List.of(predecessorTask, successorTask));
+		runDependencyMutation(List.of(predecessorTask, successorTask), eventSource, (context, mutationSource) -> {
+			return restoringOnFailure(snapshot, () -> {
+				dependency.testValid(false); // throws if exception
+				connectInternal(dependency, mutationSource, undoProject, context);
+				dependency.setDirty(true);
+				return true;
+			});
+		}, true);
+		return dependency;
+	}
+
+	/** An explicit link may target a writable linked-project marker despite its cell-level read-only flag. */
+	public void validateExplicitLinkEndpoints(Object predecessor, Object successor) throws InvalidAssociationException {
 		if (predecessor == successor)
 			throw new InvalidAssociationException(Messages.getString("Message.cantLinkToSelf"));
 		Task predecessorTask = (Task)predecessor;
@@ -87,19 +107,6 @@ public class DependencyService {
 		if ((predecessorTask.getOwningProject() != null && predecessorTask.getOwningProject().isReadOnly())
 				|| (successorTask.getOwningProject() != null && successorTask.getOwningProject().isReadOnly()))
 			throw new InvalidAssociationException(Messages.getString("Message.cantLinkToReadOnly"));
-
-		Dependency dependency = Dependency.getInstance((HasDependencies) predecessor, (HasDependencies) successor,
-				dependencyType, lead);
-		DependencyGraphSnapshot snapshot = new DependencyGraphSnapshot(List.of(dependency), List.of(predecessorTask, successorTask));
-		runDependencyMutation(List.of(predecessorTask, successorTask), eventSource, (context, mutationSource) -> {
-			return restoringOnFailure(snapshot, () -> {
-				dependency.testValid(false); // throws if exception
-				connectInternal(dependency, mutationSource, undoProject, context);
-				dependency.setDirty(true);
-				return true;
-			});
-		}, true);
-		return dependency;
 	}
 
 	//for deserialization
