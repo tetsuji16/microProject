@@ -57,8 +57,10 @@ import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.views.GanttView;
+import com.microproject.ui.view.views.ResourceView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.UiServices;
+import com.microproject.workspace.SavableToWorkspace;
 
 /** Physical chart, ribbon and native workspace parity for #2126. */
 class GanttAnnotationWorkspaceGuiAcceptanceTest {
@@ -94,6 +96,13 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		DocumentFrame firstFrame = onEdt(app.manager()::getCurrentFrame);
 		GanttView firstView = onEdt(firstFrame::getGanttView);
 		Gantt chart = onEdt(firstView::getGantt);
+		boolean resourceGridlines = onEdt(() -> {
+			// Non-default per-view sentinel in this same document; do not change personal defaults.
+			boolean visible = !app.manager().getPreferences().isShowRowLines();
+			GraphicManager.applySheetGridVisibility(firstFrame.getResourceView(), visible);
+			return visible;
+		});
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
 		onEdt(() -> {
 			first.markSaved();
 			return null;
@@ -111,10 +120,12 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		choosePopupLabel(app, chart, "Gantt.Popup.annotationTaskNames");
 		awaitChoice(app, firstView, TASK);
 		BufferedImage taskPaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
 
 		choosePopupLabel(app, chart, "Gantt.Popup.annotationHidden");
 		awaitChoice(app, firstView, HIDDEN);
 		BufferedImage hiddenPaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
 		assertTrue(differentPixels(taskPaint, hiddenPaint) > 20, "hiding must remove visible task-name geometry");
 
 		// Opening and accepting each real dialog without changing Hidden must not turn it back into Resource.
@@ -129,6 +140,7 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		WindowAcceptanceAssertions.clickComponent(app.robot(), resourceButton);
 		awaitChoice(app, firstView, RESOURCE);
 		BufferedImage resourcePaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
 		assertTrue(differentPixels(resourcePaint, hiddenPaint) > 20, "the assigned resource must paint beside its task");
 		assertTrue(differentPixels(resourcePaint, taskPaint) > 20, "resource and task modes draw different label geometry");
 
@@ -156,12 +168,15 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		awaitChoice(app, firstView, HIDDEN);
 
 		// The real File commands run with a deterministic file picker destination.
+		assertTrue(onEdt(() -> !hasBoundCollaboration(first)), "the unsaved document must start with no native binding");
 		UiServices.setFileChooserProvider((save, selected, owner) -> saved.toString());
 		selectTab(app, "FileRibbonTask.title");
 		clickNamed(app, "officeBackstageNav-saveAs");
 		clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+		// The post-save EDT callback binds the new session and writes its local workspace.
 		GuiAcceptanceSupport.await(() -> Files.isRegularFile(saved) && onEdt(() ->
-			!first.isDirty() && !app.manager().getJobQueue().hasExecutingJobs()), "native Save As did not complete");
+			saved.toString().equals(first.getFileName()) && !first.isDirty() && hasBoundCollaboration(first)
+			&& !app.manager().getJobQueue().hasExecutingJobs()), "native Save As and workspace binding did not complete");
 		byte[] written = Files.readAllBytes(saved);
 		var writtenTime = Files.getLastModifiedTime(saved);
 		assertEquals(Project.GanttAnnotation.HIDDEN, archivedAnnotation(saved));
@@ -172,13 +187,18 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
 			DocumentFrame frame = app.manager().findFrameForProjectFile(saved.toString());
-			return frame != null && frame == app.manager().getCurrentFrame() && !app.manager().getJobQueue().hasExecutingJobs();
-		}), "the saved project did not open as a fresh document");
+			// The open EDT callback binds collaboration, restores Workspace, and
+			// clears the import staging slot before this independent EDT probe can run.
+			return frame != null && frame == app.manager().getCurrentFrame() && hasBoundCollaboration(frame.getProject())
+				&& frame.getProject().getCollaborationWorkspace() == null && !app.manager().getJobQueue().hasExecutingJobs();
+		}), "the saved project and its local workspace did not open as a fresh document");
 		DocumentFrame reloaded = onEdt(app.manager()::getCurrentFrame);
 		assertNotSame(first, reloaded.getProject());
 		GanttView restoredView = onEdt(reloaded::getGanttView);
 		awaitChoice(app, restoredView, HIDDEN);
 		assertTrue(onEdt(() -> restoredView.getGantt().isAnnotationHidden()));
+		// The Resource Sheet option is local workspace state, not a portable MPO setting.
+		assertIndependentResourceGridlines(reloaded, resourceGridlines);
 		assertArrayEquals(written, Files.readAllBytes(saved), "opening must not rewrite the MPO");
 		assertEquals(writtenTime, Files.getLastModifiedTime(saved));
 
@@ -223,6 +243,28 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		close(app, copied.getProject());
 		assertArrayEquals(portable, Files.readAllBytes(copy), "opening and closing a portable copy must not rewrite it");
 		assertEquals(portableTime, Files.getLastModifiedTime(copy));
+	}
+
+	private static boolean hasBoundCollaboration(Project project) {
+		var session = project.getCollaborationSession();
+		var binding = project.getOpenedFileIdentity();
+		return session != null && binding != null && binding.equals(session.getBoundProjectFileIdentity());
+	}
+
+	private static void assertIndependentResourceGridlines(DocumentFrame frame, boolean expected) throws Exception {
+		onEdt(() -> {
+			assertEquals(!expected, frame.getGraphicManager().getPreferences().isShowRowLines(),
+				"the Resource Sheet sentinel must remain different from the unchanged personal default");
+			ResourceView resource = frame.getResourceView();
+			assertEquals(expected, resource.getSpreadSheet().isGridVisible(),
+				"Gantt annotations must not change the same document's Resource Sheet gridlines");
+			var views = ((DocumentFrame.Workspace) frame.createWorkspace(SavableToWorkspace.VIEW)).getViews();
+			var saved = (ResourceView.Workspace) views.get(MenuActionConstants.ACTION_RESOURCES);
+			assertNotNull(saved, "the Resource Sheet must have its own workspace entry");
+			assertEquals(Boolean.valueOf(expected), saved.getGridLinesVisible(),
+				"Gantt annotations must not change the Resource Sheet workspace setting");
+			return null;
+		});
 	}
 
 	private static Project.GanttAnnotation archivedAnnotation(Path path) throws Exception {
