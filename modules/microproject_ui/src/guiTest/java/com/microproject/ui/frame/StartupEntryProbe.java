@@ -26,8 +26,10 @@ import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -52,6 +54,9 @@ final class StartupEntryProbe {
 	private static final String FRAME_FACTORY = "com.microproject.ui.frame.MainFrameFactory";
 	static final String CUSTOM_FONT = "Monospaced-BOLD-19";
 	private static final Set<String> STARTUP_FONT_KEYS = Set.of("Label.font", "Button.font");
+
+	record ExpectedDocument(Path file, String taskName) {}
+	private record ObservedDocument(Path file, List<String> taskNames) {}
 
 	private static final class GateLoader extends URLClassLoader {
 		final CountDownLatch entered = new CountDownLatch(1);
@@ -129,14 +134,19 @@ final class StartupEntryProbe {
 
 	public static void main(String[] args) {
 		try {
-			run(Path.of(args[0]), args[1], Arrays.copyOfRange(args, 2, args.length));
+			String mode = args[1];
+			boolean mixed = mode.equals("healthy-mixed-quoted") || mode.equals("healthy-mixed-legacy");
+			List<ExpectedDocument> expected = mixed ? List.of(
+				new ExpectedDocument(Path.of(args[2]), args[3]),
+				new ExpectedDocument(Path.of(args[4]), args[5])) : List.of();
+			run(Path.of(args[0]), mode, Arrays.copyOfRange(args, mixed ? 6 : 2, args.length), expected);
 		} catch (Throwable failure) {
 			failure.printStackTrace(System.err);
 			System.exit(2); // This helper owns only its disposable child process.
 		}
 	}
 
-	private static void run(Path libs, String mode, String[] applicationArgs) throws Exception {
+	private static void run(Path libs, String mode, String[] applicationArgs, List<ExpectedDocument> expected) throws Exception {
 		URL[] jars;
 		try (var paths = Files.list(libs)) {
 			List<Path> sorted = paths.filter(p -> p.getFileName().toString().endsWith(".jar"))
@@ -188,17 +198,19 @@ final class StartupEntryProbe {
 			check(appliedCustomKeys.isEmpty(), "custom Swing font was applied before config readiness: " + fontOrderingFailure.get());
 			check(counters.getInt("microprojectRunNumber", -1) == 17
 				&& counters.get("microprojectFirstRun", null) == null, "cold prefs were written before required config completed");
-			if (mode.equals("healthy") || mode.equals("healthy-font")) {
+			if (mode.equals("healthy") || mode.equals("healthy-font") || !expected.isEmpty()) {
 				loader.release.countDown();
-				expectHealthy(loader, applicationArgs[mode.equals("healthy-font") ? 1 : 0]);
+				if (expected.isEmpty()) expectHealthy(loader, applicationArgs[mode.equals("healthy-font") ? 1 : 0]);
+				else expectMixedDocuments(loader, expected);
 				check(fontOrderingFailure.get() == null, fontOrderingFailure.get());
-				check(appliedCustomKeys.equals(mode.equals("healthy-font") ? STARTUP_FONT_KEYS : Set.of()),
+				check(appliedCustomKeys.equals(mode.equals("healthy") ? Set.of() : STARTUP_FONT_KEYS),
 					"loaded Swing defaults did not match the startup font option: " + appliedCustomKeys);
 				check(counters.getInt("microprojectRunNumber", -1) == 18
 					&& counters.get("microprojectFirstRun", null) != null, "success did not record startup exactly once");
 				check(loader.opens.get() == 1, "healthy cold startup did not read configuration exactly once");
-				System.out.println("STARTUP_PROBE " + mode + ": canary, legacy file, first physical File action; startup font keys "
-					+ appliedCustomKeys);
+				String details = expected.isEmpty() ? "canary, legacy file, first physical File action"
+					: "XLSX and MPO task data in two showing document windows, in requested order";
+				System.out.println("STARTUP_PROBE " + mode + ": " + details + "; startup font keys " + appliedCustomKeys);
 				System.exit(0);
 			}
 			if (!mode.equals("timeout")) loader.release.countDown();
@@ -254,6 +266,45 @@ final class StartupEntryProbe {
 			Component overlay = named(frame(loader), "officeBackstageOverlay");
 			return overlay != null && overlay.isShowing();
 		}), 7, "the first actual File click did not open Backstage");
+	}
+
+	private static void expectMixedDocuments(GateLoader loader, List<ExpectedDocument> expected) throws Exception {
+		var observation = new AtomicReference<List<ObservedDocument>>();
+		Class<?> projectType = loader.loadClass("com.microproject.model.task.Project");
+		await(() -> uncheckedEdt(() -> {
+			Frame window = frame(loader);
+			if (window == null || !window.isShowing()) return false;
+			Object manager = window.getClass().getMethod("getGraphicManager").invoke(window);
+			List<?> projects = (List<?>) manager.getClass().getMethod("getOpenProjects").invoke(manager);
+			check(projects.size() <= expected.size(), "startup opened unintended documents");
+			if (projects.size() != expected.size()) return false;
+			// getOpenProjects follows the frame manager's actual insertion order.
+			// Snapshot the app-owned frames on EDT; perform file identity checks off EDT.
+			Set<Window> hosts = new HashSet<>();
+			List<ObservedDocument> actual = new ArrayList<>();
+			for (Object project : projects) {
+				Object frame = manager.getClass().getMethod("getFrameForProject", projectType).invoke(manager, project);
+				if (!(frame instanceof Component document) || !document.isShowing()) return false;
+				Window host = SwingUtilities.getWindowAncestor(document);
+				if (host == null || !host.isShowing() || !hosts.add(host)) return false;
+				Object rawPath = projectType.getMethod("getFileName").invoke(project);
+				check(rawPath instanceof String, "an opened document has no source path");
+				Path file = Path.of((String) rawPath);
+				List<?> tasks = (List<?>) projectType.getMethod("getTaskList").invoke(project);
+				List<String> taskNames = new ArrayList<>();
+				for (Object task : tasks)
+					taskNames.add((String) task.getClass().getMethod("getName").invoke(task));
+				actual.add(new ObservedDocument(file, List.copyOf(taskNames)));
+			}
+			observation.set(List.copyOf(actual));
+			return true;
+		}), 22, "actual Java CLI did not open both synthetic documents in separate showing windows");
+		for (int i = 0; i < expected.size(); i++) {
+			ExpectedDocument desired = expected.get(i);
+			ObservedDocument observed = observation.get().get(i);
+			check(Files.isSameFile(desired.file(), observed.file()), "unexpected path or open order at position " + i);
+			check(observed.taskNames().equals(List.of(desired.taskName())), "wrong synthetic project data at position " + i);
+		}
 	}
 
 	private static boolean isCustomFont(Font font) {
