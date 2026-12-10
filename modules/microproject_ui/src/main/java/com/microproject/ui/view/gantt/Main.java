@@ -24,11 +24,9 @@
 package com.microproject.ui.view.gantt;
 
 import java.util.HashMap;
-import java.util.Locale;
 
 import com.microproject.ui.frame.ApplicationStartupFactory;
 import com.microproject.ui.frame.MainFrameFactory;
-import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Environment;
@@ -47,8 +45,7 @@ public class Main {
 	public static void startDesktop(String[] args, Runnable configurationReady) {
 		System.setProperty("apple.awt.application.name","microProject");
 		System.setProperty("apple.laf.useScreenMenuBar","true");
-		Locale.setDefault(ConfigurationFile.getLocale());
-		new GlobalPreferences().applyFormatPreferences();
+		new GlobalPreferences().applyLocalePreferences();
 		HashMap<String, Object> opts = ApplicationStartupFactory.extractOpts(args);
 		Environment.setNewLook(true);
 		ApplicationStartupFactory startupFactory = new ApplicationStartupFactory(opts);
