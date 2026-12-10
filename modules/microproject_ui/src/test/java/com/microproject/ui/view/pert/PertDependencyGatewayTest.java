@@ -312,6 +312,10 @@ class PertDependencyGatewayTest {
 		childPool.setLocal(true);
 		Project child = Project.createProject(childPool, childUndo);
 		child.initialize(false, false);
+		// Linked references use positive persisted document IDs, not the negative
+		// temporary allocator values left by loading other projects in this JVM.
+		master.setUniqueId(73001L);
+		child.setUniqueId(73002L);
 		var graph = new PertChart(master, "Network");
 		try {
 			registry.set(factory, new Portfolio(factory));
