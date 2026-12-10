@@ -91,6 +91,7 @@ import com.microproject.ui.menu.MenuManager;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.ui.frame.workspace.NamedFrame;
 import com.microproject.preference.ConfigurationFile;
@@ -268,9 +269,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			}
 
 			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
-			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(target.toString()) == null
-				&& manager.getFrameManager().getAllFrames().size() == unrelatedFrames,
-				"the saved model did not close before reopening");
+			GuiAcceptanceSupport.await(() -> podJourneyCloseSettled(recovered, target, unrelatedFrames),
+				"the saved model and its close transport did not settle before reopening");
 			openPath.set(target);
 			activateWindowForRobot(robot);
 			clickBackstageOpenTile(robot);
@@ -284,9 +284,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			assertArrayEquals(original, Files.readAllBytes(source), "Save As and reopen must leave the POD intact");
 			assertEquals(originalTime, Files.getLastModifiedTime(source));
 			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
-			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(target.toString()) == null
-				&& manager.getFrameManager().getAllFrames().size() == unrelatedFrames,
-				"each native reopen must close before the next legacy source is opened");
+			GuiAcceptanceSupport.await(() -> podJourneyCloseSettled(reopened, target, unrelatedFrames),
+				"each reopened model and its close transport must settle before continuing");
 		}
 	}
 
@@ -324,6 +323,25 @@ class RibbonExternalCommandGuiAcceptanceTest {
 				settled.set(frame != null && frame == manager.getCurrentFrame()
 					&& !manager.getJobQueue().hasExecutingJobs());
 			});
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new AssertionError(e);
+		} catch (java.lang.reflect.InvocationTargetException e) {
+			throw new AssertionError(e.getCause());
+		}
+		return settled.get();
+	}
+
+	private boolean podJourneyCloseSettled(Project closedProject, Path target, int remainingFrames) {
+		// The frame detaches before the close worker finishes writing/removing workspace metadata.
+		// Wait for the exact document's close reservation before reusing or deleting its directory.
+		AtomicReference<Boolean> settled = new AtomicReference<>(false);
+		try {
+			SwingUtilities.invokeAndWait(() -> settled.set(
+				manager.findFrameForProjectFile(target.toString()) == null
+					&& manager.getFrameManager().getAllFrames().size() == remainingFrames
+					&& !ProjectFactory.getInstance().hasPendingClose(closedProject)
+					&& !manager.getJobQueue().hasExecutingJobs()));
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new AssertionError(e);
