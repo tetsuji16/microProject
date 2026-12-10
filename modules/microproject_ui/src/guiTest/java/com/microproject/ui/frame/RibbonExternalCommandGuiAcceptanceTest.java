@@ -143,6 +143,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private Locale previousFormatLocale;
 	private Locale previousDisplayLocale;
 	private RibbonDisplayMode previousRibbonDisplayMode;
+	private boolean podJourneyDispatcherInstalled;
 
 	@BeforeEach
 	void showRibbonCommandsForAcceptance() {
@@ -153,8 +154,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@AfterEach
 	void closeWindow() throws Exception {
 		if (saveWindowTrace != null) saveWindowTrace.close();
-		if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
-		if (window != null) SwingUtilities.invokeAndWait(window::dispose);
+		try {
+			if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
+			if (window != null) SwingUtilities.invokeAndWait(window::dispose);
+		} finally {
+			if (podJourneyDispatcherInstalled) UiDispatch.setDispatcher(null);
+		}
 		Alert.setPresenter(null);
 		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
@@ -226,6 +231,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Path nativePod = Files.write(directory.resolve("native.pod"), sampleBytes);
 		Path embeddedPod = Files.write(directory.resolve("embedded.pod"), embeddedRecovery);
 		Path plainPod = Files.write(directory.resolve("plain.pod"), plainXml);
+		// This fixture creates the window directly, so mirror StartupFactory's UI callback dispatcher.
+		UiDispatch.setDispatcher(new SwingUiDispatcher());
+		podJourneyDispatcherInstalled = true;
 		createWindow("microProject — Legacy sample File/Open acceptance");
 		AtomicReference<Path> openPath = new AtomicReference<>();
 		AtomicReference<Path> savePath = new AtomicReference<>();
@@ -237,7 +245,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
-		int unrelatedFrames = manager.getFrameManager().getAllFrames().size();
+		// getAllFrames() may initialize the Swing project selector on its first call.
+		int unrelatedFrames = SwingUiDispatcher.callAndWait(() -> manager.getFrameManager().getAllFrames().size());
 		for (Path source : List.of(nativePod, embeddedPod, plainPod)) {
 			byte[] original = Files.readAllBytes(source);
 			var originalTime = Files.getLastModifiedTime(source);
@@ -246,9 +255,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			clickBackstageOpenTile(robot);
 			GuiAcceptanceSupport.await(() -> podJourneyFrameSettled(source),
 				"File/Open did not finish the project load from " + source.getFileName());
-			DocumentFrame recoveredFrame = manager.findFrameForProjectFile(source.toString());
-			assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size(),
-				"one open action must publish exactly one POD frame");
+			DocumentFrame recoveredFrame = SwingUiDispatcher.callAndWait(() -> {
+				assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size(),
+					"one open action must publish exactly one POD frame");
+				return manager.findFrameForProjectFile(source.toString());
+			});
 			Project recovered = recoveredFrame.getProject();
 			assertNotNull(recovered, "File/Open must publish a project model for " + source.getFileName());
 			assertRecoveredJuneProject(recovered, source);
@@ -275,18 +286,25 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			activateWindowForRobot(robot);
 			clickBackstageOpenTile(robot);
 			GuiAcceptanceSupport.await(() -> podJourneyFrameSettled(target), "the native MPO did not reopen");
-			Project reopened = manager.findFrameForProjectFile(target.toString()).getProject();
+			Project reopened = SwingUiDispatcher.callAndWait(() -> {
+				assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size());
+				return manager.findFrameForProjectFile(target.toString()).getProject();
+			});
 			assertFalse(reopened == recovered, "reopen must load a fresh model");
 			assertTrue(reopened.getTaskList().stream().anyMatch(task -> editedName.equals(task.getName())),
 				"the edit must persist in the current native format");
 			assertFalse(reopened.needsSaving(), "opening the converted file must not mark it dirty");
-			assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size());
 			assertArrayEquals(original, Files.readAllBytes(source), "Save As and reopen must leave the POD intact");
 			assertEquals(originalTime, Files.getLastModifiedTime(source));
 			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
 			GuiAcceptanceSupport.await(() -> podJourneyCloseSettled(reopened, target, unrelatedFrames),
 				"each reopened model and its close transport must settle before continuing");
 		}
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		assertEquals(0, recorder.countOnThread("edt-violation", "microproject-callback-dispatch-"),
+			"document callbacks must not mutate Swing from the fallback dispatcher");
+		assertEquals(0, recorder.countOnThread("edt-violation", Thread.currentThread().getName()),
+			"the test worker must not initialize or mutate Swing components");
 	}
 
 	private static void editRecoveredPodTask(DocumentFrame frame, String editedName) {
@@ -316,39 +334,19 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	private boolean podJourneyFrameSettled(Path path) {
-		AtomicReference<Boolean> settled = new AtomicReference<>(false);
-		try {
-			SwingUtilities.invokeAndWait(() -> {
-				DocumentFrame frame = manager.findFrameForProjectFile(path.toString());
-				settled.set(frame != null && frame == manager.getCurrentFrame()
-					&& !manager.getJobQueue().hasExecutingJobs());
-			});
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new AssertionError(e);
-		} catch (java.lang.reflect.InvocationTargetException e) {
-			throw new AssertionError(e.getCause());
-		}
-		return settled.get();
+		return SwingUiDispatcher.callAndWait(() -> {
+			DocumentFrame frame = manager.findFrameForProjectFile(path.toString());
+			return frame != null && frame == manager.getCurrentFrame() && !manager.getJobQueue().hasExecutingJobs();
+		});
 	}
 
 	private boolean podJourneyCloseSettled(Project closedProject, Path target, int remainingFrames) {
 		// The frame detaches before the close worker finishes writing/removing workspace metadata.
 		// Wait for the exact document's close reservation before reusing or deleting its directory.
-		AtomicReference<Boolean> settled = new AtomicReference<>(false);
-		try {
-			SwingUtilities.invokeAndWait(() -> settled.set(
-				manager.findFrameForProjectFile(target.toString()) == null
-					&& manager.getFrameManager().getAllFrames().size() == remainingFrames
-					&& !ProjectFactory.getInstance().hasPendingClose(closedProject)
-					&& !manager.getJobQueue().hasExecutingJobs()));
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new AssertionError(e);
-		} catch (java.lang.reflect.InvocationTargetException e) {
-			throw new AssertionError(e.getCause());
-		}
-		return settled.get();
+		return SwingUiDispatcher.callAndWait(() -> manager.findFrameForProjectFile(target.toString()) == null
+			&& manager.getFrameManager().getAllFrames().size() == remainingFrames
+			&& !ProjectFactory.getInstance().hasPendingClose(closedProject)
+			&& !manager.getJobQueue().hasExecutingJobs());
 	}
 
 	private static void assertRecoveredJuneProject(Project project, Path source) {
