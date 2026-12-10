@@ -52,11 +52,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.prefs.Preferences;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -3969,20 +3967,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void showPreferences(String categoryId) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String previousLocale = pref.get("locale", "default");
+		String previousLocale = ConfigurationFile.getLocaleChoice();
 		PreferencesDialogBox.showDialog(getFrame(), getPreferences(), () -> applyLocaleChange(previousLocale),
 			autoRecoveryManager, categoryId);
 	}
 
 	private void applyLocaleChange(String previousLocale) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String currentLocale = pref.get("locale", "default");
-		if (Objects.equals(previousLocale, currentLocale)) {
+		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
-		Locale.setDefault(ConfigurationFile.getLocale(currentLocale));
-		Messages.reset();
+		getPreferences().applyLocalePreferences();
 		restartApplication();
 	}
 

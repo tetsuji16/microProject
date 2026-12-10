@@ -66,7 +66,8 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
   $class = 'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest'
   $method = 'popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice'
   $required = "$class.$method"
-  $xml = '<testsuite name="{0}" tests="1" skipped="0" failures="0" errors="0"><testcase name="{1}(Path)" classname="{0}" time="0.01"/></testsuite>' -f $class, $method
+  $timestamp = [datetime]::UtcNow.ToString('O', [Globalization.CultureInfo]::InvariantCulture)
+  $xml = '<testsuite name="{0}" tests="1" skipped="0" failures="0" errors="0" timestamp="{2}"><testcase name="{1}(Path)" classname="{0}" time="0.01"/></testsuite>' -f $class, $method, $timestamp
   $reportPath = Join-Path $caseRoot 'targeted-report.xml'
   Set-Content -LiteralPath $reportPath -Value $xml -Encoding utf8
   $report = Get-Item -LiteralPath $reportPath
@@ -95,6 +96,8 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
     'failed testcase' = $xml.Replace('/></testsuite>', '><failure/></testcase></testsuite>')
     'errored testcase' = $xml.Replace('/></testsuite>', '><error/></testcase></testsuite>')
     'nested failure' = $xml.Replace('/></testsuite>', '><diagnostic><problem:failure xmlns:problem="urn:synthetic-fixture"/></diagnostic></testcase></testsuite>')
+    'namespaced nested suite' = $xml.Replace('</testsuite>', '<extra:testsuite xmlns:extra="urn:synthetic-fixture"/></testsuite>')
+    'namespaced extra testcase' = $xml.Replace('</testsuite>', '<extra:testcase xmlns:extra="urn:synthetic-fixture"/></testsuite>')
     'nested suite' = $xml.Replace('</testsuite>', '<testsuite tests="0" failures="0" errors="0" skipped="0"/></testsuite>')
     'missing testcase' = '<testsuite tests="1" failures="0" errors="0" skipped="0"/>'
     'extra testcase' = $xml.Replace('</testsuite>', '<testcase classname="Other" name="outsideTarget"/></testsuite>')
@@ -103,6 +106,43 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
     Set-Content -LiteralPath $reportPath -Value $invalid.Value -Encoding utf8
     Confirm-EvidenceRejected $invalid.Key @((Get-Item -LiteralPath $reportPath))
   }
+  # Three distinct suites model the XML produced by one Gradle invocation
+  # with separate worker JVMs. No one matching class can mask another.
+  Set-Content -LiteralPath $reportPath -Value $xml -Encoding utf8
+  $otherClass = 'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest'
+  $otherMethod = 'realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes'
+  $otherXml = $xml.Replace($class, $otherClass).Replace($method, $otherMethod)
+  $otherPath = Join-Path $caseRoot 'other-report.xml'
+  Set-Content -LiteralPath $otherPath -Value $otherXml -Encoding utf8
+  $thirdClass = 'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest'
+  $thirdMethod = 'formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible'
+  $thirdXml = $xml.Replace($class, $thirdClass).Replace("$method(Path)", "$thirdMethod()")
+  $thirdPath = Join-Path $caseRoot 'third-report.xml'
+  Set-Content -LiteralPath $thirdPath -Value $thirdXml -Encoding utf8
+  $batch = @("$class.$method", "$otherClass.$otherMethod", "$thirdClass.$thirdMethod")
+  $reports = @((Get-Item -LiteralPath $thirdPath), (Get-Item -LiteralPath $reportPath), (Get-Item -LiteralPath $otherPath))
+  $freshFloor = [datetime]::UtcNow.AddMinutes(-1)
+  Assert-ExactGuiTestEvidence 'exact-test-batch' $reports $batch $freshFloor
+
+  function Confirm-BatchRejected([string]$name, [System.IO.FileInfo[]]$candidates, [string[]]$selectors) {
+    try {
+      Assert-ExactGuiTestEvidence $name $candidates $selectors $freshFloor
+    } catch {
+      if ($_.Exception.Message -like 'GUI gate *') { return }
+      throw
+    }
+    throw "Exact GUI batch evidence unexpectedly passed: $name."
+  }
+  Confirm-BatchRejected 'missing class in batch' @($reports[0], $reports[1]) $batch
+  Confirm-BatchRejected 'duplicate class report in batch' @($reports[0], $reports[1], $reports[1]) $batch
+  Confirm-BatchRejected 'duplicate selector' $reports @($batch[0], $batch[0], $batch[2])
+  Set-Content -LiteralPath $otherPath -Value ($otherXml.Replace($otherMethod, 'otherMethod')) -Encoding utf8
+  Confirm-BatchRejected 'unexpected method in batch' $reports $batch
+  Set-Content -LiteralPath $otherPath -Value ($otherXml.Replace($timestamp, '2000-01-01T00:00:00Z')) -Encoding utf8
+  Confirm-BatchRejected 'old XML copied to fresh report file' $reports $batch
+  Set-Content -LiteralPath $otherPath -Value $otherXml -Encoding utf8
+  (Get-Item -LiteralPath $otherPath).LastWriteTimeUtc = $freshFloor.AddSeconds(-1)
+  Confirm-BatchRejected 'stale report in batch' $reports $batch
   Write-Host 'Exact GUI coverage evidence passed the named success and fail-closed cases.'
 }
 
