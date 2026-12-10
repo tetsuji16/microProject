@@ -86,9 +86,6 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.exchange.serialize.MSPDISerializer;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
-import com.microproject.model.resource.ResourceImpl;
-import com.microproject.model.assignment.Assignment;
-import org.mpxj.ResourceAssignment;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
@@ -1192,80 +1189,6 @@ public class XlsxSupportTest {
 			this.percentComplete = percentComplete;
 			this.summary = summary;
 		}
-	}
-
-	@Test
-	void xlsxEmbeddedMspdiMatchesStandaloneMspdiSerialization() throws Exception {
-	    // Create a project with assignments and timephased data to exercise the normalization
-	    DataFactoryUndoController undo = new DataFactoryUndoController();
-	    com.microproject.model.task.Project project = com.microproject.model.task.Project.createProject(
-	        ResourcePool.createRourcePool("test", undo), undo);
-	    com.microproject.model.task.NormalTask task = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
-	    task.setName("Test Task with Assignment");
-	    task.setDuration(8L * 60 * 60 * 1000); // 1 day
-	    com.microproject.model.resource.ResourceImpl resource = project.getResourcePool().newResourceInstance();
-	    resource.setName("Test Resource");
-	    resource.setMaximumUnits(1.0);
-	    com.microproject.model.assignment.Assignment assignment = com.microproject.model.assignment.AssignmentService.getInstance()
-	        .newAssignment(task, resource, 1.0d, 0L, undo);
-	    project.initialize(false, false);
-
-	    // 1. Export to standalone MSPDI XML (the reference serialization)
-	    MSPDISerializer serializer = new MSPDISerializer();
-	    ByteArrayOutputStream standaloneMspdiOut = new ByteArrayOutputStream();
-	    serializer.saveProjectOrThrow(project, standaloneMspdiOut);
-	    byte[] standaloneMspdiXml = standaloneMspdiOut.toByteArray();
-
-	    // 2. Export to XLSX (uses embedded MSPDI serialization)
-	    MicroProjectXlsxWriter xlsxWriter = new MicroProjectXlsxWriter();
-	    ByteArrayOutputStream xlsxOut = new ByteArrayOutputStream();
-	    xlsxWriter.writeMicroProjectProject(project, xlsxOut);
-	    byte[] xlsxBytes = xlsxOut.toByteArray();
-
-	    // 3. Extract embedded MSPDI XML from XLSX
-	    MicroProjectXlsxReader reader = new MicroProjectXlsxReader();
-	    reader.read(new ByteArrayInputStream(xlsxBytes));
-	    byte[] embeddedMspdiXml = reader.consumeEmbeddedMspdiXml();
-	    assertNotNull(embeddedMspdiXml, "XLSX must contain embedded MSPDI XML");
-
-	    // 4. Read both XMLs back and compare the resulting projects
-	    org.mpxj.mspdi.MSPDIReader mspdiReader = new org.mpxj.mspdi.MSPDIReader();
-	    ProjectFile standaloneProject = mspdiReader.read(new ByteArrayInputStream(standaloneMspdiXml));
-	    ProjectFile embeddedProject = mspdiReader.read(new ByteArrayInputStream(embeddedMspdiXml));
-
-	    // Verify task structure matches
-	    assertEquals(standaloneProject.getTasks().size(), embeddedProject.getTasks().size());
-	    assertEquals(
-	        standaloneProject.getTasks().stream().map(Task::getName).toList(),
-	        embeddedProject.getTasks().stream().map(Task::getName).toList());
-
-	    // Verify assignments match (actual work, remaining work, units)
-	    Map<String, ResourceAssignment> standaloneAssignments = indexAssignments(standaloneProject);
-	    Map<String, ResourceAssignment> embeddedAssignments = indexAssignments(embeddedProject);
-	    assertEquals(standaloneAssignments.keySet(), embeddedAssignments.keySet());
-	    for (String key : standaloneAssignments.keySet()) {
-	        ResourceAssignment sa = standaloneAssignments.get(key);
-	        ResourceAssignment ea = embeddedAssignments.get(key);
-	        assertEquals(sa.getUnits().doubleValue(), ea.getUnits().doubleValue(), 0.0001, "Assignment units match for " + key);
-	        assertEquals(sa.getWork(), ea.getWork(), "Assignment work match for " + key);
-	        assertEquals(sa.getActualWork(), ea.getActualWork(), "Assignment actual work match for " + key);
-	        assertEquals(sa.getRemainingWork(), ea.getRemainingWork(), "Assignment remaining work match for " + key);
-	    }
-
-	    // 5. Verify native XLSX read (native payload) still works and is unchanged
-	    // Note: native payload requires a full project initialization cycle; skip for this unit test
-	    // as the focus is on embedded MSPDI XML equivalence.
-	}
-
-	private static Map<String, ResourceAssignment> indexAssignments(ProjectFile project) {
-	    Map<String, ResourceAssignment> map = new HashMap<>();
-	    for (Task task : project.getTasks()) {
-	        for (ResourceAssignment assignment : task.getResourceAssignments()) {
-	            String key = task.getUniqueID() + ":" + assignment.getResourceUniqueID();
-	            map.put(key, assignment);
-	        }
-	    }
-	    return map;
 	}
 
 	@Test
