@@ -243,6 +243,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
 	private final DocumentGeneration documentGeneration = new DocumentGeneration();
+	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::startQueuedProjectOpen);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -414,6 +415,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		onDesktopOpenThread(desktopProjectOpens::close);
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
@@ -5148,47 +5150,46 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
-		if (fileNames == null || fileNames.isEmpty()) return;
-		openLocalProjectsSequentially(fileNames, 0, true);
+		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
-	/**
-	 * Opens every project supplied by desktop startup.  Startup arguments use the
-	 * same serial loader as File/Open because the local importer has a single-load
-	 * critical section.  In particular, do not open only the first command-line
-	 * project: every successfully parsed path is an independent document.
-	 */
+	/** Used by launcher arguments and drag-and-drop. */
 	void openLocalProjectsSequentially(String[] fileNames) {
-		if (fileNames == null || fileNames.length == 0)
-			return;
-		openLocalProjectsSequentially(java.util.Arrays.asList(fileNames), 0, false);
+		if (fileNames != null) queueLocalProjects(java.util.Arrays.asList(fileNames), false);
 	}
 
-	/** Opens each entry in order. Only File/Open's explicit chooser may offer sample repair. */
-	private void openLocalProjectsSequentially(List<String> fileNames, int index, boolean offerLegacyRepair) {
-		for (int current = index; current < fileNames.size(); current++) {
-			String fileName = fileNames.get(current);
-			if (fileName == null || fileName.isBlank())
-				continue;
-			OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
-			DocumentFrame existingFrame = findFrameForProjectIdentity(requestedIdentity);
-			if (existingFrame == null) {
-				final int next = current + 1;
-				Runnable advance = () -> openLocalProjectsSequentially(fileNames, next, offerLegacyRepair);
-				if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
-						new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
-							if (target == null || !loadLocalDocument(target.path(), false,
-									ignored -> advance.run(), true, target.identity()))
-								advance.run();
-						}))
-					return;
-				if (loadLocalDocument(fileName, false, ignored -> advance.run(), true, requestedIdentity))
-					return; // Only an admitted request owes us an asynchronous completion.
-				continue;
-			}
-			setCurrentFrame(existingFrame);
+	private void queueLocalProjects(List<String> fileNames, boolean offerLegacyRepair) {
+		List<String> paths = new ArrayList<>(fileNames);
+		onDesktopOpenThread(() -> desktopProjectOpens.submit(paths, offerLegacyRepair));
+	}
+
+	private static void onDesktopOpenThread(Runnable operation) {
+		if (SwingUtilities.isEventDispatchThread()) operation.run();
+		else SwingUtilities.invokeLater(operation);
+	}
+
+	boolean hasDesktopOpenRequests() {
+		return desktopProjectOpens.hasReceivedPaths();
+	}
+
+	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair, Runnable completed) {
+		if (cleanedUp) return false;
+		OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
+		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
+		if (existing != null) {
+			setCurrentFrame(existing);
+			return false; // Already open; no asynchronous work to await.
 		}
+		// Preserve the more recent explicit-chooser-only legacy sample repair route.
+		if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
+				new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
+					if (cleanedUp || target == null || !loadLocalDocument(target.path(), false,
+							ignored -> completed.run(), true, target.identity()))
+						completed.run();
+				}))
+			return true;
+		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity);
 	}
 
 	/**
@@ -7347,6 +7348,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			WorkspaceTransferStore.clear();
 			initProject();
 		}
+		// Embedded hosts that build a view without the launcher gate are ready here.
+		if (!startupInitializationInProgress) onDesktopOpenThread(desktopProjectOpens::ready);
 //        container.invalidate();
  	}
 
@@ -7402,9 +7405,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
-	boolean initialized=false;
+	private boolean startupInitializationInProgress;
 	private Mutex initializing=new Mutex();
 	public void beginInitialization(){
+		startupInitializationInProgress = true;
 		showWaitCursor(true);
 		initializing.lock();
 	}
@@ -7420,9 +7424,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocus();
 			window.requestFocusInWindow();
 		}
-		initialized=true;
+		startupInitializationInProgress = false;
 		initializing.unlock();
 		showWaitCursor(false);
+		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
 		initializing.waitUntilUnlocked();
@@ -7511,27 +7516,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 
 			if (desktop.isSupported(Desktop.Action.APP_OPEN_FILE)) {
-				desktop.setOpenFileHandler(new OpenFilesHandler() {
-					@Override
-					public void openFiles(OpenFilesEvent e){
-						if (e.getFiles()!=null && !e.getFiles().isEmpty()) {
-							openFile(e.getFiles().getFirst().getPath());
-						}
-					}
-				});
+				desktop.setOpenFileHandler(event -> openDesktopFiles(event.getFiles()));
 			}
 
 		}
-    }
+	}
 
-    protected String lastFileName;
-    public void openFile(String fileName){
-    	lastFileName=fileName;
-		if (fileName!=null&&initialized) loadLocalDocument(fileName,false);
-    }
+	void openDesktopFiles(List<File> files) {
+		if (files != null) queueLocalProjects(files.stream().map(File::getPath).toList(), false);
+	}
 
-	public String getLastFileName() {
-		return lastFileName;
+	public void openFile(String fileName) {
+		if (fileName != null) queueLocalProjects(List.of(fileName), false);
 	}
 
 	public boolean quitApplication() throws Exception{
