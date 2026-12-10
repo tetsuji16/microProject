@@ -44,9 +44,8 @@ import com.microproject.algorithm.buffer.NonGroupedCalculatedValues;
 import com.microproject.algorithm.buffer.SeriesCallback;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.Field;
-import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.options.CalendarOption;
-import com.microproject.model.availability.Availability;
+import com.microproject.model.availability.DatedResourceCapacity;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasAssignments;
 import com.microproject.model.assignment.HasTimeDistributedData;
@@ -341,8 +340,7 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 		if (calendar == null) calendar = project.getEffectiveWorkCalendar();
 		if (calendar == null)
 			return;
-		var availabilityTable = resource.getAvailabilityTable();
-		List<ValueObjectForInterval> availabilityValues = availabilityTable.getList();
+		var capacity = new DatedResourceCapacity(resource);
 		com.microproject.model.calendar.CalendarDefinition definition = calendar.getConcreteInstance();
 		for (long day = DateTime.dayFloor(from); day < to; day = DateTime.nextDay(day)) {
 			WorkDay workDay = definition.getWorkDay(day);
@@ -354,19 +352,12 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 				if (workingEnd <= workingStart) continue;
 				List<Long> boundaries = new ArrayList<>();
 				boundaries.add(workingStart);
-				for (ValueObjectForInterval value : availabilityValues) {
-					if (value.getStart() > workingStart && value.getStart() < workingEnd) boundaries.add(value.getStart());
-					if (value.getEnd() > workingStart && value.getEnd() < workingEnd) boundaries.add(value.getEnd());
-				}
+				capacity.forEachChange(workingStart, workingEnd, boundaries::add);
 				boundaries.add(workingEnd);
-				boundaries.sort(Long::compare);
 				for (int i = 1; i < boundaries.size(); i++) {
 					long segmentStart = boundaries.get(i - 1);
 					long segmentEnd = boundaries.get(i);
-					if (segmentEnd <= segmentStart) continue;
-					Object value = availabilityTable.findActive(segmentStart);
-					double units = value instanceof Availability availability
-						? availability.getMaximumUnits() : resource.getMaximumUnits();
+					double units = capacity.unitsAt(segmentStart);
 					if (units > 0D)
 						target.add(new ResourceGraphData.AllocationInterval(segmentStart, segmentEnd, units, resource));
 				}
