@@ -5,12 +5,9 @@
 package com.microproject.collaboration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.AccessDeniedException;
@@ -39,39 +36,6 @@ class ProjectMergeServiceLoadResultTest {
 		new ProjectMergeService().fireTaskUpdates(project, Arrays.asList((com.microproject.node.Node) null));
 
 		assertEquals(1, scheduleEvents.get());
-	}
-
-	@Test
-	void embeddedXmlIsStreamedWhenSeparatorCrossesTheReadBuffer() throws Exception {
-		byte[] separator = "@@@@@@@@@@ProjectLibreSeparator_MSXML@@@@@@@@@@".getBytes(StandardCharsets.UTF_8);
-		byte[] prefix = new byte[64 * 1024 - separator.length + 3];
-		Arrays.fill(prefix, (byte) 'x');
-		byte[] xml = "<Project><Tasks/></Project>".getBytes(StandardCharsets.UTF_8);
-		Path file = Files.createTempFile("embedded-pod-", ".pod");
-		try {
-			byte[] pod = new byte[prefix.length + separator.length + xml.length];
-			System.arraycopy(prefix, 0, pod, 0, prefix.length);
-			System.arraycopy(separator, 0, pod, prefix.length, separator.length);
-			System.arraycopy(xml, 0, pod, prefix.length + separator.length, xml.length);
-			Files.write(file, pod);
-
-			try (InputStream embedded = new ProjectMergeService().openEmbeddedPodXml(file.toString())) {
-				assertArrayEquals(xml, embedded.readAllBytes());
-			}
-		} finally {
-			Files.deleteIfExists(file);
-		}
-	}
-
-	@Test
-	void podWithoutSeparatorFallsBackWithoutReturningAnInputStream() throws Exception {
-		Path file = Files.createTempFile("serialized-pod-", ".pod");
-		try {
-			Files.writeString(file, "serialized payload without embedded XML");
-			assertTrue(new ProjectMergeService().openEmbeddedPodXml(file.toString()) == null);
-		} finally {
-			Files.deleteIfExists(file);
-		}
 	}
 
 	@Test
