@@ -120,6 +120,7 @@ class XlsxMspdiCompatibilityTest {
 		assertEquals(40 * HOUR, standalone.getRemainingWork());
 		assertEquals(standalone.getEnd(), restored.getEnd());
 		assertEquals(standalone.getDurationMillis(), restored.getDurationMillis());
+		assertEquals(standalone.getRemainingWork(), restored.getRemainingWork());
 		assertEquals(2, task.getManualTaskSplitIntervals().size(), "export must not mutate split provenance");
 	}
 
