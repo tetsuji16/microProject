@@ -182,8 +182,14 @@ public class ApplicationStartupFactory extends StartupFactory {
 			|| value.startsWith("/") || value.startsWith("\\")
 			|| value.startsWith("./") || value.startsWith(".\\")
 			|| value.startsWith("../") || value.startsWith("..\\")
-			|| (value.length() > 2 && Character.isLetter(value.charAt(0)) && value.charAt(1) == ':'
-				&& (value.charAt(2) == '\\' || value.charAt(2) == '/'));
+			|| hasWindowsDrivePrefix(value);
+	}
+
+	/** Windows drive-relative paths are independent paths too (for example, D:plan.mpo). */
+	private static boolean hasWindowsDrivePrefix(String value) {
+		if (value.length() < 2 || value.charAt(1) != ':') return false;
+		char drive = value.charAt(0);
+		return (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
 	}
 
 	private static boolean hasWhitespace(String value) {

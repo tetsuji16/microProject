@@ -82,6 +82,25 @@ class MainArgumentsTest {
 	}
 
 	@Test
+	void driveQualifiedAndExplicitRelativePathsAreNotJoinedToAnUnfinishedWindowsPath() {
+		String prefix = "C:\\tmp\\unfinished";
+		for (String independent : List.of("D:Other.mpo", "d:Plan/Other.xlsx", "D:", "E:\\Other.mpo",
+			"./Other.xlsx", ".\\Other.mpo")) {
+			var parsed = startupOptions("--font", "Monospaced", "--fileNames", prefix, independent);
+			assertEquals(List.of(prefix, independent), parsed.get("fileNames"), independent);
+			assertEquals("Monospaced", parsed.get("font"));
+		}
+	}
+
+	@Test
+	void legacyWindowsPrefixStillAcceptsUnqualifiedRelativeDirectoryFragments() {
+		assertEquals("C:\\tmp\\unfinished Plan/one.xlsx",
+			startupOptions("--fileNames", "C:\\tmp\\unfinished", "Plan/one.xlsx").get("fileNames"));
+		assertEquals("C:\\tmp\\unfinished \u8868:plan.mpo",
+			startupOptions("--fileNames", "C:\\tmp\\unfinished", "\u8868:plan.mpo").get("fileNames"));
+	}
+
+	@Test
 	void doesNotJoinIncompleteFragmentsAcrossFlagsAnotherRootOrUnknownSuffix() {
 		assertEquals(List.of("C:\\first\\incomplete", "piece", "C:\\second\\valid.xlsx",
 				"C:\\third\\unknown", "unsupported.csv", "after.pod", "C:\\fourth\\unfinished"),
