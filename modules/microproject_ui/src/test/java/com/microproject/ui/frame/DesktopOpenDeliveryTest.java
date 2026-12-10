@@ -59,6 +59,11 @@ class DesktopOpenDeliveryTest {
 			originalBytes.add(Files.readAllBytes(expected.get(i)));
 		}
 
+		// Constructing the first launcher installs the desktop alert presenter.
+		// Borrow it only after that initialization, even when this test runs first.
+		ApplicationStartupFactory launcher = new ApplicationStartupFactory(
+			new String[] {"--fileNames", cli.toString(), earlyA.toString()});
+
 		// Isolate the actual ProjectFactory portfolio and restore the globals the
 		// normal test worker shares. No operating-system registration is touched.
 		Field factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
@@ -98,8 +103,6 @@ class DesktopOpenDeliveryTest {
 			});
 			manager.openDesktopFiles(List.of(alias(earlyA)));
 			HeadlessDocumentFixture.onEdt(() -> {
-				ApplicationStartupFactory launcher = new ApplicationStartupFactory(
-					new String[] {"--fileNames", cli.toString(), earlyA.toString()});
 				launcher.doStartupAction(manager, launcher.projectUrls, false);
 				assertTrue(manager.getFrameManager().getDocumentFrames().isEmpty(),
 					"Neither source may start opening before the desktop is ready");
