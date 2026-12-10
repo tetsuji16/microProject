@@ -358,7 +358,8 @@ public class AssignmentService {
 		Resource unassigned = ResourceImpl.getUnassignedInstance();
 		long actualWork = source.getActualWork(null);
 		boolean hasHistory = actualWork > 0L || source.getActualCost(null) != 0D
-			|| source.getActualStart() > 0L || source.getActualFinish() > 0L;
+			|| source.getActualStart() > 0L || source.getActualFinish() > 0L
+			|| source.hasOrdinaryReplacementTimesheetHistory();
 		if (replacement == unassigned) {
 			if (hasHistory || task.getAssignments().size() != 1)
 				throw new IllegalArgumentException("A task with recorded work or other assignees cannot be moved to Unassigned");
