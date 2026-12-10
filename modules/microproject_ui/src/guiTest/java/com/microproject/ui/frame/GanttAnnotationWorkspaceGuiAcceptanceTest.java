@@ -1,0 +1,504 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.ui.frame;
+
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Component;
+import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.ResourceBundle;
+
+import javax.swing.AbstractButton;
+import javax.swing.Action;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JMenu;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.MenuSelectionManager;
+import javax.swing.UIManager;
+
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.i18n.Messages;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.dialog.SheetTextStylesDialog;
+import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiProjectWindow;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.view.gantt.Gantt;
+import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.views.GanttView;
+import com.microproject.ui.view.views.ResourceView;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.UiServices;
+import com.microproject.workspace.SavableToWorkspace;
+
+/** Physical chart, ribbon and native workspace parity for #2126. */
+class GanttAnnotationWorkspaceGuiAcceptanceTest {
+	private static final String RESOURCE = GanttView.ANNOTATION_FIELD_RESOURCE_NAMES;
+	private static final String TASK = GanttView.ANNOTATION_FIELD_TASK_NAME;
+	private static final String HIDDEN = Gantt.ANNOTATION_FIELD_HIDDEN;
+	private static final List<String> LABEL_ACTIONS = List.of(MenuActionConstants.ACTION_LABEL_RESOURCE_NAMES,
+		MenuActionConstants.ACTION_LABEL_TASK_NAME);
+
+	@Test
+	void popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		var settings = new GlobalPreferences();
+		String previousText = settings.getDefaultGanttBarText();
+		String previousPosition = settings.getDefaultGanttBarTextPosition();
+		try {
+			settings.setDefaultGanttBarText(RESOURCE);
+			settings.setDefaultGanttBarTextPosition(GlobalPreferences.GANTT_BAR_TEXT_POSITION_RIGHT);
+			Project first = project("Annotation original");
+			NormalTask annotated = addTasks(first);
+			try (GuiProjectWindow app = GuiProjectWindow.open(first)) {
+				exerciseAnnotationJourneys(app, first, annotated, temp.resolve("annotation.mpo"));
+			}
+		} finally {
+			var currentSettings = new GlobalPreferences();
+			currentSettings.setDefaultGanttBarText(previousText);
+			currentSettings.setDefaultGanttBarTextPosition(previousPosition);
+		}
+	}
+
+	private static void exerciseAnnotationJourneys(GuiProjectWindow app, Project first, NormalTask annotated, Path saved)
+			throws Exception {
+		DocumentFrame firstFrame = onEdt(app.manager()::getCurrentFrame);
+		GanttView firstView = onEdt(firstFrame::getGanttView);
+		Gantt chart = onEdt(firstView::getGantt);
+		boolean resourceGridlines = onEdt(() -> {
+			// Non-default per-view sentinel in this same document; do not change personal defaults.
+			boolean visible = !app.manager().getPreferences().isShowRowLines();
+			GraphicManager.applySheetGridVisibility(firstFrame.getResourceView(), visible);
+			return visible;
+		});
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
+		onEdt(() -> {
+			first.markSaved();
+			return null;
+		});
+		var snapshot = onEdt(first::captureDirtyState);
+		var undo = onEdt(() -> first.getUndoController().getUndoNames(100));
+		long start = onEdt(annotated::getStart);
+		long finish = onEdt(annotated::getEnd);
+		selectTab(app, "GanttChartFormat.contextualTitle");
+		awaitChoice(app, firstView, RESOURCE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> annotationArea(chart, annotated) != null),
+			"the real task must have room for its annotation beside a visible bar");
+		Rectangle region = onEdt(() -> annotationArea(chart, annotated));
+
+		choosePopupLabel(app, chart, "Gantt.Popup.annotationTaskNames");
+		awaitChoice(app, firstView, TASK);
+		BufferedImage taskPaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
+
+		choosePopupLabel(app, chart, "Gantt.Popup.annotationHidden");
+		awaitChoice(app, firstView, HIDDEN);
+		BufferedImage hiddenPaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
+		assertTrue(differentPixels(taskPaint, hiddenPaint) > 20, "hiding must remove visible task-name geometry");
+
+		// Opening and accepting each real dialog without changing Hidden must not turn it back into Resource.
+		confirmLabelDialog(app, "RibbonTextStyles", "Gantt.Popup.annotationHidden", null);
+		awaitChoice(app, firstView, HIDDEN);
+		confirmLabelDialog(app, "RibbonLayout", "Gantt.Popup.annotationHidden", null);
+		awaitChoice(app, firstView, HIDDEN);
+
+		// The ribbon's normal single-click route and the same paint area must now show the assigned resource.
+		var resourceButton = RibbonGuiSupport.findVisibleOrExpand(app.robot(), app.window(), "RibbonLabelResourceNames");
+		assertTrue(onEdt(() -> !resourceButton.isSelected()), "the real Resource Names control must not be selected in Hide mode");
+		WindowAcceptanceAssertions.clickComponent(app.robot(), resourceButton);
+		awaitChoice(app, firstView, RESOURCE);
+		BufferedImage resourcePaint = onEdt(() -> paintRegion(chart, region));
+		assertIndependentResourceGridlines(firstFrame, resourceGridlines);
+		assertTrue(differentPixels(resourcePaint, hiddenPaint) > 20, "the assigned resource must paint beside its task");
+		assertTrue(differentPixels(resourcePaint, taskPaint) > 20, "resource and task modes draw different label geometry");
+
+		confirmLabelDialog(app, "RibbonTextStyles", "RibbonLabelResourceNames.text", "RibbonLabelTaskName.text");
+		awaitChoice(app, firstView, TASK);
+		confirmLabelDialog(app, "RibbonLayout", "RibbonLabelTaskName.text", "Gantt.Popup.annotationHidden");
+		awaitChoice(app, firstView, HIDDEN);
+		assertEquals(snapshot, onEdt(first::captureDirtyState), "annotation changes must not dirty the model");
+		assertEquals(undo, onEdt(() -> first.getUndoController().getUndoNames(100)), "annotation changes are not Undo edits");
+		assertEquals(start, onEdt(annotated::getStart));
+		assertEquals(finish, onEdt(annotated::getEnd));
+
+		// An existing view keeps Hidden when the default changes; a fresh, separate document uses Task.
+		DocumentFrame peer = onEdt(() -> {
+			app.manager().getPreferences().setDefaultGanttBarText(TASK);
+			return app.manager().addProjectFrame(project("Fresh annotation default"));
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> app.manager().getCurrentFrame() == peer), "peer did not activate");
+		assertEquals(TASK, onEdt(() -> peer.getGanttView().getCurrentAnnotationFieldId()));
+		assertEquals(HIDDEN, onEdt(firstView::getCurrentAnnotationFieldId));
+		close(app, peer.getProject());
+		app.activate();
+		onEdt(() -> { app.manager().activateDocumentWindow(firstFrame); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(() -> app.manager().getCurrentFrame() == firstFrame), "original did not reactivate");
+		awaitChoice(app, firstView, HIDDEN);
+
+		// The real File commands run with a deterministic file picker destination.
+		assertTrue(onEdt(() -> !hasBoundCollaboration(first)), "the unsaved document must start with no native binding");
+		UiServices.setFileChooserProvider((save, selected, owner) -> saved.toString());
+		selectTab(app, "FileRibbonTask.title");
+		clickNamed(app, "officeBackstageNav-saveAs");
+		clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+		// The post-save EDT callback binds the new session and writes its local workspace.
+		GuiAcceptanceSupport.await(() -> Files.isRegularFile(saved) && onEdt(() ->
+			saved.toString().equals(first.getFileName()) && !first.isDirty() && hasBoundCollaboration(first)
+			&& !app.manager().getJobQueue().hasExecutingJobs()), "native Save As and workspace binding did not complete");
+		byte[] written = Files.readAllBytes(saved);
+		var writtenTime = Files.getLastModifiedTime(saved);
+		assertEquals(Project.GanttAnnotation.HIDDEN, archivedAnnotation(saved));
+		close(app, first);
+
+		selectTab(app, "FileRibbonTask.title");
+		clickNamed(app, "officeBackstageNav-open");
+		clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			DocumentFrame frame = app.manager().findFrameForProjectFile(saved.toString());
+			// The open EDT callback binds collaboration, restores Workspace, and
+			// clears the import staging slot before this independent EDT probe can run.
+			return frame != null && frame == app.manager().getCurrentFrame() && hasBoundCollaboration(frame.getProject())
+				&& frame.getProject().getCollaborationWorkspace() == null && !app.manager().getJobQueue().hasExecutingJobs();
+		}), "the saved project and its local workspace did not open as a fresh document");
+		DocumentFrame reloaded = onEdt(app.manager()::getCurrentFrame);
+		assertNotSame(first, reloaded.getProject());
+		GanttView restoredView = onEdt(reloaded::getGanttView);
+		awaitChoice(app, restoredView, HIDDEN);
+		assertTrue(onEdt(() -> restoredView.getGantt().isAnnotationHidden()));
+		// The Resource Sheet option is local workspace state, not a portable MPO setting.
+		assertIndependentResourceGridlines(reloaded, resourceGridlines);
+		assertArrayEquals(written, Files.readAllBytes(saved), "opening must not rewrite the MPO");
+		assertEquals(writtenTime, Files.getLastModifiedTime(saved));
+
+		// The only edit after fresh Open is the chart choice. Exercise the physical Save shortcut.
+		choosePopupLabel(app, restoredView.getGantt(), "Gantt.Popup.annotationTaskNames");
+		awaitChoice(app, restoredView, TASK);
+		assertTrue(onEdt(() -> !reloaded.getProject().needsSaving()));
+		assertTrue(onEdt(() -> reloaded.getProject().getGanttAnnotationState().pending()));
+		UiServices.setFileChooserProvider((save, selected, owner) -> {
+			throw new AssertionError("ordinary Save on a clean existing MPO must not show Save As");
+		});
+		var robot = app.robot();
+		int modifier = System.getProperty("os.name", "").startsWith("Mac") ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		try {
+			robot.keyPress(KeyEvent.VK_S);
+			robot.keyRelease(KeyEvent.VK_S);
+		} finally {
+			robot.keyRelease(modifier);
+		}
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !reloaded.getProject().getGanttAnnotationState().pending()
+			&& !app.manager().getJobQueue().hasExecutingJobs()), "Ctrl+S did not acknowledge the annotation-only MPO save");
+		assertEquals(Project.GanttAnnotation.TASK_NAME, archivedAnnotation(saved));
+		close(app, reloaded.getProject());
+
+		// Copy only the archive, not its same-path per-user workspace, and use the opposite default.
+		Path copyDirectory = Files.createDirectory(saved.resolveSibling("portable-copy"));
+		Path copy = Files.copy(saved, copyDirectory.resolve("copy.mpo"));
+		byte[] portable = Files.readAllBytes(copy);
+		var portableTime = Files.getLastModifiedTime(copy);
+		onEdt(() -> { app.manager().getPreferences().setDefaultGanttBarText(RESOURCE); return null; });
+		UiServices.setFileChooserProvider((save, selected, owner) -> copy.toString());
+		selectTab(app, "FileRibbonTask.title");
+		clickNamed(app, "officeBackstageNav-open");
+		clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			DocumentFrame frame = app.manager().findFrameForProjectFile(copy.toString());
+			return frame != null && frame == app.manager().getCurrentFrame() && !app.manager().getJobQueue().hasExecutingJobs();
+		}), "the portable-only copy did not open");
+		DocumentFrame copied = onEdt(app.manager()::getCurrentFrame);
+		awaitChoice(app, onEdt(copied::getGanttView), TASK);
+		close(app, copied.getProject());
+		assertArrayEquals(portable, Files.readAllBytes(copy), "opening and closing a portable copy must not rewrite it");
+		assertEquals(portableTime, Files.getLastModifiedTime(copy));
+	}
+
+	private static boolean hasBoundCollaboration(Project project) {
+		var session = project.getCollaborationSession();
+		var binding = project.getOpenedFileIdentity();
+		return session != null && binding != null && binding.equals(session.getBoundProjectFileIdentity());
+	}
+
+	private static void assertIndependentResourceGridlines(DocumentFrame frame, boolean expected) throws Exception {
+		onEdt(() -> {
+			assertEquals(!expected, frame.getGraphicManager().getPreferences().isShowRowLines(),
+				"the Resource Sheet sentinel must remain different from the unchanged personal default");
+			ResourceView resource = frame.getResourceView();
+			assertEquals(expected, resource.getSpreadSheet().isGridVisible(),
+				"Gantt annotations must not change the same document's Resource Sheet gridlines");
+			var views = ((DocumentFrame.Workspace) frame.createWorkspace(SavableToWorkspace.VIEW)).getViews();
+			var saved = (ResourceView.Workspace) views.get(MenuActionConstants.ACTION_RESOURCES);
+			assertNotNull(saved, "the Resource Sheet must have its own workspace entry");
+			assertEquals(Boolean.valueOf(expected), saved.getGridLinesVisible(),
+				"Gantt annotations must not change the Resource Sheet workspace setting");
+			return null;
+		});
+	}
+
+	private static Project.GanttAnnotation archivedAnnotation(Path path) throws Exception {
+		try (var zip = new java.util.zip.ZipFile(path.toFile())) {
+			var settings = zip.getEntry("settings.xml");
+			assertNotNull(settings);
+			try (var in = zip.getInputStream(settings)) {
+				String xml = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				for (var value : Project.GanttAnnotation.values())
+					if (xml.contains("<ganttAnnotation value=\"" + value.name() + "\"/>")) return value;
+			}
+		}
+		return null;
+	}
+
+	private static Project project(String name) {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("gantt annotation", undo), undo);
+		project.initialize(false, false);
+		long monday = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		project.setName(name);
+		ProjectFactory.getInstance().addProject(project, false, false);
+		return project;
+	}
+
+	private static NormalTask addTasks(Project project) {
+		var resource = project.getResourcePool().createScriptedResource();
+		resource.setName("Planner");
+		NormalTask task = project.createScriptedTask();
+		task.setName("Annotation sample task");
+		project.connectTask(task);
+		task.setManuallyScheduled(false);
+		long day = 8L * WorkCalendar.MILLIS_IN_HOUR;
+		task.setDuration(2L * day);
+		AssignmentService.getInstance().newAssignment(task, resource, 1.0, 0L, project).forceUnits(1.0);
+		NormalTask horizon = project.createScriptedTask();
+		horizon.setName("Timeline horizon");
+		project.connectTask(horizon);
+		horizon.setManuallyScheduled(false);
+		horizon.setDuration(12L * day);
+		project.recalculate();
+		return task;
+	}
+
+	private static void choosePopupLabel(GuiProjectWindow app, Gantt chart, String messageKey) throws Exception {
+		Point where = onEdt(() -> {
+			Point origin = chart.getLocationOnScreen();
+			Rectangle visible = chart.getVisibleRect();
+			return new Point(origin.x + visible.x + visible.width / 3, origin.y + visible.y + visible.height / 3);
+		});
+		var robot = app.robot();
+		robot.mouseMove(where.x, where.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> chartPopup(chart) != null), "the physical chart popup did not open");
+		JPopupMenu root = onEdt(() -> chartPopup(chart));
+		JMenu annotations = (JMenu) onEdt(() -> menuItem(root, Messages.getString("Gantt.Popup.annotationStylesMenu")));
+		hover(app, annotations);
+		JMenu labels = (JMenu) onEdt(() -> menuItem(annotations.getPopupMenu(), Messages.getString("Gantt.Popup.annotationTextMenu")));
+		hover(app, labels);
+		JRadioButtonMenuItem choice = (JRadioButtonMenuItem) onEdt(() ->
+			menuItem(labels.getPopupMenu(), Messages.getString(messageKey)));
+		WindowAcceptanceAssertions.clickComponent(robot, choice);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !root.isShowing()), "the chart popup did not close");
+	}
+
+	private static JPopupMenu chartPopup(Gantt chart) {
+		for (var part : MenuSelectionManager.defaultManager().getSelectedPath()) {
+			if (part instanceof JPopupMenu popup && popup.isShowing() && popup.getInvoker() == chart)
+				return popup;
+		}
+		return null;
+	}
+
+	private static Component menuItem(JPopupMenu popup, String label) {
+		for (Component child : popup.getComponents())
+			if (child instanceof AbstractButton button && label.equals(button.getText())) return child;
+		throw new AssertionError("No chart popup item named " + label);
+	}
+
+	private static void hover(GuiProjectWindow app, JMenu menu) throws Exception {
+		Rectangle bounds = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds(menu);
+		app.robot().mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> menu.getPopupMenu().isShowing()), "submenu did not open: " + menu.getText());
+	}
+
+	private static void confirmLabelDialog(GuiProjectWindow app, String command, String previous, String next) throws Exception {
+		String title = menuText(command + ".text");
+		clickRibbon(app, command);
+		JDialog outer = null;
+		if (command.equals("RibbonTextStyles")) {
+			GuiAcceptanceSupport.await(() -> onEdt(() -> showingSheetTextStyles() != null),
+				"the sheet Text Styles dialog did not open");
+			outer = onEdt(() -> showingSheetTextStyles());
+			JDialog sheetDialog = outer;
+			AbstractButton barLabels = onEdt(() -> named(sheetDialog, "sheet-text-styles-bar-label"));
+			assertNotNull(barLabels, "Text Styles must expose its Bar Labels button");
+			WindowAcceptanceAssertions.clickComponent(app.robot(), barLabels);
+		}
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingLabelDialog(title) != null),
+			"annotation dialog did not open with an explicit Hide choice: " + command);
+		JDialog dialog = onEdt(() -> showingLabelDialog(title));
+		JComboBox<?> combo = onEdt(() -> labelCombo(dialog));
+		assertEquals(label(previous), onEdt(() -> String.valueOf(combo.getSelectedItem())), "dialog must start at the chart's choice");
+		if (next != null) {
+			WindowAcceptanceAssertions.clickComponent(app.robot(), combo);
+			// The combo order is Resource, Task, Hide.
+			int key = next.equals("Gantt.Popup.annotationHidden") ? KeyEvent.VK_END : KeyEvent.VK_DOWN;
+			app.robot().keyPress(key);
+			app.robot().keyRelease(key);
+			app.robot().keyPress(KeyEvent.VK_ENTER);
+			app.robot().keyRelease(KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> label(next).equals(String.valueOf(combo.getSelectedItem()))),
+				"keyboard did not choose " + next);
+		}
+		var ok = GuiAcceptanceSupport.findShowingButtonByText(dialog, UIManager.getString("OptionPane.okButtonText"));
+		WindowAcceptanceAssertions.clickComponent(app.robot(), ok);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "dialog did not accept " + command);
+		if (outer != null) {
+			JDialog sheetTextStyles = outer;
+			var cancel = onEdt(() -> named(sheetTextStyles, "sheet-text-styles-cancel"));
+			WindowAcceptanceAssertions.clickComponent(app.robot(), cancel);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !sheetTextStyles.isShowing()), "sheet Text Styles did not close");
+		}
+	}
+
+	private static SheetTextStylesDialog showingSheetTextStyles() {
+		for (Window window : Window.getWindows())
+			if (window instanceof SheetTextStylesDialog dialog && dialog.isShowing()) return dialog;
+		return null;
+	}
+
+	private static JDialog showingLabelDialog(String title) {
+		for (Window window : Window.getWindows())
+			if (window instanceof JDialog dialog && dialog.isShowing() && title.equals(dialog.getTitle())
+				&& labelCombo(dialog) != null) return dialog;
+		return null;
+	}
+
+	private static JComboBox<?> labelCombo(JDialog dialog) {
+		for (Component component : UiComponentWalker.flatten(dialog)) {
+			if (component instanceof JComboBox<?> combo) {
+				for (int i = 0; i < combo.getItemCount(); i++)
+					if (label("Gantt.Popup.annotationHidden").equals(String.valueOf(combo.getItemAt(i)))) return combo;
+			}
+		}
+		return null;
+	}
+
+	private static Rectangle annotationArea(Gantt chart, NormalTask task) {
+		Rectangle visible = chart.getVisibleRect();
+		for (int row = 0; row < chart.getCache().getSize(); row++) {
+			if (chart.getCache().getElementAt(row) instanceof GraphicNode node && node.getNode().getImpl() == task) {
+				int right = (int) Math.ceil(chart.getCoord().toX(node.getEnd()));
+				int width = Math.min(200, visible.x + visible.width - right - 6);
+				Rectangle region = new Rectangle(right + 6, chart.getRowHeights().yOf(row), width, chart.getRowHeights().heightOf(row));
+				return width >= 95 && visible.contains(region) ? region : null;
+			}
+		}
+		return null;
+	}
+
+	private static BufferedImage paintRegion(Gantt chart, Rectangle region) {
+		BufferedImage image = new BufferedImage(region.width, region.height, BufferedImage.TYPE_INT_RGB);
+		var graphics = image.createGraphics();
+		try {
+			graphics.translate(-region.x, -region.y);
+			graphics.setClip(chart.getVisibleRect());
+			chart.paint(graphics);
+		} finally {
+			graphics.dispose();
+		}
+		return image;
+	}
+
+	private static int differentPixels(BufferedImage first, BufferedImage second) {
+		int count = 0;
+		for (int y = 0; y < first.getHeight(); y++)
+			for (int x = 0; x < first.getWidth(); x++)
+				if (first.getRGB(x, y) != second.getRGB(x, y)) count++;
+		return count;
+	}
+
+	private static void awaitChoice(GuiProjectWindow app, GanttView view, String expected) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> expected.equals(view.getCurrentAnnotationFieldId())
+			&& expected.equals(view.getGantt().getAnnotationFieldId())
+			&& labelSelected(app, LABEL_ACTIONS.get(0), RESOURCE.equals(expected))
+			&& labelSelected(app, LABEL_ACTIONS.get(1), TASK.equals(expected))),
+			"chart, workspace and ribbon disagreed for label " + expected);
+	}
+
+	private static boolean labelSelected(GuiProjectWindow app, String id, boolean selected) {
+		var manager = app.manager().getMenuManager();
+		var buttons = manager.getToolButtonsFromId(id);
+		return Boolean.valueOf(selected).equals(manager.getActionFromId(id).getValue(Action.SELECTED_KEY))
+			&& (buttons == null || buttons.stream().filter(AbstractButton.class::isInstance)
+				.map(AbstractButton.class::cast).allMatch(button -> button.isSelected() == selected));
+	}
+
+	private static void selectTab(GuiProjectWindow app, String key) throws Exception {
+		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(app.window(), menuText(key));
+		WindowAcceptanceAssertions.clickComponent(app.robot(), tab);
+		if (!key.equals("FileRibbonTask.title"))
+			GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "ribbon tab did not activate: " + key);
+	}
+
+	private static void clickRibbon(GuiProjectWindow app, String id) throws Exception {
+		WindowAcceptanceAssertions.clickComponent(app.robot(), RibbonGuiSupport.findVisibleOrExpand(app.robot(), app.window(), id));
+	}
+
+	private static void clickNamed(GuiProjectWindow app, String name) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(app.window(), name) != null), "File command did not appear: " + name);
+		WindowAcceptanceAssertions.clickComponent(app.robot(), onEdt(() -> named(app.window(), name)));
+	}
+
+	private static AbstractButton named(Component root, String name) {
+		return UiComponentWalker.flatten(root).stream().filter(AbstractButton.class::isInstance)
+			.map(AbstractButton.class::cast).filter(button -> button.isShowing() && button.isEnabled() && name.equals(button.getName()))
+			.findFirst().orElse(null);
+	}
+
+	private static void close(GuiProjectWindow app, Project project) throws Exception {
+		onEdt(() -> { app.manager().closeProject(project); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(() -> app.manager().getFrameForProject(project) == null
+			&& !app.manager().getJobQueue().hasExecutingJobs()), "project did not close");
+	}
+
+	private static String menuText(String key) {
+		return ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(key);
+	}
+
+	private static String label(String key) {
+		return key.startsWith("Gantt.Popup.") ? Messages.getString(key) : menuText(key);
+	}
+}

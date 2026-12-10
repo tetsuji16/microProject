@@ -41,6 +41,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToIntFunction;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -51,11 +52,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.prefs.Preferences;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -3258,12 +3257,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				String viewId = frame.getTopViewId();
 				boolean resourceView = ACTION_RESOURCES.equals(viewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(viewId);
 				Project owner = frame.getProject();
-				new SheetTextStylesDialog(getFrame(), owner,
+				Frame dialogOwner = getFrame();
+				Runnable barLabels = bindGanttTextStyleChooser(frame, combo -> confirmGanttTextStyle(dialogOwner, combo));
+				new SheetTextStylesDialog(dialogOwner, owner,
 					resourceView ? SheetTextStylesDialog.resourceCategories() : SheetTextStylesDialog.taskCategories(),
-					GraphicManager.this::showTextStyleChooser, () -> refreshProjectWrapGeometry(owner)).doModal();
+					barLabels, () -> refreshProjectWrapGeometry(owner)).doModal();
 				return;
 			}
-			showTextStyleChooser();
+			Frame dialogOwner = getFrame();
+			Runnable barLabels = bindGanttTextStyleChooser(getCurrentFrame(), combo -> confirmGanttTextStyle(dialogOwner, combo));
+			if (barLabels != null)
+				barLabels.run();
 		}
 	}
 
@@ -3807,7 +3811,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isActiveGanttView())
 				return;
 			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			syncGanttViewRibbonState();
 		}
 	}
 
@@ -3819,7 +3822,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isActiveGanttView())
 				return;
 			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_TASK_NAME);
-			syncGanttViewRibbonState();
 		}
 	}
 	
@@ -3965,20 +3967,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void showPreferences(String categoryId) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String previousLocale = pref.get("locale", "default");
+		String previousLocale = ConfigurationFile.getLocaleChoice();
 		PreferencesDialogBox.showDialog(getFrame(), getPreferences(), () -> applyLocaleChange(previousLocale),
 			autoRecoveryManager, categoryId);
 	}
 
 	private void applyLocaleChange(String previousLocale) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String currentLocale = pref.get("locale", "default");
-		if (Objects.equals(previousLocale, currentLocale)) {
+		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
-		Locale.setDefault(ConfigurationFile.getLocale(currentLocale));
-		Messages.reset();
+		getPreferences().applyLocalePreferences();
 		restartApplication();
 	}
 
@@ -5059,6 +5057,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
 					autoRecoveryManager.discard(savedProject);
+					if (getFrameForProject(savedProject) == frame)
+						frame.refreshGanttAnnotationFromProject();
 					recentProjectStore.recordOpened(savedProject.getFileName());
 					if (saveAsRequested) {
 						frame.setId(savedProject.getUniqueId()+""); //$NON-NLS-1$
@@ -5929,31 +5929,78 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		ganttView.setSpreadsheetGridVisible(!ganttView.isSpreadsheetGridVisible());
 	}
 
-	private void showTextStyleChooser() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
+	private record GanttAnnotationChoice(String fieldId, String label) {
+		@Override public String toString() { return label; }
+	}
+
+	private JComboBox<GanttAnnotationChoice> ganttAnnotationChooser(GanttView view) {
 		MenuManager manager = getMenuManager();
-		String[] labels = {
-			manager.getString("RibbonLabelResourceNames.text"),
-			manager.getString("RibbonLabelTaskName.text")
+		GanttAnnotationChoice[] choices = {
+			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES, manager.getString("RibbonLabelResourceNames.text")),
+			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_TASK_NAME, manager.getString("RibbonLabelTaskName.text")),
+			new GanttAnnotationChoice(Gantt.ANNOTATION_FIELD_HIDDEN, Messages.getString("Gantt.Popup.annotationHidden"))
 		};
-		JComboBox<String> combo = new JComboBox<>(labels);
-		combo.setSelectedIndex(ganttView.isTaskNameAnnotationSelected() ? 1 : 0);
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-				manager.getString("RibbonTextStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setCurrentAnnotationFieldId(combo.getSelectedIndex() == 1
-				? GanttView.ANNOTATION_FIELD_TASK_NAME
-				: GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			syncGanttViewRibbonState();
+		JComboBox<GanttAnnotationChoice> combo = new JComboBox<>(choices);
+		for (GanttAnnotationChoice choice : choices) {
+			if (choice.fieldId().equals(view.getCurrentAnnotationFieldId())) {
+				combo.setSelectedItem(choice);
+				break;
+			}
 		}
+		return combo;
+	}
+
+	private static void applyGanttAnnotationChoice(GanttView view, JComboBox<GanttAnnotationChoice> choices) {
+		if (choices.getSelectedItem() instanceof GanttAnnotationChoice choice
+				&& !Objects.equals(view.getCurrentAnnotationFieldId(), choice.fieldId()))
+			view.setCurrentAnnotationFieldId(choice.fieldId());
+	}
+
+	private int confirmGanttTextStyle(Frame owner, JComboBox<?> combo) {
+		return PopupDialogSupport.showConfirmDialog(owner, combo,
+			getMenuManager().getString("RibbonTextStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
+	}
+
+	private record GanttChartOwner(FrameManager workspace, DocumentFrame document, Project project, GanttView view) { }
+
+	private GanttChartOwner captureGanttChartOwner(DocumentFrame document) {
+		if (!isGanttView(document) || document.ganttView == null)
+			return null;
+		return new GanttChartOwner(frameManager, document, document.getProject(), document.ganttView);
+	}
+
+	private boolean ownsGanttChart(GanttChartOwner owner) {
+		return owner != null && !cleanedUp && owner.workspace() != null && owner.workspace() == frameManager
+			&& owner.workspace().isActive() && getFrameForProject(owner.project()) == owner.document()
+			&& owner.document().ganttView == owner.view() && owner.view().getGantt() != null
+			&& !getProjectFactory().hasPendingClose(owner.project());
+	}
+
+	/** Keeps the outer dialog's chart even if asynchronous opening activates another document. */
+	Runnable bindGanttTextStyleChooser(DocumentFrame document, ToIntFunction<JComboBox<?>> confirm) {
+		GanttChartOwner owner = captureGanttChartOwner(document);
+		if (!ownsGanttChart(owner))
+			return null;
+		return () -> {
+			if (!ownsGanttChart(owner))
+				return;
+			JComboBox<GanttAnnotationChoice> combo = ganttAnnotationChooser(owner.view());
+			if (confirm.applyAsInt(combo) == JOptionPane.OK_OPTION && ownsGanttChart(owner))
+				applyGanttAnnotationChoice(owner.view(), combo);
+		};
 	}
 
 	private void showLayoutChooser() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
+		Frame dialogOwner = getFrame();
+		showLayoutChooser(getCurrentFrame(), panel -> PopupDialogSupport.showConfirmDialog(dialogOwner, panel,
+			getMenuManager().getString("RibbonLayout.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION));
+	}
+
+	void showLayoutChooser(DocumentFrame document, ToIntFunction<JPanel> confirm) {
+		GanttChartOwner owner = captureGanttChartOwner(document);
+		if (!ownsGanttChart(owner))
 			return;
+		GanttView ganttView = owner.view();
 		MenuManager manager = getMenuManager();
 		int scaleCount = ganttView.getScaleCount();
 		String[] scaleLabels = DocumentStatusBar.formatScaleChoices(manager.getString("RibbonTimescale.text"),
@@ -5962,11 +6009,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		timescaleCombo.setSelectedIndex(ganttView.getScale());
 		JComboBox<String> barStyleCombo = new JComboBox<>(new String[] { "standard", "Tracking" });
 		barStyleCombo.setSelectedItem(ganttView.getCurrentBarStyleName());
-		JComboBox<String> labelCombo = new JComboBox<>(new String[] {
-			manager.getString("RibbonLabelResourceNames.text"),
-			manager.getString("RibbonLabelTaskName.text")
-		});
-		labelCombo.setSelectedIndex(ganttView.isTaskNameAnnotationSelected() ? 1 : 0);
+		JComboBox<GanttAnnotationChoice> labelCombo = ganttAnnotationChooser(ganttView);
 		JCheckBox gridlines = new JCheckBox(manager.getString("RibbonGridlines.text"), ganttView.isSpreadsheetGridVisible());
 
 		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 8));
@@ -5979,19 +6022,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		panel.add(labelCombo);
 		panel.add(gridlines);
 
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), panel,
-				manager.getString("RibbonLayout.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setScale(timescaleCombo.getSelectedIndex());
-			ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
-			ganttView.setCurrentAnnotationFieldId(labelCombo.getSelectedIndex() == 1
-				? GanttView.ANNOTATION_FIELD_TASK_NAME
-				: GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
-			ganttView.getGantt().repaint();
-			setZoomButtons();
-			syncGanttViewRibbonState();
-		}
+		if (confirm.applyAsInt(panel) != JOptionPane.OK_OPTION || !ownsGanttChart(owner))
+			return;
+		ganttView.setScale(timescaleCombo.getSelectedIndex());
+		ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
+		applyGanttAnnotationChoice(ganttView, labelCombo);
+		ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
+		ganttView.getGantt().repaint();
+		setZoomButtons();
+		syncGanttViewRibbonState();
 	}
 
 	private void showProgressLinesDialog() {
@@ -6519,10 +6558,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private boolean isActiveGanttView() {
-		DocumentFrame currentFrame = getCurrentFrame();
-		if (currentFrame == null || currentFrame.getProject() == null)
+		return isGanttView(getCurrentFrame());
+	}
+
+	private static boolean isGanttView(DocumentFrame frame) {
+		if (frame == null || frame.getProject() == null)
 			return false;
-		String topViewId = currentFrame.getTopViewId();
+		String topViewId = frame.getTopViewId();
 		return ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId);
 	}
 
@@ -6610,15 +6652,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.supportsSummaryTasksToggle());
 		getMenuManager().setActionEnabled(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.supportsProjectSummaryTaskToggle());
 
-		boolean resourceLabelSelected = false;
-		boolean taskLabelSelected = false;
-		if (ganttActive) {
-			GanttView ganttView = getCurrentFrame().getGanttView();
-			resourceLabelSelected = ganttView.isResourceNameAnnotationSelected();
-			taskLabelSelected = ganttView.isTaskNameAnnotationSelected();
-		}
-		getMenuManager().setActionSelected(ACTION_LABEL_RESOURCE_NAMES, resourceLabelSelected);
-		getMenuManager().setActionSelected(ACTION_LABEL_TASK_NAME, taskLabelSelected);
+		updateGanttAnnotationRibbonState(ganttActive ? getCurrentFrame().getGanttView() : null);
+		updateSaveActionAvailability(false);
 		getMenuManager().setActionSelected(ACTION_GFMT_CRITICAL_TASKS, ganttActive && getCurrentFrame().getGanttView().isCriticalTasksVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_SLACK, ganttActive && getCurrentFrame().getGanttView().isSlackVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_LATE_TASKS, ganttActive && getCurrentFrame().getGanttView().isLateTasksVisible());
@@ -6640,6 +6675,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_PURPLE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.PURPLE);
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_GRAY, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.GRAY);
 	}
+	/** Refreshes the visible label commands only for the active chart. */
+	public void refreshGanttAnnotationRibbonState(GanttView changed) {
+		if (changed == getActiveGanttView()) {
+			updateGanttAnnotationRibbonState(changed);
+			updateSaveActionAvailability(false);
+		}
+	}
+
+	private void updateGanttAnnotationRibbonState(GanttView view) {
+		getMenuManager().setActionSelected(ACTION_LABEL_RESOURCE_NAMES, view != null && view.isResourceNameAnnotationSelected());
+		getMenuManager().setActionSelected(ACTION_LABEL_TASK_NAME, view != null && view.isTaskNameAnnotationSelected());
+	}
+
 	public void refreshColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet changed) {
 		var view = getActiveSheetView();
 		if (view != null && view.getSpreadSheet() == changed) updateColumnWrapRibbonState(changed);
@@ -6687,10 +6735,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return object == null ? "null" : object.getClass().getSimpleName();
 	}
 
-	void refreshSaveStatus(boolean isSaving) {
+	private void updateSaveActionAvailability(boolean isSaving) {
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT, project != null && !isSaving && project.needsSaving());
+		boolean pending = project != null && !project.isReadOnly() && FileHelper.isMpoFile(project.getFileName())
+			&& project.getGanttAnnotationState().pending();
+		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT,
+			project != null && ((!isSaving && project.needsSaving()) || pending));
+	}
+
+	void refreshSaveStatus(boolean isSaving) {
+		updateSaveActionAvailability(isSaving);
 		FrameManager dm=getFrameManager();
 		if (dm!=null) dm.update(); //update project combo; it titles every window as not saving
 		setTitle(isSaving); // so the saving title of the current frame is applied last
