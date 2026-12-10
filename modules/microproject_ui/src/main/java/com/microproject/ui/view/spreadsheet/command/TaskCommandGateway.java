@@ -14,6 +14,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
+import javax.swing.SwingUtilities;
+
+import com.microproject.collaboration.CollaborationLockUnavailableException;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.undo.EditSupport;
 
 import com.microproject.ui.view.collaboration.CollaborationHelper;
@@ -25,6 +29,7 @@ import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectOutlineSnapshot;
@@ -36,6 +41,7 @@ import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.association.InvalidAssociationException;
+import com.microproject.util.Alert;
 import com.microproject.util.ClassUtils;
 
 /** Resolves task edits against the current projection before entering the canonical field/Undo path. */
@@ -51,14 +57,22 @@ public final class TaskCommandGateway {
 
 	public static TaskCommandResult createDependency(NodeModelCache cache, GraphicNode startNode,
 			GraphicNode endNode, Object eventSource, Component dialogParent) throws InvalidAssociationException {
-		if (cache == null || !(cache.getModel().getDataFactory() instanceof Project))
-			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "dependency-requires-project-model");
-		return createDependencyInProject(cache, startNode, endNode, eventSource, dialogParent);
+		return createDependencyInProject(cache, startNode, endNode, eventSource, dialogParent, LinkMode.SELECTED_TASKS);
 	}
 
-	private static TaskCommandResult createDependencyInProject(NodeModelCache cache, GraphicNode startNode,
+	/** Network link gestures explicitly name both endpoints; linked-project markers follow the single-edge policy. */
+	public static TaskCommandResult createExplicitDependency(NodeModelCache cache, GraphicNode startNode,
 			GraphicNode endNode, Object eventSource, Component dialogParent) throws InvalidAssociationException {
-		if (cache == null || startNode == null || endNode == null || startNode.getNode() == null
+		return createDependencyInProject(cache, startNode, endNode, eventSource, dialogParent, LinkMode.EXPLICIT_PAIR);
+	}
+
+	private enum LinkMode { SELECTED_TASKS, EXPLICIT_PAIR }
+
+	private static TaskCommandResult createDependencyInProject(NodeModelCache cache, GraphicNode startNode,
+			GraphicNode endNode, Object eventSource, Component dialogParent, LinkMode mode) throws InvalidAssociationException {
+		if (cache == null || !(cache.getModel().getDataFactory() instanceof Project))
+			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "dependency-requires-project-model");
+		if (startNode == null || endNode == null || startNode.getNode() == null
 				|| endNode.getNode() == null || !(startNode.getNode().getImpl() instanceof Task)
 				|| !(endNode.getNode().getImpl() instanceof Task))
 			throw new InvalidAssociationException("Dependencies require two task rows");
@@ -71,7 +85,7 @@ public final class TaskCommandGateway {
 		if (startKey.taskKey().equals(endKey.taskKey()))
 			throw new InvalidAssociationException("A task cannot depend on itself");
 		TaskCommandResult result = execute(cache, new TaskDependencyIntent(TaskDependencyIntent.Operation.LINK,
-			List.of(startKey, endKey), projection.topologyRevision(), null), eventSource, dialogParent);
+			List.of(startKey, endKey), projection.topologyRevision(), null), eventSource, dialogParent, mode);
 		if (result.status() == TaskCommandResult.Status.LOCKED)
 			return result;
 		if (result.status() != TaskCommandResult.Status.CHANGED && result.status() != TaskCommandResult.Status.NO_CHANGE)
@@ -428,27 +442,27 @@ public final class TaskCommandGateway {
 		Objects.requireNonNull(sheet, "sheet");
 		if (!(sheet.getModel() instanceof SpreadSheetModel sheetModel) || sheetModel.getCache() == null)
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-dependency-requires-project-model");
-		return execute(sheetModel.getCache(), intent, eventSource, sheet);
+		return execute(sheetModel.getCache(), intent, eventSource, sheet, LinkMode.SELECTED_TASKS);
 	}
 
 	/** Applies dependency edits from any task projection through the same validated command path. */
 	public static TaskCommandResult execute(NodeModelCache cache, TaskDependencyIntent intent, Object eventSource)
 			throws InvalidAssociationException {
-		return execute(cache, intent, eventSource, null);
+		return execute(cache, intent, eventSource, null, LinkMode.SELECTED_TASKS);
 	}
 
 	private static TaskCommandResult execute(NodeModelCache cache, TaskDependencyIntent intent, Object eventSource,
-			Component lockParent) throws InvalidAssociationException {
+			Component lockParent, LinkMode mode) throws InvalidAssociationException {
 		Objects.requireNonNull(cache, "cache");
 		Objects.requireNonNull(intent, "intent");
 		if (!(cache.getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-dependency-requires-project-model");
 		return withProjectMutation(project, progress -> executeDependencyInProject(cache, intent, eventSource,
-			lockParent, project, progress));
+			lockParent, project, progress, mode));
 	}
 
 	private static TaskCommandResult executeDependencyInProject(NodeModelCache cache, TaskDependencyIntent intent,
-			Object eventSource, Component lockParent, Project project, MutationProgress progress)
+			Object eventSource, Component lockParent, Project project, MutationProgress progress, LinkMode mode)
 			throws InvalidAssociationException {
 		if (project.isReadOnly())
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
@@ -471,8 +485,11 @@ public final class TaskCommandGateway {
 			tasks.add(task);
 		}
 		DependencyService service = DependencyService.getInstance();
+		if (intent.operation() == TaskDependencyIntent.Operation.LINK)
+			return createLinksWithApplicableTaskLeases(service, tasks, eventSource, lockParent, project, progress, mode);
+
 		Dependency selectedDependency = null;
-		if (intent.operation() == TaskDependencyIntent.Operation.UNLINK && intent.dependency() != null) {
+		if (intent.dependency() != null) {
 			selectedDependency = tasks.stream().flatMap(task -> service.getIncidentDependencies(task).stream())
 				.filter(intent.dependency()::matches).findFirst().orElse(null);
 			if (selectedDependency == null)
@@ -487,37 +504,100 @@ public final class TaskCommandGateway {
 					&& tasks.stream().noneMatch(task -> task == successor))
 				lockTargets.add(successor);
 		}
-		if (!CollaborationHelper.tryLockNodes(null, lockTargets, lockParent,
-			intent.operation() == TaskDependencyIntent.Operation.LINK ? "link" : "unlink"))
+		if (!CollaborationHelper.tryLockNodes(null, lockTargets, lockParent, "unlink"))
 			return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
 
-		int before = dependencyCount(tasks);
-		int anticipatedEdits = intent.operation() == TaskDependencyIntent.Operation.LINK
-			? adjacentLinksToCreate(tasks) : intent.dependency() == null ? before : 1;
-		EditSupport undoSupport = beginCompoundUndo(project, anticipatedEdits);
+		int before = incidentDependencies(service, tasks).size();
+		EditSupport undoSupport = beginCompoundUndo(project, intent.dependency() == null ? before : 1);
 		try {
 			progress.markApplied();
-			if (intent.operation() == TaskDependencyIntent.Operation.LINK) {
-				service.connect(tasks, eventSource, null, project);
-			} else if (intent.dependency() != null) {
+			if (intent.dependency() != null)
 				service.remove(selectedDependency, eventSource, true, project);
-			} else {
+			else
 				service.removeAnyDependencies(tasks, eventSource, project);
-			}
 		} finally {
 			if (undoSupport != null)
 				undoSupport.endUpdate();
 		}
-		int after = dependencyCount(tasks);
-		boolean changed = intent.operation() == TaskDependencyIntent.Operation.LINK ? after > before : after < before;
+		return TaskCommandResult.of(incidentDependencies(service, tasks).size() < before
+			? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.NO_CHANGE);
+	}
+
+	private static TaskCommandResult createLinksWithApplicableTaskLeases(DependencyService service, List<Task> tasks,
+			Object eventSource, Component lockParent, Project project, MutationProgress progress, LinkMode mode)
+			throws InvalidAssociationException {
+		if (mode == LinkMode.EXPLICIT_PAIR) {
+			Task from = tasks.getFirst(), to = tasks.getLast();
+			// Both visible keys were resolved under this project command. Check eligibility
+			// before a duplicate: a now closed marker is still a refusal, not a successful edit.
+			service.validateExplicitLinkEndpoints(from, to);
+			if (to.getPredecessorList().findLeft(from) != null)
+				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+		}
+		Set<Dependency> before = incidentDependencies(service, tasks);
+		// Match the existing task selection's collaboration owner. Cross-document
+		// dependency ownership and removal are not changed by this creation path.
+		Project owner = tasks.stream().map(Task::getProject).filter(Objects::nonNull).findFirst().orElse(null);
+		CollaborationSession session = owner == null ? null : owner.getCollaborationSession();
+		if (session == null)
+			return createLinks(service, tasks, eventSource, project, progress, before, mode);
+		try {
+			return session.runWithTaskEditLocks(tasks, () -> {
+				try {
+					return createLinks(service, tasks, eventSource, project, progress, before, mode);
+				} catch (InvalidAssociationException refusal) {
+					throw new LinkRefusal(refusal);
+				}
+			}, task -> hasNewIncidentDependency(service, task, before));
+		} catch (LinkRefusal refusal) {
+			throw (InvalidAssociationException) refusal.getCause();
+		} catch (CollaborationSession.TaskEditLockedException refusal) {
+			return reportLinkLeaseRefusal(lockParent, "Cannot link task \"" + refusal.task().getName()
+				+ "\" because it is locked by " + refusal.owner() + ".");
+		} catch (CollaborationLockUnavailableException unavailable) {
+			return reportLinkLeaseRefusal(lockParent, "Cannot link because the collaboration lock is busy. Please try again.");
+		}
+	}
+
+	private static TaskCommandResult reportLinkLeaseRefusal(Component parent, String warning) {
+		// Return the semantic LOCKED result before a modal warning enters the EDT.
+		SwingUtilities.invokeLater(() -> Alert.warn(warning, parent));
+		return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
+	}
+
+	private static TaskCommandResult createLinks(DependencyService service, List<Task> tasks, Object eventSource,
+			Project project, MutationProgress progress, Set<Dependency> before, LinkMode mode) throws InvalidAssociationException {
+		EditSupport undoSupport = beginCompoundUndo(project, adjacentLinksToCreate(tasks));
+		boolean changed = false;
+		try {
+			// The service validates before writing and restores its dependency graph on failure.
+			if (mode == LinkMode.EXPLICIT_PAIR)
+				service.newDependency(tasks.getFirst(), tasks.getLast(), DependencyType.Kind.FS, 0L, eventSource, project);
+			else
+				service.connect(tasks, eventSource, null, project);
+		} finally {
+			// Inspect committed identities, not attempted tasks or the exception type.
+			// This also preserves invalidation if an observer throws after a real commit.
+			changed = tasks.stream().anyMatch(task -> hasNewIncidentDependency(service, task, before));
+			if (changed) progress.markApplied();
+			if (undoSupport != null) undoSupport.endUpdate();
+		}
 		return TaskCommandResult.of(changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.NO_CHANGE);
 	}
 
-	private static int dependencyCount(List<Task> tasks) {
+	private static boolean hasNewIncidentDependency(DependencyService service, Task task, Set<Dependency> before) {
+		return service.getIncidentDependencies(task).stream().anyMatch(dependency -> !before.contains(dependency));
+	}
+
+	private static Set<Dependency> incidentDependencies(DependencyService service, List<Task> tasks) {
 		Set<Dependency> incident = Collections.newSetFromMap(new IdentityHashMap<>());
-		for (Task task : tasks)
-			incident.addAll(DependencyService.getInstance().getIncidentDependencies(task));
-		return incident.size();
+		for (Task task : tasks) incident.addAll(service.getIncidentDependencies(task));
+		return incident;
+	}
+
+	private static final class LinkRefusal extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+		private LinkRefusal(InvalidAssociationException cause) { super(cause); }
 	}
 
 	private static int adjacentLinksToCreate(List<Task> tasks) {
