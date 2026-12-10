@@ -28,11 +28,40 @@ import java.util.ArrayList;
 public class TaskBackup {
 	TaskSnapshotBackup snapshot;
 	Long importedUnassignedWork;
+	Double importedPercentComplete, importedPercentWorkComplete;
+	double percentWorkCompleteOverride;
 	ArrayList<TaskSplitInterval> taskSplitIntervals;
 	ArrayList<TaskSplitInterval> manualTaskSplitIntervals;
 	ArrayList<TaskSplitInterval> levelingTaskSplitIntervals;
 	ArrayList<TaskSplitInterval> importedTaskSplitIntervals;
 	NormalTask.SplitRelocation splitRelocation;
 	long windowEarlyStart,windowEarlyFinish,windowLateStart,windowLateFinish,actualStart;
+
+	/** The live scheduler may mutate restored assignment details in place. */
+	TaskBackup copyForProgressReplay() {
+		TaskBackup copy = new TaskBackup();
+		if (snapshot != null) {
+			ArrayList<Object> details = new ArrayList<>();
+			for (Object detail : snapshot.getAssignmentDetails())
+				details.add(((com.microproject.model.assignment.AssignmentDetail) detail).backupDetail());
+			copy.snapshot = new TaskSnapshotBackup(snapshot.getCurrentSchedule(), details);
+		}
+		copy.importedUnassignedWork = importedUnassignedWork;
+		copy.importedPercentComplete = importedPercentComplete;
+		copy.importedPercentWorkComplete = importedPercentWorkComplete;
+		copy.percentWorkCompleteOverride = percentWorkCompleteOverride;
+		copy.taskSplitIntervals = taskSplitIntervals;
+		copy.manualTaskSplitIntervals = manualTaskSplitIntervals;
+		copy.levelingTaskSplitIntervals = levelingTaskSplitIntervals;
+		copy.importedTaskSplitIntervals = importedTaskSplitIntervals;
+		copy.splitRelocation = splitRelocation;
+		copy.windowEarlyStart = windowEarlyStart;
+		copy.windowEarlyFinish = windowEarlyFinish;
+		copy.windowLateStart = windowLateStart;
+		copy.windowLateFinish = windowLateFinish;
+		copy.actualStart = actualStart;
+		return copy;
+	}
+
 	
 }

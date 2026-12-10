@@ -29,11 +29,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.prefs.Preferences;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -75,6 +81,263 @@ class SwingFileChooserProviderTest {
 		assertEquals(userHome.toFile(), SwingFileChooserProvider.initialProjectDirectory(userHome.toFile(), null));
 		assertFalse(Files.exists(userHome.resolve("microProject")));
 		assertFalse(Files.exists(userHome.resolve("ProjectLibre")));
+	}
+
+	private static final String ORDINARY = SwingFileChooserProvider.ORDINARY_DIRECTORY_KEY;
+	private static final String LEGACY = "lastDirectory";
+	private final Preferences history = Preferences.userRoot().node("chooser-test-" + UUID.randomUUID());
+
+	@AfterEach
+	void releaseHistory() throws Exception { history.removeNode(); }
+
+	@Test
+	void approvedRealProviderRoutesShareFreshHistoryAndKeepBatchOrder() throws Exception {
+		Path canonical = Files.createDirectories(userHome.resolve("microProject"));
+		Path first = Files.createDirectories(userHome.resolve("first"));
+		Path batch = Files.createDirectories(userHome.resolve("batch"));
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		chooser.approve(first.resolve("one.mpo").toFile());
+		assertEquals(first.resolve("one.mpo").toString(), provider.chooseFileName(false, null, null));
+		assertEquals(canonical.toFile(), chooser.start);
+		assertEquals(first.toString(), history.get(ORDINARY, null));
+		assertEquals(first.toString(), history.get(LEGACY, null));
+
+		// Native-shaped single selection fallback: getSelectedFiles is empty.
+		chooser.approve(batch.resolve("two.mpo").toFile());
+		assertEquals(List.of(batch.resolve("two.mpo").toString()), provider.chooseFileNames(false, null, null));
+		assertEquals(first.toFile(), chooser.start);
+		assertTrue(chooser.multi);
+		assertEquals(batch.toString(), history.get(ORDINARY, null));
+
+		chooser.approveBatch(null, first.resolve("three.mpo").toFile(), first.resolve("four.mpo").toFile());
+		assertEquals(List.of(first.resolve("three.mpo").toString(), first.resolve("four.mpo").toString()),
+			provider.chooseFileNames(false, null, null));
+		assertEquals(batch.toFile(), chooser.start);
+		assertEquals(first.toString(), history.get(ORDINARY, null));
+		assertEquals(first.toString(), history.get(LEGACY, null));
+	}
+
+	@Test
+	void staleOrInvalidHistoryFallsBackWithoutUsingTheExportLocation() throws Exception {
+		Path canonical = Files.createDirectories(userHome.resolve("microProject"));
+		Path legacy = Files.createDirectories(userHome.resolve("ProjectLibre"));
+		Path export = Files.createDirectories(userHome.resolve("export"));
+		Path file = Files.createFile(userHome.resolve("not-directory.mpo"));
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		history.put(LEGACY, export.toString());
+		assertEquals(canonical.toFile(), SwingFileChooserProvider.initialProjectDirectory(userHome.toFile(), "\0invalid"));
+		for (String stale : List.of(userHome.resolve("deleted").toString(), file.toString(), "relative")) {
+			history.put(ORDINARY, stale);
+			assertEquals(List.of(), provider.chooseFileNames(false, null, null));
+			assertEquals(canonical.toFile(), chooser.start);
+			assertEquals(stale, history.get(ORDINARY, null), "initialization/cancel must not write");
+		}
+		Files.delete(canonical);
+		assertNull(provider.chooseFileName(false, null, null));
+		assertEquals(legacy.toFile(), chooser.start);
+		Files.delete(legacy);
+		assertNull(provider.chooseFileName(false, null, null));
+		assertEquals(userHome.toFile(), chooser.start);
+	}
+
+	@Test
+	void explicitSuggestionDoesNotReadHistoryAndTheSharedChooserReconfiguresMode() throws Exception {
+		Path suggested = Files.createDirectories(userHome.resolve("suggested"));
+		Path other = Files.createDirectories(userHome.resolve("other"));
+		history.put(ORDINARY, other.toString());
+		var lookups = new AtomicInteger();
+		var chooser = new SelectionChooser();
+		var provider = new SwingFileChooserProvider(() -> chooser, () -> {
+			lookups.incrementAndGet();
+			return history;
+		}, userHome::toFile, (parent, path) -> false);
+		assertNull(provider.chooseFileName(true, suggested.resolve("draft.mpp").toString(), null));
+		assertEquals(suggested.resolve("draft.mpo").toFile(), chooser.preselected);
+		assertEquals(suggested.toFile(), chooser.start);
+		assertFalse(chooser.multi);
+		assertEquals(0, lookups.get());
+		assertEquals(List.of(), provider.chooseFileNames(false, null, null));
+		assertEquals(other.toFile(), chooser.start);
+		assertNull(chooser.preselected);
+		assertTrue(chooser.multi);
+		assertEquals(1, lookups.get());
+	}
+
+	@Test
+	void ordinaryApprovedParentSpellingIsStoredWithoutRewriting() throws Exception {
+		Path nested = Files.createDirectories(userHome.resolve("parent").resolve("nested"));
+		File chosen = nested.resolve("..").resolve("project.mpo").toFile();
+		File initial = assertApprovedParentSpelling(chosen);
+		assertTrue(Files.isSameFile(initial.toPath(), nested.getParent()));
+	}
+
+	@Test
+	void approvedSymlinkParentRetainsItsPhysicalDestinationWhenThePlatformSupportsIt() throws Exception {
+		Path base = Files.createDirectories(userHome.resolve("base"));
+		Path actual = Files.createDirectories(userHome.resolve("different-parent").resolve("nested"));
+		Path alias = base.resolve("alias");
+		try {
+			Files.createSymbolicLink(alias, actual);
+		} catch (UnsupportedOperationException | java.io.IOException unavailable) {
+			org.junit.jupiter.api.Assumptions.assumeTrue(false, "directory symlinks unavailable");
+		}
+		Path rawParent = alias.resolve("..");
+		org.junit.jupiter.api.Assumptions.assumeTrue(Files.isSameFile(rawParent, actual.getParent())
+			&& !Files.isSameFile(rawParent, base), "this filesystem must traverse the symlink before dot-dot");
+		File initial = assertApprovedParentSpelling(rawParent.resolve("project.mpo").toFile());
+		assertTrue(Files.isSameFile(initial.toPath(), actual.getParent()));
+		assertFalse(Files.isSameFile(initial.toPath(), base));
+	}
+
+	private File assertApprovedParentSpelling(File chosen) {
+		var chooser = new SelectionChooser();
+		chooser.approve(chosen);
+		assertEquals(chosen.toString(), provider(chooser).chooseFileName(false, null, null));
+		String recorded = chosen.getParent();
+		assertEquals(recorded, history.get(ORDINARY, null));
+		assertEquals(recorded, history.get(LEGACY, null));
+		File initial = SwingFileChooserProvider.initialProjectDirectory(userHome.toFile(), recorded);
+		assertEquals(new File(recorded), initial);
+		return initial;
+	}
+
+	@Test
+	void cancelNullAndSecondOverwriteRefusalLeaveBothKeysUntouched() throws Exception {
+		Path old = Files.createDirectories(userHome.resolve("old"));
+		Path selected = Files.createDirectories(userHome.resolve("selected"));
+		Path target = Files.createFile(selected.resolve("exists.mpo"));
+		history.put(ORDINARY, old.toString());
+		history.put(LEGACY, old.toString());
+		var chooser = new SelectionChooser();
+		var confirmations = new AtomicInteger();
+		var overwrite = new AtomicBoolean();
+		var provider = new SwingFileChooserProvider(() -> chooser, () -> history, userHome::toFile, (parent, path) -> {
+			assertEquals(target.toString(), path);
+			confirmations.incrementAndGet();
+			return overwrite.get();
+		});
+		chooser.single = selected.resolve("cancelled.mpo").toFile();
+		assertNull(provider.chooseFileName(false, null, null));
+		assertEquals(List.of(), provider.chooseFileNames(false, null, null));
+		chooser.approve(null);
+		assertNull(provider.chooseFileName(true, null, null));
+		assertEquals(List.of(), provider.chooseFileNames(false, null, null));
+		chooser.approve(selected.resolve("exists").toFile());
+		assertNull(provider.chooseFileName(true, null, null));
+		assertEquals(1, confirmations.get());
+		assertEquals(old.toString(), history.get(ORDINARY, null));
+		assertEquals(old.toString(), history.get(LEGACY, null));
+
+		overwrite.set(true);
+		assertEquals(target.toString(), provider.chooseFileName(true, null, null));
+		assertEquals(2, confirmations.get());
+		assertEquals(selected.toString(), history.get(ORDINARY, null));
+		assertEquals(selected.toString(), history.get(LEGACY, null));
+	}
+
+	@Test
+	void firstSpecializedApprovalPreservesOrdinaryStartAndLegacyDescriptorHistory() throws Exception {
+		Path inherited = Files.createDirectories(userHome.resolve("inherited"));
+		Path export = Files.createDirectories(userHome.resolve("export"));
+		history.put(LEGACY, inherited.toString());
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		assertEquals(List.of(), provider.chooseFileNames(false, null, null));
+		assertEquals(inherited.toFile(), chooser.start);
+		assertNull(history.get(ORDINARY, null));
+		chooser.single = export.resolve("cancelled.csv").toFile();
+		assertNull(provider.chooseFileName(reportExport(), null));
+		chooser.approve(null);
+		assertNull(provider.chooseFileName(reportExport(), null));
+		assertNull(history.get(ORDINARY, null));
+		assertEquals(inherited.toString(), history.get(LEGACY, null));
+
+		chooser.approve(export.resolve("report.csv").toFile());
+		assertEquals(export.resolve("report.csv").toString(), provider.chooseFileName(reportExport(), null));
+		assertFalse(chooser.multi);
+		assertEquals(inherited.toString(), history.get(ORDINARY, null));
+		assertEquals(export.toString(), history.get(LEGACY, null));
+		var reopened = new SelectionChooser();
+		assertEquals(List.of(), provider(reopened).chooseFileNames(false, null, null));
+		assertEquals(inherited.toFile(), reopened.start);
+	}
+
+	@Test
+	void specializedFirstOnFreshProfileDoesNotBecomeOrdinaryHistory() throws Exception {
+		Path canonical = Files.createDirectories(userHome.resolve("microProject"));
+		Path export = Files.createDirectories(userHome.resolve("export"));
+		Path project = Files.createDirectories(userHome.resolve("project"));
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		chooser.approve(export.resolve("report.csv").toFile());
+		provider.chooseFileName(reportExport(), null);
+		assertEquals("", history.get(ORDINARY, null));
+		assertEquals(export.toString(), history.get(LEGACY, null));
+		chooser.approve(project.resolve("approved.mpo").toFile());
+		assertEquals(project.resolve("approved.mpo").toString(), provider.chooseFileName(false, null, null));
+		assertEquals(canonical.toFile(), chooser.start);
+		chooser.approve(export.resolve("next-report.csv").toFile());
+		provider.chooseFileName(reportExport(), null);
+		assertEquals(project.toString(), history.get(ORDINARY, null));
+		assertEquals(export.toString(), history.get(LEGACY, null));
+	}
+
+	@Test
+	void unavailableChooserPreferencesDoNotRejectApprovedSelection() throws Exception {
+		Path canonical = Files.createDirectories(userHome.resolve("microProject"));
+		Path selected = Files.createDirectories(userHome.resolve("selected")).resolve("open.mpo");
+		var chooser = new SelectionChooser();
+		chooser.approve(selected.toFile());
+		var provider = new SwingFileChooserProvider(() -> chooser, () -> {
+			throw new SecurityException("isolated denied preference");
+		}, userHome::toFile, (parent, path) -> false);
+		assertEquals(selected.toString(), provider.chooseFileName(false, null, null));
+		assertEquals(canonical.toFile(), chooser.start);
+		chooser.approve(selected.toFile());
+		assertEquals(List.of(selected.toString()), provider.chooseFileNames(false, null, null));
+	}
+
+	private SwingFileChooserProvider provider(SelectionChooser chooser) {
+		return new SwingFileChooserProvider(() -> chooser, () -> history, userHome::toFile, (parent, path) -> false);
+	}
+
+	private static UiServices.FileChooserOptions reportExport() {
+		return new UiServices.FileChooserOptions(true, "report.csv", "Export report", "CSV (*.csv)", "csv");
+	}
+
+	private static final class SelectionChooser extends SystemFileChooser {
+		File start;
+		File preselected;
+		boolean multi;
+		int outcome = CANCEL_OPTION;
+		File single;
+		File[] batch;
+
+		void approve(File file) {
+			outcome = APPROVE_OPTION;
+			single = file;
+			batch = null;
+		}
+
+		void approveBatch(File... files) {
+			outcome = APPROVE_OPTION;
+			single = null;
+			batch = files;
+		}
+
+		@Override public int showOpenDialog(Component parent) { return show(); }
+		@Override public int showSaveDialog(Component parent) { return show(); }
+
+		private int show() {
+			start = getCurrentDirectory();
+			preselected = getSelectedFile();
+			multi = isMultiSelectionEnabled();
+			setSelectedFiles(batch);
+			if (single != null) setSelectedFile(single);
+			return outcome;
+		}
 	}
 
 	@Test

@@ -35,6 +35,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
@@ -6793,6 +6794,109 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void explicitGanttAnnotationRoundTripsWithoutChangingTheMpoVersionOrTaskModel() throws Exception {
+		Project project = projectForRoundTrip();
+		project.markSaved();
+		var before = project.captureDirtyState();
+		var undo = project.getUndoController().getUndoNames(100);
+		byte[] old = saveProjectBytes(project);
+		assertNull(loadFromBytes(old).getGanttAnnotationState().current());
+		assertFalse(new String(readEntries(old).get(MpoFileImporter.SETTINGS_ENTRY),
+			StandardCharsets.UTF_8).contains("ganttAnnotation"),
+			"legacy/default display preferences are not copied into the archive");
+
+		for (var annotation : Project.GanttAnnotation.values()) {
+			project.chooseGanttAnnotation(annotation);
+			assertTrue(project.getGanttAnnotationState().pending());
+			byte[] archive = saveProjectBytes(project);
+			String settings = new String(readEntries(archive).get(MpoFileImporter.SETTINGS_ENTRY),
+				StandardCharsets.UTF_8);
+			assertTrue(settings.contains("schemaVersion=\"1\""));
+			assertTrue(settings.contains("<ganttAnnotation value=\"" + annotation.name() + "\"/>"));
+			Project reopened = loadFromBytes(archive);
+			assertEquals(annotation, reopened.getGanttAnnotationState().current());
+			assertFalse(reopened.getGanttAnnotationState().pending());
+		}
+		assertEquals(before, project.captureDirtyState());
+		assertEquals(undo, project.getUndoController().getUndoNames(100));
+	}
+
+	@Test
+	void mergingAnUnrelatedTaskEditRetainsLocalAnnotationAndAdoptsRemoteOnlyChanges() throws Exception {
+		Project initial = projectForRoundTrip();
+		assignPositiveUniqueIds(initial);
+		File shared = writeTempMpo(initial);
+		Project local = load(shared);
+		Project remote = load(shared);
+		firstTask(remote).setName("Unrelated task edit");
+		saveAndAcknowledgeAnnotation(shared, remote);
+
+		local.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+		saveAndAcknowledgeAnnotation(shared, local);
+		Project reopened = load(shared);
+		assertEquals("Unrelated task edit", firstTask(reopened).getName());
+		assertEquals(Project.GanttAnnotation.HIDDEN, reopened.getGanttAnnotationState().current());
+		assertFalse(local.getGanttAnnotationState().pending());
+
+		reopened.chooseGanttAnnotation(Project.GanttAnnotation.TASK_NAME);
+		saveAndAcknowledgeAnnotation(shared, reopened);
+		saveAndAcknowledgeAnnotation(shared, local);
+		assertEquals(Project.GanttAnnotation.TASK_NAME, load(shared).getGanttAnnotationState().current());
+		assertEquals(Project.GanttAnnotation.TASK_NAME, local.getGanttAnnotationState().current());
+		assertFalse(local.getGanttAnnotationState().pending());
+	}
+
+	@Test
+	void conflictingAnnotationChangesPreserveEachEditorsChoiceInTheirOwnArchive() throws Exception {
+		Project initial = projectForRoundTrip();
+		initial.chooseGanttAnnotation(Project.GanttAnnotation.RESOURCE_NAMES);
+		File shared = writeTempMpo(initial);
+		Project oldEditor = load(shared);
+		Project newEditor = load(shared);
+		newEditor.chooseGanttAnnotation(Project.GanttAnnotation.TASK_NAME);
+		saveAndAcknowledgeAnnotation(shared, newEditor);
+		oldEditor.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+		byte[] unchanged = Files.readAllBytes(shared.toPath());
+
+		var failure = assertThrows(MpoConflictRecoveryException.class,
+			() -> saveAndAcknowledgeAnnotation(shared, oldEditor));
+		assertArrayEquals(unchanged, Files.readAllBytes(shared.toPath()));
+		assertEquals(Project.GanttAnnotation.TASK_NAME, load(shared).getGanttAnnotationState().current());
+		try {
+			assertEquals(Project.GanttAnnotation.HIDDEN, load(failure.recoveryCopy().toFile()).getGanttAnnotationState().current());
+		} finally {
+			Files.deleteIfExists(failure.recoveryCopy());
+		}
+		assertTrue(oldEditor.getGanttAnnotationState().pending());
+	}
+
+	@Test
+	void annotationEditedAfterWriteStaysPendingWithoutDirtyingTasks() throws Exception {
+		File target = writeTempMpo(projectForRoundTrip());
+		Project local = load(target);
+		local.markSaved();
+		local.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+		var writer = new MpoFileImporter();
+		writer.setFileName(target.getAbsolutePath());
+		writer.setProject(local);
+		writer.exportFile();
+		local.chooseGanttAnnotation(Project.GanttAnnotation.TASK_NAME);
+		assertTrue(writer.markSavedAfterConfirmation(local));
+		assertEquals(Project.GanttAnnotation.HIDDEN, load(target).getGanttAnnotationState().current());
+		assertEquals(Project.GanttAnnotation.TASK_NAME, local.getGanttAnnotationState().current());
+		assertTrue(local.getGanttAnnotationState().pending());
+		assertFalse(local.needsSaving(), "newer annotation is not a task/group dirty state");
+	}
+
+	private static void saveAndAcknowledgeAnnotation(File target, Project owner) throws Exception {
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(target.getAbsolutePath());
+		writer.setProject(owner);
+		writer.exportFile();
+		assertTrue(writer.markSavedAfterConfirmation(owner));
+	}
+
+	@Test
 	void progressLineSettingsSurviveMpoRoundTrip() throws Exception {
 		Project original = projectForRoundTrip();
 		var expected = new com.microproject.model.task.ProgressLineSettings(true,
@@ -6801,6 +6905,43 @@ class MpoFileImporterTest {
 		original.setProgressLineSettings(expected);
 		Project restored = load(writeTempMpo(original));
 		assertEquals(expected, restored.getProgressLineSettings());
+	}
+
+	@Test
+	void pausedProgressLineModesSurviveNativeSaveAndReopen() throws Exception {
+		for (boolean showReference : List.of(false, true)) {
+			Project project = projectForRoundTrip();
+			var visible = new ProgressLineSettings(showReference, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				true, 3, ProgressLineSettings.IntervalUnit.MONTH);
+			var paused = visible.withVisibility(false);
+			project.setProgressLineSettings(paused);
+			File archive = writeTempMpo(project);
+			byte[] beforeOpen = Files.readAllBytes(archive.toPath());
+			var beforeTime = Files.getLastModifiedTime(archive.toPath());
+			String settings = new String(readEntries(beforeOpen).get(MpoFileImporter.SETTINGS_ENTRY), StandardCharsets.UTF_8);
+			assertTrue(settings.contains("resumeMode=\"" + (showReference ? "BOTH" : "RECURRING") + "\""));
+			Project reopened = load(archive);
+			assertEquals(paused, reopened.getProgressLineSettings());
+			assertFalse(reopened.getProgressLineSettings().isVisible());
+			assertEquals(visible, reopened.getProgressLineSettings().withVisibility(true));
+			assertArrayEquals(beforeOpen, Files.readAllBytes(archive.toPath()));
+			assertEquals(beforeTime, Files.getLastModifiedTime(archive.toPath()));
+		}
+	}
+
+	@Test
+	void olderMpoWithExplicitOffProgressLinesDefaultsToReferenceOnlyWhenEnabled() throws Exception {
+		Project project = projectForRoundTrip();
+		var legacyOff = new ProgressLineSettings(false, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+			false, 3, ProgressLineSettings.IntervalUnit.MONTH);
+		project.setProgressLineSettings(legacyOff);
+		byte[] archive = saveProjectBytes(project);
+		String settings = new String(readEntries(archive).get(MpoFileImporter.SETTINGS_ENTRY), StandardCharsets.UTF_8);
+		assertFalse(settings.contains("resumeMode"), "old off settings do not gain an invented resume mode on save");
+		var restored = loadFromBytes(archive).getProgressLineSettings();
+		assertEquals(legacyOff, restored);
+		assertEquals(new ProgressLineSettings(true, ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+			false, 3, ProgressLineSettings.IntervalUnit.MONTH), restored.withVisibility(true));
 	}
 
 	@Test

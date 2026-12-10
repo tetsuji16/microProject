@@ -137,6 +137,19 @@ public class MspImporter {
 		return importProject_(progress);		
 	}
 
+	/** Import for a caller that reports native workbook progress and adopts the saved model itself. */
+	public Project importWorkbook(InputStream in, ProgressClosure convertedProgress) throws Exception {
+		parseProject(in, "xlsx");
+		if (hasNativeXlsxProject())
+			return nativeProject;
+		convertedProgress.updateProgress(0.0f, "Start");
+		return importProject_(convertedProgress);
+	}
+
+	public boolean hasNativeXlsxProject() {
+		return nativeProject != null;
+	}
+
 	private Project importProject_(ProgressClosure progress) throws Exception{
 		if (nativeProject != null) {
 			progress.updateProgress(1f, "Completed");
@@ -220,61 +233,45 @@ public class MspImporter {
 	
 	
 	public void parseProject(InputStream in, String extension) throws Exception {
-		resetRawMspdiInputState();
-		try {
-			InputStream source;
-			byte[] rawMspdiXml = null;
-			if ("xlsx".equalsIgnoreCase(extension)) {
-				// microProject XLSX contains both a lossless native payload and an
-				// MSPDI payload. Keep a replayable copy so native failure can use the
-				// established MSPDI fallback reader.
-				byte[] data = BoundedInput.readXlsxImport(in);
-				try {
-					nativeProject = MicroProjectXlsxReader.readMicroProjectProject(
-						new ByteArrayInputStream(data));
-				} catch (Exception e) {
-					// Non-ZIP XML supplied with an XLSX extension is an existing
-					// compatibility case; let the normal extension normalization and
-					// MSPDI reader handle it below.
-					nativeProject = null;
-				}
-				if (nativeProject != null) {
-					return;
-				}
-				source = prepareProjectStream(new ByteArrayInputStream(data));
-			} else {
-				nativeProject = null;
-				// XML, MPX and MPP all build a full document model after reading.
-				// Bound the bytes before handing them to MPXJ or the XML parser so an
-				// oversized file fails explicitly instead of exhausting memory.
-				byte[] data = BoundedInput.readMspImport(in);
-				if ("xml".equalsIgnoreCase(extension)) {
-					rawMspdiXml = data;
-				} else if ("mpx".equalsIgnoreCase(extension)) {
-					validateMpxProjectHeader(data);
-				}
-				source = prepareProjectStream(new ByteArrayInputStream(data));
+		try (InputStream input = in) {
+			resetRawMspdiInputState();
+			boolean xlsx = "xlsx".equalsIgnoreCase(extension);
+			// All these formats build an in-memory model. Read under the limit for
+			// the requested input once, before inspecting or parsing those bytes.
+			byte[] data = xlsx ? BoundedInput.readXlsxImport(input) : BoundedInput.readMspImport(input);
+			if (xlsx && !hasMspdiPrefix(data)) {
+				parseWorkbook(data);
+				return;
 			}
-			String effectiveExtension = normalizeExtension(extension, source);
-			if ("xml".equalsIgnoreCase(effectiveExtension)) {
-				if (rawMspdiXml == null)
-					rawMspdiXml = source.readAllBytes();
-				applyRawMspdiData(rawMspdiXml);
-				source = prepareProjectStream(new ByteArrayInputStream(rawMspdiXml));
-			}
+
+			// Some external callers have historically supplied plain MSPDI with
+			// an XLSX suffix. Keep that XML path, using the original bounded bytes.
+			String effectiveExtension = xlsx ? "xml" : extension;
+			if ("xml".equalsIgnoreCase(effectiveExtension))
+				applyRawMspdiData(data);
+			else if ("mpx".equalsIgnoreCase(effectiveExtension))
+				validateMpxProjectHeader(data);
+
 			reader = createReader(effectiveExtension);
-			mpxProjectFile = readProjectFile(source);
-			if (reader instanceof MicroProjectXlsxReader xlsxReader) {
-				byte[] embeddedMspdiXml = xlsxReader.consumeEmbeddedMspdiXml();
+			mpxProjectFile = readProjectFile(prepareProjectStream(new ByteArrayInputStream(data)));
+			state.setMpxProjectFile(mpxProjectFile);
+		}
+	}
+
+	private void parseWorkbook(byte[] data) throws Exception {
+		MicroProjectXlsxReader workbookReader = new MicroProjectXlsxReader();
+		switch (workbookReader.readForImport(data)) {
+			case MicroProjectXlsxReader.NativeWorkbook nativeWorkbook -> nativeProject = nativeWorkbook.project();
+			case MicroProjectXlsxReader.ConvertedWorkbook converted -> {
+				byte[] embeddedMspdiXml = converted.embeddedMspdiXml();
 				if (embeddedMspdiXml != null)
 					rawProjectBoundary = MspdiProjectBoundary.declarations(
 						MspdiProjectBoundary.parseSecureDocument(embeddedMspdiXml));
+				reader = workbookReader;
+				mpxProjectFile = converted.projectFile();
+				state.setMpxProjectFile(mpxProjectFile);
 			}
-			state.setMpxProjectFile(mpxProjectFile);
-		} finally {
-			if (in!=null)
-				in.close();
-		}	
+		}
 	}
 
 	private static void validateMpxProjectHeader(byte[] data) throws org.mpxj.MPXJException {
@@ -291,7 +288,9 @@ public class MspImporter {
 		importWarnings.clear();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		mpxProjectFile = null;
+		nativeProject = null;
 		reader = null;
+		state.setMpxProjectFile(null);
 		earliestTaskStart = -1L;
 		mpxRootTask = null;
 		state.setMspdi(false);
@@ -347,8 +346,6 @@ public class MspImporter {
 			return new MPXReader();
 		if (extension.equals("planner"))
 			return new PlannerReader();
-		if (extension.equals("xlsx"))
-			return new MicroProjectXlsxReader();
 		throw new IllegalArgumentException("Unsupported import extension: " + extension);
 	}
 
@@ -789,23 +786,11 @@ public class MspImporter {
 		return value == null || value.isBlank() ? null : Long.valueOf(parseMspdiWallTime(value));
 	}
 
-	private String normalizeExtension(String extension, InputStream in) throws Exception {
-		if (!"xlsx".equals(extension) || !in.markSupported()) {
-			return extension;
-		}
-		in.mark(256);
-		byte[] header = new byte[256];
-		int read = in.read(header);
-		in.reset();
-		if (read <= 0) {
-			return extension;
-		}
-		String prefix = new String(header, 0, read, StandardCharsets.UTF_8).trim();
-		if (prefix.startsWith("<?xml") || prefix.startsWith("<Project")) {
-			return "xml"; //$NON-NLS-1$
-		}
-		return extension;
+	private static boolean hasMspdiPrefix(byte[] data) {
+		String prefix = new String(data, 0, Math.min(data.length, 256), StandardCharsets.UTF_8).trim();
+		return prefix.startsWith("<?xml") || prefix.startsWith("<Project");
 	}
+
 	protected void parseProject(String fileName) throws Exception {
 		fileName=fileName.trim();
 		String extension = FileHelper.getFileExtension(fileName, "xml"); //$NON-NLS-1$

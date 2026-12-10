@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import com.microproject.undo.EditSupport;
@@ -41,6 +42,7 @@ import com.microproject.undo.EditSupport;
 import com.microproject.association.Association;
 import com.microproject.association.AssociationList;
 import com.microproject.configuration.Settings;
+import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.i18n.Messages;
 import com.microproject.node.Node;
@@ -51,6 +53,7 @@ import com.microproject.schedule.SchedulingType;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskSnapshot;
 import com.microproject.undo.AssignmentCreationEdit;
 import com.microproject.undo.AssignmentDeletionEdit;
@@ -175,7 +178,159 @@ public class AssignmentService {
 	 */
 	public List<Assignment> replaceAssignment(Assignment source,
 			Collection<? extends Resource> replacementResources, Object eventSource, boolean undo) {
-		return replaceAssignment(source, replacementResources, eventSource, undo, false, null);
+		if (source == null) throw new IllegalArgumentException("A replacement requires a normal-task assignment");
+		return replaceAssignments(List.of(source), replacementResources, eventSource, undo);
+	}
+
+	/** Indicates an ordinary replacement could not preserve the work and scheduling information. */
+	public static final class ReplacementCannotPreserveException extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+		ReplacementCannotPreserveException(String message) { super(message); }
+	}
+
+	/** Checks the whole selection before the dialog acquires any collaboration locks. */
+	public boolean canReplaceAssignments(Collection<? extends Assignment> sources,
+			Collection<? extends Resource> replacements) {
+		if (sources.isEmpty()) return false;
+		if (!(sources.iterator().next().getTask() instanceof NormalTask first))
+			throw new IllegalArgumentException("A replacement requires a normal-task assignment");
+		return !prepareOrdinaryReplacements(first.getProject(), sources, replacements).isEmpty();
+	}
+
+	/** Applies the selected tasks' ordinary Replace as one transaction, or leaves them all unchanged. */
+	public List<Assignment> replaceAssignments(Collection<? extends Assignment> sources,
+			Collection<? extends Resource> replacementResources, Object eventSource, boolean undo) {
+		if (sources.isEmpty()) return List.of();
+		if (!(sources.iterator().next().getTask() instanceof NormalTask first))
+			throw new IllegalArgumentException("A replacement requires a normal-task assignment");
+		Project project = first.getProject();
+		ResourcePool pool = project.getResourcePool();
+		if (project.isSharedResourcePoolUnresolved()) return List.of();
+		var initialPlans = prepareOrdinaryReplacements(project, sources, replacementResources);
+		if (initialPlans.isEmpty()) return List.of();
+		// Limit the authorized selection to the plans the lock request covers.
+		var selected = initialPlans.stream().map(OrdinaryAssignmentReplacement::source).toList();
+		var committed = new LinkedHashMap<NormalTask, List<Assignment>>();
+		Supplier<List<Assignment>> edit = () -> runOrdinaryReplacement(project, pool, selected, replacementResources,
+			eventSource, undo, committed);
+		var session = project.getCollaborationSession();
+		if (session == null) return edit.get();
+
+		try {
+			var tasks = initialPlans.stream().map(OrdinaryAssignmentReplacement::task).toList();
+			return session.runWithTaskEditLocks(tasks, edit, task ->
+				committed.getOrDefault(task, List.of()).stream()
+					.anyMatch(assignment -> ((NormalTask) task).findAssignment(assignment.getResource()) == assignment));
+		} catch (CollaborationLockUnavailableException unavailable) {
+			throw new ReplacementCannotPreserveException(Messages.getString("Message.replaceCollaborationLockBusy"));
+		}
+	}
+
+	private List<Assignment> runOrdinaryReplacement(Project project, ResourcePool pool, List<Assignment> selected,
+			Collection<? extends Resource> replacementResources, Object eventSource, boolean undo,
+			Map<NormalTask, List<Assignment>> committed) {
+		List<Object> refresh = resourceRefreshObjects(replacementResources);
+		for (Assignment source : selected) refresh.add(source.getResource());
+		return project.runAtomicModelCommand(markApplied -> {
+			var plans = prepareOrdinaryReplacements(project, selected, replacementResources);
+			var tasks = plans.stream().map(OrdinaryAssignmentReplacement::task).toList();
+			return Task.withStagedAssignmentDirtyMarks(tasks, () -> {
+				var created = applyOrdinaryReplacements(project, pool, tasks, plans, eventSource, undo, markApplied);
+				// Exact identities, recorded after model validation but before observer publication.
+				for (Assignment assignment : created)
+					committed.computeIfAbsent((NormalTask) assignment.getTask(), ignored -> new ArrayList<>()).add(assignment);
+				return created;
+			});
+		}, answer -> !answer.isEmpty(), answer -> answer,
+			List.of(new Project.AdditionalObjectEventManager(pool.getObjectEventManager(), pool, pool, refresh)));
+	}
+
+	private List<OrdinaryAssignmentReplacement> prepareOrdinaryReplacements(Project project,
+			Collection<? extends Assignment> sources, Collection<? extends Resource> replacements) {
+		List<OrdinaryAssignmentReplacement> plans = new ArrayList<>();
+		Set<NormalTask> tasks = new LinkedHashSet<>();
+		for (Assignment source : sources) {
+			if (!(source.getTask() instanceof NormalTask task) || task.getProject() != project)
+				throw new IllegalArgumentException("Replace accepts one project at a time");
+			if (!task.isAssignable()) continue;
+			if (task.findAssignment(source.getResource()) != source)
+				throw new IllegalArgumentException("The source assignment is no longer attached to its task");
+			var targets = replacementResourcesFor(source, replacements, false);
+			var plan = OrdinaryAssignmentReplacement.prepare(source, targets);
+			if (plan == null) continue;
+			if (!tasks.add(task)) throw new IllegalArgumentException("Replace accepts one source per task");
+			plans.add(plan);
+		}
+		return plans;
+	}
+
+	private List<Assignment> applyOrdinaryReplacements(Project project, ResourcePool pool, List<NormalTask> tasks,
+			List<OrdinaryAssignmentReplacement> plans, Object eventSource, boolean undo, Runnable markApplied) {
+		if (plans.isEmpty()) return List.of();
+		AssignmentModelState before = AssignmentModelState.capture(tasks);
+		Map<Assignment, Object> details = new LinkedHashMap<>();
+		for (var plan : plans) {
+			details.put(plan.source(), plan.source().backupDetail());
+			for (var peer : plan.peers()) details.put(peer.assignment(), peer.detail());
+		}
+		List<Assignment> result = new ArrayList<>();
+		BatchUpdate batch = new BatchUpdate();
+		try {
+			try {
+				batch.beginIfNeeded(plans.getFirst().task(), tasks, pool, this, undo, false);
+				if (undo) batch.postAssignmentDetailBefore(details);
+				markApplied.run();
+				for (var plan : plans) {
+					var task = plan.task();
+					var source = plan.source();
+					if (plan.effortDriven()) task.setEffortDriven(false);
+					try {
+						if (plan.actualWork() > 0L) source.retainOnlyRecordedWorkForResourceMove();
+						else if (!source.isDefault()) removeInternal(source, true, eventSource, new NodeUndoInfo(undo));
+						for (var allocation : plan.allocations()) {
+							Assignment replacement = newAssignment(task, allocation.resource(), allocation.units(), 0L,
+								eventSource, new NodeUndoInfo(undo));
+							if (replacement == null) throw OrdinaryAssignmentReplacement.cannotPreserve();
+							allocation.apply(replacement);
+							result.add(replacement);
+						}
+						for (var peer : plan.peers()) peer.assignment().restoreDetail(peer.detail());
+					} finally {
+						if (plan.effortDriven()) task.setEffortDriven(true);
+					}
+				}
+				if (undo) {
+					List<Assignment> all = new ArrayList<>(details.keySet());
+					all.addAll(result);
+					batch.queueAssignmentDetailAfter(all);
+				}
+			} finally {
+				batch.endIfNeeded();
+			}
+			project.recalculate();
+			for (var plan : plans) plan.verify();
+		} catch (RuntimeException | Error failure) {
+			try {
+				// Generic assignment snapshots restore the graph but do not own these task switches.
+				// Restore the scheduling policy before reattaching and recalculating the old graph.
+				for (var plan : plans) {
+					NormalTask task = plan.task();
+					task.setSchedulingType(plan.schedulingType());
+					task.setEffortDriven(plan.effortDriven());
+					task.setIgnoreResourceCalendar(plan.ignoreResourceCalendar());
+				}
+				before.restore(failure);
+				try {
+					project.recalculate();
+				} finally {
+					before.restoreAssignmentDirtyFlags();
+				}
+			} catch (RuntimeException | Error rollbackFailure) {
+				if (rollbackFailure != failure) failure.addSuppressed(rollbackFailure);
+			}
+			throw failure;
+		}
+		return List.copyOf(result);
 	}
 
 	/**
@@ -614,6 +769,10 @@ public class AssignmentService {
 				}
 			}
 			return state;
+		}
+
+		void restoreAssignmentDirtyFlags() {
+			assignmentDetails.forEach((assignment, saved) -> assignment.restoreDirtyAfterRollback(saved.dirty()));
 		}
 
 		void restore(Throwable failure) {
@@ -1090,7 +1249,7 @@ public class AssignmentService {
 		};
 		if (project == null || !published)
 			return compensatingOperation.apply(() -> {});
-		return project.runAtomicModelCommand(compensatingOperation::apply, changed, resultWhenFactsExist, participants);
+		return project.runAtomicAssignmentGraphCommand(compensatingOperation::apply, changed, resultWhenFactsExist, participants);
 	}
 
 	private void publishSilentAssignmentRefresh(Project project, NormalTask task, ResourcePool pool, Resource resource) {

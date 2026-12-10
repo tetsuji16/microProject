@@ -366,10 +366,7 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 
 	private long calcForwardDependencyBoundary(long begin, long end, boolean hasDuration,
 		DependencyType.Kind kind, long lead) {
-		long predecessorAnchor = switch (kind) {
-			case FS, FF -> end;
-			case SS, SF -> begin;
-		};
+		long predecessorAnchor = kind.predecessorUsesFinish() ? end : begin;
 		// FF keeps a 17:00 finish boundary (`useSooner`); later normalization rolls it to next-day 08:00.
 		boolean useSooner = !hasDuration || (kind == DependencyType.Kind.FF && !Duration.isElapsed(lead));
 		if (kind == DependencyType.Kind.SF && hasDuration && !Duration.isElapsed(lead)) {
@@ -396,10 +393,9 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 			return earlyDate;
 		DependencyType.Kind kind = getDependencyKind();
 		long lead = getLeadValue();
-		boolean finishLink = kind == DependencyType.Kind.FF || kind == DependencyType.Kind.SF;
 		long t = 0;
 		long requiredDate = calcForwardDependencyBoundary(begin, end, hasDuration, kind, lead);
-		if (finishLink) {
+		if (kind.successorUsesFinish()) {
 			Task successorTask = (Task) successor;
 			long successorDurationMillis = Duration.millis(successorTask.getDurationMillis());
 			t = ((ScheduleWindow) successor).calcOffsetFrom(requiredDate, requiredDate, false, false,
@@ -517,6 +513,12 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 			setPredecessor((HasDependencies) newOne);
 		else
 			setSuccessor((HasDependencies) newOne);
+	}
+
+	/** Whether this stored link participates in scheduling; this does not mutate or revalidate the graph. */
+	public final boolean isEffectiveForScheduling() {
+		return !disabled && predecessor instanceof Task from && successor instanceof Task to
+			&& !from.isInactiveTask() && !to.isInactiveTask();
 	}
 
 	public final boolean isDisabled() {

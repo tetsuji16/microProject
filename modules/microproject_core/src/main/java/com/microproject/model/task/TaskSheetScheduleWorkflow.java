@@ -131,26 +131,39 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	private static void applyTaskPercentComplete(NormalTask task, double enteredPercent) {
+		if (TaskProgressService.usesAuthoredPercent(task)) {
+			task.setAuthoredPercentComplete(Math.max(0D, Math.min(1D, enteredPercent)));
+			return;
+		}
+		// The special, protected and summary task-sheet behavior is outside this leaf command.
 		task.setPercentComplete(enteredPercent);
 		if (!task.isWbsParent())
 			task.setImportedPercentComplete(enteredPercent);
 	}
 
-	private static ActualProgress actualProgress(NormalTask task) {
+	/** Only explicit Task Sheet input may repair equal display-only progress. */
+	public static boolean needsTaskPercentRepair(Object task, String fieldId, FieldContext context, Object value) {
+		return FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
+			&& PERCENT_COMPLETE_FIELD_ID.equals(fieldId) && task instanceof NormalTask normal
+			&& value instanceof Number percent && TaskProgressService.usesAuthoredPercent(normal)
+			&& TaskProgressService.needsAuthoredPercentRepair(normal, percent.doubleValue());
+	}
+
+	public static ActualProgress actualProgress(NormalTask task) {
 		List<AssignmentProgress> assignments = new ArrayList<>();
 		for (var association : task.getAssignments()) {
 			Assignment assignment = (Assignment) association;
 			assignments.add(new AssignmentProgress(assignment, assignment.getActualStart(),
 				assignment.getStop(), assignment.getActualWork(null), assignment.getPercentComplete()));
 		}
-		return new ActualProgress(task.getActualStart(), task.getActualFinish(),
-			task.getActualDuration(), task.getActualWork(null), assignments);
+		return new ActualProgress(task.getPercentComplete(), task.getActualStart(), task.getActualFinish(),
+			task.getStop(), task.getActualDuration(), task.getActualWork(null), List.copyOf(assignments));
 	}
 
-	private record ActualProgress(long start, long finish, long duration, long work,
+	public record ActualProgress(double fraction, long start, long finish, long stop, long duration, long work,
 			List<AssignmentProgress> assignments) { }
 
-	private record AssignmentProgress(Assignment assignment, long start, long stop, long work,
+	public record AssignmentProgress(Assignment assignment, long start, long stop, long work,
 			double fraction) { }
 
 	private static Long getTaskDisplayValue(Task task, String fieldId) {

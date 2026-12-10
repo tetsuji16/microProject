@@ -18,7 +18,6 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.Window;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.prefs.Preferences;
 
@@ -39,6 +38,7 @@ import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.user.DefaultUser;
 import com.microproject.util.Environment;
@@ -68,12 +68,11 @@ class NewProjectManagerGuiAcceptanceTest {
 			Environment.setClientSide(true);
 			Environment.setPlugin(false);
 			RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+			managers[0] = StandaloneDesktopTestSupport.start(
+				() -> windows[0] = new MainRibbonFrame("File New manager acceptance", null));
 			SwingUtilities.invokeAndWait(() -> {
-				MainRibbonFrame window = new MainRibbonFrame("File New manager acceptance", null);
-				windows[0] = window;
-				GraphicManager manager = new ApplicationStartupFactory(new HashMap<>()).instanceFromNewSession(window, false);
-				managers[0] = manager;
-				window.setGraphicManager(manager);
+				MainRibbonFrame window = windows[0];
+				window.setGraphicManager(managers[0]);
 				window.setSize(1500, 750);
 				window.setLocation(15, 15);
 				window.setAlwaysOnTop(true);

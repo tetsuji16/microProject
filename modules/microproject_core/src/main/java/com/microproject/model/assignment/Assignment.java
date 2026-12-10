@@ -515,6 +515,29 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		adjustRemainingDuration(detail.calcRemainingDurationForTotalWork(millis), false);
 	}
 
+	boolean hasOrdinaryReplacementTimesheetHistory() {
+		return timesheetAssignment || lastTimesheetUpdate != 0L || getTimesheetAssignment() != null
+			|| timesheetStatus != TimesheetStatus.Kind.NO_DATA.code();
+	}
+
+	boolean isFlatOrdinaryReplacementSource() {
+		return isLabor() && isTemporal() && !hasImportedTimephasedWork()
+			&& getWorkContourTypeKind() == ContourTypes.Kind.FLAT
+			&& getLevelingSplitState() == null && getLevelingDelay() == 0L && detail.getOvertimeWork() == 0L;
+	}
+
+	/** Sets an explicit working window; neither task scheduling rules nor numeric UI setters participate. */
+	void applyOrdinaryReplacementAllocation(long start, long duration, double units) {
+		AssignmentDetail planned = newDetail();
+		planned.setUnits(units);
+		planned.setLevelingDelay(0L);
+		planned.setDelay(0L);
+		long delay = getEffectiveWorkCalendar().compare(start, getStart(), false);
+		if (delay < 0L) throw OrdinaryAssignmentReplacement.cannotPreserve();
+		planned.setDelay(delay);
+		planned.adjustRemainingDuration(duration);
+	}
+
 	boolean supportsPlannedWorkHandover() {
 		return isLabor() && !hasImportedTimephasedWork()
 			&& getWorkContourTypeKind() != ContourTypes.Kind.CONTOURED;

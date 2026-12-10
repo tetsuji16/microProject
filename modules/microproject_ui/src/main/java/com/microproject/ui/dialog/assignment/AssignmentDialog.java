@@ -55,6 +55,7 @@ import com.microproject.node.NodeList;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.NotAssignmentFilter;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.NormalTask;
@@ -250,17 +251,21 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 		if (replacementList == null || replacementList.isEmpty()) // cancelled or nothing chosen
 			return;
 		List<Resource> replacements = resourceSnapshot(replacementList);
-		executeAssignmentMutation("replace resource assignment", tasks -> {
-			for (NormalTask task : tasks) {
-				Assignment source = task.findAssignment(resource);
-				if (source != null)
-					AssignmentService.getInstance().replaceAssignment(source, replacements, this, true);
-			}
-		});
+		var tasks = selectedTaskSnapshot();
+		var sources = tasks.stream().map(task -> task.findAssignment(resource)).filter(java.util.Objects::nonNull).toList();
+		try {
+			var service = AssignmentService.getInstance();
+			if (!service.replaceAssignments(sources, replacements, this, true).isEmpty())
+				spreadSheetPane.updateTable();
+		} catch (CollaborationSession.TaskEditLockedException locked) {
+			Alert.warn(Messages.format("Message.replaceCollaborationLockedTask", locked.task().getName(), locked.owner()), this);
+		} catch (AssignmentService.ReplacementCannotPreserveException unsupported) {
+			Alert.warn(unsupported.getMessage(), this);
+		}
 	}
 
 	/**
-	 * The three assignment mutations share one selection snapshot and one
+	 * The Assign and Remove mutations share one selection snapshot and one
 	 * collaboration-lock boundary.  Showing the dialog remains lock-free;
 	 * locks are acquired only immediately before a model mutation.
 	 */

@@ -169,6 +169,45 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
+	private transient volatile GanttAnnotationState ganttAnnotationState;
+
+	/** The default and any legacy per-user workspace choice are not stored in MPO. */
+	public enum GanttAnnotation { RESOURCE_NAMES, TASK_NAME, HIDDEN }
+
+	/** Last native selection and the current explicit choice; null represents no choice. */
+	public record GanttAnnotationState(GanttAnnotation current, GanttAnnotation saved) {
+		private static final GanttAnnotationState ABSENT = new GanttAnnotationState(null, null);
+		public boolean pending() { return current != saved; }
+	}
+
+	public GanttAnnotationState getGanttAnnotationState() {
+		GanttAnnotationState state = ganttAnnotationState;
+		return state == null ? GanttAnnotationState.ABSENT : state;
+	}
+
+	/** This is a view setting, not an edit to the task model or its undo history. */
+	public void chooseGanttAnnotation(GanttAnnotation value) {
+		java.util.Objects.requireNonNull(value);
+		ProjectMutationState.coordinated(() -> {
+			GanttAnnotationState state = getGanttAnnotationState();
+			if (state.current() != value)
+				ganttAnnotationState = new GanttAnnotationState(value, state.saved());
+		});
+	}
+
+	public void restoreGanttAnnotation(GanttAnnotation value) {
+		ganttAnnotationState = value == null ? null : new GanttAnnotationState(value, value);
+	}
+
+	/** A newer UI choice during the write must remain pending, not be overwritten. */
+	public void acknowledgeGanttAnnotationSave(GanttAnnotationState capture, GanttAnnotation committed) {
+		ProjectMutationState.coordinated(() -> {
+			GanttAnnotationState live = getGanttAnnotationState();
+			GanttAnnotation current = live == capture ? committed : live.current();
+			ganttAnnotationState = current == null && committed == null
+				? null : new GanttAnnotationState(current, committed);
+		});
+	}
 	/** Per-category sheet text styles, persisted by MPO sidecar (not POD). */
 	private transient SheetTextStyles sheetTextStyles;
 	private String manager="";
@@ -322,10 +361,29 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true);
 	}
 
+	/** Internal assignment graph callbacks take their caller's dirtiness/Undo ownership. */
+	public <T, E extends Exception> T runAtomicAssignmentGraphCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult,
+			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers) throws E {
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null);
+	}
+
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure) throws E {
+		try (var ownDirty = Task.beginIndependentAssignmentDirtyCheckpoint(this)) {
+			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted,
+				additionalManagers, atomicFailure, ownDirty);
+		}
+	}
+
+	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult,
+			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure,
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty) throws E {
 		java.util.Objects.requireNonNull(operation, "operation");
 		java.util.Objects.requireNonNull(changedResult, "changedResult");
 		java.util.Objects.requireNonNull(resultWhenEventsWereEmitted, "resultWhenEventsWereEmitted");
@@ -353,11 +411,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			result = operation.apply(() -> applied[0] = true);
 		} catch (RuntimeException | Error failure) {
 			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure);
+			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			throw failure;
 		} catch (Exception failure) {
 			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure);
+			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
 			throw typedFailure;
 		}
@@ -370,10 +428,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
 		} catch (RuntimeException | Error failure) {
 			// The operation already ran; publish its facts and release the barrier.
-			finishModelCommandFailure(mutation, initialPendingEvents, true, failure);
+			finishModelCommandFailure(mutation, initialPendingEvents, true, failure, ownDirty);
 			throw failure;
 		}
 		pending = commitEventBatch(mutation, changed);
+		if (changed && ownDirty != null) ownDirty.markApplied();
 		publishEventBatch(pending);
 		return result;
 	}
@@ -450,13 +509,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	private void finishModelCommandFailure(ProjectMutationState.Scope mutation, int initialPendingEvents,
-			boolean applied, Throwable failure) {
+			boolean applied, Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
 		try {
 			boolean hasFacts = pendingEventCount() > initialPendingEvents;
 			if (applied && !hasFacts)
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
 			if (applied || hasFacts) {
 				PendingEventBatch pending = commitEventBatch(mutation, true);
+				if (ownDirty != null) ownDirty.markApplied();
 				try {
 					publishEventBatch(pending);
 				} catch (Throwable publicationFailure) {
@@ -2895,6 +2955,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	final long getDirtyPublicationRevision() {
 		return dirtyPublicationRevision;
+	}
+
+	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
+	final void markGroupDirtyAfterAssignmentValidation() {
+		boolean wasDirty = isGroupDirty;
+		isGroupDirty = true;
+		long revision = DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
+		if (!wasDirty) ProjectMutationState.publishAfterAllScopes(() -> {
+			if (revision == dirtyPublicationRevision && isGroupDirty)
+				fireGroupDirtyChanged(this, false);
+		});
 	}
 
 	public final void setGroupDirty(boolean isGroupDirty) {

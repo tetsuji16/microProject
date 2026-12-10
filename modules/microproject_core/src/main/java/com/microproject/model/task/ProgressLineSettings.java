@@ -32,13 +32,21 @@ public record ProgressLineSettings(
 		ReferenceDate referenceDate,
 		boolean showRecurringLines,
 		int recurringInterval,
-		IntervalUnit recurringIntervalUnit) implements Serializable {
+		IntervalUnit recurringIntervalUnit,
+		ResumeMode resumeMode) implements Serializable {
 	private static final long serialVersionUID = 1L;
 	public static final int MAX_RECURRING_INTERVAL = 3650;
+
+	public ProgressLineSettings(boolean showCurrentLine, ReferenceDate referenceDate, boolean showRecurringLines,
+			int recurringInterval, IntervalUnit recurringIntervalUnit) {
+		this(showCurrentLine, referenceDate, showRecurringLines, recurringInterval, recurringIntervalUnit, null);
+	}
 
 	public ProgressLineSettings {
 		Objects.requireNonNull(referenceDate, "referenceDate");
 		Objects.requireNonNull(recurringIntervalUnit, "recurringIntervalUnit");
+		if (resumeMode != null && (showCurrentLine || showRecurringLines))
+			throw new IllegalArgumentException("resumeMode applies only while all progress lines are hidden");
 		if (recurringInterval < 1 || recurringInterval > MAX_RECURRING_INTERVAL)
 			throw new IllegalArgumentException("recurringInterval must be between 1 and " + MAX_RECURRING_INTERVAL);
 	}
@@ -47,6 +55,37 @@ public record ProgressLineSettings(
 		return new ProgressLineSettings(false, ReferenceDate.STATUS_DATE, false, 1, IntervalUnit.WEEK);
 	}
 
+	public boolean isVisible() {
+		return showCurrentLine || showRecurringLines;
+	}
+
+	/** The popup hides both kinds together and restores the exact combination later. */
+	public ProgressLineSettings withVisibility(boolean visible) {
+		if (visible == isVisible())
+			return this;
+		if (!visible)
+			return new ProgressLineSettings(false, referenceDate, false, recurringInterval, recurringIntervalUnit, visibleMode());
+		boolean reference = resumeMode != ResumeMode.RECURRING;
+		boolean recurring = resumeMode == ResumeMode.RECURRING || resumeMode == ResumeMode.BOTH;
+		return new ProgressLineSettings(reference, referenceDate, recurring, recurringInterval, recurringIntervalUnit);
+	}
+
+	/** The ribbon can hide both kinds while also editing their details. */
+	public ProgressLineSettings retainingVisibilityFrom(ProgressLineSettings previous) {
+		if (isVisible() || resumeMode != null)
+			return this;
+		ResumeMode previousMode = previous.isVisible() ? previous.visibleMode() : previous.resumeMode;
+		return previousMode == null ? this
+			: new ProgressLineSettings(false, referenceDate, false, recurringInterval, recurringIntervalUnit, previousMode);
+	}
+
+	private ResumeMode visibleMode() {
+		if (!showRecurringLines)
+			return ResumeMode.REFERENCE;
+		return showCurrentLine ? ResumeMode.BOTH : ResumeMode.RECURRING;
+	}
+
+	public enum ResumeMode { REFERENCE, RECURRING, BOTH }
 	public enum ReferenceDate { STATUS_DATE, CURRENT_DATE }
 	public enum IntervalUnit { DAY, WEEK, MONTH }
 }

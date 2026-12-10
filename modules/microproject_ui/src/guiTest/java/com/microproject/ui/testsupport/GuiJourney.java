@@ -66,6 +66,8 @@ public @interface GuiJourney {
 		HEADER_DOUBLE_CLICK,
 		/** Opening a modal dialog and closing it with OK or Cancel. */
 		DIALOG,
+		/** Mouse focus return from a nested modal into its modeless owner, then keyboard dismissal. */
+		NESTED_MODAL_OWNER_HANDOFF,
 		/** Native or Swing file chooser for open and save. */
 		FILE_CHOOSER,
 		/** Window shell operations such as caption drag and close. */

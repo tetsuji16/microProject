@@ -49,6 +49,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -854,6 +855,62 @@ public class CollaborationSession {
 		} finally {
 			acquisitionBatchToken.remove();
 			releaseOperationGate(token);
+		}
+	}
+
+	/** A scoped edit refused by another collaborator's task lease. */
+	public static final class TaskEditLockedException extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+		private final Task task;
+		private final String owner;
+
+		private TaskEditLockedException(Task task, String owner) {
+			super("Task is locked by " + owner);
+			this.task = task;
+			this.owner = owner;
+		}
+
+		public Task task() { return task; }
+		public String owner() { return owner; }
+	}
+
+	/**
+	 * Acquires one selection's edit leases and compensates only leases newly obtained for
+	 * tasks that did not commit. Existing owned leases and committed edits remain held.
+	 */
+	public <T> T runWithTaskEditLocks(Iterable<? extends Task> tasks, Supplier<T> edit,
+			Predicate<Task> hasAppliedTaskEdit) {
+		Objects.requireNonNull(tasks, "tasks");
+		Objects.requireNonNull(edit, "edit");
+		Objects.requireNonNull(hasAppliedTaskEdit, "hasAppliedTaskEdit");
+		Object token = acquireOperationGate();
+		acquisitionBatchToken.set(token);
+		Map<Long, Long> newlyAcquired = new LinkedHashMap<>();
+		Map<Long, Task> borrowed = new LinkedHashMap<>();
+		boolean allAcquired = false;
+		try {
+			for (Task task : tasks) {
+				if (task == null || borrowed.containsKey(task.getUniqueId())) continue;
+				var outcome = acquireTaskLock(task);
+				if (!outcome.acquired) throw new TaskEditLockedException(task, describeLockOwner(task));
+				if (outcome.newlyAcquired) {
+					newlyAcquired.put(task.getUniqueId(), outcome.generation);
+					borrowed.put(task.getUniqueId(), task);
+				}
+			}
+			allAcquired = true;
+			return edit.get();
+		} finally {
+			try {
+				if (allAcquired) {
+					// Inspect model state, not the exception type: an observer can throw after commit.
+					newlyAcquired.keySet().removeIf(taskId -> hasAppliedTaskEdit.test(borrowed.get(taskId)));
+				}
+				releaseNewlyAcquiredLocks(newlyAcquired);
+			} finally {
+				acquisitionBatchToken.remove();
+				releaseOperationGate(token);
+			}
 		}
 	}
 

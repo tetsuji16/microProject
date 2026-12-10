@@ -280,10 +280,19 @@ final class MpoManifest {
 		catch (Exception exception) { throw new IOException("Invalid meta.xml", exception); }
 	}
 	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline, Project project) {
-		com.microproject.model.task.ProgressLineSettings progress = project == null ? null : project.getProgressLineSettings();
+		return settingsXml(settings, baseline, project == null ? null : project.getProgressLineSettings(),
+			project == null ? null : project.getGanttAnnotationState().current());
+	}
+
+	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline,
+			com.microproject.model.task.ProgressLineSettings progress, Project.GanttAnnotation annotation) {
 		return MpoXml.document(writer -> {
 			writer.writeStartElement("settings");
 			writer.writeAttribute("schemaVersion", "1");
+			if (annotation != null) {
+				writer.writeEmptyElement("ganttAnnotation");
+				MpoXml.attribute(writer, "value", annotation);
+			}
 			if (progress != null) {
 				writer.writeEmptyElement("progressLines");
 				MpoXml.attribute(writer, "showCurrentLine", progress.showCurrentLine());
@@ -291,6 +300,8 @@ final class MpoManifest {
 				MpoXml.attribute(writer, "showRecurringLines", progress.showRecurringLines());
 				MpoXml.attribute(writer, "recurringInterval", progress.recurringInterval());
 				MpoXml.attribute(writer, "recurringIntervalUnit", progress.recurringIntervalUnit());
+				if (progress.resumeMode() != null)
+					MpoXml.attribute(writer, "resumeMode", progress.resumeMode());
 			}
 			if (settings != null) {
 				writer.writeStartElement("ccpm");
@@ -352,11 +363,37 @@ final class MpoManifest {
 		target.setLevelManuallyScheduledTasks(settings.isLevelManuallyScheduledTasks());
 		target.setSensitivity(settings.getSensitivity());
 	}
+	private static org.w3c.dom.Element settingsRoot(byte[] xmlBytes)
+			throws IOException, javax.xml.parsers.ParserConfigurationException, org.xml.sax.SAXException {
+		var root = MpoFileImporter.secureDocumentBuilderFactory().newDocumentBuilder()
+			.parse(new ByteArrayInputStream(xmlBytes)).getDocumentElement();
+		if (!"settings".equals(root.getTagName()) || !"1".equals(root.getAttribute("schemaVersion")))
+			throw new IOException("Unsupported settings.xml schemaVersion");
+		return root;
+	}
+
+	static Project.GanttAnnotation readGanttAnnotation(byte[] xmlBytes) throws IOException {
+		if (xmlBytes == null) return null;
+		try {
+			return ganttAnnotation(settingsRoot(xmlBytes));
+		} catch (Exception exception) {
+			throw new IOException("Invalid settings.xml", exception);
+		}
+	}
+
+	private static Project.GanttAnnotation ganttAnnotation(org.w3c.dom.Element root) throws IOException {
+		var nodes = root.getElementsByTagName("ganttAnnotation");
+		if (nodes.getLength() > 1) throw new IOException("Duplicate ganttAnnotation setting");
+		if (nodes.getLength() == 0) return null;
+		var annotation = (org.w3c.dom.Element) nodes.item(0);
+		if (annotation.getParentNode() != root) throw new IOException("Invalid ganttAnnotation parent");
+		return Project.GanttAnnotation.valueOf(MpoFileImporter.requiredAttribute(annotation, "value"));
+	}
+
 	static void restoreSettings(Project project, byte[] xmlBytes) throws IOException {
 		try {
-			javax.xml.parsers.DocumentBuilderFactory factory = MpoFileImporter.secureDocumentBuilderFactory();
-			org.w3c.dom.Element root = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes)).getDocumentElement();
-			if (!"settings".equals(root.getTagName()) || !"1".equals(root.getAttribute("schemaVersion"))) throw new IOException("Unsupported settings.xml schemaVersion");
+			org.w3c.dom.Element root = settingsRoot(xmlBytes);
+			project.restoreGanttAnnotation(ganttAnnotation(root));
 			org.w3c.dom.NodeList progressNodes = root.getElementsByTagName("progressLines");
 			if (progressNodes.getLength() > 1) throw new IOException("Duplicate progressLines setting");
 			if (progressNodes.getLength() == 1) {
@@ -366,7 +403,10 @@ final class MpoManifest {
 					com.microproject.model.task.ProgressLineSettings.ReferenceDate.valueOf(MpoFileImporter.requiredAttribute(progress, "referenceDate")),
 					Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showRecurringLines")),
 					Integer.parseInt(MpoFileImporter.requiredAttribute(progress, "recurringInterval")),
-					com.microproject.model.task.ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit"))));
+					com.microproject.model.task.ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit")),
+					progress.hasAttribute("resumeMode")
+						? com.microproject.model.task.ProgressLineSettings.ResumeMode.valueOf(progress.getAttribute("resumeMode"))
+						: null));
 			}
 			org.w3c.dom.NodeList nodes = root.getElementsByTagName("ccpm");
 			if (nodes.getLength() == 0) return;
