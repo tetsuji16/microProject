@@ -264,9 +264,11 @@ public class MspImporter {
 			case MicroProjectXlsxReader.NativeWorkbook nativeWorkbook -> nativeProject = nativeWorkbook.project();
 			case MicroProjectXlsxReader.ConvertedWorkbook converted -> {
 				byte[] embeddedMspdiXml = converted.embeddedMspdiXml();
-				if (embeddedMspdiXml != null)
-					rawProjectBoundary = MspdiProjectBoundary.declarations(
-						MspdiProjectBoundary.parseSecureDocument(embeddedMspdiXml));
+				if (embeddedMspdiXml != null) {
+					// The fallback sheet is an interchange document, not a native XLSX snapshot.
+					applyRawMspdiData(embeddedMspdiXml);
+					state.setMspdi(true);
+				}
 				reader = workbookReader;
 				mpxProjectFile = converted.projectFile();
 				state.setMpxProjectFile(mpxProjectFile);
