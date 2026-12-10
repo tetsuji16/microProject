@@ -486,9 +486,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 	 * {@code GlobalPreferences.applyFormatPreferences()}, so the preview matches the runtime.
 	 */
 	static String osDatePattern(boolean withTime) {
-		java.text.DateFormat format = withTime
-			? com.microproject.util.DateTime.utcDateFormatInstance()
-			: com.microproject.util.DateTime.utcShortDateFormatInstance();
+		java.text.DateFormat format = GlobalPreferences.dateDisplayFormat(withTime, "");
 		return format instanceof java.text.SimpleDateFormat simple ? simple.toPattern() : "";
 	}
 

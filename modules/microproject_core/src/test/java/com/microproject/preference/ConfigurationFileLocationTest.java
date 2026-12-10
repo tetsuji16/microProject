@@ -4,6 +4,7 @@ package com.microproject.preference;
 import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,6 +30,19 @@ class ConfigurationFileLocationTest {
 		Files.writeString(legacy, "memory=512");
 		assertEquals(legacy.toFile(), ConfigurationFile.findConfigurationFile(home.toFile(), "run.conf"));
 		assertNull(ConfigurationFile.findConfigurationFile(home.toFile(), "missing.conf"));
+	}
+
+	@Test void systemDefaultAndLanguageOnlyResolveAgainstTheOriginalProcessLocale() {
+		for (String stored : new String[] { null, "", "default", "default_JP", "default-US" }) {
+			assertEquals("default", ConfigurationFile.canonicalLocaleChoice(stored));
+			assertEquals(Locale.US, ConfigurationFile.resolveLocale(stored, Locale.US));
+			assertEquals(Locale.JAPAN, ConfigurationFile.resolveLocale(stored, Locale.JAPAN));
+		}
+		assertEquals(Locale.of("ja", "US"), ConfigurationFile.resolveLocale("ja", Locale.US));
+		assertEquals(Locale.of("en", "JP"), ConfigurationFile.resolveLocale("en", Locale.JAPAN));
+		assertEquals(Locale.JAPAN, ConfigurationFile.resolveLocale("ja_JP", Locale.US));
+		assertEquals(Locale.of("en", "US", "POSIX"),
+			ConfigurationFile.resolveLocale("en_US_POSIX", Locale.JAPAN));
 	}
 
 	@Test void localeCodesParseWithoutReplacingTheCachedLocale() {

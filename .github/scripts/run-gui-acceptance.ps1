@@ -267,7 +267,75 @@ namespace MicroProject {
   }
 }
 
-function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds) {
+function Assert-ExactGuiTestEvidence([string]$label, [System.IO.FileInfo[]]$resultFiles,
+    [string[]]$requiredTests, [datetime]$notBeforeUtc = [datetime]::MinValue) {
+  $remaining = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach ($selector in $requiredTests) {
+    if ($selector -cnotmatch '\A(?:[A-Za-z_$][A-Za-z0-9_$]*\.){2,}[A-Za-z_$][A-Za-z0-9_$]*\z' -or
+        -not $remaining.Add($selector)) {
+      throw "GUI gate received an invalid or repeated named test '$selector' in $label."
+    }
+  }
+  if ($remaining.Count -eq 0) {
+    throw "GUI gate expected at least one named test in $label."
+  }
+  $seenClasses = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $freshnessFloor = $notBeforeUtc.ToUniversalTime()
+  foreach ($resultFile in $resultFiles) {
+    $resultFile.Refresh()
+    if ($resultFile.LastWriteTimeUtc -lt $freshnessFloor) {
+      throw "GUI gate found a stale JUnit report in ${label}: $($resultFile.Name)."
+    }
+    [xml]$report = Get-Content -LiteralPath $resultFile.FullName -Raw
+    $suite = $report.DocumentElement
+    $cases = @($report.SelectNodes("//*[local-name()='testcase']"))
+    if ($suite.PSBase.Name -cne 'testsuite' -or $suite.PSBase.NamespaceURI -cne '' -or
+        @($report.SelectNodes("//*[local-name()='testsuite']")).Count -ne 1 -or
+        $cases.Count -lt 1 -or $suite.GetAttribute('tests') -cne ([string]$cases.Count) -or
+        $suite.GetAttribute('failures') -cne '0' -or $suite.GetAttribute('errors') -cne '0' -or
+        $suite.GetAttribute('skipped') -cne '0' -or
+        $null -ne $report.SelectSingleNode("//*[local-name()='skipped' or local-name()='failure' or local-name()='error']")) {
+      throw "GUI gate did not report passing tests without failures, errors or skips in ${label}: $($resultFile.Name)."
+    }
+    if ($notBeforeUtc -ne [datetime]::MinValue) {
+      # An old result copied to a new file has a fresh modification time but
+      # still carries the previous Gradle JVM start timestamp in its XML.
+      $stamp = [datetimeoffset]::MinValue
+      $stampText = $suite.GetAttribute('timestamp')
+      if ($stampText -cnotmatch 'Z\z' -or
+          -not [datetimeoffset]::TryParse($stampText, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$stamp) -or
+          $stamp.UtcDateTime -lt $freshnessFloor) {
+        throw "GUI gate found a missing or stale JUnit suite timestamp in ${label}: $($resultFile.Name)."
+      }
+    }
+    # Gradle writes one suite per class. Each named class and its test methods
+    # must be accounted for exactly once, regardless of filesystem result order.
+    $testClass = $suite.GetAttribute('name')
+    if (-not $seenClasses.Add($testClass)) {
+      throw "GUI gate found more than one report for class $testClass in $label."
+    }
+    foreach ($testCase in $cases) {
+      $caseName = $testCase.GetAttribute('name')
+      # Gradle/JUnit can include the source parameter signature in the testcase name.
+      $methodMatch = [regex]::Match($caseName, '\A([A-Za-z_$][A-Za-z0-9_$]*)(?:\([^()]*\))?\z')
+      if ($testCase.PSBase.Name -cne 'testcase' -or $testCase.PSBase.NamespaceURI -cne '' -or
+          $testCase.PSBase.ParentNode -ne $suite -or $testCase.GetAttribute('classname') -cne $testClass -or
+          -not $methodMatch.Success) {
+        throw "GUI gate found malformed JUnit testcase evidence in ${label}: $testClass.$caseName."
+      }
+      $observed = "$testClass.$($methodMatch.Groups[1].Value)"
+      if (-not $remaining.Remove($observed)) {
+        throw "GUI gate found an unexpected or repeated testcase in ${label}: $observed."
+      }
+    }
+  }
+  if ($remaining.Count -ne 0) {
+    throw "GUI gate is missing the following passing test(s) in ${label}: $(@($remaining) -join ', ')."
+  }
+}
+
+function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
     Minimize-HostedRunnerConsole
@@ -285,6 +353,9 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   New-Item -ItemType Directory -Force -Path $testResults | Out-Null
   Get-ChildItem -LiteralPath $testResults -Filter '*.xml' -File -ErrorAction SilentlyContinue |
     Remove-Item -Force
+  # A fresh invocation and artifact directory are already required by Gradle.
+  # The named evidence check additionally rejects pre-invocation XML receipts.
+  $invocationStartedUtc = [datetime]::UtcNow
   $gradleArguments = @($arguments + "-PguiTestArtifactsDir=$guiArtifacts" + "-PguiTestContentionMarker=$contentionMarker")
   $gradleInvocation = @{
     WorkingDirectory = $PWD.Path
@@ -371,6 +442,14 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($testCount -lt 1) {
     Save-GuiFailureScreenshot $label
     throw "GUI gate completed without running any tests: $label"
+  }
+  if ($requiredTests) {
+    try {
+      Assert-ExactGuiTestEvidence $label $resultFiles $requiredTests $invocationStartedUtc
+    } catch {
+      Save-GuiFailureScreenshot $label
+      throw
+    }
   }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
@@ -539,6 +618,24 @@ try {
   } catch {
     $gateFailures.Add($_.Exception.Message)
     throw "GUI acceptance Step 1/2 failed at 100%; Step 2 (locale/scale matrix) was not run: $($_.Exception.Message)"
+  }
+
+  if ($Suite -eq 'smoke') {
+    # Full discovery includes these journeys already. Keep the curated smoke
+    # as-is and select these methods once on the same Windows desktop.
+    $supplementalTests = @(
+      'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
+      'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
+      'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible'
+    )
+    Write-Host 'GUI acceptance additional smoke coverage: Gantt annotation and locale/format journeys (Japanese 100%).'
+    $supplementalArgs = @(
+      ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+      '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
+    )
+    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', $required) }
+    Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 
   if ($Suite -in @('full', 'visual')) {
