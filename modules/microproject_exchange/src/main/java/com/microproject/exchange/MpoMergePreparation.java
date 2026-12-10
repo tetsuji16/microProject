@@ -11,7 +11,7 @@ import com.microproject.model.task.Project;
 record MpoMergePreparation(java.util.List<OperationLog.Operation> replayOperations,
 		java.util.List<OperationLog.Operation> mergedOperations, java.util.Set<String> alreadyAppliedOperationIds,
 		java.util.Set<String> appliedOperationIds,
-		MpoExtensions extensions, MpoMergePlan plan) {
+		MpoExtensions extensions, MpoMergePlan plan, Project.GanttAnnotation ganttAnnotation) {
 	MpoMergePreparation {
 		replayOperations = java.util.List.copyOf(replayOperations);
 		mergedOperations = java.util.List.copyOf(mergedOperations);
