@@ -48,6 +48,7 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.exchange.serialize.MSPDISerializer;
 import com.microproject.exchange.serialize.Serializer;
 
 import org.mpxj.ProjectFile;
@@ -182,10 +183,10 @@ public class MicroProjectXlsxWriter implements ProjectWriter {
 	}
 
 	private String serializeMicroProjectXml(Project project) throws Exception {
+		// This sheet must be importable without either the XLSX native sheet or MPO sidecars.
 		ByteArrayOutputStream xml = new ByteArrayOutputStream();
-		ProjectFile projectFile = new com.microproject.exchange.serialize.MSPDISerializer().serializeProject(project);
-		new MSPDIWriter().write(projectFile, xml);
-		return xml.toString(StandardCharsets.UTF_8.name());
+		new MSPDISerializer().saveProjectOrThrow(project, xml);
+		return xml.toString(StandardCharsets.UTF_8);
 	}
 
 	private void writePayload(XSSFWorkbook workbook, String payload, String kind) {
