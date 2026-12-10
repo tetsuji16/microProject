@@ -513,7 +513,18 @@ public class MSPDISerializer {
 
 	/** Writes the legacy embedded XML. The native task extension stores unassigned Work. */
 	public void saveEmbeddedMpoProjectOrThrow(Project project, OutputStream out) throws Exception {
-		saveProjectOrThrow(project, out, false);
+	    saveProjectOrThrow(project, out, false);
+	}
+
+	/**
+	 * Serializes the project as embedded MSPDI XML (same normalization as MPO embedding).
+	 * This ensures timephased data, zero-work tasks, split assignments, material resources,
+	 * baseline costs, and marked milestone work are preserved identically to standalone MSPDI.
+	 */
+	public String serializeEmbeddedMspdiXml(Project project) throws Exception {
+	    ByteArrayOutputStream out = new ByteArrayOutputStream();
+	    saveEmbeddedMpoProjectOrThrow(project, out);
+	    return out.toString(java.nio.charset.StandardCharsets.UTF_8.name());
 	}
 
 	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {

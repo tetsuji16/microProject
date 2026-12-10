@@ -182,10 +182,7 @@ public class MicroProjectXlsxWriter implements ProjectWriter {
 	}
 
 	private String serializeMicroProjectXml(Project project) throws Exception {
-		ByteArrayOutputStream xml = new ByteArrayOutputStream();
-		ProjectFile projectFile = new com.microproject.exchange.serialize.MSPDISerializer().serializeProject(project);
-		new MSPDIWriter().write(projectFile, xml);
-		return xml.toString(StandardCharsets.UTF_8.name());
+	    return new com.microproject.exchange.serialize.MSPDISerializer().serializeEmbeddedMspdiXml(project);
 	}
 
 	private void writePayload(XSSFWorkbook workbook, String payload, String kind) {
