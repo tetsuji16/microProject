@@ -627,9 +627,10 @@ try {
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
-      'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible'
+      'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon'
     )
-    Write-Host 'GUI acceptance additional smoke coverage: Gantt annotation and locale/format journeys (Japanese 100%).'
+    Write-Host 'GUI acceptance additional smoke coverage: Gantt annotation, locale/format, and legacy POD journeys (Japanese 100%).'
     $supplementalArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'

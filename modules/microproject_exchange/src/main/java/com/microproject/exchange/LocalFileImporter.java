@@ -26,9 +26,7 @@ package com.microproject.exchange;
 import com.microproject.persistence.PodFormatIdentifiers;
 import java.nio.charset.StandardCharsets;
 import com.microproject.persistence.FileImporter;
-import com.microproject.exchange.PodXmlRecovery;
 
-import java.io.BufferedInputStream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.io.BufferedOutputStream;
@@ -48,10 +46,8 @@ import com.microproject.job.JobRunnable;
 import com.microproject.model.task.Project;
 import com.microproject.persistence.data.DataUtil;
 import com.microproject.persistence.data.DocumentData;
-import com.microproject.session.LoadOptions;
 import com.microproject.session.LocalSession;
 import com.microproject.i18n.Messages;
-import com.microproject.util.Alert;
 import com.microproject.util.SafeFileReplace;
 import com.microproject.util.SafeObjectInput;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
@@ -62,7 +58,7 @@ import com.microproject.util.temporary.TemporaryCleanupQueue;
 public class LocalFileImporter extends FileImporter {
 	private static final Logger logger = Logger.getLogger(LocalFileImporter.class.getName());
 	public static final String VERSION="1.0.0"; //$NON-NLS-1$
-	private static final String XML_FILE_START="<?xml";
+	private Path verifiedFileReadPath;
 	/**
 	 *
 	 */
@@ -70,55 +66,52 @@ public class LocalFileImporter extends FileImporter {
 		super();
 	}
 	@Override
-	public void importFile() throws Exception {
-		File f = new File(getFileName());
-		FileInputStream fin = new FileInputStream(f);
-		Exception ex = null;
-		try {
-			DataUtil serializer = new DataUtil();
-			logger.info("Loading " + getFileName() + "..."); //$NON-NLS-1$ //$NON-NLS-2$
-			long t1 = System.currentTimeMillis();
-			var in = SafeObjectInput.create(fin);
-			Object obj = in.readObject();
-			if (obj instanceof String) obj = in.readObject(); //check version in the future
-			DocumentData projectData = (DocumentData) obj;
-			projectData.setMaster(true);
-			projectData.setLocal(true);
-			long t2 = System.currentTimeMillis();
-			logger.info("Loading...Done in " + (t2 - t1) + " ms"); //$NON-NLS-1$ //$NON-NLS-2$
-			logger.info("Deserializing..."); //$NON-NLS-1$
-			t1 = System.currentTimeMillis();
-			setProject(serializer.deserializeLocalDocument(projectData));
-			t2 = System.currentTimeMillis();
-			logger.info("Deserializing...Done in " + (t2 - t1) + " ms"); //$NON-NLS-1$ //$NON-NLS-2$
-		} catch (Exception e) {
-			ex = e;
-			project = null;
-			logger.log(Level.WARNING, "Failed to load serialized POD payload", e);
-		} finally {
-			try {
-				fin.close();
-			} catch (Exception e) {
-				logger.log(Level.WARNING, "Error during file import", e);
-			}
-		}
-		if (project == null) {
-			// Try XML recovery using the shared synchronous utility
-			logger.info("Trying to recover with XML..."); //$NON-NLS-1$
-			PodXmlRecovery.RecoveryResult result = PodXmlRecovery.recoverFromFile(f);
-			if (result.isSuccess()) {
-				setProject(result.getProject());
-				logger.info("Recovered with XML" + (result.wasPlainXml() ? " (plain XML)" : " (embedded XML)")); //$NON-NLS-1$ //$NON-NLS-2$
-			} else {
-				// unable to recover from xml
-				String errorMessageKey = isLegacyProjectDataFailure(ex)
-						? "Message.ImportOldFormatError" : "Message.ImportError";
-				Alert.error(Messages.getString(errorMessageKey));
-				if (ex != null) throw ex;
-				if (result.getCause() != null) throw result.getCause();
-			}
-		}
+	public void setVerifiedFileReadPath(Path path) {
+		verifiedFileReadPath = path;
 	}
+
+	@Override
+	public void importFile() throws Exception {
+		setProject(null);
+		Path source = verifiedFileReadPath == null ? Path.of(getFileName()) : verifiedFileReadPath;
+		Project nativeProject = null;
+		Exception nativeFailure = null;
+		try (InputStream file = new FileInputStream(source.toFile())) {
+			try (var input = SafeObjectInput.create(file)) {
+				Object object = input.readObject();
+				if (object instanceof String) // Known POD versions start with a version marker.
+					object = input.readObject();
+				DocumentData data = (DocumentData) object;
+				data.setMaster(true);
+				data.setLocal(true);
+				nativeProject = new DataUtil().deserializeLocalDocument(data);
+				if (nativeProject == null)
+					throw new IOException("Native POD import returned no project");
+			} catch (Exception failure) {
+				nativeFailure = failure;
+			}
+		}
+		if (nativeFailure == null) {
+			setProject(nativeProject);
+			return;
+		}
+
+		try {
+			Project recovered = PodXmlRecovery.recover(source, getFileName(), getProjectFactory());
+			if (recovered != null) {
+				setProject(recovered);
+				return;
+			}
+		} catch (Exception recoveryFailure) {
+			nativeFailure.addSuppressed(recoveryFailure);
+		}
+		// Callers own presentation and registration. Retain the historical legacy
+		// message for the desktop's one error and preserve its original cause.
+		if (isLegacyProjectDataFailure(nativeFailure))
+			throw new Exception(Messages.getString("Message.ImportOldFormatError"), nativeFailure);
+		throw nativeFailure;
+	}
+
 	static boolean isLegacyProjectDataFailure(Exception exception) {
 		return exception instanceof ClassNotFoundException
 				&& PodFormatIdentifiers.LEGACY_MISSING_PROJECT_DATA.equals(exception.getMessage());

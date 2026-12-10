@@ -130,8 +130,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private String previousSystemChooserProperty;
 	private WindowTrace saveWindowTrace;
 	private JobQueue previousJobQueue;
-	private Path legacyPod;
-	private Path plainXmlPod;
 	private Path importedMpp;
 	private Path mpoSaveTarget;
 	private Path mpoSavedCopy;
@@ -167,8 +165,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			System.setProperty("flatlaf.useSystemFileChooser", previousSystemChooserProperty);
 		if (previousJobQueue != null || manager != null)
 			SessionFactory.getInstance().setJobQueue(previousJobQueue);
-		if (legacyPod != null) Files.deleteIfExists(legacyPod);
-		if (plainXmlPod != null) Files.deleteIfExists(plainXmlPod);
 		if (mppSaveDirectory != null && Files.exists(mppSaveDirectory)) {
 			List<Path> cleanupPaths;
 			// This directory belongs only to this fixture; do not follow symlinks.
@@ -201,9 +197,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		}
 	}
 
-	/** GUI-RIBBON-FILE-02: File/Open recovers both legacy embedded and plain MSPDI XML through the POD importer. */
+	/** GUI-RIBBON-FILE-02: Open each legacy POD shape once, edit it, then Save As and reopen native MPO. */
 	@Test
-	void robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon() throws Exception {
+	void robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
@@ -215,49 +212,125 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "June_1_sample.pod");
 		byte[] sampleBytes = Files.readAllBytes(sample);
-		byte[] separator = "@@@@@@@@@@ProjectLibreSeparator_MSXML@@@@@@@@@@"
+		byte[] separator = com.microproject.persistence.PodFormatIdentifiers.EMBEDDED_XML_SEPARATOR
 			.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 		int separatorOffset = indexOf(sampleBytes, separator);
 		assertTrue(separatorOffset >= 0, "fixed POD fixture must contain embedded MSPDI XML");
-		byte[] embeddedRecovery = sampleBytes.clone();
-		embeddedRecovery[0] ^= (byte) 0xff;
-		legacyPod = Files.createTempFile("ribbon-pod-embedded-xml-recovery-", ".pod");
-		Files.write(legacyPod, embeddedRecovery);
-		plainXmlPod = Files.createTempFile("ribbon-pod-plain-xml-recovery-", ".pod");
 		byte[] plainXml = java.util.Arrays.copyOfRange(sampleBytes, separatorOffset + separator.length, sampleBytes.length);
-		assertTrue(new String(plainXml, 0, Math.min(5, plainXml.length), java.nio.charset.StandardCharsets.US_ASCII)
-			.startsWith("<?xml"), "embedded trailer must be plain MSPDI XML");
-		Files.write(plainXmlPod, plainXml);
+		byte[] envelope = "Legacy POD envelope\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+		byte[] embeddedRecovery = new byte[envelope.length + separator.length + plainXml.length];
+		System.arraycopy(envelope, 0, embeddedRecovery, 0, envelope.length);
+		System.arraycopy(separator, 0, embeddedRecovery, envelope.length, separator.length);
+		System.arraycopy(plainXml, 0, embeddedRecovery, envelope.length + separator.length, plainXml.length);
+		Path nativePod = Files.write(directory.resolve("native.pod"), sampleBytes);
+		Path embeddedPod = Files.write(directory.resolve("embedded.pod"), embeddedRecovery);
+		Path plainPod = Files.write(directory.resolve("plain.pod"), plainXml);
 		createWindow("microProject — Legacy sample File/Open acceptance");
-		java.util.concurrent.atomic.AtomicReference<Path> openPath =
-			new java.util.concurrent.atomic.AtomicReference<>(legacyPod);
+		AtomicReference<Path> openPath = new AtomicReference<>();
+		AtomicReference<Path> savePath = new AtomicReference<>();
 		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
-			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) { return null; }
-			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
-				return save ? List.of() : List.of(openPath.get().toString());
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				Path destination = (save ? savePath : openPath).get();
+				return destination == null ? null : destination.toString();
 			}
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
-		for (Path source : List.of(legacyPod, plainXmlPod)) {
+		int unrelatedFrames = manager.getFrameManager().getAllFrames().size();
+		for (Path source : List.of(nativePod, embeddedPod, plainPod)) {
+			byte[] original = Files.readAllBytes(source);
+			var originalTime = Files.getLastModifiedTime(source);
 			openPath.set(source);
 			activateWindowForRobot(robot);
 			clickBackstageOpenTile(robot);
-			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(source.toString()) != null,
-				"File/Open did not publish the project recovered from " + source.getFileName());
-			Project recovered = manager.findFrameForProjectFile(source.toString()).getProject();
+			GuiAcceptanceSupport.await(() -> podJourneyFrameSettled(source),
+				"File/Open did not finish the project load from " + source.getFileName());
+			DocumentFrame recoveredFrame = manager.findFrameForProjectFile(source.toString());
+			assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size(),
+				"one open action must publish exactly one POD frame");
+			Project recovered = recoveredFrame.getProject();
 			assertNotNull(recovered, "File/Open must publish a project model for " + source.getFileName());
 			assertRecoveredJuneProject(recovered, source);
-			byte[] before = source.equals(legacyPod) ? embeddedRecovery : plainXml;
-			assertArrayEquals(before, Files.readAllBytes(source), "recovery must not mutate source bytes");
-			// Both routes intentionally reuse the same historical MSPDI project
-			// identity. Close the first clean document before opening the second so
-			// the portfolio does not reuse/replace an already-open project identity.
-			var recoveredFrame = manager.findFrameForProjectFile(source.toString());
-			SwingUtilities.invokeAndWait(() -> manager.closeDocumentWindow(recoveredFrame));
-			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(source.toString()) == null,
-				"recovered project did not close before the next XML fallback route");
+			assertFalse(recovered.needsSaving(), "opening a legacy project must not mark it dirty");
+			assertArrayEquals(original, Files.readAllBytes(source), "opening must not mutate source bytes");
+			assertEquals(originalTime, Files.getLastModifiedTime(source));
+
+			String editedName = "Edited " + source.getFileName();
+			SwingUtilities.invokeAndWait(() -> editRecoveredPodTask(recoveredFrame, editedName));
+			assertTrue(recovered.needsSaving(), "the open model must now contain a real unsaved edit");
+			Path target = directory.resolve(source.getFileName() + ".mpo");
+			savePath.set(target);
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProjectAs", robot));
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(target) && podJourneyFrameSettled(target)
+				&& !recovered.needsSaving(), "Save As did not commit the edited project as a native file");
+			try (var archive = new java.util.zip.ZipFile(target.toFile())) {
+				assertNotNull(archive.getEntry("META-INF/manifest.xml"), "Save As must produce a native MPO container");
+			}
+
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(target.toString()) == null
+				&& manager.getFrameManager().getAllFrames().size() == unrelatedFrames,
+				"the saved model did not close before reopening");
+			openPath.set(target);
+			activateWindowForRobot(robot);
+			clickBackstageOpenTile(robot);
+			GuiAcceptanceSupport.await(() -> podJourneyFrameSettled(target), "the native MPO did not reopen");
+			Project reopened = manager.findFrameForProjectFile(target.toString()).getProject();
+			assertFalse(reopened == recovered, "reopen must load a fresh model");
+			assertTrue(reopened.getTaskList().stream().anyMatch(task -> editedName.equals(task.getName())),
+				"the edit must persist in the current native format");
+			assertFalse(reopened.needsSaving(), "opening the converted file must not mark it dirty");
+			assertEquals(unrelatedFrames + 1, manager.getFrameManager().getAllFrames().size());
+			assertArrayEquals(original, Files.readAllBytes(source), "Save As and reopen must leave the POD intact");
+			assertEquals(originalTime, Files.getLastModifiedTime(source));
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(target.toString()) == null
+				&& manager.getFrameManager().getAllFrames().size() == unrelatedFrames,
+				"each native reopen must close before the next legacy source is opened");
 		}
+	}
+
+	private static void editRecoveredPodTask(DocumentFrame frame, String editedName) {
+		Project project = frame.getProject();
+		Task task = project.getTaskList().stream().filter(candidate -> "Kickoff".equals(candidate.getName()))
+			.findFirst().orElseThrow();
+		var sheet = frame.getTopSpreadSheet();
+		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+		int column = -1;
+		for (int candidate = 0; candidate < sheet.getColumnCount(); candidate++) {
+			if (sheet.isNameFieldColumn(candidate)) {
+				column = candidate;
+				break;
+			}
+		}
+		assertTrue(row >= 0 && column >= 0 && sheet.isCellEditable(row, column),
+			"the recovered task must be editable in the visible task table");
+		assertTrue(sheet.editCellAt(row, column), "the real task cell editor did not open");
+		var nameCell = org.junit.jupiter.api.Assertions.assertInstanceOf(
+			com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class, sheet.getEditorComponent());
+		var text = org.junit.jupiter.api.Assertions.assertInstanceOf(
+			javax.swing.text.JTextComponent.class, nameCell.getTextComponent());
+		text.setText(editedName);
+		assertEquals("Kickoff", task.getName(), "typing must not change the task before the cell commits");
+		assertTrue(sheet.getCellEditor().stopCellEditing(), "the actual cell editor did not commit");
+		assertEquals(editedName, task.getName(), "the table edit must change the recovered task");
+	}
+
+	private boolean podJourneyFrameSettled(Path path) {
+		AtomicReference<Boolean> settled = new AtomicReference<>(false);
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				DocumentFrame frame = manager.findFrameForProjectFile(path.toString());
+				settled.set(frame != null && frame == manager.getCurrentFrame()
+					&& !manager.getJobQueue().hasExecutingJobs());
+			});
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new AssertionError(e);
+		} catch (java.lang.reflect.InvocationTargetException e) {
+			throw new AssertionError(e.getCause());
+		}
+		return settled.get();
 	}
 
 	private static void assertRecoveredJuneProject(Project project, Path source) {
