@@ -10,7 +10,10 @@ MPOF is the open, ODF-style project container for microProject.
 - `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="1.0"`,
   the `content.xml` entry, and its SHA-256 checksum
 - `operations/log.jsonl` + `changes/task-identities.json` — collaboration operation log, one validated JSON object per line
-- `settings.xml` — CCPM settings and baseline (optional)
+- `settings.xml` — optional CCPM settings/baseline, progress lines, and an explicitly chosen
+  Gantt/Tracking Gantt annotation (`<ganttAnnotation value="RESOURCE_NAMES|TASK_NAME|HIDDEN"/>`).
+  A missing annotation uses the older local workspace/default behavior. This choice does not edit tasks;
+  use explicit native Save or Save As to carry it with the document.
 - `layout.json` — optional task-sheet field IDs, widths, and manual-width flags
 - `microproject/visibility.json` — hidden task identities (optional)
 - `microproject/task-splits.json` — manual/generated split contours and optional manual-leveling date provenance

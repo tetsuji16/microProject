@@ -267,7 +267,32 @@ namespace MicroProject {
   }
 }
 
-function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds) {
+function Assert-ExactGuiTestEvidence([string]$label, [System.IO.FileInfo[]]$resultFiles, [string]$requiredTest) {
+  if (@($resultFiles).Count -ne 1) {
+    throw "GUI gate expected exactly one JUnit report for $requiredTest in $label; found $(@($resultFiles).Count)."
+  }
+  $separator = $requiredTest.LastIndexOf('.')
+  $requiredClass = $requiredTest.Substring(0, $separator)
+  $requiredMethod = $requiredTest.Substring($separator + 1)
+  [xml]$report = Get-Content -LiteralPath $resultFiles[0].FullName -Raw
+  $suite = $report.DocumentElement
+  $cases = @($report.SelectNodes('//testcase'))
+  if ($suite.PSBase.LocalName -cne 'testsuite' -or @($report.SelectNodes('//testsuite')).Count -ne 1 -or
+      $suite.GetAttribute('tests') -cne '1' -or $suite.GetAttribute('failures') -cne '0' -or
+      $suite.GetAttribute('errors') -cne '0' -or $suite.GetAttribute('skipped') -cne '0' -or $cases.Count -ne 1 -or
+      $null -ne $report.SelectSingleNode("//*[local-name()='skipped' or local-name()='failure' or local-name()='error']")) {
+    throw "GUI gate did not report exactly one passing test and no failures, errors or skips for $requiredTest in $label."
+  }
+  $testCase = $cases[0]
+  # Gradle/JUnit can include the source parameter signature in the testcase name.
+  $methodPattern = '\A' + [regex]::Escape($requiredMethod) + '(?:\([^()]*\))?\z'
+  if ($testCase.PSBase.ParentNode -ne $suite -or $testCase.GetAttribute('classname') -cne $requiredClass -or
+      $testCase.GetAttribute('name') -cnotmatch $methodPattern) {
+    throw "GUI gate did not confirm that $requiredTest itself passed in $label. Actual testcase: $($testCase.GetAttribute('classname')).$($testCase.GetAttribute('name'))."
+  }
+}
+
+function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string]$requiredTest) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
     Minimize-HostedRunnerConsole
@@ -371,6 +396,14 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($testCount -lt 1) {
     Save-GuiFailureScreenshot $label
     throw "GUI gate completed without running any tests: $label"
+  }
+  if (-not [string]::IsNullOrWhiteSpace($requiredTest)) {
+    try {
+      Assert-ExactGuiTestEvidence $label $resultFiles $requiredTest
+    } catch {
+      Save-GuiFailureScreenshot $label
+      throw
+    }
   }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
@@ -539,6 +572,19 @@ try {
   } catch {
     $gateFailures.Add($_.Exception.Message)
     throw "GUI acceptance Step 1/2 failed at 100%; Step 2 (locale/scale matrix) was not run: $($_.Exception.Message)"
+  }
+
+  if ($Suite -eq 'smoke') {
+    # Full discovery includes this journey already; smoke keeps its curated tests
+    # and adds this single isolated result on the same Windows desktop.
+    $ganttAnnotationTest = 'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice'
+    Write-Host 'GUI acceptance additional smoke coverage: require the Gantt annotation save and reopen journey at Japanese 100%.'
+    $ganttAnnotationArgs = @(
+      ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+      '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full',
+      '--tests', $ganttAnnotationTest
+    )
+    Invoke-GuiGate 'gantt-annotation-ja-100' $ganttAnnotationArgs 1200 -requiredTest $ganttAnnotationTest
   }
 
   if ($Suite -in @('full', 'visual')) {
