@@ -31,6 +31,7 @@ import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.calendar.WorkDay;
@@ -225,6 +226,46 @@ class ResourceGraphDataTest {
 			new long[] { project.getStart() }, new long[] { periodEnd });
 		assertArrayEquals(new double[] { 0D }, overload, DELTA,
 			"availability changes earlier in the period must not make a fully covered assignment appear overallocated");
+	}
+
+	@Test
+	void datedTeamPlannerCapacityMatchesExactPeakGraphSlicesAndGenuineGaps() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("dated-resource-graph", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long hour = 3_600_000L;
+		long begin = java.time.Instant.parse("2026-11-23T09:00:00Z").toEpochMilli();
+		project.setStart(begin);
+		project.setStartConstraint(begin);
+		long reduction = begin + hour;
+		long end = reduction + hour;
+		ResourceImpl resource = pool.newResourceInstance();
+		resource.setName("Two flat bookings");
+		resource.setMaximumUnits(1D);
+		Availability reduced = (Availability) resource.getAvailabilityTable().newValueObject(reduction);
+		reduced.setMaximumUnits(0.5D);
+		for (int i = 0; i < 2; i++) {
+			NormalTask task = project.createScriptedTask();
+			task.setName("Flat " + i);
+			task.setDuration(2L * hour);
+			new TeamPlannerService().reschedule(task, begin, this);
+			var booking = AssignmentService.getInstance().newAssignment(task, resource, 0.3D, 0L, this);
+			booking.adjustRemainingDuration(2L * hour, false);
+			assertEquals(begin, booking.getStart());
+			assertEquals(end, booking.getEnd());
+		}
+		project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(resource));
+		assertArrayEquals(new double[] { 0D, 0.10D }, ChartModel.exactPeakOverallocatedUnits(project, List.of(resource),
+			new long[] { begin, reduction }, new long[] { reduction, end }), DELTA);
+		assertArrayEquals(new double[] { 0.10D }, ChartModel.exactPeakOverallocatedUnits(project, List.of(resource),
+			new long[] { begin }, new long[] { end }), DELTA, "a containing period shows the peak, not an average");
+
+		reduced.setEnd(reduction + hour / 2L);
+		assertArrayEquals(new double[] { 0.10D, 0.60D }, ChartModel.exactPeakOverallocatedUnits(project, List.of(resource),
+			new long[] { reduction, reduction + hour / 2L }, new long[] { reduction + hour / 2L, end }), DELTA,
+			"expired availability is not inherited through a real gap");
 	}
 
 	@Test
