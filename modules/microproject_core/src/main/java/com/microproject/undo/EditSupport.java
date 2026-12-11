@@ -41,6 +41,37 @@ public final class EditSupport {
 	private boolean deliveryPending;
 	private UndoableEdit deliveringEdit;
 
+	/** A read-only model condition for a standalone history step, checked before the history cursor moves. */
+	public interface ReplayPreflight {
+		boolean permitsReplay(boolean undo);
+	}
+
+	/** Called before entering a model command; nested, dialog, and replay commands retain their existing history. */
+	public boolean mayStartGuardedCommand() {
+		return active.get() == null && !Boolean.TRUE.equals(recordingSuppressed.get())
+			&& !UndoController.isDialogEditScope();
+	}
+
+	static boolean permitsReplay(UndoableEdit edit, boolean undo) {
+		return !(edit instanceof ReplayPreflight guard) || guard.permitsReplay(undo);
+	}
+
+	private static final class GuardedCommandEdit extends CompoundEdit implements ReplayPreflight {
+		private static final long serialVersionUID = 1L;
+		private final ReplayPreflight singleGuard;
+
+		private GuardedCommandEdit(List<UndoableEdit> originalChildren) {
+			singleGuard = originalChildren.size() == 1 && originalChildren.getFirst() instanceof ReplayPreflight guard
+				? guard : null;
+		}
+
+		@Override
+		public boolean permitsReplay(boolean undo) {
+			// Do not speculate about earlier children or let Swing coalescing erase a prerequisite.
+			return singleGuard != null && singleGuard.permitsReplay(undo);
+		}
+	}
+
 	/** One logical edit, retained independently while its model notifications publish. */
 	public static final class Group {
 		private final List<UndoableEdit> edits = new ArrayList<>();
@@ -243,7 +274,8 @@ public final class EditSupport {
 				UndoableEdit edit;
 				if (!group.compound && group.edits.size() == 1) edit = group.edits.get(0);
 				else {
-					CompoundEdit compound = new CompoundEdit();
+					CompoundEdit compound = group.edits.stream().anyMatch(ReplayPreflight.class::isInstance)
+						? new GuardedCommandEdit(group.edits) : new CompoundEdit();
 					for (UndoableEdit child : group.edits) compound.addEdit(child);
 					compound.end();
 					edit = compound;

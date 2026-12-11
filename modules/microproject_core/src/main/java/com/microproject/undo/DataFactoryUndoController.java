@@ -86,11 +86,16 @@ public class DataFactoryUndoController extends UndoController {
 			return;
 		}
 		project.runModelMutation(markApplied -> {
-			if (!(undo ? canUndo() : canRedo())) return false;
-			markApplied.run();
-			if (undo) super.undo();
-			else super.redo();
-			return true;
+			synchronized (this) {
+				if (!(undo ? canUndo() : canRedo())) return false;
+				UndoableEdit next = undo ? editToBeUndone() : editToBeRedone();
+				// Check the same step that Swing will apply, before recording a model change.
+				if (!EditSupport.permitsReplay(next, undo)) return false;
+				markApplied.run();
+				if (undo) super.undo();
+				else super.redo();
+				return true;
+			}
 		});
 	}
 
