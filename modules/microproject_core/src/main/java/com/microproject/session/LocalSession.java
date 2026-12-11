@@ -511,7 +511,17 @@ public class LocalSession extends AbstractSession{
     }
     
     
-	public Job getSaveProjectJob(final List<Project> projs,final SaveOptions opt){
+	@FunctionalInterface
+	public interface NativeSaveAsTargetCheck {
+		void check(String destination) throws java.io.IOException;
+	}
+
+	public Job getSaveProjectJob(final List<Project> projs, final SaveOptions opt) {
+		return getSaveProjectJob(projs, opt, null);
+	}
+
+	/** The optional check runs in the admitted job before its native writer. */
+	public Job getSaveProjectJob(final List<Project> projs, final SaveOptions opt, NativeSaveAsTargetCheck targetCheck) {
 		final String title="Saving";
 		final Job job=new Job(jobQueue,"saveProject",title+"...",true);
 		// The options object is shared by all child jobs below and is updated with
@@ -571,6 +581,14 @@ public class LocalSession extends AbstractSession{
 			if (opt.getPreSaving() != null)
 				opt.getPreSaving().accept(project);
 
+			if (targetCheck != null && explicitSaveAs && MPO_PROJECT_IMPORTER.equals(opt.getImporter())) {
+				job.addRunnable(new JobRunnable("Local: check open native Save As destination") {
+					@Override public Object run() throws java.io.IOException {
+						targetCheck.check(fileName);
+						return getPreviousResult();
+					}
+				});
+			}
 			job.addJob(importer.getExportFileJob());
 			job.addSwingRunnable(new JobRunnable("Local: saveProject end"){
 				public Object run() throws Exception{

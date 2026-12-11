@@ -25,10 +25,12 @@ package com.microproject.model.task;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -1119,7 +1121,7 @@ public class ProjectFactory {
 		for (Project savedProject : projects)
 			savedProject.setEarliestAndLatestDatesFromSchedule();  // external constraints determine subproject dates
 		if (projects.size()>0){
-			Session session=SessionFactory.getInstance().getLocalSession();
+			LocalSession session=SessionFactory.getInstance().getLocalSession();
 			final SaveOptions o=(SaveOptions)opt.clone();
 			if (closeAfterSave) o.requireCurrentRevisionForClose();
 			// A master-save job can contain only a dirty child, or both the
@@ -1138,10 +1140,75 @@ public class ProjectFactory {
 				}
 				if (opt.getPostSaving()!=null) opt.getPostSaving().accept(obj); //id, combobox update
 			});
+			if (isOrdinaryNativeSaveAs(project, opt, projects, closeAfterSave))
+				return session.getSaveProjectJob(projects, o, destination -> checkOpenNativeSaveAsTarget(project, destination));
 			Job job=session.getSaveProjectJob(projects,o);
 			return job;
 		}
 		return null;
+	}
+
+	private static boolean isOrdinaryNativeSaveAs(Project owner, SaveOptions options, List<Project> projects, boolean closeAfterSave) {
+		return !closeAfterSave && projects.size() == 1 && projects.getFirst() == owner && owner.isLocal()
+			&& !owner.isOpenedAsSubproject() && options.isLocal() && options.isSaveAs()
+			&& !options.isExportOnly() && !options.isRecoverySnapshot() && FileHelper.isMpoFile(options.getFileName());
+	}
+
+	private void checkOpenNativeSaveAsTarget(Project owner, String destination) throws IOException {
+		List<Path> occupied = ProjectMutationState.coordinated(() -> {
+			List<Path> paths = new ArrayList<>();
+			portfolio.forProjects(open -> {
+				OpenProjectFileIdentity binding = open.getOpenedFileIdentity();
+				if (open != owner && open.isLocal() && !open.isOpenedAsSubproject() && binding != null
+					&& FileHelper.isMpoFile(open.getFileName()))
+					paths.add(binding.path());
+			});
+			return paths;
+		});
+		if (occupied.isEmpty()) return;
+
+		// Match the native writer's spelling. Normalizing a parent component
+		// before resolving a directory alias can select a different archive.
+		Path requested = new File(destination).toPath().toAbsolutePath();
+		if (occupied.contains(requested)) throw nativeSaveAsTargetInUse(requested);
+		NativeSaveAsDestination target = resolveNativeSaveAsDestination(requested);
+		if (occupied.contains(target.path())) throw nativeSaveAsTargetInUse(target.path());
+		if (!target.exists()) return;
+		for (Path existing : occupied) {
+			try {
+				if (Files.isSameFile(target.path(), existing)) throw nativeSaveAsTargetInUse(target.path());
+			} catch (NoSuchFileException removed) {
+				// Ignore a definitely absent peer, not an uncertain comparison.
+				if (!Files.notExists(existing, LinkOption.NOFOLLOW_LINKS) || !Files.exists(target.path()))
+					throw removed;
+			}
+		}
+	}
+
+	private record NativeSaveAsDestination(Path path, boolean exists) { }
+
+	private static NativeSaveAsDestination resolveNativeSaveAsDestination(Path spelling) throws IOException {
+		List<Path> missingNames = new ArrayList<>();
+		for (Path prefix = spelling; prefix != null; prefix = prefix.getParent()) {
+			try {
+				Path resolved = prefix.toRealPath();
+				// The writer may create parent directories of an ordinary new path.
+				for (int i = missingNames.size() - 1; i >= 0; i--)
+					resolved = resolved.resolve(missingNames.get(i));
+				return new NativeSaveAsDestination(resolved, missingNames.isEmpty());
+			} catch (NoSuchFileException absent) {
+				Path name = prefix.getFileName();
+				if (name == null || ".".equals(name.toString()) || "..".equals(name.toString())
+						|| !Files.notExists(prefix, LinkOption.NOFOLLOW_LINKS))
+					throw absent;
+				missingNames.add(name);
+			}
+		}
+		throw new IOException("Cannot resolve the native Save As destination: " + spelling);
+	}
+
+	private static IOException nativeSaveAsTargetInUse(Path target) {
+		return new IOException("Native Save As destination is already bound to another open project: " + target);
 	}
 
 	record UnloadedLinkedCloseSaveConflict(String path, boolean exactPath) { }
