@@ -15,21 +15,30 @@ import java.util.Optional;
 
 /**
  * Exact whole-file identities of known faulty standalone samples, not a repair for user-authored MPOs.
- * These four independently verified pairs were present in v0.1.0.1290 and v0.1.0.1345.
+ * The four published v0.1.0.1290/v0.1.0.1345 samples and three equivalent pre-history editions
+ * are recognized separately. An absent, later empty CCPM history is the only entry difference
+ * between each of the three early samples and its already-supported faulty edition.
  * Use the publisher's complete fixed archive (including its original manifest); the original
  * archive is never edited. An identical content.xml alone is insufficient authorization,
  * since published archives can contain different CCPM history despite identical schedules.
  */
 public final class LegacyCcpmSampleCatalog {
-	private static final List<Correction> ALLOWED = List.of(
-		new Correction(4368, "3737f2bfba23c239ecd61ff64824603b9c04e7682ceaa014b73205292ac56b9e",
-			"english-path", 4339, "91af2609b6eab815d8dba79874ceb3e250e06889fa83faa9d6fd8bc0f79ae0c7"),
-		new Correction(4511, "0102b947501f88b3aff2994ef0b28ef5a2855feeb810d9174c9059127e1a878e",
-			"japanese-path", 4491, "de5238b571f2a732930fc43449d1ac545101f6a07e2151e7b8e04f040f9e89ca"),
-		new Correction(5050, "d5908c4874212e58454057206ab5bbde0fc325f77bab58db4cb2ad4437b22dd5",
-			"standard-japanese", 4984, "47a5a39cabc714b75230b3c5555e9bbc98e3b69b6808ad37168a35b9da691c84"),
+	private static final Correction ENGLISH_PATH = new Correction(
+		4368, "3737f2bfba23c239ecd61ff64824603b9c04e7682ceaa014b73205292ac56b9e",
+		"english-path", 4339, "91af2609b6eab815d8dba79874ceb3e250e06889fa83faa9d6fd8bc0f79ae0c7");
+	private static final Correction JAPANESE_PATH = new Correction(
+		4511, "0102b947501f88b3aff2994ef0b28ef5a2855feeb810d9174c9059127e1a878e",
+		"japanese-path", 4491, "de5238b571f2a732930fc43449d1ac545101f6a07e2151e7b8e04f040f9e89ca");
+	private static final Correction STANDARD = new Correction(
+		5050, "d5908c4874212e58454057206ab5bbde0fc325f77bab58db4cb2ad4437b22dd5",
+		"standard-japanese", 4984, "47a5a39cabc714b75230b3c5555e9bbc98e3b69b6808ad37168a35b9da691c84");
+	private static final List<Correction> ALLOWED = List.of(ENGLISH_PATH, JAPANESE_PATH, STANDARD,
 		new Correction(5292, "7f86952aad5dfe0983a32b873ddfd8cb4ea8800a39c482ad48cb9cc3c5a9794f",
-			"standard-history-japanese", 5226, "93a2f88ced67acc3d453c48685f590c68063f866cf2c18eafcd4baadefc605e2"));
+			"standard-history-japanese", 5226, "93a2f88ced67acc3d453c48685f590c68063f866cf2c18eafcd4baadefc605e2"),
+		// The path-comparison pair is from 3cb51b298; the standard sample from 5e463c763.
+		ENGLISH_PATH.forOriginal(4256, "579265f6888daf3d389ee6a51d8c287a1ae092bda2e0aa021ac9499605132ce5"),
+		JAPANESE_PATH.forOriginal(4399, "6e35da2bc9319fe1f42ea3569f2f86c455934a9a06ff3253dea3853d0d2b7c57"),
+		STANDARD.forOriginal(4938, "442053ca1135ecb799e454c83162195d9d405d16aa3bb427474e3421a184149b"));
 
 	private LegacyCcpmSampleCatalog() { }
 
@@ -75,6 +84,11 @@ public final class LegacyCcpmSampleCatalog {
 			this.resourceBaseName = resourceBaseName;
 			this.correctedSize = correctedSize;
 			this.correctedSha = correctedSha;
+		}
+
+		// Source revalidation after a prompt compares Correction identity. Keep each original distinct.
+		private Correction forOriginal(int size, String digest) {
+			return new Correction(size, digest, resourceBaseName, correctedSize, correctedSha);
 		}
 
 		/**
