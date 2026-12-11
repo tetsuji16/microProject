@@ -17,6 +17,9 @@ import java.util.function.Predicate;
 
 import javax.swing.SwingUtilities;
 import javax.swing.tree.TreeNode;
+import javax.swing.undo.AbstractUndoableEdit;
+import javax.swing.undo.CannotRedoException;
+import javax.swing.undo.CannotUndoException;
 
 import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.configuration.Configuration;
@@ -27,7 +30,9 @@ import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.Field;
+import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.dependency.Dependency;
@@ -35,6 +40,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.NormalTask;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.model.task.ProjectOutlineSnapshot;
@@ -50,6 +56,7 @@ import com.microproject.association.InvalidAssociationException;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.ClassUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 
 /** Resolves task edits against the current projection before entering the canonical field/Undo path. */
 public final class TaskCommandGateway {
@@ -129,6 +136,172 @@ public final class TaskCommandGateway {
 		public static DependencyEditTarget capture(Dependency edge) {
 			return new DependencyEditTarget(edge, (Task) edge.getPredecessor(), (Task) edge.getSuccessor(),
 				edge.getDependencyKind(), edge.getLag());
+		}
+	}
+
+	/** Exact live owners/edge for Properties over two file-backed ordinary documents. */
+	public static final class CrossDocumentDependencyTarget {
+		private final ProjectFactory factory;
+		private final Project initiating;
+		private final CrossDocumentEndpoint predecessor;
+		private final CrossDocumentEndpoint successor;
+		private final DependencyEditTarget expected;
+		private final boolean disabled;
+		private final String predecessorLabel;
+		private final String successorLabel;
+		private final DurationDefaults durationDefaults;
+
+		private CrossDocumentDependencyTarget(ProjectFactory factory, Project initiating,
+				CrossDocumentEndpoint predecessor, CrossDocumentEndpoint successor, Dependency edge) {
+			this.factory = factory;
+			this.initiating = initiating;
+			this.predecessor = predecessor;
+			this.successor = successor;
+			expected = DependencyEditTarget.capture(edge);
+			disabled = edge.isDisabled();
+			predecessorLabel = edge.getQualifiedPredecessorName();
+			successorLabel = edge.getQualifiedSuccessorName();
+			durationDefaults = predecessor.project().getDurationDefaults();
+		}
+
+		public String predecessorLabel() { return predecessorLabel; }
+		public String successorLabel() { return successorLabel; }
+		public DependencyType.Kind type() { return expected.type(); }
+		public long lag() { return expected.lag(); }
+		public DurationDefaults durationDefaults() { return durationDefaults; }
+		public boolean isDisabled() { return disabled; }
+		public boolean isReadOnly() { return predecessor.project().isReadOnly() || successor.project().isReadOnly(); }
+	}
+
+	private record CrossDocumentEndpoint(Task task, Project project, OpenProjectFileIdentity file,
+			CollaborationSession session) {
+		boolean isBound() {
+			return session != null && file.equals(project.getOpenedFileIdentity())
+				&& project.getCollaborationSession() == session && session.isActiveBindingFor(project, file);
+		}
+	}
+
+	/**
+	 * Classify file-backed ordinary relationships separately from live admission.
+	 * A remaining Calendar row may refer to a recently closed endpoint; it must
+	 * still enter the guarded route, never a legacy setter on the detached task.
+	 */
+	public static CrossDocumentDependencyTarget captureCrossDocumentDependency(Project initiating, Dependency edge) {
+		return ProjectMutationState.coordinated(() -> {
+			Task from = (Task) edge.getPredecessor(), to = (Task) edge.getSuccessor();
+			Project first = from.getProject(), second = to.getProject();
+			if (first == null || second == null || first == second
+					|| !hasStandaloneFileTaskShape(first, from) || !hasStandaloneFileTaskShape(second, to)
+					|| first.getResourcePool() == second.getResourcePool())
+				return null;
+			OpenProjectFileIdentity firstFile = first.getOpenedFileIdentity(), secondFile = second.getOpenedFileIdentity();
+			if (firstFile == null || secondFile == null)
+				return null; // Unsaved/unbound documents keep their existing separate route.
+			return new CrossDocumentDependencyTarget(ProjectFactory.getInstance(), initiating,
+				new CrossDocumentEndpoint(from, first, firstFile, first.getCollaborationSession()),
+				new CrossDocumentEndpoint(to, second, secondFile, second.getCollaborationSession()), edge);
+		});
+	}
+
+	private static boolean hasStandaloneFileTaskShape(Project project, Task task) {
+		return project.isLocal() && !project.isOpenedAsSubproject() && !project.isResourcePoolProject()
+			&& (project.getSharedResourcePoolFile() == null || project.getSharedResourcePoolFile().isBlank())
+			&& task instanceof NormalTask && !task.isSubproject() && !task.isExternal() && !task.isInSubproject()
+			&& project.getTaskList().stream().noneMatch(candidate -> candidate.isSubproject() || candidate.isInSubproject());
+	}
+
+	private static boolean stillAllowed(ProjectFactory factory, CrossDocumentEndpoint endpoint) {
+		Project project = endpoint.project();
+		Task task = endpoint.task();
+		if (!hasStandaloneFileTaskShape(project, task) || !ordinaryLocalTask(project, task)
+				|| task.getMasterDocument() != project || !endpoint.isBound()
+				|| factory.hasPendingClose(project) || project.getTaskList().stream().noneMatch(candidate -> candidate == task))
+			return false;
+		NodeModel model = project.getTaskModel();
+		Node node = model.search(task);
+		if (node == null || node.getImpl() != task || !attachedToOutline(model, node))
+			return false;
+		// The file binding is already captured, so this performs no path or sidecar I/O.
+		int[] owners = new int[1];
+		boolean[] exact = new boolean[1];
+		factory.getPortfolio().forProjects(open -> {
+			if (endpoint.file().equals(open.getOpenedFileIdentity())) {
+				owners[0]++;
+				exact[0] |= open == project;
+			}
+		});
+		return exact[0] && owners[0] == 1;
+	}
+
+	private static boolean crossPropertyEditRequired(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove) throws InvalidAssociationException {
+		var expected = target.expected;
+		Dependency edge = expected.edge();
+		Task from = expected.predecessor(), to = expected.successor();
+		if (ProjectFactory.getInstance() != target.factory
+				|| (target.initiating != target.predecessor.project() && target.initiating != target.successor.project())
+				|| target.predecessor.file().equals(target.successor.file())
+				|| target.predecessor.session() == target.successor.session()
+				|| !stillAllowed(target.factory, target.predecessor) || !stillAllowed(target.factory, target.successor)
+				|| edge.getPredecessor() != from || edge.getSuccessor() != to
+				|| from.getSuccessorList().findRight(to) != edge || to.getPredecessorList().findLeft(from) != edge
+				|| edge.getDependencyKind() != expected.type() || edge.getLag() != expected.lag()
+				|| edge.isDisabled() != target.disabled)
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		if (target.isReadOnly() || (!remove && target.disabled))
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyReadOnly"));
+		return remove || type != expected.type() || lag != expected.lag();
+	}
+
+	/** Preflight, acquire the two native leases without the model lock, then revalidate and use the existing typed command. */
+	public static boolean applyCrossDocumentDependencyProperties(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove, Object source) throws InvalidAssociationException {
+		if (!SwingUtilities.isEventDispatchThread())
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		CrossDocumentEndpoint left = target.predecessor, right = target.successor;
+		boolean predecessorFirst = left.file().path().toString().compareTo(right.file().path().toString()) <= 0;
+		CrossDocumentEndpoint first = predecessorFirst ? left : right, second = predecessorFirst ? right : left;
+		var applied = new java.util.concurrent.atomic.AtomicBoolean();
+		try {
+			if (!ProjectMutationState.coordinated(() -> crossPropertyEditRequiredUnchecked(target, type, lag, remove)))
+				return false;
+			return first.session().runWithTaskEditLocks(List.of(first.task()), () ->
+				second.session().runWithTaskEditLocks(List.of(second.task()), () -> ProjectMutationState.coordinated(() -> {
+					if (!crossPropertyEditRequiredUnchecked(target, type, lag, remove))
+						return false;
+					var before = target.expected;
+					Dependency edge = before.edge();
+					try {
+						DependencyService service = DependencyService.getInstance();
+						if (remove)
+							service.remove(edge, source, true);
+						else
+							service.setFields(edge, lag, type, source);
+					} catch (InvalidAssociationException failure) {
+						throw new LinkRefusal(failure);
+					} finally {
+						// Set the receipt before deferred listeners run, including a listener that throws.
+						applied.set(edge.getDependencyKind() != before.type() || edge.getLag() != before.lag()
+							|| before.predecessor().getSuccessorList().findRight(before.successor()) != edge
+							|| before.successor().getPredecessorList().findLeft(before.predecessor()) != edge);
+					}
+					return applied.get();
+				}), ignored -> applied.get()), ignored -> applied.get());
+		} catch (LinkRefusal refusal) {
+			throw (InvalidAssociationException) refusal.getCause();
+		} catch (CollaborationSession.TaskEditLockedException locked) {
+			throw new InvalidAssociationException(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
+		} catch (CollaborationLockUnavailableException busy) {
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyLockBusy"));
+		}
+	}
+
+	private static boolean crossPropertyEditRequiredUnchecked(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove) {
+		try {
+			return crossPropertyEditRequired(target, type, lag, remove);
+		} catch (InvalidAssociationException refused) {
+			throw new LinkRefusal(refused);
 		}
 	}
 
@@ -290,6 +463,98 @@ public final class TaskCommandGateway {
 		public boolean matchesCell(Node node, Field currentField) {
 			return node == this.node && node.getImpl() == task && currentField == field;
 		}
+
+		private List<DependencyCellValue> currentDependencies() {
+			return orderedLocalDependencies(project, predecessors ? task.getPredecessorList() : task.getSuccessorList());
+		}
+	}
+
+	/** The exact field history is deliberately limited to editing existing, enabled links between attached leaf tasks. */
+	private static boolean sameAttachedLeafPairs(DependencyCellEdit edit, List<DependencyCellValue> before,
+			List<DependencyCellValue> after) {
+		if (after == null || before.isEmpty() || before.size() != after.size())
+			return false;
+		for (int i = 0; i < before.size(); i++) {
+			DependencyCellValue old = before.get(i), next = after.get(i);
+			if (old.from() != next.from() || old.to() != next.to()
+					|| old.from().isWbsParent() || old.to().isWbsParent()
+					|| old.from().getSuccessorList().findRight(old.to()) != old.edge()
+					|| old.to().getPredecessorList().findLeft(old.from()) != old.edge())
+				return false;
+			Node fromNode = edit.outline.search(old.from()), toNode = edit.outline.search(old.to());
+			if (fromNode == null || fromNode.getImpl() != old.from() || !attachedToOutline(edit.outline, fromNode)
+					|| toNode == null || toNode.getImpl() != old.to() || !attachedToOutline(edit.outline, toNode))
+				return false;
+		}
+		return true;
+	}
+
+	private static final class DependencyCellFieldsEdit extends AbstractUndoableEdit implements EditSupport.ReplayPreflight {
+		private static final long serialVersionUID = 1L;
+
+		private final DependencyCellEdit target;
+		private final List<DependencyCellValue> after;
+		private final FieldContext context;
+
+		private DependencyCellFieldsEdit(DependencyCellEdit target, List<DependencyCellValue> after, FieldContext context) {
+			this.target = target;
+			this.after = after;
+			this.context = context;
+		}
+
+		@Override public String getPresentationName() { return target.field.getName(); }
+
+		@Override public void undo() throws CannotUndoException {
+			if (!canUndo()) throw new CannotUndoException();
+			replay(after, target.before, true);
+			super.undo();
+		}
+
+		@Override public void redo() throws CannotRedoException {
+			if (!canRedo()) throw new CannotRedoException();
+			replay(target.before, after, false);
+			super.redo();
+		}
+
+		@Override
+		public boolean permitsReplay(boolean undo) {
+			return validHistoryState(undo ? after : target.before, undo ? target.before : after);
+		}
+
+		private boolean validHistoryState(List<DependencyCellValue> expected, List<DependencyCellValue> desired) {
+			return expected != null && desired != null && target.outline.getDataFactory() == target.project
+				&& target.node.getImpl() == target.task && attachedToOutline(target.outline, target.node)
+				&& ordinaryLocalDependencyDocument(target.project, target.task) && target.project.getSchedulingAlgorithm() != null
+				&& !target.field.isReadOnly(target.task, context)
+				&& sameOrderedDependencyValues(expected, target.currentDependencies(), true)
+				&& sameAttachedLeafPairs(target, expected, desired);
+		}
+
+		private void replay(List<DependencyCellValue> expected, List<DependencyCellValue> desired, boolean undo) {
+			try {
+				TaskCommandResult result = withProjectMutation(target.project, progress -> {
+					if (!validHistoryState(expected, desired))
+						return TaskCommandResult.of(TaskCommandResult.Status.STALE_VALUE);
+					progress.markApplied();
+					// Use the typed service for dirty/scheduling notifications. Passing this edit as source
+					// suppresses a second history entry and does not re-resolve localized display IDs.
+					for (var value : desired)
+						DependencyService.getInstance().setFields(value.edge(), value.lag(), value.kind(), this);
+					if (context == null || !context.isNoDirty()) target.task.setDirty(true);
+					target.field.fireEvent(target.task, this, context);
+					return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+				});
+				if (result.status() != TaskCommandResult.Status.CHANGED) throw cannotReplay(undo, null);
+			} catch (InvalidAssociationException failure) {
+				throw cannotReplay(undo, failure);
+			}
+		}
+
+		private static RuntimeException cannotReplay(boolean undo, Throwable cause) {
+			RuntimeException failure = undo ? new CannotUndoException() : new CannotRedoException();
+			if (cause != null) failure.initCause(cause);
+			return failure;
+		}
 	}
 
 	private static List<DependencyCellValue> orderedLocalDependencies(Project project,
@@ -322,7 +587,10 @@ public final class TaskCommandGateway {
 		if (model.getCache() == null || model.getCache().getModel() != edit.outline
 				|| edit.outline.getDataFactory() != edit.project)
 			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "dependency-editor-document-changed");
-		return withProjectMutation(edit.project, progress -> executeFieldEditInProject(model, intent, eventSource, progress, edit));
+		var undo = edit.outline.getUndoableEditSupport();
+		boolean standaloneHistory = undo != null && undo.mayStartGuardedCommand();
+		return withProjectMutation(edit.project,
+			progress -> executeFieldEditInProject(model, intent, eventSource, progress, edit, standaloneHistory));
 	}
 
 	public static TaskCommandResult execute(SpreadSheetModel sheetModel, TaskFieldEditIntent intent,
@@ -333,11 +601,11 @@ public final class TaskCommandGateway {
 			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "missing-task-projection");
 		if (!(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-edit-requires-project-model");
-		return withProjectMutation(project, progress -> executeFieldEditInProject(sheetModel, intent, eventSource, progress, null));
+		return withProjectMutation(project, progress -> executeFieldEditInProject(sheetModel, intent, eventSource, progress, null, false));
 	}
 
 	private static TaskCommandResult executeFieldEditInProject(SpreadSheetModel sheetModel, TaskFieldEditIntent intent,
-			Object eventSource, MutationProgress progress, DependencyCellEdit edit) throws FieldParseException {
+			Object eventSource, MutationProgress progress, DependencyCellEdit edit, boolean standaloneHistory) throws FieldParseException {
 		RevisionedProjectionIndex projection = sheetModel.getCache().getVisibleNodes().getProjectionIndex();
 		if (projection.topologyRevision() != intent.projectionRevision())
 			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "projection-revision-changed");
@@ -355,8 +623,7 @@ public final class TaskCommandGateway {
 					|| projection.topologyRevision() != edit.topologyRevision || !edit.matchesCell(node, intent.field())
 					|| !ordinaryLocalDependencyDocument(edit.project, edit.task) || !attachedToOutline(edit.outline, edit.node))
 				return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "dependency-editor-scope-changed");
-			var links = edit.predecessors ? edit.task.getPredecessorList() : edit.task.getSuccessorList();
-			if (!sameOrderedDependencyValues(edit.before, orderedLocalDependencies(edit.project, links), true))
+			if (!sameOrderedDependencyValues(edit.before, edit.currentDependencies(), true))
 				return new TaskCommandResult(TaskCommandResult.Status.STALE_VALUE, "dependency-editor-list-changed");
 		}
 
@@ -371,9 +638,25 @@ public final class TaskCommandGateway {
 
 		if (edit != null && intent.value() instanceof String text) {
 			// The exact existing parser reports predictable errors before marking the model applied.
-			var parsed = edit.task.previewTaskTableDependencyList(text, edit.predecessors);
-			if (sameOrderedDependencyValues(edit.before, orderedLocalDependencies(edit.project, parsed), false))
+			var parsed = orderedLocalDependencies(edit.project, edit.task.previewTaskTableDependencyList(text, edit.predecessors));
+			if (sameOrderedDependencyValues(edit.before, parsed, false))
 				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+			FieldContext context = sheetModel.getFieldContext();
+			EditSupport undo = edit.outline.getUndoableEditSupport();
+			var controller = edit.project.getUndoController();
+			if (standaloneHistory && undo != null && controller != null && controller.getDataFactory() == edit.project
+					&& controller.getEditSupport() == undo
+					&& !FieldContext.isParseOnly(context) && !edit.field.isReadOnly(edit.task, context)
+					&& sameAttachedLeafPairs(edit, edit.before, parsed)) {
+				// The normal field setter still owns validation, notifications and the forward write.
+				// For in-place changes only, replace its display-text history with the raw values.
+				progress.markApplied();
+				edit.outline.setFieldValue(edit.field, edit.node, eventSource, text, context, NodeModel.EVENT);
+				var after = edit.currentDependencies();
+				if (!sameOrderedDependencyValues(edit.before, after, true))
+					undo.postEdit(new DependencyCellFieldsEdit(edit, after, context));
+				return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+			}
 		}
 		progress.markApplied();
 		sheetModel.getCache().getModel().setFieldValue(intent.field(), node, eventSource, intent.value(),
