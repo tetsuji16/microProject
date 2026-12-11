@@ -3011,16 +3011,21 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 		public void execute() {
 			finishCurrentOperations();
-			List l = getSelectedDeletableRows();
+			List<Node> l = getSelectedDeletableRows();
 			if (l.isEmpty())
 				return;
 			if (!CollaborationHelper.tryLockNodes(null, l, SpreadSheet.this, "delete"))
 				return;
-			if (!GeneralOption.getInstance().isConfirmDeletes() || Alert.okCancel(Messages.getString("Message.confirmDeleteRows"))) {
-				getCache().deleteNodes(l);
-			}
+			Runnable deletion = captureConfirmedRowDeletion(l);
+			if (!GeneralOption.getInstance().isConfirmDeletes() || Alert.okCancel(Messages.getString("Message.confirmDeleteRows")))
+				deletion.run();
 		}
 	};
+
+	/** Lets a collection-backed table retain exact rows across the shared confirmation action. */
+	protected Runnable captureConfirmedRowDeletion(List<Node> rows) {
+		return () -> getCache().deleteNodes(rows);
+	}
 
 	@Override
 	public boolean isNodeDeletable(Node node) {
