@@ -624,12 +624,16 @@ try {
     # Full discovery includes these journeys already. Keep the curated smoke
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
+      'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
+      'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
-      'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible'
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
+      'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon'
     )
-    Write-Host 'GUI acceptance additional smoke coverage: Gantt annotation and locale/format journeys (Japanese 100%).'
+    Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, locale/format, and legacy POD journeys (Japanese 100%).'
     $supplementalArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'

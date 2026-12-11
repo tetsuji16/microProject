@@ -139,6 +139,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.availability.Availability;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -161,6 +162,8 @@ import com.microproject.view.configuration.BarFormat;
 import com.microproject.view.configuration.TexturedShape;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.configuration.ReportDefinition;
@@ -8677,6 +8680,124 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, findShowingButtonByText(noCandidateDialog, Messages.getString("ButtonText.OK")));
 		assertEquals(firstStart, first.getStart(), "navigation and empty-result feedback must not change schedules");
 		assertEquals(secondStart, second.getStart(), "navigation and empty-result feedback must not change schedules");
+	}
+
+	@Test
+	void nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("ribbon-dated-overallocation", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+
+		// microProject stores project wall time on the model's GMT clock.
+		long hour = 3_600_000L;
+		long morning = Instant.parse("2031-01-06T08:00:00Z").toEpochMilli(); // Monday
+		long bookingStart = morning + hour;
+		long cutover = morning + 2L * hour;
+		long bookingEnd = morning + 3L * hour;
+		project.setStart(morning);
+		project.setStartConstraint(morning);
+		ResourceImpl resource = pool.newResourceInstance();
+		resource.setName("Shared capacity changes from 100% to 50%");
+		resource.setMaximumUnits(1D);
+		((Availability) resource.getAvailabilityTable().newValueObject(cutover)).setMaximumUnits(0.50D);
+
+		// Outline order is First / Control / Second. The control is deliberately
+		// scheduled earlier: Next is ordinary visible row order, not date sorting.
+		Assignment firstBooking = bookForDatedOverallocation(project, resource, "First spanning booking",
+			bookingStart, 2L * hour, 0.30D);
+		Assignment controlBooking = bookForDatedOverallocation(project, resource, "Unaffected before either booking",
+			morning, hour, 0.30D);
+		Assignment secondBooking = bookForDatedOverallocation(project, resource, "Second spanning booking",
+			bookingStart, 2L * hour, 0.30D);
+		NormalTask first = (NormalTask) firstBooking.getTask();
+		NormalTask control = (NormalTask) controlBooking.getTask();
+		NormalTask second = (NormalTask) secondBooking.getTask();
+		List<NormalTask> tasks = List.of(first, control, second);
+		List<Assignment> bookings = List.of(firstBooking, controlBooking, secondBooking);
+		project.recalculate();
+		assertEquals(List.of(bookingStart, morning, bookingStart), bookings.stream().map(Assignment::getStart).toList());
+		assertEquals(List.of(bookingEnd, bookingStart, bookingEnd), bookings.stream().map(Assignment::getEnd).toList());
+		assertEquals(hour, resource.getEffectiveWorkCalendar().compare(cutover, bookingStart, false));
+		assertEquals(hour, resource.getEffectiveWorkCalendar().compare(bookingEnd, cutover, false));
+		assertEquals(1D, ((Availability) resource.getAvailabilityTable().findActive(bookingStart)).getMaximumUnits());
+		assertEquals(0.50D, ((Availability) resource.getAvailabilityTable().findActive(cutover)).getMaximumUnits());
+
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			window.setBounds(usable.x, usable.y, Math.min(1600, usable.width), Math.min(700, usable.height));
+		});
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet().isShowing(),
+			"the dated overallocation task table must be visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		GuiAcceptanceSupport.awaitLaidOut(window, "the dated task rows must be laid out", sheet);
+		int firstRow = sheet.convertRowIndexToView(rowForTask(sheet, first));
+		int controlRow = sheet.convertRowIndexToView(rowForTask(sheet, control));
+		int secondRow = sheet.convertRowIndexToView(rowForTask(sheet, second));
+		assertTrue(firstRow >= 0 && firstRow < controlRow && controlRow < secondRow,
+			"the three tasks, with the unaffected one between the two overloaded ones, must all be visible");
+		assertTrue(sheet.getVisibleRect().contains(sheet.getCellRect(controlRow, nameColumn(sheet), true)),
+			"the under-capacity control must be on screen, not hidden by a filter");
+
+		click(robot, cellOnScreen(sheet, firstRow, nameColumn(sheet)));
+		GuiAcceptanceSupport.await(() -> sheetHasOnlySelectedTask(sheet, first),
+			"the first spanning task must be selected via its visible row");
+		AbstractButton resourceTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ResourceRibbonTask.title"));
+		clickAndAwaitSelected(robot, resourceTab, "Robot click did not select the Resource ribbon tab");
+		var taskStarts = tasks.stream().map(NormalTask::getStart).toList();
+		var taskFinishes = tasks.stream().map(NormalTask::getEnd).toList();
+		var assignmentStarts = bookings.stream().map(Assignment::getStart).toList();
+		var assignmentFinishes = bookings.stream().map(Assignment::getEnd).toList();
+		var assignmentUnits = bookings.stream().map(Assignment::getUnits).toList();
+		var assignmentWork = bookings.stream().map(assignment -> assignment.getWork(null)).toList();
+		var namesBefore = undo.getUndoNames(100);
+		var dirtyBefore = project.captureDirtyState();
+		long revisionBefore = project.getMutationState().revision();
+
+		AbstractButton next = findVisibleOrOverflowButton(robot, "RibbonNextOverallocation");
+		GuiAcceptanceSupport.await(next::isEnabled, "Next Overallocation must be enabled in the task view");
+		click(robot, next);
+		GuiAcceptanceSupport.await(() -> sheetHasOnlySelectedTask(sheet, second),
+			"Next Overallocation must skip the visible under-capacity task and select the second affected task");
+		assertTrue(sheet.getVisibleRect().contains(sheet.getCellRect(secondRow, 0, true)),
+			"the second affected task row must remain visible");
+		// Re-find the real command: selecting an item may close its overflow popup.
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonNextOverallocation"));
+		GuiAcceptanceSupport.await(() -> sheetHasOnlySelectedTask(sheet, first),
+			"Next Overallocation must wrap to the first affected task in visible row order");
+
+		assertEquals(taskStarts, tasks.stream().map(NormalTask::getStart).toList());
+		assertEquals(taskFinishes, tasks.stream().map(NormalTask::getEnd).toList());
+		assertEquals(assignmentStarts, bookings.stream().map(Assignment::getStart).toList());
+		assertEquals(assignmentFinishes, bookings.stream().map(Assignment::getEnd).toList());
+		assertEquals(assignmentUnits, bookings.stream().map(Assignment::getUnits).toList());
+		assertEquals(assignmentWork, bookings.stream().map(assignment -> assignment.getWork(null)).toList());
+		assertEquals(namesBefore, undo.getUndoNames(100), "selection must create no Undo entry");
+		assertEquals(dirtyBefore, project.captureDirtyState(), "selection must not dirty the project");
+		assertEquals(revisionBefore, project.getMutationState().revision(), "selection must not mutate the project model");
+	}
+
+	private Assignment bookForDatedOverallocation(Project project, Resource resource, String name, long start,
+			long duration, double units) {
+		NormalTask task = project.createScriptedTask();
+		task.setName(name);
+		task.setDuration(duration);
+		new TeamPlannerService().reschedule(task, start, this);
+		Assignment booking = AssignmentService.getInstance().newAssignment(task, resource, units, 0L, this);
+		booking.adjustRemainingDuration(duration, false);
+		return booking;
 	}
 
 	@Test

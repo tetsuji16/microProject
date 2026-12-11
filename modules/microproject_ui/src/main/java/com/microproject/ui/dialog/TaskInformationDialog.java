@@ -33,6 +33,7 @@ import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.text.ParseException;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import javax.swing.JComponent;
@@ -54,8 +55,10 @@ import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.view.configuration.shape.Colors;
@@ -335,9 +338,17 @@ public class TaskInformationDialog extends InformationDialog {
 		List<Task> candidates = getLinkableTasks(task, predecessors);
 		if (candidates.isEmpty())
 			return;
+		var initialOwner = DependencyEditOwner.of(task);
+		DurationDefaults inputDefaults = initialOwner.project().getDurationDefaults();
 		List<TaskDependencyChoices.Choice> choices = new ArrayList<>(candidates.size());
-		for (Task candidate : candidates)
+		var candidateOwners = new IdentityHashMap<Task, DependencyEditOwner>();
+		var originallyLocal = java.util.Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
+		for (Task candidate : candidates) {
 			choices.add(new TaskDependencyChoices.Choice(candidate));
+			candidateOwners.put(candidate, DependencyEditOwner.of(candidate));
+			if (TaskCommandGateway.hasLocalDependencyOwner(initialOwner.project(), task, candidate))
+				originallyLocal.add(candidate);
+		}
 		TaskDependencyChoices.Choice selected = (TaskDependencyChoices.Choice) JOptionPane.showInputDialog(this,
 				Messages.getString(predecessors ? "TaskInformationDialog.Predecessors" : "TaskInformationDialog.Successors"), //$NON-NLS-1$ //$NON-NLS-2$
 				Messages.getString("Text.TaskDependency"), JOptionPane.PLAIN_MESSAGE, null,
@@ -349,11 +360,15 @@ public class TaskInformationDialog extends InformationDialog {
 				JOptionPane.PLAIN_MESSAGE, null, dependencyTypeChoices(), dependencyTypeChoices()[0]);
 		if (type == null)
 			return;
-		Long lag = chooseDependencyLag();
+		Long lag = chooseDependencyLag(inputDefaults);
 		if (lag == null)
 			return;
 		try {
-			createDependency(task, selected.task(), predecessors, type.kind, lag.longValue(), this);
+			var selectedOwner = candidateOwners.get(selected.task());
+			if (!initialOwner.stillOwns(task) || selectedOwner == null || !selectedOwner.stillOwns(selected.task()))
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+			createDependency(initialOwner.project(), task, selected.task(), predecessors, type.kind, lag.longValue(), this,
+				originallyLocal.contains(selected.task()));
 			updateAll();
 		} catch (InvalidAssociationException e) {
 			Alert.warn(e.getMessage(), this);
@@ -366,15 +381,23 @@ public class TaskInformationDialog extends InformationDialog {
 	}
 
 	/** Collect lag/lead while the user creates a link, rather than requiring a later edit. */
-	private Long chooseDependencyLag() {
+	private record DependencyEditOwner(Project project, Project owningProject) {
+		static DependencyEditOwner of(Task task) {
+			return new DependencyEditOwner(task.getProject(), task.getOwningProject());
+		}
+
+		boolean stillOwns(Task task) {
+			return task.getProject() == project && task.getOwningProject() == owningProject;
+		}
+	}
+
+	private Long chooseDependencyLag(DurationDefaults defaults) {
 		String value = (String) JOptionPane.showInputDialog(this,
 				Messages.getString("Text.Lag"), Messages.getString("Text.TaskDependency"),
 				JOptionPane.PLAIN_MESSAGE, null, null, "0");
 		if (value == null)
 			return null;
 		try {
-			Task task = (Task) getObject();
-			var defaults = task.getProject().getDurationDefaults();
 			java.text.ParsePosition position = new java.text.ParsePosition(0);
 			Duration duration = (Duration) ((DurationFormat) DurationFormat.getSignedInstance())
 				.parseObject(value.trim(), position, defaults);
@@ -399,10 +422,20 @@ public class TaskInformationDialog extends InformationDialog {
 
 	static Dependency createDependency(Task task, Task selectedTask, boolean predecessors, DependencyType.Kind dependencyType, long lag,
 			Object eventSource) throws InvalidAssociationException {
-		return DependencyService.getInstance().newDependency(
-				predecessors ? selectedTask : task,
-				predecessors ? task : selectedTask,
-				dependencyType, lag, eventSource, task.getProject());
+		Project project = task.getProject();
+		return createDependency(project, task, selectedTask, predecessors, dependencyType, lag, eventSource,
+			TaskCommandGateway.hasLocalDependencyOwner(project, task, selectedTask));
+	}
+
+	private static Dependency createDependency(Project project, Task task, Task selectedTask, boolean predecessors,
+			DependencyType.Kind dependencyType, long lag, Object eventSource, boolean originallyLocal)
+			throws InvalidAssociationException {
+		Task from = predecessors ? selectedTask : task;
+		Task to = predecessors ? task : selectedTask;
+		if (originallyLocal)
+			return TaskCommandGateway.createLocalDependency(project, from, to, dependencyType, lag, eventSource);
+		// Cross-document scheduling and its existing initiation/Undo policy are separate.
+		return DependencyService.getInstance().newDependency(from, to, dependencyType, lag, eventSource, project);
 	}
 
 	static DependencyTypeChoice[] dependencyTypeChoices() {

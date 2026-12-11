@@ -24,6 +24,7 @@
 package com.microproject.model.resource;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -36,6 +37,10 @@ import java.util.function.Supplier;
 import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.availability.DatedResourceCapacity;
+import com.microproject.model.calendar.CalendarDefinition;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkRange;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
@@ -44,6 +49,7 @@ import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.schedule.ScheduleService;
 import com.microproject.undo.UndoController;
+import com.microproject.util.DateTime;
 import static com.microproject.util.IdentityCollections.containsIdentity;
 
 /** Model operations used by the interactive Team Planner timeline. */
@@ -212,7 +218,8 @@ public final class TeamPlannerService {
 		Task task = assignment.getTask();
 		boolean changingResource = target != null && !target.equals(assignment.getResource());
 		AssignmentService service = AssignmentService.getInstance();
-		if (changingResource && !service.resourceMoveIsApplicable(assignment, target)) return assignment;
+		boolean rowOnly = newStart == null && !preventOverallocation;
+		if (changingResource && !service.resourceMoveIsApplicable(assignment, target, rowOnly)) return assignment;
 		// A deterministically disallowed date move must not publish an assignment
 		// update or acquire a collaboration lease before failing.
 		if (newStart != null) requireReschedulable(task);
@@ -238,16 +245,19 @@ public final class TeamPlannerService {
 			Consumer<Assignment> validateHandover = preventOverallocation ? proposed -> {
 				Resource destination = proposed.getResource();
 				if (!isOverallocated(destination, proposed)) return;
-				// This allocation alone exceeds the capacity used by Team Planner at every date.
-				// No slot search can help, even if every other booking moves out of the way.
-				if (proposed.getUnits() > destination.getMaximumUnits() + CAPACITY_TOLERANCE)
+				// Reject before publishing only if the assignment exceeds the capacity of every row.
+				// A different date may fit even if the resource has less capacity today.
+				if (proposed.getUnits() > new DatedResourceCapacity(destination).maximumPossibleUnits() + CAPACITY_TOLERANCE)
 					throw new IllegalArgumentException("No slot without overallocation was found for the task");
 				// The selected task or the exact capacity conflict may have changed since preflight.
 				// Validate before publishing the staged reassignment.
 				requireReschedulable(task);
 			} : null;
-			Assignment result = changingResource
-				? service.moveAssignmentToResource(assignment, target, eventSource, validateHandover) : assignment;
+			Assignment result;
+			if (!changingResource) result = assignment;
+			else if (newStart == null && !preventOverallocation)
+				result = service.moveAssignmentBetweenResourceRows(assignment, target, eventSource);
+			else result = service.moveAssignmentToResource(assignment, target, eventSource, validateHandover);
 			if (changingResource && result == assignment) {
 				// A rejected/no-op resource destination must not silently turn a
 				// diagonal gesture into a date-only edit.
@@ -287,9 +297,9 @@ public final class TeamPlannerService {
 	public Assignment reassign(Assignment assignment, Resource target, Object eventSource) {
 		AssignmentService service = AssignmentService.getInstance();
 		Resource normalizedTarget = target == null ? ResourceImpl.getUnassignedInstance() : target;
-		if (!service.resourceMoveIsApplicable(assignment, normalizedTarget)) return assignment;
+		if (!service.resourceMoveIsApplicable(assignment, normalizedTarget, true)) return assignment;
 		return withHandoverLock(assignment, normalizedTarget,
-			() -> service.moveAssignmentToResource(assignment, normalizedTarget, eventSource, null));
+			() -> service.moveAssignmentBetweenResourceRows(assignment, normalizedTarget, eventSource));
 	}
 
 	private static Assignment withHandoverLock(Assignment original, Resource target, Supplier<Assignment> edit) {
@@ -305,78 +315,96 @@ public final class TeamPlannerService {
 		}
 	}
 
-	private static boolean isOverallocated(Resource resource, Assignment candidate) {
-		if (resource == null || !resource.isLabor() || candidate.getTask().isInactiveTask()) return false;
-		// Capacity changes at assignment starts and after split gaps. Probe each working interval.
-		long from = candidate.getStart();
-		long to = candidate.getEnd();
-		List<Long> probes = new ArrayList<>();
-		addWorkingStarts(candidate, probes, from, to);
-		for (Object value : resource.getAssignments()) {
-			Assignment assignment = (Assignment) value;
-			if (!assignment.getTask().isInactiveTask()) addWorkingStarts(assignment, probes, from, to);
-		}
-		for (long probe : probes) {
-			if (!assignmentCovers(candidate, probe)) continue;
-			double units = 0D;
-			for (Object value : resource.getAssignments()) {
-				Assignment assignment = (Assignment) value;
-				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
-			}
-			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Checks whether a resource is overallocated at its current schedule.
-	 * Returns true if the total units assigned to the resource at any time point
-	 * exceeds its maximum units.
-	 */
+	/** Whether any working span is booked above that resource's dated availability. */
 	public static boolean isOverallocated(Resource resource) {
-		Objects.requireNonNull(resource, "resource");
-		if (!resource.isLabor()) return false;
-		// Probe at every working interval start, including the end of an assignment split gap.
-		List<Long> probes = new ArrayList<>();
+		return isOverallocated(Objects.requireNonNull(resource, "resource"), null);
+	}
+
+	private record WorkingEvent(long time, Assignment assignment, int change) { }
+
+	private static boolean isOverallocated(Resource resource, Assignment candidate) {
+		if (resource == null || !resource.isLabor() || candidate != null && candidate.getTask().isInactiveTask())
+			return false;
+		long from = candidate == null ? Long.MIN_VALUE : candidate.getStart();
+		long to = candidate == null ? Long.MAX_VALUE : candidate.getEnd();
+		if (to <= from) return false;
+
+		List<WorkingEvent> events = new ArrayList<>();
+		Set<Assignment> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (Object value : resource.getAssignments()) {
 			Assignment assignment = (Assignment) value;
-			if (!assignment.getTask().isInactiveTask()) addWorkingStarts(assignment, probes);
+			if (seen.add(assignment)) addWorkingEvents(assignment, from, to, events);
 		}
-		if (probes.isEmpty()) return false;
-		for (long probe : probes) {
-			double units = 0D;
-			for (Object value : resource.getAssignments()) {
-				Assignment assignment = (Assignment) value;
-				if (assignmentCovers(assignment, probe)) units += Math.max(0D, assignment.getUnits());
-			}
-			if (units > resource.getMaximumUnits() + CAPACITY_TOLERANCE) return true;
+		if (candidate != null && seen.add(candidate)) addWorkingEvents(candidate, from, to, events);
+		if (events.isEmpty()) return false;
+
+		long firstTime = Long.MAX_VALUE;
+		long lastTime = Long.MIN_VALUE;
+		for (WorkingEvent event : events) {
+			firstTime = Math.min(firstTime, event.time());
+			lastTime = Math.max(lastTime, event.time());
+		}
+		var capacity = new DatedResourceCapacity(resource);
+		capacity.forEachChange(firstTime, lastTime, time -> events.add(new WorkingEvent(time, null, 0)));
+		events.sort(Comparator.comparingLong(WorkingEvent::time));
+
+		var active = new IdentityHashMap<Assignment, Integer>();
+		double load = 0D;
+		for (int i = 0; i < events.size(); ) {
+			long time = events.get(i).time();
+			// Apply assignments ending or starting together before testing the following nonempty span.
+			do {
+				WorkingEvent event = events.get(i++);
+				Assignment assignment = event.assignment();
+				if (assignment != null) {
+					int was = active.getOrDefault(assignment, 0);
+					int now = was + event.change();
+					double units = Math.max(0D, assignment.getUnits());
+					if (now == 0) {
+						active.remove(assignment);
+						load -= units;
+					} else {
+						active.put(assignment, now);
+						if (was == 0) load += units;
+					}
+				}
+			} while (i < events.size() && events.get(i).time() == time);
+			if (active.isEmpty()) load = 0D;
+			if (i < events.size() && (candidate == null || active.containsKey(candidate))
+					&& load > capacity.unitsAt(time) + CAPACITY_TOLERANCE)
+				return true;
 		}
 		return false;
 	}
 
-	private static void addWorkingStarts(Assignment assignment, List<Long> probes) {
+	private static void addWorkingEvents(Assignment assignment, long from, long to, List<WorkingEvent> events) {
+		if (assignment.getTask().isInactiveTask()) return;
+		long start = Math.max(from, assignment.getStart());
+		long end = Math.min(to, assignment.getEnd());
+		if (end <= start) return;
+		var calendar = assignment.getEffectiveWorkCalendar();
+		if (calendar == null) return;
+		CalendarDefinition definition = calendar.getConcreteInstance();
 		assignment.forEachWorkingInterval(value -> {
-			if (value instanceof HasStartAndEnd interval && interval.getEnd() > interval.getStart())
-				probes.add(interval.getStart());
-		}, true, assignment.getEffectiveWorkCalendar());
-	}
-
-	private static void addWorkingStarts(Assignment assignment, List<Long> probes, long from, long to) {
-		assignment.forEachWorkingInterval(value -> {
-			if (value instanceof HasStartAndEnd interval && interval.getEnd() > interval.getStart()
-					&& interval.getStart() >= from && interval.getStart() < to)
-				probes.add(interval.getStart());
-		}, true, assignment.getEffectiveWorkCalendar());
-	}
-
-	private static boolean assignmentCovers(Assignment assignment, long time) {
-		if (assignment.getTask().isInactiveTask()) return false;
-		final boolean[] covers = { false };
-		assignment.forEachWorkingInterval(value -> {
-			if (value instanceof HasStartAndEnd interval && interval.getStart() <= time && interval.getEnd() > time)
-				covers[0] = true;
-		}, true, assignment.getEffectiveWorkCalendar());
-		return covers[0];
+			if (!(value instanceof HasStartAndEnd interval)) return;
+			long first = Math.max(start, interval.getStart());
+			long last = Math.min(end, interval.getEnd());
+			if (last <= first) return;
+			// The contour can bridge ordinary nonworking hours; only the calendar's working slices
+			// consume capacity, while the contour still excludes explicit assignment split gaps.
+			for (long day = DateTime.dayFloor(first); day < last; day = DateTime.nextDay(day)) {
+				WorkDay workDay = definition.getWorkDay(day);
+				if (workDay == null) workDay = WorkDay.getDefaultWorkDay();
+				for (WorkRange range : workDay.getWorkingHours().getIntervals()) {
+					if (range == null) continue;
+					long workingStart = Math.max(first, day + range.getStart());
+					long workingEnd = Math.min(last, day + range.getEnd());
+					if (workingStart >= workingEnd) continue;
+					events.add(new WorkingEvent(workingStart, assignment, 1));
+					events.add(new WorkingEvent(workingEnd, assignment, -1));
+				}
+			}
+		}, true, calendar);
 	}
 
 	    public static String displayName(Resource resource) {

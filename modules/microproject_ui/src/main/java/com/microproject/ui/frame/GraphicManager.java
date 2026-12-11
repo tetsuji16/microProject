@@ -55,9 +55,9 @@ import java.util.logging.Logger;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
 import javax.swing.Action;
@@ -93,6 +93,9 @@ import javax.swing.LookAndFeel;
 import javax.swing.JOptionPane;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
+import javax.swing.ComponentInputMap;
+import javax.swing.JLayeredPane;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
@@ -243,6 +246,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
 	private final DocumentGeneration documentGeneration = new DocumentGeneration();
+	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::startQueuedProjectOpen);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -272,8 +276,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final ProjectArtifactLifecycleCoordinator projectArtifactLifecycleCoordinator = new ProjectArtifactLifecycleCoordinator();
 	private final RecentProjectStore recentProjectStore = new RecentProjectStore();
 	private Runnable afterSaveNewProject;
-	private volatile boolean quitting;
-	static final long QUIT_WAIT_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30);
 	protected Container container;
 	protected Frame frame;
 	TabbedNavigation topTabs = null;
@@ -414,6 +416,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		onDesktopOpenThread(desktopProjectOpens::close);
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
@@ -4761,31 +4764,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public void closeApplication(){
 		addHistory("closeApplication");
-		quitting = true;
-//		if (true) {
-//			Frame frame=getFrame();
-//			if (frame!=null)
-//				frame.dispose();
-//			System.exit(0);
-//			return;
-//		}
-
-		Thread.ofPlatform().name("microproject-close-projects").start(() -> {
-			JobRunnable exitRunnable=new JobRunnable("Local: closeProjects"){
-				public Object run() throws Exception{
-					Frame frame=getFrame();
-					autoRecoveryManager.completeNormalShutdown();
-					if (frame!=null) frame.dispose();
-					System.exit(0);
-					return null; //return not used anyway
-				}
-			};
-
-
-			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, true, null, closeView);
-			SessionFactory.getInstance().getLocalSession().schedule(job);
-
-		});
+		performExit(QuitMode.WINDOW_CLOSE, null);
 	}
 
 	public void initLayout() {
@@ -4938,7 +4917,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * completion guard would discard every callback after the first document.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity){
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
+		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
+	}
+
+	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity, boolean explicitFileChooserOpen) {
 		// A background load reports failures through Alert, whose default parent is
 		// the last active manager.  Make this manager current before scheduling the
 		// job so repeated opens from different desktop windows cannot route the
@@ -4969,6 +4953,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setRequestedFileIdentity(requestedIdentity);
+			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
@@ -5148,47 +5133,46 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
-		if (fileNames == null || fileNames.isEmpty()) return;
-		openLocalProjectsSequentially(fileNames, 0, true);
+		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
-	/**
-	 * Opens every project supplied by desktop startup.  Startup arguments use the
-	 * same serial loader as File/Open because the local importer has a single-load
-	 * critical section.  In particular, do not open only the first command-line
-	 * project: every successfully parsed path is an independent document.
-	 */
+	/** Used by launcher arguments and drag-and-drop. */
 	void openLocalProjectsSequentially(String[] fileNames) {
-		if (fileNames == null || fileNames.length == 0)
-			return;
-		openLocalProjectsSequentially(java.util.Arrays.asList(fileNames), 0, false);
+		if (fileNames != null) queueLocalProjects(java.util.Arrays.asList(fileNames), false);
 	}
 
-	/** Opens each entry in order. Only File/Open's explicit chooser may offer sample repair. */
-	private void openLocalProjectsSequentially(List<String> fileNames, int index, boolean offerLegacyRepair) {
-		for (int current = index; current < fileNames.size(); current++) {
-			String fileName = fileNames.get(current);
-			if (fileName == null || fileName.isBlank())
-				continue;
-			OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
-			DocumentFrame existingFrame = findFrameForProjectIdentity(requestedIdentity);
-			if (existingFrame == null) {
-				final int next = current + 1;
-				Runnable advance = () -> openLocalProjectsSequentially(fileNames, next, offerLegacyRepair);
-				if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
-						new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
-							if (target == null || !loadLocalDocument(target.path(), false,
-									ignored -> advance.run(), true, target.identity()))
-								advance.run();
-						}))
-					return;
-				if (loadLocalDocument(fileName, false, ignored -> advance.run(), true, requestedIdentity))
-					return; // Only an admitted request owes us an asynchronous completion.
-				continue;
-			}
-			setCurrentFrame(existingFrame);
+	private void queueLocalProjects(List<String> fileNames, boolean offerLegacyRepair) {
+		List<String> paths = new ArrayList<>(fileNames);
+		onDesktopOpenThread(() -> desktopProjectOpens.submit(paths, offerLegacyRepair));
+	}
+
+	private static void onDesktopOpenThread(Runnable operation) {
+		if (SwingUtilities.isEventDispatchThread()) operation.run();
+		else SwingUtilities.invokeLater(operation);
+	}
+
+	boolean hasDesktopOpenRequests() {
+		return desktopProjectOpens.hasReceivedPaths();
+	}
+
+	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair, Runnable completed) {
+		if (cleanedUp) return false;
+		OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
+		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
+		if (existing != null) {
+			setCurrentFrame(existing);
+			return false; // Already open; no asynchronous work to await.
 		}
+		// Preserve the more recent explicit-chooser-only legacy sample repair route.
+		if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
+				new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
+					if (cleanedUp || target == null || !loadLocalDocument(target.path(), false,
+							ignored -> completed.run(), true, target.identity()))
+						completed.run();
+				}))
+			return true;
+		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity, offerLegacyRepair);
 	}
 
 	/**
@@ -6963,19 +6947,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), ACTION_CLEAR_FILTER, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), ACTION_NEW, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), ACTION_DELETE, null);
+		JRootPane escapeRoot = inputMap instanceof ComponentInputMap componentMap
+			&& componentMap.getComponent() instanceof JRootPane root ? root : null;
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ACTION_CANCEL_FORMAT_PAINTER,
 			new AbstractAction() {
 				private static final long serialVersionUID = 1L;
 				@Override public void actionPerformed(ActionEvent event) {
-					DocumentFrame activeFrame = getCurrentFrame();
-					if (activeFrame == null)
-						return;
-					SpreadSheet sheet = activeFrame.getActiveSpreadSheet();
-					if (sheet != null && sheet.isEditing()) {
-						sheet.getCellEditor().cancelCellEditing();
-						return;
-					}
-					activeFrame.cancelFormatPainter();
+					if (event.getSource() == escapeRoot)
+						cancelDocumentOperation(escapeRoot);
 				}
 			});
 		putShortcut(inputMap, actionMap,
@@ -7112,6 +7091,96 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} catch (HeadlessException e) {
 			return InputEvent.CTRL_DOWN_MASK;
 		}
+	}
+
+	/**
+	 * Document fallback only: menus, overlays and dialogs retain their own
+	 * Escape routes. An open sheet editor takes precedence over chart tools.
+	 * A delayed/detached root must not act
+	 * on whichever project happens to be active in another native window.
+	 */
+	private void cancelDocumentOperation(JRootPane root) {
+		var workspace = frameManager;
+		if (root == null || cleanedUp || workspace == null || !workspace.isActive())
+			return;
+		if (!(workspace.getActiveFrame() instanceof DocumentFrame document) || document.getGraphicManager() != this
+				|| getFrameForProject(document.getProject()) != document || frameManager != workspace
+				|| SwingUtilities.getRootPane(document) != root)
+			return;
+		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		if (!GraphicsEnvironment.isHeadless()) {
+			Window owner = SwingUtilities.getWindowAncestor(root);
+			if (owner == null || !root.isShowing() || keyboard.getFocusedWindow() != owner)
+				return;
+		}
+		Component focus = keyboard.getFocusOwner();
+		if (focus != null && SwingUtilities.getRootPane(focus) != root)
+			return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0)
+			return;
+		// File Backstage is a modal-layer component, not a separate Swing Window.
+		for (Component overlay : root.getLayeredPane().getComponentsInLayer(JLayeredPane.MODAL_LAYER.intValue())) {
+			if (overlay.isVisible())
+				return;
+		}
+
+		if (cancelDocumentSheetEditor(document, root, focus))
+			return;
+		if (document.getActiveTopView() instanceof GanttView view && !view.isTaskSheet()
+				&& view.getRightScrollPane() != null && view.getRightScrollPane().isVisible()) {
+			Gantt chart = view.getGantt();
+			if (chart != null && chart.isVisible() && chart.getProject() == document.getProject()
+					&& SwingUtilities.getRootPane(chart) == root
+					&& (GraphicsEnvironment.isHeadless() || chart.isShowing())
+					&& chart.getInteractor() != null && chart.getInteractor().isSplitMode()) {
+				chart.getInteractor().cancelSplitMode();
+				return;
+			}
+		}
+		document.cancelFormatPainter();
+	}
+
+	private static boolean cancelDocumentSheetEditor(DocumentFrame document, JRootPane root, Component focus) {
+		CommonSpreadSheet sheet = null;
+		for (Component component = focus; component != null && component != document; component = component.getParent()) {
+			if (component instanceof CommonSpreadSheet focused) {
+				sheet = focused;
+				break;
+			}
+		}
+		// Preserve the existing sheet fallback from the Ribbon. If focus belongs
+		// to another table, do not use that table to cancel an unrelated editor.
+		if (sheet == null && (focus == null || focus instanceof AbstractButton
+				|| !SwingUtilities.isDescendingFrom(focus, document)))
+			sheet = document.getActiveSpreadSheet();
+		else if (sheet != null) {
+			Component editor = sheet.getEditorComponent();
+			if (focus != sheet && (editor == null || !SwingUtilities.isDescendingFrom(focus, editor)))
+				return false;
+		}
+		if (sheet == null || !(isDocumentViewSheet(document.getActiveTopView(), sheet)
+				|| isDocumentViewSheet(document.getActiveBottomView(), sheet)) || !sheet.isEditing())
+			return false;
+		Component editorComponent = sheet.getEditorComponent();
+		var editor = sheet.getCellEditor();
+		if (editor == null || editorComponent == null || !SwingUtilities.isDescendingFrom(editorComponent, sheet)
+				|| !isVisibleThroughRoot(editorComponent, root))
+			return false;
+		editor.cancelCellEditing();
+		return true;
+	}
+
+	private static boolean isDocumentViewSheet(BaseView view, CommonSpreadSheet sheet) {
+		return view instanceof Component pane && SwingUtilities.isDescendingFrom(sheet, pane)
+			&& (view.getSpreadSheet() == sheet || view instanceof UsageDetailView usage && usage.getTimeSpreadSheet() == sheet);
+	}
+
+	private static boolean isVisibleThroughRoot(Component child, JRootPane root) {
+		for (Component component = child; component != null; component = component.getParent()) {
+			if (!component.isVisible()) return false;
+			if (component instanceof JRootPane) return component == root;
+		}
+		return false;
 	}
 
 	private void putShortcut(InputMap inputMap, ActionMap actionMap, KeyStroke key, String actionConstant, Action action) {
@@ -7347,6 +7416,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			WorkspaceTransferStore.clear();
 			initProject();
 		}
+		// Embedded hosts that build a view without the launcher gate are ready here.
+		if (!startupInitializationInProgress) onDesktopOpenThread(desktopProjectOpens::ready);
 //        container.invalidate();
  	}
 
@@ -7402,9 +7473,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
-	boolean initialized=false;
+	private boolean startupInitializationInProgress;
 	private Mutex initializing=new Mutex();
 	public void beginInitialization(){
+		startupInitializationInProgress = true;
 		showWaitCursor(true);
 		initializing.lock();
 	}
@@ -7420,9 +7492,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocus();
 			window.requestFocusInWindow();
 		}
-		initialized=true;
+		startupInitializationInProgress = false;
 		initializing.unlock();
 		showWaitCursor(false);
+		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
 		initializing.waitUntilUnlocked();
@@ -7511,139 +7584,176 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 
 			if (desktop.isSupported(Desktop.Action.APP_OPEN_FILE)) {
-				desktop.setOpenFileHandler(new OpenFilesHandler() {
-					@Override
-					public void openFiles(OpenFilesEvent e){
-						if (e.getFiles()!=null && !e.getFiles().isEmpty()) {
-							openFile(e.getFiles().getFirst().getPath());
+				desktop.setOpenFileHandler(event -> openDesktopFiles(event.getFiles()));
+			}
+
+		}
+	}
+
+	void openDesktopFiles(List<File> files) {
+		if (files != null) queueLocalProjects(files.stream().map(File::getPath).toList(), false);
+	}
+
+	public void openFile(String fileName) {
+		if (fileName != null) queueLocalProjects(List.of(fileName), false);
+	}
+
+	public boolean quitApplication() throws Exception {
+		return performExit(QuitMode.MACOS_QUIT_BLOCKING, null);
+	}
+
+	enum QuitMode { WINDOW_CLOSE, MACOS_QUIT_BLOCKING, MACOS_QUIT_ASYNC }
+
+	/** All managers sharing a portfolio share one in-flight exit. Only the EDT accesses this table. */
+	private static final Map<ProjectFactory, QuitAttempt> ACTIVE_EXITS = new IdentityHashMap<>();
+
+	private static final class QuitAttempt {
+		private final QuitMode mode;
+		private final QuitResponse response;
+		private final AtomicBoolean unclaimed = new AtomicBoolean(true);
+		private final AtomicBoolean finishing = new AtomicBoolean();
+		private final CompletableFuture<Boolean> result = new CompletableFuture<>();
+
+		private QuitAttempt(QuitMode mode, QuitResponse response) {
+			this.mode = mode;
+			this.response = response;
+		}
+
+		private boolean awaitResult() {
+			boolean interrupted = false;
+			try {
+				for (;;) {
+					try {
+						return result.get();
+					} catch (InterruptedException failure) {
+						interrupted = true;
+						// Only a request that has not started can be abandoned. An admitted
+						// writer can still finish; do not report cancellation while it runs.
+						if (unclaimed.compareAndSet(true, false)) {
+							result.complete(false);
+							return false;
 						}
+					} catch (ExecutionException unexpected) {
+						throw new IllegalStateException("Could not observe the exit result", unexpected);
 					}
-				});
-			}
-
-		}
-    }
-
-    protected String lastFileName;
-    public void openFile(String fileName){
-    	lastFileName=fileName;
-		if (fileName!=null&&initialized) loadLocalDocument(fileName,false);
-    }
-
-	public String getLastFileName() {
-		return lastFileName;
-	}
-
-	public boolean quitApplication() throws Exception{
-		if (SwingUtilities.isEventDispatchThread()) {
-			throw new IllegalStateException("quitApplication must not wait on the EDT");
-		}
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-		QuitOperation operation = operationReference.get();
-		if (operation == null)
-			throw new IllegalStateException("Quit operation was not prepared");
-		SessionFactory.getInstance().getLocalSession().schedule(operation.job());
-		try {
-			if (!QuitCompletionAwaiter.await(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS)) {
-				logger.warning("Timed out while waiting for projects to close");
-				return false;
-			}
-		} catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			logger.log(Level.FINE, "Interrupted while waiting for projects to close", ex);
-			return false;
-		}
-		if (operation.closeStatus()[0]){
-			autoRecoveryManager.completeNormalShutdown();
-			Frame frame=getFrame();
-			if (frame!=null) frame.dispose();
-			//System.exit(0);
-			return true;
-		}
-		return false;
-	}
-
-	/** Captures the close job on the caller's UI/model context without waiting. */
-	private QuitOperation prepareQuitOperation() {
-		quitting = true;
-		final Object monitor = new Object();
-		final boolean[] completed = new boolean[]{false};
-
-		JobRunnable exitRunnable=new JobRunnable("Local: closeProjects"){
-			public Object run() throws Exception{
-				synchronized (monitor) {
-					completed[0]=true;
-					monitor.notifyAll();
 				}
-    	    	return null;
+			} finally {
+				if (interrupted) Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	boolean performExit(QuitMode mode, QuitResponse response) {
+		Objects.requireNonNull(mode, "mode");
+		if (mode == QuitMode.MACOS_QUIT_ASYNC) Objects.requireNonNull(response, "response");
+		boolean edt = SwingUtilities.isEventDispatchThread();
+		if (mode == QuitMode.MACOS_QUIT_BLOCKING && edt)
+			throw new IllegalStateException("quitApplication must not wait on the EDT");
+
+		var attempt = new QuitAttempt(mode, response);
+		if (edt) startQuitAttempt(attempt);
+		else SwingUtilities.invokeLater(() -> startQuitAttempt(attempt));
+		return mode == QuitMode.MACOS_QUIT_BLOCKING ? attempt.awaitResult() : attempt.result.getNow(true);
+	}
+
+	private void startQuitAttempt(QuitAttempt attempt) {
+		if (!attempt.unclaimed.compareAndSet(true, false)) return;
+		QuitAttempt owner = ACTIVE_EXITS.get(projectFactory);
+		if (owner != null || cleanedUp) {
+			// Deliver at most one response for an OS token already attached to the owner.
+			try {
+				if (attempt.response != null && (owner == null || owner.response != attempt.response))
+					attempt.response.cancelQuit();
+			} finally {
+				attempt.result.complete(false);
+			}
+			return;
+		}
+		ACTIVE_EXITS.put(projectFactory, attempt); // Before any reentrant EDT modal prompt.
+		try {
+			Job operation = prepareQuitOperation(attempt);
+			if (!operation.getJobQueue().trySchedule(operation))
+				finishQuitAttempt(attempt, false);
+		} catch (RuntimeException ex) {
+			logger.log(Level.WARNING, "Could not start application quit", ex);
+			finishQuitAttempt(attempt, false);
+		}
+	}
+
+	private Job prepareQuitOperation(QuitAttempt attempt) {
+		var reachedExitFence = new AtomicBoolean();
+		var completion = new JobRunnable("Local: closeProjects") {
+			@Override public Object run() {
+				reachedExitFence.set(true);
+				return null;
 			}
 		};
-		final boolean[] closeStatus=new boolean[]{false};
-		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, false, closeStatus, closeView);
-		// Failure or a late edit skips the exit runnable. Wake the desktop quit
-		// waiter immediately, rather than waiting for its no-response timeout.
-		job.addCompletionRunnable(() -> {
-			synchronized (monitor) {
-				if (!completed[0]) {
-					closeStatus[0] = false;
-					completed[0] = true;
-					monitor.notifyAll();
-				}
+		final boolean[] closeStatus = {false};
+		Job job = projectFactory.getPortfolio().getRemoveAllProjectsJob(completion, false, closeStatus, closeView);
+		// The final runnable confirms the portfolio/workspace fence. Consume the
+		// actual terminal callback, not a timeout or an unadmitted queue request.
+		job.addCompletionRunnable(() -> finishQuitAttempt(attempt,
+			reachedExitFence.get() && closeStatus[0] && !job.isCanceled() && job.getFailureException() == null));
+		return job;
+	}
+
+	private void finishQuitAttempt(QuitAttempt attempt, boolean success) {
+		if (!attempt.finishing.compareAndSet(false, true)) return;
+		if (!success) {
+			finishQuitOnEdt(attempt, false);
+			return;
+		}
+		Thread.ofPlatform().daemon(true).name("microproject-exit-recovery").start(() -> {
+			boolean recoveryFinished = false;
+			try {
+				finalizeRecoveryForExit();
+				recoveryFinished = true;
+			} catch (RuntimeException failure) {
+				logger.log(Level.WARNING, "Could not finish application recovery cleanup", failure);
+			} finally {
+				finishQuitOnEdt(attempt, recoveryFinished);
 			}
 		});
-		return new QuitOperation(monitor, () -> completed[0], closeStatus, job);
 	}
 
-	/**
-	 * Starts the desktop quit handshake without blocking the thread supplied by
-	 * AWT.  Save prompts are created on the EDT; queue completion is observed by
-	 * a daemon worker and the response is returned on the EDT afterwards.
-	 */
+	private void finishQuitOnEdt(QuitAttempt attempt, boolean success) {
+		Runnable finish = () -> {
+			boolean disposed = false;
+			try {
+				if (success) disposeFrame();
+				if (attempt.mode == QuitMode.MACOS_QUIT_ASYNC) {
+					if (success) attempt.response.performQuit();
+					else attempt.response.cancelQuit();
+				} else if (success && attempt.mode == QuitMode.WINDOW_CLOSE) {
+					terminateProcess();
+				}
+				disposed = success;
+			} finally {
+				ACTIVE_EXITS.remove(projectFactory, attempt);
+				attempt.result.complete(disposed);
+			}
+		};
+		if (SwingUtilities.isEventDispatchThread()) finish.run();
+		else SwingUtilities.invokeLater(finish);
+	}
+
+	/** Clears recovery state on the exit worker; overridable by lifecycle tests. */
+	void finalizeRecoveryForExit() {
+		autoRecoveryManager.completeNormalShutdown();
+	}
+
+	private void disposeFrame() {
+		Frame frame = getFrame();
+		if (frame != null) frame.dispose();
+	}
+
+	/** Ends the process after a successful window close; overridable by lifecycle tests. */
+	void terminateProcess() {
+		System.exit(0);
+	}
+
 	private void requestQuit(QuitResponse response) {
-		if (response == null)
-			return;
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		try {
-			SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-			QuitOperation operation = operationReference.get();
-			if (operation == null)
-				throw new IllegalStateException("Quit operation was not prepared");
-			SwingUiDispatcher.runAndWait(() -> SessionFactory.getInstance().getLocalSession().schedule(operation.job()));
-			QuitCompletionAwaiter.awaitAsync(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS,
-					completed -> {
-						if (completed && operation.closeStatus()[0]) {
-							// Recovery cleanup is filesystem I/O; keep it on the waiter
-							// before handing the final AWT response back to the EDT.
-							autoRecoveryManager.completeNormalShutdown();
-						}
-						SwingUtilities.invokeLater(() -> {
-							if (completed && operation.closeStatus()[0]) {
-								Frame frame = getFrame();
-								if (frame != null) frame.dispose();
-								response.performQuit();
-							} else {
-								response.cancelQuit();
-							}
-						});
-					});
-		} catch (Exception ex) {
-			logger.log(Level.WARNING, "Could not start application quit", ex);
-			Runnable cancel = response::cancelQuit;
-			if (SwingUtilities.isEventDispatchThread())
-				cancel.run();
-			else
-				SwingUtilities.invokeLater(cancel);
-		}
-	}
-
-	private record QuitOperation(Object monitor, BooleanSupplier completed, boolean[] closeStatus, Job job) {
-		private QuitOperation {
-			Objects.requireNonNull(monitor, "monitor");
-			Objects.requireNonNull(completed, "completed");
-			Objects.requireNonNull(closeStatus, "closeStatus");
-			Objects.requireNonNull(job, "job");
-		}
+		if (response != null) performExit(QuitMode.MACOS_QUIT_ASYNC, response);
 	}
 
 	public static Project getProject() {

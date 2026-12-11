@@ -571,6 +571,15 @@ public class LocalSession extends AbstractSession{
 			if (opt.getPreSaving() != null)
 				opt.getPreSaving().accept(project);
 
+			var closeWriteCheck = opt.standaloneCloseWriteCheck();
+			if (closeWriteCheck != null) {
+				job.addRunnable(new JobRunnable("Local: revalidate deferred standalone close consent") {
+					@Override public Object run() {
+						closeWriteCheck.accept(getJob());
+						return null;
+					}
+				});
+			}
 			job.addJob(importer.getExportFileJob());
 			job.addSwingRunnable(new JobRunnable("Local: saveProject end"){
 				public Object run() throws Exception{

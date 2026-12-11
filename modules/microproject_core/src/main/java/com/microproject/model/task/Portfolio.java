@@ -24,6 +24,7 @@
 package com.microproject.model.task;
 
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.Collection;
 import java.util.Comparator;
@@ -144,6 +145,52 @@ public class Portfolio implements Document, NodeModelDataFactory {
 
 	}
 
+	/** Registers only a newly imported ordinary native MPO requested by the File/Open chooser. */
+	boolean addVerifiedChooserMpo(Project candidate, Job load, BooleanSupplier stillAvailable) {
+		if (!com.microproject.util.UiDispatch.isDispatchThread() || creating || load.isCanceled()) return false;
+		Node previous = nodeModel.search(candidate, comparator);
+		Project oldOwner = previous != null && previous.getImpl() instanceof Project owner ? owner : null;
+		Job acceptedClose = null;
+		if (previous != null) {
+			if (!isCurrentTopLevelReplacement(previous, oldOwner, candidate)
+					|| !shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
+					|| load.isCanceled() || !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) return false;
+			acceptedClose = getRemoveProjectJob(oldOwner, true);
+			if (acceptedClose == null || acceptedClose.getJobQueue() != load.getJobQueue()) return false;
+		}
+		Job close = acceptedClose;
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (load.isCanceled() || creating || (previous == null
+					? nodeModel.search(candidate, comparator) != null
+					: !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) || !stillAvailable.getAsBoolean()) return false;
+			Node node = NodeFactory.getInstance().createNode(candidate);
+			nodeModel.add(node, NodeModel.SILENT);
+			if (!isExactTopLevelNode(node, candidate)) return false;
+			// No close was scheduled if insertion failed. The accepted close still waits
+			// behind the existing load on the same queue, with its normal semantics.
+			if (close != null) close.getJobQueue().schedule(close);
+			publishAttachedProject(candidate);
+			return isExactTopLevelNode(node, candidate);
+		});
+	}
+
+	Node exactAttachedProjectNode(Project project) {
+		if (project == null) return null;
+		Node node = nodeModel.search(project);
+		if (node == null || node.getImpl() != project) return null;
+		for (Node ancestor = nodeModel.getParent(node); ancestor != null; ancestor = nodeModel.getParent(ancestor))
+			if (ancestor == nodeModel.getHierarchy().getRoot()) return node;
+		return null;
+	}
+
+	private boolean isExactTopLevelNode(Node node, Project project) {
+		return exactAttachedProjectNode(project) == node && nodeModel.getParent(node) == nodeModel.getHierarchy().getRoot();
+	}
+
+	private boolean isCurrentTopLevelReplacement(Node previous, Project oldOwner, Project candidate) {
+		return !creating && isExactTopLevelNode(previous, oldOwner) && nodeModel.search(candidate, comparator) == previous;
+	}
+
 	static boolean shouldReplaceExistingProject(int confirmation) {
 		return confirmation == Alert.YES_OPTION;
 	}
@@ -153,6 +200,10 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	}
 	private void addProjectCoordinated(Project project){
     	nodeModel.add(NodeFactory.getInstance().createNode(project),NodeModel.SILENT);
+		publishAttachedProject(project);
+	}
+
+	private void publishAttachedProject(Project project) {
 		com.microproject.model.resource.ResourcePoolFactory.getInstance().registerPool(project.getResourcePool());
     	handleExternalTasks(project,true, false); 		// external link handling
 

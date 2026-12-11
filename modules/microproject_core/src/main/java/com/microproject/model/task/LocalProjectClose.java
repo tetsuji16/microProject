@@ -23,6 +23,8 @@ import java.util.logging.Logger;
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.collaboration.CollaborationUserIdentity;
+import com.microproject.collaboration.SelectedSidecarIdentity;
+import com.microproject.job.Job;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -31,6 +33,7 @@ import com.microproject.session.FileHelper;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.session.LocalSession;
 import com.microproject.transaction.ProjectMutationState;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.WorkspaceSetting;
 
 /** A registered local branch's reversible close preparation and irreversible acceptance. */
@@ -41,6 +44,7 @@ final class LocalProjectClose {
 	private final NodeModel model;
 	private final Project root;
 	private final Branch consent;
+	private final boolean verifiedStandalone;
 	private final IdentityHashMap<CollaborationSession, CollaborationSession.ClosePreparation> preparations =
 		new IdentityHashMap<>();
 	private Branch prepared;
@@ -54,11 +58,81 @@ final class LocalProjectClose {
 		this.model = model;
 		this.root = root;
 		this.consent = consent;
+		this.verifiedStandalone = root.needsSaving() && isVerifiedStandalone(consent);
 	}
 
 	static LocalProjectClose captureConsent(NodeModel model, Project root) {
-		Branch branch = ProjectMutationState.coordinated(() -> capture(model, root));
-		return branch == null ? null : new LocalProjectClose(model, root, branch);
+		return ProjectMutationState.coordinated(() -> {
+			Branch branch = capture(model, root);
+			return branch == null ? null : new LocalProjectClose(model, root, branch);
+		});
+	}
+
+	boolean coversDeferredStandaloneSave() {
+		return verifiedStandalone;
+	}
+
+	boolean isStandaloneSaveConsentCurrent() {
+		return ProjectMutationState.coordinated(this::matchesStandaloneConsent);
+	}
+
+	/** Holds the exact owner from immediately before a deferred writer through the existing Close. */
+	boolean beginDeferredStandaloneSave(Job runningJob) {
+		return ProjectMutationState.coordinated(() -> {
+			if (runningJob.isCanceled() || !matchesStandaloneConsent()) return false;
+			if (root.getOrCreateTransientDocumentState(LocalProjectClose.class, () -> this) != this) return false;
+			runningJob.addCompletionRunnable(this::releaseRejectedPreparation);
+			return true;
+		});
+	}
+
+	private boolean matchesStandaloneConsent() {
+		if (!verifiedStandalone) return false;
+		Branch live = capture(model, root);
+		if (!consent.sameOwners(live) || !isVerifiedStandalone(live)) return false;
+		Document before = consent.documents().getFirst();
+		Document now = live.documents().getFirst();
+		return Objects.equals(before.fileName(), now.fileName())
+			&& Objects.equals(before.fileIdentity(), now.fileIdentity())
+			&& Objects.equals(before.selectedSidecar(), now.selectedSidecar());
+	}
+
+	private boolean isVerifiedStandalone(Branch branch) {
+		return branch.owners().size() == 1 && branch.documents().size() == 1
+			&& branch.owners().getFirst().parent() == model.getHierarchy().getRoot()
+			&& root.isLocal() && !root.isOpenedAsSubproject() && !root.isResourcePoolProject()
+			&& root.getContainingSubprojectTask() == null && root.getReferringSubprojectTasks().isEmpty()
+			&& root.getSharedResourcePoolProjectId() <= 0L && !root.isSharedResourcePoolUnresolved()
+			&& branch.documents().getFirst().fileIdentity() != null
+			&& FileHelper.isMpoFile(branch.documents().getFirst().fileName())
+			&& branch.documents().getFirst().pool() != null
+			&& !ProjectFactory.hasLocalFileDependencies(root)
+			&& !hasRelatedPortfolioOwner(branch.documents().getFirst().pool())
+			// Treat possible incoming links as out of scope, without probing aliases.
+			&& externalInputs(branch).isEmpty();
+	}
+
+	private boolean hasRelatedPortfolioOwner(ResourcePool pool) {
+		long rootId = root.getUniqueId();
+		for (var nodes = model.iterator(); nodes.hasNext();) {
+			if (!(nodes.next().getImpl() instanceof Project other) || other == root) continue;
+			if (other.getResourcePool() == pool || (rootId > 0L && other.getSharedResourcePoolProjectId() == rootId))
+				return true;
+			// A persisted pool pathname is not necessarily represented by the current
+			// ResourcePool or numeric ID. Do not resolve it on this standalone path.
+			String poolFile = other.getSharedResourcePoolFile();
+			if (poolFile != null && !poolFile.isBlank()) return true;
+			for (var tasks = other.getTaskOutlineIterator(); tasks.hasNext();) {
+				if (!(tasks.next() instanceof SubProj reference)) continue;
+				if (rootId > 0L && reference.getSubprojectUniqueId() == rootId) return true;
+				// Without probing filesystem aliases, a recorded path might refer to this owner.
+				String stored = reference.getStoredSubprojectPath();
+				String canonical = reference.getCanonicalSubprojectPath();
+				if ((stored != null && !stored.isBlank()) || (canonical != null && !canonical.isBlank()))
+					return true;
+			}
+		}
+		return false;
 	}
 
 	void confirmFirstNativeSave(Project savedProject, String fileName, NativeArchiveStamp receipt) {
@@ -280,13 +354,14 @@ final class LocalProjectClose {
 	}
 
 	private void releaseSaveAdmission() {
-		if (prepared == null) return;
-		for (Owner owner : prepared.owners()) {
-			Project project = owner.project();
-			synchronized (project) {
-				if (project.findTransientDocumentState(LocalProjectClose.class) == this)
-					project.removeTransientDocumentState(LocalProjectClose.class);
-			}
+		if (prepared == null) releaseSaveAdmission(root);
+		else for (Owner owner : prepared.owners()) releaseSaveAdmission(owner.project());
+	}
+
+	private void releaseSaveAdmission(Project project) {
+		synchronized (project) {
+			if (project.findTransientDocumentState(LocalProjectClose.class) == this)
+				project.removeTransientDocumentState(LocalProjectClose.class);
 		}
 	}
 
@@ -338,12 +413,14 @@ final class LocalProjectClose {
 	private record Owner(Node node, Node parent, Project project) {}
 
 	private record Document(Project project, CollaborationSession session, ResourcePool pool, long poolRevision,
-		long revision, long dirtyRevision, String fileName, boolean dirty) {
+		long revision, long dirtyRevision, String fileName, OpenProjectFileIdentity fileIdentity,
+		SelectedSidecarIdentity selectedSidecar, boolean dirty) {
 		static Document capture(Project project) {
 			ResourcePool pool = project.getResourcePool();
 			return new Document(project, project.getCollaborationSession(), pool,
 				pool == null ? 0 : pool.getCoordinationRevision(), project.getMutationState().revision(),
-				project.getDirtyPublicationRevision(), project.getFileName(), project.needsSaving());
+				project.getDirtyPublicationRevision(), project.getFileName(), project.getOpenedFileIdentity(),
+				project.getOpenedSelectedSidecarIdentity(), project.needsSaving());
 		}
 	}
 
