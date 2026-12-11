@@ -218,7 +218,8 @@ public final class TeamPlannerService {
 		Task task = assignment.getTask();
 		boolean changingResource = target != null && !target.equals(assignment.getResource());
 		AssignmentService service = AssignmentService.getInstance();
-		boolean rowOnly = newStart == null && !preventOverallocation;
+		// A resource-only drop uses the row-move window; preventing overallocation may then move the dates.
+		boolean rowOnly = newStart == null;
 		if (changingResource && !service.resourceMoveIsApplicable(assignment, target, rowOnly)) return assignment;
 		// A deterministically disallowed date move must not publish an assignment
 		// update or acquire a collaboration lease before failing.
@@ -255,8 +256,8 @@ public final class TeamPlannerService {
 			} : null;
 			Assignment result;
 			if (!changingResource) result = assignment;
-			else if (newStart == null && !preventOverallocation)
-				result = service.moveAssignmentBetweenResourceRows(assignment, target, eventSource);
+			else if (newStart == null)
+				result = service.moveAssignmentBetweenResourceRows(assignment, target, eventSource, validateHandover);
 			else result = service.moveAssignmentToResource(assignment, target, eventSource, validateHandover);
 			if (changingResource && result == assignment) {
 				// A rejected/no-op resource destination must not silently turn a
