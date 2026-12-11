@@ -1139,6 +1139,10 @@ public class ProjectFactory {
 				if (opt.getPostSaving()!=null) opt.getPostSaving().accept(obj); //id, combobox update
 			});
 			Job job=session.getSaveProjectJob(projects,o);
+			// Recovery writes are independent jobs. Distinct admission keys do not bypass
+			// the queue-wide file writer exclusion, and ordinary Save retains its existing key.
+			if (job != null && o.isRecoverySnapshot())
+				job.setQueueAdmissionKey("auto-recovery:" + java.util.UUID.randomUUID());
 			return job;
 		}
 		return null;
