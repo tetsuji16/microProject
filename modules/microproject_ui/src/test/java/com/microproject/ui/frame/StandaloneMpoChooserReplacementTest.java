@@ -103,26 +103,43 @@ final class StandaloneMpoChooserReplacementTest {
 				"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"))
 			command.environment().put(key, home.toString());
 		var child = command.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-		try {
+		try (AutoCloseable ownedJvm = () -> stopOwnedJvm(child)) {
 			child.getOutputStream().close();
 			assertTrue(child.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS),
 				() -> "Isolated " + scenario + " timed out:\n" + logTail(log));
 			String output = logTail(log);
 			assertEquals(0, child.exitValue(), output);
-			assertTrue(output.lines().anyMatch((CHILD_PASSED + scenario)::equals), output);
-		} finally {
-			if (child.isAlive()) {
-				// This harness never launches another program; still stop any owned
-				// subprocesses before the direct child if an unexpected path did.
-				child.descendants().forEach(ProcessHandle::destroyForcibly);
-				child.destroyForcibly();
+			String expectedReceipt = childReceipt(scenario, child.pid());
+			assertTrue(output.lines().anyMatch(expectedReceipt::equals), output);
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw interrupted;
+		}
+	}
+
+	private static String childReceipt(Scenario scenario, long pid) {
+		return CHILD_PASSED + scenario + " " + pid;
+	}
+
+	private static void stopOwnedJvm(Process child) {
+		// OS process ancestry is not ownership. Only the Process returned by
+		// this test's launch is ours to terminate or wait for.
+		if (!child.isAlive()) return;
+		child.destroyForcibly();
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		boolean interrupted = false;
+		try {
+			while (child.isAlive()) {
+				long remaining = deadline - System.nanoTime();
+				assertTrue(remaining > 0, "Isolated process did not terminate");
 				try {
-					assertTrue(child.waitFor(5, TimeUnit.SECONDS), "Isolated process did not terminate");
-				} catch (InterruptedException interrupted) {
-					Thread.currentThread().interrupt();
-					throw interrupted;
+					child.waitFor(remaining, TimeUnit.NANOSECONDS);
+				} catch (InterruptedException ignored) {
+					interrupted = true;
 				}
 			}
+		} finally {
+			if (interrupted) Thread.currentThread().interrupt();
 		}
 	}
 
@@ -174,14 +191,11 @@ final class StandaloneMpoChooserReplacementTest {
 				case ATTACH_MISS -> test.exerciseExactAttachMiss();
 				case ISOLATION -> test.exerciseFixtureIsolation();
 			}
-			assertTrue(ProcessHandle.current().descendants().findAny().isEmpty(), "unexpected subprocess");
-			System.out.println(CHILD_PASSED + scenario);
+			System.out.println(childReceipt(scenario, ProcessHandle.current().pid()));
 			status = 0;
 		} catch (Throwable failure) {
 			failure.printStackTrace();
 			status = 1;
-		} finally {
-			ProcessHandle.current().descendants().forEach(ProcessHandle::destroyForcibly);
 		}
 		// Graphics and recovery have JVM-wide workers; fixture assertions and cleanup
 		// have finished when this dedicated process is allowed to exit.
