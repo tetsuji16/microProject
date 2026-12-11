@@ -15,6 +15,7 @@ import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingWorker;
 
+import com.microproject.exchange.LegacyCcpmAggregatePreview;
 import com.microproject.exchange.LegacyCcpmSampleCatalog;
 import com.microproject.exchange.LegacyCcpmSampleRepair;
 import com.microproject.job.Job;
@@ -25,33 +26,38 @@ import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.util.Alert;
 import com.microproject.util.OpenProjectFileIdentity;
 
-/** Optional staged repair for the explicit File/Open chooser only. */
+/** Optional inspection or staged repair for the explicit File/Open chooser only. */
 final class LegacyCcpmDesktopRepair {
 	private static final Logger LOG = Logger.getLogger(LegacyCcpmDesktopRepair.class.getName());
 	private LegacyCcpmDesktopRepair() { }
 
 	record Target(String path, OpenProjectFileIdentity identity) { }
+	private record Inspection(LegacyCcpmSampleCatalog.Correction correction,
+			LegacyCcpmAggregatePreview.Snapshot archive) { }
 
 	/** Returns true only if the explicit chooser entry was admitted for inspection. */
 	static boolean offer(GraphicManager manager, Target original, Consumer<Target> completion) {
 		if (original.identity() == null || !FileHelper.isMpoFile(original.path())
 				|| GraphicsEnvironment.isHeadless() || !Alert.allowPopups())
 			return false;
-		new SwingWorker<LegacyCcpmSampleCatalog.Correction, Void>() {
-			@Override protected LegacyCcpmSampleCatalog.Correction doInBackground() throws Exception {
-				return LegacyCcpmSampleCatalog.detect(original.identity().path()).orElse(null);
+		new SwingWorker<Inspection, Void>() {
+			@Override protected Inspection doInBackground() throws Exception {
+				var path = original.identity().path();
+				var archive = LegacyCcpmAggregatePreview.inspect(path).orElse(null);
+				return new Inspection(archive == null ? LegacyCcpmSampleCatalog.detect(path).orElse(null) : null, archive);
 			}
 			@Override protected void done() {
 				if (!canPresent(manager)) return;
-				LegacyCcpmSampleCatalog.Correction correction;
+				Inspection inspection;
 				try {
-					correction = get();
+					inspection = get();
 				} catch (ExecutionException | InterruptedException failure) {
 					if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
 					LOG.log(Level.FINE, "Legacy sample inspection failed; using normal standalone open", failure);
-					correction = null;
+					inspection = null;
 				}
-				if (correction == null || !Alert.allowPopups()) {
+				if (inspection == null || inspection.correction() == null && inspection.archive() == null
+						|| !Alert.allowPopups()) {
 					completion.accept(original);
 					return;
 				}
@@ -60,18 +66,32 @@ final class LegacyCcpmDesktopRepair {
 					completion.accept(null);
 					return;
 				}
+				if (finishReadOnlyPreview(inspection.archive(),
+						archive -> LegacyCcpmArchiveDialog.show(manager.getFrame(), archive), completion)) return;
 				int option = PopupDialogSupport.showConfirmDialog(manager.getFrame(), text("prompt"),
 					text("title"), JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
 				if (!canPresent(manager)) return;
 				if (option == JOptionPane.NO_OPTION) {
 					completion.accept(original);
 				} else if (option == JOptionPane.YES_OPTION) {
-					chooseNewCopy(manager, original, correction, completion);
+					chooseNewCopy(manager, original, inspection.correction(), completion);
 				} else {
 					completion.accept(null);
 				}
 			}
 		}.execute();
+		return true;
+	}
+
+	/** A close or cancellation completes the File/Open queue, never loading the inspected file. */
+	static boolean finishReadOnlyPreview(LegacyCcpmAggregatePreview.Snapshot archive,
+			Consumer<LegacyCcpmAggregatePreview.Snapshot> show, Consumer<Target> completion) {
+		if (archive == null) return false;
+		try {
+			show.accept(archive);
+		} finally {
+			completion.accept(null);
+		}
 		return true;
 	}
 

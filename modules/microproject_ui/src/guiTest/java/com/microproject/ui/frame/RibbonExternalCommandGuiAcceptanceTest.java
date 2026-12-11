@@ -884,6 +884,90 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 	}
 
+	/** Real File/Open chooser followed by cancel/close on an immutable archived sample. */
+	@Test
+	void fileOpenInspectsIncompleteArchiveWithoutOpeningOrSavingIt(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		openLegacySampleTestWindow();
+		Path fixture = Path.of(System.getProperty("microproject.project.dir", "."), "modules",
+			"microproject_exchange", "src", "test", "resources", "legacy-aggregate-work", "Japanese.mpo");
+		Path original = Files.copy(fixture, directory.resolve("unchanged historical schedule.mpo")).toAbsolutePath();
+		byte[] bytes = Files.readAllBytes(original);
+		var mtime = Files.getLastModifiedTime(original);
+		var prior = new AtomicReference<Project>();
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = com.microproject.model.task.ProjectFactory.getInstance().createProject();
+			assertNotNull(project);
+			project.createScriptedTask().setName("Untouched unsaved task");
+			prior.set(project);
+		});
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == prior.get(), "existing unsaved document not active");
+		var priorFrame = manager.getCurrentFrame();
+		var beforeTasks = taskNames(prior.get());
+		assertTrue(prior.get().needsSaving());
+		int initialFrames = manager.getFrameManager().getAllFrames().size();
+
+		for (boolean escape : new boolean[] {true, false}) {
+			// Exercise the same application command and real chooser without requiring
+			// a platform-specific title-bar click or clipboard for this regression.
+			SwingUtilities.invokeLater(manager::openLocalProject);
+			GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "real File/Open chooser missing");
+			Window chooserWindow = visibleFileChooserDialog();
+			SwingUtilities.invokeAndWait(() -> {
+				JFileChooser chooser = flatten(chooserWindow).stream().filter(JFileChooser.class::isInstance)
+					.map(JFileChooser.class::cast).findFirst().orElseThrow();
+				chooser.setSelectedFiles(new java.io.File[] {original.toFile()});
+				var open = ((JDialog)chooserWindow).getRootPane().getDefaultButton();
+				assertNotNull(open, "real chooser's default Open button");
+				open.doClick();
+			});
+			GuiAcceptanceSupport.await(() -> visibleArchivePreview() != null, "archived sample preview did not display");
+			Window dialog = visibleArchivePreview();
+			javax.swing.JTable table = flatten(dialog).stream().filter(javax.swing.JTable.class::isInstance)
+				.map(javax.swing.JTable.class::cast).filter(value -> "legacyCcpmArchiveAssignments".equals(value.getName()))
+				.findFirst().orElseThrow();
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(11, table.getRowCount());
+				assertEquals("4", table.getValueAt(3, 0));
+				assertEquals("-65535", table.getValueAt(3, 2));
+				assertEquals("486:00:00", table.getValueAt(3, 6));
+				assertFalse(table.isCellEditable(3, 6));
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				var root = ((JDialog)dialog).getRootPane();
+				if (escape) {
+					var key = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0);
+					var actionId = root.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).get(key);
+					var action = root.getActionMap().get(actionId);
+					assertNotNull(action, "real Escape binding");
+					action.actionPerformed(new java.awt.event.ActionEvent(root, java.awt.event.ActionEvent.ACTION_PERFORMED, "escape"));
+				} else {
+					assertNotNull(root.getDefaultButton());
+					root.getDefaultButton().doClick();
+				}
+			});
+			GuiAcceptanceSupport.await(() -> visibleArchivePreview() == null, "close archive preview");
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(priorFrame == manager.getCurrentFrame(), "previous project remains selected");
+				assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size());
+				assertTrue(prior.get().needsSaving());
+				assertEquals(beforeTasks, taskNames(prior.get()));
+			});
+		}
+		assertArrayEquals(bytes, Files.readAllBytes(original));
+		assertEquals(mtime, Files.getLastModifiedTime(original));
+		try (var paths = Files.list(directory)) {
+			assertEquals(java.util.List.of(original), paths.toList(), "no project, sidecar or hidden repair copy");
+		}
+	}
+
+	private static Window visibleArchivePreview() {
+		for (Window window : Window.getWindows())
+			if (window.isShowing() && flatten(window).stream().anyMatch(c -> "legacyCcpmArchivePreview".equals(c.getName())))
+				return window;
+		return null;
+	}
+
 	private Robot openLegacySampleTestWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		previousRibbonUi = Environment.isRibbonUI();
