@@ -631,6 +631,7 @@ try {
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.fileOpenInspectsIncompleteArchiveWithoutOpeningOrSavingIt',
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon'
     )
     Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, locale/format, and legacy POD journeys (Japanese 100%).'
