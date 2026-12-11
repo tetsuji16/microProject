@@ -2062,7 +2062,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	private TaskFormView getTaskFormView() {
 		if (taskFormView == null) {
-			taskFormView = new TaskFormView(project);
+			taskFormView = new TaskFormView(project, this);
 			if (!taskFormListenersRegistered) {
 				taskFormListenersRegistered = true;
 				project.addScheduleListener(taskFormScheduleListener);
