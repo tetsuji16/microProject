@@ -55,27 +55,26 @@ public final class TemporaryWorkspace implements AutoCloseable {
 		this.root = normalizeRoot(root);
 		this.retention = validateRetention(retention);
 		Files.createDirectories(this.root);
-		TemporaryCleanupQueue.retry(this.root);
-		// Background cleanup is scheduled separately after EDT initialization.
+		// Retry-marker scans and stale-artifact cleanup run after EDT initialization.
 	}
 
-	/** Opens the per-user temporary workspace and runs startup cleanup. */
+	/** Opens the per-user temporary workspace without scanning or deleting residual files. */
 	public static TemporaryWorkspace openDefault() throws IOException {
 		return open(defaultRoot(), DEFAULT_RETENTION);
 	}
 
-	/** Opens a workspace rooted at {@code root}; primarily useful for a session or test. */
+	/** Opens a workspace rooted at {@code root}; residual cleanup is scheduled separately. */
 	public static TemporaryWorkspace open(Path root, Duration retention) throws IOException {
 		return new TemporaryWorkspace(root, retention);
 	}
 
 	/**
-	 * Schedules a one-time background cleanup of stale temporary artifacts.
+	 * Schedules a one-time background retry of prior deletions and cleanup of stale artifacts.
 	 * Safe to call multiple times; only the first call schedules the cleanup.
 	 * The cleanup runs on a platform thread and does not block the caller.
 	 */
 	public static void startBackgroundCleanup(Path root, Duration retention) {
-		startBackgroundCleanup(root, retention, () -> cleanupStale(root, Instant.now(), retention));
+		startBackgroundCleanup(root, retention, () -> runStartupCleanup(root, retention));
 	}
 
 	static void startBackgroundCleanup(Path root, Duration retention, Runnable cleanup) {
@@ -88,6 +87,11 @@ public final class TemporaryWorkspace implements AutoCloseable {
 				}
 			});
 		}
+	}
+
+	static void runStartupCleanup(Path root, Duration retention) {
+		TemporaryCleanupQueue.retry(root);
+		cleanupStale(root, Instant.now(), retention);
 	}
 
 	/** The normalized, application-owned root. */

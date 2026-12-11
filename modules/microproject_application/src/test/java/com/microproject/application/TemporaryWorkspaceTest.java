@@ -100,6 +100,17 @@ class TemporaryWorkspaceTest {
 	void slowStartupCleanupDoesNotBlockEdtAndIsScheduledOnlyOnce() throws Exception {
 		Path root = temporaryDirectory.resolve("root");
 		Files.createDirectories(root);
+		Path retryTarget = Files.createFile(root.resolve("retry-me.tmp"));
+		Path retryMarker = Files.createFile(root.resolve("retry-me.tmp.delete"));
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				TemporaryWorkspace.open(root, Duration.ofDays(7));
+			} catch (java.io.IOException exception) {
+				throw new java.io.UncheckedIOException(exception);
+			}
+		});
+		assertTrue(Files.exists(retryTarget), "opening the workspace must leave residual retry work for the background cleanup");
+		assertTrue(Files.exists(retryMarker));
 		Path stale = Files.createFile(root.resolve("microProject-temp-old.tmp"));
 		Instant old = Instant.now().minus(Duration.ofDays(8));
 		Files.setLastModifiedTime(stale, FileTime.from(old));
@@ -125,7 +136,7 @@ class TemporaryWorkspaceTest {
 							cleanupStarted.countDown();
 							try {
 								allowCleanupToFinish.await();
-								TemporaryWorkspace.cleanupStale(root, Instant.now(), Duration.ofDays(7));
+								TemporaryWorkspace.runStartupCleanup(root, Duration.ofDays(7));
 							} catch (InterruptedException interrupted) {
 								Thread.currentThread().interrupt();
 							} finally {
@@ -152,6 +163,8 @@ class TemporaryWorkspaceTest {
 		assertTrue(cleanupFinished.await(5, TimeUnit.SECONDS), "background cleanup did not finish");
 		assertFalse(Files.exists(stale), "the leftover profile was not cleaned");
 		assertTrue(Files.exists(activeDocument), "cleanup deleted an artifact still open in this process");
+		assertFalse(Files.exists(retryTarget), "startup cleanup did not retry a previously recorded deletion");
+		assertFalse(Files.exists(retryMarker));
 		}
 	}
 
