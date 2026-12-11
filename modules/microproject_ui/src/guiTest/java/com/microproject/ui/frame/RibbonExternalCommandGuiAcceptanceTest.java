@@ -143,7 +143,17 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private Locale previousFormatLocale;
 	private Locale previousDisplayLocale;
 	private RibbonDisplayMode previousRibbonDisplayMode;
-	private boolean podJourneyDispatcherInstalled;
+	private boolean fixtureSwingDispatcherInstalled;
+
+
+	private void installFixtureSwingDispatcher() {
+		// Directly-constructed windows do not pass through StartupFactory. Do
+		// not replace or later reset the service if startup already installed it.
+		if (!SwingUiDispatcher.callAndWait(UiDispatch::isDispatchThread)) {
+			UiDispatch.setDispatcher(new SwingUiDispatcher());
+			fixtureSwingDispatcherInstalled = true;
+		}
+	}
 
 	@BeforeEach
 	void showRibbonCommandsForAcceptance() {
@@ -158,7 +168,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
 			if (window != null) SwingUtilities.invokeAndWait(window::dispose);
 		} finally {
-			if (podJourneyDispatcherInstalled) UiDispatch.setDispatcher(null);
+			if (fixtureSwingDispatcherInstalled) UiDispatch.setDispatcher(null);
 		}
 		Alert.setPresenter(null);
 		Environment.setRibbonUI(previousRibbonUi);
@@ -231,9 +241,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Path nativePod = Files.write(directory.resolve("native.pod"), sampleBytes);
 		Path embeddedPod = Files.write(directory.resolve("embedded.pod"), embeddedRecovery);
 		Path plainPod = Files.write(directory.resolve("plain.pod"), plainXml);
-		// This fixture creates the window directly, so mirror StartupFactory's UI callback dispatcher.
-		UiDispatch.setDispatcher(new SwingUiDispatcher());
-		podJourneyDispatcherInstalled = true;
+		installFixtureSwingDispatcher();
 		createWindow("microProject — Legacy sample File/Open acceptance");
 		AtomicReference<Path> openPath = new AtomicReference<>();
 		AtomicReference<Path> savePath = new AtomicReference<>();
@@ -887,33 +895,40 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	/** Real File/Open chooser followed by cancel/close on an immutable archived sample. */
 	@Test
 	void fileOpenInspectsIncompleteArchiveWithoutOpeningOrSavingIt(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		installFixtureSwingDispatcher();
 		openLegacySampleTestWindow();
 		Path fixture = Path.of(System.getProperty("microproject.project.dir", "."), "modules",
 			"microproject_exchange", "src", "test", "resources", "legacy-aggregate-work", "Japanese.mpo");
 		Path original = Files.copy(fixture, directory.resolve("unchanged historical schedule.mpo")).toAbsolutePath();
 		byte[] bytes = Files.readAllBytes(original);
 		var mtime = Files.getLastModifiedTime(original);
-		var prior = new AtomicReference<Project>();
+		var beforeNew = SwingUiDispatcher.callAndWait(manager::getCurrentFrame);
+		SwingUtilities.invokeLater(manager::doNewProjectDialog);
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> visibleDialog(ProjectDialog.class) != null),
+			"real File/New dialog missing");
+		SwingUtilities.invokeAndWait(() -> findButton(visibleDialog(ProjectDialog.class),
+			Messages.getString("ButtonText.OK"), "real File/New OK button").doClick());
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			var active = manager.getCurrentFrame();
+			return active != null && active != beforeNew && active.getTopSpreadSheet() != null;
+		}), "File/New did not produce a visible task table");
+		var priorFrame = SwingUiDispatcher.callAndWait(manager::getCurrentFrame);
+		var prior = priorFrame.getProject();
 		SwingUtilities.invokeAndWait(() -> {
-			Project project = com.microproject.model.task.ProjectFactory.getInstance().createProject();
-			assertNotNull(project);
-			project.createScriptedTask().setName("Untouched unsaved task");
-			prior.set(project);
+			prior.createScriptedTask().setName("Untouched unsaved task");
+			assertTrue(prior.needsSaving());
 		});
-		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
-			&& manager.getCurrentFrame().getProject() == prior.get(), "existing unsaved document not active");
-		var priorFrame = manager.getCurrentFrame();
-		var beforeTasks = taskNames(prior.get());
-		assertTrue(prior.get().needsSaving());
-		int initialFrames = manager.getFrameManager().getAllFrames().size();
+		var beforeTasks = SwingUiDispatcher.callAndWait(() -> taskNames(prior));
+		int initialFrames = SwingUiDispatcher.callAndWait(() -> manager.getFrameManager().getAllFrames().size());
 
 		for (boolean escape : new boolean[] {true, false}) {
 			// Exercise the same application command and real chooser without requiring
 			// a platform-specific title-bar click or clipboard for this regression.
 			SwingUtilities.invokeLater(manager::openLocalProject);
-			GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "real File/Open chooser missing");
-			Window chooserWindow = visibleFileChooserDialog();
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> visibleFileChooserDialog() != null),
+				"real File/Open chooser missing");
 			SwingUtilities.invokeAndWait(() -> {
+				Window chooserWindow = visibleFileChooserDialog();
 				JFileChooser chooser = flatten(chooserWindow).stream().filter(JFileChooser.class::isInstance)
 					.map(JFileChooser.class::cast).findFirst().orElseThrow();
 				chooser.setSelectedFiles(new java.io.File[] {original.toFile()});
@@ -921,19 +936,18 @@ class RibbonExternalCommandGuiAcceptanceTest {
 				assertNotNull(open, "real chooser's default Open button");
 				open.doClick();
 			});
-			GuiAcceptanceSupport.await(() -> visibleArchivePreview() != null, "archived sample preview did not display");
-			Window dialog = visibleArchivePreview();
-			javax.swing.JTable table = flatten(dialog).stream().filter(javax.swing.JTable.class::isInstance)
-				.map(javax.swing.JTable.class::cast).filter(value -> "legacyCcpmArchiveAssignments".equals(value.getName()))
-				.findFirst().orElseThrow();
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> visibleArchivePreview() != null),
+				"archived sample preview did not display");
 			SwingUtilities.invokeAndWait(() -> {
+				Window dialog = visibleArchivePreview();
+				javax.swing.JTable table = flatten(dialog).stream().filter(javax.swing.JTable.class::isInstance)
+					.map(javax.swing.JTable.class::cast).filter(value -> "legacyCcpmArchiveAssignments".equals(value.getName()))
+					.findFirst().orElseThrow();
 				assertEquals(11, table.getRowCount());
 				assertEquals("4", table.getValueAt(3, 0));
 				assertEquals("-65535", table.getValueAt(3, 2));
 				assertEquals("486:00:00", table.getValueAt(3, 6));
 				assertFalse(table.isCellEditable(3, 6));
-			});
-			SwingUtilities.invokeAndWait(() -> {
 				var root = ((JDialog)dialog).getRootPane();
 				if (escape) {
 					var key = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0);
@@ -946,12 +960,13 @@ class RibbonExternalCommandGuiAcceptanceTest {
 					root.getDefaultButton().doClick();
 				}
 			});
-			GuiAcceptanceSupport.await(() -> visibleArchivePreview() == null, "close archive preview");
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> visibleArchivePreview() == null),
+				"close archive preview");
 			SwingUtilities.invokeAndWait(() -> {
 				assertTrue(priorFrame == manager.getCurrentFrame(), "previous project remains selected");
 				assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size());
-				assertTrue(prior.get().needsSaving());
-				assertEquals(beforeTasks, taskNames(prior.get()));
+				assertTrue(prior.needsSaving());
+				assertEquals(beforeTasks, taskNames(prior));
 			});
 		}
 		assertArrayEquals(bytes, Files.readAllBytes(original));
@@ -959,6 +974,13 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		try (var paths = Files.list(directory)) {
 			assertEquals(java.util.List.of(original), paths.toList(), "no project, sidecar or hidden repair copy");
 		}
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		assertNotNull(recorder.directory(), "GUI recorder did not start");
+		assertEquals(0, recorder.count("uncaught"), "the real File/New and File/Open paths must not throw asynchronously");
+		assertEquals(0, recorder.countOnThread("edt-violation", "microproject-callback-dispatch-"),
+			"document callbacks must not mutate Swing from the fallback dispatcher");
+		assertEquals(0, recorder.countOnThread("edt-violation", Thread.currentThread().getName()),
+			"the test worker must not initialize or mutate Swing components");
 	}
 
 	private static Window visibleArchivePreview() {
