@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import org.mpxj.Duration;
 import org.mpxj.AssignmentField;
@@ -55,9 +56,10 @@ import com.microproject.model.time.ImmutableInterval;
  * @author Laurent Chretienneau
  */
 public class MpxAssignmentConverter {
+	private static final Logger logger = Logger.getLogger(MpxAssignmentConverter.class.getName());
 
 	public void from(org.mpxj.ResourceAssignment mpxAssignment, Assignment assignment, MpxImportState state, Task task, int snapshotId) {
-		Resource resource = resolveResource(mpxAssignment, state);
+			Resource resource = resolveResource(mpxAssignment, state);
 		if (resource == null) {
 			throw new IllegalStateException("Unable to resolve resource for assignment " + mpxAssignment.getResourceUniqueID());
 		}
@@ -76,12 +78,12 @@ public class MpxAssignmentConverter {
 		long sourceWork = rawWork != null && rawWork.work() != null ? rawWork.work().longValue()
 			: toLong(mpxAssignment.getWork(), state);
 		long sourceActualWork = rawWork != null && rawWork.actualWork() != null ? rawWork.actualWork().longValue()
-			: toLong(mpxAssignment.getActualWork(), state);
+				: toLong(mpxAssignment.getActualWork(), state);
 		long sourceRemainingWork = rawWork != null && rawWork.remainingWork() != null
-			? rawWork.remainingWork().longValue() : hasSourceRemainingWork ? toLong(mpxAssignment.getRemainingWork(), state)
-			: Math.max(0L, sourceWork - sourceActualWork);
+				? rawWork.remainingWork().longValue() : hasSourceRemainingWork ? toLong(mpxAssignment.getRemainingWork(), state)
+				: Math.max(0L, sourceWork - sourceActualWork);
 		CustomWorkPlan customWorkPlan = customWorkContour
-			? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
+				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
 		assignment.setTaskAndResource(task, resource);
 		assignment.setNotes(mpxAssignment.getNotes());
 		// Import current schedule values here; scalar baseline slots are imported
@@ -124,22 +126,22 @@ public class MpxAssignmentConverter {
 		assignment.setActualWork(sourceActualWork, null);
 		assignment.setImportedRemainingWorkMillis(sourceRemainingWork);
 		// Apply the source contour after progress setters, which may intentionally
-		// convert a standard profile to a personal one. Do not call setWork again:
-		// that setter represents a user scheduling edit and may convert an imported
-		// standard contour into a personal profile when actuals are present.
-		if (!customWorkContour) {
-			assignment.setWorkContourType(workContourType);
-		} else {
-			// Timephased intervals are relative to the explicit source bounds. Restore
-			// those bounds immediately before installing the imported profile; for
-			// standard contours the scalar work/progress values determine the finish.
-			if (assignmentStart != 0L)
-				assignment.setStart(assignmentStart);
-			if (assignmentFinish != null)
-				assignment.setEnd(assignmentFinish.longValue());
-			importCustomTimephasedWork(customWorkPlan, assignment, sourceWork, sourceActualWork,
-				sourceRemainingWork, state);
-		}
+			// convert a standard profile to a personal one. Do not call setWork again:
+			// that setter represents a user scheduling edit and may convert an imported
+			// standard contour into a personal profile when actuals are present.
+			if (!customWorkContour || customWorkPlan == null) {
+				assignment.setWorkContourType(workContourType);
+			} else {
+				// Timephased intervals are relative to the explicit source bounds. Restore
+				// those bounds immediately before installing the imported profile; for
+				// standard contours the scalar work/progress values determine the finish.
+				if (assignmentStart != 0L)
+					assignment.setStart(assignmentStart);
+				if (assignmentFinish != null)
+					assignment.setEnd(assignmentFinish.longValue());
+				importCustomTimephasedWork(customWorkPlan, assignment, sourceWork, sourceActualWork,
+					sourceRemainingWork, state);
+			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
@@ -187,20 +189,30 @@ public class MpxAssignmentConverter {
 	/**
 	 * Imports custom MSPDI contours from the normalized actual/remaining work
 	 * intervals MPXJ exposes. A custom contour without a complete, consistent
-	 * timephased representation is rejected instead of being flattened.
+	 * timephased representation is rejected instead of being flattened,
+	 * except when importing a native MPO snapshot where legacy samples may
+	 * have incomplete timephased data; in that case we fall back to a flat
+	 * contour and preserve the scalar work/actual/remaining values.
 	 */
 	private CustomWorkPlan customWorkPlan(org.mpxj.ResourceAssignment source, long sourceWork,
 			long sourceActualWork, long sourceRemainingWork, MpxImportState.RawMspdiAssignmentWork rawWork,
 			MpxImportState state) {
 		List<WorkInterval> actual = rawWork == null ? readIntervals(source.getRawTimephasedActualRegularWork(), state)
-			: readRawIntervals(rawWork, 2);
+				: readRawIntervals(rawWork, 2);
 		List<WorkInterval> remaining = rawWork == null ? readIntervals(source.getRawTimephasedRemainingRegularWork(), state)
-			: readRawIntervals(rawWork, 1);
+				: readRawIntervals(rawWork, 1);
 		long actualTotal = sumWork(actual);
 		long remainingTotal = sumWork(remaining);
-		if (actualTotal != sourceActualWork || remainingTotal != sourceRemainingWork
+		boolean incomplete = actualTotal != sourceActualWork || remainingTotal != sourceRemainingWork
 				|| Math.addExact(actualTotal, remainingTotal) != sourceWork
-				|| actual.isEmpty() && remaining.isEmpty()) {
+				|| actual.isEmpty() && remaining.isEmpty();
+		if (incomplete) {
+			if (state.isNativeMpoSnapshot()) {
+				// Legacy MPO samples (e.g. old CCPM samples) may have custom contours
+				// without complete timephased data. Fall back to flat contour with warning.
+				logger.warning("Custom MSPDI work contour has incomplete timephased work data in MPO snapshot; falling back to flat contour");
+				return null;
+			}
 			throw new IllegalArgumentException("Custom MSPDI work contour has incomplete timephased work data");
 		}
 		long assignmentStart = rawWork != null && rawWork.start() != null ? rawWork.start().longValue()
