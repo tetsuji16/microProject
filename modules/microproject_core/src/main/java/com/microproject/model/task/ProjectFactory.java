@@ -353,8 +353,25 @@ public class ProjectFactory {
 					}
 				}
 				boolean alreadyRegistered = reuse;
+				boolean verifiedChooserMpo = !alreadyRegistered && project != null && verifiedStandaloneFile != null
+						&& opt.isExplicitFileChooserOpen() && FileHelper.isMpoFile(opt.getFileName())
+						&& LocalSession.MPO_PROJECT_IMPORTER.equals(opt.getImporter()) && opt.getResourceMapping() == null;
+				if (verifiedChooserMpo) {
+					Project candidate = project;
+					if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
+							|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
+								() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
+						if (portfolio.exactAttachedProjectNode(candidate) == null) {
+							// The load worker releases only this unpublished project's extracted artifacts.
+							getJob().addCompletionRunnable(() ->
+								discardUnpublishedOpen(candidate, LocalSession.MPO_PROJECT_IMPORTER));
+						}
+						completion.accept(null);
+						return null;
+					}
+				}
 				return finishProjectOpen(project, completion, loadedProject -> {
-					if (!alreadyRegistered){
+					if (!alreadyRegistered && !verifiedChooserMpo){
 						if (loadedProject!=null) {
 							// A child belongs to the master outline; it must not create a
 							// separate top-level document frame while loading.
@@ -445,6 +462,14 @@ public class ProjectFactory {
 			});
 			return owners;
 		});
+	}
+
+	/** The modal can run other work after the first check. Compare cached identities only. */
+	private boolean canRegisterChooserMpo(Project candidate, LoadOptions opt, OpenProjectFileIdentity file) {
+		return opt.getId() > 0L && opt.getId() == candidate.getUniqueId() && findFromId(opt.getId()) == null
+			&& file.equals(candidate.getOpenedFileIdentity()) && standaloneOwners(file).isEmpty()
+			&& java.util.Objects.equals(opt.getSelectedSidecarIdentity(), candidate.getOpenedSelectedSidecarIdentity())
+			&& !wouldShareOpenSidecar(opt);
 	}
 
 	private static java.io.IOException openIdentityConflict() {
