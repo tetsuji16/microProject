@@ -663,9 +663,18 @@ final class StandaloneMpoChooserReplacementTest {
 
 			SwingUtilities.invokeAndWait(() -> {
 				var task = live.getTaskOutlineIterator().next();
-				task.setName("unsaved copy-only edit");
-				task.setDirty(true);
-				live.setGroupDirty(true);
+				var sheet = frame.getTopSpreadSheet();
+				var model = (SpreadSheetModel) sheet.getModel();
+				int row = sheet.taskNodeToViewRow(live.getTaskModel().search(task));
+				int column = -1;
+				for (int i = 0; i < model.getColumnCount(); i++) {
+					var field = model.getFieldInColumn(i);
+					if (field != null && field.isNameField()) column = sheet.convertColumnIndexToView(i);
+				}
+				assertTrue(row >= 0 && column >= 0 && sheet.isCellEditable(row, column));
+				sheet.setValueAt("unsaved copy-only edit", row, column);
+				assertEquals("unsaved copy-only edit", task.getName());
+				assertFalse(live.getUndoController().getUndoNames(1).isEmpty(), "real grid edit must be undoable");
 			});
 			int prompts = fixture.alerts.confirmations.get();
 			int activates = fixture.desktop.activations.get();
@@ -687,6 +696,39 @@ final class StandaloneMpoChooserReplacementTest {
 			assertEquals(originalTime, Files.getLastModifiedTime(original));
 			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
 			assertEquals(copyTime, Files.getLastModifiedTime(copy));
+
+			// A completion from the detached original must not retire the dirty copy's generation.
+			var history = live.getUndoController().getEditNames();
+			fixture.assertOnlyOwnerRecovers(live);
+			var published = fixture.recoveryStore.listRecoverable().getFirst();
+			assertEquals(copy.toString(), published.originalFileName());
+			var snapshot = new ProjectMergeService().loadExternalProjectResult(published.snapshot().toString());
+			assertTrue(snapshot.isSuccess());
+			assertEquals("unsaved copy-only edit", snapshot.getProject().getTaskOutlineIterator().next().getName());
+			var recovery = (AutoRecoveryManager) field(GraphicManager.class, "autoRecoveryManager").get(fixture.desktop);
+			var worker = (java.util.concurrent.ExecutorService) field(AutoRecoveryManager.class, "recoveryExecutor").get(recovery);
+			assertNotSame(live, oldArchive.getProject());
+			assertEquals(live.getUniqueId(), oldArchive.getProject().getUniqueId());
+			SwingUtilities.invokeAndWait(() -> recovery.discard(oldArchive.getProject()));
+			worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
+			assertEquals(List.of(published), fixture.recoveryStore.listRecoverable(),
+				"same numeric ID does not make a different Project the owner of the live copy's recovery snapshot");
+			assertEquals(history, live.getUndoController().getEditNames());
+			SwingUtilities.invokeAndWait(() -> {
+				var task = live.getTaskOutlineIterator().next();
+				live.getUndoController().undo();
+				assertEquals("copy persisted edit", task.getName());
+				live.getUndoController().redo();
+				assertEquals("unsaved copy-only edit", task.getName());
+			});
+			assertTrue(live.needsSaving());
+			assertArrayEquals(originalBefore, Files.readAllBytes(original));
+			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
+			assertEquals(originalTime, Files.getLastModifiedTime(original));
+			assertEquals(copyTime, Files.getLastModifiedTime(copy));
+			SwingUtilities.invokeAndWait(() -> recovery.discard(live));
+			worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
+			assertTrue(fixture.recoveryStore.listRecoverable().isEmpty(), "its exact owner still retires its own snapshot");
 
 			fixture.open(unrelated);
 			fixture.await(() -> fixture.desktop.frames().size() == 2);

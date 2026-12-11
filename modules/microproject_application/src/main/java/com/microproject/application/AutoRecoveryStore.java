@@ -175,7 +175,7 @@ public final class AutoRecoveryStore {
 		recordCompletedSnapshot(projectId, displayName, originalFileName, savedAt, snapshot, null);
 	}
 
-	/** A series identifies generations produced by one running application instance. */
+	/** Generations may supersede one another only within a single running document owner's series. */
 	public void recordCompletedSnapshot(long projectId, String displayName,
 			String originalFileName, Instant savedAt, Path snapshot, String seriesId) throws IOException {
 		if (seriesId != null) {
@@ -382,26 +382,54 @@ public final class AutoRecoveryStore {
 		}
 	}
 
-	/** Removes only an unleased generation owned by this instance. */
+	public enum RetirementOutcome { DONE, PRESERVED, LEASE_BUSY }
+
+	/** Only LEASE_BUSY supplies a generation that the exact owner may retry. */
+	public record RetirementResult(RetirementOutcome outcome, Entry busyGeneration) { }
+	private static final RetirementResult RETIRED = new RetirementResult(RetirementOutcome.DONE, null);
+	private static final RetirementResult PRESERVED = new RetirementResult(RetirementOutcome.PRESERVED, null);
+
+	/** Removes only an unleased generation owned by this instance (legacy, non-retrying API). */
 	public void discardGeneration(long projectId, Path snapshot) throws IOException {
-		withLock(() -> {
-			if (!Files.exists(snapshot) && !Files.exists(metadataPathForSnapshot(projectId, snapshot))) return null;
+		retireGeneration(projectId, snapshot, null, null);
+	}
+
+	/**
+	 * Retires a writer's exact UUID generation. When it is being offered in another
+	 * instance, return the observed receipt; a retry must present that same receipt
+	 * and writer series. Unreadable, changed or shared entries are preserved, not retried.
+	 */
+	public RetirementResult retireOwnedGeneration(long projectId, Path snapshot, String writerSeries,
+			Entry expected) throws IOException {
+		return retireGeneration(projectId, snapshot, Objects.requireNonNull(writerSeries), expected);
+	}
+
+	private RetirementResult retireGeneration(long projectId, Path snapshot, String writerSeries,
+			Entry expected) throws IOException {
+		return withLock(() -> {
+			Path metadata = metadataPathForSnapshot(projectId, snapshot);
+			if (Files.notExists(snapshot) && Files.notExists(metadata)) return RETIRED;
+			ReadResult read = read(metadata);
+			Entry current = read.entry();
+			if (writerSeries != null && (current == null || !writerSeries.equals(read.series())
+					|| snapshot.equals(snapshotFile(projectId, isMpoSnapshot(snapshot))))) return PRESERVED;
+			if (expected != null && !expected.equals(current)) return PRESERVED;
+			if (!Files.notExists(metadata) && (current == null || !current.snapshot().equals(snapshot))) return PRESERVED;
+			if (hasOtherReference(metadata, snapshot)) return PRESERVED;
+			// Hold the directory lock across validation, lease acquisition and deletion.
+			// No lease wait: the other instance needs this same directory lock to finish.
 			try (java.nio.channels.FileChannel channel = openLeaseChannel(snapshot)) {
 				java.nio.channels.FileLock lease;
 				try { lease = channel.tryLock(); }
 				catch (java.nio.channels.OverlappingFileLockException busy) { lease = null; }
-				if (lease == null) return null;
+				if (lease == null) return writerSeries == null ? PRESERVED
+					: new RetirementResult(RetirementOutcome.LEASE_BUSY, current);
 				try (java.nio.channels.FileLock _ = lease) {
-					Path metadata = metadataPathForSnapshot(projectId, snapshot);
-					ReadResult current = read(metadata);
-					if (Files.exists(metadata) && (current.entry() == null || !current.entry().snapshot().equals(snapshot))) return null;
-					if (hasOtherReference(metadata, snapshot)) return null;
-					if (current.entry() != null && current.entry().snapshot().equals(snapshot))
-						Files.deleteIfExists(current.entry().metadata());
+					if (current != null) Files.deleteIfExists(current.metadata());
 					Files.deleteIfExists(snapshot);
 				}
 			}
-			return null;
+			return RETIRED;
 		});
 	}
 
@@ -568,7 +596,7 @@ public final class AutoRecoveryStore {
 			return ReadResult.success(new Entry(id, emptyToNull(properties.getProperty("displayName")),
 				originalFileName, savedAt,
 				snapshot, metadata,
-				Boolean.parseBoolean(properties.getProperty("discarded", "false"))));
+				Boolean.parseBoolean(properties.getProperty("discarded", "false"))), properties.getProperty("seriesId"));
 		} catch (IOException | SecurityException ex) {
 			return ReadResult.failure(new MetadataIssue(metadata, MetadataIssueKind.UNREADABLE,
 				detail(ex)));
@@ -597,13 +625,13 @@ public final class AutoRecoveryStore {
 		return message == null || message.isBlank() ? ex.getClass().getSimpleName() : message;
 	}
 
-	private record ReadResult(Entry entry, MetadataIssue issue) {
-		static ReadResult success(Entry entry) {
-			return new ReadResult(entry, null);
+	private record ReadResult(Entry entry, MetadataIssue issue, String series) {
+		static ReadResult success(Entry entry, String series) {
+			return new ReadResult(entry, null, series);
 		}
 
 		static ReadResult failure(MetadataIssue issue) {
-			return new ReadResult(null, issue);
+			return new ReadResult(null, issue, null);
 		}
 	}
 
