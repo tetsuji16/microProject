@@ -132,7 +132,7 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
     		Frame parent=JOptionPane.getFrameForComponent(getGraph());
     		dependencyPropertiesDialog = new DependencyDialog(parent,dependency.getDependency());
     	}
-    	boolean didAction = DependencyDialog.doDialog(dependencyPropertiesDialog,dependency.getDependency());
+		DependencyDialog.doDialog(dependencyPropertiesDialog, dependency.getDependency(), getGraph().getProject());
     }
 
 
