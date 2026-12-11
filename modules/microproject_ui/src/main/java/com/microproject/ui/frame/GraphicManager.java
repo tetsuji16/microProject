@@ -152,7 +152,6 @@ import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
-import com.microproject.job.Mutex;
 import com.microproject.ui.menu.FileWideShortcuts;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
@@ -7473,12 +7472,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
+	private volatile boolean initialized=false;
 	private boolean startupInitializationInProgress;
-	private Mutex initializing=new Mutex();
+	private final Object initializationMonitor=new Object();
 	public void beginInitialization(){
 		startupInitializationInProgress = true;
 		showWaitCursor(true);
-		initializing.lock();
+		initialized=false;
 	}
 	public void finishInitialization(){
 		container.setVisible(true);
@@ -7492,13 +7492,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocus();
 			window.requestFocusInWindow();
 		}
+		initialized=true;
 		startupInitializationInProgress = false;
-		initializing.unlock();
+		synchronized (initializationMonitor) {
+			initializationMonitor.notifyAll();
+		}
 		showWaitCursor(false);
 		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
-		initializing.waitUntilUnlocked();
+		synchronized (initializationMonitor) {
+			while (!initialized){
+				try {
+					initializationMonitor.wait(200);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt(); // the caller stops waiting instead of ignoring the interrupt
+					return;
+				}
+			}
+		}
 	}
 
 	/**
