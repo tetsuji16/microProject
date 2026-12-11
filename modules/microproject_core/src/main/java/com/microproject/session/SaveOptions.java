@@ -27,6 +27,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 
+import com.microproject.job.Job;
 import com.microproject.model.task.Project;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
 
@@ -55,6 +56,7 @@ public class SaveOptions implements Cloneable{
 	 */
 	protected boolean exportOnly;
 	private boolean requireCurrentRevisionForClose;
+	private Consumer<Job> standaloneCloseWriteCheck;
 	private Project annotationOnlyNativeSaveOwner;
 
 	/** A clean MPO editor explicitly saving its pending Gantt annotation, not its child branch. */
@@ -93,6 +95,15 @@ public class SaveOptions implements Cloneable{
 	/** A save followed by Close must not treat a committed older revision as success. */
 	public void requireCurrentRevisionForClose() {
 		requireCurrentRevisionForClose = true;
+	}
+
+	/** Revalidates an approved standalone Close before its native writer and before Close preparation. */
+	public void checkStandaloneCloseBeforeWrite(Consumer<Job> check) {
+		standaloneCloseWriteCheck = java.util.Objects.requireNonNull(check);
+	}
+
+	Consumer<Job> standaloneCloseWriteCheck() {
+		return requireCurrentRevisionForClose ? standaloneCloseWriteCheck : null;
 	}
 	
 	public SaveOptions() {

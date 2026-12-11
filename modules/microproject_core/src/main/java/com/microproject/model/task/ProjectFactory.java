@@ -1112,7 +1112,7 @@ public class ProjectFactory {
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
-		if (opt.isRecoverySnapshot() && (projects.size() > 1 || hasRecoveryExternalReferences(project))) {
+		if (opt.isRecoverySnapshot() && (projects.size() > 1 || hasLocalFileDependencies(project))) {
 			throw new IllegalStateException("Recovery snapshot skipped: linked project branches are not supported yet");
 		}
 		// Normalize dates only after the recovery branch has passed its safety check.
@@ -1210,9 +1210,8 @@ public class ProjectFactory {
 		return projects;
 	}
 
-	/** Until branch capture is supported, never publish a snapshot that could
-	 * restore a linked document or pool from an original on-disk path. */
-	private static boolean hasRecoveryExternalReferences(Project project) {
+	/** A single-document file operation must not silently act on linked owners. */
+	static boolean hasLocalFileDependencies(Project project) {
 		if (project == null) return false;
 		String pool = project.getSharedResourcePoolFile();
 		if (pool != null && !pool.isBlank()) return true;
@@ -1370,6 +1369,11 @@ public class ProjectFactory {
 
 			int promptResult = promptForSave(project,allowCancel);
 			if (promptResult == Alert.YES_OPTION){
+				boolean verifyDeferredSave = localClose != null && localClose.coversDeferredStandaloneSave();
+				if (verifyDeferredSave && !localClose.isStandaloneSaveConsentCurrent()) {
+					Alert.warn(Messages.getString("Message.closeDocumentChangedWhileWaiting"));
+					return null;
+				}
 				SaveOptions opt=new SaveOptions();
 				opt.setLocal(project.isLocal());
 				if (project.isLocal() && project.needsSaving()) {
@@ -1381,6 +1385,12 @@ public class ProjectFactory {
 						opt.setConfirmedNativeSave((savedProject, receipt) ->
 							localClose.confirmFirstNativeSave(savedProject, destination, receipt));
 					}
+				}
+				if (verifyDeferredSave) {
+					opt.checkStandaloneCloseBeforeWrite(runningJob -> {
+						if (!runningJob.isCanceled() && !localClose.beginDeferredStandaloneSave(runningJob))
+							rejectLocalClose(runningJob, "Message.closeDocumentChangedWhileWaiting");
+					});
 				}
 				job=getSaveProjectJob(project, opt, project.isLocal());
 				if (project.isLocal() && job == null) return null;
