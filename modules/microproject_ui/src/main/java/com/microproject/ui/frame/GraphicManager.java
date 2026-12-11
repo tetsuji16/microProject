@@ -5115,8 +5115,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
 	private void releaseClosedProject(Project project) {
-		Project registered = projectFactory.findFromId(project.getUniqueId());
-		if (registered == null || registered == project) autoRecoveryManager.discard(project);
+		// Recovery retirement uses the exact model, even if its ID has already been reused.
+		autoRecoveryManager.discard(project);
 		// Subprojects do not always have a DocumentFrame; release their MPOF
 		// extraction ownership at the project-removal boundary as well.
 		closeProjectArtifacts(project);
