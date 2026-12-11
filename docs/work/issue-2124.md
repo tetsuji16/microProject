@@ -34,7 +34,8 @@ Blockers: none
 ## Latest evidence
 
 - `.\gradlew.bat :microproject_core:test --tests "*TeamPlannerServiceTest" --tests "*AssignmentServiceTest" --rerun-tasks --console=plain` → BUILD SUCCESSFUL; 59 TeamPlannerServiceTest and 36 AssignmentServiceTest cases, 0 failures.
-- `.\gradlew.bat :microproject_ui:guiTest --console=plain` → prior local run: 8 failures and then stalled in `NewProjectCalendarDefaultsGuiAcceptanceTest.physicalFileNewAndNoDialogUseTheSessionSnapshotInsteadOfTheActiveDocument`; interrupted. Team Planner vertical-handover Robot case passed in that run.
+- `.\gradlew.bat :microproject_ui:guiTest --console=plain` → earlier baseline run: 8 failures and then stalled in `NewProjectCalendarDefaultsGuiAcceptanceTest.physicalFileNewAndNoDialogUseTheSessionSnapshotInsteadOfTheActiveDocument`; interrupted. This is not candidate evidence.
+- Team Planner physical Robot route passed in `%TEMP%\2124-gui.log` on the pre-fix master baseline, not on the current candidate. A later local physical attempt was blocked before dispatch by desktop contention at 2026-12-11 23:24 JST (foreground PID 21660 overlapped test bounds); no retry was run.
 - `git diff --check` → empty.
-- Base: `448b0e26f`; `origin/master` now `fdff16403` (#2311 only in this diff); no rebase yet.
+- Base: `fdff16403`; candidate: `d3e5dcfe119915727b78205fcf494ea810647cb9`.
 - CI: pending.
