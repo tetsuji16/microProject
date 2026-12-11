@@ -29,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.AbstractButton;
 import javax.swing.JPanel;
@@ -38,6 +41,72 @@ import org.junit.jupiter.api.Test;
 import com.microproject.ui.menu.MenuManager;
 
 class StartupFactoryCommandStateTest {
+	@Test
+	void initializationWaitReturnsBeforeInitializationBegins() throws Exception {
+		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		CountDownLatch returned = new CountDownLatch(1);
+		Thread waiter = new Thread(() -> {
+			graphicManager.waitInitialization();
+			returned.countDown();
+		}, "pre-initialization-wait-test");
+		waiter.setDaemon(true);
+
+		try {
+			waiter.start();
+			assertTrue(returned.await(2, TimeUnit.SECONDS),
+				"a wait before beginInitialization must return immediately");
+		} finally {
+			waiter.interrupt();
+			waiter.join(TimeUnit.SECONDS.toMillis(2));
+		}
+	}
+
+	@Test
+	void initializationWaitBlocksUntilFinishAndReturnsWhenNotified() throws Exception {
+		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		javax.swing.SwingUtilities.invokeAndWait(graphicManager::beginInitialization);
+		CountDownLatch returned = new CountDownLatch(1);
+		Thread waiter = new Thread(() -> {
+			graphicManager.waitInitialization();
+			returned.countDown();
+		}, "initialization-finish-wait-test");
+		waiter.setDaemon(true);
+
+		try {
+			waiter.start();
+			assertFalse(returned.await(250, TimeUnit.MILLISECONDS), "wait must remain blocked during initialization");
+			javax.swing.SwingUtilities.invokeAndWait(graphicManager::finishInitialization);
+			assertTrue(returned.await(2, TimeUnit.SECONDS), "finishInitialization must release waiters");
+		} finally {
+			waiter.interrupt();
+			waiter.join(TimeUnit.SECONDS.toMillis(2));
+		}
+	}
+
+	@Test
+	void interruptedInitializationWaitReturnsAndRestoresInterruptStatus() throws Exception {
+		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		javax.swing.SwingUtilities.invokeAndWait(graphicManager::beginInitialization);
+		CountDownLatch returned = new CountDownLatch(1);
+		AtomicBoolean interrupted = new AtomicBoolean();
+		Thread waiter = new Thread(() -> {
+			graphicManager.waitInitialization();
+			interrupted.set(Thread.currentThread().isInterrupted());
+			returned.countDown();
+		}, "interrupted-initialization-wait-test");
+		waiter.setDaemon(true);
+
+		try {
+			waiter.start();
+			waiter.interrupt();
+			assertTrue(returned.await(2, TimeUnit.SECONDS), "interrupt must stop the wait");
+			assertTrue(interrupted.get(), "wait must restore the interrupt flag before returning");
+		} finally {
+			waiter.interrupt();
+			waiter.join(TimeUnit.SECONDS.toMillis(2));
+		}
+	}
+
 	@Test
 	void buttonStateRefreshIsSafeBeforeTheFirstDocumentExists() {
 		GraphicManager graphicManager = new GraphicManager(new JPanel());
