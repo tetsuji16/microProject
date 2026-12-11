@@ -291,11 +291,15 @@ public class ProjectFactory {
 				// Reuse the live model only when it is the file actually requested.
 				if (opt.isLocal() && opt.getFileName() != null && opt.getFileInputStream() == null
 						&& !matchesOpenFileRequest(p, opt)) {
+					// This is an occupied runtime descriptor, not a parse result.
+					// Capture the known open label now; the background job must not
+					// look it up again or infer identity from its model name.
+					String blockingName = distinctBlockingFileName(p.getOpenedFileIdentity(), verifiedStandaloneFile, opt.getFileName());
 					job = session.getEmptyJob("Local project identity conflict", null);
 					job.addRunnable(new JobRunnable("Local: reject different open project") {
 						@Override
 						public Object run() throws java.io.IOException {
-							throw openIdentityConflict();
+							throw new OpenProjectIdentityConflict(true, blockingName);
 						}
 					});
 				} else {
@@ -472,8 +476,32 @@ public class ProjectFactory {
 			&& !wouldShareOpenSidecar(opt);
 	}
 
+	private static String distinctBlockingFileName(OpenProjectFileIdentity opened, OpenProjectFileIdentity requested,
+			String requestedPath) {
+		if (opened == null || requested == null || opened.path().getFileName() == null
+				|| requested.path().getFileName() == null) return null;
+		String candidate = opened.path().getFileName().toString();
+		// Alert also logs its message. Never add another document's directory,
+		// and do not suggest closing a particular file if labels are ambiguous.
+		return candidate.equalsIgnoreCase(requested.path().getFileName().toString())
+				|| candidate.equalsIgnoreCase(new File(requestedPath).getName()) ? null : candidate;
+	}
+
 	private static java.io.IOException openIdentityConflict() {
-		return new java.io.IOException(Messages.getString("Message.openLocalProjectIdentityConflict"));
+		return new OpenProjectIdentityConflict(false, null);
+	}
+
+	/** Admission refusal, not evidence of a damaged or unsupported archive. */
+	private static final class OpenProjectIdentityConflict extends java.io.IOException {
+		@java.io.Serial private static final long serialVersionUID = 1L;
+		private final boolean occupied;
+		private final String blockingName;
+
+		private OpenProjectIdentityConflict(boolean occupied, String blockingName) {
+			super("Could not resolve a unique local project owner at open admission");
+			this.occupied = occupied;
+			this.blockingName = blockingName;
+		}
 	}
 
 	private boolean wouldShareOpenSidecar(LoadOptions options) {
@@ -610,6 +638,17 @@ public class ProjectFactory {
 
 	/** Produces an actionable standalone-file error without exposing importer internals as the primary message. */
 	public static String projectLoadFailureMessage(String fileName, Throwable cause) {
+		if (cause instanceof OpenProjectIdentityConflict conflict) {
+			if (fileName == null || fileName.isBlank())
+				return Messages.getString("Message.openLocalProjectIdentityConflict");
+			String requested = displayOpenConflictPath(fileName);
+			if (!conflict.occupied)
+				return MessageFormat.format(Messages.getString("Message.openLocalProjectIdentityConflictNamed"), requested);
+			if (conflict.blockingName == null)
+				return MessageFormat.format(Messages.getString("Message.openLocalProjectIdentityConflictOccupied"), requested);
+			return MessageFormat.format(Messages.getString("Message.openLocalProjectIdentityConflictBlocking"),
+				requested, displayOpenConflictPath(conflict.blockingName));
+		}
 		SubProj.LoadStatus status = subprojectLoadFailureStatus(cause);
 		String file = fileName == null || fileName.isBlank() ? "The selected project" : "The project file '" + fileName + "'";
 		String message = switch (status) {
@@ -618,6 +657,10 @@ public class ProjectFactory {
 		default -> file + " is invalid or could not be imported.";
 		};
 		return message + failureDetail(cause) + " Projects that are already open were not changed.";
+	}
+
+	private static String displayOpenConflictPath(String path) {
+		return path.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
 	}
 
 	/** Reattaches path-persisted child references after a local master has loaded. */
