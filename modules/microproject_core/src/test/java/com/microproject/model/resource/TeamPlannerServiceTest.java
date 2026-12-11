@@ -741,6 +741,54 @@ class TeamPlannerServiceTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void preventOverallocationVerticalDropToAFreeRowKeepsTheOrdinaryRemainingWorkWindow(boolean recordedActuals) {
+		MoveFixture expected = moveFixture(recordedActuals);
+		Assignment movedByDialog = AssignmentService.getInstance()
+			.replaceAssignment(expected.source, List.of(expected.fixture.second), this, true).getFirst();
+		expected.fixture.project.recalculate();
+		Work historical = Work.from(expected.task.findAssignment(expected.fixture.first));
+
+		MoveFixture move = moveFixture(recordedActuals);
+		var undo = move.fixture.project.getUndoController();
+		Work sourceBefore = Work.from(move.source);
+		Work peerBefore = Work.from(move.peer);
+		long actualStop = move.source.getStop();
+		long start = move.task.getStart();
+		int constraint = move.task.getConstraintType();
+		Assignment moved = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, true, this);
+
+		assertSame(moved, move.task.findAssignment(move.fixture.second));
+		assertFalse(TeamPlannerService.isOverallocated(move.fixture.second), "fixture: the destination row is free");
+		assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)));
+		if (recordedActuals) {
+			assertSame(move.source, move.task.findAssignment(move.fixture.first));
+			assertEquals(actualStop, move.source.getStop(), "the recorded work must keep its finish");
+			assertTrue(moved.getStart() >= actualStop, "remaining work must not start before the recorded work stops");
+		} else {
+			assertNull(move.task.findAssignment(move.fixture.first));
+		}
+		assertEquals(Work.from(movedByDialog), Work.from(moved));
+		assertEquals(movedByDialog.getStart(), moved.getStart(),
+			"remaining work must not start before the recorded work stops");
+		assertEquals(movedByDialog.getEnd(), moved.getEnd());
+		assertEquals(peerBefore, Work.from(move.peer));
+		assertEquals(start, move.task.getStart());
+		assertEquals(constraint, move.task.getConstraintType(), "a free destination must not pin the task");
+
+		undo.undo();
+		assertFalse(undo.canUndo(), "one undo reverses the entire Team Planner edit");
+		assertSame(move.source, move.task.findAssignment(move.fixture.first));
+		assertEquals(sourceBefore, Work.from(move.source));
+		assertNull(move.task.findAssignment(move.fixture.second));
+		assertEquals(peerBefore, Work.from(move.peer));
+		undo.redo();
+		assertSame(moved, move.task.findAssignment(move.fixture.second));
+		assertEquals(movedByDialog.getStart(), moved.getStart());
+		assertEquals(historical, Work.from(move.task.findAssignment(move.fixture.first)));
+	}
+
 	@Test
 	void userAllowedOverallocationDoesNotRescheduleRecordedWork() {
 		MoveFixture move = moveFixture(true);
