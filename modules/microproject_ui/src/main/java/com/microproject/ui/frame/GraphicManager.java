@@ -197,6 +197,7 @@ import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.ui.view.gantt.Gantt;
+import com.microproject.ui.view.gantt.GanttInteractor;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
@@ -6945,6 +6946,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					DocumentFrame activeFrame = getCurrentFrame();
 					if (activeFrame == null)
 						return;
+					// Check for Gantt split mode first (issue #2133)
+					BaseView activeView = activeFrame.getActiveTopView();
+					if (activeView instanceof GanttView ganttView) {
+						Gantt gantt = ganttView.getGantt();
+						if (gantt != null) {
+							GanttInteractor interactor = gantt.getInteractor();
+							if (interactor != null && interactor.isSplitMode()) {
+								interactor.cancelSplitMode();
+								return;
+							}
+						}
+					}
 					SpreadSheet sheet = activeFrame.getActiveSpreadSheet();
 					if (sheet != null && sheet.isEditing()) {
 						sheet.getCellEditor().cancelCellEditing();

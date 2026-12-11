@@ -12,17 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Cursor;
-import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.lang.reflect.InvocationTargetException;
 
-import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JTable;
-import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -52,14 +48,14 @@ class GanttSplitModeExitTest {
 	@Test
 	void escapeEndsSplitModeAndIsInactiveOtherwise() {
 		withSplitMode((gantt, interactor) -> {
-			Object key = gantt.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
-			Action cancel = gantt.getActionMap().get(key);
-			assertNotNull(cancel, "Escape must be bound on the chart while Split mode can be entered");
-			assertTrue(cancel.isEnabled());
-			cancel.actionPerformed(new ActionEvent(gantt, ActionEvent.ACTION_PERFORMED, "escape"));
+			// Escape key binding is now centralized in GraphicManager.applyMicrosoftShortcuts (issue #2133).
+			// The Gantt component no longer has its own Escape binding. Verify cancelSplitMode() directly.
+			interactor.cancelSplitMode();
 			assertFalse(interactor.isSplitMode());
 			assertDefaultCursor(gantt);
-			assertFalse(cancel.isEnabled(), "outside Split mode Escape must fall through to other bindings");
+			// Calling cancelSplitMode again should be idempotent
+			interactor.cancelSplitMode();
+			assertFalse(interactor.isSplitMode());
 		});
 	}
 
