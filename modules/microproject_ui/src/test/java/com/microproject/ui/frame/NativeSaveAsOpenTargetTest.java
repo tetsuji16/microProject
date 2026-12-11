@@ -5,6 +5,7 @@ import com.microproject.application.AutoRecoveryStore;
 import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.collaboration.ProjectMergeService;
+import com.microproject.i18n.Messages;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.model.resource.ResourcePool;
@@ -84,7 +85,7 @@ final class NativeSaveAsOpenTargetTest {
 			assertFalse(result.saved.get(), "the rejected writer must not report successful Save As");
 			assertNotNull(result.job.getFailureException());
 			assertTrue(result.job.getFailureException().getMessage().contains("already bound to another open project"));
-			fixture.await(() -> fixture.alerts.lastError.get() != null);
+			fixture.assertActionableSaveRejection();
 			firstBefore.assertUnchanged();
 			secondBefore.assertUnchanged();
 			selectedBefore.assertUnchanged();
@@ -117,7 +118,7 @@ final class NativeSaveAsOpenTargetTest {
 			assertFalse(result.saved.get());
 			assertNotNull(result.job.getFailureException());
 			assertTrue(result.job.getFailureException().getMessage().contains("already bound to another open project"));
-			fixture.await(() -> fixture.alerts.lastError.get() != null);
+			fixture.assertActionableSaveRejection();
 			assertTrue(Files.notExists(pair.secondFile));
 			assertSame(pair.second, fixture.factory.findFromId(pair.second.getUniqueId()));
 			assertTrue(pair.first.needsSaving());
@@ -149,6 +150,11 @@ final class NativeSaveAsOpenTargetTest {
 			fixture.edit(pair.first, "ordinary edit");
 			fixture.awaitSaved(fixture.save(pair.first, pair.firstFile, false));
 			assertArchive(pair.firstFile, id, "ordinary edit");
+			var originalSession = pair.first.getCollaborationSession();
+			fixture.edit(pair.first, "same-owner Save As");
+			fixture.awaitSaved(fixture.save(pair.first, pair.firstFile, true));
+			assertArchive(pair.firstFile, id, "same-owner Save As");
+			assertSame(originalSession, pair.first.getCollaborationSession());
 			FileProof firstAfter = FileProof.capture(pair.firstFile);
 			Path copy = root.resolve("New folder").resolve("New copy.mpo");
 			fixture.edit(pair.first, "copy only edit");
@@ -271,6 +277,7 @@ final class NativeSaveAsOpenTargetTest {
 			queue.save.set(null);
 			SwingUtilities.invokeAndWait(() -> {
 				var session = owner.getCollaborationSession();
+				boolean expectsRebind = !java.util.Objects.equals(owner.getFileName(), destination.toString());
 				var opt = ProjectDocumentWorkflow.prepareSaveOptions(owner, destination.toString(), saveAs, true,
 					session, "synthetic-owner", session == null ? null : session.getSidecarFileName(),
 					new ProjectDocumentWorkflow.SaveCallbacks() {
@@ -283,7 +290,7 @@ final class NativeSaveAsOpenTargetTest {
 						@Override public void afterSave(Project exact, boolean wantedSaveAs, boolean changed, boolean collaboration) {
 							assertSame(owner, exact);
 							assertEquals(saveAs, wantedSaveAs);
-							assertEquals(saveAs, changed);
+							assertEquals(expectsRebind, changed);
 							if (changed && exact.getCollaborationSession() != null) {
 								exact.getCollaborationSession().stop();
 								exact.setCollaborationSession(null);
@@ -301,6 +308,14 @@ final class NativeSaveAsOpenTargetTest {
 			var observed = queue.save.get();
 			assertNotNull(observed, "actual ProjectFactory must admit a native save job");
 			return observed;
+		}
+		void assertActionableSaveRejection() throws Exception {
+			await(() -> alerts.lastError.get() != null);
+			String key = "Message.saveAsTargetAlreadyOpen";
+			String expected = Messages.getString(key);
+			assertNotEquals('!' + key + '!', expected, "the actionable warning must have a resource");
+			assertNotEquals(Messages.getString("Message.saveError"), expected);
+			assertEquals(expected, alerts.lastError.get(), "the real save error handler must show the specific guidance");
 		}
 		void awaitSaved(SaveAttempt attempt) throws Exception {
 			await(() -> attempt.saved.get() || attempt.job.getFailureException() != null);

@@ -70,6 +70,7 @@ import com.microproject.util.FilePathUtils;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.options.CalendarOption;
+import com.microproject.port.SaveFailureFeedback;
 import com.microproject.session.CreateOptions;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
@@ -1208,7 +1209,19 @@ public class ProjectFactory {
 	}
 
 	private static IOException nativeSaveAsTargetInUse(Path target) {
-		return new IOException("Native Save As destination is already bound to another open project: " + target);
+		return new NativeSaveAsTargetInUse(target);
+	}
+
+	private static final class NativeSaveAsTargetInUse extends IOException implements SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+
+		NativeSaveAsTargetInUse(Path target) {
+			super("Native Save As destination is already bound to another open project: " + target);
+		}
+
+		@Override public String userFacingMessage() {
+			return Messages.getString("Message.saveAsTargetAlreadyOpen");
+		}
 	}
 
 	record UnloadedLinkedCloseSaveConflict(String path, boolean exactPath) { }
