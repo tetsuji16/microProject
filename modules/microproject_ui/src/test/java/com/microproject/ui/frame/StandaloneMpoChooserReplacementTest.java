@@ -96,7 +96,7 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
+		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
 		VISIBLE_GANTT_ESCAPE, DOCUMENT_ESCAPE_OWNER, BOTTOM_USAGE_EDITOR, BOTTOM_TIME_EDITOR,
 		DISPOSED_ESCAPE_MANAGER
 	}
@@ -203,7 +203,9 @@ final class StandaloneMpoChooserReplacementTest {
 			test.root = Path.of(args[1]).toRealPath();
 			assertTrue(Files.isSameFile(test.root, Path.of(".")));
 			switch (scenario) {
-				case COPY_ID_REFUSAL -> test.exerciseCopyIdRefusal();
+				case COPY_ID_REFUSAL -> test.exerciseCopyIdRefusal(false, false);
+				case COPY_ID_LAUNCH_REFUSAL -> test.exerciseCopyIdRefusal(true, false);
+				case COPY_ID_AMBIGUOUS_LABEL -> test.exerciseCopyIdRefusal(false, true);
 				case DECLINE -> test.exerciseRefusedReplacement(Alert.NO_OPTION);
 				case DISMISS -> test.exerciseRefusedReplacement(Alert.CLOSED_OPTION);
 				case CANCEL_CLOSE -> test.exerciseRefusedReplacement(Alert.YES_OPTION);
@@ -615,10 +617,21 @@ final class StandaloneMpoChooserReplacementTest {
 		runInOwnJvm(Scenario.COPY_ID_REFUSAL);
 	}
 
-	private void exerciseCopyIdRefusal() throws Exception {
+	@Test
+	void launchQueueIdentifiesTheBlockingSaveAsCopyAndCanReopenTheOriginalAfterClose() throws Exception {
+		runInOwnJvm(Scenario.COPY_ID_LAUNCH_REFUSAL);
+	}
+
+	@Test
+	void sameFileNamesDoNotExposeTheOtherDirectoryOrMisidentifyTheOpenProject() throws Exception {
+		runInOwnJvm(Scenario.COPY_ID_AMBIGUOUS_LABEL);
+	}
+
+	private void exerciseCopyIdRefusal(boolean launchQueue, boolean sameLabel) throws Exception {
 		try (var fixture = new Fixture(root)) {
 			Path original = root.resolve("Original.mpo");
-			Path copy = root.resolve("Copy.mpo");
+			Path privateFolder = Files.createDirectory(root.resolve("Other document folder"));
+			Path copy = privateFolder.resolve(sameLabel ? original.getFileName().toString() : "Copy.mpo");
 			Path unrelated = root.resolve("Other.mpo");
 			fixture.writeSeed(original, "Same native project", "original in saved archive");
 			fixture.writeSeed(unrelated, "Completely different project", "unrelated task");
@@ -627,8 +640,8 @@ final class StandaloneMpoChooserReplacementTest {
 			long originalPathId = fixture.local.registerProjectFile(original.toString());
 			assertTrue(originalPathId > 0);
 
-			fixture.open(original);
-			fixture.await(() -> fixture.desktop.frames().size() == 1);
+			fixture.request(launchQueue, original);
+			fixture.settle(() -> fixture.desktop.frames().size() == 1);
 			Project live = fixture.desktop.frames().getFirst().getProject();
 			assertEquals(originalPathId, live.getUniqueId());
 			assertEquals("original in saved archive", live.getTaskOutlineIterator().next().getName());
@@ -678,14 +691,24 @@ final class StandaloneMpoChooserReplacementTest {
 			});
 			int prompts = fixture.alerts.confirmations.get();
 			int activates = fixture.desktop.activations.get();
-			fixture.open(copy);
+			fixture.request(launchQueue, copy);
 			fixture.await(() -> fixture.desktop.activations.get() > activates);
 			assertSame(frame, fixture.desktop.getCurrentFrame(), "verified copy file reuses the exact current frame");
 			assertEquals(1, fixture.desktop.frames().size());
 
-			fixture.open(original);
-			assertTrue(fixture.alerts.error.await(15, TimeUnit.SECONDS), "actual GraphicManager File/Open must refuse");
-			assertTrue(fixture.alerts.lastError.get().contains(com.microproject.i18n.Messages.getString("Message.openLocalProjectIdentityConflict")));
+			fixture.request(launchQueue, original);
+			assertTrue(fixture.alerts.error.await(15, TimeUnit.SECONDS), "actual desktop open must report the collision");
+			String failedOpen = fixture.alerts.lastError.get();
+			assertTrue(failedOpen.contains(original.toString()), "identify the requested archive");
+			assertFalse(failedOpen.contains("invalid or could not be imported"), "a valid archive is not damaged");
+			assertFalse(failedOpen.contains(privateFolder.toString()), "the rendered and logged notice keeps the other directory private");
+			if (sameLabel) {
+				String template = com.microproject.i18n.Messages.getString("Message.openLocalProjectIdentityConflictOccupied");
+				assertEquals(java.text.MessageFormat.format(template, original.toString()), failedOpen,
+					"indistinguishable labels must use an honest generic occupied message");
+			} else {
+				assertTrue(failedOpen.contains(copy.getFileName().toString()), () -> "name (but do not disclose the location of) the open copy: " + failedOpen);
+			}
 			assertEquals(prompts, fixture.alerts.confirmations.get(), "refused before Portfolio's duplicate-name prompt");
 			assertEquals(List.of(live), fixture.openProjects());
 			assertSame(live, fixture.openProjects().getFirst());
@@ -734,7 +757,28 @@ final class StandaloneMpoChooserReplacementTest {
 			fixture.await(() -> fixture.desktop.frames().size() == 2);
 			assertNotSame(live, fixture.desktop.getCurrentFrame().getProject());
 			assertSame(frame, fixture.desktop.getFrameForProject(live));
-			assertEquals("unrelated task", fixture.desktop.getCurrentFrame().getProject().getTaskOutlineIterator().next().getName());
+			var other = fixture.desktop.getCurrentFrame().getProject();
+			assertEquals("unrelated task", other.getTaskOutlineIterator().next().getName());
+
+			// Exercise the suggested workaround without saving over either file:
+			// the test explicitly chooses Discard on the copy's regular close prompt.
+			fixture.alerts.replies.add(Alert.NO_OPTION);
+			SwingUtilities.invokeAndWait(() -> fixture.desktop.closeProject(live));
+			fixture.settle(() -> fixture.desktop.frames().size() == 1 && fixture.factory.findFromId(originalPathId) == null);
+			assertSame(other, fixture.desktop.frames().getFirst().getProject());
+			assertNull(fixture.desktop.getFrameForProject(live));
+			fixture.request(launchQueue, original);
+			fixture.settle(() -> fixture.desktop.frames().size() == 2);
+			Project reopened = fixture.factory.findFromId(originalPathId);
+			assertNotSame(live, reopened);
+			assertSame(reopened, fixture.desktop.getCurrentFrame().getProject());
+			assertEquals(OpenProjectFileIdentity.capture(original.toString()), reopened.getOpenedFileIdentity());
+			assertEquals("original in saved archive", reopened.getTaskOutlineIterator().next().getName());
+			assertFalse(reopened.needsSaving());
+			assertArrayEquals(originalBefore, Files.readAllBytes(original));
+			assertEquals(originalTime, Files.getLastModifiedTime(original));
+			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
+			assertEquals(copyTime, Files.getLastModifiedTime(copy));
 		}
 	}
 
@@ -1162,6 +1206,11 @@ final class StandaloneMpoChooserReplacementTest {
 			selection.set(java.util.Arrays.stream(files).map(Path::toString).toList());
 			SwingUtilities.invokeAndWait(desktop::openLocalProject);
 		}
+		void request(boolean launchQueue, Path file) throws Exception {
+			if (launchQueue) SwingUtilities.invokeAndWait(() -> desktop.openLocalProjectsSequentially(new String[] { file.toString() }));
+			else open(file);
+		}
+
 		FileAnchor anchor(Path file) throws Exception {
 			return new FileAnchor(file, local.registerProjectFile(file.toString()), Files.readAllBytes(file), Files.getLastModifiedTime(file));
 		}
