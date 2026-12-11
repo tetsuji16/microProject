@@ -285,6 +285,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	protected JobQueue jobQueue=null;
 	private volatile boolean cleanedUp;
 
+	/** The temporary workspace root, or null if using the default. */
+	private final Path workspaceRoot;
+
 	protected GlobalPreferences preferences=null;
 	private FilterToolBarManager filterToolBarManager;
 	private JMenu projectListMenu = null;
@@ -350,6 +353,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if ((workspaceRoot == null || recoveryStore == null || recoveryPreferences == null)
 				&& (workspaceRoot != null || recoveryStore != null || recoveryPreferences != null))
 			throw new IllegalArgumentException("Test workspace, recovery store and preferences must be supplied together");
+		this.workspaceRoot = workspaceRoot;
 		AssignmentCalendarWarningPresenter.install();
 		DependencyWarningPresenter.install();
 		MANAGER_REGISTRY.register(this);
@@ -7498,6 +7502,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			initializationMonitor.notifyAll();
 		}
 		showWaitCursor(false);
+		// Schedule background cleanup of temporary workspace after EDT initialization.
+		Path effectiveRoot = workspaceRoot != null ? workspaceRoot : com.microproject.util.temporary.TemporaryRoot.defaultRoot();
+		com.microproject.application.TemporaryWorkspace.startBackgroundCleanup(effectiveRoot,
+				com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
 		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
