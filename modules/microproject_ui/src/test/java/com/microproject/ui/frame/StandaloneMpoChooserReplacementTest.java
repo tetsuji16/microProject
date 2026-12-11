@@ -40,6 +40,8 @@ import com.microproject.util.Environment;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.UiDispatch;
 import com.microproject.util.UiServices;
+import java.awt.Cursor;
+import java.awt.event.KeyEvent;
 import java.io.File;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationTargetException;
@@ -60,6 +62,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
+import javax.swing.Action;
+import javax.swing.JComponent;
+import javax.swing.JInternalFrame;
+import javax.swing.KeyStroke;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
@@ -76,7 +82,7 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION
+		COPY_ID_REFUSAL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT
 	}
 
 	// Native open initializes process-wide Swing, calendar and selection state. A real
@@ -190,6 +196,7 @@ final class StandaloneMpoChooserReplacementTest {
 				case CACHED_SIDECAR -> test.exerciseReentrantOccupancy(false);
 				case ATTACH_MISS -> test.exerciseExactAttachMiss();
 				case ISOLATION -> test.exerciseFixtureIsolation();
+				case TASK_SHEET_SPLIT -> test.exerciseTaskSheetSplitExit();
 			}
 			System.out.println(childReceipt(scenario, ProcessHandle.current().pid()));
 			status = 0;
@@ -200,6 +207,88 @@ final class StandaloneMpoChooserReplacementTest {
 		// Graphics and recovery have JVM-wide workers; fixture assertions and cleanup
 		// have finished when this dedicated process is allowed to exit.
 		System.exit(status);
+	}
+
+	@Test
+	void taskSheetRetiresTheHiddenSplitWithoutConsumingItsFormatPainterEscape() throws Exception {
+		runInOwnJvm(Scenario.TASK_SHEET_SPLIT);
+	}
+
+	private void exerciseTaskSheetSplitExit() throws Exception {
+		try (var fixture = new Fixture(root)) {
+			Path source = root.resolve("Switch to Task Sheet.mpo");
+			fixture.writeSeed(source, "Ordinary Task Sheet view", "First task");
+			var archive = fixture.anchor(source);
+			fixture.open(source);
+			fixture.settle(() -> fixture.desktop.wasPublished(source));
+			var document = fixture.desktop.getCurrentFrame();
+			var project = document.getProject();
+			SwingUtilities.invokeAndWait(() -> {
+				var task = project.getTaskOutlineIterator().next();
+				var undo = project.getUndoController();
+				var editsBefore = undo.getEditNames();
+				var undoBefore = undo.getUndoNames(50);
+				var redoBefore = undo.getRedoNames(50);
+				boolean dirtyBefore = project.needsSaving();
+				document.activateGanttView();
+				var view = document.getGanttView();
+				var chart = view.getGantt();
+				assertTrue(view.getRightScrollPane().isVisible());
+				assertTrue(chart.getInteractor().setSplitMode());
+				assertTrue(chart.getInteractor().isSplitMode());
+
+				// The view transition must retire Split even before a permanent
+				// focus change is delivered (the ribbon button may keep focus).
+				document.activateTaskSheetView();
+				assertSame(view, document.getActiveTopView());
+				assertFalse(view.getRightScrollPane().isVisible());
+				assertFalse(chart.getInteractor().isSplitMode(), "a hidden chart must not keep Split armed");
+				assertEquals(Cursor.DEFAULT_CURSOR, chart.getCursor().getType());
+
+				var sheet = document.getActiveSpreadSheet();
+				int row = -1;
+				for (int i = 0; i < sheet.getRowCount(); i++) {
+					var node = sheet.getNodeAtViewRow(i);
+					if (node != null && node.getImpl() == task) {
+						row = i;
+						break;
+					}
+				}
+				assertTrue(row >= 0);
+				sheet.changeSelection(row, 0, false, false);
+				var painter = document.getMenuManager().getActionFromId("RibbonFormatPainter");
+				document.startOrPromoteFormatPainter();
+				assertEquals(Boolean.TRUE, painter.getValue(Action.SELECTED_KEY));
+				var host = new JInternalFrame();
+				fixture.desktop.installDocumentShortcuts(host);
+				pressWindowEscape(host.getRootPane());
+				assertEquals(Boolean.FALSE, painter.getValue(Action.SELECTED_KEY));
+
+				document.activateGanttView();
+				assertSame(chart, view.getGantt());
+				assertTrue(view.getRightScrollPane().isVisible());
+				assertFalse(chart.getInteractor().isSplitMode(), "returning to the same chart must not rearm Split");
+				assertTrue(chart.getInteractor().setSplitMode());
+				pressWindowEscape(chart);
+				assertFalse(chart.getInteractor().isSplitMode(), "the original chart action still cancels visible Split");
+				assertEquals(Cursor.DEFAULT_CURSOR, chart.getCursor().getType());
+				assertEquals("First task", task.getName());
+				assertEquals(editsBefore, undo.getEditNames());
+				assertEquals(undoBefore, undo.getUndoNames(50));
+				assertEquals(redoBefore, undo.getRedoNames(50));
+				assertEquals(dirtyBefore, project.needsSaving());
+			});
+			archive.assertUnchanged();
+		}
+	}
+
+	private static void pressWindowEscape(JComponent target) {
+		var key = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
+		Object binding = target.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(key);
+		assertNotNull(binding, "the existing physical window-level key map must own Escape");
+		assertTrue(SwingUtilities.notifyAction(target.getActionMap().get(binding), key,
+			new KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE,
+				KeyEvent.CHAR_UNDEFINED), target, 0), "Escape must reach an enabled action");
 	}
 
 	@Test
