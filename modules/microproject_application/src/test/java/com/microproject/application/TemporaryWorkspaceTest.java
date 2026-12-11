@@ -15,6 +15,14 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -75,6 +83,89 @@ class TemporaryWorkspaceTest {
 		assertFalse(Files.exists(staleManifest));
 		assertTrue(Files.exists(fresh));
 		assertTrue(Files.exists(unrelated));
+	}
+
+	@Test
+	void startupCleanupHandlesAnEmptyProfile() throws Exception {
+		Path root = Files.createDirectory(temporaryDirectory.resolve("empty-root"));
+
+		TemporaryWorkspace.cleanupStale(root, Instant.now(), Duration.ofDays(7));
+
+		try (var files = Files.list(root)) {
+			assertTrue(files.findAny().isEmpty());
+		}
+	}
+
+	@Test
+	void slowStartupCleanupDoesNotBlockEdtAndIsScheduledOnlyOnce() throws Exception {
+		Path root = temporaryDirectory.resolve("root");
+		Files.createDirectories(root);
+		Path retryTarget = Files.createFile(root.resolve("retry-me.tmp"));
+		Path retryMarker = Files.createFile(root.resolve("retry-me.tmp.delete"));
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				TemporaryWorkspace.open(root, Duration.ofDays(7));
+			} catch (java.io.IOException exception) {
+				throw new java.io.UncheckedIOException(exception);
+			}
+		});
+		assertTrue(Files.exists(retryTarget), "opening the workspace must leave residual retry work for the background cleanup");
+		assertTrue(Files.exists(retryMarker));
+		Path stale = Files.createFile(root.resolve("microProject-temp-old.tmp"));
+		Instant old = Instant.now().minus(Duration.ofDays(8));
+		Files.setLastModifiedTime(stale, FileTime.from(old));
+		Path activeExtraction = Files.createDirectory(root.resolve("microProject-temp-mpof-active"));
+		Path activeDocument = Files.writeString(activeExtraction.resolve("active.mpo"), "keep open document");
+		Files.writeString(activeExtraction.resolveSibling("microProject-temp-mpof-active.manifest"),
+				mpofManifest(old, "open", ProcessHandle.current().pid()));
+		CountDownLatch cleanupStarted = new CountDownLatch(1);
+		CountDownLatch allowCleanupToFinish = new CountDownLatch(1);
+		CountDownLatch cleanupFinished = new CountDownLatch(1);
+		AtomicInteger cleanupRuns = new AtomicInteger();
+		AtomicReference<Thread> cleanupThread = new AtomicReference<>();
+		AtomicReference<Thread> callerThread = new AtomicReference<>();
+
+		try (var caller = Executors.newSingleThreadExecutor()) {
+			Future<?> edtCall = caller.submit(() -> {
+				try {
+					SwingUtilities.invokeAndWait(() -> {
+						callerThread.set(Thread.currentThread());
+						TemporaryWorkspace.startBackgroundCleanup(root, Duration.ofDays(7), () -> {
+							cleanupThread.set(Thread.currentThread());
+							cleanupRuns.incrementAndGet();
+							cleanupStarted.countDown();
+							try {
+								allowCleanupToFinish.await();
+								TemporaryWorkspace.runStartupCleanup(root, Duration.ofDays(7));
+							} catch (InterruptedException interrupted) {
+								Thread.currentThread().interrupt();
+							} finally {
+								cleanupFinished.countDown();
+							}
+						});
+					});
+				} catch (Exception failure) {
+					throw new RuntimeException(failure);
+				}
+			});
+			try {
+				edtCall.get(2, TimeUnit.SECONDS);
+				assertTrue(cleanupStarted.await(5, TimeUnit.SECONDS), "background cleanup never started");
+				assertFalse(cleanupThread.get() == callerThread.get(), "slow cleanup ran on the EDT");
+
+				// A workspace rebuild calls the same entry point; it must not queue another scan.
+				SwingUtilities.invokeAndWait(() -> TemporaryWorkspace.startBackgroundCleanup(root, Duration.ofDays(7),
+						cleanupRuns::incrementAndGet));
+				assertEquals(1, cleanupRuns.get());
+			} finally {
+				allowCleanupToFinish.countDown();
+			}
+		assertTrue(cleanupFinished.await(5, TimeUnit.SECONDS), "background cleanup did not finish");
+		assertFalse(Files.exists(stale), "the leftover profile was not cleaned");
+		assertTrue(Files.exists(activeDocument), "cleanup deleted an artifact still open in this process");
+		assertFalse(Files.exists(retryTarget), "startup cleanup did not retry a previously recorded deletion");
+		assertFalse(Files.exists(retryMarker));
+		}
 	}
 
 	@Test

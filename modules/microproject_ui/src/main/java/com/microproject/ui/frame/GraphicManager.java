@@ -285,6 +285,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	protected JobQueue jobQueue=null;
 	private volatile boolean cleanedUp;
 
+	/** The temporary workspace root, or null if using the default. */
+	private final Path workspaceRoot;
+
 	protected GlobalPreferences preferences=null;
 	private FilterToolBarManager filterToolBarManager;
 	private JMenu projectListMenu = null;
@@ -350,6 +353,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if ((workspaceRoot == null || recoveryStore == null || recoveryPreferences == null)
 				&& (workspaceRoot != null || recoveryStore != null || recoveryPreferences != null))
 			throw new IllegalArgumentException("Test workspace, recovery store and preferences must be supplied together");
+		this.workspaceRoot = workspaceRoot;
 		AssignmentCalendarWarningPresenter.install();
 		DependencyWarningPresenter.install();
 		MANAGER_REGISTRY.register(this);
@@ -5111,8 +5115,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
 	private void releaseClosedProject(Project project) {
-		Project registered = projectFactory.findFromId(project.getUniqueId());
-		if (registered == null || registered == project) autoRecoveryManager.discard(project);
+		// Recovery retirement uses the exact model, even if its ID has already been reused.
+		autoRecoveryManager.discard(project);
 		// Subprojects do not always have a DocumentFrame; release their MPOF
 		// extraction ownership at the project-removal boundary as well.
 		closeProjectArtifacts(project);
@@ -7498,6 +7502,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			initializationMonitor.notifyAll();
 		}
 		showWaitCursor(false);
+		// Schedule background cleanup of temporary workspace after EDT initialization.
+		Path effectiveRoot = workspaceRoot != null ? workspaceRoot : com.microproject.util.temporary.TemporaryRoot.defaultRoot();
+		com.microproject.application.TemporaryWorkspace.startBackgroundCleanup(effectiveRoot,
+				com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
 		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
