@@ -1,0 +1,826 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.ui.frame;
+
+import static org.junit.jupiter.api.Assertions.*;
+import com.microproject.application.AutoRecoveryStore;
+import com.microproject.application.RecentProjectStore;
+import com.microproject.collaboration.ProjectMergeService;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.job.Job;
+import com.microproject.job.JobQueue;
+import com.microproject.job.JobRunnable;
+import com.microproject.model.assignment.AssignmentCalendarNotifications;
+import com.microproject.model.dependency.DependencyWarningNotifications;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.Task;
+import com.microproject.session.LocalSession;
+import com.microproject.session.SaveOptions;
+import com.microproject.session.SessionFactory;
+import com.microproject.ui.frame.workspace.DefaultFrameManager;
+import com.microproject.ui.testsupport.TestAwait;
+import com.microproject.ui.util.SwingUiDispatcher;
+import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
+import com.microproject.util.UiDispatch;
+import com.microproject.util.UiDispatcher;
+import com.microproject.util.UiServices;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Recovery admission is independent of legacy project IDs and never bypasses native writer serialization. */
+final class AutoRecoveryQueueAdmissionTest {
+	@TempDir Path root;
+	private static final long STORED_ID = 24116L;
+	private static final String FIXTURE_RECENTS = "fixture-recent-projects";
+
+	@Test
+	void realRecoveryJobsForDetachedSameStoredIdSerializeAndProduceTheirOwnMpo() throws Exception {
+		try (var f = new Fixture(root)) {
+			var first = f.model("First project", "First original task", STORED_ID);
+			var second = f.model("Second project", "Second original task", STORED_ID);
+			assertNotSame(first, second);
+			assertNull(f.factory.findFromId(STORED_ID));
+			Path firstOriginal = root.resolve("first-source.mpo");
+			Path secondOriginal = root.resolve("second-source.mpo");
+			f.saveBackingFile(first, firstOriginal);
+			f.saveBackingFile(second, secondOriginal);
+			byte[] originalA = Files.readAllBytes(firstOriginal), originalB = Files.readAllBytes(secondOriginal);
+			var timeA = Files.getLastModifiedTime(firstOriginal); var timeB = Files.getLastModifiedTime(secondOriginal);
+			first.getTaskOutlineIterator().next().setName("First exact task");
+			second.getTaskOutlineIterator().next().setName("Second exact task");
+			first.setGroupDirty(true); second.setGroupDirty(true);
+			var firstPath = f.store.newSnapshotPath(STORED_ID, true);
+			var secondPath = f.store.newSnapshotPath(STORED_ID, true);
+			var a = f.buildRecovery(first, firstPath);
+			var b = f.buildRecovery(second, secondPath);
+			assertNotSame(a, b);
+			f.holdNativeQueue();
+			var admitted = new AtomicReference<List<Boolean>>();
+			SwingUtilities.invokeAndWait(() -> admitted.set(List.of(f.queue.trySchedule(a), f.queue.trySchedule(b))));
+			assertEquals(List.of(true, true), admitted.get());
+			assertTrue(a.getQueueAdmissionKey().startsWith("auto-recovery:"));
+			assertTrue(b.getQueueAdmissionKey().startsWith("auto-recovery:"));
+			assertNotEquals(a.getQueueAdmissionKey(), b.getQueueAdmissionKey());
+			assertFalse(Files.exists(firstPath));
+			assertFalse(Files.exists(secondPath));
+
+			f.unblock.countDown();
+			f.awaitEmpty();
+			f.assertArchive(firstPath, STORED_ID, "First exact task");
+			f.assertArchive(secondPath, STORED_ID, "Second exact task");
+			assertArrayEquals(originalA, Files.readAllBytes(firstOriginal));
+			assertArrayEquals(originalB, Files.readAllBytes(secondOriginal));
+			assertEquals(timeA, Files.getLastModifiedTime(firstOriginal));
+			assertEquals(timeB, Files.getLastModifiedTime(secondOriginal));
+			assertEquals(firstOriginal.toString(), first.getFileName());
+			assertEquals(secondOriginal.toString(), second.getFileName());
+			assertTrue(first.needsSaving() && second.needsSaving());
+		}
+	}
+
+	@Test
+	void actualOneTickPublishesBothEligibleStandaloneMpoRecoveries() throws Exception {
+		try (var f = new Fixture(root)) {
+			var first = f.model("First app owner", "First app task", STORED_ID);
+			var second = f.model("Second app owner", "Second app task", STORED_ID+1);
+			String firstDocumentId = first.getDocumentId();
+			String secondDocumentId = second.getDocumentId();
+			assertNotEquals(firstDocumentId, secondDocumentId);
+			f.factory.addProject(first, false, false);
+			f.factory.addProject(second, false, false);
+			assertSame(first, f.factory.getPortfolio().getNodeModel().search(first).getImpl());
+			assertSame(second, f.factory.getPortfolio().getNodeModel().search(second).getImpl());
+			assertEquals(2, f.factory.getDirtyProjectList().size());
+			f.holdNativeQueue();
+			SwingUtilities.invokeAndWait(f.recovery::saveDirtyProjects);
+			assertTrue(f.queue.producedWrites.await(10, TimeUnit.SECONDS), "both owners actually reached real queue admission");
+			assertEquals(List.of(true, true), f.queue.attempts.stream().map(Seen::accepted).toList());
+			assertTrue(f.queue.attempts.stream().allMatch(seen -> seen.key().startsWith("auto-recovery:")));
+			assertEquals(2L, f.queue.attempts.stream().map(Seen::key).distinct().count());
+			assertTrue(f.store.listRecoverable().isEmpty(), "neither writer may bypass the held critical section");
+			f.unblock.countDown();
+			assertTrue(f.queue.finishedWrites.await(10, TimeUnit.SECONDS), "both actual writer jobs must finish");
+			f.awaitEmpty();
+			f.worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			var generations = f.store.listRecoverable();
+			while (generations.size() < 2 && System.nanoTime() < deadline) {
+				Thread.sleep(10);
+				generations = f.store.listRecoverable();
+			}
+			assertEquals(2, generations.size());
+			var byId = generations.stream().collect(java.util.stream.Collectors.toMap(AutoRecoveryStore.Entry::projectId, AutoRecoveryStore.Entry::snapshot));
+			assertNotEquals(byId.get(STORED_ID), byId.get(STORED_ID + 1));
+			assertEquals(firstDocumentId, f.assertArchive(byId.get(STORED_ID), STORED_ID, "First app task").getDocumentId());
+			assertEquals(secondDocumentId, f.assertArchive(byId.get(STORED_ID + 1), STORED_ID + 1, "Second app task").getDocumentId());
+			assertTrue(first.needsSaving() && second.needsSaving());
+		}
+	}
+
+	@Test
+	void realFileOpenAndTaskTableEditsAreRecoveredForBothStoredDocumentsFromOneTick() throws Exception {
+		Path firstFile = root.resolve("First native document.mpo");
+		Path secondFile = root.resolve("Second native document.mpo");
+		String firstDocument = writeNativeSeed(firstFile, "First native document", "First original task", STORED_ID);
+		String secondDocument = writeNativeSeed(secondFile, "Second native document", "Second original task", STORED_ID + 1);
+		assertNotEquals(firstDocument, secondDocument);
+		byte[] firstBytes = Files.readAllBytes(firstFile), secondBytes = Files.readAllBytes(secondFile);
+		var firstMtime = Files.getLastModifiedTime(firstFile);
+		var secondMtime = Files.getLastModifiedTime(secondFile);
+
+		Path priorWorkspaceRoot = extractionRoot();
+		try (var previousOwner = new Fixture(root.resolve("prior-owner"))) {
+			var priorStore = new AtomicReference<RecentProjectStore>();
+			HeadlessDocumentFixture.onEdt(() -> priorStore.set(previousOwner.installOwnedRecentStore()));
+			for (int i = 0; i < 20; i++) {
+				Path previous = Files.createFile(root.resolve("previous-unpinned-" + i + ".mpo"));
+				priorStore.get().recordOpened(previous.toString());
+			}
+			assertEquals(20, priorStore.get().entries().size());
+			var priorRecents = previousOwner.prefs.node(FIXTURE_RECENTS);
+			PreferenceTree priorBefore = PreferenceTree.read(priorRecents);
+			// Read existing raw nodes only; RecentProjectStore.entries() can reconcile and change the default store.
+			var defaultRecents = Preferences.userNodeForPackage(RecentProjectStore.class).node("recentProjects");
+			PreferenceTree defaultBefore = PreferenceTree.read(defaultRecents);
+			Path previousOwnerWorkspace = extractionRoot();
+			assertEquals(root.resolve("prior-owner").resolve("workspace").toAbsolutePath().normalize(), previousOwnerWorkspace);
+
+			var actualFactory = ProjectFactory.createInstance();
+			try (var ui = new NativeOpenEnvironment()) {
+				ui.use(actualFactory);
+				try (var f = new Fixture(root.resolve("desktop-recovery"), actualFactory)) {
+					var ownRecents = new AtomicReference<RecentProjectStore>();
+					HeadlessDocumentFixture.onEdt(() -> {
+						ownRecents.set(f.installOwnedRecentStore());
+						var manager = f.desktop;
+						manager.beginInitialization();
+						manager.setFrameManager(new DefaultFrameManager(manager.getContainer(), new JPanel(), manager));
+						manager.finishInitialization();
+					});
+					DocumentFrame first = openThroughFileMenu(f, ui, firstFile);
+					DocumentFrame second = openThroughFileMenu(f, ui, secondFile);
+					assertEquals(defaultBefore, PreferenceTree.read(defaultRecents),
+						"ordinary File/Open must not edit or evict any default recent entries");
+					assertEquals(Set.of(firstFile.toRealPath(), secondFile.toRealPath()), ownRecents.get().entries().stream()
+						.map(RecentProjectStore.Entry::resolvedPath).collect(java.util.stream.Collectors.toSet()));
+					assertNotSame(first, second);
+					Project firstModel = first.getProject(), secondModel = second.getProject();
+					assertNotSame(firstModel, secondModel);
+					assertNotEquals(firstModel.getUniqueId(), secondModel.getUniqueId());
+					assertEquals(firstDocument, firstModel.getDocumentId());
+					assertEquals(secondDocument, secondModel.getDocumentId());
+					assertSame(firstModel, actualFactory.getPortfolio().getNodeModel().search(firstModel).getImpl());
+					assertSame(secondModel, actualFactory.getPortfolio().getNodeModel().search(secondModel).getImpl());
+					assertEquals(2, SwingUiDispatcher.callAndWait(() -> f.desktop.getFrameManager().getDocumentFrames().size()));
+					SwingUtilities.invokeAndWait(() -> {
+						editTaskName(f.desktop, first, "First unsaved table edit");
+						editTaskName(f.desktop, second, "Second unsaved table edit");
+					});
+					assertEquals(2, actualFactory.getDirtyProjectList().size());
+					assertTrue(ui.alerts.errors.isEmpty(), ui.alerts.errors::toString);
+
+					f.holdNativeQueue();
+					SwingUtilities.invokeAndWait(f.recovery::saveDirtyProjects);
+					f.flushRecoveryAdmissions();
+					assertEquals(List.of(true, true), f.queue.attempts.stream().map(Seen::accepted).toList(),
+						"one real recovery tick must admit both dirty documents");
+					assertTrue(f.store.listRecoverable().isEmpty());
+					f.unblock.countDown();
+					f.awaitEmpty();
+					var byId = f.awaitReceipts(2).stream().collect(
+						java.util.stream.Collectors.toMap(AutoRecoveryStore.Entry::projectId, AutoRecoveryStore.Entry::snapshot));
+					Path firstRecovery = byId.get(firstModel.getUniqueId()), secondRecovery = byId.get(secondModel.getUniqueId());
+					assertNotNull(firstRecovery);
+					assertNotNull(secondRecovery);
+					assertNotEquals(firstRecovery, secondRecovery);
+					assertEquals(firstDocument, f.assertArchive(firstRecovery, firstModel.getUniqueId(), "First unsaved table edit").getDocumentId());
+					assertEquals(secondDocument, f.assertArchive(secondRecovery, secondModel.getUniqueId(), "Second unsaved table edit").getDocumentId());
+					assertTrue(firstModel.needsSaving() && secondModel.needsSaving(), "recovery does not become an ordinary Save");
+					assertTrue(Files.isSameFile(firstFile, Path.of(firstModel.getFileName())));
+					assertTrue(Files.isSameFile(secondFile, Path.of(secondModel.getFileName())));
+					assertArrayEquals(firstBytes, Files.readAllBytes(firstFile));
+					assertArrayEquals(secondBytes, Files.readAllBytes(secondFile));
+					assertEquals(firstMtime, Files.getLastModifiedTime(firstFile));
+					assertEquals(secondMtime, Files.getLastModifiedTime(secondFile));
+				}
+			}
+			assertEquals(previousOwnerWorkspace, extractionRoot(), "the nested fixture must restore the previous extraction root");
+			assertEquals(priorBefore, PreferenceTree.read(priorRecents), "the prior owner's full unpinned list stays unchanged");
+			assertEquals(defaultBefore, PreferenceTree.read(defaultRecents), "default recents remain untouched through teardown");
+		}
+		assertEquals(priorWorkspaceRoot, extractionRoot(), "the outer fixture restores its caller's exact extraction root");
+
+	}
+
+	private static String writeNativeSeed(Path file, String projectName, String taskName, long storedId) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool(projectName, undo), undo);
+		project.initialize(false, false);
+		project.setName(projectName);
+		project.setUniqueId(storedId);
+		project.createScriptedTask().setName(taskName);
+		try (var output = Files.newOutputStream(file)) {
+			assertTrue(new MpoFileImporter().saveProject(project, output), "real native MPO fixture");
+		}
+		return project.getDocumentId();
+	}
+
+	private static DocumentFrame openThroughFileMenu(Fixture f, NativeOpenEnvironment ui, Path source) throws Exception {
+		assertTrue(ui.selection.compareAndSet(null, source));
+		SwingUtilities.invokeAndWait(f.desktop::openLocalProject);
+		TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() -> {
+			DocumentFrame view = f.desktop.findFrameForProjectFile(source.toString());
+			return view != null && view.getProject().getCollaborationSession() != null
+				&& view.getTopSpreadSheet() != null && !f.queue.hasExecutingJobs();
+		}), Duration.ofSeconds(15), "ordinary File/Open of " + source.getFileName());
+		assertNull(ui.selection.get(), "the genuine File/Open path must consume the chooser result");
+		return SwingUiDispatcher.callAndWait(() -> f.desktop.findFrameForProjectFile(source.toString()));
+	}
+
+	private static void editTaskName(GraphicManager manager, DocumentFrame frame, String edit) {
+		manager.setCurrentFrame(frame);
+		var project = frame.getProject();
+		assertSame(frame, manager.getCurrentFrame());
+		assertFalse(project.needsSaving(), "native Open must start clean");
+		var task = project.getTaskOutlineIterator().next();
+		var sheet = frame.getTopSpreadSheet();
+		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+		int column = -1;
+		for (int i = 0; i < sheet.getColumnCount(); i++) {
+			if (sheet.isNameFieldColumn(i)) { column = i; break; }
+		}
+		assertTrue(row >= 0 && column >= 0 && sheet.editCellAt(row, column), "start the real task-name cell editor");
+		var editor = assertInstanceOf(NameCellComponent.class, sheet.getEditorComponent());
+		assertInstanceOf(JTextComponent.class, editor.getTextComponent()).setText(edit);
+		assertTrue(sheet.getCellEditor().stopCellEditing(), "commit through the live task table");
+		assertEquals(edit, task.getName());
+		assertTrue(project.needsSaving(), "the UI edit must actually mark its own project dirty");
+	}
+
+	private static final class NativeOpenEnvironment implements AutoCloseable {
+		final Field globalFactory = accessField(ProjectFactory.class, "projectFactory");
+		final Object previousFactory = globalFactory.get(null);
+		final AlertPresenter previousAlert = (AlertPresenter) readStatic(Alert.class, "presenter");
+		final UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+		final boolean previousClient = Environment.isClientSide();
+		final boolean previousLook = Environment.isNewLook();
+		final boolean previousBatch = Environment.isBatchMode();
+		final AtomicReference<Path> selection = new AtomicReference<>();
+		final RecordingOpenAlerts alerts = new RecordingOpenAlerts();
+
+		NativeOpenEnvironment() throws ReflectiveOperationException { }
+
+		void use(ProjectFactory factory) throws ReflectiveOperationException {
+			globalFactory.set(null, factory);
+			Alert.setPresenter(alerts);
+			Environment.setClientSide(true);
+			Environment.setNewLook(true);
+			Environment.setBatchMode(false);
+			UiServices.setFileChooserProvider((save, suggested, parent) -> {
+				assertFalse(save, "the only simulated user action is choosing an existing file to open");
+				return assertNotNullPath(selection.getAndSet(null)).toString();
+			});
+		}
+
+		private static Path assertNotNullPath(Path path) {
+			assertNotNull(path, "no undeclared chooser interaction in this fixture");
+			return path;
+		}
+
+		@Override public void close() throws ReflectiveOperationException {
+			try {
+				globalFactory.set(null, previousFactory);
+			} finally {
+				UiServices.setFileChooserProvider(previousChooser);
+				Alert.setPresenter(previousAlert);
+				Environment.setClientSide(previousClient);
+				Environment.setNewLook(previousLook);
+				Environment.setBatchMode(previousBatch);
+			}
+		}
+	}
+
+	private static final class RecordingOpenAlerts implements AlertPresenter {
+		final List<String> errors = new CopyOnWriteArrayList<>();
+		@Override public void error(Object message, Object parent) { errors.add(String.valueOf(message)); }
+		@Override public void warn(Object message, Object parent) { errors.add(String.valueOf(message)); }
+		@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
+		@Override public int confirm(Object message) { return Alert.CANCEL_OPTION; }
+		@Override public boolean okCancel(Object message) { return false; }
+		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
+		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
+	}
+
+	@Test
+	void repeatedTicksStillCoalesceOneDocumentUntilItsRecoveryCompletes() throws Exception {
+		try (var f = new Fixture(root)) {
+			var project = f.model("One app owner", "first recovery revision", STORED_ID);
+			f.factory.addProject(project, false, false);
+			assertSame(project, f.factory.getPortfolio().getNodeModel().search(project).getImpl());
+			f.holdNativeQueue();
+			SwingUtilities.invokeAndWait(f.recovery::saveDirtyProjects);
+			f.flushRecoveryAdmissions();
+			assertEquals(1, f.queue.attempts.size());
+			var first = f.queue.attempts.getFirst();
+			assertTrue(first.accepted());
+
+			SwingUtilities.invokeAndWait(() -> {
+				for (int retry = 0; retry < 4; retry++) f.recovery.saveDirtyProjects();
+			});
+			f.flushRecoveryAdmissions();
+			assertEquals(List.of(first), f.queue.attempts, "real in-flight manager claim must suppress repeat ticks");
+			assertTrue(f.store.listRecoverable().isEmpty(), "the real writer is still held");
+
+			f.unblock.countDown();
+			f.awaitEmpty();
+			Path firstSnapshot = f.awaitNewSnapshot(null);
+			f.assertArchive(firstSnapshot, STORED_ID, "first recovery revision");
+			f.flushRecoveryAdmissions(); // finish the first metadata task's claim release
+			SwingUtilities.invokeAndWait(() -> {
+				project.getTaskOutlineIterator().next().setName("later recovery revision");
+				project.setGroupDirty(true);
+				f.recovery.saveDirtyProjects();
+			});
+			f.flushRecoveryAdmissions();
+			assertEquals(2, f.queue.attempts.size(), "a later recovery is not permanently suppressed");
+			assertTrue(f.queue.attempts.getLast().accepted());
+			f.awaitEmpty();
+			f.assertArchive(f.awaitNewSnapshot(firstSnapshot), STORED_ID, "later recovery revision");
+		}
+	}
+
+	@Test
+	void recoveryExclusionsAndOrdinarySaveKeyAreSeparateControls() throws Exception {
+		try (var f = new Fixture(root)) {
+			var ordinary = f.model("ordinary", "manual task", STORED_ID);
+			var write = f.factory.getSaveProjectJob(ordinary, f.options(root.resolve("manual.mpo"), false));
+			assertNotNull(write);
+			assertEquals("saveProject", write.getQueueAdmissionKey());
+			var shared = f.model("shared", "shared task", STORED_ID+1);
+			shared.setSharedResourcePoolFile(root.resolve("pool.mpo").toString());
+			assertThrows(IllegalStateException.class, () -> f.factory.getSaveProjectJob(shared,
+				f.options(f.store.newSnapshotPath(shared.getUniqueId(), true), true)));
+			var external = f.model("external", "task with external file", STORED_ID+2);
+			external.getTaskOutlineIterator().next().setExternalProjectFile(root.resolve("external.mpo").toString());
+			assertThrows(IllegalStateException.class, () -> f.factory.getSaveProjectJob(external,
+				f.options(f.store.newSnapshotPath(external.getUniqueId(), true), true)));
+			assertTrue(f.store.listRecoverable().isEmpty());
+		}
+	}
+
+	@Test
+	void ordinarySaveStillCoalescesWithOrdinarySaveButDoesNotSuppressRecoveryOrCancelItsSibling() throws Exception {
+		try (var f = new Fixture(root)) {
+			var manual = f.model("Manual A", "manual A task", STORED_ID + 1);
+			var manualOther = f.model("Manual B", "manual B task", STORED_ID + 2);
+			var a = f.model("Recovery A", "recovery A task", STORED_ID);
+			var b = f.model("Recovery B", "recovery B task", STORED_ID);
+			Path manualPath = root.resolve("manual-a.mpo");
+			Path manualOtherPath = root.resolve("manual-b.mpo");
+			Path aPath = f.store.newSnapshotPath(STORED_ID, true);
+			Path bPath = f.store.newSnapshotPath(STORED_ID, true);
+			var manualJob = f.factory.getSaveProjectJob(manual, f.options(manualPath, false));
+			var manualOtherJob = f.factory.getSaveProjectJob(manualOther, f.options(manualOtherPath, false));
+			var recoveryA = f.buildRecovery(a, aPath);
+			var recoveryB = f.buildRecovery(b, bPath);
+			assertEquals("saveProject", manualJob.getQueueAdmissionKey());
+			assertEquals("saveProject", manualOtherJob.getQueueAdmissionKey());
+			f.holdNativeQueue();
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(f.queue.trySchedule(manualJob));
+				assertFalse(f.queue.trySchedule(manualOtherJob));
+				assertTrue(f.queue.trySchedule(recoveryA));
+				assertTrue(f.queue.trySchedule(recoveryB));
+				recoveryA.cancel();
+			});
+			assertFalse(Files.exists(manualPath));
+			assertFalse(Files.exists(aPath));
+			assertFalse(Files.exists(bPath));
+			f.unblock.countDown();
+			f.awaitEmpty();
+			f.assertArchive(manualPath, STORED_ID + 1, "manual A task");
+			assertFalse(Files.exists(manualOtherPath));
+			assertFalse(Files.exists(aPath));
+			f.assertArchive(bPath, STORED_ID, "recovery B task");
+			var retry = f.buildRecovery(a, aPath);
+			assertNotEquals(recoveryA.getQueueAdmissionKey(), retry.getQueueAdmissionKey());
+			SwingUtilities.invokeAndWait(() -> assertTrue(f.queue.trySchedule(retry)));
+			f.awaitEmpty();
+			f.assertArchive(aPath, STORED_ID, "recovery A task");
+			f.assertArchive(bPath, STORED_ID, "recovery B task");
+		}
+	}
+
+	@Test
+	void fixtureRestoresExactSharedStateAfterSetupOrCleanupFailure() throws Exception {
+		try (var previous = new FixtureGlobals()) {
+			var installedDispatcher = new SwingUiDispatcher();
+			UiDispatch.setDispatcher(installedDispatcher);
+			var sessionQueue = new JobQueue("prior session factory queue", false);
+			var localQueue = new JobQueue("prior local session queue", false);
+			previous.sessions.setJobQueue(sessionQueue);
+			previous.local.setJobQueue(localQueue);
+			var expected = new FixtureGlobals();
+			assertSame(installedDispatcher, expected.dispatcher);
+			assertNotSame(expected.factoryQueue, expected.localQueue);
+
+			var setupFailure = new IllegalStateException("fixture setup interruption");
+			assertSame(setupFailure, assertThrows(IllegalStateException.class,
+				() -> new Fixture(root.resolve("failed-setup"), () -> { throw setupFailure; }, () -> { })));
+			expected.assertCurrent();
+
+			var cleanupFailure = new IllegalStateException("fixture cleanup interruption");
+			assertSame(cleanupFailure, assertThrows(IllegalStateException.class, () -> {
+				try (var ignored = new Fixture(root.resolve("failed-cleanup"), () -> { }, () -> { throw cleanupFailure; })) {
+					assertNotSame(installedDispatcher, readStatic(UiDispatch.class, "dispatcher"));
+				}
+			}));
+			expected.assertCurrent();
+		}
+	}
+
+	@Test
+	void failedRealWorkspaceInitializationRestoresPriorDesktopIdentityOrder() throws Exception {
+		try (var first = new Fixture(root.resolve("prior-first"));
+				var second = new Fixture(root.resolve("prior-second"))) {
+			var prior = new AtomicReference<RegistrySnapshot>();
+			SwingUtilities.invokeAndWait(() -> {
+				prior.set(RegistrySnapshot.capture());
+				assertSame(second.desktop, prior.get().active());
+				assertTrue(prior.get().contains(first.desktop));
+			});
+			var globals = new FixtureGlobals();
+			Path failed = Files.createDirectories(root.resolve("workspace-failure"));
+			Path regularFile = failed.resolve("workspace");
+			byte[] fileContents = { 17, 23, 42 };
+			Files.write(regularFile, fileContents);
+
+			var wrapper = assertThrows(InvocationTargetException.class, () -> new Fixture(failed));
+			var cause = assertInstanceOf(UncheckedIOException.class, wrapper.getCause());
+			assertEquals(0, cause.getSuppressed().length, "constructor rollback must preserve the original IOException");
+			assertEquals(0, wrapper.getSuppressed().length, "fixture teardown must not replace the primary failure");
+			assertArrayEquals(fileContents, Files.readAllBytes(regularFile));
+			SwingUtilities.invokeAndWait(prior.get()::assertCurrent);
+			globals.assertCurrent();
+		}
+	}
+
+	private record RegistrySnapshot(List<GraphicManager> managers, GraphicManager active) {
+		static RegistrySnapshot capture() {
+			assertTrue(SwingUtilities.isEventDispatchThread());
+			var registry = GraphicManagerRegistry.getInstance();
+			return new RegistrySnapshot(registry.snapshot(), registry.getActiveManager());
+		}
+
+		boolean contains(GraphicManager owner) {
+			return managers.stream().anyMatch(manager -> manager == owner);
+		}
+
+		void assertCurrent() {
+			RegistrySnapshot actual = capture();
+			assertEquals(managers.size(), actual.managers.size(), "registered manager count");
+			for (int i = 0; i < managers.size(); i++) assertSame(managers.get(i), actual.managers.get(i), "registry order " + i);
+			assertSame(active, actual.active, "active manager");
+		}
+	}
+
+	private static Field accessField(Class<?> owner, String name) throws ReflectiveOperationException {
+		var field = owner.getDeclaredField(name);
+		field.setAccessible(true);
+		return field;
+	}
+
+	private static Object readStatic(Class<?> owner, String name) throws ReflectiveOperationException {
+		// The production ports intentionally expose setters, not getters for process-wide callbacks.
+		return accessField(owner, name).get(null);
+	}
+
+	private static Path extractionRoot() throws ReflectiveOperationException {
+		return (Path) readStatic(MpoFileImporter.class, "extractionWorkspaceRoot");
+	}
+
+	private record PreferenceTree(Map<String, String> values, Map<String, PreferenceTree> children) {
+		static PreferenceTree read(Preferences prefs) throws BackingStoreException {
+			var values = new TreeMap<String, String>();
+			for (String key : prefs.keys()) values.put(key, prefs.get(key, null));
+			var children = new TreeMap<String, PreferenceTree>();
+			for (String child : prefs.childrenNames()) children.put(child, read(prefs.node(child)));
+			return new PreferenceTree(values, children);
+		}
+	}
+
+	private static final class FixtureGlobals implements AutoCloseable {
+		final SessionFactory sessions = SessionFactory.getInstance();
+		final JobQueue factoryQueue = sessions.getJobQueue();
+		final LocalSession local = sessions.getLocalSession();
+		final JobQueue localQueue = local.getJobQueue();
+		final UiDispatcher dispatcher;
+		final Path extractionWorkspace;
+		final Consumer<Task> assignmentWarning;
+		final Consumer<String> dependencyWarning;
+
+		@SuppressWarnings("unchecked")
+		FixtureGlobals() throws ReflectiveOperationException {
+			dispatcher = (UiDispatcher) readStatic(UiDispatch.class, "dispatcher");
+			extractionWorkspace = extractionRoot();
+			assignmentWarning = ((AtomicReference<Consumer<Task>>) readStatic(
+				AssignmentCalendarNotifications.class, "HANDLER")).get();
+			dependencyWarning = (Consumer<String>) readStatic(DependencyWarningNotifications.class, "circularLinkWarningHandler");
+		}
+
+		void assertCurrent() throws ReflectiveOperationException {
+			assertSame(dispatcher, readStatic(UiDispatch.class, "dispatcher"));
+			assertEquals(extractionWorkspace, extractionRoot());
+			assertSame(factoryQueue, sessions.getJobQueue());
+			assertSame(local, sessions.getLocalSession());
+			assertSame(localQueue, local.getJobQueue());
+			assertSame(assignmentWarning, ((AtomicReference<?>) readStatic(AssignmentCalendarNotifications.class, "HANDLER")).get());
+			assertSame(dependencyWarning, readStatic(DependencyWarningNotifications.class, "circularLinkWarningHandler"));
+		}
+
+		@Override public void close() {
+			try {
+				sessions.setJobQueue(factoryQueue);
+			} finally {
+				local.setJobQueue(localQueue);
+				AssignmentCalendarNotifications.setHandler(assignmentWarning);
+				DependencyWarningNotifications.setCircularLinkWarningHandler(dependencyWarning);
+				MpoFileImporter.setExtractionWorkspaceRoot(extractionWorkspace);
+				UiDispatch.setDispatcher(dispatcher);
+			}
+		}
+	}
+
+	private record Seen(String key, boolean accepted) { }
+
+	private static final class WatchingQueue extends JobQueue {
+		final List<Seen> attempts = new CopyOnWriteArrayList<>();
+		final CountDownLatch producedWrites = new CountDownLatch(2);
+		final CountDownLatch finishedWrites = new CountDownLatch(2);
+		WatchingQueue() { super("private recovery queue", false); }
+		@Override public boolean trySchedule(Job job) {
+			boolean writer = "saveProject".equals(job.getName());
+			if (writer) job.addCompletionRunnable(finishedWrites::countDown);
+			boolean accepted = super.trySchedule(job);
+			if (writer) {
+				attempts.add(new Seen(job.getQueueAdmissionKey(), accepted));
+				producedWrites.countDown();
+			}
+			return accepted;
+		}
+	}
+
+	private static final class Fixture implements AutoCloseable {
+		final FixtureGlobals globals = new FixtureGlobals();
+		final ProjectFactory factory;
+		final WatchingQueue queue = new WatchingQueue();
+		final CountDownLatch unblock = new CountDownLatch(1);
+		final AutoRecoveryStore store;
+		final Runnable beforeCleanup;
+		Preferences prefs;
+		ExecutorService worker;
+		GraphicManager desktop;
+		AutoRecoveryManager recovery;
+
+		Fixture(Path root) throws Exception {
+			this(root, ProjectFactory.createInstance());
+		}
+
+		Fixture(Path root, ProjectFactory factory) throws Exception {
+			this(root, factory, () -> { }, () -> { });
+		}
+
+		Fixture(Path root, Runnable afterSetup, Runnable beforeCleanup) throws Exception {
+			this(root, ProjectFactory.createInstance(), afterSetup, beforeCleanup);
+		}
+
+		private Fixture(Path root, ProjectFactory factory, Runnable afterSetup, Runnable beforeCleanup) throws Exception {
+			this.factory = factory;
+			this.beforeCleanup = beforeCleanup;
+			store = new AutoRecoveryStore(root.resolve("snapshots"));
+			try {
+				prefs = Preferences.userRoot().node("private-recovery-queue/" + UUID.randomUUID());
+				prefs.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, false);
+				worker = Executors.newSingleThreadExecutor();
+				UiDispatch.setDispatcher(new SwingUiDispatcher());
+				globals.sessions.setJobQueue(queue);
+				SwingUtilities.invokeAndWait(() -> desktop = openDesktop(root));
+				recovery = new AutoRecoveryManager(factory, desktop, store, prefs, worker);
+				prefs.putBoolean(AutoRecoveryManager.ENABLED_PREFERENCE, true);
+				afterSetup.run();
+			} catch (Exception | Error failure) {
+				try { close(); }
+				catch (Exception | Error cleanupFailure) { failure.addSuppressed(cleanupFailure); }
+				throw failure;
+			}
+		}
+
+		private GraphicManager openDesktop(Path root) {
+			// GraphicManager registers before opening its workspace. This synchronous
+			// EDT slice owns only the new instance with this exact fixture identity.
+			var before = RegistrySnapshot.capture();
+			var registry = GraphicManagerRegistry.getInstance();
+			try {
+				return new FixtureDesktop(root);
+			} catch (RuntimeException | Error constructionFailure) {
+				try {
+					var partial = registry.snapshot().stream()
+						.filter(candidate -> !before.contains(candidate))
+						.filter(candidate -> candidate instanceof FixtureDesktop owned && owned.belongsTo(this))
+						.toList();
+					if (partial.size() == 1) {
+						// The failed constructor need not have initialized its cleanup ports.
+						registry.remove(partial.getFirst());
+					} else {
+						assertTrue(partial.isEmpty(), "ambiguous fixture registration; do not change other managers");
+					}
+					before.assertCurrent();
+				} catch (RuntimeException | Error rollbackFailure) {
+					constructionFailure.addSuppressed(rollbackFailure);
+				}
+				throw constructionFailure;
+			}
+		}
+
+		private final class FixtureDesktop extends GraphicManager {
+			FixtureDesktop(Path root) {
+				super(new JPanel(), root.resolve("workspace"), Fixture.this.store, Fixture.this.prefs);
+			}
+
+			boolean belongsTo(Fixture owner) { return Fixture.this == owner; }
+
+			@Override public JobQueue getJobQueue() { return queue; }
+		}
+
+		RecentProjectStore installOwnedRecentStore() throws ReflectiveOperationException {
+			assertTrue(SwingUtilities.isEventDispatchThread());
+			assertTrue(desktop instanceof FixtureDesktop owned && owned.belongsTo(this));
+			// Install before any File/Open. Both the store and removed preference node belong only to this fixture.
+			var constructor = RecentProjectStore.class.getDeclaredConstructor(Preferences.class);
+			constructor.setAccessible(true);
+			var scoped = constructor.newInstance(prefs.node(FIXTURE_RECENTS));
+			Field storeField = accessField(GraphicManager.class, "recentProjectStore");
+			storeField.set(desktop, scoped);
+			assertSame(scoped, storeField.get(desktop));
+			return scoped;
+		}
+
+		Project model(String name, String task, long id) {
+			var undo = new DataFactoryUndoController();
+			var p = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+			p.setName(name); p.setUniqueId(id); p.setLocal(true);
+			var t = p.createScriptedTask(); t.setName(task); p.connectTask(t); p.getTaskOutlines().addToAll(t, null);
+			p.setGroupDirty(true);
+			return p;
+		}
+		SaveOptions options(Path path, boolean recoverySnapshot) {
+			var opt = new SaveOptions();
+			opt.setLocal(true);
+			opt.setSaveAs(true);
+			opt.setRecoverySnapshot(recoverySnapshot);
+			opt.setFileName(path.toString());
+			opt.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+			return opt;
+		}
+		Job buildRecovery(Project owner, Path file) {
+			var job = factory.getSaveProjectJob(owner, options(file, true));
+			assertNotNull(job);
+			assertSame(queue, job.getJobQueue());
+			return job;
+		}
+		void saveBackingFile(Project project, Path path) throws Exception {
+			var job = factory.getSaveProjectJob(project, options(path, false));
+			assertNotNull(job);
+			SwingUtilities.invokeAndWait(() -> assertTrue(queue.trySchedule(job)));
+			awaitEmpty();
+			assertTrue(Files.isRegularFile(path));
+			assertEquals(path.toString(), project.getFileName());
+		}
+		void holdNativeQueue() throws Exception {
+			var entered = new CountDownLatch(1);
+			var blocker = new Job(queue, "test-critical-section-owner", "test", false);
+			blocker.addRunnable(new JobRunnable("Hold actual queue critical section") {
+				@Override public Object run() throws Exception {
+					entered.countDown();
+					assertTrue(unblock.await(12, TimeUnit.SECONDS));
+					return null;
+				}
+			});
+			SwingUtilities.invokeAndWait(() -> assertTrue(queue.trySchedule(blocker)));
+			assertTrue(entered.await(10, TimeUnit.SECONDS));
+		}
+		void awaitEmpty() throws Exception {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (queue.hasExecutingJobs() && System.nanoTime() < deadline) Thread.sleep(10);
+			assertFalse(queue.hasExecutingJobs());
+			SwingUtilities.invokeAndWait(() -> { });
+		}
+		void flushRecoveryAdmissions() throws Exception {
+			worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
+			SwingUtilities.invokeAndWait(() -> { });
+		}
+
+		List<AutoRecoveryStore.Entry> awaitReceipts(int expected) throws Exception {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			var entries = store.listRecoverable();
+			while (entries.size() < expected && System.nanoTime() < deadline) {
+				Thread.sleep(10);
+				entries = store.listRecoverable();
+			}
+			assertEquals(expected, entries.size(), "File/Open documents must publish their recoverable MPOs");
+			return entries;
+		}
+
+		Path awaitNewSnapshot(Path previous) throws Exception {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			do {
+				for (var generation : store.listRecoverable())
+					if (!generation.snapshot().equals(previous)) return generation.snapshot();
+				Thread.sleep(10);
+			} while (System.nanoTime() < deadline);
+			return fail("the exact recovery generation never published");
+		}
+
+		Project assertArchive(Path path, long id, String expectedTask) {
+			var result = new ProjectMergeService().loadExternalProjectResult(path.toString());
+			assertTrue(result.isSuccess(), result::toString);
+			var loaded = result.getProject();
+			assertEquals(id, loaded.getUniqueId());
+			var titles = new java.util.ArrayList<String>();
+			var tasks = loaded.getTaskOutlineIterator();
+			while (tasks.hasNext()) titles.add(tasks.next().getName());
+			assertTrue(titles.contains(expectedTask), titles::toString);
+			return loaded;
+		}
+		private void stopWorker() throws Exception {
+			try {
+				if (recovery != null) recovery.stop();
+			} finally {
+				if (worker != null) {
+					worker.shutdown();
+					assertTrue(worker.awaitTermination(10, TimeUnit.SECONDS));
+				}
+			}
+		}
+
+		private void closeDesktop() throws Exception {
+			SwingUtilities.invokeAndWait(() -> {
+				if (desktop == null) return;
+				try (AutoCloseable ownedDesktop = desktop::cleanUpForWorkspaceRebuild) {
+					if (desktop.getFrameManager() != null)
+						for (var frame : desktop.getFrameManager().getDocumentFrames()) {
+							var session = frame.getProject().getCollaborationSession();
+							if (session != null) session.stop();
+						}
+				} catch (Exception failure) {
+					throw new IllegalStateException("Could not release fixture desktop", failure);
+				} finally {
+					GraphicManagerRegistry.getInstance().remove(desktop);
+				}
+			});
+		}
+
+		@Override public void close() throws Exception {
+			// Close in reverse order, including global restoration even if another step fails.
+			try (AutoCloseable restore = globals;
+					AutoCloseable preferences = () -> { if (prefs != null) prefs.removeNode(); };
+					AutoCloseable ownedDesktop = this::closeDesktop;
+					AutoCloseable ownedWorkers = this::stopWorker) {
+				unblock.countDown();
+				awaitEmpty();
+				beforeCleanup.run();
+			}
+		}
+	}
+}
