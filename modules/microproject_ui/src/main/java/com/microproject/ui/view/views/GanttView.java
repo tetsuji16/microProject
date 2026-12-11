@@ -1020,6 +1020,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public void setTaskSheet(boolean sheet) {
 		if (this.taskSheet == sheet)
 			return;
+		// Task Sheet keeps this same chart instance, but its tool is no longer
+		// visible. Close Split here rather than relying on a later focus change.
+		if (sheet && gantt != null && gantt.getInteractor() != null)
+			gantt.getInteractor().cancelSplitMode();
 		this.taskSheet = sheet;
 		if (rightScrollPane == null)
 			return;

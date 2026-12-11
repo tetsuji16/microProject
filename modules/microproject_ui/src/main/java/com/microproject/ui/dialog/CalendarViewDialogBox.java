@@ -458,9 +458,11 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				: DependencyDialog.chooseDependency(CalendarViewDialogBox.this, dependencies);
 			if (dependency == null) return;
 			java.awt.Frame owner = getOwner() instanceof java.awt.Frame frame ? frame : null;
-			DependencyDialog.doDialog(new DependencyDialog(owner, dependency), dependency);
-			project.recalculate();
-			repaint();
+			DependencyDialog editor = new DependencyDialog(owner, dependency);
+			if (DependencyDialog.doDialog(editor, dependency, project) && editor.didModifyDependency()) {
+				project.recalculate();
+				repaint();
+			}
 		}
 	}
 

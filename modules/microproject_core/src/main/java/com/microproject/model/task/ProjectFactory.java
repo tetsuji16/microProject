@@ -353,8 +353,25 @@ public class ProjectFactory {
 					}
 				}
 				boolean alreadyRegistered = reuse;
+				boolean verifiedChooserMpo = !alreadyRegistered && project != null && verifiedStandaloneFile != null
+						&& opt.isExplicitFileChooserOpen() && FileHelper.isMpoFile(opt.getFileName())
+						&& LocalSession.MPO_PROJECT_IMPORTER.equals(opt.getImporter()) && opt.getResourceMapping() == null;
+				if (verifiedChooserMpo) {
+					Project candidate = project;
+					if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
+							|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
+								() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
+						if (portfolio.exactAttachedProjectNode(candidate) == null) {
+							// The load worker releases only this unpublished project's extracted artifacts.
+							getJob().addCompletionRunnable(() ->
+								discardUnpublishedOpen(candidate, LocalSession.MPO_PROJECT_IMPORTER));
+						}
+						completion.accept(null);
+						return null;
+					}
+				}
 				return finishProjectOpen(project, completion, loadedProject -> {
-					if (!alreadyRegistered){
+					if (!alreadyRegistered && !verifiedChooserMpo){
 						if (loadedProject!=null) {
 							// A child belongs to the master outline; it must not create a
 							// separate top-level document frame while loading.
@@ -445,6 +462,14 @@ public class ProjectFactory {
 			});
 			return owners;
 		});
+	}
+
+	/** The modal can run other work after the first check. Compare cached identities only. */
+	private boolean canRegisterChooserMpo(Project candidate, LoadOptions opt, OpenProjectFileIdentity file) {
+		return opt.getId() > 0L && opt.getId() == candidate.getUniqueId() && findFromId(opt.getId()) == null
+			&& file.equals(candidate.getOpenedFileIdentity()) && standaloneOwners(file).isEmpty()
+			&& java.util.Objects.equals(opt.getSelectedSidecarIdentity(), candidate.getOpenedSelectedSidecarIdentity())
+			&& !wouldShareOpenSidecar(opt);
 	}
 
 	private static java.io.IOException openIdentityConflict() {
@@ -1112,7 +1137,7 @@ public class ProjectFactory {
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
-		if (opt.isRecoverySnapshot() && (projects.size() > 1 || hasRecoveryExternalReferences(project))) {
+		if (opt.isRecoverySnapshot() && (projects.size() > 1 || hasLocalFileDependencies(project))) {
 			throw new IllegalStateException("Recovery snapshot skipped: linked project branches are not supported yet");
 		}
 		// Normalize dates only after the recovery branch has passed its safety check.
@@ -1139,6 +1164,10 @@ public class ProjectFactory {
 				if (opt.getPostSaving()!=null) opt.getPostSaving().accept(obj); //id, combobox update
 			});
 			Job job=session.getSaveProjectJob(projects,o);
+			// Recovery writes are independent jobs. Distinct admission keys do not bypass
+			// the queue-wide file writer exclusion, and ordinary Save retains its existing key.
+			if (job != null && o.isRecoverySnapshot())
+				job.setQueueAdmissionKey("auto-recovery:" + java.util.UUID.randomUUID());
 			return job;
 		}
 		return null;
@@ -1206,9 +1235,8 @@ public class ProjectFactory {
 		return projects;
 	}
 
-	/** Until branch capture is supported, never publish a snapshot that could
-	 * restore a linked document or pool from an original on-disk path. */
-	private static boolean hasRecoveryExternalReferences(Project project) {
+	/** A single-document file operation must not silently act on linked owners. */
+	static boolean hasLocalFileDependencies(Project project) {
 		if (project == null) return false;
 		String pool = project.getSharedResourcePoolFile();
 		if (pool != null && !pool.isBlank()) return true;
@@ -1366,6 +1394,11 @@ public class ProjectFactory {
 
 			int promptResult = promptForSave(project,allowCancel);
 			if (promptResult == Alert.YES_OPTION){
+				boolean verifyDeferredSave = localClose != null && localClose.coversDeferredStandaloneSave();
+				if (verifyDeferredSave && !localClose.isStandaloneSaveConsentCurrent()) {
+					Alert.warn(Messages.getString("Message.closeDocumentChangedWhileWaiting"));
+					return null;
+				}
 				SaveOptions opt=new SaveOptions();
 				opt.setLocal(project.isLocal());
 				if (project.isLocal() && project.needsSaving()) {
@@ -1377,6 +1410,12 @@ public class ProjectFactory {
 						opt.setConfirmedNativeSave((savedProject, receipt) ->
 							localClose.confirmFirstNativeSave(savedProject, destination, receipt));
 					}
+				}
+				if (verifyDeferredSave) {
+					opt.checkStandaloneCloseBeforeWrite(runningJob -> {
+						if (!runningJob.isCanceled() && !localClose.beginDeferredStandaloneSave(runningJob))
+							rejectLocalClose(runningJob, "Message.closeDocumentChangedWhileWaiting");
+					});
 				}
 				job=getSaveProjectJob(project, opt, project.isLocal());
 				if (project.isLocal() && job == null) return null;

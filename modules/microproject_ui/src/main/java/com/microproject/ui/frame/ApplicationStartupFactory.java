@@ -25,13 +25,14 @@ package com.microproject.ui.frame;
 
 import java.awt.Container;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Logger;
 
 import javax.swing.JFrame;
 
+import com.microproject.session.FileHelper;
 import com.microproject.ui.util.SwingFontUtil;
 import com.microproject.util.Environment;
 
@@ -103,51 +104,102 @@ public class ApplicationStartupFactory extends StartupFactory {
 		else return null;
 	}
 
-//	private void computeOpts(String args[]){
-//		opts = extractOpts(args);
-//	}
-	public static HashMap<String, Object> extractOpts(String args[]){
-		HashMap<String, Object> opts = new HashMap<>();
-		if (args.length==0) return opts;
-		String arg=args[0];
-		if (arg!=null&&arg.length()>1&&(!arg.startsWith("--"))) {
-			if (arg.startsWith("http://") || arg.startsWith("https://"))
+	/** The single argv interpretation used by both application entry points. */
+	public static HashMap<String, Object> extractOpts(String[] args) {
+		HashMap<String, Object> options = new HashMap<>();
+		if (args == null) return options;
+		List<String> tokens = Arrays.stream(args).filter(arg -> arg != null && !arg.isEmpty()).toList();
+		List<String> files = new ArrayList<>();
+		int cursor = 0;
+		while (cursor < tokens.size() && !isOption(tokens.get(cursor))) {
+			String file = tokens.get(cursor++);
+			if (files.isEmpty() && (file.startsWith("http://") || file.startsWith("https://")))
 				throw new IllegalArgumentException("Legacy server startup arguments are no longer supported; open a local project file instead.");
-			List<String> fileNames=new ArrayList<>();
-			for (String fileName : args) fileNames.add(fileName);
-			opts.put("fileNames", fileNames);
-		} else {
-			String opt=null,label=null;
-			List<String> lopt=null;
-			for (int i=0;i<args.length;i++){
-				arg=args[i];
-				if (arg.length()>2&&arg.startsWith("--")){
-					if (label!=null){
-						if (lopt!=null) opts.put(label,lopt);
-						else if (opt!=null) opts.put(label,opt);
+			files.add(file);
+		}
+		boolean positionalFiles = !files.isEmpty();
+		while (cursor < tokens.size()) {
+			String label = tokens.get(cursor++).substring(2);
+			if ("serverUrl".equals(label) || "projectId".equals(label) || "credentials".equals(label))
+				throw new IllegalArgumentException("Server login and projectId startup options are no longer supported; open a local project file instead.");
+			int start = cursor;
+			while (cursor < tokens.size() && !isOption(tokens.get(cursor))) cursor++;
+			List<String> values = tokens.subList(start, cursor);
+			if ("fileNames".equals(label))
+				files.addAll(expandLegacyFileNames(values));
+			else if (!values.isEmpty())
+				options.put(label, values.size() == 1 ? values.getFirst() : List.copyOf(values));
+		}
+		if (!files.isEmpty())
+			options.put("fileNames", !positionalFiles && files.size() == 1 ? files.getFirst() : List.copyOf(files));
+		return options;
+	}
+
+	private static boolean isOption(String token) {
+		return token.length() > 2 && token.startsWith("--");
+	}
+
+	/**
+	 * Batch compatibility applies only inside an explicit --fileNames group.
+	 * The shell has already removed quotes: treat complete path arguments as
+	 * opaque and only recognize a split path from a directory-shaped prefix
+	 * and a supported suffix. Do not probe the filesystem or guess across
+	 * another path root, a quoted value, a URI or an unsupported suffix.
+	 */
+	private static List<String> expandLegacyFileNames(List<String> values) {
+		List<String> files = new ArrayList<>(values.size());
+		int cursor = 0;
+		while (cursor < values.size()) {
+			String prefix = values.get(cursor);
+			if (looksLikeUnfinishedPath(prefix)) {
+				for (int end = cursor + 1; end < values.size(); end++) {
+					String fragment = values.get(end);
+					if (isIndependentPath(fragment)) break;
+					if (FileHelper.isFileNameAllowed(fragment, false)) {
+						prefix = String.join(" ", values.subList(cursor, end + 1));
+						cursor = end;
+						break;
 					}
-					label=arg.substring(2);
-					if ("serverUrl".equals(label) || "projectId".equals(label) || "credentials".equals(label))
-						throw new IllegalArgumentException("Server login and projectId startup options are no longer supported; open a local project file instead.");
-					opt=null;
-					lopt=null;
-				}else{
-					if (lopt!=null) lopt.add(arg);
-					else if (opt!=null){
-						lopt=new LinkedList();
-						lopt.add(opt);
-						lopt.add(arg);
-						opt=null;
-					}else opt=arg;
+					if (FileHelper.getFileExtension(fragment) != null) break;
 				}
 			}
-			if (label!=null){
-				if (lopt!=null) opts.put(label,lopt);
-				else if (opt!=null) opts.put(label,opt);
-			}
+			files.add(prefix);
+			cursor++;
 		}
-		return opts;
+		return files;
 	}
+
+	private static boolean looksLikeUnfinishedPath(String value) {
+		return (value.contains("/") || value.contains("\\"))
+			&& !value.endsWith("/") && !value.endsWith("\\")
+			&& !hasWhitespace(value) && !isUri(value)
+			&& FileHelper.getFileExtension(value) == null
+			&& !FileHelper.isFileNameAllowed(value, false);
+	}
+
+	private static boolean isIndependentPath(String value) {
+		return hasWhitespace(value) || isUri(value)
+			|| value.startsWith("/") || value.startsWith("\\")
+			|| value.startsWith("./") || value.startsWith(".\\")
+			|| value.startsWith("../") || value.startsWith("..\\")
+			|| hasWindowsDrivePrefix(value);
+	}
+
+	/** Windows drive-relative paths are independent paths too (for example, D:plan.mpo). */
+	private static boolean hasWindowsDrivePrefix(String value) {
+		if (value.length() < 2 || value.charAt(1) != ':') return false;
+		char drive = value.charAt(0);
+		return (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
+	}
+
+	private static boolean hasWhitespace(String value) {
+		return value.chars().anyMatch(Character::isWhitespace);
+	}
+
+	private static boolean isUri(String value) {
+		return value.contains("://") || value.regionMatches(true, 0, "file:", 0, "file:".length());
+	}
+
 	public void dumpOpts() {
 		logger.info("opts:");
 		for (String opt : opts.keySet()) {

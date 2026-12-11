@@ -13,10 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 import javax.swing.SwingUtilities;
+import javax.swing.tree.TreeNode;
 
 import com.microproject.collaboration.CollaborationLockUnavailableException;
+import com.microproject.configuration.Configuration;
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.undo.EditSupport;
 
@@ -32,6 +35,8 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.NormalTask;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.model.task.ProjectOutlineSnapshot;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.Task;
@@ -40,7 +45,9 @@ import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.association.AssociationList;
 import com.microproject.association.InvalidAssociationException;
+import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.ClassUtils;
 
@@ -93,6 +100,231 @@ public final class TaskCommandGateway {
 		return result;
 	}
 
+	/** The initiating document must own both concrete task objects for this local dialog command. */
+	public static boolean hasLocalDependencyOwner(Project project, Task predecessor, Task successor) {
+		return project != null && predecessor != null && successor != null
+			&& predecessor.getProject() == project && successor.getProject() == project
+			&& predecessor.getOwningProject() == project && successor.getOwningProject() == project;
+	}
+
+	private record LocalDependencyResult(Dependency dependency, boolean changed) { }
+
+	/** Add is idempotent for the same typed link; differing properties belong to the edit command. */
+	public static Dependency createLocalDependency(Project project, Task predecessor, Task successor,
+			DependencyType.Kind type, long lag, Object eventSource) throws InvalidAssociationException {
+		return localDependency(project, predecessor, successor, (service, before) -> {
+			service.validateExplicitLinkEndpoints(predecessor, successor);
+			if (before != null) {
+				if (before.getLag() == lag && before.getDependencyKind() == type)
+					return new LocalDependencyResult(before, false);
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyAlreadyExistsForEdit"));
+			}
+			return new LocalDependencyResult(service.newDependency(predecessor, successor, type, lag, eventSource, project), true);
+		}, Objects::isNull, null).dependency();
+	}
+
+	/** The exact relationship visible to one local properties editor before any prompts. */
+	public record DependencyEditTarget(Dependency edge, Task predecessor, Task successor,
+			DependencyType.Kind type, long lag) {
+		public static DependencyEditTarget capture(Dependency edge) {
+			return new DependencyEditTarget(edge, (Task) edge.getPredecessor(), (Task) edge.getSuccessor(),
+				edge.getDependencyKind(), edge.getLag());
+		}
+	}
+
+	/** Edit/remove the exact edge and endpoints as loaded, not an edge rebound while the dialog was open. */
+	public static boolean applyLocalDependencyProperties(Project project, DependencyEditTarget expected,
+			DependencyType.Kind type, long lag, boolean remove, Object eventSource) throws InvalidAssociationException {
+		return localDependency(project, expected.predecessor(), expected.successor(), (service, before) -> {
+			if (remove)
+				service.remove(before, eventSource, true, project);
+			else
+				service.setFields(before, lag, type, eventSource);
+			return new LocalDependencyResult(before, true);
+		}, before -> remove || before.getDependencyKind() != type || before.getLag() != lag, expected).changed();
+	}
+
+	@FunctionalInterface
+	private interface LocalDependencyEdit {
+		LocalDependencyResult apply(DependencyService service, Dependency before) throws InvalidAssociationException;
+	}
+
+	private static LocalDependencyResult localDependency(Project project, Task predecessor, Task successor,
+			LocalDependencyEdit operation, Predicate<Dependency> needMutation,
+			DependencyEditTarget expected) throws InvalidAssociationException {
+		if (!hasLocalDependencyOwner(project, predecessor, successor))
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		return project.runModelCommand(markApplied -> {
+			if (project.isReadOnly())
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyReadOnly"));
+			if (!hasLocalDependencyOwner(project, predecessor, successor)
+					|| project.getTaskList().stream().noneMatch(task -> task == predecessor)
+					|| project.getTaskList().stream().noneMatch(task -> task == successor))
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+			DependencyService service = DependencyService.getInstance();
+			var incoming = successor.getPredecessorList().findLeft(predecessor);
+			var outgoing = predecessor.getSuccessorList().findRight(successor);
+			if (incoming != outgoing)
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+			Dependency before = (Dependency) incoming;
+			long lagBefore = before == null ? 0L : before.getLag();
+			DependencyType.Kind typeBefore = before == null ? null : before.getDependencyKind();
+			if (expected != null && (before != expected.edge()
+					|| before.getPredecessor() != predecessor || before.getSuccessor() != successor
+					|| typeBefore != expected.type() || lagBefore != expected.lag()))
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+			if (!needMutation.test(before)) {
+				// Add checks type/lag on duplicates; property acceptance is an actual no-op.
+				return expected == null ? operation.apply(service, before) : new LocalDependencyResult(before, false);
+			}
+			BooleanSupplier changed = () -> {
+				var found = successor.getPredecessorList().findLeft(predecessor);
+				var converse = predecessor.getSuccessorList().findRight(successor);
+				if (found != converse) return true;
+				Dependency after = (Dependency) found;
+				return after != before || (after != null && (after.getLag() != lagBefore || after.getDependencyKind() != typeBefore));
+			};
+			CollaborationSession session = project.getCollaborationSession();
+			try {
+				if (session == null)
+					return operation.apply(service, before);
+				return session.runWithTaskEditLocks(List.of(predecessor, successor), () -> {
+					try {
+						return operation.apply(service, before);
+					} catch (InvalidAssociationException failure) {
+						throw new LinkRefusal(failure);
+					}
+				}, ignored -> changed.getAsBoolean());
+			} catch (LinkRefusal refusal) {
+				throw (InvalidAssociationException) refusal.getCause();
+			} catch (CollaborationSession.TaskEditLockedException locked) {
+				throw new InvalidAssociationException(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
+			} catch (CollaborationLockUnavailableException busy) {
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyLockBusy"));
+			} finally {
+				if (changed.getAsBoolean()) markApplied.run();
+			}
+		}, LocalDependencyResult::changed, result -> result);
+	}
+
+	/** Capture only the two built-in text cells of a plain same-document task table. */
+	public static DependencyCellEdit captureDependencyCellEdit(SpreadSheetModel model, int row, int column) {
+		if (model == null || row < 0 || row >= model.getRowCount() || column <= 0 || column >= model.getColumnCount()
+				|| model.getRowMultiple() != 1 || model.getCache() == null
+				|| !(model.getCache().getModel().getDataFactory() instanceof Project project))
+			return null;
+		Field field = model.getFieldInColumn(column);
+		boolean predecessors = field == Configuration.getFieldFromId("Field.predecessors");
+		if (!predecessors && field != Configuration.getFieldFromId("Field.successors"))
+			return null;
+		return ProjectMutationState.coordinated(() -> {
+			var outline = model.getCache().getModel();
+			var projection = model.getCache().getVisibleNodes().getProjectionIndex();
+			if (outline.getDataFactory() != project || row >= projection.size()
+					|| !(projection.keyAt(row) instanceof ProjectionRowKey.TaskRow))
+				return null;
+			var node = projection.nodeAt(row).getNode();
+			if (!(node.getImpl() instanceof NormalTask task) || !ordinaryLocalDependencyDocument(project, task)
+					|| !attachedToOutline(outline, node))
+				return null;
+			var existing = orderedLocalDependencies(project, predecessors ? task.getPredecessorList() : task.getSuccessorList());
+			return existing == null ? null
+				: new DependencyCellEdit(project, outline, node, task, field, predecessors, projection.topologyRevision(), existing);
+		});
+	}
+
+	private static boolean ordinaryLocalTask(Project project, Task task) {
+		return task instanceof NormalTask && !task.isSubproject() && !task.isExternal() && !task.isInSubproject()
+			&& task.getProject() == project && task.getOwningProject() == project;
+	}
+
+	private static boolean ordinaryLocalDependencyDocument(Project project, Task owner) {
+		if (!project.isLocal() || project.isOpenedAsSubproject() || project.isReadOnly())
+			return false;
+		boolean ownerAttached = false;
+		for (Task task : project.getTaskList()) {
+			if (!ordinaryLocalTask(project, task))
+				return false;
+			ownerAttached |= task == owner;
+		}
+		return ownerAttached;
+	}
+
+	/** Unlike a cached projection or a task's project pointer, follows the current outline attachment. */
+	private static boolean attachedToOutline(NodeModel outline, Node node) {
+		Object root = outline.getRoot();
+		for (TreeNode cursor = node.getParent(); cursor != null; cursor = cursor.getParent())
+			if (cursor == root) return true;
+		return false;
+	}
+
+	/** Private representation behind the opaque active-editor capture; never re-resolve through display IDs. */
+	private record DependencyCellValue(Dependency edge, Task from, Task to, DependencyType.Kind kind, long lag) {
+		boolean sameValue(DependencyCellValue other) {
+			return from == other.from && to == other.to && kind == other.kind && lag == other.lag;
+		}
+	}
+
+	public static final class DependencyCellEdit {
+		private final Project project;
+		private final NodeModel outline;
+		private final Node node;
+		private final Task task;
+		private final Field field;
+		private final boolean predecessors;
+		private final long topologyRevision;
+		private final List<DependencyCellValue> before;
+
+		private DependencyCellEdit(Project project, NodeModel outline, Node node, Task task, Field field,
+				boolean predecessors, long topologyRevision, List<DependencyCellValue> before) {
+			this.project = project;
+			this.outline = outline;
+			this.node = node;
+			this.task = task;
+			this.field = field;
+			this.predecessors = predecessors;
+			this.topologyRevision = topologyRevision;
+			this.before = before;
+		}
+
+		public boolean matchesCell(Node node, Field currentField) {
+			return node == this.node && node.getImpl() == task && currentField == field;
+		}
+	}
+
+	private static List<DependencyCellValue> orderedLocalDependencies(Project project,
+			AssociationList links) {
+		List<DependencyCellValue> ordered = new ArrayList<>();
+		for (var association : links) {
+			if (!(association instanceof Dependency edge) || edge.isDefault() || edge.isDisabled()
+					|| !(edge.getPredecessor() instanceof Task from) || !(edge.getSuccessor() instanceof Task to)
+					|| !ordinaryLocalTask(project, from) || !ordinaryLocalTask(project, to))
+				return null;
+			ordered.add(new DependencyCellValue(edge, from, to, edge.getDependencyKind(), edge.getLag()));
+		}
+		return List.copyOf(ordered);
+	}
+
+	private static boolean sameOrderedDependencyValues(List<DependencyCellValue> before,
+			List<DependencyCellValue> after, boolean requireSameEdges) {
+		if (after == null || before.size() != after.size())
+			return false;
+		for (int i = 0; i < before.size(); i++) {
+			DependencyCellValue old = before.get(i), now = after.get(i);
+			if (!old.sameValue(now) || (requireSameEdges && old.edge() != now.edge()))
+				return false;
+		}
+		return true;
+	}
+
+	public static TaskCommandResult executeDependencyCellEdit(SpreadSheetModel model, TaskFieldEditIntent intent,
+			Object eventSource, DependencyCellEdit edit) throws FieldParseException {
+		if (model.getCache() == null || model.getCache().getModel() != edit.outline
+				|| edit.outline.getDataFactory() != edit.project)
+			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "dependency-editor-document-changed");
+		return withProjectMutation(edit.project, progress -> executeFieldEditInProject(model, intent, eventSource, progress, edit));
+	}
+
 	public static TaskCommandResult execute(SpreadSheetModel sheetModel, TaskFieldEditIntent intent,
 			Object eventSource) throws FieldParseException {
 		Objects.requireNonNull(sheetModel, "sheetModel");
@@ -101,11 +333,11 @@ public final class TaskCommandGateway {
 			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "missing-task-projection");
 		if (!(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-edit-requires-project-model");
-		return withProjectMutation(project, progress -> executeFieldEditInProject(sheetModel, intent, eventSource, progress));
+		return withProjectMutation(project, progress -> executeFieldEditInProject(sheetModel, intent, eventSource, progress, null));
 	}
 
 	private static TaskCommandResult executeFieldEditInProject(SpreadSheetModel sheetModel, TaskFieldEditIntent intent,
-			Object eventSource, MutationProgress progress) throws FieldParseException {
+			Object eventSource, MutationProgress progress, DependencyCellEdit edit) throws FieldParseException {
 		RevisionedProjectionIndex projection = sheetModel.getCache().getVisibleNodes().getProjectionIndex();
 		if (projection.topologyRevision() != intent.projectionRevision())
 			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "projection-revision-changed");
@@ -118,6 +350,16 @@ public final class TaskCommandGateway {
 		if (node == null || node.isVoid() || !(node.getImpl() instanceof Task))
 			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "task-not-editable");
 
+		if (edit != null) {
+			if (sheetModel.getCache().getModel() != edit.outline || edit.outline.getDataFactory() != edit.project
+					|| projection.topologyRevision() != edit.topologyRevision || !edit.matchesCell(node, intent.field())
+					|| !ordinaryLocalDependencyDocument(edit.project, edit.task) || !attachedToOutline(edit.outline, edit.node))
+				return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "dependency-editor-scope-changed");
+			var links = edit.predecessors ? edit.task.getPredecessorList() : edit.task.getSuccessorList();
+			if (!sameOrderedDependencyValues(edit.before, orderedLocalDependencies(edit.project, links), true))
+				return new TaskCommandResult(TaskCommandResult.Status.STALE_VALUE, "dependency-editor-list-changed");
+		}
+
 		Object currentValue = intent.field().getValue(node, sheetModel.getCache().getWalkersModel(),
 			sheetModel.getFieldContext());
 		if (!Objects.deepEquals(currentValue, intent.expectedValue()))
@@ -127,6 +369,12 @@ public final class TaskCommandGateway {
 					node.getImpl(), intent.field().getId(), sheetModel.getFieldContext(), intent.value()))
 			return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 
+		if (edit != null && intent.value() instanceof String text) {
+			// The exact existing parser reports predictable errors before marking the model applied.
+			var parsed = edit.task.previewTaskTableDependencyList(text, edit.predecessors);
+			if (sameOrderedDependencyValues(edit.before, orderedLocalDependencies(edit.project, parsed), false))
+				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+		}
 		progress.markApplied();
 		sheetModel.getCache().getModel().setFieldValue(intent.field(), node, eventSource, intent.value(),
 			sheetModel.getFieldContext(), NodeModel.NORMAL);

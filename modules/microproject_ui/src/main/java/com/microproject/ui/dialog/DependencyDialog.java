@@ -41,12 +41,15 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.field.Field;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
-import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
@@ -64,6 +67,14 @@ public class DependencyDialog extends AbstractDialog {
 	Field dependencyTypeField = Configuration.getFieldFromId("Field.dependencyType");
 	boolean remove=false;
 	Dependency dependency;
+	private Project commandProject;
+	private Project loadedProject;
+	private DurationDefaults loadedDurationDefaults;
+	private TaskCommandGateway.DependencyEditTarget localTarget;
+	private boolean modified;
+	private String renderedLag;
+	private long loadedLag;
+	private DependencyType.Kind loadedType;
 	
 	/** Asks which of several dependencies to act on; returns {@code null} when cancelled. */
 	public static Dependency chooseDependency(java.awt.Component parent, java.util.List<Dependency> dependencies) {
@@ -82,17 +93,20 @@ public class DependencyDialog extends AbstractDialog {
 		return null;
 	}
 
-	public static boolean doDialog(DependencyDialog dialog, Dependency dependency) {
-		dialog.setDependency(dependency);
-		boolean result;
-		if (result = dialog.doModal()) {
-			if (dialog.remove) {
-				DependencyService.getInstance().remove(dependency,dialog,true);
-			}
+	public static boolean doDialog(DependencyDialog dialog, Dependency dependency, Project project) {
+		dialog.commandProject = project;
+		try {
+			dialog.setDependency(dependency);
+			return dialog.doModal();
+		} finally {
+			dialog.dependency = null;
+			dialog.commandProject = null;
+			dialog.loadedProject = null;
+			dialog.loadedDurationDefaults = null;
+			dialog.localTarget = null;
 		}
-		dialog.dependency = null;
-		return result;
 	}
+
 	public DependencyDialog(Frame frame, Dependency dependency) {
 		super(frame, Messages.getString("Text.TaskDependency"), true);
 		initControls();
@@ -101,7 +115,8 @@ public class DependencyDialog extends AbstractDialog {
 	}
 
 	public void setDependency(Dependency dependency) {
-		remove= false;
+		remove = false;
+		modified = false;
 		this.dependency = dependency;
 		if (dependency.isExternal()) {
 			if (dependency.isDisabled())
@@ -177,6 +192,8 @@ public class DependencyDialog extends AbstractDialog {
 	}
 
 	void delete() {
+		if (!removeDependency())
+			return;
 		remove = true;
 		setDialogResult(JOptionPane.OK_OPTION);
 		setVisible(false);
@@ -190,26 +207,35 @@ public class DependencyDialog extends AbstractDialog {
 			sucLabel.setText(dependency.getQualifiedSuccessorName());
 			String stype = DependencyType.mapValueToString(Integer.valueOf(dependency.getDependencyType()));
 			typeCombo.setSelectedItem(stype);
-			var defaults = ((NormalTask) dependency.getPredecessor()).getProject().getDurationDefaults();
-			lagTextField.setText(DurationFormat.getProjectInstance().format(
-				new Duration(dependency.getLag()), defaults));
-			
-			boolean readOnly = ((NormalTask)dependency.getPredecessor()).getProject().isReadOnly();
+			loadedProject = commandProject == null ? ((Task) dependency.getPredecessor()).getProject() : commandProject;
+			boolean localAtOpen = !dependency.isExternal() && TaskCommandGateway.hasLocalDependencyOwner(loadedProject,
+				(Task) dependency.getPredecessor(), (Task) dependency.getSuccessor());
+			localTarget = localAtOpen ? TaskCommandGateway.DependencyEditTarget.capture(dependency) : null;
+			loadedDurationDefaults = (localAtOpen ? loadedProject : ((Task) dependency.getPredecessor()).getProject())
+				.getDurationDefaults();
+			loadedLag = dependency.getLag();
+			loadedType = dependency.getDependencyKind();
+			renderedLag = DurationFormat.getProjectInstance().format(new Duration(loadedLag), loadedDurationDefaults);
+			lagTextField.setText(renderedLag);
+			boolean readOnly = isReadOnly();
 			typeCombo.setEnabled(!readOnly);
 			lagTextField.setEnabled(!readOnly);
 			removeButton.setEnabled(!readOnly);
 		} else {
+			if (isReadOnly() && lagTextField.getText().trim().equals(renderedLag)
+					&& java.util.Objects.equals(typeCombo.getSelectedItem(), DependencyType.mapValueToString(loadedType.code())))
+				return true; // Viewing a read-only link may still be closed with OK.
 			try {
-				var defaults = ((NormalTask) dependency.getPredecessor()).getProject().getDurationDefaults();
-				java.text.ParsePosition position = new java.text.ParsePosition(0);
-				Duration duration = (Duration) DurationFormat.getProjectInstance()
-					.parseObject(lagTextField.getText(), position, defaults);
-				if (duration == null || position.getIndex() != lagTextField.getText().length())
-					throw new ParseException(lagTextField.getText(), position.getErrorIndex());
-				int type = ((Number)DependencyType.mapStringToValue(typeCombo.getSelectedItem().toString())).intValue();
-				
-				
-				DependencyService.getInstance().setFields(dependency,duration.getEncodedMillis(),type,this);
+				String text = lagTextField.getText().trim();
+				long lag = renderedLag.equals(text) ? loadedLag : parseLag(text);
+				var type = DependencyType.Kind.fromCode(((Number) DependencyType.mapStringToValue(typeCombo.getSelectedItem().toString())).intValue());
+				if (localTarget != null) {
+					modified = TaskCommandGateway.applyLocalDependencyProperties(
+						loadedProject, localTarget, type, lag, false, this);
+				} else {
+					modified = dependency.getLag() != lag || dependency.getDependencyKind() != type;
+					DependencyService.getInstance().setFields(dependency, lag, type, this);
+				}
 			} catch (ParseException e) {
 				Alert.warn(Messages.getString("Message.invalidDuration"),this);
 				return false;
@@ -220,9 +246,41 @@ public class DependencyDialog extends AbstractDialog {
 		}
 		return true;
 	}
-	private boolean isReadOnly() {
-		return ((NormalTask)dependency.getPredecessor()).isReadOnly();
+
+	boolean removeDependency() {
+		try {
+			if (localTarget != null) {
+				modified = TaskCommandGateway.applyLocalDependencyProperties(
+					loadedProject, localTarget, loadedType, loadedLag, true, this);
+			} else {
+				DependencyService.getInstance().remove(dependency, this, true);
+				modified = true;
+			}
+			return true;
+		} catch (InvalidAssociationException refused) {
+			Alert.warn(refused.getMessage(), this);
+			return false;
+		}
 	}
+
+	boolean didModifyDependency() {
+		return modified;
+	}
+
+	private long parseLag(String text) throws ParseException {
+		java.text.ParsePosition position = new java.text.ParsePosition(0);
+		Duration duration = (Duration) ((DurationFormat) DurationFormat.getSignedInstance())
+			.parseObject(text, position, loadedDurationDefaults);
+		if (duration == null || position.getIndex() != text.length())
+			throw new ParseException(text, Math.max(0, position.getErrorIndex()));
+		return duration.getEncodedMillis();
+	}
+
+	private boolean isReadOnly() {
+		return dependency != null && (localTarget != null ? loadedProject.isReadOnly()
+			: ((Task) dependency.getPredecessor()).getProject().isReadOnly());
+	}
+
 	/**
 	 * @return Returns the remove.
 	 */

@@ -75,10 +75,14 @@ public final class TemporaryWorkspace implements AutoCloseable {
 	 * The cleanup runs on a platform thread and does not block the caller.
 	 */
 	public static void startBackgroundCleanup(Path root, Duration retention) {
+		startBackgroundCleanup(root, retention, () -> cleanupStale(root, Instant.now(), retention));
+	}
+
+	static void startBackgroundCleanup(Path root, Duration retention, Runnable cleanup) {
 		if (backgroundCleanupScheduled.compareAndSet(false, true)) {
 			Thread.ofPlatform().daemon(true).name("temporary-workspace-cleanup").start(() -> {
 				try {
-					cleanupStale(root, Instant.now(), retention);
+					cleanup.run();
 				} catch (RuntimeException ex) {
 					LOGGER.log(Level.FINE, "Background temporary workspace cleanup failed", ex);
 				}
