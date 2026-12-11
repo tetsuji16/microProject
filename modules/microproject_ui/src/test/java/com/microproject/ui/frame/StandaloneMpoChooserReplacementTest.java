@@ -15,13 +15,16 @@ import com.microproject.collaboration.SelectedSidecarIdentity;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.exchange.MpoExtractionOwnershipRegistry;
 import com.microproject.exchange.MpoExtractionSession;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentCalendarNotifications;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyWarningNotifications;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.node.Node;
@@ -40,7 +43,10 @@ import com.microproject.util.Environment;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.UiDispatch;
 import com.microproject.util.UiServices;
+import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.DefaultKeyboardFocusManager;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.lang.reflect.Proxy;
@@ -65,6 +71,14 @@ import java.util.prefs.Preferences;
 import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.JInternalFrame;
+import javax.swing.JLayeredPane;
+import javax.swing.JRootPane;
+import javax.swing.text.JTextComponent;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheetModel;
+import com.microproject.ui.menu.MenuActionConstants;
 import javax.swing.KeyStroke;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -82,7 +96,9 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT
+		COPY_ID_REFUSAL, DECLINE, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
+		VISIBLE_GANTT_ESCAPE, DOCUMENT_ESCAPE_OWNER, BOTTOM_USAGE_EDITOR, BOTTOM_TIME_EDITOR,
+		DISPOSED_ESCAPE_MANAGER
 	}
 
 	// Native open initializes process-wide Swing, calendar and selection state. A real
@@ -197,6 +213,11 @@ final class StandaloneMpoChooserReplacementTest {
 				case ATTACH_MISS -> test.exerciseExactAttachMiss();
 				case ISOLATION -> test.exerciseFixtureIsolation();
 				case TASK_SHEET_SPLIT -> test.exerciseTaskSheetSplitExit();
+				case VISIBLE_GANTT_ESCAPE -> test.exerciseVisibleGanttEscapePriority();
+				case DOCUMENT_ESCAPE_OWNER -> test.exerciseDocumentEscapeOwnership();
+				case BOTTOM_USAGE_EDITOR -> test.exerciseBottomUsageEditor(false);
+				case BOTTOM_TIME_EDITOR -> test.exerciseBottomUsageEditor(true);
+				case DISPOSED_ESCAPE_MANAGER -> test.exerciseDisposedEscapeManager();
 			}
 			System.out.println(childReceipt(scenario, ProcessHandle.current().pid()));
 			status = 0;
@@ -259,9 +280,8 @@ final class StandaloneMpoChooserReplacementTest {
 				var painter = document.getMenuManager().getActionFromId("RibbonFormatPainter");
 				document.startOrPromoteFormatPainter();
 				assertEquals(Boolean.TRUE, painter.getValue(Action.SELECTED_KEY));
-				var host = new JInternalFrame();
-				fixture.desktop.installDocumentShortcuts(host);
-				pressWindowEscape(host.getRootPane());
+				var host = escapeHost(fixture, document);
+				pressWindowEscape(host);
 				assertEquals(Boolean.FALSE, painter.getValue(Action.SELECTED_KEY));
 
 				document.activateGanttView();
@@ -269,8 +289,8 @@ final class StandaloneMpoChooserReplacementTest {
 				assertTrue(view.getRightScrollPane().isVisible());
 				assertFalse(chart.getInteractor().isSplitMode(), "returning to the same chart must not rearm Split");
 				assertTrue(chart.getInteractor().setSplitMode());
-				pressWindowEscape(chart);
-				assertFalse(chart.getInteractor().isSplitMode(), "the original chart action still cancels visible Split");
+				pressWindowEscape(host);
+				assertFalse(chart.getInteractor().isSplitMode(), "the document Escape must still cancel visible Split");
 				assertEquals(Cursor.DEFAULT_CURSOR, chart.getCursor().getType());
 				assertEquals("First task", task.getName());
 				assertEquals(editsBefore, undo.getEditNames());
@@ -280,6 +300,305 @@ final class StandaloneMpoChooserReplacementTest {
 			});
 			archive.assertUnchanged();
 		}
+	}
+
+	@Test
+	void visibleGanttEscapeCancelsAnExactEditorThenSplitThenPainter() throws Exception {
+		runInOwnJvm(Scenario.VISIBLE_GANTT_ESCAPE);
+	}
+
+	private void exerciseVisibleGanttEscapePriority() throws Exception {
+		try (var fixture = new Fixture(root)) {
+			Path source = root.resolve("Gantt Escape priorities.mpo");
+			fixture.writeSeed(source, "Escape priorities", "Original task");
+			var archive = fixture.anchor(source);
+			fixture.open(source);
+			fixture.settle(() -> fixture.desktop.wasPublished(source));
+			var document = fixture.desktop.getCurrentFrame();
+			var project = document.getProject();
+			SwingUtilities.invokeAndWait(() -> {
+				JRootPane host = escapeHost(fixture, document);
+				document.activateGanttView();
+				var chart = document.getGanttView().getGantt();
+				var split = chart.getInteractor();
+				var task = project.getTaskOutlineIterator().next();
+				var sheet = document.getActiveSpreadSheet();
+				var model = (SpreadSheetModel) sheet.getModel();
+				int row = -1, column = -1;
+				for (int i = 0; i < sheet.getRowCount(); i++)
+					if (sheet.getNodeAtViewRow(i) != null && sheet.getNodeAtViewRow(i).getImpl() == task) row = i;
+				for (int i = 0; i < model.getColumnCount(); i++)
+					if (model.getFieldInColumn(i) != null && model.getFieldInColumn(i).isNameField())
+						column = sheet.convertColumnIndexToView(i);
+				assertTrue(row >= 0 && column >= 0);
+				sheet.changeSelection(row, column, false, false);
+				var painter = document.getMenuManager().getActionFromId("RibbonFormatPainter");
+				var undo = project.getUndoController();
+				var edits = undo.getEditNames();
+				var undoNames = undo.getUndoNames(50);
+				var redoNames = undo.getRedoNames(50);
+				boolean dirty = project.needsSaving();
+				document.startOrPromoteFormatPainter();
+				assertEquals(Boolean.TRUE, painter.getValue(Action.SELECTED_KEY));
+				assertTrue(sheet.editCellAt(row, column));
+				var editor = textEditor(sheet.getEditorComponent());
+				assertNotNull(editor, "the actual Name editor must expose its text field");
+				editor.setText("Must not persist");
+				assertTrue(split.setSplitMode());
+				assertTrue(sheet.isEditing() && split.isSplitMode(), "force same EDT turn before any permanent focus change");
+
+				pressWindowEscape(host);
+				assertFalse(sheet.isEditing(), "the exact live editor owns the first fallback Escape");
+				assertTrue(split.isSplitMode(), "editor cancellation must not also retire Split");
+				assertEquals(Boolean.TRUE, painter.getValue(Action.SELECTED_KEY));
+
+				pressWindowEscape(host);
+				assertFalse(split.isSplitMode(), "the owning root must cancel the displayed chart before format painter");
+				assertEquals(Cursor.DEFAULT_CURSOR, chart.getCursor().getType());
+				assertEquals(Boolean.TRUE, painter.getValue(Action.SELECTED_KEY), "one Escape must not cancel two modes");
+				pressWindowEscape(host);
+				assertEquals(Boolean.FALSE, painter.getValue(Action.SELECTED_KEY));
+				assertEquals("Original task", task.getName());
+				assertEquals(edits, undo.getEditNames());
+				assertEquals(undoNames, undo.getUndoNames(50));
+				assertEquals(redoNames, undo.getRedoNames(50));
+				assertEquals(dirty, project.needsSaving());
+
+				document.activateTrackingGanttView();
+				assertSame(chart, document.getGanttView().getGantt());
+				assertTrue(split.setSplitMode());
+				pressWindowEscape(host);
+				assertFalse(split.isSplitMode(), "Tracking Gantt retains the same chart Escape operation");
+				assertTrue(split.setSplitMode());
+				document.activateResourceView();
+				assertFalse(split.isSplitMode(), "leaving the actual Gantt top view retires its no-longer-visible tool");
+				document.activateGanttView();
+				assertFalse(split.isSplitMode(), "no stale chart mode may reappear");
+			});
+			archive.assertUnchanged();
+		}
+	}
+
+	@Test
+	void documentEscapeRejectsOtherRootsAndLeavesAnOwnedOverlayInCharge() throws Exception {
+		runInOwnJvm(Scenario.DOCUMENT_ESCAPE_OWNER);
+	}
+
+	private void exerciseDocumentEscapeOwnership() throws Exception {
+		try (var fixture = new Fixture(root)) {
+			Path first = root.resolve("Root A.mpo");
+			Path second = root.resolve("Root B.mpo");
+			fixture.writeSeed(first, "First root", "First task");
+			fixture.writeSeed(second, "Second root", "Second task");
+			var archiveA = fixture.anchor(first);
+			var archiveB = fixture.anchor(second);
+			fixture.open(first);
+			fixture.settle(() -> fixture.desktop.wasPublished(first));
+			var a = fixture.desktop.getCurrentFrame();
+			fixture.open(second);
+			fixture.settle(() -> fixture.desktop.wasPublished(second));
+			var b = fixture.desktop.getCurrentFrame();
+			assertNotSame(a, b);
+			SwingUtilities.invokeAndWait(() -> {
+				JRootPane rootA = escapeHost(fixture, a);
+				JRootPane rootB = escapeHost(fixture, b);
+				assertSame(b, fixture.desktop.getCurrentFrame());
+				b.activateGanttView();
+				var split = b.getGanttView().getGantt().getInteractor();
+				assertTrue(split.setSplitMode());
+				pressWindowEscape(rootA);
+				assertTrue(split.isSplitMode(), "another native root must not drive the active-but-foreign document");
+
+				var overlay = new JPanel();
+				rootB.getLayeredPane().add(overlay, JLayeredPane.MODAL_LAYER);
+				pressWindowEscape(rootB);
+				assertTrue(split.isSplitMode(), "the document fallback is unavailable under a modal-layer overlay");
+				rootB.getLayeredPane().remove(overlay);
+				pressWindowEscape(rootB);
+				assertFalse(split.isSplitMode(), "the exact originating active root owns the displayed chart action");
+				assertNotSame(a.getProject(), b.getProject());
+			});
+			archiveA.assertUnchanged();
+			archiveB.assertUnchanged();
+		}
+	}
+
+	@Test
+	void focusedBottomUsageNameEditorCancelsBeforeGanttSplit() throws Exception {
+		runInOwnJvm(Scenario.BOTTOM_USAGE_EDITOR);
+	}
+
+	@Test
+	void focusedBottomTimePhasedWorkEditorCancelsBeforeGanttSplit() throws Exception {
+		runInOwnJvm(Scenario.BOTTOM_TIME_EDITOR);
+	}
+
+	private void exerciseBottomUsageEditor(boolean timePhased) throws Exception {
+		try (var fixture = new Fixture(root)) {
+			Path source = root.resolve("Usage editor.mpo");
+			fixture.writeSeed(source, "Usage editor", "Original task", project -> {
+				var task = assertInstanceOf(NormalTask.class, project.getTaskOutlineIterator().next());
+				var resource = project.getResourcePool().createScriptedResource();
+				resource.setName("Engineer");
+				assertNotNull(AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, project));
+			});
+			var archive = fixture.anchor(source);
+			fixture.open(source);
+			fixture.settle(() -> fixture.desktop.wasPublished(source));
+			var document = fixture.desktop.getCurrentFrame();
+			var project = document.getProject();
+			SwingUtilities.invokeAndWait(() -> {
+				JRootPane host = escapeHost(fixture, document);
+				document.activateGanttView();
+				var task = project.getTaskOutlineIterator().next();
+				var assignment = assertInstanceOf(Assignment.class, assertInstanceOf(NormalTask.class, task).getAssignments().getFirst());
+				var top = document.getTopSpreadSheet();
+				for (int row = 0; row < top.getRowCount(); row++)
+					if (top.getNodeAtViewRow(row) != null && top.getNodeAtViewRow(row).getImpl() == task) {
+						top.setRowSelectionInterval(row, row);
+						break;
+					}
+				var usage = document.getTaskUsageView();
+				document.activateBottomView(usage, MenuActionConstants.ACTION_TASK_USAGE);
+				assertSame(top, document.getActiveSpreadSheet(), "the older active getter still returns the top Gantt sheet");
+				CommonSpreadSheet lower = timePhased ? usage.getTimeSpreadSheet() : usage.getSpreadSheet();
+				assertSame(host, SwingUtilities.getRootPane(lower));
+				int row = -1, col = -1;
+				if (timePhased) {
+					var tm = (TimeSpreadSheetModel) lower.getModel();
+					for (int i = 0; i < lower.getRowCount() && row < 0; i++) {
+						Node node = SpreadSheetUtils.getNodeInRow(i, tm.getRowMultiple(), tm.getCache());
+						if (node != null && node.getImpl() == assignment && "Field.work".equals(tm.getFieldInRow(i).getId()))
+							for (int j = 1; j < lower.getColumnCount(); j++)
+								if (lower.isCellEditable(i, j)) { row = i; col = j; break; }
+					}
+				} else {
+					var model = (SpreadSheetModel) lower.getModel();
+					for (int i = 0; i < lower.getRowCount(); i++)
+						if (usage.getSpreadSheet().getNodeAtViewRow(i) != null
+								&& usage.getSpreadSheet().getNodeAtViewRow(i).getImpl() == task) row = i;
+					for (int i = 0; i < model.getColumnCount(); i++)
+						if (model.getFieldInColumn(i) != null && model.getFieldInColumn(i).isNameField())
+							col = lower.convertColumnIndexToView(i);
+				}
+				assertTrue(row >= 0 && col >= 0, "fixture requires a real editable task or assignment cell");
+				var undo = project.getUndoController();
+				var edits = undo.getEditNames();
+				var undoNames = undo.getUndoNames(50);
+				var redoNames = undo.getRedoNames(50);
+				boolean dirty = project.needsSaving();
+				long work = assignment.getWork(null);
+				var cell = lower.getValueAt(row, col);
+				lower.changeSelection(row, col, false, false);
+				assertTrue(lower.editCellAt(row, col));
+				var editor = textEditor(lower.getEditorComponent());
+				assertNotNull(editor, "fixture needs a live text field inside the actual table editor");
+				editor.setText(timePhased ? "17" : "Must not persist");
+				var split = document.getGanttView().getGantt().getInteractor();
+				withCapturedFocus(lookup -> {
+					assertTrue(split.setSplitMode());
+					lookup.set(editor);
+					pressWindowEscape(host);
+					assertFalse(lower.isEditing(), "exact focused lower editor owns Escape even with Gantt above");
+					assertTrue(split.isSplitMode(), "lower editor cancellation must not also retire the Gantt tool");
+					lookup.set(null);
+					pressWindowEscape(host);
+					assertFalse(split.isSplitMode());
+				});
+				assertEquals("Original task", task.getName());
+				assertEquals(work, assignment.getWork(null));
+				assertEquals(cell, lower.getValueAt(row, col));
+				assertEquals(edits, undo.getEditNames());
+				assertEquals(undoNames, undo.getUndoNames(50));
+				assertEquals(redoNames, undo.getRedoNames(50));
+				assertEquals(dirty, project.needsSaving());
+			});
+			archive.assertUnchanged();
+		}
+	}
+
+	private static void withCapturedFocus(java.util.function.Consumer<AtomicReference<Component>> exercise) {
+		// Only this isolated headless JVM's AWT focus lookup is substituted;
+		// the exact editor Component and root Action are production Swing objects.
+		var previous = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		var lookup = new AtomicReference<Component>();
+		var captured = new DefaultKeyboardFocusManager() {
+			@Override public Component getFocusOwner() { return lookup.get(); }
+		};
+		KeyboardFocusManager.setCurrentKeyboardFocusManager(captured);
+		try {
+			exercise.accept(lookup);
+		} finally {
+			KeyboardFocusManager.setCurrentKeyboardFocusManager(previous);
+		}
+	}
+
+	@Test
+	void closingOrInactiveManagerCannotRetireSplitThroughARetainedRoot() throws Exception {
+		runInOwnJvm(Scenario.DISPOSED_ESCAPE_MANAGER);
+	}
+
+	private void exerciseDisposedEscapeManager() throws Exception {
+		try (var fixture = new Fixture(root)) {
+			Path source = root.resolve("Stale Escape root.mpo");
+			fixture.writeSeed(source, "Stale root", "Original task");
+			var archive = fixture.anchor(source);
+			fixture.open(source);
+			fixture.settle(() -> fixture.desktop.wasPublished(source));
+			var document = fixture.desktop.getCurrentFrame();
+			SwingUtilities.invokeAndWait(() -> {
+				var host = escapeHost(fixture, document);
+				document.activateGanttView();
+				var split = document.getGanttView().getGantt().getInteractor();
+				assertTrue(split.setSplitMode());
+				try {
+					// Hold the owner at cleanup admission, while its old root, active
+					// document and registration are still present. No real teardown is interrupted.
+					Field closing = field(GraphicManager.class, "cleanedUp");
+					closing.setBoolean(fixture.desktop, true);
+					try {
+						pressWindowEscape(host);
+						assertTrue(split.isSplitMode(), "a manager already closing cannot act through the retained root");
+					} finally {
+						closing.setBoolean(fixture.desktop, false);
+					}
+					var manager = fixture.desktop.getFrameManager();
+					Field container = field(DefaultFrameManager.class, "container");
+					Object liveContainer = container.get(manager);
+					container.set(manager, null);
+					try {
+						assertFalse(manager.isActive());
+						pressWindowEscape(host);
+						assertTrue(split.isSplitMode(), "an inactive workspace cannot act through the retained root");
+					} finally {
+						container.set(manager, liveContainer);
+					}
+					pressWindowEscape(host);
+					assertFalse(split.isSplitMode(), "the same still-live, eligible root can retire its chart");
+				} catch (ReflectiveOperationException failure) {
+					throw new AssertionError(failure);
+				}
+			});
+			archive.assertUnchanged();
+		}
+	}
+
+	private static JTextComponent textEditor(java.awt.Component component) {
+		if (component instanceof JTextComponent text) return text;
+		if (component instanceof java.awt.Container container)
+			for (var child : container.getComponents()) {
+				var found = textEditor(child);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
+	private static JRootPane escapeHost(Fixture fixture, DocumentFrame document) {
+		var host = new JInternalFrame();
+		host.getContentPane().add(document);
+		fixture.desktop.installDocumentShortcuts(host);
+		assertSame(host.getRootPane(), SwingUtilities.getRootPane(document), "fixture must use the document's own root");
+		return host.getRootPane();
 	}
 
 	private static void pressWindowEscape(JComponent target) {
