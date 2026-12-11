@@ -22,6 +22,7 @@ import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
+import com.microproject.ui.testsupport.InMemoryPreferencesFactory;
 import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
@@ -32,15 +33,22 @@ import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
 import com.microproject.util.UiDispatcher;
 import com.microproject.util.UiServices;
+import java.io.File;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -250,6 +258,128 @@ final class AutoRecoveryQueueAdmissionTest {
 		"wrong-model-session", "typed-change-after-bind", "bind-after-other-close", "disabled-link-removal"
 	})
 	void registeredCrossDocumentPropertiesHonorTheExistingLiveOwners(String mode) throws Exception {
+		runRegisteredPropertiesInOwnJvm(mode);
+	}
+
+	// Each real File/Open registers resource pools in process-wide desktop state.
+	// As in StandaloneMpoChooserReplacementTest, keep a complete scenario (including its
+	// normal fixture teardown) in a bounded JVM rather than inheriting another test's desktop.
+	private void runRegisteredPropertiesInOwnJvm(String mode) throws Exception {
+		Path home = Files.createDirectory(root.resolve("home")).toRealPath();
+		Path exercise = Files.createDirectory(root.resolve("exercise")).toRealPath();
+		Path log = root.resolve("exercise.log");
+		Path javaBin = Path.of(System.getProperty("java.home"), "bin");
+		Path executable = javaBin.resolve("java");
+		if (!Files.isRegularFile(executable)) executable = javaBin.resolve("java.exe");
+		var command = new ProcessBuilder(executable.toRealPath().toString(), "-Xmx512m",
+			"-Djava.awt.headless=true", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+			"-Duser.home=" + home, "-Djava.io.tmpdir=" + home,
+			"-Duser.language=" + Locale.getDefault().getLanguage(),
+			"-Duser.country=" + Locale.getDefault().getCountry(),
+			"-Duser.timezone=" + TimeZone.getDefault().getID(),
+			"-Djava.util.prefs.PreferencesFactory=" + InMemoryPreferencesFactory.class.getName(),
+			"-cp", registeredPropertiesClassPath(), AutoRecoveryQueueAdmissionTest.class.getName(),
+			mode, exercise.toString());
+		command.directory(exercise.toFile());
+		for (String key : List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"))
+			command.environment().remove(key);
+		for (String key : List.of("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+				"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"))
+			command.environment().put(key, home.toString());
+		Process child = command.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+		try (AutoCloseable owned = () -> stopOwnedRegisteredPropertiesJvm(child)) {
+			child.getOutputStream().close();
+			assertTrue(child.waitFor(75, TimeUnit.SECONDS),
+				() -> "Isolated dependency properties " + mode + " timed out:\n" + registeredPropertiesLogTail(log));
+			String output = registeredPropertiesLogTail(log);
+			assertEquals(0, child.exitValue(), output);
+			String receipt = registeredPropertiesReceipt(mode, child.pid());
+			assertEquals(1L, output.lines().filter(receipt::equals).count(), output);
+			String witnessPrefix = "REGISTERED_PROPERTIES mode=" + mode + " ";
+			var witnesses = output.lines().filter(line -> line.startsWith(witnessPrefix)).toList();
+			assertEquals(1, witnesses.size(), output);
+			// Retain both hard receipts in the ordinary Gradle JUnit XML even after @TempDir cleanup.
+			System.out.println(witnesses.getFirst());
+			System.out.println(receipt);
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw interrupted;
+		}
+	}
+
+	private static String registeredPropertiesReceipt(String mode, long pid) {
+		return "REGISTERED_PROPERTIES_CHILD_OK mode=" + mode + " pid=" + pid;
+	}
+
+	private static void stopOwnedRegisteredPropertiesJvm(Process child) {
+		if (!child.isAlive()) return;
+		child.destroyForcibly();
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		boolean interrupted = false;
+		try {
+			while (child.isAlive()) {
+				long remaining = deadline - System.nanoTime();
+				assertTrue(remaining > 0, "Isolated dependency properties process did not terminate");
+				try {
+					child.waitFor(remaining, TimeUnit.NANOSECONDS);
+				} catch (InterruptedException ignored) {
+					interrupted = true;
+				}
+			}
+		} finally {
+			if (interrupted) Thread.currentThread().interrupt();
+		}
+	}
+
+	private static String registeredPropertiesClassPath() throws Exception {
+		var paths = new LinkedHashSet<String>();
+		// Gradle's test class loader owns the runtime entries; java.class.path alone is its launcher.
+		for (ClassLoader loader = AutoRecoveryQueueAdmissionTest.class.getClassLoader();
+				loader != null; loader = loader.getParent()) {
+			if (loader instanceof URLClassLoader urls)
+				for (var url : urls.getURLs())
+					if ("file".equals(url.getProtocol())) addRegisteredPropertiesClassPath(paths, Path.of(url.toURI()));
+		}
+		for (String entry : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator)))
+			addRegisteredPropertiesClassPath(paths, Path.of(entry));
+		return String.join(File.pathSeparator, paths);
+	}
+
+	private static void addRegisteredPropertiesClassPath(Set<String> paths, Path path) throws IOException {
+		if (Files.exists(path)) paths.add(path.toRealPath().toString());
+	}
+
+	private static String registeredPropertiesLogTail(Path log) {
+		int tailBytes = 32_768;
+		try (var input = Files.newInputStream(log)) {
+			input.skipNBytes(Math.max(0, Files.size(log) - tailBytes));
+			return new String(input.readNBytes(tailBytes), StandardCharsets.UTF_8);
+		} catch (IOException failure) {
+			return "Could not read the isolated dependency properties log: " + failure;
+		}
+	}
+
+	public static void main(String[] args) {
+		int exit;
+		try {
+			assertEquals(2, args.length);
+			assertTrue(java.awt.GraphicsEnvironment.isHeadless());
+			assertSame(new InMemoryPreferencesFactory().userRoot(), Preferences.userRoot());
+			var test = new AutoRecoveryQueueAdmissionTest();
+			test.root = Path.of(args[1]).toRealPath();
+			assertTrue(Files.isSameFile(test.root, Path.of(".")));
+			test.exerciseRegisteredCrossDocumentProperties(args[0]);
+			// The original scenario, including all its resource cleanup, has returned.
+			System.out.println(registeredPropertiesReceipt(args[0], ProcessHandle.current().pid()));
+			exit = 0;
+		} catch (Throwable failure) {
+			failure.printStackTrace();
+			exit = 1;
+		}
+		System.exit(exit); // only the dedicated JVM owns the desktop's process-wide workers
+	}
+
+	private void exerciseRegisteredCrossDocumentProperties(String mode) throws Exception {
 		Path source = root.resolve("Predecessor.mpo"), sink = root.resolve("Successor.mpo");
 		writeNativeSeed(source, "Predecessor project", "Exact predecessor", 51929L);
 		writeNativeSeed(sink, "Successor project", "Exact successor", 51930L);
