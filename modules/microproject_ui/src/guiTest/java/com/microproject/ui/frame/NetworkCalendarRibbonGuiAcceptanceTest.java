@@ -13,6 +13,8 @@ import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.Window;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
 
@@ -69,7 +71,8 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
-		Project project = project();
+		NetworkFixture fixture = networkFixture();
+		Project project = fixture.project();
 		showProject(project);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
@@ -112,12 +115,15 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		// Pre-existing manual layout from a previous drag or reopening a file.
 		var savedPositions = onEdt(() -> {
 			var state = project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
-			int index = 0;
-			for (var task : project.getTasks()) {
-				if (task.getName() != null && task.getName().startsWith("Usage task "))
-					state.putPosition(task.getUniqueId(), new PertManualPositions.Position(210 + 160 * index++, 190));
+			for (int index = 0; index < fixture.tasks().size(); index++) {
+				NormalTask task = fixture.tasks().get(index);
+				org.junit.jupiter.api.Assertions.assertEquals(1L,
+					project.getTasks().stream().filter(candidate -> candidate == task).count(),
+					"the exact fixture task must be attached once: " + task.getName());
+				state.putPosition(task.getUniqueId(), new PertManualPositions.Position(210 + 160 * index, 190));
 			}
-			org.junit.jupiter.api.Assertions.assertEquals(3, index);
+			org.junit.jupiter.api.Assertions.assertEquals(3, state.getPositions().size(),
+				"three distinct fixture tasks must have manually placed boxes");
 			((com.microproject.ui.view.network.Network) network.getViewport().getView()).relayout();
 			project.getUndoController().clear();
 			project.markSaved();
@@ -250,17 +256,20 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		});
 	}
 
-	private static Project project() throws Exception {
+	private record NetworkFixture(Project project, List<NormalTask> tasks) { }
+
+	private static NetworkFixture networkFixture() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("usage-detail", undo), undo);
 		project.initialize(false, false);
+		List<NormalTask> tasks = new ArrayList<>();
 		for (int index = 0; index < 3; index++) {
+			// createScriptedTask already connects the task and adds it to the project's outlines.
 			NormalTask task = project.createScriptedTask();
 			task.setName("Usage task " + index);
-			project.connectTask(task);
-			project.getTaskOutlines().addToAll(task, null);
+			tasks.add(task);
 		}
-		return project;
+		return new NetworkFixture(project, List.copyOf(tasks));
 	}
 
 	private void clickCommand(Robot robot, String commandId) throws Exception {
