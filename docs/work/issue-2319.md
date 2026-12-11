@@ -20,7 +20,7 @@ Blockers: none known
 | A1 | Before begin returns; after begin waits until finish; interrupt flag preserved, tested | pass | `56247dd2d`, StartupFactoryCommandStateTest (7 tests), pre-fix failure captured |
 | A2 | GUI new-project path completes on EDT and model/view are verified | open | GUI run reaches later scenario; failed at unrelated backward-date assertion, logs/stacks retained under `modules/microproject_ui/build/reports/guiTest-artifacts/runs/NewProjectCalendarDefaultsGuiAcceptanceTest/` |
 | A3 | Startup file admission and temp cleanup existing tests pass | pass | StartupFactoryCommandStateTest (7 tests); TemporaryWorkspaceTest (13 tests); UI suite pass |
-| A4 | build and GUI acceptance pass | open | Full build fails at pre-existing core `CalendarDefaultPreferencesTest` marker assertion; GUI class has two failures; CI pending |
+| A4 | build and GUI acceptance pass | open | Full build passes when child JVM UTF-8 is set; GUI class has two failures; CI pending |
 
 ## Current slice
 
@@ -39,5 +39,5 @@ Blockers: none known
 - Pre-fix: `.\gradlew.bat :microproject_ui:test --tests "*StartupFactoryCommandStateTest" --console=plain` failed only `initializationWaitReturnsBeforeInitializationBegins`; post-fix same command passed (7 tests).
 - Post-fix: `.\gradlew.bat :microproject_ui:test --console=plain` passed; `.\gradlew.bat :microproject_application:test --tests "*TemporaryWorkspaceTest" --console=plain` passed (13 tests); inventory and `git diff --check` passed.
 - GUI: `.\gradlew.bat :microproject_ui:guiTest --tests "*NewProjectCalendarDefaultsGuiAcceptanceTest" --console=plain` failed in backward date model assertion (forward remained true) and a separate visible failed-save message assertion. Captured `edt-stall-1..4.txt` for the first case; none contains `GraphicManager.waitInitialization`. Test executor remained alive after both failures; wrapper was interrupted after artifacts were saved. No desktop contention marker was emitted.
-- Full build: `.\gradlew.bat build --console=plain` failed on core `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` (child exit lacked expected marker); unrelated to this gate.
+- Full build: `.\gradlew.bat build --console=plain` failed on core `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` because a child JVM output marker was not recognized; parent confirmed Windows child-JVM encoding mismatch as a known cause. Re-running with `$env:JDK_JAVA_OPTIONS='-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8'` passed: BUILD SUCCESSFUL in 4m32s.
 - CI: not run yet.
