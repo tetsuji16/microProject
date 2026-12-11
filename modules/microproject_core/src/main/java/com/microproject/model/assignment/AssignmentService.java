@@ -212,7 +212,7 @@ public class AssignmentService {
 		var selected = initialPlans.stream().map(OrdinaryAssignmentReplacement::source).toList();
 		var committed = new LinkedHashMap<NormalTask, List<Assignment>>();
 		Supplier<List<Assignment>> edit = () -> runOrdinaryReplacement(project, pool, selected, replacementResources,
-			eventSource, undo, committed);
+			eventSource, undo, committed, null);
 		var session = project.getCollaborationSession();
 		if (session == null) return edit.get();
 
@@ -228,14 +228,15 @@ public class AssignmentService {
 
 	private List<Assignment> runOrdinaryReplacement(Project project, ResourcePool pool, List<Assignment> selected,
 			Collection<? extends Resource> replacementResources, Object eventSource, boolean undo,
-			Map<NormalTask, List<Assignment>> committed) {
+			Map<NormalTask, List<Assignment>> committed, Consumer<Assignment> validateBeforePublication) {
 		List<Object> refresh = resourceRefreshObjects(replacementResources);
 		for (Assignment source : selected) refresh.add(source.getResource());
 		return project.runAtomicModelCommand(markApplied -> {
 			var plans = prepareOrdinaryReplacements(project, selected, replacementResources);
 			var tasks = plans.stream().map(OrdinaryAssignmentReplacement::task).toList();
 			return Task.withStagedAssignmentDirtyMarks(tasks, () -> {
-				var created = applyOrdinaryReplacements(project, pool, tasks, plans, eventSource, undo, markApplied);
+				var created = applyOrdinaryReplacements(project, pool, tasks, plans, eventSource, undo, markApplied,
+					validateBeforePublication);
 				// Exact identities, recorded after model validation but before observer publication.
 				for (Assignment assignment : created)
 					committed.computeIfAbsent((NormalTask) assignment.getTask(), ignored -> new ArrayList<>()).add(assignment);
@@ -265,7 +266,8 @@ public class AssignmentService {
 	}
 
 	private List<Assignment> applyOrdinaryReplacements(Project project, ResourcePool pool, List<NormalTask> tasks,
-			List<OrdinaryAssignmentReplacement> plans, Object eventSource, boolean undo, Runnable markApplied) {
+			List<OrdinaryAssignmentReplacement> plans, Object eventSource, boolean undo, Runnable markApplied,
+			Consumer<Assignment> validateBeforePublication) {
 		if (plans.isEmpty()) return List.of();
 		AssignmentModelState before = AssignmentModelState.capture(tasks);
 		Map<Assignment, Object> details = new LinkedHashMap<>();
@@ -309,6 +311,8 @@ public class AssignmentService {
 			}
 			project.recalculate();
 			for (var plan : plans) plan.verify();
+			// Validate the settled schedule before observers see the staged replacement.
+			if (validateBeforePublication != null && !result.isEmpty()) validateBeforePublication.accept(result.getFirst());
 		} catch (RuntimeException | Error failure) {
 			try {
 				// Generic assignment snapshots restore the graph but do not own these task switches.
@@ -352,13 +356,23 @@ public class AssignmentService {
 	 * The Team Planner caller owns the task lease and any outer Undo session.
 	 */
 	public Assignment moveAssignmentBetweenResourceRows(Assignment source, Resource replacement, Object eventSource) {
+		return moveAssignmentBetweenResourceRows(source, replacement, eventSource, null);
+	}
+
+	/**
+	 * Same as {@link #moveAssignmentBetweenResourceRows(Assignment, Resource, Object)}, and runs
+	 * {@code validateBeforePublication} on the settled destination before observers see it. A
+	 * rejection rolls the whole move back.
+	 */
+	public Assignment moveAssignmentBetweenResourceRows(Assignment source, Resource replacement, Object eventSource,
+			Consumer<Assignment> validateBeforePublication) {
 		if (!resourceMoveIsApplicable(source, replacement, true)) return source;
 		if (!canUseOrdinaryRecordedWorkWindow(source, replacement))
-			return moveAssignmentToResource(source, replacement, eventSource, null);
+			return moveAssignmentToResource(source, replacement, eventSource, validateBeforePublication);
 
 		Project project = ((NormalTask) source.getTask()).getProject();
 		var created = runOrdinaryReplacement(project, project.getResourcePool(), List.of(source),
-			List.of(replacement), eventSource, true, new LinkedHashMap<>());
+			List.of(replacement), eventSource, true, new LinkedHashMap<>(), validateBeforePublication);
 		return created.isEmpty() ? source : created.getFirst();
 	}
 
