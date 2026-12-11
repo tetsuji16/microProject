@@ -24,15 +24,12 @@
 package com.microproject.ui.app;
 
 import java.awt.GraphicsEnvironment;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.prefs.Preferences;
 import java.util.logging.FileHandler;
 import java.util.logging.Level;
@@ -71,43 +68,7 @@ public class Main {
 		// Desktop startup uses the local-document path in StartupFactory.  Keep
 		// client-side mode explicit; its default is false for server/plugin hosts.
 		Environment.setClientSide(true);
-		String[] formatedArgs;
-		if (args!=null && args.length>0){
-			ArrayList<String> nonEmptyArgs = new ArrayList<>(args.length);
-			for (int i=0;i<args.length;i++){
-				if (args[i]!=null&& args[i].length()>0) nonEmptyArgs.add(args[i]);
-			}
-			if (nonEmptyArgs.size()>0){
-				ArrayList<String> formatedList = new ArrayList<>(nonEmptyArgs.size() + 1);
-				if (nonEmptyArgs.get(0).startsWith("--")) {
-					formatedArgs = normalizeFileNameArguments(nonEmptyArgs).toArray(new String[]{});
-					startApplication(formatedArgs, launchTime);
-					return;
-				}
-				if (allExistingFiles(nonEmptyArgs)) {
-					formatedList.add("--fileNames");
-					formatedList.addAll(nonEmptyArgs);
-					formatedArgs=formatedList.toArray(new String[]{});
-					startApplication(formatedArgs, launchTime);
-					return;
-				}
-				String s1,s2;
-				for (Iterator<String> i=nonEmptyArgs.iterator();i.hasNext();){
-					s1=i.next();
-					if (i.hasNext()){
-						s2=i.next();
-					}else{
-						s2=s1;
-						s1="--fileNames";
-					}
-					formatedList.add(s1);
-					formatedList.add(s2);
-				}
-				formatedArgs=formatedList.toArray(new String[]{});
-			} else formatedArgs=args;
-		} else formatedArgs=args;
-
-		startApplication(formatedArgs, launchTime);
+		startApplication(args, launchTime);
 	}
 
 	private static void startApplication(final String[] args, long launchTime) {
@@ -150,53 +111,6 @@ public class Main {
 		}
 	}
 
-	private static boolean allExistingFiles(ArrayList<String> args) {
-		if (args == null || args.size() == 0) {
-			return false;
-		}
-		for (String fileName : args)
-			if (fileName == null || !new File(fileName).isFile()) return false;
-		return true;
-	}
-
-	/**
-	 * Windows batch launchers can pass an unquoted path with spaces as several
-	 * Java arguments.  Reassemble the documented --fileNames values at the
-	 * application boundary, using a native project-file suffix as the end of a
-	 * path.  Properly quoted arguments remain unchanged.  Include every project
-	 * format accepted by the desktop opener: an MPP supplied by Explorer is just
-	 * as likely to contain spaces as a native MPO file.
-	 */
-	static ArrayList<String> normalizeFileNameArguments(ArrayList<String> args) {
-		if (args.size() < 2 || !"--fileNames".equals(args.get(0)))
-			return args;
-		ArrayList<String> normalized = new ArrayList<>(args.size());
-		normalized.add(args.get(0));
-		StringBuilder path = new StringBuilder();
-		for (int i = 1; i < args.size(); i++) {
-			String value = args.get(i);
-			if (value.startsWith("--")) {
-				if (path.length() > 0) normalized.add(path.toString());
-				path.setLength(0);
-				normalized.add(value);
-				continue;
-			}
-			if (path.length() > 0) path.append(' ');
-			path.append(value);
-			String lower = path.toString().toLowerCase(java.util.Locale.ROOT);
-			if (isProjectFileName(lower)) {
-				normalized.add(path.toString());
-				path.setLength(0);
-			}
-		}
-		if (path.length() > 0) normalized.add(path.toString());
-		return normalized;
-	}
-
-	private static boolean isProjectFileName(String lowerCasePath) {
-		return lowerCasePath.endsWith(".mpo") || lowerCasePath.endsWith(".pod")
-			|| lowerCasePath.endsWith(".mpp") || lowerCasePath.endsWith(".xml");
-	}
 	public static int getRunNumber() {
 		return getRunNumber(Preferences.userNodeForPackage(Main.class));
 	}

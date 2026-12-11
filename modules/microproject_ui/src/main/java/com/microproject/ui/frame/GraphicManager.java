@@ -41,6 +41,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToIntFunction;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -51,14 +52,12 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.prefs.Preferences;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
 import javax.swing.Action;
@@ -94,6 +93,9 @@ import javax.swing.LookAndFeel;
 import javax.swing.JOptionPane;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
+import javax.swing.ComponentInputMap;
+import javax.swing.JLayeredPane;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
@@ -189,12 +191,14 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
+import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
@@ -241,6 +245,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
 	private final DocumentGeneration documentGeneration = new DocumentGeneration();
+	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::startQueuedProjectOpen);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -270,8 +275,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final ProjectArtifactLifecycleCoordinator projectArtifactLifecycleCoordinator = new ProjectArtifactLifecycleCoordinator();
 	private final RecentProjectStore recentProjectStore = new RecentProjectStore();
 	private Runnable afterSaveNewProject;
-	private volatile boolean quitting;
-	static final long QUIT_WAIT_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30);
 	protected Container container;
 	protected Frame frame;
 	TabbedNavigation topTabs = null;
@@ -412,6 +415,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		onDesktopOpenThread(desktopProjectOpens::close);
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
@@ -3193,11 +3197,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Gridlines of a table view: the sheet has no chart lines, so the dialog only chooses whether the sheet grid shows. */
 	/** A Gantt view keeps its own gridline state (saved in the workspace), so it is set through the view. */
 	/** A UsageDetailView (Task/Resource Usage) keeps its own gridline state (saved in the workspace), so it is set through the view. */
+	/** A ResourceView keeps its own gridline state (saved in the workspace), so it is set through the view. */
 	static void applySheetGridVisibility(BaseView sheetView, boolean visible) {
 		if (sheetView instanceof GanttView ganttView)
 			ganttView.setSpreadsheetGridVisible(visible);
 		else if (sheetView instanceof UsageDetailView usageDetailView)
 			usageDetailView.setSpreadsheetGridVisible(visible);
+		else if (sheetView instanceof ResourceView resourceView)
+			resourceView.setSpreadsheetGridVisible(visible);
 		else
 			sheetView.getSpreadSheet().setGridVisible(visible);
 	}
@@ -3252,12 +3259,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				String viewId = frame.getTopViewId();
 				boolean resourceView = ACTION_RESOURCES.equals(viewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(viewId);
 				Project owner = frame.getProject();
-				new SheetTextStylesDialog(getFrame(), owner,
+				Frame dialogOwner = getFrame();
+				Runnable barLabels = bindGanttTextStyleChooser(frame, combo -> confirmGanttTextStyle(dialogOwner, combo));
+				new SheetTextStylesDialog(dialogOwner, owner,
 					resourceView ? SheetTextStylesDialog.resourceCategories() : SheetTextStylesDialog.taskCategories(),
-					GraphicManager.this::showTextStyleChooser, () -> refreshProjectWrapGeometry(owner)).doModal();
+					barLabels, () -> refreshProjectWrapGeometry(owner)).doModal();
 				return;
 			}
-			showTextStyleChooser();
+			Frame dialogOwner = getFrame();
+			Runnable barLabels = bindGanttTextStyleChooser(getCurrentFrame(), combo -> confirmGanttTextStyle(dialogOwner, combo));
+			if (barLabels != null)
+				barLabels.run();
 		}
 	}
 
@@ -3801,7 +3813,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isActiveGanttView())
 				return;
 			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			syncGanttViewRibbonState();
 		}
 	}
 
@@ -3813,7 +3824,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isActiveGanttView())
 				return;
 			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_TASK_NAME);
-			syncGanttViewRibbonState();
 		}
 	}
 	
@@ -3959,20 +3969,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void showPreferences(String categoryId) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String previousLocale = pref.get("locale", "default");
+		String previousLocale = ConfigurationFile.getLocaleChoice();
 		PreferencesDialogBox.showDialog(getFrame(), getPreferences(), () -> applyLocaleChange(previousLocale),
 			autoRecoveryManager, categoryId);
 	}
 
 	private void applyLocaleChange(String previousLocale) {
-		Preferences pref = Preferences.userNodeForPackage(ConfigurationFile.class);
-		String currentLocale = pref.get("locale", "default");
-		if (Objects.equals(previousLocale, currentLocale)) {
+		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
-		Locale.setDefault(ConfigurationFile.getLocale(currentLocale));
-		Messages.reset();
+		getPreferences().applyLocalePreferences();
 		restartApplication();
 	}
 
@@ -4757,31 +4763,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public void closeApplication(){
 		addHistory("closeApplication");
-		quitting = true;
-//		if (true) {
-//			Frame frame=getFrame();
-//			if (frame!=null)
-//				frame.dispose();
-//			System.exit(0);
-//			return;
-//		}
-
-		Thread.ofPlatform().name("microproject-close-projects").start(() -> {
-			JobRunnable exitRunnable=new JobRunnable("Local: closeProjects"){
-				public Object run() throws Exception{
-					Frame frame=getFrame();
-					autoRecoveryManager.completeNormalShutdown();
-					if (frame!=null) frame.dispose();
-					System.exit(0);
-					return null; //return not used anyway
-				}
-			};
-
-
-			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, true, null, closeView);
-			SessionFactory.getInstance().getLocalSession().schedule(job);
-
-		});
+		performExit(QuitMode.WINDOW_CLOSE, null);
 	}
 
 	public void initLayout() {
@@ -4934,7 +4916,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * completion guard would discard every callback after the first document.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity){
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
+		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
+	}
+
+	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity, boolean explicitFileChooserOpen) {
 		// A background load reports failures through Alert, whose default parent is
 		// the last active manager.  Make this manager current before scheduling the
 		// job so repeated opens from different desktop windows cannot route the
@@ -4965,6 +4952,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setRequestedFileIdentity(requestedIdentity);
+			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
@@ -5053,6 +5041,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
 					autoRecoveryManager.discard(savedProject);
+					if (getFrameForProject(savedProject) == frame)
+						frame.refreshGanttAnnotationFromProject();
 					recentProjectStore.recordOpened(savedProject.getFileName());
 					if (saveAsRequested) {
 						frame.setId(savedProject.getUniqueId()+""); //$NON-NLS-1$
@@ -5142,47 +5132,46 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
-		if (fileNames == null || fileNames.isEmpty()) return;
-		openLocalProjectsSequentially(fileNames, 0, true);
+		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
-	/**
-	 * Opens every project supplied by desktop startup.  Startup arguments use the
-	 * same serial loader as File/Open because the local importer has a single-load
-	 * critical section.  In particular, do not open only the first command-line
-	 * project: every successfully parsed path is an independent document.
-	 */
+	/** Used by launcher arguments and drag-and-drop. */
 	void openLocalProjectsSequentially(String[] fileNames) {
-		if (fileNames == null || fileNames.length == 0)
-			return;
-		openLocalProjectsSequentially(java.util.Arrays.asList(fileNames), 0, false);
+		if (fileNames != null) queueLocalProjects(java.util.Arrays.asList(fileNames), false);
 	}
 
-	/** Opens each entry in order. Only File/Open's explicit chooser may offer sample repair. */
-	private void openLocalProjectsSequentially(List<String> fileNames, int index, boolean offerLegacyRepair) {
-		for (int current = index; current < fileNames.size(); current++) {
-			String fileName = fileNames.get(current);
-			if (fileName == null || fileName.isBlank())
-				continue;
-			OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
-			DocumentFrame existingFrame = findFrameForProjectIdentity(requestedIdentity);
-			if (existingFrame == null) {
-				final int next = current + 1;
-				Runnable advance = () -> openLocalProjectsSequentially(fileNames, next, offerLegacyRepair);
-				if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
-						new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
-							if (target == null || !loadLocalDocument(target.path(), false,
-									ignored -> advance.run(), true, target.identity()))
-								advance.run();
-						}))
-					return;
-				if (loadLocalDocument(fileName, false, ignored -> advance.run(), true, requestedIdentity))
-					return; // Only an admitted request owes us an asynchronous completion.
-				continue;
-			}
-			setCurrentFrame(existingFrame);
+	private void queueLocalProjects(List<String> fileNames, boolean offerLegacyRepair) {
+		List<String> paths = new ArrayList<>(fileNames);
+		onDesktopOpenThread(() -> desktopProjectOpens.submit(paths, offerLegacyRepair));
+	}
+
+	private static void onDesktopOpenThread(Runnable operation) {
+		if (SwingUtilities.isEventDispatchThread()) operation.run();
+		else SwingUtilities.invokeLater(operation);
+	}
+
+	boolean hasDesktopOpenRequests() {
+		return desktopProjectOpens.hasReceivedPaths();
+	}
+
+	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair, Runnable completed) {
+		if (cleanedUp) return false;
+		OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
+		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
+		if (existing != null) {
+			setCurrentFrame(existing);
+			return false; // Already open; no asynchronous work to await.
 		}
+		// Preserve the more recent explicit-chooser-only legacy sample repair route.
+		if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
+				new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
+					if (cleanedUp || target == null || !loadLocalDocument(target.path(), false,
+							ignored -> completed.run(), true, target.identity()))
+						completed.run();
+				}))
+			return true;
+		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity, offerLegacyRepair);
 	}
 
 	/**
@@ -5923,31 +5912,78 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		ganttView.setSpreadsheetGridVisible(!ganttView.isSpreadsheetGridVisible());
 	}
 
-	private void showTextStyleChooser() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
+	private record GanttAnnotationChoice(String fieldId, String label) {
+		@Override public String toString() { return label; }
+	}
+
+	private JComboBox<GanttAnnotationChoice> ganttAnnotationChooser(GanttView view) {
 		MenuManager manager = getMenuManager();
-		String[] labels = {
-			manager.getString("RibbonLabelResourceNames.text"),
-			manager.getString("RibbonLabelTaskName.text")
+		GanttAnnotationChoice[] choices = {
+			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES, manager.getString("RibbonLabelResourceNames.text")),
+			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_TASK_NAME, manager.getString("RibbonLabelTaskName.text")),
+			new GanttAnnotationChoice(Gantt.ANNOTATION_FIELD_HIDDEN, Messages.getString("Gantt.Popup.annotationHidden"))
 		};
-		JComboBox<String> combo = new JComboBox<>(labels);
-		combo.setSelectedIndex(ganttView.isTaskNameAnnotationSelected() ? 1 : 0);
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-				manager.getString("RibbonTextStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setCurrentAnnotationFieldId(combo.getSelectedIndex() == 1
-				? GanttView.ANNOTATION_FIELD_TASK_NAME
-				: GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			syncGanttViewRibbonState();
+		JComboBox<GanttAnnotationChoice> combo = new JComboBox<>(choices);
+		for (GanttAnnotationChoice choice : choices) {
+			if (choice.fieldId().equals(view.getCurrentAnnotationFieldId())) {
+				combo.setSelectedItem(choice);
+				break;
+			}
 		}
+		return combo;
+	}
+
+	private static void applyGanttAnnotationChoice(GanttView view, JComboBox<GanttAnnotationChoice> choices) {
+		if (choices.getSelectedItem() instanceof GanttAnnotationChoice choice
+				&& !Objects.equals(view.getCurrentAnnotationFieldId(), choice.fieldId()))
+			view.setCurrentAnnotationFieldId(choice.fieldId());
+	}
+
+	private int confirmGanttTextStyle(Frame owner, JComboBox<?> combo) {
+		return PopupDialogSupport.showConfirmDialog(owner, combo,
+			getMenuManager().getString("RibbonTextStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
+	}
+
+	private record GanttChartOwner(FrameManager workspace, DocumentFrame document, Project project, GanttView view) { }
+
+	private GanttChartOwner captureGanttChartOwner(DocumentFrame document) {
+		if (!isGanttView(document) || document.ganttView == null)
+			return null;
+		return new GanttChartOwner(frameManager, document, document.getProject(), document.ganttView);
+	}
+
+	private boolean ownsGanttChart(GanttChartOwner owner) {
+		return owner != null && !cleanedUp && owner.workspace() != null && owner.workspace() == frameManager
+			&& owner.workspace().isActive() && getFrameForProject(owner.project()) == owner.document()
+			&& owner.document().ganttView == owner.view() && owner.view().getGantt() != null
+			&& !getProjectFactory().hasPendingClose(owner.project());
+	}
+
+	/** Keeps the outer dialog's chart even if asynchronous opening activates another document. */
+	Runnable bindGanttTextStyleChooser(DocumentFrame document, ToIntFunction<JComboBox<?>> confirm) {
+		GanttChartOwner owner = captureGanttChartOwner(document);
+		if (!ownsGanttChart(owner))
+			return null;
+		return () -> {
+			if (!ownsGanttChart(owner))
+				return;
+			JComboBox<GanttAnnotationChoice> combo = ganttAnnotationChooser(owner.view());
+			if (confirm.applyAsInt(combo) == JOptionPane.OK_OPTION && ownsGanttChart(owner))
+				applyGanttAnnotationChoice(owner.view(), combo);
+		};
 	}
 
 	private void showLayoutChooser() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
+		Frame dialogOwner = getFrame();
+		showLayoutChooser(getCurrentFrame(), panel -> PopupDialogSupport.showConfirmDialog(dialogOwner, panel,
+			getMenuManager().getString("RibbonLayout.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION));
+	}
+
+	void showLayoutChooser(DocumentFrame document, ToIntFunction<JPanel> confirm) {
+		GanttChartOwner owner = captureGanttChartOwner(document);
+		if (!ownsGanttChart(owner))
 			return;
+		GanttView ganttView = owner.view();
 		MenuManager manager = getMenuManager();
 		int scaleCount = ganttView.getScaleCount();
 		String[] scaleLabels = DocumentStatusBar.formatScaleChoices(manager.getString("RibbonTimescale.text"),
@@ -5956,11 +5992,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		timescaleCombo.setSelectedIndex(ganttView.getScale());
 		JComboBox<String> barStyleCombo = new JComboBox<>(new String[] { "standard", "Tracking" });
 		barStyleCombo.setSelectedItem(ganttView.getCurrentBarStyleName());
-		JComboBox<String> labelCombo = new JComboBox<>(new String[] {
-			manager.getString("RibbonLabelResourceNames.text"),
-			manager.getString("RibbonLabelTaskName.text")
-		});
-		labelCombo.setSelectedIndex(ganttView.isTaskNameAnnotationSelected() ? 1 : 0);
+		JComboBox<GanttAnnotationChoice> labelCombo = ganttAnnotationChooser(ganttView);
 		JCheckBox gridlines = new JCheckBox(manager.getString("RibbonGridlines.text"), ganttView.isSpreadsheetGridVisible());
 
 		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 8));
@@ -5973,43 +6005,36 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		panel.add(labelCombo);
 		panel.add(gridlines);
 
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), panel,
-				manager.getString("RibbonLayout.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setScale(timescaleCombo.getSelectedIndex());
-			ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
-			ganttView.setCurrentAnnotationFieldId(labelCombo.getSelectedIndex() == 1
-				? GanttView.ANNOTATION_FIELD_TASK_NAME
-				: GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-			ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
-			ganttView.getGantt().repaint();
-			setZoomButtons();
-			syncGanttViewRibbonState();
-		}
+		if (confirm.applyAsInt(panel) != JOptionPane.OK_OPTION || !ownsGanttChart(owner))
+			return;
+		ganttView.setScale(timescaleCombo.getSelectedIndex());
+		ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
+		applyGanttAnnotationChoice(ganttView, labelCombo);
+		ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
+		ganttView.getGantt().repaint();
+		setZoomButtons();
+		syncGanttViewRibbonState();
 	}
 
 	private void showProgressLinesDialog() {
 		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null || getCurrentFrame() == null || getCurrentFrame().getProject() == null)
+		DocumentFrame owner = getCurrentFrame();
+		Project project = owner == null ? null : owner.getProject();
+		if (!isProgressLineTarget(project, ganttView))
 			return;
-		Project project = getCurrentFrame().getProject();
-		com.microproject.model.task.ProgressLineSettings current = project.getProgressLineSettings();
-		if (current == null)
-			current = new com.microproject.model.task.ProgressLineSettings(ganttView.isProgressLineEnabled(),
-				com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE,
-				false, 1, com.microproject.model.task.ProgressLineSettings.IntervalUnit.WEEK);
+		ProgressLineSettings current = effectiveProgressLineSettings(project, ganttView);
 		MenuManager manager = getMenuManager();
 		JCheckBox showReference = new JCheckBox(manager.getString("ProgressLines.showCurrent"), current.showCurrentLine());
 		JRadioButton statusDate = new JRadioButton(manager.getString("ProgressLines.statusDate"),
-			current.referenceDate() == com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE);
+			current.referenceDate() == ProgressLineSettings.ReferenceDate.STATUS_DATE);
 		JRadioButton currentDate = new JRadioButton(manager.getString("ProgressLines.currentDate"),
-			current.referenceDate() == com.microproject.model.task.ProgressLineSettings.ReferenceDate.CURRENT_DATE);
+			current.referenceDate() == ProgressLineSettings.ReferenceDate.CURRENT_DATE);
 		ButtonGroup referenceDates = new ButtonGroup();
 		referenceDates.add(statusDate);
 		referenceDates.add(currentDate);
 		JCheckBox showRecurring = new JCheckBox(manager.getString("ProgressLines.showRecurring"), current.showRecurringLines());
 		JSpinner interval = new JSpinner(new SpinnerNumberModel(current.recurringInterval(), 1,
-			com.microproject.model.task.ProgressLineSettings.MAX_RECURRING_INTERVAL, 1));
+			ProgressLineSettings.MAX_RECURRING_INTERVAL, 1));
 		JComboBox<String> unit = new JComboBox<>(new String[] { manager.getString("ProgressLines.day"),
 			manager.getString("ProgressLines.week"), manager.getString("ProgressLines.month") });
 		unit.setSelectedIndex(current.recurringIntervalUnit().ordinal());
@@ -6062,53 +6087,88 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		dialog.setAlwaysOnTop(false);
 		if (choice[0] != JOptionPane.OK_OPTION)
 			return;
-		var updated = new com.microproject.model.task.ProgressLineSettings(showReference.isSelected(),
+		var updated = new ProgressLineSettings(showReference.isSelected(),
 			statusDate.isSelected()
-				? com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE
-				: com.microproject.model.task.ProgressLineSettings.ReferenceDate.CURRENT_DATE,
+				? ProgressLineSettings.ReferenceDate.STATUS_DATE
+				: ProgressLineSettings.ReferenceDate.CURRENT_DATE,
 			showRecurring.isSelected(), ((Number) interval.getValue()).intValue(),
-			com.microproject.model.task.ProgressLineSettings.IntervalUnit.values()[unit.getSelectedIndex()]);
+			ProgressLineSettings.IntervalUnit.values()[unit.getSelectedIndex()]);
 		applyProgressLineSettings(project, ganttView, updated, true);
 	}
 
-	boolean applyProgressLineSettings(Project project, GanttView ganttView,
-		com.microproject.model.task.ProgressLineSettings updated, boolean postUndo) {
-		if (project == null || ganttView == null || project.isReadOnly())
+	/** The chart popup delegates to the same edit as the ribbon dialog. */
+	public boolean canChangeProgressLineVisibility(Gantt chart) {
+		return progressLineViewFor(chart) != null;
+	}
+
+	public boolean setProgressLineVisibility(Gantt chart, boolean visible) {
+		GanttView view = progressLineViewFor(chart);
+		if (view == null)
 			return false;
-		com.microproject.model.task.ProgressLineSettings previous = project.getProgressLineSettings();
-		com.microproject.model.task.ProgressLineSettings effectivePrevious = previous == null
-			? new com.microproject.model.task.ProgressLineSettings(ganttView.getGantt().isProgressLineEnabled(),
-				com.microproject.model.task.ProgressLineSettings.ReferenceDate.STATUS_DATE,
-				false, 1, com.microproject.model.task.ProgressLineSettings.IntervalUnit.WEEK)
-			: previous;
+		Project project = chart.getProject();
+		return applyProgressLineSettings(project, view,
+			effectiveProgressLineSettings(project, view).withVisibility(visible), true);
+	}
+
+	private GanttView progressLineViewFor(Gantt chart) {
+		DocumentFrame current = getCurrentFrame();
+		if (chart == null || current == null || !(current.getActiveTopView() instanceof GanttView view)
+				|| view.getGantt() != chart || !isProgressLineTarget(chart.getProject(), view))
+			return null;
+		return view;
+	}
+
+	private boolean isProgressLineTarget(Project project, GanttView view) {
+		DocumentFrame current = getCurrentFrame();
+		return project != null && !project.isReadOnly() && current != null && current.getProject() == project
+			&& view != null && current.getActiveTopView() == view && !view.isTaskSheet()
+			&& view.getGantt() != null && view.getGantt().getProject() == project;
+	}
+
+	private static ProgressLineSettings effectiveProgressLineSettings(Project project, GanttView view) {
+		ProgressLineSettings settings = project.getProgressLineSettings();
+		return settings != null ? settings : ProgressLineSettings.defaults().withVisibility(view.isProgressLineEnabled());
+	}
+
+	boolean applyProgressLineSettings(Project project, GanttView ganttView,
+		ProgressLineSettings requested, boolean postUndo) {
+		if (requested == null || !isProgressLineTarget(project, ganttView))
+			return false;
+		ProgressLineSettings previous = project.getProgressLineSettings();
+		ProgressLineSettings effectivePrevious = effectiveProgressLineSettings(project, ganttView);
+		ProgressLineSettings updated = requested.retainingVisibilityFrom(effectivePrevious);
 		if (effectivePrevious.equals(updated))
 			return false;
-		boolean previousEnabled = ganttView.getGantt().isProgressLineEnabled();
 		mutateProgressLineSettings(project, updated);
-		ganttView.getGantt().setProgressLineEnabled(updated.showCurrentLine() || updated.showRecurringLines());
-		ganttView.getGantt().repaint();
+		repaintProgressLines(project, ganttView);
 		if (postUndo && project.getUndoController() != null) {
 			project.getUndoController().getEditSupport().postEdit(new AbstractUndoableEdit() {
 				private static final long serialVersionUID = 1L;
-				private void restore(com.microproject.model.task.ProgressLineSettings settings, boolean enabled) {
+				private void restore(ProgressLineSettings settings) {
 					mutateProgressLineSettings(project, settings);
-					ganttView.getGantt().setProgressLineEnabled(enabled);
-					ganttView.getGantt().repaint();
+					repaintProgressLines(project, ganttView);
 				}
-				@Override public void undo() throws CannotUndoException { super.undo(); restore(previous, previousEnabled); }
-				@Override public void redo() throws CannotRedoException {
-					super.redo(); restore(updated, updated.showCurrentLine() || updated.showRecurringLines());
-				}
+				@Override public void undo() throws CannotUndoException { super.undo(); restore(previous); }
+				@Override public void redo() throws CannotRedoException { super.redo(); restore(updated); }
 				@Override public String getPresentationName() { return "Progress Lines"; }
 			});
 		}
-		getCurrentFrame().refreshUndoButtons();
-		syncGanttViewRibbonState();
+		DocumentFrame current = getCurrentFrame();
+		if (current != null && current.getProject() == project) {
+			current.refreshUndoButtons();
+			syncGanttViewRibbonState();
+		}
 		return true;
 	}
 
+	private static void repaintProgressLines(Project project, GanttView view) {
+		Gantt chart = view.getGantt();
+		if (chart != null && chart.getProject() == project)
+			chart.repaint();
+	}
+
 	private static void mutateProgressLineSettings(Project project,
-		com.microproject.model.task.ProgressLineSettings settings) {
+		ProgressLineSettings settings) {
 		project.runModelMutation(markApplied -> {
 			markApplied.run();
 			project.setProgressLineSettings(settings);
@@ -6481,10 +6541,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private boolean isActiveGanttView() {
-		DocumentFrame currentFrame = getCurrentFrame();
-		if (currentFrame == null || currentFrame.getProject() == null)
+		return isGanttView(getCurrentFrame());
+	}
+
+	private static boolean isGanttView(DocumentFrame frame) {
+		if (frame == null || frame.getProject() == null)
 			return false;
-		String topViewId = currentFrame.getTopViewId();
+		String topViewId = frame.getTopViewId();
 		return ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId);
 	}
 
@@ -6572,15 +6635,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.supportsSummaryTasksToggle());
 		getMenuManager().setActionEnabled(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.supportsProjectSummaryTaskToggle());
 
-		boolean resourceLabelSelected = false;
-		boolean taskLabelSelected = false;
-		if (ganttActive) {
-			GanttView ganttView = getCurrentFrame().getGanttView();
-			resourceLabelSelected = ganttView.isResourceNameAnnotationSelected();
-			taskLabelSelected = ganttView.isTaskNameAnnotationSelected();
-		}
-		getMenuManager().setActionSelected(ACTION_LABEL_RESOURCE_NAMES, resourceLabelSelected);
-		getMenuManager().setActionSelected(ACTION_LABEL_TASK_NAME, taskLabelSelected);
+		updateGanttAnnotationRibbonState(ganttActive ? getCurrentFrame().getGanttView() : null);
+		updateSaveActionAvailability(false);
 		getMenuManager().setActionSelected(ACTION_GFMT_CRITICAL_TASKS, ganttActive && getCurrentFrame().getGanttView().isCriticalTasksVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_SLACK, ganttActive && getCurrentFrame().getGanttView().isSlackVisible());
 		getMenuManager().setActionSelected(ACTION_GFMT_LATE_TASKS, ganttActive && getCurrentFrame().getGanttView().isLateTasksVisible());
@@ -6602,6 +6658,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_PURPLE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.PURPLE);
 		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_GRAY, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.GRAY);
 	}
+	/** Refreshes the visible label commands only for the active chart. */
+	public void refreshGanttAnnotationRibbonState(GanttView changed) {
+		if (changed == getActiveGanttView()) {
+			updateGanttAnnotationRibbonState(changed);
+			updateSaveActionAvailability(false);
+		}
+	}
+
+	private void updateGanttAnnotationRibbonState(GanttView view) {
+		getMenuManager().setActionSelected(ACTION_LABEL_RESOURCE_NAMES, view != null && view.isResourceNameAnnotationSelected());
+		getMenuManager().setActionSelected(ACTION_LABEL_TASK_NAME, view != null && view.isTaskNameAnnotationSelected());
+	}
+
 	public void refreshColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet changed) {
 		var view = getActiveSheetView();
 		if (view != null && view.getSpreadSheet() == changed) updateColumnWrapRibbonState(changed);
@@ -6649,10 +6718,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return object == null ? "null" : object.getClass().getSimpleName();
 	}
 
-	void refreshSaveStatus(boolean isSaving) {
+	private void updateSaveActionAvailability(boolean isSaving) {
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT, project != null && !isSaving && project.needsSaving());
+		boolean pending = project != null && !project.isReadOnly() && FileHelper.isMpoFile(project.getFileName())
+			&& project.getGanttAnnotationState().pending();
+		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT,
+			project != null && ((!isSaving && project.needsSaving()) || pending));
+	}
+
+	void refreshSaveStatus(boolean isSaving) {
+		updateSaveActionAvailability(isSaving);
 		FrameManager dm=getFrameManager();
 		if (dm!=null) dm.update(); //update project combo; it titles every window as not saving
 		setTitle(isSaving); // so the saving title of the current frame is applied last
@@ -6870,19 +6946,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), ACTION_CLEAR_FILTER, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), ACTION_NEW, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), ACTION_DELETE, null);
+		JRootPane escapeRoot = inputMap instanceof ComponentInputMap componentMap
+			&& componentMap.getComponent() instanceof JRootPane root ? root : null;
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ACTION_CANCEL_FORMAT_PAINTER,
 			new AbstractAction() {
 				private static final long serialVersionUID = 1L;
 				@Override public void actionPerformed(ActionEvent event) {
-					DocumentFrame activeFrame = getCurrentFrame();
-					if (activeFrame == null)
-						return;
-					SpreadSheet sheet = activeFrame.getActiveSpreadSheet();
-					if (sheet != null && sheet.isEditing()) {
-						sheet.getCellEditor().cancelCellEditing();
-						return;
-					}
-					activeFrame.cancelFormatPainter();
+					if (event.getSource() == escapeRoot)
+						cancelDocumentOperation(escapeRoot);
 				}
 			});
 		putShortcut(inputMap, actionMap,
@@ -7019,6 +7090,96 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} catch (HeadlessException e) {
 			return InputEvent.CTRL_DOWN_MASK;
 		}
+	}
+
+	/**
+	 * Document fallback only: menus, overlays and dialogs retain their own
+	 * Escape routes. An open sheet editor takes precedence over chart tools.
+	 * A delayed/detached root must not act
+	 * on whichever project happens to be active in another native window.
+	 */
+	private void cancelDocumentOperation(JRootPane root) {
+		var workspace = frameManager;
+		if (root == null || cleanedUp || workspace == null || !workspace.isActive())
+			return;
+		if (!(workspace.getActiveFrame() instanceof DocumentFrame document) || document.getGraphicManager() != this
+				|| getFrameForProject(document.getProject()) != document || frameManager != workspace
+				|| SwingUtilities.getRootPane(document) != root)
+			return;
+		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		if (!GraphicsEnvironment.isHeadless()) {
+			Window owner = SwingUtilities.getWindowAncestor(root);
+			if (owner == null || !root.isShowing() || keyboard.getFocusedWindow() != owner)
+				return;
+		}
+		Component focus = keyboard.getFocusOwner();
+		if (focus != null && SwingUtilities.getRootPane(focus) != root)
+			return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0)
+			return;
+		// File Backstage is a modal-layer component, not a separate Swing Window.
+		for (Component overlay : root.getLayeredPane().getComponentsInLayer(JLayeredPane.MODAL_LAYER.intValue())) {
+			if (overlay.isVisible())
+				return;
+		}
+
+		if (cancelDocumentSheetEditor(document, root, focus))
+			return;
+		if (document.getActiveTopView() instanceof GanttView view && !view.isTaskSheet()
+				&& view.getRightScrollPane() != null && view.getRightScrollPane().isVisible()) {
+			Gantt chart = view.getGantt();
+			if (chart != null && chart.isVisible() && chart.getProject() == document.getProject()
+					&& SwingUtilities.getRootPane(chart) == root
+					&& (GraphicsEnvironment.isHeadless() || chart.isShowing())
+					&& chart.getInteractor() != null && chart.getInteractor().isSplitMode()) {
+				chart.getInteractor().cancelSplitMode();
+				return;
+			}
+		}
+		document.cancelFormatPainter();
+	}
+
+	private static boolean cancelDocumentSheetEditor(DocumentFrame document, JRootPane root, Component focus) {
+		CommonSpreadSheet sheet = null;
+		for (Component component = focus; component != null && component != document; component = component.getParent()) {
+			if (component instanceof CommonSpreadSheet focused) {
+				sheet = focused;
+				break;
+			}
+		}
+		// Preserve the existing sheet fallback from the Ribbon. If focus belongs
+		// to another table, do not use that table to cancel an unrelated editor.
+		if (sheet == null && (focus == null || focus instanceof AbstractButton
+				|| !SwingUtilities.isDescendingFrom(focus, document)))
+			sheet = document.getActiveSpreadSheet();
+		else if (sheet != null) {
+			Component editor = sheet.getEditorComponent();
+			if (focus != sheet && (editor == null || !SwingUtilities.isDescendingFrom(focus, editor)))
+				return false;
+		}
+		if (sheet == null || !(isDocumentViewSheet(document.getActiveTopView(), sheet)
+				|| isDocumentViewSheet(document.getActiveBottomView(), sheet)) || !sheet.isEditing())
+			return false;
+		Component editorComponent = sheet.getEditorComponent();
+		var editor = sheet.getCellEditor();
+		if (editor == null || editorComponent == null || !SwingUtilities.isDescendingFrom(editorComponent, sheet)
+				|| !isVisibleThroughRoot(editorComponent, root))
+			return false;
+		editor.cancelCellEditing();
+		return true;
+	}
+
+	private static boolean isDocumentViewSheet(BaseView view, CommonSpreadSheet sheet) {
+		return view instanceof Component pane && SwingUtilities.isDescendingFrom(sheet, pane)
+			&& (view.getSpreadSheet() == sheet || view instanceof UsageDetailView usage && usage.getTimeSpreadSheet() == sheet);
+	}
+
+	private static boolean isVisibleThroughRoot(Component child, JRootPane root) {
+		for (Component component = child; component != null; component = component.getParent()) {
+			if (!component.isVisible()) return false;
+			if (component instanceof JRootPane) return component == root;
+		}
+		return false;
 	}
 
 	private void putShortcut(InputMap inputMap, ActionMap actionMap, KeyStroke key, String actionConstant, Action action) {
@@ -7254,6 +7415,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			WorkspaceTransferStore.clear();
 			initProject();
 		}
+		// Embedded hosts that build a view without the launcher gate are ready here.
+		if (!startupInitializationInProgress) onDesktopOpenThread(desktopProjectOpens::ready);
 //        container.invalidate();
  	}
 
@@ -7310,8 +7473,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private volatile boolean initialized=false;
+	private boolean startupInitializationInProgress;
 	private final Object initializationMonitor=new Object();
 	public void beginInitialization(){
+		startupInitializationInProgress = true;
 		showWaitCursor(true);
 		initialized=false;
 	}
@@ -7328,10 +7493,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocusInWindow();
 		}
 		initialized=true;
+		startupInitializationInProgress = false;
 		synchronized (initializationMonitor) {
 			initializationMonitor.notifyAll();
 		}
 		showWaitCursor(false);
+		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
 		synchronized (initializationMonitor) {
@@ -7429,139 +7596,176 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 
 			if (desktop.isSupported(Desktop.Action.APP_OPEN_FILE)) {
-				desktop.setOpenFileHandler(new OpenFilesHandler() {
-					@Override
-					public void openFiles(OpenFilesEvent e){
-						if (e.getFiles()!=null && !e.getFiles().isEmpty()) {
-							openFile(e.getFiles().getFirst().getPath());
+				desktop.setOpenFileHandler(event -> openDesktopFiles(event.getFiles()));
+			}
+
+		}
+	}
+
+	void openDesktopFiles(List<File> files) {
+		if (files != null) queueLocalProjects(files.stream().map(File::getPath).toList(), false);
+	}
+
+	public void openFile(String fileName) {
+		if (fileName != null) queueLocalProjects(List.of(fileName), false);
+	}
+
+	public boolean quitApplication() throws Exception {
+		return performExit(QuitMode.MACOS_QUIT_BLOCKING, null);
+	}
+
+	enum QuitMode { WINDOW_CLOSE, MACOS_QUIT_BLOCKING, MACOS_QUIT_ASYNC }
+
+	/** All managers sharing a portfolio share one in-flight exit. Only the EDT accesses this table. */
+	private static final Map<ProjectFactory, QuitAttempt> ACTIVE_EXITS = new IdentityHashMap<>();
+
+	private static final class QuitAttempt {
+		private final QuitMode mode;
+		private final QuitResponse response;
+		private final AtomicBoolean unclaimed = new AtomicBoolean(true);
+		private final AtomicBoolean finishing = new AtomicBoolean();
+		private final CompletableFuture<Boolean> result = new CompletableFuture<>();
+
+		private QuitAttempt(QuitMode mode, QuitResponse response) {
+			this.mode = mode;
+			this.response = response;
+		}
+
+		private boolean awaitResult() {
+			boolean interrupted = false;
+			try {
+				for (;;) {
+					try {
+						return result.get();
+					} catch (InterruptedException failure) {
+						interrupted = true;
+						// Only a request that has not started can be abandoned. An admitted
+						// writer can still finish; do not report cancellation while it runs.
+						if (unclaimed.compareAndSet(true, false)) {
+							result.complete(false);
+							return false;
 						}
+					} catch (ExecutionException unexpected) {
+						throw new IllegalStateException("Could not observe the exit result", unexpected);
 					}
-				});
-			}
-
-		}
-    }
-
-    protected String lastFileName;
-    public void openFile(String fileName){
-    	lastFileName=fileName;
-		if (fileName!=null&&initialized) loadLocalDocument(fileName,false);
-    }
-
-	public String getLastFileName() {
-		return lastFileName;
-	}
-
-	public boolean quitApplication() throws Exception{
-		if (SwingUtilities.isEventDispatchThread()) {
-			throw new IllegalStateException("quitApplication must not wait on the EDT");
-		}
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-		QuitOperation operation = operationReference.get();
-		if (operation == null)
-			throw new IllegalStateException("Quit operation was not prepared");
-		SessionFactory.getInstance().getLocalSession().schedule(operation.job());
-		try {
-			if (!QuitCompletionAwaiter.await(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS)) {
-				logger.warning("Timed out while waiting for projects to close");
-				return false;
-			}
-		} catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			logger.log(Level.FINE, "Interrupted while waiting for projects to close", ex);
-			return false;
-		}
-		if (operation.closeStatus()[0]){
-			autoRecoveryManager.completeNormalShutdown();
-			Frame frame=getFrame();
-			if (frame!=null) frame.dispose();
-			//System.exit(0);
-			return true;
-		}
-		return false;
-	}
-
-	/** Captures the close job on the caller's UI/model context without waiting. */
-	private QuitOperation prepareQuitOperation() {
-		quitting = true;
-		final Object monitor = new Object();
-		final boolean[] completed = new boolean[]{false};
-
-		JobRunnable exitRunnable=new JobRunnable("Local: closeProjects"){
-			public Object run() throws Exception{
-				synchronized (monitor) {
-					completed[0]=true;
-					monitor.notifyAll();
 				}
-    	    	return null;
+			} finally {
+				if (interrupted) Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	boolean performExit(QuitMode mode, QuitResponse response) {
+		Objects.requireNonNull(mode, "mode");
+		if (mode == QuitMode.MACOS_QUIT_ASYNC) Objects.requireNonNull(response, "response");
+		boolean edt = SwingUtilities.isEventDispatchThread();
+		if (mode == QuitMode.MACOS_QUIT_BLOCKING && edt)
+			throw new IllegalStateException("quitApplication must not wait on the EDT");
+
+		var attempt = new QuitAttempt(mode, response);
+		if (edt) startQuitAttempt(attempt);
+		else SwingUtilities.invokeLater(() -> startQuitAttempt(attempt));
+		return mode == QuitMode.MACOS_QUIT_BLOCKING ? attempt.awaitResult() : attempt.result.getNow(true);
+	}
+
+	private void startQuitAttempt(QuitAttempt attempt) {
+		if (!attempt.unclaimed.compareAndSet(true, false)) return;
+		QuitAttempt owner = ACTIVE_EXITS.get(projectFactory);
+		if (owner != null || cleanedUp) {
+			// Deliver at most one response for an OS token already attached to the owner.
+			try {
+				if (attempt.response != null && (owner == null || owner.response != attempt.response))
+					attempt.response.cancelQuit();
+			} finally {
+				attempt.result.complete(false);
+			}
+			return;
+		}
+		ACTIVE_EXITS.put(projectFactory, attempt); // Before any reentrant EDT modal prompt.
+		try {
+			Job operation = prepareQuitOperation(attempt);
+			if (!operation.getJobQueue().trySchedule(operation))
+				finishQuitAttempt(attempt, false);
+		} catch (RuntimeException ex) {
+			logger.log(Level.WARNING, "Could not start application quit", ex);
+			finishQuitAttempt(attempt, false);
+		}
+	}
+
+	private Job prepareQuitOperation(QuitAttempt attempt) {
+		var reachedExitFence = new AtomicBoolean();
+		var completion = new JobRunnable("Local: closeProjects") {
+			@Override public Object run() {
+				reachedExitFence.set(true);
+				return null;
 			}
 		};
-		final boolean[] closeStatus=new boolean[]{false};
-		final Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, false, closeStatus, closeView);
-		// Failure or a late edit skips the exit runnable. Wake the desktop quit
-		// waiter immediately, rather than waiting for its no-response timeout.
-		job.addCompletionRunnable(() -> {
-			synchronized (monitor) {
-				if (!completed[0]) {
-					closeStatus[0] = false;
-					completed[0] = true;
-					monitor.notifyAll();
-				}
+		final boolean[] closeStatus = {false};
+		Job job = projectFactory.getPortfolio().getRemoveAllProjectsJob(completion, false, closeStatus, closeView);
+		// The final runnable confirms the portfolio/workspace fence. Consume the
+		// actual terminal callback, not a timeout or an unadmitted queue request.
+		job.addCompletionRunnable(() -> finishQuitAttempt(attempt,
+			reachedExitFence.get() && closeStatus[0] && !job.isCanceled() && job.getFailureException() == null));
+		return job;
+	}
+
+	private void finishQuitAttempt(QuitAttempt attempt, boolean success) {
+		if (!attempt.finishing.compareAndSet(false, true)) return;
+		if (!success) {
+			finishQuitOnEdt(attempt, false);
+			return;
+		}
+		Thread.ofPlatform().daemon(true).name("microproject-exit-recovery").start(() -> {
+			boolean recoveryFinished = false;
+			try {
+				finalizeRecoveryForExit();
+				recoveryFinished = true;
+			} catch (RuntimeException failure) {
+				logger.log(Level.WARNING, "Could not finish application recovery cleanup", failure);
+			} finally {
+				finishQuitOnEdt(attempt, recoveryFinished);
 			}
 		});
-		return new QuitOperation(monitor, () -> completed[0], closeStatus, job);
 	}
 
-	/**
-	 * Starts the desktop quit handshake without blocking the thread supplied by
-	 * AWT.  Save prompts are created on the EDT; queue completion is observed by
-	 * a daemon worker and the response is returned on the EDT afterwards.
-	 */
+	private void finishQuitOnEdt(QuitAttempt attempt, boolean success) {
+		Runnable finish = () -> {
+			boolean disposed = false;
+			try {
+				if (success) disposeFrame();
+				if (attempt.mode == QuitMode.MACOS_QUIT_ASYNC) {
+					if (success) attempt.response.performQuit();
+					else attempt.response.cancelQuit();
+				} else if (success && attempt.mode == QuitMode.WINDOW_CLOSE) {
+					terminateProcess();
+				}
+				disposed = success;
+			} finally {
+				ACTIVE_EXITS.remove(projectFactory, attempt);
+				attempt.result.complete(disposed);
+			}
+		};
+		if (SwingUtilities.isEventDispatchThread()) finish.run();
+		else SwingUtilities.invokeLater(finish);
+	}
+
+	/** Clears recovery state on the exit worker; overridable by lifecycle tests. */
+	void finalizeRecoveryForExit() {
+		autoRecoveryManager.completeNormalShutdown();
+	}
+
+	private void disposeFrame() {
+		Frame frame = getFrame();
+		if (frame != null) frame.dispose();
+	}
+
+	/** Ends the process after a successful window close; overridable by lifecycle tests. */
+	void terminateProcess() {
+		System.exit(0);
+	}
+
 	private void requestQuit(QuitResponse response) {
-		if (response == null)
-			return;
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		try {
-			SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-			QuitOperation operation = operationReference.get();
-			if (operation == null)
-				throw new IllegalStateException("Quit operation was not prepared");
-			SwingUiDispatcher.runAndWait(() -> SessionFactory.getInstance().getLocalSession().schedule(operation.job()));
-			QuitCompletionAwaiter.awaitAsync(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS,
-					completed -> {
-						if (completed && operation.closeStatus()[0]) {
-							// Recovery cleanup is filesystem I/O; keep it on the waiter
-							// before handing the final AWT response back to the EDT.
-							autoRecoveryManager.completeNormalShutdown();
-						}
-						SwingUtilities.invokeLater(() -> {
-							if (completed && operation.closeStatus()[0]) {
-								Frame frame = getFrame();
-								if (frame != null) frame.dispose();
-								response.performQuit();
-							} else {
-								response.cancelQuit();
-							}
-						});
-					});
-		} catch (Exception ex) {
-			logger.log(Level.WARNING, "Could not start application quit", ex);
-			Runnable cancel = response::cancelQuit;
-			if (SwingUtilities.isEventDispatchThread())
-				cancel.run();
-			else
-				SwingUtilities.invokeLater(cancel);
-		}
-	}
-
-	private record QuitOperation(Object monitor, BooleanSupplier completed, boolean[] closeStatus, Job job) {
-		private QuitOperation {
-			Objects.requireNonNull(monitor, "monitor");
-			Objects.requireNonNull(completed, "completed");
-			Objects.requireNonNull(closeStatus, "closeStatus");
-			Objects.requireNonNull(job, "job");
-		}
+		if (response != null) performExit(QuitMode.MACOS_QUIT_ASYNC, response);
 	}
 
 	public static Project getProject() {

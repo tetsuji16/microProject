@@ -25,14 +25,18 @@ package com.microproject.ui.view.pert;
 
 import static com.microproject.ui.view.graph.GestureState.*;
 import java.awt.geom.GeneralPath;
+import java.util.List;
 
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.network.NetworkInteractor;
 import com.microproject.association.InvalidAssociationException;
-import com.microproject.model.dependency.DependencyService;
-import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.task.Task;
+import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.util.Alert;
 
@@ -62,16 +66,7 @@ public class PertInteractor extends NetworkInteractor {
     	if (selected==null) return false;
     	switch (state) {
 		case LINK_CREATION:
-			try {
-					if (sourceNode!=null&&destinationNode!=null&&
-							sourceNode.getNode().getImpl() instanceof HasDependencies &&
-							destinationNode.getNode().getImpl() instanceof HasDependencies){
-						DependencyService.getInstance().newDependency((HasDependencies)sourceNode.getNode().getImpl(),(HasDependencies)destinationNode.getNode().getImpl(),DependencyType.Kind.FS,0,this);
-					}
-				} catch (InvalidAssociationException e) {
-					Alert.error(e.getMessage());
-				}
-			return true;
+			return createDependencyLink();
 		case LINK_SELECTION:
 			showDependencyPropertiesDialog((GraphicDependency)selected);
 			return true;
@@ -79,6 +74,39 @@ public class PertInteractor extends NetworkInteractor {
     	}
     	return false;
     }
+
+	private boolean createDependencyLink() {
+		List<Long> endpointTaskIds = List.of();
+		TaskCommandResult result;
+		InvalidAssociationException refusal = null;
+		if (sourceNode == null || destinationNode == null || sourceNode == destinationNode
+				|| sourceNode.getNode() == null || destinationNode.getNode() == null
+				|| !(sourceNode.getNode().getImpl() instanceof Task predecessor)
+				|| !(destinationNode.getNode().getImpl() instanceof Task successor)) {
+			result = new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "dependency-endpoint-unavailable");
+		} else {
+			endpointTaskIds = List.of(predecessor.getUniqueId(), successor.getUniqueId());
+			try {
+				result = TaskCommandGateway.createExplicitDependency(getGraph().getCache(), sourceNode, destinationNode, this, getGraph());
+			} catch (InvalidAssociationException failure) {
+				result = new TaskCommandResult(TaskCommandResult.Status.REJECTED, failure.getMessage());
+				refusal = failure;
+			}
+		}
+		RibbonCommandResult.Status status = switch (result.status()) {
+		case CHANGED -> RibbonCommandResult.Status.CHANGED;
+		case NO_CHANGE -> RibbonCommandResult.Status.NO_CHANGE;
+		default -> RibbonCommandResult.Status.REJECTED;
+		};
+		GraphicManager manager = GraphicManager.getInstance(getGraph());
+		if (manager != null)
+			manager.recordUserCommandOutcome(new RibbonCommandResult("pert.dependency.create", status, result.reason(),
+				endpointTaskIds, status == RibbonCommandResult.Status.CHANGED ? endpointTaskIds : List.of(), ""));
+		// An alert may enter a nested EDT event loop. Publish the refused command first.
+		if (refusal != null)
+			Alert.error(refusal.getMessage());
+		return status == RibbonCommandResult.Status.CHANGED || status == RibbonCommandResult.Status.NO_CHANGE;
+	}
 
 }
 

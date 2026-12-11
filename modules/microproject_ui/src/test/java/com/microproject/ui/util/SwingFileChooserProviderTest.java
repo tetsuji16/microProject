@@ -45,6 +45,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.formdev.flatlaf.util.SystemFileChooser;
 import com.formdev.flatlaf.util.SystemFileChooser.FileNameExtensionFilter;
+import com.microproject.session.FileHelper;
+import com.microproject.ui.frame.ApplicationStartupFactory;
 import com.microproject.util.UiServices;
 
 class SwingFileChooserProviderTest {
@@ -394,6 +396,36 @@ class SwingFileChooserProviderTest {
 		chooser.setFileFilter(chooser.getAcceptAllFileFilter());
 		provider.selectOpenFileFilter(chooser);
 		assertTrue(chooser.getFileFilter().getDescription().contains("*.mpo"));
+	}
+
+	@Test
+	void eachOrdinaryOpenFormatMatchesTheActualChooserSelectionBoundary() {
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		provider.configureFileChooser(chooser, false);
+		var filters = java.util.Arrays.stream(chooser.getChoosableFileFilters())
+			.filter(FileNameExtensionFilter.class::isInstance)
+			.map(FileNameExtensionFilter.class::cast).toList();
+		var advertised = List.of("mpo", "pod", "xml", "xlsx", "planner", "mpp", "mpx");
+		var aggregate = filters.stream()
+			.filter(filter -> filter.getExtensions().length == advertised.size()).findFirst().orElseThrow();
+		assertEquals(advertised, List.of(aggregate.getExtensions()));
+		assertEquals(java.util.Set.copyOf(advertised), filters.stream()
+			.flatMap(filter -> java.util.Arrays.stream(filter.getExtensions()))
+			.collect(java.util.stream.Collectors.toSet()));
+		for (String extension : advertised) {
+			File one = new File("C:\\workspace\\First plan." + extension);
+			File two = new File("C:\\workspace\\Second plan." + extension);
+			assertTrue(FileHelper.isFileNameAllowed(one.toString(), false));
+			chooser.approveBatch(null, one, two);
+			var selected = provider.chooseFileNames(false, null, null);
+			assertEquals(List.of(one.toString(), two.toString()), selected);
+			assertEquals(selected, ApplicationStartupFactory.extractOpts(new String[] {
+				"--font", "Monospaced", "--fileNames", "C:\\workspace\\First", "plan." + extension,
+				"C:\\workspace\\Second", "plan." + extension, "--other", "kept" }).get("fileNames"));
+			assertEquals(selected, ApplicationStartupFactory.extractOpts(new String[] {
+				"--fileNames", one.toString(), two.toString(), "--font", "Monospaced" }).get("fileNames"));
+		}
 	}
 
 	@Test

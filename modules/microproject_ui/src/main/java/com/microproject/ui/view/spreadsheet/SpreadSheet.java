@@ -96,6 +96,8 @@ import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferHand
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable;
 import com.microproject.ui.view.spreadsheet.common.transfer.PastedRows;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
+import com.microproject.ui.view.model.event.CompositeCacheEvent;
+import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
 import com.microproject.ui.view.spreadsheet.command.TaskPasteIntent;
@@ -2020,6 +2022,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		tableMouseHandlerInstalled = true;
 	}
 
+	private transient TaskCommandGateway.DependencyCellEdit activeDependencyCellEdit;
+
 	@Override
 	public boolean editCellAt(int row, int column, java.util.EventObject event) {
 		// MSP opens Task Information for a double-click anywhere in a task row.
@@ -2028,7 +2032,52 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (isTaskTable() && event instanceof MouseEvent mouse
 				&& mouse.getID() == MouseEvent.MOUSE_PRESSED && mouse.getClickCount() >= 2)
 			return false;
-		return super.editCellAt(row, column, event);
+		boolean started = super.editCellAt(row, column, event);
+		if (started) {
+			activeDependencyCellEdit = isTaskTable() && getEditingRow() >= 0 && getEditingColumn() > 0
+				? TaskCommandGateway.captureDependencyCellEdit(getSpreadSheetModel(),
+					convertRowIndexToModel(getEditingRow()), convertColumnIndexToModel(getEditingColumn()))
+				: null;
+		}
+		return started;
+	}
+
+	@Override
+	public void editingStopped(javax.swing.event.ChangeEvent event) {
+		var capture = activeDependencyCellEdit;
+		if (capture == null) {
+			super.editingStopped(event);
+			return;
+		}
+		var model = getSpreadSheetModel();
+		var editor = getCellEditor();
+		Object source = event == null ? null : event.getSource();
+		boolean fromCurrentEditor = editor != null && (source == editor
+			|| (editor instanceof SpreadSheetCellEditorAdapter adapter && source == adapter.getDelegate()));
+		// JTable ignores the event source and writes the current widget's value. A late
+		// notification from an old editor must not trigger that write without its capture.
+		if (model == null || !fromCurrentEditor)
+			return;
+		activeDependencyCellEdit = null;
+		model.withDependencyCellCommit(capture, () -> super.editingStopped(event));
+	}
+
+	@Override
+	public void removeEditor() {
+		activeDependencyCellEdit = null;
+		super.removeEditor();
+	}
+
+	@Override
+	public void graphicNodesCompositeEvent(CompositeCacheEvent event) {
+		var capture = activeDependencyCellEdit;
+		int row = getEditingRow(), column = getEditingColumn();
+		super.graphicNodesCompositeEvent(event);
+		// Model refresh may cancel/recreate the Swing widget at the same coordinates.
+		// It is not a fresh user edit and must not rebase an existing dependency draft,
+		// including when the refreshed coordinates now point at a different task.
+		if (capture != null && isEditing() && getEditingRow() == row && getEditingColumn() == column)
+			activeDependencyCellEdit = capture;
 	}
 
 	/**
@@ -2962,16 +3011,21 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 		public void execute() {
 			finishCurrentOperations();
-			List l = getSelectedDeletableRows();
+			List<Node> l = getSelectedDeletableRows();
 			if (l.isEmpty())
 				return;
 			if (!CollaborationHelper.tryLockNodes(null, l, SpreadSheet.this, "delete"))
 				return;
-			if (!GeneralOption.getInstance().isConfirmDeletes() || Alert.okCancel(Messages.getString("Message.confirmDeleteRows"))) {
-				getCache().deleteNodes(l);
-			}
+			Runnable deletion = captureConfirmedRowDeletion(l);
+			if (!GeneralOption.getInstance().isConfirmDeletes() || Alert.okCancel(Messages.getString("Message.confirmDeleteRows")))
+				deletion.run();
 		}
 	};
+
+	/** Lets a collection-backed table retain exact rows across the shared confirmation action. */
+	protected Runnable captureConfirmedRowDeletion(List<Node> rows) {
+		return () -> getCache().deleteNodes(rows);
+	}
 
 	@Override
 	public boolean isNodeDeletable(Node node) {

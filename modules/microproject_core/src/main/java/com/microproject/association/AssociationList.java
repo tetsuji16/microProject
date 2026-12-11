@@ -118,14 +118,14 @@ public class AssociationList implements List<Association> {
         	association.replace(object,leftObject);
         }
     }
-	public AssociationList setAssociations(String associations, AssociationFormat associationFormat) throws FieldParseException {
+	/** Parses and validates using the same rules as an association edit, without changing any model lists. */
+	public static AssociationList parseValidatedAssociations(String associations, AssociationFormat associationFormat) throws FieldParseException {
 		AssociationListFormat format = AssociationListFormat.getInstance(associationFormat);
 		AssociationList result = (AssociationList)format.parseObject(associations,new ParsePosition(0));
 		if (result == null) {
 			logger.warning(associationFormat.getParameters().getError());
 			throw new FieldParseException(associationFormat.getParameters().getError());
 		}
-		LinkedList<Association> oldList = list;
 		LinkedList<Association> newList = result.list; 
 		
 		// validate each element in new list
@@ -150,6 +150,16 @@ public class AssociationList implements List<Association> {
         	}
         }		
 		
+		return result;
+	}
+
+	public AssociationList setAssociations(String associations, AssociationFormat associationFormat) throws FieldParseException {
+		AssociationList result = parseValidatedAssociations(associations, associationFormat);
+		LinkedList<Association> oldList = list;
+		LinkedList<Association> newList = result.list;
+		Iterator<Association> i;
+		Association association;
+
 		// At this point, the newList is valid, so now merge
         
 		

@@ -353,7 +353,7 @@ class AssignmentDialogGuiAcceptanceTest {
 		if (!requireAutomaticFocus) {
 			// Simulate the ordinary user clicking back into the still-open resource table
 			// on hosts that do not automatically activate the owner after a modal closes.
-			click(robot, cellBounds(assignmentSheet, rowForResource(assignmentSheet, replacement), nameColumn(assignmentSheet)));
+			click(robot, awaitUpdatedResourceCell(assignmentDialog, replacement));
 		}
 		try {
 			GuiAcceptanceSupport.await(() -> hasKeyboardFocusWithin(assignmentDialog),
@@ -673,6 +673,33 @@ class AssignmentDialogGuiAcceptanceTest {
 				return row;
 		}
 		throw new AssertionError("Resource is absent from the assignment spreadsheet");
+	}
+
+	/** Reads the post-Replace view and its physical bounds in the same EDT turn. */
+	private static Rectangle awaitUpdatedResourceCell(AssignmentDialog dialog, Resource resource) throws Exception {
+		Rectangle[] bounds = new Rectangle[1];
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.util.SwingUiDispatcher.callAndWait(() -> {
+			SpreadSheet sheet = dialog.spreadSheetPane.getSpreadSheet();
+			if (!sheet.isShowing()) return false;
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				var visible = model.getNode(sheet.convertRowIndexToModel(row));
+				if (visible == null || visible.getNode() == null
+						|| !(visible.getNode().getImpl() instanceof AssignmentEntry entry)
+						|| entry.getResource() != resource) continue;
+				int column = nameColumn(sheet);
+				sheet.scrollRectToVisible(sheet.getCellRect(row, column, true));
+				Rectangle cell = sheet.getCellRect(row, column, true);
+				if (cell.isEmpty() || !sheet.getVisibleRect().contains(cell.getCenterX(), cell.getCenterY()))
+					return false;
+				Point origin = sheet.getLocationOnScreen();
+				cell.translate(origin.x, origin.y);
+				bounds[0] = cell;
+				return true;
+			}
+			return false;
+		}), "the refreshed Assign Resources table did not show the replacement resource");
+		return bounds[0];
 	}
 
 	private static int nameColumn(SpreadSheet sheet) {

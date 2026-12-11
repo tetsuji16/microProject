@@ -28,6 +28,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class FileHelper {
@@ -37,6 +39,20 @@ public class FileHelper {
 	public static final int POD_FILE_TYPE=1;
 	public static final int MPO_FILE_TYPE=2;
 	public static final int MSP_FILE_TYPE=101;
+	private static final List<String> INTERCHANGE_OPEN_EXTENSIONS = List.of("xml", "xlsx", "planner", "mpp", "mpx");
+	private static final List<String> PROJECT_OPEN_EXTENSIONS = projectOpenFormats();
+
+	private static List<String> projectOpenFormats() {
+		List<String> extensions = new ArrayList<>(List.of(MPO_FILE_EXTENSION, POD_FILE_EXTENSION));
+		extensions.addAll(INTERCHANGE_OPEN_EXTENSIONS);
+		return List.copyOf(extensions);
+	}
+
+	/** Extensions advertised by the ordinary desktop Open chooser and accepted by the local loader. */
+	public static List<String> projectOpenExtensions() {
+		return PROJECT_OPEN_EXTENSIONS;
+	}
+
 
 	/** Identity observed inside the actual native archive transaction. */
 	public record NativeArchiveStamp(Path path, Object fileKey, FileTime modified, long size) {
@@ -83,18 +99,14 @@ public class FileHelper {
 	}
 
 	public static boolean isMicrosoftProjectFile(String fileName) {
-		return hasExtension(fileName, "xml")
-			|| hasExtension(fileName, "xlsx")
-			|| hasExtension(fileName, "mpp")
-			|| hasExtension(fileName, "mpx")
-			|| hasExtension(fileName, "planner");
+		return INTERCHANGE_OPEN_EXTENSIONS.stream().anyMatch(extension -> hasExtension(fileName, extension));
 	}
 
     public static boolean isFileNameAllowed(String fileName,boolean save) {
     	if (save) {
 			return isMpoFile(fileName) || hasExtension(fileName, "xml") || hasExtension(fileName, "xlsx");
 		}
-		return isMicrosoftProjectFile(fileName) || isNativeFile(fileName);
+		return PROJECT_OPEN_EXTENSIONS.stream().anyMatch(extension -> hasExtension(fileName, extension));
 	}
 
 	/** Returns whether saving to this file name is a data export that must not rename the document. */

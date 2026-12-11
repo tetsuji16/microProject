@@ -1817,6 +1817,10 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
+	void refreshGanttAnnotationFromProject() {
+		if (ganttView != null) ganttView.refreshAnnotationFromProject();
+	}
+
 	public GanttView getGanttView() {
 		if (ganttView == null) {
 			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());
@@ -1919,6 +1923,7 @@ public class DocumentFrame extends NamedFrame implements
 		if (resourceView == null) {
 			resourceView = new ResourceView(getResourceNodeModelCache(),
 					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
+			resourceView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
 			restoreWorkspaceFor(resourceView);
 			resourceView.getSpreadSheet().bindCellWrap(project,
 					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
@@ -2192,6 +2197,12 @@ public class DocumentFrame extends NamedFrame implements
 		CommonSpreadSheet ss = getTopSpreadSheet();
 		if (ss != null)
 			ss.removeSelectionNodeListener(this);
+		// A retained toolbar focus may not cause the Gantt interactor's
+		// focus listener to run when a different top view (such as Timeline)
+		// replaces the chart. Do not retire the shared Gantt/Tracking view.
+		if (activeTopView != view && activeTopView instanceof GanttView previous
+				&& previous.getGantt() != null && previous.getGantt().getInteractor() != null)
+			previous.getGantt().getInteractor().cancelSplitMode();
 		deactivateTopView();
 		activeTopView = view;
 		mainView.setTop((Component)view);
@@ -2907,8 +2918,7 @@ public class DocumentFrame extends NamedFrame implements
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
 				refreshTaskDiagnostics();
-				if (ganttView != null)
-					ganttView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
+				// Row lines are only the initial state of a sheet; an open view keeps the state the user chose.
 				if (ganttView != null)
 					ganttView.getGantt().setDefaultMilestoneShape(getGraphicManager().getPreferences().getDefaultMilestoneShape());
 			//}

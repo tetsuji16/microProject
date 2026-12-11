@@ -15,6 +15,7 @@ import com.microproject.port.PortDiagnostic;
 import com.microproject.port.PortRegistry;
 import com.microproject.port.PortResult;
 import com.microproject.session.LocalSession;
+import com.microproject.session.ProjectExportTargetPolicy;
 
 /**
  * Application-layer mediator for typed import/export ports.  UI and model code
@@ -39,18 +40,23 @@ public final class ProjectPortCoordinator {
 	}
 
 	public PortResult<Path> exportProject(String formatKey, Project project, Path target) {
-		if (project == null || target == null) return failure("EXPORT_ARGUMENT", "Project and export target are required");
-		ExportPort port = lookupExport(formatKey);
-		if (port == null) return failure("EXPORT_PROVIDER_MISSING", "No export provider for format: " + formatKey);
-		return port.exportProject(project, new ExportPort.ExportRequest(target));
+		return writeProject(formatKey, project, target, false);
 	}
 
 	/** Exports as the project's save: the project is marked saved only if no edit raced the export. */
 	public PortResult<Path> saveProject(String formatKey, Project project, Path target) {
+		return writeProject(formatKey, project, target, true);
+	}
+
+	private PortResult<Path> writeProject(String formatKey, Project project, Path target, boolean markSaved) {
 		if (project == null || target == null) return failure("EXPORT_ARGUMENT", "Project and export target are required");
 		ExportPort port = lookupExport(formatKey);
 		if (port == null) return failure("EXPORT_PROVIDER_MISSING", "No export provider for format: " + formatKey);
-		return port.exportProject(project, new ExportPort.ExportRequest(target, true));
+		ExportPort.ExportRequest request = new ExportPort.ExportRequest(target, markSaved);
+		var invalid = ProjectExportTargetPolicy.validate(formatKey, request);
+		if (invalid.isPresent())
+			return PortResult.failure(invalid.get());
+		return port.exportProject(project, request);
 	}
 
 	private ImportPort lookupImport(String key) {

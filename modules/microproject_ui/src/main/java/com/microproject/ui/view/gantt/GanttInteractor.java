@@ -33,7 +33,6 @@ import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
 import java.awt.event.ActionEvent;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
 import java.util.List;
@@ -41,11 +40,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
-import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
-import javax.swing.JComponent;
 import javax.swing.JToolTip;
-import javax.swing.KeyStroke;
 import javax.swing.JViewport;
 import javax.swing.Popup;
 import javax.swing.PopupFactory;
@@ -404,11 +400,7 @@ public class GanttInteractor extends GraphInteractor{
 	@Override
 	public void dispose() {
 		hideDragFeedback();
-		if (splitModeExitsInstalled) {
-			removeSplitModeFocusOwnerListener();
-			getGraph().getActionMap().remove(CANCEL_SPLIT_ACTION);
-			getGraph().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).remove(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
-		}
+		removeSplitModeFocusOwnerListener();
 		super.dispose();
 	}
 
@@ -1024,7 +1016,6 @@ public class GanttInteractor extends GraphInteractor{
 	public boolean setSplitMode(){
 		if (!canStartSplitMode())
 			return false;
-		installSplitModeExits();
     	state=SPLIT;
     	selectCursor();
 		notifyMode("StatusBar.Splitting");
@@ -1074,31 +1065,9 @@ public class GanttInteractor extends GraphInteractor{
 			.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
 	}
 
-	private static final String CANCEL_SPLIT_ACTION = "microproject.gantt.cancelSplitMode";
-	private boolean splitModeExitsInstalled;
 	private static final String PERMANENT_FOCUS_OWNER = "permanentFocusOwner";
 	private final PropertyChangeListener splitModeFocusOwnerListener =
 		event -> splitModeFocusOwnerChanged(event.getNewValue());
-
-	private void installSplitModeExits() {
-		if (splitModeExitsInstalled)
-			return;
-		splitModeExitsInstalled = true;
-		Gantt graph = (Gantt) getGraph();
-		graph.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), CANCEL_SPLIT_ACTION);
-		graph.getActionMap().put(CANCEL_SPLIT_ACTION, new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				cancelSplitMode();
-			}
-			@Override
-			public boolean isEnabled() {
-				// Disabled outside Split mode so Escape keeps its other meanings.
-				return state == SPLIT;
-			}
-		});
-	}
 
     private void startPan(MouseEvent e) {
     	panning = true;

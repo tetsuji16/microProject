@@ -346,7 +346,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			"planner");
 		projectFilter = new FileNameExtensionFilter(
 			Messages.getString("File.projects"),
-			DEFAULT_FILE_EXTENSION, LEGACY_POD_FILE_EXTENSION, "xml", "xlsx", "planner", "mpp", "mpx");
+			FileHelper.projectOpenExtensions().toArray(String[]::new));
 
 		chooser.resetChoosableFileFilters();
 		chooser.setAcceptAllFileFilterUsed(true);

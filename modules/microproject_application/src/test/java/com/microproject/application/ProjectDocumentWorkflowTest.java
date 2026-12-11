@@ -26,6 +26,8 @@ package com.microproject.application;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,6 +68,33 @@ class ProjectDocumentWorkflowTest {
 		assertEquals("plan.mpo", options.getFileName());
 		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, options.getImporter());
 		assertFalse(options.isSaveAs());
+	}
+
+	@Test
+	void onlyOrdinaryAnnotationSaveOnTheCleanNativeOwnerLimitsBranchAdmission() {
+		Project project = project();
+		project.setFileName("plan.mpo");
+		project.markSaved();
+		assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.mpo", false, true,
+			null, "user", null, null).getAnnotationOnlyNativeSaveOwner());
+
+		project.chooseGanttAnnotation(Project.GanttAnnotation.TASK_NAME);
+		var annotationSave = ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.mpo", false, true,
+			null, "user", null, null);
+		assertSame(project, annotationSave.getAnnotationOnlyNativeSaveOwner());
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, annotationSave.getImporter());
+		assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, "elsewhere.mpo", true, true,
+			null, "user", null, null).getAnnotationOnlyNativeSaveOwner());
+		assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.xlsx", true, true,
+			null, "user", null, null).getAnnotationOnlyNativeSaveOwner());
+
+		project.setGroupDirty(true);
+		assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.mpo", false, true,
+			null, "user", null, null).getAnnotationOnlyNativeSaveOwner());
+		project.markSaved();
+		project.setReadOnly(true);
+		assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, "plan.mpo", false, true,
+			null, "user", null, null).getAnnotationOnlyNativeSaveOwner());
 	}
 
 	@Test

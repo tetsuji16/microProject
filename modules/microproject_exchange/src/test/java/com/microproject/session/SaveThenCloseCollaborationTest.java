@@ -35,6 +35,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
@@ -90,6 +91,7 @@ class SaveThenCloseCollaborationTest {
 		project.setLocal(true);
 		Path projectFile = folder.resolve("plan.mpo");
 		save(project, projectFile);
+		assertNotNull(project.getOpenedFileIdentity(), "the quit fixture must have a verified native binding");
 		byte[] before = Files.readAllBytes(projectFile);
 		factory.addProject(project, false, false);
 		CollaborationSession session = CollaborationSession.create(project, project.getFileName(), "alice");
@@ -120,6 +122,115 @@ class SaveThenCloseCollaborationTest {
 		assertFalse(Arrays.equals(before, Files.readAllBytes(projectFile)), "Yes must save the change");
 		assertEquals(List.of("plan.mpo"), filesAtExit.get(), "the save must not bring the files back");
 		assertNull(project.getCollaborationSession());
+	}
+
+	@Test
+	void ordinaryCloseSavesTheApprovedVerifiedMpoAndReleasesItsCloseTicket() throws Exception {
+		var factory = ProjectFactory.createInstance();
+		Project owner = namedLocalProject("verified close");
+		Path source = folder.resolve("verified-close.mpo");
+		save(owner, source);
+		assertNotNull(owner.getOpenedFileIdentity());
+		factory.addProject(owner, false, false);
+		byte[] original = Files.readAllBytes(source);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		CountDownLatch finished = new CountDownLatch(1);
+		EventQueue.invokeAndWait(() -> {
+			owner.createScriptedTask().setName("approved close edit");
+			owner.setGroupDirty(true);
+			factory.removeProject(owner, true, true, true);
+			factory.runAfterProjectClosed(owner.getUniqueId(), finished::countDown);
+		});
+
+		assertTrue(finished.await(15, TimeUnit.SECONDS), "ordinary Close did not finish");
+		assertEquals(1, prompts.get());
+		assertTrue(warnings.isEmpty(), warnings::toString);
+		assertNull(factory.findFromId(owner.getUniqueId()));
+		assertFalse(factory.hasPendingClose(owner));
+		assertFalse(Arrays.equals(original, Files.readAllBytes(source)));
+		var opened = new ProjectMergeService().loadExternalProjectResult(source.toString());
+		assertTrue(opened.isSuccess());
+		assertEquals("approved close edit", opened.getProject().getTaskOutlineIterator().next().getName());
+	}
+
+	@Test
+	void changingVerifiedBindingWhileOrdinaryClosePromptIsOpenLeavesTheDocumentOpen() throws Exception {
+		var factory = ProjectFactory.createInstance();
+		Project owner = namedLocalProject("modal close");
+		Path source = folder.resolve("modal-close.mpo");
+		save(owner, source);
+		assertNotNull(owner.getOpenedFileIdentity());
+		factory.addProject(owner, false, false);
+		byte[] original = Files.readAllBytes(source);
+		var originalTime = Files.getLastModifiedTime(source);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(new AnsweringYes(prompts, warnings, () -> owner.setOpenedFileIdentity(null)));
+		EventQueue.invokeAndWait(() -> {
+			owner.createScriptedTask().setName("modal edit stays dirty");
+			owner.setGroupDirty(true);
+			factory.removeProject(owner, true, true, true);
+		});
+
+		assertEquals(1, prompts.get());
+		assertEquals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting")), warnings);
+		assertSame(owner, factory.findFromId(owner.getUniqueId()));
+		assertNull(owner.getOpenedFileIdentity());
+		assertTrue(owner.needsSaving());
+		assertFalse(factory.hasPendingClose(owner));
+		assertArrayEquals(original, Files.readAllBytes(source));
+		assertEquals(originalTime, Files.getLastModifiedTime(source));
+	}
+
+	@Test
+	void queuedVerifiedCloseRequiresTheApprovedResourcePoolBeforeNativeWrite() throws Exception {
+		var factory = ProjectFactory.createInstance();
+		Project owner = namedLocalProject("queued close");
+		Path source = folder.resolve("queued-close.mpo");
+		save(owner, source);
+		var identity = owner.getOpenedFileIdentity();
+		assertNotNull(identity);
+		factory.addProject(owner, false, false);
+		byte[] original = Files.readAllBytes(source);
+		var originalTime = Files.getLastModifiedTime(source);
+		AtomicInteger prompts = new AtomicInteger();
+		List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+		AtomicReference<Job> planned = new AtomicReference<>();
+		ResourcePool replacement = ResourcePool.createRourcePool("replacement pool", owner.getUndoController());
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(new AnsweringYes(prompts, warnings));
+		EventQueue.invokeAndWait(() -> {
+			owner.createScriptedTask().setName("queued edit stays dirty");
+			owner.setGroupDirty(true);
+			planned.set(factory.getRemoveProjectJob(owner, true, true, true));
+			owner.setResourcePool(replacement);
+		});
+		Job job = planned.get();
+		assertNotNull(job);
+		CountDownLatch completed = new CountDownLatch(1);
+		job.addCompletionRunnable(completed::countDown);
+		assertTrue(job.getJobQueue().trySchedule(job));
+		assertTrue(completed.await(15, TimeUnit.SECONDS));
+		EventQueue.invokeAndWait(() -> { });
+
+		assertTrue(job.isCanceled());
+		assertNull(job.getFailureException());
+		assertEquals(1, prompts.get());
+		assertEquals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting")), warnings);
+		assertSame(owner, factory.findFromId(owner.getUniqueId()));
+		assertSame(replacement, owner.getResourcePool());
+		assertEquals(identity, owner.getOpenedFileIdentity());
+		assertTrue(owner.needsSaving());
+		assertFalse(factory.hasPendingClose(owner));
+		assertArrayEquals(original, Files.readAllBytes(source));
+		assertEquals(originalTime, Files.getLastModifiedTime(source));
 	}
 
 	@ParameterizedTest
@@ -349,6 +460,65 @@ class SaveThenCloseCollaborationTest {
 		assertNull(factory.findFromId(child.getUniqueId()));
 	}
 
+	@ParameterizedTest
+	@CsvSource({"false,false", "true,false", "false,true"})
+	void cleanMasterAnnotationSaveDoesNotScheduleOrRewriteLinkedChildren(boolean readOnly, boolean childDirty)
+			throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Project master = namedLocalProject("master");
+		master.setMaster(true);
+		Project child = namedLocalProject("child");
+		Path childFile = folder.resolve("child.mpo");
+		save(child, childFile);
+		linkInPortfolio(factory, master, child);
+		Path masterFile = folder.resolve("master.mpo");
+		save(master, masterFile);
+		byte[] originalChild = Files.readAllBytes(childFile);
+		var oldTime = java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-04-06T00:00:00Z"));
+		Files.setLastModifiedTime(childFile, oldTime);
+		var stampedChildTime = Files.getLastModifiedTime(childFile);
+		child.setReadOnly(readOnly);
+		child.setGroupDirty(childDirty);
+		assertFalse(master.needsSaving());
+		master.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+
+		var opt = new SaveOptions();
+		opt.setLocal(true);
+		LocalSession.configureUserSaveTarget(opt, masterFile.toString());
+		opt.limitAnnotationOnlyNativeSaveTo(master);
+		List<Project> scheduled = new ArrayList<>();
+		opt.setPreSaving(document -> scheduled.add((Project) document));
+		List<Project> committed = new ArrayList<>();
+		CountDownLatch committedMaster = new CountDownLatch(1);
+		opt.setPostSaving(document -> {
+			committed.add((Project) document);
+			if (document == master) committedMaster.countDown();
+		});
+		Job save = factory.getSaveProjectJob(master, opt);
+		assertNotNull(save);
+		assertEquals(1, scheduled.size(), "only the explicit MPO owner may have an archive write scheduled");
+		assertSame(master, scheduled.getFirst());
+		CountDownLatch done = new CountDownLatch(1);
+		save.addCompletionRunnable(done::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(save);
+		assertTrue(done.await(15, TimeUnit.SECONDS));
+		assertNull(save.getFailureException());
+		assertTrue(committedMaster.await(15, TimeUnit.SECONDS),
+			() -> "master save was not acknowledged: " + master.getGanttAnnotationState());
+		EventQueue.invokeAndWait(() -> { }); // flush completion callbacks posted to Swing
+		assertEquals(1, committed.size());
+		assertSame(master, committed.getFirst());
+		assertFalse(master.getGanttAnnotationState().pending());
+		assertEquals(childDirty, child.needsSaving());
+		assertArrayEquals(originalChild, Files.readAllBytes(childFile));
+		assertEquals(stampedChildTime, Files.getLastModifiedTime(childFile));
+		try (var zip = new ZipFile(masterFile.toFile()); var in = zip.getInputStream(zip.getEntry("settings.xml"))) {
+			assertTrue(new String(in.readAllBytes(), StandardCharsets.UTF_8)
+				.contains("<ganttAnnotation value=\"HIDDEN\"/>"));
+		}
+		assertNull(factory.getSaveProjectJob(child, opt), "a root-only intent cannot retarget another document");
+	}
+
 	private static void linkInPortfolio(ProjectFactory factory, Project master, Project child) {
 		DefaultSubProj subproject = new DefaultSubProj(master, child.getUniqueId());
 		Node reference = NodeFactory.getInstance().createNode(subproject);
@@ -390,14 +560,20 @@ class SaveThenCloseCollaborationTest {
 	private static final class AnsweringYes implements AlertPresenter {
 		private final AtomicInteger prompts;
 		private final List<Object> warnings;
+		private final Runnable whileConfirming;
 
 		AnsweringYes(AtomicInteger prompts) {
 			this(prompts, new ArrayList<>());
 		}
 
 		AnsweringYes(AtomicInteger prompts, List<Object> warnings) {
+			this(prompts, warnings, () -> { });
+		}
+
+		AnsweringYes(AtomicInteger prompts, List<Object> warnings, Runnable whileConfirming) {
 			this.prompts = prompts;
 			this.warnings = warnings;
+			this.whileConfirming = whileConfirming;
 		}
 
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
@@ -405,6 +581,7 @@ class SaveThenCloseCollaborationTest {
 		@Override public int confirmYesNo(Object message) { return Alert.YES_OPTION; }
 		@Override public int confirm(Object message) {
 			prompts.incrementAndGet();
+			whileConfirming.run();
 			return Alert.YES_OPTION;
 		}
 		@Override public boolean okCancel(Object message) { return true; }
