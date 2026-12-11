@@ -23,6 +23,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.exchange.LocalFileImporter;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -51,6 +53,62 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 		assertArrayEquals(original, Files.readAllBytes(legacy));
 	}
 
+	@Test
+	void actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "desktop unavailable");
+		Path quotedRoot = Files.createDirectory(temporary.resolve("quoted inputs"));
+		var quoted = writeMixedFixtures(Files.createDirectory(quotedRoot.resolve("Startup fixtures")));
+		assertUnchangedAfterMixedLaunch("healthy-mixed-quoted", quotedRoot, quoted,
+			"--font", StartupEntryProbe.CUSTOM_FONT, "--fileNames",
+			quoted.getFirst().file().toString(), quoted.getLast().file().toString());
+
+		// The two child processes use disjoint files and sidecar directories.
+		// Supply the fragment vector explicitly, regardless of the runner's temp root.
+		Path legacyRoot = Files.createDirectory(temporary.resolve("legacy inputs"));
+		var legacy = writeMixedFixtures(Files.createDirectory(legacyRoot.resolve("Startup fixtures")));
+		assertUnchangedAfterMixedLaunch("healthy-mixed-legacy", legacyRoot, legacy,
+			"--fileNames", "./Startup", "fixtures/Zulu", "Workbook.xlsx",
+			"./Startup", "fixtures/Alpha", "Native.mpo", "--font", StartupEntryProbe.CUSTOM_FONT);
+	}
+
+	private void assertUnchangedAfterMixedLaunch(String mode, Path directory,
+			List<StartupEntryProbe.ExpectedDocument> expected, String... argv) throws Exception {
+		var workbook = expected.getFirst().file();
+		var nativeProject = expected.getLast().file();
+		byte[] originalWorkbook = Files.readAllBytes(workbook);
+		byte[] originalMpo = Files.readAllBytes(nativeProject);
+		var workbookTime = Files.getLastModifiedTime(workbook);
+		var nativeTime = Files.getLastModifiedTime(nativeProject);
+		run(mode, 0, directory, expected, argv);
+		assertArrayEquals(originalWorkbook, Files.readAllBytes(workbook));
+		assertArrayEquals(originalMpo, Files.readAllBytes(nativeProject));
+		assertEquals(workbookTime, Files.getLastModifiedTime(workbook));
+		assertEquals(nativeTime, Files.getLastModifiedTime(nativeProject));
+	}
+
+	/** Only synthetic, independently created calendar/task data enters the two files. */
+	private static List<StartupEntryProbe.ExpectedDocument> writeMixedFixtures(Path directory) throws Exception {
+		// Reverse lexical order so a sorted display cannot satisfy the argument-order assertion.
+		var workbook = new StartupEntryProbe.ExpectedDocument(directory.resolve("Zulu Workbook.xlsx"), "Synthetic workbook task");
+		var nativeProject = new StartupEntryProbe.ExpectedDocument(directory.resolve("Alpha Native.mpo"), "Synthetic native task");
+		try (var out = Files.newOutputStream(workbook.file())) {
+			new MicroProjectXlsxWriter().writeMicroProjectProject(mixedProject(workbook.taskName()), out);
+		}
+		var writer = new MpoFileImporter();
+		writer.setFileName(nativeProject.file().toString());
+		writer.setProject(mixedProject(nativeProject.taskName()));
+		writer.exportFile();
+		return List.of(workbook, nativeProject);
+	}
+
+	private static Project mixedProject(String taskName) {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool(taskName + " pool", undo), undo);
+		project.initialize(false, false);
+		((Task) project.createLocalTaskNode(null).getImpl()).setName(taskName);
+		return project;
+	}
+
 	private Path legacyFixture() throws Exception {
 		Path legacy = temporary.resolve("one legacy startup fixture.pod");
 		var undo = new DataFactoryUndoController();
@@ -72,7 +130,12 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 	}
 
 	private void run(String mode, int exitCode, String... applicationArgs) throws Exception {
-		Path projectDir = Path.of(System.getProperty("microproject.project.dir", "."));
+		run(mode, exitCode, null, List.of(), applicationArgs);
+	}
+
+	private void run(String mode, int exitCode, Path childDirectory,
+			List<StartupEntryProbe.ExpectedDocument> expected, String... applicationArgs) throws Exception {
+		Path projectDir = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
 		Path libs = projectDir.resolve("modules/microproject_ui/build/install/microproject_ui/lib");
 		assertTrue(Files.isRegularFile(libs.resolve("microproject_ui.jar")), "GUI acceptance requires installDist");
 		Path profile = Files.createDirectory(temporary.resolve(mode));
@@ -88,9 +151,15 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 			"-Duser.language=" + System.getProperty("user.language"),
 			"-Duser.country=" + System.getProperty("user.country", ""),
 			"-cp", classpath, StartupEntryProbe.class.getName(), libs.toString(), mode));
+		// Harness expectations are a preamble consumed by the probe, not application argv.
+		for (var document : expected) {
+			command.add(document.file().toAbsolutePath().toString());
+			command.add(document.taskName());
+		}
 		command.addAll(List.of(applicationArgs));
 		Path log = profile.resolve("launcher.log");
 		var child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+		if (childDirectory != null) child.directory(childDirectory.toFile());
 		child.environment().remove("JAVA_TOOL_OPTIONS");
 		child.environment().remove("_JAVA_OPTIONS");
 		child.environment().remove("JDK_JAVA_OPTIONS");
