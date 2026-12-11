@@ -105,7 +105,7 @@ class SaveAsFileBindingGuiAcceptanceTest {
 					Path snapshot = store.newSnapshotPath(live.getUniqueId(), true);
 					Files.copy(original, snapshot);
 					var published = new CountDownLatch(1);
-					recovery.recordSnapshotAsync(live.getUniqueId(), live.getName(), original.toString(), snapshot, 0, published::countDown);
+					recovery.recordSnapshotAsync(recovery.captureClaim(live), live.getName(), original.toString(), snapshot, published::countDown);
 					assertTrue(published.await(5, TimeUnit.SECONDS), "publish an actual owned recovery generation");
 					assertTrue(store.listRecoverable().stream().anyMatch(entry -> snapshot.equals(entry.snapshot())));
 

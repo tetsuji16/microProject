@@ -188,7 +188,7 @@ class AutoRecoveryManagerConcurrencyTest {
 			Files.writeString(snapshot, "complete");
 			assertTrue(manager.beginSave(id));
 			CountDownLatch published = new CountDownLatch(1);
-			manager.recordSnapshotAsync(id, "Plan", null, snapshot, 0L, () -> { manager.completeSave(id); published.countDown(); });
+			manager.recordSnapshotAsync(manager.captureClaim(recoveryDocument(id)), "Plan", null, snapshot, () -> { manager.completeSave(id); published.countDown(); });
 			org.junit.jupiter.api.Assertions.assertFalse(manager.beginSave(id), "publication still pending");
 			unblock.countDown();
 			assertTrue(published.await(5, TimeUnit.SECONDS));
@@ -243,7 +243,7 @@ class AutoRecoveryManagerConcurrencyTest {
 			Path snapshot = store.newSnapshotPath(42L, true);
 			Files.writeString(snapshot, "complete");
 			CountDownLatch finished = new CountDownLatch(1);
-			manager.recordSnapshotAsync(42L, "Plan", null, snapshot, 0L, finished::countDown);
+			manager.recordSnapshotAsync(manager.captureClaim(recoveryDocument(42L)), "Plan", null, snapshot, finished::countDown);
 			manager.completeNormalShutdown();
 			unblock.countDown();
 			assertTrue(finished.await(5, TimeUnit.SECONDS));
@@ -273,13 +273,15 @@ class AutoRecoveryManagerConcurrencyTest {
 		ExecutorService caller = Executors.newSingleThreadExecutor();
 		try {
 			Path snapshot = store.newSnapshotPath(42L, true);
-			caller.submit(() -> manager.discard(42L)).get(2, TimeUnit.SECONDS);
+			Project document = recoveryDocument(42L);
+			var atAdmission = manager.captureClaim(document);
+			caller.submit(() -> manager.discard(document)).get(2, TimeUnit.SECONDS);
 			unblock.countDown();
 			executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
 			// The export finishes only after discard has completed.
 			Files.writeString(snapshot, "late");
 			CountDownLatch finished = new CountDownLatch(1);
-			manager.recordSnapshotAsync(42L, "Plan", null, snapshot, 0L, finished::countDown);
+			manager.recordSnapshotAsync(atAdmission, "Plan", null, snapshot, finished::countDown);
 			assertTrue(finished.await(5, TimeUnit.SECONDS));
 			assertTrue(Files.notExists(snapshot));
 			assertTrue(store.listRecoverable().isEmpty());
@@ -292,6 +294,156 @@ class AutoRecoveryManagerConcurrencyTest {
 			Files.deleteIfExists(directory.resolve(".recovery.lock"));
 			Files.deleteIfExists(directory);
 		}
+	}
+
+	@Test
+	void sameIdSnapshotsCompactAndRetireOnlyWithinTheirExactOwnerGeneration(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Preferences prefs = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		ExecutorService worker = Executors.newSingleThreadExecutor();
+		AutoRecoveryStore store = new AutoRecoveryStore(directory);
+		var manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null, store, prefs, worker);
+		try {
+			Project first = recoveryDocument(42), copy = recoveryDocument(42);
+			first.setName("Plan"); copy.setName("Plan");
+			assertEquals(first, copy, "even Project.equals and the numeric ID are not owner identities");
+			var f = manager.captureClaim(first);
+			var c = manager.captureClaim(copy);
+			Path f1 = publish(manager, store, f, "original v1");
+			Path c1 = publish(manager, store, c, "copy v1");
+			Path f2 = publish(manager, store, manager.captureClaim(first), "original v2");
+			assertFalse(Files.exists(f1));
+			assertTrue(Files.exists(c1), "the other owner's publication must survive series compaction");
+			assertEquals(2, store.listRecoverable().size());
+			manager.discard(first);
+			worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+			assertFalse(Files.exists(f2));
+			assertEquals(List.of(c1), store.listRecoverable().stream().map(AutoRecoveryStore.Entry::snapshot).toList());
+			// A new admission for the very same object, after discard, is a
+			// fresh generation. A late worker with its old claim cannot publish.
+			Path fresh = publish(manager, store, manager.captureClaim(first), "original after save");
+			Path late = publish(manager, store, f, "late original before save");
+			assertFalse(Files.exists(late));
+			assertTrue(Files.exists(fresh));
+			assertEquals("copy v1", Files.readString(c1));
+			manager.completeNormalShutdown();
+			assertTrue(store.listRecoverable().isEmpty());
+			assertFalse(Files.exists(fresh));
+			assertFalse(Files.exists(c1));
+		} finally { manager.stop(); prefs.removeNode(); }
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+	void retiredGenerationIsRetriedAfterPeerChoosesLaterWithoutTouchingAnotherOwner(
+			boolean shutdown, @org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		var prefs = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		var worker = Executors.newSingleThreadExecutor();
+		var store = new AutoRecoveryStore(directory);
+		var peer = new AutoRecoveryStore(directory);
+		var manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null, store, prefs, worker);
+		try {
+			Project owner = recoveryDocument(42);
+			Path old = publish(manager, store, manager.captureClaim(owner), "owner before confirmed save");
+			var entry = peer.listRecoverable().getFirst();
+			Path unrelated = peer.newSnapshotPath(42, true);
+			Files.writeString(unrelated, "another owner's only copy");
+			peer.recordCompletedSnapshot(42, "Plan", null, java.time.Instant.now(), unrelated,
+				java.util.UUID.randomUUID().toString());
+			try (var lease = peer.tryOffer(entry)) {
+				org.junit.jupiter.api.Assertions.assertNotNull(lease);
+				manager.discard(owner);
+				worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+				assertTrue(Files.exists(old), "the manager must respect a real live offer lease");
+				assertEquals(2, store.listRecoverable().size());
+			} // the other instance chose Later: release the lease without discarding its offer
+			assertTrue(Files.exists(old));
+			if (shutdown) manager.completeNormalShutdown();
+			else {
+				Path fresh = publish(manager, store, manager.captureClaim(owner), "owner after confirmed save");
+				assertTrue(Files.exists(fresh));
+			}
+			assertFalse(Files.exists(old), "the now-unleased confirmed generation must not be offered again");
+			assertEquals("another owner's only copy", Files.readString(unrelated));
+			assertTrue(peer.listRecoverable().stream().anyMatch(row -> row.snapshot().equals(unrelated)));
+		} finally { manager.stop(); prefs.removeNode(); }
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"new-writer", "alias", "unreadable"})
+	void busyRetirementRefusesChangedReusedOrSharedManifest(String condition,
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		var prefs = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		var worker = Executors.newSingleThreadExecutor();
+		var store = new AutoRecoveryStore(directory);
+		var manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null, store, prefs, worker);
+		try {
+			Project owner = recoveryDocument(42);
+			Path path = publish(manager, store, manager.captureClaim(owner), "old owner");
+			var old = store.listRecoverable().getFirst();
+			try (var lease = store.tryOffer(old)) {
+				org.junit.jupiter.api.Assertions.assertNotNull(lease);
+				manager.discard(owner);
+				worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+				assertTrue(Files.exists(path));
+			}
+			switch (condition) {
+				case "new-writer" -> {
+					// Same path, id, savedAt and display fields. Only the new writer
+					// series distinguishes the replacement from the old public Entry.
+					Files.writeString(path, "do not retire the replacement");
+					store.recordCompletedSnapshot(42, old.displayName(), old.originalFileName(), old.savedAt(),
+						path, java.util.UUID.randomUUID().toString());
+					assertEquals(old, store.listRecoverable().getFirst());
+				}
+				case "alias" -> Files.copy(old.metadata(), directory.resolve("42.recovery.properties"));
+				case "unreadable" -> Files.writeString(directory.resolve("43.recovery.properties"), "invalid");
+				default -> throw new AssertionError(condition);
+			}
+			byte[] expected = Files.readAllBytes(path);
+			manager.completeNormalShutdown();
+			org.junit.jupiter.api.Assertions.assertArrayEquals(expected, Files.readAllBytes(path));
+			assertTrue(Files.isRegularFile(old.metadata()), "ambiguous receipts are not deletion authority");
+		} finally { manager.stop(); prefs.removeNode(); }
+	}
+
+	private static Path publish(AutoRecoveryManager manager, AutoRecoveryStore store,
+			AutoRecoveryManager.SnapshotClaim claim, String bytes) throws Exception {
+		Path path = store.newSnapshotPath(claim.projectId(), true);
+		Files.writeString(path, bytes);
+		CountDownLatch done = new CountDownLatch(1);
+		manager.recordSnapshotAsync(claim, "Plan", null, path, done::countDown);
+		assertTrue(done.await(5, TimeUnit.SECONDS));
+		return path;
+	}
+
+	@Test
+	void lateConfirmedSaveStillRevokesItsPendingPublicationAfterStop(@org.junit.jupiter.api.io.TempDir Path directory)
+			throws Exception {
+		Preferences prefs = Preferences.userRoot().node("microproject-test/" + System.nanoTime());
+		var executor = Executors.newSingleThreadExecutor();
+		var parked = new CountDownLatch(1);
+		var resume = new CountDownLatch(1);
+		executor.execute(() -> {
+			parked.countDown();
+			try { resume.await(); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+		});
+		AutoRecoveryStore store = new AutoRecoveryStore(directory);
+		var manager = new AutoRecoveryManager(ProjectFactory.createInstance(), null, store, prefs, executor);
+		try {
+			assertTrue(parked.await(5, TimeUnit.SECONDS));
+			var model = recoveryDocument(42);
+			Path path = store.newSnapshotPath(42, true);
+			Files.writeString(path, "in-flight before stop");
+			var published = new CountDownLatch(1);
+			manager.recordSnapshotAsync(manager.captureClaim(model), "Plan", null, path, published::countDown);
+			manager.stop(); // already-admitted tasks are still allowed to run
+			manager.discard(model); // a confirmed save arrived before publication
+			resume.countDown();
+			assertTrue(published.await(5, TimeUnit.SECONDS));
+			assertTrue(store.listRecoverable().isEmpty(), "the confirmed save revoked its pending recovery");
+			assertTrue(Files.notExists(path));
+		} finally { resume.countDown(); manager.stop(); prefs.removeNode(); }
 	}
 
 	@Test
@@ -308,7 +460,7 @@ class AutoRecoveryManagerConcurrencyTest {
 			Path late = directory.resolve("unused");
 			Files.writeString(late, "late");
 			CountDownLatch finished = new CountDownLatch(1);
-			manager.recordSnapshotAsync(42L, "Plan", null, late, 0L, () -> { manager.completeSave(42L); finished.countDown(); });
+			manager.recordSnapshotAsync(manager.captureClaim(recoveryDocument(42L)), "Plan", null, late, () -> { manager.completeSave(42L); finished.countDown(); });
 			assertTrue(finished.await(5, TimeUnit.SECONDS));
 			assertTrue(Files.notExists(late));
 			assertTrue(manager.beginSave(42L), "failed submission must release the claim");
