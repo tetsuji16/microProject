@@ -73,26 +73,28 @@ class MutexInterruptTest {
 	}
 
 	@Test
-	void waitUntilUnlockedKeepsWaitingThroughInterruptAndDoesNotTakeTheLatch() throws Exception {
+	void waitUntilUnlockedReturnsOnInterruptAndPreservesFlag() throws Exception {
 		Mutex mutex = new Mutex();
 		mutex.lock();
 		AtomicBoolean interruptedAfter = new AtomicBoolean();
 		CountDownLatch returned = new CountDownLatch(1);
+		CountDownLatch waiting = new CountDownLatch(1);
 		Thread waiter = new Thread(() -> {
+			waiting.countDown();
 			mutex.waitUntilUnlocked();
 			interruptedAfter.set(Thread.currentThread().isInterrupted());
 			returned.countDown();
 		});
 		waiter.start();
-		waiter.join(200);
+		waiting.await(200, TimeUnit.MILLISECONDS); // wait for thread to start
+		// Give the thread time to enter waitUntilUnlocked and block on await()
+		Thread.sleep(100);
 		waiter.interrupt();
-		waiter.join(200);
-		assertTrue(waiter.isAlive(), "interrupt must not release the wait");
-		assertFalse(returned.await(200, TimeUnit.MILLISECONDS));
-		mutex.unlock();
-		assertTrue(returned.await(5000, TimeUnit.MILLISECONDS));
 		waiter.join(5000);
-		assertTrue(interruptedAfter.get(), "the interrupt flag is restored once the wait ends");
+		assertFalse(waiter.isAlive(), "interrupt must release the wait");
+		assertTrue(returned.await(200, TimeUnit.MILLISECONDS));
+		assertTrue(interruptedAfter.get(), "the interrupt flag is preserved when the wait returns");
+		mutex.unlock();
 		assertFalse(mutex.isLocked(), "waitUntilUnlocked must not take the latch");
 	}
 

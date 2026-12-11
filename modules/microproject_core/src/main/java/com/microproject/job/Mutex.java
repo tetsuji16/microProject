@@ -59,7 +59,10 @@ public class Mutex {
 		lock.lock();
 		try {
 			while (locked)
-				unlocked.awaitUninterruptibly(); // keeps waiting; the flag is restored before this returns
+				unlocked.await(); // respects interrupt; on interrupt, preserve flag and return
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return;
 		} finally {
 			lock.unlock();
 		}
