@@ -57,7 +57,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
 import javax.swing.Action;
@@ -4763,31 +4762,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public void closeApplication(){
 		addHistory("closeApplication");
-		quitting = true;
-//		if (true) {
-//			Frame frame=getFrame();
-//			if (frame!=null)
-//				frame.dispose();
-//			System.exit(0);
-//			return;
-//		}
-
-		Thread.ofPlatform().name("microproject-close-projects").start(() -> {
-			JobRunnable exitRunnable=new JobRunnable("Local: closeProjects"){
-				public Object run() throws Exception{
-					Frame frame=getFrame();
-					autoRecoveryManager.completeNormalShutdown();
-					if (frame!=null) frame.dispose();
-					System.exit(0);
-					return null; //return not used anyway
-				}
-			};
-
-
-			Job job=projectFactory.getPortfolio().getRemoveAllProjectsJob(exitRunnable, true, null, closeView);
-			SessionFactory.getInstance().getLocalSession().schedule(job);
-
-		});
+		performExit(QuitMode.WINDOW_CLOSE, null);
 	}
 
 	public void initLayout() {
@@ -7531,33 +7506,113 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public boolean quitApplication() throws Exception{
-		if (SwingUtilities.isEventDispatchThread()) {
+		return performExit(QuitMode.MACOS_QUIT_BLOCKING, null);
+	}
+
+	/** The desktop shutdown entry points share a single exit use case. */
+	enum QuitMode { WINDOW_CLOSE, MACOS_QUIT_BLOCKING, MACOS_QUIT_ASYNC }
+
+	/**
+	 * Canonical desktop exit: prepares the save/discard/cancel prompts and the
+	 * project-removal job once, observes the job, finalizes recovery on success,
+	 * then delegates the platform-specific termination. Recovery file I/O runs on
+	 * the observing worker, never on the EDT.
+	 */
+	boolean performExit(QuitMode mode, QuitResponse response) {
+		Objects.requireNonNull(mode, "mode");
+		if (mode == QuitMode.MACOS_QUIT_ASYNC)
+			Objects.requireNonNull(response, "response");
+		if (mode == QuitMode.MACOS_QUIT_BLOCKING && SwingUtilities.isEventDispatchThread()) {
 			throw new IllegalStateException("quitApplication must not wait on the EDT");
 		}
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-		QuitOperation operation = operationReference.get();
-		if (operation == null)
-			throw new IllegalStateException("Quit operation was not prepared");
-		SessionFactory.getInstance().getLocalSession().schedule(operation.job());
+
+		final QuitOperation operation;
 		try {
-			if (!QuitCompletionAwaiter.await(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS)) {
-				logger.warning("Timed out while waiting for projects to close");
-				return false;
-			}
-		} catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			logger.log(Level.FINE, "Interrupted while waiting for projects to close", ex);
-			return false;
+			operation = prepareAndScheduleQuit();
+		} catch (RuntimeException ex) {
+			logger.log(Level.WARNING, "Could not start application quit", ex);
+			return cancelExit(mode, response);
 		}
-		if (operation.closeStatus()[0]){
-			autoRecoveryManager.completeNormalShutdown();
-			Frame frame=getFrame();
-			if (frame!=null) frame.dispose();
-			//System.exit(0);
-			return true;
+
+		// The desktop quit callback must not block AWT. A window close from the
+		// EDT is observed asynchronously; every other caller keeps its wait.
+		if (mode != QuitMode.MACOS_QUIT_ASYNC && !SwingUtilities.isEventDispatchThread()) {
+			try {
+				if (!QuitCompletionAwaiter.await(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS)) {
+					logger.warning("Timed out while waiting for projects to close");
+					return cancelExit(mode, response);
+				}
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				logger.log(Level.FINE, "Interrupted while waiting for projects to close", ex);
+				return cancelExit(mode, response);
+			}
+			return finishExit(mode, response, operation.closeStatus()[0]);
+		}
+
+		QuitCompletionAwaiter.awaitAsync(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS,
+				completed -> finishExit(mode, response, completed && operation.closeStatus()[0]));
+		return true;
+	}
+
+	private QuitOperation prepareAndScheduleQuit() {
+		return SwingUiDispatcher.callAndWait(() -> {
+			QuitOperation operation = prepareQuitOperation();
+			if (operation == null)
+				throw new IllegalStateException("Quit operation was not prepared");
+			SessionFactory.getInstance().getLocalSession().schedule(operation.job());
+			return operation;
+		});
+	}
+
+	/** Finalizes a successful exit once, then runs the platform termination step. */
+	private boolean finishExit(QuitMode mode, QuitResponse response, boolean success) {
+		if (!success)
+			return cancelExit(mode, response);
+		finalizeRecoveryForExit();
+		switch (mode) {
+			case WINDOW_CLOSE -> {
+				disposeFrameAndWait();
+				terminateProcess();
+			}
+			case MACOS_QUIT_BLOCKING -> disposeFrameAndWait();
+			case MACOS_QUIT_ASYNC -> SwingUtilities.invokeLater(() -> {
+				disposeFrame();
+				response.performQuit();
+			});
+		}
+		return true;
+	}
+
+	private boolean cancelExit(QuitMode mode, QuitResponse response) {
+		quitting = false;
+		if (mode == QuitMode.MACOS_QUIT_ASYNC && response != null) {
+			Runnable cancel = response::cancelQuit;
+			if (SwingUtilities.isEventDispatchThread())
+				cancel.run();
+			else
+				SwingUtilities.invokeLater(cancel);
 		}
 		return false;
+	}
+
+	/** Clears recovery state once per successful exit; overridable by lifecycle tests. */
+	void finalizeRecoveryForExit() {
+		autoRecoveryManager.completeNormalShutdown();
+	}
+
+	private void disposeFrameAndWait() {
+		SwingUiDispatcher.runAndWait(this::disposeFrame);
+	}
+
+	private void disposeFrame() {
+		Frame frame = getFrame();
+		if (frame != null) frame.dispose();
+	}
+
+	/** Ends the process after a successful window close; overridable by lifecycle tests. */
+	void terminateProcess() {
+		System.exit(0);
 	}
 
 	/** Captures the close job on the caller's UI/model context without waiting. */
@@ -7599,38 +7654,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private void requestQuit(QuitResponse response) {
 		if (response == null)
 			return;
-		final AtomicReference<QuitOperation> operationReference = new AtomicReference<>();
-		try {
-			SwingUiDispatcher.runAndWait(() -> operationReference.set(prepareQuitOperation()));
-			QuitOperation operation = operationReference.get();
-			if (operation == null)
-				throw new IllegalStateException("Quit operation was not prepared");
-			SwingUiDispatcher.runAndWait(() -> SessionFactory.getInstance().getLocalSession().schedule(operation.job()));
-			QuitCompletionAwaiter.awaitAsync(operation.monitor(), operation.completed(), QUIT_WAIT_TIMEOUT_MILLIS,
-					completed -> {
-						if (completed && operation.closeStatus()[0]) {
-							// Recovery cleanup is filesystem I/O; keep it on the waiter
-							// before handing the final AWT response back to the EDT.
-							autoRecoveryManager.completeNormalShutdown();
-						}
-						SwingUtilities.invokeLater(() -> {
-							if (completed && operation.closeStatus()[0]) {
-								Frame frame = getFrame();
-								if (frame != null) frame.dispose();
-								response.performQuit();
-							} else {
-								response.cancelQuit();
-							}
-						});
-					});
-		} catch (Exception ex) {
-			logger.log(Level.WARNING, "Could not start application quit", ex);
-			Runnable cancel = response::cancelQuit;
-			if (SwingUtilities.isEventDispatchThread())
-				cancel.run();
-			else
-				SwingUtilities.invokeLater(cancel);
-		}
+		performExit(QuitMode.MACOS_QUIT_ASYNC, response);
 	}
 
 	private record QuitOperation(Object monitor, BooleanSupplier completed, boolean[] closeStatus, Job job) {
