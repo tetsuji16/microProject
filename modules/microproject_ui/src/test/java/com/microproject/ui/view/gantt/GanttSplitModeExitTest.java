@@ -8,17 +8,20 @@ package com.microproject.ui.view.gantt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Cursor;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.lang.reflect.InvocationTargetException;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -46,16 +49,11 @@ class GanttSplitModeExitTest {
 	}
 
 	@Test
-	void escapeEndsSplitModeAndIsInactiveOtherwise() {
+	void splitDoesNotRegisterASecondDocumentEscapeOnTheChart() {
 		withSplitMode((gantt, interactor) -> {
-			// Escape key binding is now centralized in GraphicManager.applyMicrosoftShortcuts (issue #2133).
-			// The Gantt component no longer has its own Escape binding. Verify cancelSplitMode() directly.
-			interactor.cancelSplitMode();
-			assertFalse(interactor.isSplitMode());
-			assertDefaultCursor(gantt);
-			// Calling cancelSplitMode again should be idempotent
-			interactor.cancelSplitMode();
-			assertFalse(interactor.isSplitMode());
+			assertNull(gantt.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0)),
+				"the visible chart must leave window-scoped Escape to its stock document root");
+			assertTrue(interactor.isSplitMode());
 		});
 	}
 

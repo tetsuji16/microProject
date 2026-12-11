@@ -400,9 +400,7 @@ public class GanttInteractor extends GraphInteractor{
 	@Override
 	public void dispose() {
 		hideDragFeedback();
-		if (splitModeExitsInstalled) {
-			removeSplitModeFocusOwnerListener();
-		}
+		removeSplitModeFocusOwnerListener();
 		super.dispose();
 	}
 
@@ -1018,7 +1016,6 @@ public class GanttInteractor extends GraphInteractor{
 	public boolean setSplitMode(){
 		if (!canStartSplitMode())
 			return false;
-		installSplitModeExits();
     	state=SPLIT;
     	selectCursor();
 		notifyMode("StatusBar.Splitting");
@@ -1068,17 +1065,9 @@ public class GanttInteractor extends GraphInteractor{
 			.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
 	}
 
-	private boolean splitModeExitsInstalled;
 	private static final String PERMANENT_FOCUS_OWNER = "permanentFocusOwner";
 	private final PropertyChangeListener splitModeFocusOwnerListener =
 		event -> splitModeFocusOwnerChanged(event.getNewValue());
-
-	private void installSplitModeExits() {
-		if (splitModeExitsInstalled)
-			return;
-		splitModeExitsInstalled = true;
-		// Escape key handling for split mode is now centralized in GraphicManager.applyMicrosoftShortcuts (issue #2133)
-	}
 
     private void startPan(MouseEvent e) {
     	panning = true;

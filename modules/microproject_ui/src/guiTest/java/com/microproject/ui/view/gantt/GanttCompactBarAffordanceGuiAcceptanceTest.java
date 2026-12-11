@@ -4,11 +4,15 @@
  ******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.KeyboardFocusManager;
+import java.awt.event.KeyEvent;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Robot;
@@ -19,8 +23,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.swing.AbstractButton;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 
@@ -34,11 +40,91 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.util.SwingUiDispatcher;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.views.GanttView;
 
 class GanttCompactBarAffordanceGuiAcceptanceTest {
+	@Test
+	void physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit(@TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires an interactive desktop");
+		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples",
+			"CCPM 標準システム導入 20タスク（履歴付き）.mpo");
+		Path input = Files.copy(sample, directory.resolve("ribbon-split.mpo"));
+		var bytes = Files.readAllBytes(input);
+		var mtime = Files.getLastModifiedTime(input);
+		var importer = new MpoFileImporter();
+		importer.setFileName(input.toString());
+		importer.importFile();
+		var project = importer.getProject();
+		try (var ui = GuiProjectWindow.open(project)) {
+			var document = ui.manager().getCurrentFrame();
+			var chart = document.getGanttView().getGantt();
+			var robot = ui.robot();
+			String tabName = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TaskRibbonTask.title");
+			AtomicReference<AbstractButton> taskTab = new AtomicReference<>();
+			SwingUtilities.invokeAndWait(() -> {
+				for (var component : UiComponentWalker.flatten(ui.window().getRibbonPanel()))
+					if (component instanceof AbstractButton tab && tab.isShowing() && tabName.equals(tab.getText())) {
+						taskTab.set(tab);
+						break;
+					}
+			});
+			assertNotNull(taskTab.get(), "the actual Task ribbon tab must be visible");
+			WindowAcceptanceAssertions.clickComponent(robot, taskTab.get());
+			var splitButton = RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTaskSplit");
+			var undo = project.getUndoController();
+			var beforeHistory = undo.getEditNames();
+			boolean dirty = project.needsSaving();
+			WindowAcceptanceAssertions.clickComponent(robot, splitButton);
+			GuiAcceptanceSupport.await(() -> chart.isShowing() && chart.getInteractor().isSplitMode(),
+				"the real Ribbon command must arm Split on its visible chart");
+			// Some Look & Feels favor the chart after the click. Use a real
+			// focusable stock Ribbon tab to exercise the retained-toolbar case.
+			SwingUtilities.invokeAndWait(() -> taskTab.get().requestFocusInWindow());
+			GuiAcceptanceSupport.await(() -> taskTab.get().isFocusOwner()
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() == ui.window()
+				&& ui.manager().getCurrentFrame() == document, "the exact document window and Ribbon button must own physical focus");
+			assertTrue(chart.getInteractor().isSplitMode(), "another stock Ribbon button does not retire Split");
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !chart.getInteractor().isSplitMode(),
+				"the stock root Escape must cancel Split from actual Ribbon focus");
+			assertEquals(Cursor.DEFAULT_CURSOR, chart.getCursor().getType());
+
+			WindowAcceptanceAssertions.clickComponent(robot,
+				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTaskSplit"));
+			GuiAcceptanceSupport.await(() -> chart.isShowing() && chart.getInteractor().isSplitMode(),
+				"the Ribbon must re-arm Split on the same chart");
+			var viewTab = GuiAcceptanceSupport.findShowingButtonByText(ui.window(),
+				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+			WindowAcceptanceAssertions.clickComponent(robot, viewTab);
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(viewTab::isSelected),
+				"the real View ribbon tab must become selected");
+			assertTrue(chart.getInteractor().isSplitMode(), "the Ribbon still holds Split before the real Timeline toggle");
+			WindowAcceptanceAssertions.clickComponent(robot,
+				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+				!chart.isShowing() && !chart.getInteractor().isSplitMode() && document.getEmbeddedTimelineDialog() != null
+					&& document.getActiveTopView() == document.getTimelineView()),
+				"the actual embedded Timeline must replace the chart and retire Split");
+			WindowAcceptanceAssertions.clickComponent(robot,
+				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
+			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+				chart.isShowing() && !chart.getInteractor().isSplitMode()
+					&& document.getActiveTopView() == document.getGanttView()),
+				"the real Timeline toggle must restore Gantt without re-arming Split");
+			assertEquals(beforeHistory, undo.getEditNames());
+			assertEquals(dirty, project.needsSaving());
+		}
+		assertArrayEquals(bytes, Files.readAllBytes(input));
+		assertEquals(mtime, Files.getLastModifiedTime(input));
+	}
+
 	@Test
 	void robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress(@TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());

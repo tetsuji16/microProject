@@ -93,6 +93,9 @@ import javax.swing.LookAndFeel;
 import javax.swing.JOptionPane;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
+import javax.swing.ComponentInputMap;
+import javax.swing.JLayeredPane;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
@@ -197,7 +200,6 @@ import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.ui.view.gantt.Gantt;
-import com.microproject.ui.view.gantt.GanttInteractor;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
@@ -4915,7 +4917,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * completion guard would discard every callback after the first document.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity){
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
+		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
+	}
+
+	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity, boolean explicitFileChooserOpen) {
 		// A background load reports failures through Alert, whose default parent is
 		// the last active manager.  Make this manager current before scheduling the
 		// job so repeated opens from different desktop windows cannot route the
@@ -4946,6 +4953,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setRequestedFileIdentity(requestedIdentity);
+			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
@@ -5164,7 +5172,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						completed.run();
 				}))
 			return true;
-		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity);
+		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity, offerLegacyRepair);
 	}
 
 	/**
@@ -6939,31 +6947,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), ACTION_CLEAR_FILTER, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), ACTION_NEW, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), ACTION_DELETE, null);
+		JRootPane escapeRoot = inputMap instanceof ComponentInputMap componentMap
+			&& componentMap.getComponent() instanceof JRootPane root ? root : null;
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ACTION_CANCEL_FORMAT_PAINTER,
 			new AbstractAction() {
 				private static final long serialVersionUID = 1L;
 				@Override public void actionPerformed(ActionEvent event) {
-					DocumentFrame activeFrame = getCurrentFrame();
-					if (activeFrame == null)
-						return;
-					// Check for Gantt split mode first (issue #2133)
-					BaseView activeView = activeFrame.getActiveTopView();
-					if (activeView instanceof GanttView ganttView) {
-						Gantt gantt = ganttView.getGantt();
-						if (gantt != null) {
-							GanttInteractor interactor = gantt.getInteractor();
-							if (interactor != null && interactor.isSplitMode()) {
-								interactor.cancelSplitMode();
-								return;
-							}
-						}
-					}
-					SpreadSheet sheet = activeFrame.getActiveSpreadSheet();
-					if (sheet != null && sheet.isEditing()) {
-						sheet.getCellEditor().cancelCellEditing();
-						return;
-					}
-					activeFrame.cancelFormatPainter();
+					if (event.getSource() == escapeRoot)
+						cancelDocumentOperation(escapeRoot);
 				}
 			});
 		putShortcut(inputMap, actionMap,
@@ -7100,6 +7091,96 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} catch (HeadlessException e) {
 			return InputEvent.CTRL_DOWN_MASK;
 		}
+	}
+
+	/**
+	 * Document fallback only: menus, overlays and dialogs retain their own
+	 * Escape routes. An open sheet editor takes precedence over chart tools.
+	 * A delayed/detached root must not act
+	 * on whichever project happens to be active in another native window.
+	 */
+	private void cancelDocumentOperation(JRootPane root) {
+		var workspace = frameManager;
+		if (root == null || cleanedUp || workspace == null || !workspace.isActive())
+			return;
+		if (!(workspace.getActiveFrame() instanceof DocumentFrame document) || document.getGraphicManager() != this
+				|| getFrameForProject(document.getProject()) != document || frameManager != workspace
+				|| SwingUtilities.getRootPane(document) != root)
+			return;
+		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		if (!GraphicsEnvironment.isHeadless()) {
+			Window owner = SwingUtilities.getWindowAncestor(root);
+			if (owner == null || !root.isShowing() || keyboard.getFocusedWindow() != owner)
+				return;
+		}
+		Component focus = keyboard.getFocusOwner();
+		if (focus != null && SwingUtilities.getRootPane(focus) != root)
+			return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0)
+			return;
+		// File Backstage is a modal-layer component, not a separate Swing Window.
+		for (Component overlay : root.getLayeredPane().getComponentsInLayer(JLayeredPane.MODAL_LAYER.intValue())) {
+			if (overlay.isVisible())
+				return;
+		}
+
+		if (cancelDocumentSheetEditor(document, root, focus))
+			return;
+		if (document.getActiveTopView() instanceof GanttView view && !view.isTaskSheet()
+				&& view.getRightScrollPane() != null && view.getRightScrollPane().isVisible()) {
+			Gantt chart = view.getGantt();
+			if (chart != null && chart.isVisible() && chart.getProject() == document.getProject()
+					&& SwingUtilities.getRootPane(chart) == root
+					&& (GraphicsEnvironment.isHeadless() || chart.isShowing())
+					&& chart.getInteractor() != null && chart.getInteractor().isSplitMode()) {
+				chart.getInteractor().cancelSplitMode();
+				return;
+			}
+		}
+		document.cancelFormatPainter();
+	}
+
+	private static boolean cancelDocumentSheetEditor(DocumentFrame document, JRootPane root, Component focus) {
+		CommonSpreadSheet sheet = null;
+		for (Component component = focus; component != null && component != document; component = component.getParent()) {
+			if (component instanceof CommonSpreadSheet focused) {
+				sheet = focused;
+				break;
+			}
+		}
+		// Preserve the existing sheet fallback from the Ribbon. If focus belongs
+		// to another table, do not use that table to cancel an unrelated editor.
+		if (sheet == null && (focus == null || focus instanceof AbstractButton
+				|| !SwingUtilities.isDescendingFrom(focus, document)))
+			sheet = document.getActiveSpreadSheet();
+		else if (sheet != null) {
+			Component editor = sheet.getEditorComponent();
+			if (focus != sheet && (editor == null || !SwingUtilities.isDescendingFrom(focus, editor)))
+				return false;
+		}
+		if (sheet == null || !(isDocumentViewSheet(document.getActiveTopView(), sheet)
+				|| isDocumentViewSheet(document.getActiveBottomView(), sheet)) || !sheet.isEditing())
+			return false;
+		Component editorComponent = sheet.getEditorComponent();
+		var editor = sheet.getCellEditor();
+		if (editor == null || editorComponent == null || !SwingUtilities.isDescendingFrom(editorComponent, sheet)
+				|| !isVisibleThroughRoot(editorComponent, root))
+			return false;
+		editor.cancelCellEditing();
+		return true;
+	}
+
+	private static boolean isDocumentViewSheet(BaseView view, CommonSpreadSheet sheet) {
+		return view instanceof Component pane && SwingUtilities.isDescendingFrom(sheet, pane)
+			&& (view.getSpreadSheet() == sheet || view instanceof UsageDetailView usage && usage.getTimeSpreadSheet() == sheet);
+	}
+
+	private static boolean isVisibleThroughRoot(Component child, JRootPane root) {
+		for (Component component = child; component != null; component = component.getParent()) {
+			if (!component.isVisible()) return false;
+			if (component instanceof JRootPane) return component == root;
+		}
+		return false;
 	}
 
 	private void putShortcut(InputMap inputMap, ActionMap actionMap, KeyStroke key, String actionConstant, Action action) {
