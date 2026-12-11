@@ -27,6 +27,7 @@ import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.Field;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
@@ -35,6 +36,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.NormalTask;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.model.task.ProjectOutlineSnapshot;
@@ -50,6 +52,7 @@ import com.microproject.association.InvalidAssociationException;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.ClassUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 
 /** Resolves task edits against the current projection before entering the canonical field/Undo path. */
 public final class TaskCommandGateway {
@@ -129,6 +132,172 @@ public final class TaskCommandGateway {
 		public static DependencyEditTarget capture(Dependency edge) {
 			return new DependencyEditTarget(edge, (Task) edge.getPredecessor(), (Task) edge.getSuccessor(),
 				edge.getDependencyKind(), edge.getLag());
+		}
+	}
+
+	/** Exact live owners/edge for Properties over two file-backed ordinary documents. */
+	public static final class CrossDocumentDependencyTarget {
+		private final ProjectFactory factory;
+		private final Project initiating;
+		private final CrossDocumentEndpoint predecessor;
+		private final CrossDocumentEndpoint successor;
+		private final DependencyEditTarget expected;
+		private final boolean disabled;
+		private final String predecessorLabel;
+		private final String successorLabel;
+		private final DurationDefaults durationDefaults;
+
+		private CrossDocumentDependencyTarget(ProjectFactory factory, Project initiating,
+				CrossDocumentEndpoint predecessor, CrossDocumentEndpoint successor, Dependency edge) {
+			this.factory = factory;
+			this.initiating = initiating;
+			this.predecessor = predecessor;
+			this.successor = successor;
+			expected = DependencyEditTarget.capture(edge);
+			disabled = edge.isDisabled();
+			predecessorLabel = edge.getQualifiedPredecessorName();
+			successorLabel = edge.getQualifiedSuccessorName();
+			durationDefaults = predecessor.project().getDurationDefaults();
+		}
+
+		public String predecessorLabel() { return predecessorLabel; }
+		public String successorLabel() { return successorLabel; }
+		public DependencyType.Kind type() { return expected.type(); }
+		public long lag() { return expected.lag(); }
+		public DurationDefaults durationDefaults() { return durationDefaults; }
+		public boolean isDisabled() { return disabled; }
+		public boolean isReadOnly() { return predecessor.project().isReadOnly() || successor.project().isReadOnly(); }
+	}
+
+	private record CrossDocumentEndpoint(Task task, Project project, OpenProjectFileIdentity file,
+			CollaborationSession session) {
+		boolean isBound() {
+			return session != null && file.equals(project.getOpenedFileIdentity())
+				&& project.getCollaborationSession() == session && session.isActiveBindingFor(project, file);
+		}
+	}
+
+	/**
+	 * Classify file-backed ordinary relationships separately from live admission.
+	 * A remaining Calendar row may refer to a recently closed endpoint; it must
+	 * still enter the guarded route, never a legacy setter on the detached task.
+	 */
+	public static CrossDocumentDependencyTarget captureCrossDocumentDependency(Project initiating, Dependency edge) {
+		return ProjectMutationState.coordinated(() -> {
+			Task from = (Task) edge.getPredecessor(), to = (Task) edge.getSuccessor();
+			Project first = from.getProject(), second = to.getProject();
+			if (first == null || second == null || first == second
+					|| !hasStandaloneFileTaskShape(first, from) || !hasStandaloneFileTaskShape(second, to)
+					|| first.getResourcePool() == second.getResourcePool())
+				return null;
+			OpenProjectFileIdentity firstFile = first.getOpenedFileIdentity(), secondFile = second.getOpenedFileIdentity();
+			if (firstFile == null || secondFile == null)
+				return null; // Unsaved/unbound documents keep their existing separate route.
+			return new CrossDocumentDependencyTarget(ProjectFactory.getInstance(), initiating,
+				new CrossDocumentEndpoint(from, first, firstFile, first.getCollaborationSession()),
+				new CrossDocumentEndpoint(to, second, secondFile, second.getCollaborationSession()), edge);
+		});
+	}
+
+	private static boolean hasStandaloneFileTaskShape(Project project, Task task) {
+		return project.isLocal() && !project.isOpenedAsSubproject() && !project.isResourcePoolProject()
+			&& (project.getSharedResourcePoolFile() == null || project.getSharedResourcePoolFile().isBlank())
+			&& task instanceof NormalTask && !task.isSubproject() && !task.isExternal() && !task.isInSubproject()
+			&& project.getTaskList().stream().noneMatch(candidate -> candidate.isSubproject() || candidate.isInSubproject());
+	}
+
+	private static boolean stillAllowed(ProjectFactory factory, CrossDocumentEndpoint endpoint) {
+		Project project = endpoint.project();
+		Task task = endpoint.task();
+		if (!hasStandaloneFileTaskShape(project, task) || !ordinaryLocalTask(project, task)
+				|| task.getMasterDocument() != project || !endpoint.isBound()
+				|| factory.hasPendingClose(project) || project.getTaskList().stream().noneMatch(candidate -> candidate == task))
+			return false;
+		NodeModel model = project.getTaskModel();
+		Node node = model.search(task);
+		if (node == null || node.getImpl() != task || !attachedToOutline(model, node))
+			return false;
+		// The file binding is already captured, so this performs no path or sidecar I/O.
+		int[] owners = new int[1];
+		boolean[] exact = new boolean[1];
+		factory.getPortfolio().forProjects(open -> {
+			if (endpoint.file().equals(open.getOpenedFileIdentity())) {
+				owners[0]++;
+				exact[0] |= open == project;
+			}
+		});
+		return exact[0] && owners[0] == 1;
+	}
+
+	private static boolean crossPropertyEditRequired(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove) throws InvalidAssociationException {
+		var expected = target.expected;
+		Dependency edge = expected.edge();
+		Task from = expected.predecessor(), to = expected.successor();
+		if (ProjectFactory.getInstance() != target.factory
+				|| (target.initiating != target.predecessor.project() && target.initiating != target.successor.project())
+				|| target.predecessor.file().equals(target.successor.file())
+				|| target.predecessor.session() == target.successor.session()
+				|| !stillAllowed(target.factory, target.predecessor) || !stillAllowed(target.factory, target.successor)
+				|| edge.getPredecessor() != from || edge.getSuccessor() != to
+				|| from.getSuccessorList().findRight(to) != edge || to.getPredecessorList().findLeft(from) != edge
+				|| edge.getDependencyKind() != expected.type() || edge.getLag() != expected.lag()
+				|| edge.isDisabled() != target.disabled)
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		if (target.isReadOnly() || (!remove && target.disabled))
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyReadOnly"));
+		return remove || type != expected.type() || lag != expected.lag();
+	}
+
+	/** Preflight, acquire the two native leases without the model lock, then revalidate and use the existing typed command. */
+	public static boolean applyCrossDocumentDependencyProperties(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove, Object source) throws InvalidAssociationException {
+		if (!SwingUtilities.isEventDispatchThread())
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		CrossDocumentEndpoint left = target.predecessor, right = target.successor;
+		boolean predecessorFirst = left.file().path().toString().compareTo(right.file().path().toString()) <= 0;
+		CrossDocumentEndpoint first = predecessorFirst ? left : right, second = predecessorFirst ? right : left;
+		var applied = new java.util.concurrent.atomic.AtomicBoolean();
+		try {
+			if (!ProjectMutationState.coordinated(() -> crossPropertyEditRequiredUnchecked(target, type, lag, remove)))
+				return false;
+			return first.session().runWithTaskEditLocks(List.of(first.task()), () ->
+				second.session().runWithTaskEditLocks(List.of(second.task()), () -> ProjectMutationState.coordinated(() -> {
+					if (!crossPropertyEditRequiredUnchecked(target, type, lag, remove))
+						return false;
+					var before = target.expected;
+					Dependency edge = before.edge();
+					try {
+						DependencyService service = DependencyService.getInstance();
+						if (remove)
+							service.remove(edge, source, true);
+						else
+							service.setFields(edge, lag, type, source);
+					} catch (InvalidAssociationException failure) {
+						throw new LinkRefusal(failure);
+					} finally {
+						// Set the receipt before deferred listeners run, including a listener that throws.
+						applied.set(edge.getDependencyKind() != before.type() || edge.getLag() != before.lag()
+							|| before.predecessor().getSuccessorList().findRight(before.successor()) != edge
+							|| before.successor().getPredecessorList().findLeft(before.predecessor()) != edge);
+					}
+					return applied.get();
+				}), ignored -> applied.get()), ignored -> applied.get());
+		} catch (LinkRefusal refusal) {
+			throw (InvalidAssociationException) refusal.getCause();
+		} catch (CollaborationSession.TaskEditLockedException locked) {
+			throw new InvalidAssociationException(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
+		} catch (CollaborationLockUnavailableException busy) {
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyLockBusy"));
+		}
+	}
+
+	private static boolean crossPropertyEditRequiredUnchecked(CrossDocumentDependencyTarget target,
+			DependencyType.Kind type, long lag, boolean remove) {
+		try {
+			return crossPropertyEditRequired(target, type, lag, remove);
+		} catch (InvalidAssociationException refused) {
+			throw new LinkRefusal(refused);
 		}
 	}
 

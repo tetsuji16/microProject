@@ -906,14 +906,23 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		SwingUtilities.invokeLater(manager::doNewProjectDialog);
 		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> visibleDialog(ProjectDialog.class) != null),
 			"real File/New dialog missing");
-		SwingUtilities.invokeAndWait(() -> findButton(visibleDialog(ProjectDialog.class),
-			Messages.getString("ButtonText.OK"), "real File/New OK button").doClick());
+		String priorName = "Unsaved project before archive inspection";
+		var acceptNew = SwingUiDispatcher.callAndWait(() -> {
+			var dialog = (ProjectDialog) visibleDialog(ProjectDialog.class);
+			findProjectNameField(dialog).setText(priorName);
+			return findButton(dialog, Messages.getString("ButtonText.OK"), "real File/New OK button");
+		});
+		// A validation alert is modal. Never block the test worker in the OK callback.
+		SwingUtilities.invokeLater(acceptNew::doClick);
 		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			if (visibleOptionDialog() != null)
+				throw new IllegalStateException("File/New showed an unexpected validation alert");
 			var active = manager.getCurrentFrame();
 			return active != null && active != beforeNew && active.getTopSpreadSheet() != null;
 		}), "File/New did not produce a visible task table");
 		var priorFrame = SwingUiDispatcher.callAndWait(manager::getCurrentFrame);
 		var prior = priorFrame.getProject();
+		assertEquals(priorName, prior.getName(), "File/New must accept the name from the visible form");
 		SwingUtilities.invokeAndWait(() -> {
 			prior.createScriptedTask().setName("Untouched unsaved task");
 			assertTrue(prior.needsSaving());

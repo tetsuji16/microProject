@@ -71,6 +71,7 @@ public class DependencyDialog extends AbstractDialog {
 	private Project loadedProject;
 	private DurationDefaults loadedDurationDefaults;
 	private TaskCommandGateway.DependencyEditTarget localTarget;
+	private TaskCommandGateway.CrossDocumentDependencyTarget crossDocumentTarget;
 	private boolean modified;
 	private String renderedLag;
 	private long loadedLag;
@@ -104,6 +105,7 @@ public class DependencyDialog extends AbstractDialog {
 			dialog.loadedProject = null;
 			dialog.loadedDurationDefaults = null;
 			dialog.localTarget = null;
+			dialog.crossDocumentTarget = null;
 		}
 	}
 
@@ -203,26 +205,29 @@ public class DependencyDialog extends AbstractDialog {
 		if (dependency == null)
 			return false;
 		if (get) {
-			preLabel.setText(dependency.getQualifiedPredecessorName());
-			sucLabel.setText(dependency.getQualifiedSuccessorName());
-			String stype = DependencyType.mapValueToString(Integer.valueOf(dependency.getDependencyType()));
-			typeCombo.setSelectedItem(stype);
 			loadedProject = commandProject == null ? ((Task) dependency.getPredecessor()).getProject() : commandProject;
-			boolean localAtOpen = !dependency.isExternal() && TaskCommandGateway.hasLocalDependencyOwner(loadedProject,
+			crossDocumentTarget = TaskCommandGateway.captureCrossDocumentDependency(loadedProject, dependency);
+			preLabel.setText(crossDocumentTarget == null ? dependency.getQualifiedPredecessorName() : crossDocumentTarget.predecessorLabel());
+			sucLabel.setText(crossDocumentTarget == null ? dependency.getQualifiedSuccessorName() : crossDocumentTarget.successorLabel());
+			boolean localAtOpen = crossDocumentTarget == null && !dependency.isExternal() && TaskCommandGateway.hasLocalDependencyOwner(loadedProject,
 				(Task) dependency.getPredecessor(), (Task) dependency.getSuccessor());
 			localTarget = localAtOpen ? TaskCommandGateway.DependencyEditTarget.capture(dependency) : null;
-			loadedDurationDefaults = (localAtOpen ? loadedProject : ((Task) dependency.getPredecessor()).getProject())
-				.getDurationDefaults();
-			loadedLag = dependency.getLag();
-			loadedType = dependency.getDependencyKind();
+			loadedDurationDefaults = crossDocumentTarget == null
+				? (localAtOpen ? loadedProject : ((Task) dependency.getPredecessor()).getProject()).getDurationDefaults()
+				: crossDocumentTarget.durationDefaults();
+			loadedLag = crossDocumentTarget == null ? dependency.getLag() : crossDocumentTarget.lag();
+			loadedType = crossDocumentTarget == null ? dependency.getDependencyKind() : crossDocumentTarget.type();
+			typeCombo.setSelectedItem(DependencyType.mapValueToString(loadedType.code()));
 			renderedLag = DurationFormat.getProjectInstance().format(new Duration(loadedLag), loadedDurationDefaults);
 			lagTextField.setText(renderedLag);
 			boolean readOnly = isReadOnly();
-			typeCombo.setEnabled(!readOnly);
-			lagTextField.setEnabled(!readOnly);
+			boolean fieldsReadOnly = readOnly || (crossDocumentTarget != null && crossDocumentTarget.isDisabled());
+			typeCombo.setEnabled(!fieldsReadOnly);
+			lagTextField.setEnabled(!fieldsReadOnly);
 			removeButton.setEnabled(!readOnly);
 		} else {
-			if (isReadOnly() && lagTextField.getText().trim().equals(renderedLag)
+			if ((isReadOnly() || (crossDocumentTarget != null && crossDocumentTarget.isDisabled()))
+					&& lagTextField.getText().trim().equals(renderedLag)
 					&& java.util.Objects.equals(typeCombo.getSelectedItem(), DependencyType.mapValueToString(loadedType.code())))
 				return true; // Viewing a read-only link may still be closed with OK.
 			try {
@@ -232,6 +237,9 @@ public class DependencyDialog extends AbstractDialog {
 				if (localTarget != null) {
 					modified = TaskCommandGateway.applyLocalDependencyProperties(
 						loadedProject, localTarget, type, lag, false, this);
+				} else if (crossDocumentTarget != null) {
+					modified = TaskCommandGateway.applyCrossDocumentDependencyProperties(
+						crossDocumentTarget, type, lag, false, this);
 				} else {
 					modified = dependency.getLag() != lag || dependency.getDependencyKind() != type;
 					DependencyService.getInstance().setFields(dependency, lag, type, this);
@@ -252,6 +260,9 @@ public class DependencyDialog extends AbstractDialog {
 			if (localTarget != null) {
 				modified = TaskCommandGateway.applyLocalDependencyProperties(
 					loadedProject, localTarget, loadedType, loadedLag, true, this);
+			} else if (crossDocumentTarget != null) {
+				modified = TaskCommandGateway.applyCrossDocumentDependencyProperties(
+					crossDocumentTarget, loadedType, loadedLag, true, this);
 			} else {
 				DependencyService.getInstance().remove(dependency, this, true);
 				modified = true;
@@ -278,6 +289,7 @@ public class DependencyDialog extends AbstractDialog {
 
 	private boolean isReadOnly() {
 		return dependency != null && (localTarget != null ? loadedProject.isReadOnly()
+			: crossDocumentTarget != null ? crossDocumentTarget.isReadOnly()
 			: ((Task) dependency.getPredecessor()).getProject().isReadOnly());
 	}
 
