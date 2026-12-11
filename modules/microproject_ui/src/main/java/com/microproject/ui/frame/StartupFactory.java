@@ -29,10 +29,13 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.HashMap;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import javax.swing.RootPaneContainer;
@@ -139,7 +142,7 @@ public abstract class StartupFactory {
 		awaitColdConfiguration();
 		configurationReady.run();
 
-		final GraphicManager gm = SwingUiDispatcher.callAndWait(() -> {
+		return completeColdUiStartup(() -> {
 			GraphicManager newGraphicManager = new GraphicManager(frameFactory.get());
 			newGraphicManager.setRestartAction(() -> restart(newGraphicManager));
 			Environment.setUser(new com.microproject.user.DefaultUser());
@@ -147,9 +150,7 @@ public abstract class StartupFactory {
 			newGraphicManager.initLookAndFeel();
 			SessionFactory.getInstance().setJobQueue(newGraphicManager.getJobQueue());
 			return newGraphicManager;
-		});
-
-		SwingUiDispatcher.runAndWait(() -> {
+		}, gm -> {
 			gm.beginInitialization();
 			try {
 				gm.initView();
@@ -161,7 +162,83 @@ public abstract class StartupFactory {
 				activateStartupWindow(gm.getContainer());
 			}
 		});
-		return gm;
+	}
+
+	/**
+	 * Only the coordinator may cancel an unclaimed cold startup; only the EDT
+	 * may claim and continue it. Once claimed, interruption cannot abandon it
+	 * between frame construction and view initialization. This is not a
+	 * rollback of failures thrown by construction or initialization.
+	 */
+	static <T> T completeColdUiStartup(Supplier<? extends T> construct, Consumer<? super T> initialize) {
+		if (SwingUtilities.isEventDispatchThread())
+			throw new IllegalStateException("Cold startup requires a non-EDT coordinator");
+		if (Thread.currentThread().isInterrupted())
+			throw coldUiInterrupted(new InterruptedException());
+
+		ColdUiStartup<T> startup = new ColdUiStartup<>();
+		SwingUtilities.invokeLater(() -> startup.claimAndConstruct(construct, initialize));
+		return startup.awaitResult();
+	}
+
+	private enum ColdUiAdmission { QUEUED, CLAIMED, CANCELLED }
+
+	private static final class ColdUiStartup<T> {
+		private final AtomicReference<ColdUiAdmission> admission = new AtomicReference<>(ColdUiAdmission.QUEUED);
+		private final CountDownLatch complete = new CountDownLatch(1);
+		// Both fields are published to the coordinator by the completion latch.
+		private T value;
+		private Throwable failure;
+
+		private void claimAndConstruct(Supplier<? extends T> construct, Consumer<? super T> initialize) {
+			if (!admission.compareAndSet(ColdUiAdmission.QUEUED, ColdUiAdmission.CLAIMED)) return;
+			try {
+				T prepared = construct.get();
+				// Keep the separate EDT turn. Once claimed, the EDT itself
+				// owns posting this continuation, not the waiting coordinator.
+				SwingUtilities.invokeLater(() -> {
+					try {
+						initialize.accept(prepared);
+						value = prepared;
+					} catch (Throwable error) {
+						failure = error;
+					} finally {
+						complete.countDown();
+					}
+				});
+			} catch (Throwable error) {
+				failure = error;
+				complete.countDown();
+			}
+		}
+
+		private T awaitResult() {
+			boolean interrupted = false;
+			try {
+				for (;;) {
+					try {
+						complete.await();
+						break;
+					} catch (InterruptedException interruption) {
+						interrupted = true;
+						if (admission.compareAndSet(ColdUiAdmission.QUEUED, ColdUiAdmission.CANCELLED))
+							throw coldUiInterrupted(interruption);
+						// An EDT that already claimed owns both phases. Wait
+						// off the EDT for its actual result, then restore the flag.
+					}
+				}
+				if (failure instanceof RuntimeException runtime) throw runtime;
+				if (failure instanceof Error error) throw error;
+				if (failure != null) throw new IllegalStateException("UI task failed", failure);
+				return value;
+			} finally {
+				if (interrupted) Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	private static IllegalStateException coldUiInterrupted(InterruptedException interruption) {
+		return new IllegalStateException("Interrupted before the UI claimed cold startup", interruption);
 	}
 
 	private void awaitColdConfiguration() {
