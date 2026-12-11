@@ -4914,7 +4914,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * completion guard would discard every callback after the first document.
 	 */
 	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity){
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
+		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
+	}
+
+	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity, boolean explicitFileChooserOpen) {
 		// A background load reports failures through Alert, whose default parent is
 		// the last active manager.  Make this manager current before scheduling the
 		// job so repeated opens from different desktop windows cannot route the
@@ -4945,6 +4950,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
 			opt.setRequestedFileIdentity(requestedIdentity);
+			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
 			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
@@ -5163,7 +5169,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						completed.run();
 				}))
 			return true;
-		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity);
+		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity, offerLegacyRepair);
 	}
 
 	/**
