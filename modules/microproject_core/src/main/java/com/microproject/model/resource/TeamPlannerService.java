@@ -255,7 +255,9 @@ public final class TeamPlannerService {
 			} : null;
 			Assignment result;
 			if (!changingResource) result = assignment;
-			else if (newStart == null && !preventOverallocation)
+			else if (newStart == null && (!preventOverallocation ||
+					!isOverallocated(target, assignment) && (assignment.getActualWork(null) == 0L
+						|| service.canMoveBetweenResourceRowsWithOrdinaryRecordedWorkWindow(assignment, target))))
 				result = service.moveAssignmentBetweenResourceRows(assignment, target, eventSource);
 			else result = service.moveAssignmentToResource(assignment, target, eventSource, validateHandover);
 			if (changingResource && result == assignment) {

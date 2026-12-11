@@ -61,6 +61,9 @@ import com.microproject.model.availability.Availability;
 import com.microproject.model.availability.AvailabilityTable;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
@@ -160,6 +163,52 @@ class TeamPlannerServiceTest {
 			assertEquals(vertical, Work.from(moved));
 			assertEquals(peerBefore, Work.from(move.peer));
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void automaticOverallocationAvoidanceOnFreeRowMatchesOrdinaryReplacement(boolean recordedActuals) {
+		MoveFixture expected = moveFixture(recordedActuals);
+		long expectedStart = Math.max(expected.source.getStop(), expected.source.getResume());
+		Assignment ordinary = AssignmentService.getInstance()
+			.replaceAssignment(expected.source, List.of(expected.fixture.second), this, true).getFirst();
+		expected.fixture.project.recalculate();
+		Work expectedWindow = Work.from(ordinary);
+
+		MoveFixture move = moveFixture(recordedActuals);
+		long actualStop = move.source.getStop();
+		Work sourceBefore = Work.from(move.source);
+		Work peerBefore = Work.from(move.peer);
+		long taskStart = move.task.getStart();
+		var undo = move.fixture.project.getUndoController();
+		Assignment moved = new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, true, this);
+
+		assertFalse(TeamPlannerService.isOverallocated(move.fixture.second), "the destination row is free");
+		assertEquals(expectedWindow, Work.from(moved));
+		assertEquals(ordinary.getStart(), moved.getStart());
+		assertEquals(ordinary.getEnd(), moved.getEnd());
+		if (recordedActuals) assertTrue(moved.getStart() >= actualStop);
+		assertEquals(expectedStart, moved.getStart());
+		assertEquals(taskStart, move.task.getStart(), "free-row vertical handover must preserve task dates");
+		if (recordedActuals) {
+			assertEquals(sourceBefore.actual(), move.source.getActualWork(null));
+			assertEquals(0L, move.source.getRemainingWork());
+			assertEquals(sourceBefore.remaining(), moved.getRemainingWork());
+		} else {
+			assertNull(move.task.findAssignment(move.fixture.first));
+			assertEquals(sourceBefore.remaining(), moved.getRemainingWork());
+		}
+		assertEquals(peerBefore, Work.from(move.peer));
+
+		undo.undo();
+		assertFalse(undo.canUndo(), "one undo restores the source assignment");
+		assertSame(move.source, move.task.findAssignment(move.fixture.first));
+		assertEquals(sourceBefore, Work.from(move.source));
+		assertNull(move.task.findAssignment(move.fixture.second));
+		assertEquals(peerBefore, Work.from(move.peer));
+		undo.redo();
+		assertSame(moved, move.task.findAssignment(move.fixture.second));
+		assertEquals(expectedWindow, Work.from(moved));
 	}
 
 	@Test
@@ -596,9 +645,49 @@ class TeamPlannerServiceTest {
 	void implicitRescheduleRejectionPreservesRevisionDirtyFlagsAndLease(boolean hadOwnLock, @TempDir Path folder)
 			throws Exception {
 		MoveFixture move = moveFixture(true);
+		WorkingCalendar destinationCalendar = WorkingCalendar.getStandardBasedInstance();
+		WorkDay differentDay = destinationCalendar.getConcreteInstance().getWeekDay(1).clone();
+		WorkingHours shortenedHours = new WorkingHours();
+		shortenedHours.setInterval(0, WorkingHours.hourTime(9), WorkingHours.hourTime(12));
+		shortenedHours.setInterval(1, WorkingHours.hourTime(13), WorkingHours.hourTime(17));
+		differentDay.setWorkingHours(shortenedHours);
+		destinationCalendar.setWeekDay(1, differentDay);
+		destinationCalendar.invalidate();
+		move.fixture.second.setWorkCalendar(destinationCalendar);
+		assertFalse(AssignmentService.getInstance()
+			.canMoveBetweenResourceRowsWithOrdinaryRecordedWorkWindow(move.source, move.fixture.second),
+			"different destination hours must not take the exact-window shortcut");
 		move.fixture.second.setMaximumUnits(0.25D);
 		assertTrue(move.task.inProgress(), "the implicit schedule search must be prohibited");
 		assertRejectedWithoutSideEffects(move, true, hadOwnLock, folder);
+	}
+
+	@Test
+	void unrecordedMoveWithDifferentDestinationCalendarRollsBackWithoutNotificationsWhenTaskCannotShift(
+			@TempDir Path folder)
+			throws Exception {
+		MoveFixture move = moveFixture(false);
+		move.peer.setActualWork(move.peer.getWork(null) / 4L, null);
+		move.fixture.project.recalculate();
+		assertEquals(0L, move.source.getActualWork(null));
+		assertTrue(move.task.inProgress(), "a co-assignee's recorded work makes the task non-reschedulable");
+
+		WorkingCalendar destinationCalendar = WorkingCalendar.getStandardBasedInstance();
+		WorkDay differentDay = destinationCalendar.getConcreteInstance().getWeekDay(1).clone();
+		WorkingHours eveningHours = new WorkingHours();
+		eveningHours.setInterval(0, WorkingHours.hourTime(17), WorkingHours.hourTime(21));
+		differentDay.setWorkingHours(eveningHours);
+		destinationCalendar.setWeekDay(1, differentDay);
+		destinationCalendar.invalidate();
+		move.fixture.second.setWorkCalendar(destinationCalendar);
+		NormalTask blocker = task(move.fixture.project, "Destination evening conflict");
+		blocker.setStart(move.task.getStart());
+		blocker.setDuration(day());
+		AssignmentService.getInstance().newAssignment(blocker, move.fixture.second, 1D, 0L, this);
+		assertFalse(TeamPlannerService.isOverallocated(move.fixture.second),
+			"the destination has no pre-existing overlap under its own calendar");
+
+		assertRejectedWithoutSideEffects(move, true, false, folder);
 	}
 
 	@ParameterizedTest

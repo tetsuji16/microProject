@@ -372,6 +372,11 @@ public class AssignmentService {
 		}
 	}
 
+	/** Whether a row-only handover can keep the exact native-representable recorded-work window. */
+	public boolean canMoveBetweenResourceRowsWithOrdinaryRecordedWorkWindow(Assignment source, Resource replacement) {
+		return canUseOrdinaryRecordedWorkWindow(source, replacement);
+	}
+
 	/**
 	 * Validates a planned single-resource move without editing task or lock state.
 	 * Returns false for an already satisfied destination or no transferable work.
