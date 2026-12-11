@@ -65,6 +65,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 
 	protected boolean readOnly;
 	private transient TaskFieldEditOutcomeHandler taskFieldEditOutcomeHandler;
+	private transient TaskCommandGateway.DependencyCellEdit dependencyCellCommit;
 	private transient Runnable committedValueListener;
 	private static final String DEPENDENCY_TYPE_FIELD_ID = "Field.dependencyType";
 	private static final String DEPENDENCY_LAG_FIELD_ID = "Field.lag";
@@ -144,10 +145,24 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		writeValueAt(value, row, col, null);
 	}
 
+	void withDependencyCellCommit(TaskCommandGateway.DependencyCellEdit edit, Runnable commit) {
+		var previous = dependencyCellCommit;
+		dependencyCellCommit = edit;
+		try {
+			commit.run();
+		} finally {
+			dependencyCellCommit = previous;
+		}
+	}
+
 	boolean writeValueAt(Object value, int row, int col, Consumer<NodeModel.RowMaterialization> onMaterialized) {
+		var dependencyEdit = dependencyCellCommit;
+		dependencyCellCommit = null; // only the model write from this one editor event
 		if (isReadOnly() || row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount())
 			return false;
 		Field field=getFieldInColumn(col);
+		if (dependencyEdit != null && !dependencyEdit.matchesCell(getNodeInRow(row), field))
+			throw new IllegalStateException("Task dependency editor target changed");
 		Object oldValue = getValueAt(row, col);
 		if (oldValue == null && "".equals(value))
 			return false;
@@ -163,7 +178,8 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			ProjectionRowKey.TaskRow taskRow = (ProjectionRowKey.TaskRow) projection.keyAt(row);
 			TaskFieldEditIntent intent = new TaskFieldEditIntent(taskRow.taskKey(), taskRow.occurrence(),
 				projection.topologyRevision(), field, oldValue, value);
-			taskWrite = () -> TaskCommandGateway.execute(this, intent, this);
+			taskWrite = () -> dependencyEdit == null ? TaskCommandGateway.execute(this, intent, this)
+				: TaskCommandGateway.executeDependencyCellEdit(this, intent, this, dependencyEdit);
 		}
 		return writeResolved(rowNode, row, field, value, taskWrite, onMaterialized);
 	}

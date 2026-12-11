@@ -41,6 +41,16 @@ public class LoadOptions {
 	protected String fileName;
 	private OpenProjectFileIdentity requestedFileIdentity;
 	private boolean bindOpenedFileIdentity = true;
+	private boolean explicitFileChooserOpen;
+
+	/** Marks a normal File/Open chooser selection, not linked, repair or startup delivery. */
+	public boolean isExplicitFileChooserOpen() {
+		return explicitFileChooserOpen;
+	}
+
+	public void setExplicitFileChooserOpen(boolean value) {
+		explicitFileChooserOpen = value;
+	}
 
 	/** Recovery snapshots have no authority to identify the old filename. */
 	public boolean shouldBindOpenedFileIdentity() {

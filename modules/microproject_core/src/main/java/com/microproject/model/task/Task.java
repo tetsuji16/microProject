@@ -714,12 +714,22 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 	public String getPredecessors() {
-		return AssociationListFormat.getInstance(DependencyFormat.getInstance(AssociationFormatParameters.getInstance(this,true,Configuration.getFieldFromId("Field.id"),false, true)))
+		return AssociationListFormat.getInstance(taskTableDependencyFormat(true))
 			.format(getPredecessorList());
 	}
 	public String getSuccessors() {
-		return AssociationListFormat.getInstance(DependencyFormat.getInstance(AssociationFormatParameters.getInstance(this,false,Configuration.getFieldFromId("Field.id"),false, true)))
+		return AssociationListFormat.getInstance(taskTableDependencyFormat(false))
 			.format(getSuccessorList());
+	}
+
+	private DependencyFormat taskTableDependencyFormat(boolean predecessors) {
+		return DependencyFormat.getInstance(AssociationFormatParameters.getInstance(
+			this, predecessors, Configuration.getFieldFromId("Field.id"), false, true));
+	}
+
+	/** Preview of the exact typed, ordered dependency list accepted by the ordinary Task Table fields. */
+	public AssociationList previewTaskTableDependencyList(String value, boolean predecessors) throws FieldParseException {
+		return AssociationList.parseValidatedAssociations(value, taskTableDependencyFormat(predecessors));
 	}
 
 	public String getUniqueIdPredecessors() {
@@ -742,11 +752,11 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 	public void setPredecessors(String predecessors) throws FieldParseException {
-		getPredecessorList().setAssociations(predecessors,DependencyFormat.getInstance(AssociationFormatParameters.getInstance(this,true,Configuration.getFieldFromId("Field.id"),false, true)));
+		getPredecessorList().setAssociations(predecessors,taskTableDependencyFormat(true));
 	}
 
 	public void setSuccessors(String successors) throws FieldParseException {
-		getSuccessorList().setAssociations(successors,DependencyFormat.getInstance(AssociationFormatParameters.getInstance(this,false,Configuration.getFieldFromId("Field.id"),false, true)));
+		getSuccessorList().setAssociations(successors,taskTableDependencyFormat(false));
 	}
 
 	public void setUniqueIdPredecessors(String predecessors) throws FieldParseException {

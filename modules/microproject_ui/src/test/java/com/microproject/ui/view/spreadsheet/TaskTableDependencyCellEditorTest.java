@@ -1,0 +1,434 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.ui.view.spreadsheet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.event.ChangeEvent;
+import javax.swing.table.TableCellEditor;
+
+import org.junit.jupiter.api.Test;
+
+import com.microproject.association.InvalidAssociationException;
+import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
+import com.microproject.datatype.TimeUnit;
+import com.microproject.field.FieldParseException;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType.Kind;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
+import com.microproject.node.model.NodeModel;
+import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
+import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.view.configuration.SpreadSheetCategories;
+
+class TaskTableDependencyCellEditorTest {
+	@Test
+	void predecessorAliasIsANoopWithTheSameDirectedEdgeAndNoUndo() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				Dependency original = f.edge();
+				assertNotNull(original);
+				assertEquals(Kind.FS, original.getDependencyKind());
+				assertEquals(0L, original.getLag());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertTrue(f.undo.canUndo());
+				f.undo.undo();
+				assertNull(f.edge());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertNotNull(f.edge());
+				original = f.edge();
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				var dirty = f.project.captureDirtyState();
+
+				f.type(f.b, "Field.predecessors", f.a.getId() + "FS");
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE, f.outcome.get());
+				assertSame(original, f.edge());
+				assertEquals(0L, original.getLag());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertEquals(dirty, f.project.captureDirtyState());
+				assertFalse(f.undo.canUndo());
+
+				assertEquals(TaskCommandResult.Status.NO_CHANGE, f.explicit(f.a, f.b).status());
+				assertEquals(revision, f.project.getMutationState().revision());
+			}
+		});
+	}
+
+	@Test
+	void circularInputPreservesTheExistingEdgesAndRevision() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				Dependency original = f.edge();
+				assertNotNull(original);
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				var dirty = f.project.captureDirtyState();
+				f.type(f.a, "Field.predecessors", Long.toString(f.b.getId()));
+				assertInstanceOf(FieldParseException.class, f.sheet.getLastException());
+				assertNull(f.a.getPredecessorList().findLeft(f.b));
+				assertSame(original, f.edge());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertEquals(dirty, f.project.captureDirtyState());
+				assertFalse(f.undo.canUndo());
+				assertThrows(InvalidAssociationException.class, () -> f.explicit(f.b, f.a));
+				assertEquals(revision, f.project.getMutationState().revision());
+
+			}
+		});
+	}
+
+	@Test
+	void malformedInputPreservesTheExistingEdgesAndRevision() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				Dependency original = f.edge();
+				assertNotNull(original);
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				var dirty = f.project.captureDirtyState();
+				f.type(f.b, "Field.predecessors", "not a task");
+				assertInstanceOf(FieldParseException.class, f.sheet.getLastException());
+				assertSame(original, f.edge());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertEquals(dirty, f.project.captureDirtyState());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void localizedListSeparatorKeepsOrderedTypedLinksAndExactRawLag() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", f.a.getId() + "FS-1d;" + f.c.getId() + "SS");
+				assertNull(f.sheet.getLastException());
+				Dependency first = f.edge();
+				Dependency second = (Dependency)f.b.getPredecessorList().findLeft(f.c);
+				assertNotNull(first);
+				assertNotNull(second);
+				long lag = Duration.getInstance(-1, TimeUnit.DAYS, f.project.getDurationDefaults());
+				assertEquals(lag, first.getLag());
+				assertEquals(Kind.SS, second.getDependencyKind());
+				var list = f.b.getPredecessorList().stream().toList();
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				f.type(f.b, "Field.predecessors", f.a.getId() + "FS-1d，" + f.c.getId() + "SS");
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE, f.outcome.get());
+				assertSame(first, f.edge());
+				assertSame(second, f.b.getPredecessorList().findLeft(f.c));
+				assertEquals(list, f.b.getPredecessorList().stream().toList());
+				assertEquals(lag, first.getLag());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void successorEditKeepsExactTypedLagAndRetainsOneUndoForAChange() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				assertTrue(f.sheet.insertColumn(f.sheet.getFieldArray().size(), Configuration.getFieldFromId("Field.successors")));
+				f.type(f.a, "Field.successors", Long.toString(f.b.getId()));
+				assertNull(f.sheet.getLastException());
+				assertNotNull(f.edge());
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				f.type(f.a, "Field.successors", f.b.getId() + "FS");
+				assertEquals(TaskCommandResult.Status.NO_CHANGE, f.outcome.get());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+
+				f.type(f.a, "Field.successors", f.b.getId() + "SS-1d");
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				Dependency typed = f.edge();
+				assertNotNull(typed);
+				assertEquals(Kind.SS, typed.getDependencyKind());
+				long lag = Duration.getInstance(-1, TimeUnit.DAYS, f.project.getDurationDefaults());
+				assertEquals(lag, typed.getLag());
+				assertEquals(-6L * 3_600_000L, Duration.millis(typed.getLag()));
+				assertEquals(revision + 1, f.project.getMutationState().revision());
+				f.undo.undo();
+				assertEquals(Kind.FS, f.edge().getDependencyKind());
+				assertEquals(0L, f.edge().getLag());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertEquals(Kind.SS, f.edge().getDependencyKind());
+				assertEquals(lag, f.edge().getLag());
+			}
+		});
+	}
+
+	@Test
+	void staleOpenEditorCannotReplaceAnExactLagThatChangedBehindItsUnchangedDisplay() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				long before = Duration.getInstance(-7.99840, TimeUnit.HOURS, f.project.getDurationDefaults());
+				long after = Duration.getInstance(-7.99845, TimeUnit.HOURS, f.project.getDurationDefaults());
+				assertTrue(before != after);
+				Dependency initial = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, before, f);
+				String display = f.b.getPredecessors();
+				JTextField editor = f.open(f.b, "Field.predecessors");
+				DependencyService.getInstance().setFields(initial, after, Kind.FS, f);
+				assertEquals(display, f.b.getPredecessors(), "both raw values really have the same rendered text");
+				assertTrue(f.sheet.isEditing());
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+
+				editor.setText(f.a.getId() + "SS-2h");
+				f.sheet.getCellEditor().stopCellEditing();
+				assertNotNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.STALE_VALUE, f.outcome.get());
+				assertSame(initial, f.edge());
+				assertEquals(Kind.FS, initial.getDependencyKind());
+				assertEquals(after, initial.getLag());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void aLateNotificationFromACancelledEditorCannotCommitTheActiveDependencyCell() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.open(f.c, "Field.name");
+				var discarded = eventSource(f.sheet.getCellEditor());
+				f.sheet.getCellEditor().cancelCellEditing();
+				assertFalse(f.sheet.isEditing());
+				var active = f.open(f.b, "Field.predecessors");
+				var activeEditor = f.sheet.getCellEditor();
+				assertNotSame(eventSource(activeEditor), discarded);
+				active.setText(f.a.getId() + "SS-1d");
+				long revision = f.project.getMutationState().revision();
+
+				// Deterministically deliver an old editor's notification to the real JTable listener.
+				f.sheet.editingStopped(new ChangeEvent(discarded));
+
+				assertSame(activeEditor, f.sheet.getCellEditor());
+				assertNull(f.edge());
+				assertNull(f.outcome.get());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+
+				activeEditor.stopCellEditing();
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertEquals(Kind.SS, f.edge().getDependencyKind());
+				assertEquals(revision + 1, f.project.getMutationState().revision());
+				assertTrue(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void staleProjectionCannotWriteToAnExactNodeNoLongerAttachedToTheOutline() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				int row = f.row(f.b);
+				var target = f.model.getNodeForDisplayRow(row);
+				var active = f.open(f.b, "Field.predecessors");
+				// Silent removal exercises the window between an outline change and a projection refresh.
+				f.project.getTaskModel().remove(target, NodeModel.SILENT);
+				assertNull(target.getParent());
+				assertSame(target, f.model.getNodeForDisplayRow(row));
+				assertSame(f.project, f.b.getOwningProject());
+				assertTrue(f.sheet.isEditing());
+				long revision = f.project.getMutationState().revision();
+				f.undo.clear();
+
+				active.setText(f.a.getId() + "SS");
+				f.sheet.getCellEditor().stopCellEditing();
+
+				assertEquals(TaskCommandResult.Status.STALE_PROJECTION, f.outcome.get());
+				assertNotNull(f.sheet.getLastException());
+				assertNull(f.edge());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void cancellingAndOpeningAgainCapturesTheNewLagInsteadOfAnOldEditorDraft() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				long previous = Duration.getInstance(-1, TimeUnit.HOURS, f.project.getDurationDefaults());
+				long current = Duration.getInstance(-2, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency edge = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, previous, f);
+				f.open(f.b, "Field.predecessors");
+				DependencyService.getInstance().setFields(edge, current, Kind.FS, f);
+				assertTrue(f.sheet.isEditing(), "normal cache notification reopens the existing cell");
+				f.sheet.getCellEditor().cancelCellEditing(); // same JTable contract as Escape
+				assertFalse(f.sheet.isEditing());
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+
+				f.type(f.b, "Field.predecessors", f.a.getId() + "SS-2h");
+
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertEquals(Kind.SS, f.edge().getDependencyKind());
+				assertEquals(revision + 1, f.project.getMutationState().revision());
+				f.undo.undo();
+				assertEquals(Kind.FS, f.edge().getDependencyKind());
+				assertEquals(current, f.edge().getLag());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	private static Object eventSource(TableCellEditor editor) {
+		return editor instanceof SpreadSheetCellEditorAdapter adapter ? adapter.getDelegate() : editor;
+	}
+
+	@Test
+	void aDirectModelWriteStillUsesTheOriginalNonEditorRoute() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				// Clipboard/multi-cell callers are not re-routed through the active-cell specialization.
+				f.model.setValueAt(f.a.getId() + "FS", f.row(f.b), f.column("Field.predecessors"));
+				assertNotNull(f.edge());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertEquals(revision + 1, f.project.getMutationState().revision());
+				assertTrue(f.undo.canUndo());
+			}
+		});
+	}
+
+	private static void edt(Checked action) throws Exception {
+		var failure = new AtomicReference<Exception>();
+		SwingUtilities.invokeAndWait(() -> {
+			try { action.run(); } catch (Exception exception) { failure.set(exception); }
+		});
+		if (failure.get() != null) throw failure.get();
+	}
+
+	@FunctionalInterface
+	private interface Checked { void run() throws Exception; }
+
+	private static JTextField textField(Component component) {
+		if (component instanceof JTextField text) return text;
+		if (component instanceof Container parent)
+			for (Component child : parent.getComponents()) {
+				JTextField found = textField(child);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
+	private static final class Fixture implements AutoCloseable {
+		final DataFactoryUndoController undo = new DataFactoryUndoController();
+		final Project project;
+		final NormalTask a, b, c;
+		final NodeModelCache cache;
+		final SpreadSheet sheet = new SpreadSheet();
+		final SpreadSheetModel model;
+		final AtomicReference<TaskCommandResult.Status> outcome = new AtomicReference<>();
+
+		Fixture() {
+			ResourcePool pool = ResourcePool.createRourcePool("direct dependency editor", undo);
+			pool.setLocal(true);
+			project = Project.createProject(pool, undo);
+			project.initialize(false, false);
+			project.setDurationDefaults(new DurationDefaults(360, 1800, 20, TimeUnit.HOURS, TimeUnit.HOURS));
+			a = project.createScriptedTask();
+			b = project.createScriptedTask();
+			c = project.createScriptedTask();
+			cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "task-field-edit", null);
+			cache.update();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			model = (SpreadSheetModel)sheet.getModel();
+			model.setTaskFieldEditOutcomeHandler(new SpreadSheetModel.TaskFieldEditOutcomeHandler() {
+				@Override public SpreadSheetModel.TaskFieldEditOutcomeContext capture() {
+					return new SpreadSheetModel.TaskFieldEditOutcomeContext(List.of());
+				}
+				@Override public void publish(TaskCommandResult result, Task task, SpreadSheetModel.TaskFieldEditOutcomeContext context) {
+					outcome.set(result.status());
+				}
+			});
+			undo.clear();
+		}
+
+		Dependency edge() { return (Dependency)b.getPredecessorList().findLeft(a); }
+
+		TaskCommandResult explicit(Task from, Task to) throws InvalidAssociationException {
+			return TaskCommandGateway.createExplicitDependency(cache,
+				(GraphicNode)cache.getGraphicNode(project.getTaskModel().search(from)),
+				(GraphicNode)cache.getGraphicNode(project.getTaskModel().search(to)), sheet, sheet);
+		}
+
+		void type(Task owner, String field, String text) {
+			open(owner, field).setText(text);
+			sheet.getCellEditor().stopCellEditing();
+		}
+
+		JTextField open(Task owner, String field) {
+			assertTrue(SwingUtilities.isEventDispatchThread());
+			outcome.set(null);
+			assertTrue(sheet.editCellAt(sheet.convertRowIndexToView(row(owner)), sheet.convertColumnIndexToView(column(field))));
+			JTextField loaded = textField(sheet.getEditorComponent());
+			assertNotNull(loaded);
+			return loaded;
+		}
+
+		int row(Task desired) {
+			for (int i = 0; i < model.getRowCount(); i++)
+				if (model.getNodeForDisplayRow(i).getImpl() == desired) return i;
+			throw new AssertionError("missing fixture row");
+		}
+
+		int column(String name) {
+			for (int i = 1; i < model.getColumnCount(); i++)
+				if (model.getFieldInColumn(i).getId().equals(name)) return i;
+			throw new AssertionError("missing fixture column " + name);
+		}
+
+		@Override public void close() { sheet.cleanUp(); project.dispose(); }
+	}
+}

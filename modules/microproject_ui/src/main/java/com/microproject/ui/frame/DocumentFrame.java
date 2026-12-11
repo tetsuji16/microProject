@@ -2197,6 +2197,12 @@ public class DocumentFrame extends NamedFrame implements
 		CommonSpreadSheet ss = getTopSpreadSheet();
 		if (ss != null)
 			ss.removeSelectionNodeListener(this);
+		// A retained toolbar focus may not cause the Gantt interactor's
+		// focus listener to run when a different top view (such as Timeline)
+		// replaces the chart. Do not retire the shared Gantt/Tracking view.
+		if (activeTopView != view && activeTopView instanceof GanttView previous
+				&& previous.getGantt() != null && previous.getGantt().getInteractor() != null)
+			previous.getGantt().getInteractor().cancelSplitMode();
 		deactivateTopView();
 		activeTopView = view;
 		mainView.setTop((Component)view);
