@@ -16,12 +16,20 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.job.Job;
+import com.microproject.job.JobQueue;
+import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.FilePathUtils;
+import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.workspace.WorkspaceSetting;
 
 class LocalProjectCloseTest {
@@ -179,6 +187,160 @@ class LocalProjectCloseTest {
 		assertTrue(accepted.accept(nodes -> ProjectFactory.removePortfolioNodesAndPublish(model, nodes), null, () -> false));
 		assertTrue(task.isExternal(), "canonical file alias still counts when no project-id match exists");
 		assertSame(survivor, factory.findFromId(survivor.getUniqueId()));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void terminalJobBeforeClosePreparationReleasesOnlyItsExactSaveClaim(boolean failJob, @TempDir Path temp)
+			throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var model = factory.getPortfolio().getNodeModel();
+		Path source = temp.resolve("terminal-close.mpo");
+		Project owner = project(source);
+		Project sibling = project(temp.resolve("other-close.mpo"));
+		var binding = OpenProjectFileIdentity.capture(source.toString());
+		assertNotNull(binding);
+		owner.setOpenedFileIdentity(binding);
+		owner.setGroupDirty(true);
+		byte[] original = Files.readAllBytes(source);
+		var modified = Files.getLastModifiedTime(source);
+		factory.addProject(owner, false, false);
+		factory.addProject(sibling, false, false);
+		Node exactNode = model.search(owner);
+		var pending = LocalProjectClose.captureConsent(model, owner);
+		var siblingClose = LocalProjectClose.captureConsent(model, sibling);
+		assertTrue(pending.coversDeferredStandaloneSave());
+		assertTrue(siblingClose.prepare(false, () -> true));
+		try {
+			var queue = new JobQueue("standalone-close-terminal-test", false);
+			var done = new CountDownLatch(1);
+			var enteredPreparation = new AtomicInteger();
+			var failure = new IllegalStateException("controlled termination before close preparation");
+			var job = new Job(queue, "terminal-close", "Terminal close", false);
+			job.addRunnable(new JobRunnable("Claim close-save and stop before any writer") {
+				@Override public Object run() {
+					assertTrue(pending.beginDeferredStandaloneSave(getJob()));
+					assertTrue(LocalProjectClose.hasPendingClose(owner));
+					assertTrue(LocalProjectClose.hasPendingClose(sibling));
+					// Observe completion after the exact-owner rollback callback.
+					getJob().addCompletionRunnable(done::countDown);
+					if (failJob) throw failure;
+					getJob().cancel();
+					return null;
+				}
+			});
+			job.addRunnable(new JobRunnable("Close preparation must not run") {
+				@Override public Object run() { enteredPreparation.incrementAndGet(); return null; }
+			});
+			assertTrue(queue.trySchedule(job));
+			assertTrue(done.await(8, TimeUnit.SECONDS), "terminal job did not complete after acquiring its claim");
+			if (failJob) assertSame(failure, job.getFailureException());
+			else {
+				assertTrue(job.isCanceled());
+				assertNull(job.getFailureException());
+			}
+			assertEquals(0, enteredPreparation.get());
+			assertFalse(LocalProjectClose.hasPendingClose(owner));
+			assertTrue(LocalProjectClose.hasPendingClose(sibling), "one job must not remove a sibling's close ticket");
+			assertSame(exactNode, model.search(owner));
+			assertSame(binding, owner.getOpenedFileIdentity());
+			assertTrue(owner.needsSaving());
+			assertArrayEquals(original, Files.readAllBytes(source));
+			assertEquals(modified, Files.getLastModifiedTime(source));
+
+			var retry = LocalProjectClose.captureConsent(model, owner);
+			var retried = new CountDownLatch(1);
+			var retryJob = new Job(queue, "new-close", "Fresh close", false);
+			retryJob.addRunnable(new JobRunnable("Fresh exact claim and accepted close revalidation") {
+				@Override public Object run() {
+					assertTrue(retry.beginDeferredStandaloneSave(getJob()));
+					getJob().addCompletionRunnable(retried::countDown);
+					assertTrue(retry.prepare(false, () -> true));
+					assertTrue(retry.awaitQuiescence(getJob()::isCanceled));
+					assertTrue(retry.accept(nodes -> {
+						assertEquals(1, nodes.size());
+						assertSame(exactNode, nodes.getFirst());
+						ProjectFactory.removePortfolioNodesAndPublish(model, nodes);
+					}, null, getJob()::isCanceled));
+					retry.awaitAcceptedCleanup();
+					return null;
+				}
+			});
+			assertTrue(queue.trySchedule(retryJob));
+			assertTrue(retried.await(8, TimeUnit.SECONDS), "the same owner could not complete a fresh close");
+			assertNull(model.search(owner));
+			assertFalse(LocalProjectClose.hasPendingClose(owner));
+			assertTrue(LocalProjectClose.hasPendingClose(sibling));
+			assertSame(binding, owner.getOpenedFileIdentity());
+			assertArrayEquals(original, Files.readAllBytes(source));
+			assertEquals(modified, Files.getLastModifiedTime(source));
+		} finally {
+			pending.releaseRejectedPreparation();
+			siblingClose.releaseRejectedPreparation();
+		}
+	}
+
+	@Test
+	void standaloneDeferredSaveExcludesSharedPoolAndPossibleIncomingLinks(@TempDir Path temp) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var model = factory.getPortfolio().getNodeModel();
+		Path source = temp.resolve("scope-owner.mpo");
+		Project owner = project(source);
+		Project peer = project(temp.resolve("scope-peer.mpo"));
+		owner.setOpenedFileIdentity(OpenProjectFileIdentity.capture(source.toString()));
+		owner.setGroupDirty(true);
+		assertNotNull(owner.getOpenedFileIdentity());
+		factory.addProject(owner, false, false);
+		factory.addProject(peer, false, false);
+		var ordinary = LocalProjectClose.captureConsent(model, owner);
+		assertTrue(ordinary.coversDeferredStandaloneSave(), "an unrelated standalone peer is not a conflict");
+		ResourcePool independent = peer.getResourcePool();
+		peer.setResourcePool(owner.getResourcePool());
+		assertFalse(ordinary.isStandaloneSaveConsentCurrent());
+		assertFalse(LocalProjectClose.captureConsent(model, owner).coversDeferredStandaloneSave());
+		peer.setResourcePool(independent);
+		owner.setSharedResourcePoolProjectId(peer.getUniqueId());
+		assertNull(owner.getSharedResourcePoolFile());
+		assertFalse(ordinary.isStandaloneSaveConsentCurrent(), "even a metadata-only pool is out of scope");
+		owner.setSharedResourcePoolProjectId(0L);
+		assertTrue(ordinary.isStandaloneSaveConsentCurrent());
+
+		assertNotSame(owner.getResourcePool(), peer.getResourcePool());
+		peer.setSharedResourcePoolProjectId(0L);
+		peer.setSharedResourcePoolFile(source.toString());
+		assertTrue(peer.isSharedResourcePoolUnresolved());
+		assertFalse(ordinary.isStandaloneSaveConsentCurrent(), "a path-only peer pool can still refer to this owner");
+		assertFalse(LocalProjectClose.captureConsent(model, owner).coversDeferredStandaloneSave());
+		peer.setSharedResourcePoolProjectId(owner.getUniqueId() + 1L);
+		assertFalse(LocalProjectClose.captureConsent(model, owner).coversDeferredStandaloneSave(),
+			"stale numeric peer metadata does not disprove the stored path");
+		peer.setSharedResourcePoolFile(null);
+		peer.setSharedResourcePoolProjectId(0L);
+		assertTrue(ordinary.isStandaloneSaveConsentCurrent(), "an unrelated standalone peer remains supported");
+
+		Task incoming = peer.getTaskOutlineIterator().next();
+		incoming.setUniqueId(owner.getTaskOutlineIterator().next().getUniqueId());
+		incoming.setProjectId(owner.getUniqueId());
+		incoming.setExternalProjectFile(source.toString());
+		peer.addExternalTask(incoming);
+		assertFalse(ordinary.isStandaloneSaveConsentCurrent());
+		assertFalse(LocalProjectClose.captureConsent(model, owner).coversDeferredStandaloneSave());
+
+		Path separateSource = temp.resolve("scope-standalone.mpo");
+		Project standalone = project(separateSource);
+		standalone.setOpenedFileIdentity(OpenProjectFileIdentity.capture(separateSource.toString()));
+		standalone.setGroupDirty(true);
+		Project unboundPeer = project(temp.resolve("scope-unbound-peer.mpo"), false);
+		var noLinks = ProjectFactory.createInstance();
+		var noLinksModel = noLinks.getPortfolio().getNodeModel();
+		noLinks.addProject(standalone, false, false);
+		noLinks.addProject(unboundPeer, false, false);
+		assertTrue(LocalProjectClose.captureConsent(noLinksModel, standalone).coversDeferredStandaloneSave());
+		var unloaded = new DefaultSubProj(unboundPeer, standalone.getUniqueId() + 1L);
+		unloaded.setStoredSubprojectPath(separateSource.toString());
+		assertNull(unloaded.getSubproject());
+		unboundPeer.addToDefaultOutline(null, NodeFactory.getInstance().createNode(unloaded));
+		assertFalse(LocalProjectClose.captureConsent(noLinksModel, standalone).coversDeferredStandaloneSave());
 	}
 
 	@Test
