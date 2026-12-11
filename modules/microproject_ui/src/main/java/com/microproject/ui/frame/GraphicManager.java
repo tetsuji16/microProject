@@ -152,7 +152,6 @@ import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
-import com.microproject.job.Mutex;
 import com.microproject.ui.menu.FileWideShortcuts;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
@@ -286,6 +285,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	protected JobQueue jobQueue=null;
 	private volatile boolean cleanedUp;
 
+	/** The temporary workspace root, or null if using the default. */
+	private final Path workspaceRoot;
+
 	protected GlobalPreferences preferences=null;
 	private FilterToolBarManager filterToolBarManager;
 	private JMenu projectListMenu = null;
@@ -351,6 +353,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if ((workspaceRoot == null || recoveryStore == null || recoveryPreferences == null)
 				&& (workspaceRoot != null || recoveryStore != null || recoveryPreferences != null))
 			throw new IllegalArgumentException("Test workspace, recovery store and preferences must be supplied together");
+		this.workspaceRoot = workspaceRoot;
 		AssignmentCalendarWarningPresenter.install();
 		DependencyWarningPresenter.install();
 		MANAGER_REGISTRY.register(this);
@@ -7473,12 +7476,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
+	private volatile boolean initialized=false;
 	private boolean startupInitializationInProgress;
-	private Mutex initializing=new Mutex();
+	private final Object initializationMonitor=new Object();
 	public void beginInitialization(){
 		startupInitializationInProgress = true;
 		showWaitCursor(true);
-		initializing.lock();
+		initialized=false;
 	}
 	public void finishInitialization(){
 		container.setVisible(true);
@@ -7492,13 +7496,29 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocus();
 			window.requestFocusInWindow();
 		}
+		initialized=true;
 		startupInitializationInProgress = false;
-		initializing.unlock();
+		synchronized (initializationMonitor) {
+			initializationMonitor.notifyAll();
+		}
 		showWaitCursor(false);
+		// Schedule background cleanup of temporary workspace after EDT initialization.
+		Path effectiveRoot = workspaceRoot != null ? workspaceRoot : com.microproject.util.temporary.TemporaryRoot.defaultRoot();
+		com.microproject.application.TemporaryWorkspace.startBackgroundCleanup(effectiveRoot,
+				com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
 		onDesktopOpenThread(desktopProjectOpens::ready);
 	}
 	public void waitInitialization(){
-		initializing.waitUntilUnlocked();
+		synchronized (initializationMonitor) {
+			while (!initialized){
+				try {
+					initializationMonitor.wait(200);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt(); // the caller stops waiting instead of ignoring the interrupt
+					return;
+				}
+			}
+		}
 	}
 
 	/**
