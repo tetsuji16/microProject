@@ -243,6 +243,277 @@ final class AutoRecoveryQueueAdmissionTest {
 
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {
+		"peer-predecessor", "peer-successor", "peer-successor-after-borrow", "readonly-successor",
+		"already-owned", "obtain-both", "pending-close", "closed-predecessor", "save-as-successor",
+		"wrong-model-session", "typed-change-after-bind", "bind-after-other-close", "disabled-link-removal"
+	})
+	void registeredCrossDocumentPropertiesHonorTheExistingLiveOwners(String mode) throws Exception {
+		Path source = root.resolve("Predecessor.mpo"), sink = root.resolve("Successor.mpo");
+		writeNativeSeed(source, "Predecessor project", "Exact predecessor", 51929L);
+		writeNativeSeed(sink, "Successor project", "Exact successor", 51930L);
+		byte[] firstBytes = Files.readAllBytes(source), secondBytes = Files.readAllBytes(sink);
+		var factory = ProjectFactory.createInstance();
+		try (var ui = new NativeOpenEnvironment()) {
+			ui.use(factory);
+			try (var f = new Fixture(root.resolve("desktop"), factory)) {
+				HeadlessDocumentFixture.onEdt(() -> {
+					f.installOwnedRecentStore();
+					var manager = f.desktop;
+					manager.beginInitialization();
+					manager.setFrameManager(new DefaultFrameManager(manager.getContainer(), new JPanel(), manager));
+					manager.finishInitialization();
+				});
+				DocumentFrame firstFrame = openThroughFileMenu(f, ui, source);
+				DocumentFrame secondFrame = openThroughFileMenu(f, ui, sink);
+				Project first = firstFrame.getProject(), second = secondFrame.getProject();
+				assertSame(first, factory.findFromId(first.getUniqueId()));
+				assertSame(second, factory.findFromId(second.getUniqueId()));
+				var before = first.getTaskOutlineIterator().next();
+				var after = second.getTaskOutlineIterator().next();
+				assertSame(first, before.getOwningProject());
+				assertSame(second, after.getOwningProject());
+				assertTrue(first.isLocal() && second.isLocal() && first.isMaster() && second.isMaster());
+				assertFalse(first.isOpenedAsSubproject() || second.isOpenedAsSubproject());
+				var firstSession = first.getCollaborationSession();
+				var secondSession = second.getCollaborationSession();
+				assertNotNull(firstSession);
+				assertNotNull(secondSession);
+				assertNotSame(firstSession, secondSession);
+				var edge = SwingUiDispatcher.callAndWait(() -> {
+					var method = com.microproject.ui.dialog.TaskInformationDialog.class
+						.getDeclaredMethod("createDependency", Task.class, Task.class, boolean.class, Object.class);
+					method.setAccessible(true);
+					return (com.microproject.model.dependency.Dependency) method.invoke(null, after, before, true, this);
+				});
+				assertSame(edge, before.getSuccessorList().findRight(after));
+				assertSame(edge, after.getPredecessorList().findLeft(before));
+				Project detached = mode.equals("wrong-model-session")
+					? new ProjectMergeService().loadExternalProjectResult(source.toString()).getProject() : null;
+				if (detached != null)
+					detached.setOpenedFileIdentity(first.getOpenedFileIdentity()); // Same cached file, deliberately different actual model.
+				var wrongBinding = detached == null ? null
+					: new com.microproject.collaboration.CollaborationSession(detached, source.toString(), "wrong-model-control");
+				var firstPeer = mode.equals("peer-predecessor")
+					? new com.microproject.collaboration.CollaborationSession(first, source.toString(), "legitimate-test-peer-first") : null;
+				var secondPeer = mode.startsWith("peer-successor")
+					? new com.microproject.collaboration.CollaborationSession(second, sink.toString(), "legitimate-test-peer-second") : null;
+				try {
+					if (wrongBinding != null) {
+						assertNotSame(first, detached);
+						assertEquals(first.getOpenedFileIdentity(), wrongBinding.getBoundProjectFileIdentity());
+						wrongBinding.start();
+						assertTrue(wrongBinding.isActiveBindingFor(detached, first.getOpenedFileIdentity()));
+						assertFalse(wrongBinding.isActiveBindingFor(first, first.getOpenedFileIdentity()));
+						SwingUtilities.invokeAndWait(() -> first.setCollaborationSession(wrongBinding));
+					}
+					boolean bindAfterClose = mode.equals("bind-after-other-close");
+					boolean disabledRemoval = mode.equals("disabled-link-removal");
+					if (disabledRemoval) SwingUtilities.invokeAndWait(() -> edge.setDisabled(true));
+					var originalDialog = bindAfterClose ? null : SwingUiDispatcher.callAndWait(() -> dependencyProperties(edge, second));
+					if (firstPeer != null) {
+						firstPeer.start();
+						assertTrue(firstPeer.tryAcquireTaskLock(before));
+						assertEquals(Set.of(before.getUniqueId()), firstPeer.getLocalLocks());
+					}
+					if (secondPeer != null) {
+						secondPeer.start();
+						assertTrue(secondPeer.tryAcquireTaskLock(after));
+						assertEquals(Set.of(after.getUniqueId()), secondPeer.getLocalLocks());
+					}
+					boolean owned = mode.equals("already-owned");
+					boolean shouldApply = owned || mode.equals("obtain-both") || disabledRemoval;
+					if (owned || mode.equals("peer-successor")) assertTrue(firstSession.tryAcquireTaskLock(before));
+					if (owned) assertTrue(secondSession.tryAcquireTaskLock(after));
+					if (!owned && !mode.equals("peer-successor")) {
+						assertTrue(firstSession.getLocalLocks().isEmpty());
+						assertTrue(secondSession.getLocalLocks().isEmpty());
+					}
+					if (mode.equals("closed-predecessor") || bindAfterClose) {
+						SwingUtilities.invokeAndWait(() -> {
+							first.markSaved(); // The fixture explicitly discards temporary edits on Close.
+							f.desktop.closeDocumentWindow(firstFrame);
+						});
+						TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+							factory.findFromId(first.getUniqueId()) == null && first.getCollaborationSession() == null
+								&& !f.queue.hasExecutingJobs()), Duration.ofSeconds(15), "exact predecessor closes");
+						assertSame(second, factory.findFromId(second.getUniqueId()));
+						assertTrue(SwingUiDispatcher.callAndWait(() -> com.microproject.model.dependency.DependencyService.getInstance()
+							.getIncidentDependencies(after).stream().anyMatch(candidate -> candidate == edge)),
+							"the still-live successor exposes this exact relationship to the normal Calendar Properties chooser");
+					}
+					var dialog = bindAfterClose ? SwingUiDispatcher.callAndWait(() -> dependencyProperties(edge, second)) : originalDialog;
+					if (mode.equals("save-as-successor")) {
+						Path moved = root.resolve("Successor save as.mpo");
+						UiServices.setFileChooserProvider((save, suggested, parent) -> {
+							assertTrue(save);
+							return moved.toString();
+						});
+						SwingUtilities.invokeAndWait(() -> f.desktop.setCurrentFrame(secondFrame));
+						assertTrue(SwingUiDispatcher.callAndWait(() -> f.desktop.saveLocalProject(true)));
+						TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+							moved.toString().equals(second.getFileName()) && second.getCollaborationSession() != null
+								&& second.getCollaborationSession() != secondSession && !f.queue.hasExecutingJobs()),
+							Duration.ofSeconds(15), "ordinary Save As rebinds the exact opened successor model");
+						assertTrue(Files.isRegularFile(moved));
+						assertSame(second, factory.findFromId(second.getUniqueId()));
+					}
+					if (mode.equals("typed-change-after-bind")) SwingUiDispatcher.callAndWait(() -> {
+						var lag = com.microproject.datatype.Duration.getInstance(1.23456D, com.microproject.datatype.TimeUnit.HOURS,
+							first.getDurationDefaults());
+						com.microproject.model.dependency.DependencyService.getInstance().setFields(edge, lag,
+							com.microproject.model.dependency.DependencyType.Kind.FS, this);
+						assertEquals(lag, edge.getLag());
+						return null;
+					});
+					var originalOwners = List.of(Set.copyOf(firstSession.getLocalLocks()), Set.copyOf(secondSession.getLocalLocks()));
+					int warningsBefore = ui.alerts.errors.size();
+					try (var pending = mode.equals("pending-close") ? secondSession.beginClosePreparation() : null) {
+						if (mode.equals("pending-close")) assertNotNull(pending, "use the real successor close operation gate");
+						SwingUiDispatcher.callAndWait(() -> {
+							if (mode.equals("readonly-successor")) second.setReadOnly(true);
+							first.getUndoController().clear();
+							second.getUndoController().clear();
+							long startFirst = first.getMutationState().revision(), startSecond = second.getMutationState().revision();
+							var initialFirst = first.captureDirtyState();
+							var initialSecond = second.captureDirtyState();
+							long originalLag = edge.getLag();
+							var box = (javax.swing.JComboBox<?>) com.microproject.ui.testsupport.HeadlessDialogPanels.get(dialog, "typeCombo");
+							if (firstPeer != null || secondPeer != null) {
+								assertTrue(invokeDependencyProperties(dialog, "bind", false), "an untouched dialog needs no task lease");
+								assertEquals(startFirst, first.getMutationState().revision());
+								assertEquals(startSecond, second.getMutationState().revision());
+							}
+							if (!disabledRemoval) box.setSelectedIndex(1);
+							else {
+								assertFalse(box.isEnabled(), "disabled cross-link type remains view-only");
+								assertTrue(((javax.swing.JButton) com.microproject.ui.testsupport.HeadlessDialogPanels
+									.get(dialog, "removeButton")).isEnabled(), "disabled but exact live link remains removable");
+								assertTrue(invokeDependencyProperties(dialog, "bind", false), "read-only viewing may close with OK");
+							}
+							boolean edited = !disabledRemoval && invokeDependencyProperties(dialog, "bind", false);
+							boolean removed = (disabledRemoval || !shouldApply) && invokeDependencyProperties(dialog, "removeDependency", null);
+							// Synthetic files only: record realized state even if the historical route wrote.
+							System.out.printf("REGISTERED_PROPERTIES mode=%s owners=%b,%b master=%b,%b taskKeys=%d,%d projectKeys=%d,%d external=%b edited=%b removed=%b revisionDelta=%d,%d history=%b,%b%n",
+								mode, factory.findFromId(first.getUniqueId()) == first, factory.findFromId(second.getUniqueId()) == second,
+								first.isMaster(), second.isMaster(), before.getProjectId(), after.getProjectId(), first.getUniqueId(), second.getUniqueId(),
+								edge.isExternal(), edited, removed, first.getMutationState().revision() - startFirst,
+								second.getMutationState().revision() - startSecond, first.getUndoController().canUndo(), second.getUndoController().canUndo());
+							var kind = com.microproject.model.dependency.DependencyType.Kind.FS;
+							if (disabledRemoval) {
+								assertTrue(removed);
+								assertNull(before.getSuccessorList().findRight(after));
+								assertNull(after.getPredecessorList().findLeft(before));
+								assertEquals(startFirst + 1, first.getMutationState().revision());
+								assertEquals(startSecond + 1, second.getMutationState().revision());
+								assertEquals(Set.of(before.getUniqueId()), firstSession.getLocalLocks());
+								assertEquals(Set.of(after.getUniqueId()), secondSession.getLocalLocks());
+								assertTrue(first.getUndoController().canUndo());
+								assertFalse(second.getUndoController().canUndo());
+								first.getUndoController().undo();
+								assertFalse(first.getUndoController().canUndo());
+								assertSame(edge, before.getSuccessorList().findRight(after));
+								assertSame(edge, after.getPredecessorList().findLeft(before));
+								assertEquals(kind, edge.getDependencyKind());
+								assertEquals(originalLag, edge.getLag());
+								assertTrue(edge.isDisabled());
+								assertFalse(edge.isEffectiveForScheduling());
+							} else if (shouldApply) {
+								assertTrue(edited);
+								assertEquals(com.microproject.model.dependency.DependencyType.Kind.SS, edge.getDependencyKind());
+								assertEquals(originalLag, edge.getLag());
+								assertEquals(startFirst + 1, first.getMutationState().revision());
+								assertEquals(startSecond + 1, second.getMutationState().revision());
+								assertTrue(first.getUndoController().canUndo());
+								assertFalse(second.getUndoController().canUndo());
+								first.getUndoController().undo();
+								assertEquals(kind, edge.getDependencyKind());
+								assertEquals(originalLag, edge.getLag());
+								assertFalse(first.getUndoController().canUndo());
+								first.getUndoController().redo();
+								assertEquals(com.microproject.model.dependency.DependencyType.Kind.SS, edge.getDependencyKind());
+								first.getUndoController().clear();
+								long removalFirst = first.getMutationState().revision(), removalSecond = second.getMutationState().revision();
+								assertTrue(invokeDependencyProperties(dependencyProperties(edge, second), "removeDependency", null));
+								assertNull(before.getSuccessorList().findRight(after));
+								assertNull(after.getPredecessorList().findLeft(before));
+								assertEquals(removalFirst + 1, first.getMutationState().revision());
+								assertEquals(removalSecond + 1, second.getMutationState().revision());
+								assertFalse(second.getUndoController().canUndo());
+								first.getUndoController().undo();
+								assertSame(edge, before.getSuccessorList().findRight(after));
+								assertSame(edge, after.getPredecessorList().findLeft(before));
+								assertEquals(originalLag, edge.getLag());
+								assertFalse(first.getUndoController().canUndo());
+							} else {
+								assertAll("denied modification holds both live documents still",
+									() -> assertFalse(edited),
+									() -> assertFalse(removed),
+									() -> assertSame(edge, before.getSuccessorList().findRight(after)),
+									() -> assertSame(edge, after.getPredecessorList().findLeft(before)),
+									() -> assertEquals(kind, edge.getDependencyKind()),
+									() -> assertEquals(originalLag, edge.getLag()),
+									() -> assertEquals(startFirst, first.getMutationState().revision()),
+									() -> assertEquals(startSecond, second.getMutationState().revision()),
+									() -> assertEquals(initialFirst, first.captureDirtyState()),
+									() -> assertEquals(initialSecond, second.captureDirtyState()),
+									() -> assertFalse(first.getUndoController().canUndo() || second.getUndoController().canUndo()));
+							}
+							return null;
+						});
+					}
+					assertEquals(shouldApply ? Set.of(before.getUniqueId()) : originalOwners.getFirst(), firstSession.getLocalLocks());
+					assertEquals(shouldApply ? Set.of(after.getUniqueId()) : originalOwners.getLast(), secondSession.getLocalLocks());
+					if (firstPeer != null || secondPeer != null) {
+						Task denied = firstPeer != null ? before : after;
+						var deniedSession = firstPeer != null ? firstSession : secondSession;
+						String expectedWarning = com.microproject.i18n.Messages.format("Message.dependencyTaskLocked",
+							denied.getName(), deniedSession.describeLockOwner(denied));
+						assertEquals(List.of(expectedWarning, expectedWarning), ui.alerts.errors.subList(warningsBefore, ui.alerts.errors.size()));
+					}
+					if (firstPeer != null) assertEquals(Set.of(before.getUniqueId()), firstPeer.getLocalLocks());
+					if (secondPeer != null) assertEquals(Set.of(after.getUniqueId()), secondPeer.getLocalLocks());
+					if (wrongBinding != null) assertTrue(wrongBinding.getLocalLocks().isEmpty());
+					assertArrayEquals(firstBytes, Files.readAllBytes(source));
+					assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+				} finally {
+					if (wrongBinding != null) {
+						SwingUtilities.invokeAndWait(() -> first.setCollaborationSession(firstSession));
+						wrongBinding.stop();
+						detached.dispose();
+					}
+					if (secondPeer != null) secondPeer.stop();
+					if (firstPeer != null) firstPeer.stop();
+				}
+			}
+		}
+	}
+
+	private static com.microproject.ui.dialog.DependencyDialog dependencyProperties(
+			com.microproject.model.dependency.Dependency edge, Project owner) throws ReflectiveOperationException {
+		var dialog = com.microproject.ui.testsupport.HeadlessDialogPanels.allocate(com.microproject.ui.dialog.DependencyDialog.class);
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "dependency", edge);
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "commandProject", owner);
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "preLabel", new javax.swing.JLabel());
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "sucLabel", new javax.swing.JLabel());
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "lagTextField", new javax.swing.JTextField());
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "removeButton", new javax.swing.JButton());
+		String fs = com.microproject.model.dependency.DependencyType.mapValueToString(com.microproject.model.dependency.DependencyType.FS);
+		String ss = com.microproject.model.dependency.DependencyType.mapValueToString(com.microproject.model.dependency.DependencyType.SS);
+		com.microproject.ui.testsupport.HeadlessDialogPanels.set(dialog, "typeCombo", new javax.swing.JComboBox<>(new String[] {fs, ss}));
+		assertTrue(invokeDependencyProperties(dialog, "bind", true));
+		return dialog;
+	}
+
+	private static boolean invokeDependencyProperties(com.microproject.ui.dialog.DependencyDialog dialog,
+			String methodName, Boolean flag) throws ReflectiveOperationException {
+		var method = flag == null ? dialog.getClass().getDeclaredMethod(methodName)
+			: dialog.getClass().getDeclaredMethod(methodName, boolean.class);
+		method.setAccessible(true);
+		return (Boolean) (flag == null ? method.invoke(dialog) : method.invoke(dialog, flag));
+	}
+
 	private static String writeNativeSeed(Path file, String projectName, String taskName, long storedId) throws Exception {
 		var undo = new DataFactoryUndoController();
 		var project = Project.createProject(ResourcePool.createRourcePool(projectName, undo), undo);
