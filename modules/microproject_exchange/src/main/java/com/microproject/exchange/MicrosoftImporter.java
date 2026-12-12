@@ -108,6 +108,9 @@ public class MicrosoftImporter extends FileImporter {
 		this.importTaskWorkSplits = importTaskWorkSplits;
 	}
 
+	private Long nativeForwardInput;
+	void setNativeForwardInput(Long value) { nativeForwardInput = value; }
+
 	void setEmbeddedMpoSnapshot() {
 		embeddedMpoSnapshot = true;
 	}
@@ -129,6 +132,7 @@ public class MicrosoftImporter extends FileImporter {
 		importer.setImportMspdiUnassignedWork(!embeddedMpoSnapshot);
 		importer.setNativeMpoSnapshot(embeddedMpoSnapshot);
 		importer.setLegacyAggregate(legacyAggregate, aggregateOriginalIds);
+		if (embeddedMpoSnapshot) importer.setNativeForwardInput(nativeForwardInput);
 		return importer;
 	}
 

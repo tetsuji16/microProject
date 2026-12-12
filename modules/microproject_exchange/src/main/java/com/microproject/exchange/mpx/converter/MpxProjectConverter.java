@@ -62,7 +62,7 @@ public class MpxProjectConverter {
 		boolean scheduleFromStart = mpxProjectHeader.getScheduleFrom() != ScheduleFrom.FINISH;
 		project.setForward(scheduleFromStart);
 		if (scheduleFromStart)
-			project.setStartDate(toLong(mpxProjectHeader.getStartDate()));
+			project.setImportedStartDate(toLong(mpxProjectHeader.getStartDate()));
 		else
 			project.setFinishDate(toLong(mpxProjectHeader.getFinishDate()));
 		importStatusDate(mpxProjectHeader.getStatusDate(), project);

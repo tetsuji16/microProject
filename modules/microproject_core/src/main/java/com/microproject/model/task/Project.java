@@ -616,8 +616,15 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	static Project createProject(ResourcePool resourcePool, DataFactoryUndoController undo,
 			CalendarOption.NewProjectDefaults newDefaults) {
-		return initializeProject(new Project(resourcePool, undo, newDefaults, null), undo);
+		Project project = initializeProject(new Project(resourcePool, undo, newDefaults, null), undo);
+		project.recordNativeScheduleInput(project.getStart());
+		return project;
 	}
+
+	/** True only for an application-created model or a native document declaring an input. */
+	private transient Long nativeScheduleInput;
+	public Long getNativeScheduleInput() { return nativeScheduleInput; }
+	public void recordNativeScheduleInput(long input) { nativeScheduleInput = input; }
 
 	/** Initializes file-backed projects from file defaults, rather than the desktop's New Project template. */
 	public static Project createImportedProject(ResourcePool resourcePool, DataFactoryUndoController undo,
@@ -2715,6 +2722,15 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public final void setStartDate(long start) {
+		applyStartDate(start, true);
+	}
+
+	/** File projection, not a user-entered project date. */
+	public final void setImportedStartDate(long start) {
+		applyStartDate(start, false);
+	}
+
+	private void applyStartDate(long start, boolean authored) {
 		start = getEffectiveWorkCalendar().adjustInsideCalendar(start,false);
 		long newStart = start;
 		runAtomicModelCommand(markApplied -> {
@@ -2726,6 +2742,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				getSchedulingAlgorithm().setStartConstraint(newStart);
 				// Project Information edits recalculate immediately after changing the boundary.
 				recalculate();
+				if (authored) recordNativeScheduleInput(newStart);
 				return null;
 			} catch (RuntimeException | Error failure) {
 				restoreScheduleState(projectState, taskStates, failure);
@@ -3341,7 +3358,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		private final long start;
 		private final long end;
 
-		private ProjectBackup(long start, long end) {
+		private final Long nativeScheduleInput;
+
+		private ProjectBackup(long start, long end, Long nativeScheduleInput) {
+			this.nativeScheduleInput = nativeScheduleInput;
 			this.start = start;
 			this.end = end;
 		}
@@ -4061,6 +4081,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 			if (startChanged) {
 				setStart(newStart);
+				if (nativeScheduleInput != null) recordNativeScheduleInput(newStart);
 				if (getSchedulingAlgorithm() != null) {
 					getSchedulingAlgorithm().setStartConstraint(newStart);
 				}
@@ -4074,11 +4095,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		Object backupDetail() {
-			return new ProjectBackup(start, end);
+			return new ProjectBackup(start, end, nativeScheduleInput);
 		}
 
 		void restoreDetail(Object source, Object detail, boolean isChild) {
 			ProjectBackup backup = (ProjectBackup) detail;
+			nativeScheduleInput = backup.nativeScheduleInput;
 			setStart(backup.start);
 			setEnd(backup.end);
 			if (getSchedulingAlgorithm() != null) {

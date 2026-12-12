@@ -1,0 +1,183 @@
+/*
+ * MIT License
+ * Copyright (c) 2026 microProject
+ */
+package com.microproject.exchange;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import com.microproject.model.task.Project;
+import com.microproject.util.OpenProjectFileIdentity;
+
+/** Optional native GMT-read model start, distinct from the interoperable task and project projections. */
+final class MpoNativeOrigin {
+	static final String ENTRY = "microproject/schedule-origin.json";
+	private MpoNativeOrigin() { }
+
+	static Long value(Project project) {
+		Long input = project.getNativeScheduleInput();
+		return input != null && project.isForward() && input == project.getStart() && input > 0L
+			&& input <= 253402300799999L ? input : null;
+	}
+	// Evidence of authorship and permission to override the legacy lower bound
+	// are different. A neutral document can acquire its first lead after reopen.
+	private record Evidence(long input, boolean hasEarlierSuccessor) { }
+
+	private static Evidence evidence(Project project, byte[] xml) {
+		Long input = value(project);
+		if (input == null || xml.length > 1024 * 1024) return null;
+		try {
+			if (project.getContainingSubprojectTask() != null || project.isResourcePoolProject() || !project.getReferringSubprojectTasks().isEmpty()
+				|| project.getSharedResourcePoolFile() != null || project.getSharedResourcePoolProjectId() != 0L
+				|| !MpoEmbeddedProjects.embeddedSourcesFor(project).isEmpty() || input % 1000L != 0L
+				|| project.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return null;
+			boolean explainedEarlierTask = false;
+			boolean otherLinks = false;
+			for (var task : project.getTaskList()) {
+				if (!(task instanceof com.microproject.model.task.NormalTask normal) || task.getOwningProject() != project
+					|| task.getUniqueId() <= 0 || task.isExternal() || task.isSubproject() || task.isSummary()
+					|| task.isInactiveTask() || task.isManuallyScheduled() || task.getActualStart() != 0
+					|| task.getConstraintType() != com.microproject.schedule.ConstraintType.ASAP || task.getConstraintDate() != 0
+					|| normal.isDurationPinnedByScheduleEdit() || !normal.getTaskSplitIntervals().isEmpty()
+					|| task.getEffectiveWorkCalendar() != project.getEffectiveWorkCalendar() || (!normal.getAssignments().isEmpty() && normal.hasRealAssignments())) return null;
+				for (Object o : task.getSuccessorList())
+					if (!(o instanceof com.microproject.model.dependency.Dependency d) || d.isCrossProject()
+						|| !(d.getSuccessor() instanceof com.microproject.model.task.Task next) || next.getOwningProject() != project) return null;
+				if (task.getStart() >= input) {
+					if (!task.getPredecessorList().isEmpty()) otherLinks = true;
+				} else {
+					if (!MpoFileImporter.isOrdinaryLead(project, task, input)) return null;
+					explainedEarlierTask = true;
+				}
+			}
+			// Keep the narrow active gate: no unrelated predecessor links
+			// when an earlier task would otherwise alter the project start.
+			if (explainedEarlierTask && otherLinks) return null;
+			if (!("1:" + input).equals(rawBoundary(xml))) return null;
+			return new Evidence(input, explainedEarlierTask);
+		} catch (RuntimeException unsupported) {
+			return null; // optional evidence; ordinary save remains available
+		}
+	}
+	static Long eligible(Project project, byte[] projection) {
+		return override(evidence(project, projection));
+	}
+	private static Long override(Evidence declaration) {
+		return declaration != null && declaration.hasEarlierSuccessor() ? declaration.input() : null;
+	}
+	static Long activeInput(byte[] bytes) throws IOException {
+		return override(readEvidence(bytes));
+	}
+	/** The normal XML path already chose the date. Do not move a task or an endpoint. */
+	static void restoreDeclaration(Project project, byte[] bytes) throws IOException {
+		Evidence declaration = readEvidence(bytes);
+		if (declaration != null && !declaration.hasEarlierSuccessor() && project.isForward()
+				&& project.getStart() == declaration.input())
+			project.recordNativeScheduleInput(declaration.input());
+	}
+	static byte[] encode(Project project, byte[] projection) throws IOException {
+		return entry(evidence(project, projection), null);
+	}
+	/** Projection bytes include a serializer clock: bind only the final archive, never the live fingerprint. */
+	static byte[] seal(byte[] bytes, byte[] projection) throws IOException {
+		return entry(readEvidence(bytes), MpoFileImporter.sha256(projection));
+	}
+	private static byte[] entry(Evidence value, String projectionSha256) throws IOException {
+		if (value == null) return null;
+		var json = MpoFileImporter.JSON.createObjectNode();
+		json.put("version", 1);
+		json.put("forwardStartMillis", value.input());
+		json.put("hasEarlierSuccessor", value.hasEarlierSuccessor());
+		// Older writers retain unknown extension bytes, even when rewriting the XML.
+		// Bind the meaning of this native input to this snapshot, not its file name.
+		if (projectionSha256 != null) json.put("projectionSha256", projectionSha256);
+		return MpoFileImporter.jsonBytes(json);
+	}
+	static Long decode(byte[] bytes) throws IOException {
+		Evidence declaration = readEvidence(bytes);
+		return declaration == null ? null : declaration.input();
+	}
+	private static Evidence readEvidence(byte[] bytes) throws IOException {
+		if (bytes == null) return null;
+		var root = MpoFileImporter.readTree(bytes);
+		if (root == null || !root.isObject() || !root.path("version").isInt() || root.path("version").intValue() != 1)
+			throw new IOException("Invalid native schedule origin version");
+		var value = root.path("forwardStartMillis");
+		if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() <= 0
+			|| value.longValue() > 253402300799999L) throw new IOException("Invalid native forward start");
+		var earlier = root.path("hasEarlierSuccessor");
+		if (!earlier.isBoolean()) throw new IOException("Invalid native origin use");
+		return new Evidence(value.longValue(), earlier.booleanValue());
+	}
+
+	static void discardStale(java.util.Map<String, byte[]> entries, ManifestData manifest, byte[] projection) throws IOException {
+		byte[] bytes = entries.get(ENTRY);
+		if (bytes == null) return;
+		Long input = decode(bytes);
+		var stamp = MpoFileImporter.readTree(bytes).get("projectionSha256");
+		if (stamp == null || !stamp.isTextual() || !stamp.textValue().matches("[0-9a-f]{64}"))
+			throw new IOException("Invalid native schedule origin projection");
+		// No trusted provenance after another writer changed the projection, or in
+		// an old manifest without the new entry's checksum. Keep its legacy reader.
+		if (!manifest.checksums().containsKey(ENTRY)
+			|| !stamp.textValue().equals(manifest.checksums().get(MpoFileImporter.PROJECT_ENTRY))
+			|| !("1:" + input).equals(rawBoundary(projection)))
+			entries.remove(ENTRY);
+	}
+
+	// A recorded physical write is not a clean-save acknowledgement. An autosave to B
+	// must not grant authority over a changed A; these origins belong to individual paths.
+	private record Witness(Long marker, String rawBoundary) {}
+	private final Map<Path, Witness> written = new LinkedHashMap<>();
+	/** Remember only the declared input, never a task-derived minimum. No second file read. */
+	static String rawBoundary(byte[] xml) {
+		if (xml == null || xml.length > 1024 * 1024) return null;
+		try {
+			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
+			String ns = root.getNamespaceURI();
+			String mode = MspdiProjectBoundary.childText(root, "ScheduleFromStart", ns);
+			String date = MspdiProjectBoundary.childText(root, "0".equals(mode) ? "FinishDate" : "StartDate", ns);
+			return mode == null || date == null ? null : mode + ":" + MspdiProjectBoundary.parseWallTime(date);
+		} catch (Exception unsupported) { return null; }
+	}
+	private Path first;
+	private static final int MAX_PATHS = 8;
+	static void remember(Project project, Path file, byte[] bytes, byte[] xml) throws IOException {
+		var verified = file == null ? null : OpenProjectFileIdentity.capture(file.toString());
+		if (verified == null) return; // streams carry no authority over a named file
+		Path key = verified.path();
+		Witness value = new Witness(decode(bytes), rawBoundary(xml));
+		var state = project.getOrCreateTransientDocumentState(MpoNativeOrigin.class, MpoNativeOrigin::new);
+		synchronized (state) {
+			if (state.first == null) state.first = key;
+			state.written.remove(key);
+			state.written.put(key, value);
+			var identity = project.getOpenedFileIdentity();
+			Path active = identity == null ? state.first : identity.path();
+			// Repeated recovery snapshots must neither evict the active document's
+			// receipt nor make bookkeeping grow throughout the life of the window.
+			if (state.written.size() > MAX_PATHS)
+				state.written.keySet().stream().filter(p -> !p.equals(active) && !p.equals(key)).findFirst()
+					.ifPresent(state.written::remove);
+		}
+	}
+	static boolean canWrite(Project project, Path file, byte[] local, byte[] remote, String remoteBoundary) throws IOException {
+		Long l = decode(local), r = decode(remote);
+		var state = project.findTransientDocumentState(MpoNativeOrigin.class);
+		var verified = OpenProjectFileIdentity.capture(file.toString());
+		if (state != null && verified != null) synchronized (state) {
+			Path path = verified.path();
+			if (state.written.containsKey(path)) {
+				Witness known = state.written.get(path);
+				if (known.marker() != null && r == null) return false;
+				if (l != null && r == null)
+					return known.rawBoundary() != null && known.rawBoundary().equals(remoteBoundary);
+				return Objects.equals(known.marker(), r) || Objects.equals(l, r);
+			}
+		}
+		return Objects.equals(l, r);
+	}
+}
