@@ -30,10 +30,15 @@ import org.junit.jupiter.api.Test;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.model.cache.GraphicDependency;
+import com.microproject.ui.dialog.XbsDependencyDialog;
+import com.microproject.i18n.Messages;
 import com.microproject.ui.view.views.TreeView;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.testsupport.DialogLayoutAssertions;
+import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
@@ -135,6 +140,75 @@ class WbsInteractionGuiAcceptanceTest {
 			&& extent(treeView).height < beforeExtent.height, "WBS viewport extent did not follow host resize");
 		capture(robot, window, "wbs-resized.png");
 		assertEquals(selectedTask, onEdt(treeView::getSelectedImpl), "resize must preserve selected task identity");
+	}
+
+	/** Issue #724: a hierarchical link in the WBS view opens XbsDependencyDialog, a fixed-size form. */
+	@Test
+	void robotLinkClickOpensTheFixedSizeXbsDependencyDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for WBS Robot coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		showProject(hierarchyProject());
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+			"project window did not become visible");
+		AbstractButton viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(viewTab));
+		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "physical View tab click did not select the View ribbon");
+		clickCommand(robot, "RibbonWBS");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().getActiveTopView() instanceof TreeView),
+			"physical RibbonWBS click did not activate TreeView");
+		TreeView treeView = onEdt(() -> (TreeView) manager.getCurrentFrame().getActiveTopView());
+		com.microproject.ui.view.xbs.Xbs graph = onEdt(() -> (com.microproject.ui.view.xbs.Xbs) treeView.getViewport().getView());
+		GuiAcceptanceSupport.await(() -> onEdt(() -> treeView.isShowing() && graph.getCache().getSize() > 40),
+			"WBS multi-leaf hierarchy did not render");
+
+		// The link paths exist only after the first paint; find a visible point on one, away from every box.
+		GuiAcceptanceSupport.await(() -> findVisibleLinkPoint(graph) != null, "no hierarchical link was painted in the visible WBS area");
+		Point linkPoint = findVisibleLinkPoint(graph);
+		Point origin = onScreen(graph);
+		robot.mouseMove(origin.x + linkPoint.x - 3, origin.y + linkPoint.y - 3);
+		robot.mouseMove(origin.x + linkPoint.x, origin.y + linkPoint.y);
+		robot.waitForIdle();
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+
+		final XbsDependencyDialog[] dialog = new XbsDependencyDialog[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (java.awt.Window candidate : java.awt.Window.getWindows()) {
+				if (candidate.isShowing() && candidate instanceof XbsDependencyDialog found) {
+					dialog[0] = found;
+					return true;
+				}
+			}
+			return false;
+		}, "physical click on a WBS link did not open the hierarchical-relation dialog");
+		DialogLayoutAssertions.assertFixedSizeForm(dialog[0], dialog[0], "WBS hierarchical-relation dialog (#724)");
+		DialogScreenshotArtifacts.capture(dialog[0], "issue-724-xbs-dependency");
+		AbstractButton cancel = GuiAcceptanceSupport.findShowingButtonByText(dialog[0], Messages.getString("ButtonText.Cancel"));
+		click(robot, screenBounds(cancel));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog[0].isShowing()), "Cancel did not close the hierarchical-relation dialog");
+	}
+
+	private static Point findVisibleLinkPoint(com.microproject.ui.view.xbs.Xbs graph) {
+		return onEdt(() -> {
+			var ui = graph.getUI();
+			Rectangle visible = graph.getVisibleRect();
+			for (int y = visible.y + 4; y < visible.y + visible.height - 4; y += 3) {
+				for (int x = visible.x + 4; x < visible.x + visible.width - 4; x += 3) {
+					if (ui.getNodeAt(x, y) != null) continue;
+					var zone = ui.getLinkAt(x, y);
+					if (zone != null && zone.getObject() instanceof GraphicDependency) return new Point(x, y);
+				}
+			}
+			return null;
+		});
 	}
 
 	private void showProject(Project project) throws Exception {
