@@ -1,48 +1,27 @@
 ## Summary
 
-- Issue: #2353
-- What changed and why: After applying CCPM settings via the Resource Leveling / CCPM dialog, the "CCPMを解除" ribbon button remains disabled until the window is reactivated. This fix ensures the button state is updated immediately after the dialog closes and after the Apply button is clicked within the dialog.
+Refs #2300
+
+- What changed and why: Share path admission between asynchronous opens and writes so a save cannot race with a document opening the target path, and the inverse race cannot read a path during a write.
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_ui:test --tests "RibbonButtonBehaviorTest.ccpmClearButtonEnabledAfterApplyingCcpm" --console=plain` → BUILD SUCCESSFUL
-- [x] `.\gradlew.bat :microproject_ui:test --tests "RibbonButtonBehaviorTest" --console=plain` → BUILD SUCCESSFUL (all tests pass)
-- [x] `.\gradlew.bat :microproject_ui:test --tests "CriticalChainApplyAndRenderTest" --console=plain` → BUILD SUCCESSFUL
-- [x] `.\gradlew.bat :microproject_application:test --console=plain` → BUILD SUCCESSFUL
-- [x] `git diff --check` is empty.
+- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveAsOpenDocumentTargetTest" --console=plain` → BUILD SUCCESSFUL; 9 tests passed, including the reverse-order real openAs-without-identity writer gate and failed-writer lease cleanup (`build/issue-2300-final-exchange-rerun.log`)
+- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveThenCloseCollaborationTest" --console=plain` → BUILD SUCCESSFUL; preSaving callback remains synchronous and ordered before job execution (`build/issue-2300-final-focused-tests.log`)
+- [x] `.\gradlew.bat :microproject_core:test --console=plain` → executed; FAILED: 1997 tests, 1 unrelated failure in `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` at line 70; reproduced unchanged on detached `origin/master` e176217e4 (`build/issue-2300-final-core-rerun.log`; same failure reproduced unchanged on detached baseline e176217e4)
+- [x] `.\gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL (`build/issue-2300-final-ui-rerun.log`)
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*SaveAsOpenDocumentTargetGuiAcceptanceTest" --console=plain` → BUILD SUCCESSFUL in 10m20s; 2 GUI cases passed; artifacts report status `passed`, 0 uncaught errors (`build/issue-2300-final-gui-rerun.log`)
+- [x] `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → PASS (`build/issue-2300-source-inventory.log`)
+- [x] `git diff --check` is empty (only a line-ending conversion warning for this draft file).
 
 ## Completion criteria
 
-- [x] CCPM 設定で「平準化を適用」を押したあと、ダイアログを閉じなくても「CCPM を解除」が有効になる（テストあり） → `RibbonButtonBehaviorTest.ccpmClearButtonEnabledAfterApplyingCcpm` test passes
-- [x] ダイアログを閉じた直後にも有効になっている（テストあり） → Same test verifies button state after setButtonState call (simulating dialog close)
-- [x] 「CCPM を解除」を押したあとは、今までどおり無効になる（既存の動作。テストで確かめる） → Existing `CCPMClearAction` calls `setButtonState` after clearing, verified by existing behavior
-- [ ] `build` と `GUI acceptance` が通る
-
-## Command contract (required for GUI-observable changes)
-
-- Command ID and user routes: Project > CCPM設定 (RESOURCE_LEVEL_ALL / RESOURCE_LEVEL_RESOURCE), Project > CCPMを解除 (CCPM_CLEAR)
-- Selection / active-view / lock preconditions: Project must be writable, no specific task selection required for level all
-- Model state before → after: Project gains CCPM baseline after apply; CriticalChainService.findBaseline(project) returns non-null
-- Visible state before → after: "CCPMを解除" ribbon button changes from disabled to enabled immediately after Apply/Close
-- Undo/Redo and save/reload requirement: CCPM apply creates undo unit; baseline persists in MPO
-- Invalid-state feedback: Dialog shows confirmation for partial leveling; empty CCPM plan shows guidance
-
-## Implementation
-
-- [x] I searched menu, ribbon, popup, shortcut, `GraphicManager`, `DocumentFrame`, and the underlying service for equivalent routes.
-- [x] Equivalent routes use one canonical selection resolver and command/mutation/Undo path.
-- [x] This patch removes or avoids duplicated responsibility; it is not a one-entry-point workaround.
-
-## Evidence
-
-- [x] Focused unit/contract test: `RibbonButtonBehaviorTest.ccpmClearButtonEnabledAfterApplyingCcpm`
-- [ ] Real Robot route test: Pending GUI acceptance workflow
-- [ ] Undo/Redo verified, or not applicable with reason: CCPM apply creates undo unit; clear also creates undo unit
-- [ ] Save/reload verified, or not applicable with reason: CCPM baseline persists in MPO format
-- [ ] Japanese/English and 100/125/150% visual check, or not applicable with reason: Pending GUI acceptance workflow
-- [x] `git diff --check` and diff/status review completed.
+- [x] 開いたままの別文書を保存先にすると書き込み前に停止する。両ファイルの内容、保存先の紐付け、未保存の編集を保持する。 → `SaveAsOpenDocumentTargetTest.saveAsTargetOpenedAfterJobAdmissionDoesNotOverwriteTheNewDocument` (9 tests passed on the latest code); Windows GUI case also verified both files, bindings, and dirty edits.
+- [x] 自分自身への通常保存と、別のウィンドウで開いていない新規パスへの別名保存は従来どおり成功する。 → `SaveAsOpenDocumentTargetTest` ordinary-save and new-target Save As cases passed.
+- [x] 2文書を実際の保存経路に通す回帰テストと、Windowsの「名前を付けて保存」からの検証で確認する。 → exchange regression tests and both Windows GUI acceptance cases passed.
+- [ ] `build` と `GUI acceptance` が通る。
 
 ## Risk / remaining work
 
-- Full GUI acceptance test pending (requires Windows desktop session)
-- Core test suite has one pre-existing failure (`CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite`) unrelated to this change
+- Full core test command has one failure reproduced unchanged on `origin/master` e176217e4. Do not claim this run passed; the broader suite should be green before closing the issue.
+- Full build and required CI remain pending. This PR is draft and references the issue; do not merge until the baseline-reproduced core failure is resolved or dispositioned and all required checks/reviews pass.
