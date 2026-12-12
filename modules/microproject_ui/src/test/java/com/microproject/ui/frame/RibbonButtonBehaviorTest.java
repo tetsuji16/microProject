@@ -599,6 +599,25 @@ class RibbonButtonBehaviorTest {
 	}
 
 	@Test
+	void ccpmClearButtonDisabledAgainAfterExecutingClear() throws Exception {
+		Harness harness = newHarness();
+		com.microproject.schedule.ccpm.CriticalChainService service = new com.microproject.schedule.ccpm.CriticalChainService();
+		com.microproject.schedule.ccpm.CriticalChainService.Settings settings = service.settings(harness.project);
+		settings.setEnabled(true);
+		settings.setBufferFraction(0.5);
+		service.apply(harness.project, null, settings);
+		SwingUtilities.invokeAndWait(() -> harness.manager.setButtonState(harness.task, harness.project));
+		Action ccpmClearAction = harness.manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR);
+		assertTrue(ccpmClearAction.isEnabled(), "precondition: CCPM Clear is enabled once a CCPM plan exists");
+
+		SwingUtilities.invokeAndWait(() -> ccpmClearAction.actionPerformed(
+			new java.awt.event.ActionEvent(harness.frame, java.awt.event.ActionEvent.ACTION_PERFORMED, "CCPMClear")));
+
+		assertNull(service.findBaseline(harness.project), "executing CCPM Clear must remove the CCPM plan");
+		assertFalse(ccpmClearAction.isEnabled(), "CCPM Clear must be disabled again after the plan is cleared");
+	}
+
+	@Test
 	void hideSelectedUsesActiveBottomSpreadsheetRowInsteadOfStaleFrameSelection() throws Exception {
 		Harness harness = newHarness();
 		SwingUtilities.invokeAndWait(() -> {
