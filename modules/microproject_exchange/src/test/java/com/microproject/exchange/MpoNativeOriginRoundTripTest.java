@@ -449,4 +449,69 @@ class MpoNativeOriginRoundTripTest {
     assertRecovery(refused.recoveryCopy(), local);
     assertEquals(local.getNotes(), open(refused.recoveryCopy()).getNotes());
   }
+
+  private static Project sundayWork(long input, long lag, long duration) throws Exception {
+    var p = initialized(lag, duration);
+    var cal = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+    cal.setUniqueId(-9_200_010L);
+    cal.setName("Sunday shift");
+    cal.setWeekDay(java.util.Calendar.SUNDAY - 1, cal.getDerivedWeekDay(java.util.Calendar.MONDAY - 1).clone());
+    cal.invalidate();
+    p.setWorkCalendar(cal);
+    p.setStartDate(input);
+    return p;
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"2026-03-08", "2026-11-01", "2026-03-15"})
+  void aShiftedStartCannotBePairedWithAnUnshiftedFinish(String sunday) throws Exception {
+    long input = Instant.parse(sunday + "T08:00:00Z").toEpochMilli();
+    var p = sundayWork(input, 0L, 1_800_000L);
+    p.recalculate();
+    assertEquals(input, p.getStart());
+    assertEquals(input + 1_800_000L, p.getEnd());
+    var file = dir.resolve("sunday.mpo");
+    write(p, file);
+    try (var zip = new java.util.zip.ZipFile(file.toFile());
+         var in = zip.getInputStream(zip.getEntry(MpoFileImporter.PROJECT_ENTRY))) {
+      var root = MspdiProjectBoundary.parseSecureDocument(in.readAllBytes()).getDocumentElement();
+      var ns = root.getNamespaceURI();
+      long start = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "StartDate", ns));
+      long finish = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "FinishDate", ns));
+      assertEquals(1_800_000L, finish - start);
+      if (start != input) assertNull(zip.getEntry(MpoNativeOrigin.ENTRY));
+    }
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({"2026-03-06, 0", "2026-10-30, 1800000"})
+  void passiveStartSurvivesRecoveryBeforeFirstLead(String friday, long lag) throws Exception {
+    long input = Instant.parse(friday + "T08:00:00Z").toEpochMilli();
+    var p = sundayWork(input, lag, 28_800_000L);
+    var independent = p.createScriptedTask();
+    independent.setName("Sunday finish");
+    independent.setUniqueId(940005);
+    independent.setDuration(30_600_000L);
+    p.recalculate();
+    assertEquals(input + 48 * 3_600_000L + 1_800_000L, p.getEnd());
+    var target = dir.resolve("passive.mpo");
+    write(p, target);
+    Files.createDirectory(dir.resolve("passive.mpo.lock"));
+    p.setDirty(true);
+    var refusal = assertThrows(MpoConflictRecoveryException.class, () -> write(p, target));
+    var recovered = open(refusal.recoveryCopy());
+    var edge = (Dependency) recovered.findByUniqueId(940003).getPredecessorList().iterator().next();
+    assertEquals(lag, edge.getLag());
+    // No explicit start edit: only the recorded declaration can authorize this first lead.
+    DependencyService.getInstance().setFields(edge, -3_600_000L, Kind.SS, recovered);
+    recovered.recalculate();
+    var next = dir.resolve("first-lead.mpo");
+    write(recovered, next);
+    var again = open(next);
+    assertEquals(input, again.getStart());
+    again.recalculate();
+    assertEquals(input, again.getStart());
+    assertEquals(input, again.findByUniqueId(940001).getStart());
+    assertEquals(input - 16 * 3_600_000L, again.findByUniqueId(940003).getStart());
+  }
 }

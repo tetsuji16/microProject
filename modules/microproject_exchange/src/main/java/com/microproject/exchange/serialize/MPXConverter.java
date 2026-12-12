@@ -181,6 +181,10 @@ public class MPXConverter {
 	}
 
 	public static void toMPXProject(Project project,ProjectProperties projectHeader) {
+		toMPXProject(project, projectHeader, false);
+	}
+
+	static void toMPXProject(Project project, ProjectProperties projectHeader, boolean nativeMpoSnapshot) {
 		projectHeader.setName(project.getName());
 		projectHeader.setProjectTitle(project.getName());
 		projectHeader.setComments(project.getNotes());
@@ -191,7 +195,15 @@ public class MPXConverter {
 		// forward schedule and loses a finish-scheduled project's semantics.
 		projectHeader.setScheduleFrom(project.isForward() ? ScheduleFrom.START : ScheduleFrom.FINISH);
 		projectHeader.setStartDate(toMpxDate(project.getStartDate()));
-		projectHeader.setFinishDate(toMpxDate(project.getFinishDate()));
+		// In a native forward schedule the finish is a derived wall time, not an instant.
+		// Applying the host's offset can shift it on a DST Sunday, including on recovery.
+		Long input = project.getNativeScheduleInput();
+		// Never mix encodings if the existing start projection itself shifted: such
+		// a header cannot establish a native declaration, and could become inverted.
+		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
+			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
+		projectHeader.setFinishDate(nativeForward
+			? MpxDates.fromModelWallTime(project.getFinishDate()) : toMpxDate(project.getFinishDate()));
 		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
 		// using the current date.
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
