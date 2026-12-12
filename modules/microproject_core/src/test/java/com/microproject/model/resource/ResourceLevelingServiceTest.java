@@ -637,9 +637,11 @@ class ResourceLevelingServiceTest {
 	}
 
 	@Test
-	void singleAssignmentTaskDelayLivesOnItsAssignmentAndMovesTheAssignmentStart() {
-		// Document-derived decision (Microsoft Project "Level Assignments"): with the option on, the delay is
-		// stored per assignment even for a one-assignment task; the assignment's start follows it.
+	void singleAssignmentTaskDelayMovesToTaskLevelAndTaskFollowsAssignment() {
+		// Issue #2352: with assignment-level leveling, single-assignment tasks move the delay
+		// to the task level so that task start/finish/duration stay consistent with the assignment.
+		// AC1: task start = assignment start
+		// AC2: task duration = assignment duration (unchanged)
 		Fixture fixture = fixture();
 		NormalTask anchor = task(fixture.project, "Anchor", 1L);
 		NormalTask target = task(fixture.project, "Target", 1L);
@@ -647,19 +649,163 @@ class ResourceLevelingServiceTest {
 		AssignmentService.getInstance().newAssignment(anchor, fixture.resource, 1D, 0L, this);
 		Assignment assignment = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
 		long assignmentStart = assignment.getStart();
+		long originalTaskDuration = target.getDuration();
 		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
-			List.of(fixture.resource), ResourceLevelingService.Options.defaults());
+				List.of(fixture.resource), ResourceLevelingService.Options.defaults());
 		assertTrue(plan.changes().isEmpty(), "no task-level delay is planned when assignments are leveled");
 		assertEquals(1, plan.assignmentChanges().size());
 		assertTrue(plan.hasChanges(), "an assignment-only plan must report changes");
 		plan.apply();
-		assertEquals(0L, target.getLevelingDelay());
-		assertTrue(com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L);
+		// After applying, the delay moves to the task level
+		assertTrue(com.microproject.datatype.Duration.millis(target.getLevelingDelay()) > 0L,
+				"delay moves to task level for single-assignment tasks");
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()),
+				"assignment delay becomes zero after moving to task");
+		// Task start follows assignment start (AC1)
+		assertEquals(assignment.getStart(), target.getStart(), "task start must equal assignment start");
+		// Task duration equals assignment duration (AC2)
+		assertEquals(assignment.getDurationMillis(), target.getDuration(),
+				"task duration must equal assignment duration");
+		assertEquals(originalTaskDuration, target.getDuration(), "task duration unchanged after leveling");
+		// Assignment starts later than before
 		assertTrue(assignment.getStart() > assignmentStart, "the leveled assignment must start later");
 	}
 
-	@Test
-	void minuteSensitivityBoundsLongRangeBeforeBuildingPeriodBuckets() {
+		@Test
+		void multiAssignmentTaskAssignmentLevelingUpdatesTaskStartFinishAndDuration() {
+			// Issue #2352: when only assignments are delayed (levelAssignments=true),
+			// task start/finish/duration must stay consistent with the delayed assignments.
+			// AC1: task start = earliest delayed assignment start
+			// AC2: task duration = working time from start to finish
+			Fixture fixture = fixture();
+			NormalTask target = task(fixture.project, "Target", 3L); // 3-day task
+			// Two resources so both target assignments can be delayed independently
+			ResourceImpl resource2 = fixture.project.getResourcePool().newResourceInstance();
+			resource2.setName("Engineer2");
+			// Target has two assignments on different resources
+			Assignment assignment1 = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
+			Assignment assignment2 = AssignmentService.getInstance().newAssignment(target, resource2, 1D, 0L, this);
+			// Create blockers on both resources (higher priority, so they won't be delayed)
+			// Blockers start one day after project start to overlap with target's 2nd day
+			NormalTask blocker1 = task(fixture.project, "Blocker1", 1L);
+			blocker1.setPriority(900);
+			long blocker1Start = fixture.project.getEffectiveWorkCalendar().add(fixture.project.getStart(),
+					CalendarOption.getInstance().getMillisPerDay(), false);
+			blocker1.setStart(blocker1Start);
+			AssignmentService.getInstance().newAssignment(blocker1, fixture.resource, 1D, 0L, this);
+
+			NormalTask blocker2 = task(fixture.project, "Blocker2", 1L);
+			blocker2.setPriority(900);
+			long blocker2Start = fixture.project.getEffectiveWorkCalendar().add(fixture.project.getStart(),
+					CalendarOption.getInstance().getMillisPerDay(), false);
+			blocker2.setStart(blocker2Start);
+			AssignmentService.getInstance().newAssignment(blocker2, resource2, 1D, 0L, this);
+
+			ResourceLevelingService.Options options = new ResourceLevelingService.Options(
+					ResourceLevelingService.Order.STANDARD, false, true, Long.MIN_VALUE, Long.MAX_VALUE,
+					false, ResourceLevelingService.Sensitivity.DAY, true, false);
+			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+					List.of(fixture.resource, resource2), options);
+
+			// Should delay assignments, not the task
+			assertTrue(plan.changes().isEmpty(), "no task-level delay when levelAssignments=true");
+			assertEquals(2, plan.assignmentChanges().size(), "both target assignments should be delayed");
+
+			plan.apply();
+
+			// After applying assignment-level leveling:
+			// AC1: Task start should equal earliest delayed assignment start
+			long earliestAssignmentStart = Math.min(assignment1.getStart(), assignment2.getStart());
+			assertEquals(earliestAssignmentStart, target.getStart(),
+					"AC1: task start must equal earliest delayed assignment start");
+
+			// AC2: Task duration should equal working time from task start to latest assignment finish
+			long latestAssignmentEnd = Math.max(assignment1.getEnd(), assignment2.getEnd());
+			long expectedDuration = target.getEffectiveWorkCalendar().compare(latestAssignmentEnd, target.getStart(), false);
+			assertEquals(expectedDuration, target.getDuration(),
+					"AC2: task duration must equal working time from start to latest assignment finish");
+
+			// Task finish should equal latest assignment finish
+			assertEquals(latestAssignmentEnd, target.getEnd(),
+					"task finish must equal latest delayed assignment finish");
+		}
+
+		@Test
+		void singleAssignmentTaskAssignmentLevelingPreservesTaskDuration() {
+			// Issue #2352 AC2: single-assignment task duration unchanged after leveling
+			// (the assignment delay extends the task, but duration should match assignment duration)
+			Fixture fixture = fixture();
+			NormalTask anchor = task(fixture.project, "Anchor", 1L);
+			NormalTask target = task(fixture.project, "Target", 1L);
+			anchor.setPriority(900);
+			AssignmentService.getInstance().newAssignment(anchor, fixture.resource, 1D, 0L, this);
+			Assignment assignment = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
+
+			long originalTaskDuration = target.getDuration();
+			long originalAssignmentDuration = assignment.getDurationMillis();
+
+			ResourceLevelingService.Options options = new ResourceLevelingService.Options(
+					ResourceLevelingService.Order.STANDARD, false, true, Long.MIN_VALUE, Long.MAX_VALUE,
+					false, ResourceLevelingService.Sensitivity.DAY, true, false);
+			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+					List.of(fixture.resource), options);
+
+			plan.apply();
+
+			// For single-assignment task, task duration should equal assignment duration
+			assertEquals(assignment.getDurationMillis(), target.getDuration(),
+					"AC2: single-assignment task duration must match assignment duration after leveling");
+			// Task start should equal assignment start
+			assertEquals(assignment.getStart(), target.getStart(),
+					"AC1: single-assignment task start must match assignment start after leveling");
+			// Task finish should equal assignment finish
+			assertEquals(assignment.getEnd(), target.getEnd(),
+					"single-assignment task finish must match assignment finish after leveling");
+		}
+
+		@Test
+		void clearingAssignmentLevelingRestoresOriginalTaskStartFinishDuration() {
+			// Issue #2352 AC3: clearing leveling restores original values
+			Fixture fixture = fixture();
+			NormalTask anchor = task(fixture.project, "Anchor", 1L);
+			NormalTask target = task(fixture.project, "Target", 2L);
+			anchor.setPriority(900);
+			AssignmentService.getInstance().newAssignment(anchor, fixture.resource, 1D, 0L, this);
+			Assignment assignment1 = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
+			Assignment assignment2 = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
+
+			long originalTaskStart = target.getStart();
+			long originalTaskEnd = target.getEnd();
+			long originalTaskDuration = target.getDuration();
+			long originalAssignment1Delay = assignment1.getLevelingDelay();
+			long originalAssignment2Delay = assignment2.getLevelingDelay();
+
+			ResourceLevelingService.Options options = new ResourceLevelingService.Options(
+					ResourceLevelingService.Order.STANDARD, false, true, Long.MIN_VALUE, Long.MAX_VALUE,
+					false, ResourceLevelingService.Sensitivity.DAY, true, false);
+			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+					List.of(fixture.resource), options);
+			plan.apply();
+		
+			// Verify leveling changed things (either task or assignment delays)
+			boolean taskDelayed = target.getLevelingDelay() > 0;
+			boolean assignment1Delayed = assignment1.getLevelingDelay() > originalAssignment1Delay;
+			boolean assignment2Delayed = assignment2.getLevelingDelay() > originalAssignment2Delay;
+			assertTrue(taskDelayed || assignment1Delayed || assignment2Delayed, "leveling should delay task or assignments");
+		
+			// Clear leveling
+			new ResourceLevelingService().clear(fixture.project);
+
+			// AC3: Original values restored
+			assertEquals(originalTaskStart, target.getStart(), "clear must restore original task start");
+			assertEquals(originalTaskEnd, target.getEnd(), "clear must restore original task finish");
+			assertEquals(originalTaskDuration, target.getDuration(), "clear must restore original task duration");
+			assertEquals(originalAssignment1Delay, assignment1.getLevelingDelay(), "clear must restore assignment1 delay");
+			assertEquals(originalAssignment2Delay, assignment2.getLevelingDelay(), "clear must restore assignment2 delay");
+		}
+
+		@Test
+		void minuteSensitivityBoundsLongRangeBeforeBuildingPeriodBuckets() {
 		long minute = com.microproject.model.calendar.WorkCalendar.MILLIS_IN_MINUTE;
 		assertTrue(ResourceLevelingService.exceedsBucketLimit(0L, 100_001L * minute,
 			ResourceLevelingService.Sensitivity.MINUTE));

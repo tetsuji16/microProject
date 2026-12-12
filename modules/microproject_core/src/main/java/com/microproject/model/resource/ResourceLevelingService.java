@@ -381,7 +381,26 @@ public final class ResourceLevelingService {
 
 		private void applyChanges(boolean forward) {
 			Set<Project> projects = new LinkedHashSet<>(Math.max(4, splits.size()));
+			// Capture assignment starts for tasks that will have leveling delay reset (clear case)
+			// so we can preserve absolute assignment starts after clearing task leveling delay.
+			// Capture for both task-level and assignment-level leveling, but only use for task-level clear.
+			boolean isAssignmentLeveling = forward && !assignmentChanges.isEmpty();
+			Map<Task, Map<Assignment, Long>> preservedAssignmentStarts = new IdentityHashMap<>();
 			if (forward) {
+				for (Change change : changes) {
+					if (change.newDelay() == 0L && change.oldDelay() != 0L) {
+						Task task = change.task();
+						Map<Assignment, Long> starts = new IdentityHashMap<>();
+						if (task instanceof NormalTask normalTask) {
+							for (Object value : normalTask.getAssignments()) {
+								if (value instanceof Assignment a) starts.put(a, a.getStart());
+							}
+						}
+						if (!starts.isEmpty()) {
+							preservedAssignmentStarts.put(task, starts);
+						}
+					}
+				}
 				for (Split split : splits) {
 					detailBackups.computeIfAbsent(split.task(), Task::backupDetail);
 					ScheduleService.getInstance().splitForLeveling(this, split.task(), split.from(), split.to());
@@ -413,8 +432,11 @@ public final class ResourceLevelingService {
 					projects.add(backup.getKey().getTask().getOwningProject());
 				}
 			}
+			// Track tasks that need post-recalculate schedule updates (for clear case)
+			Set<Task> tasksNeedingPostRecalcUpdate = Collections.newSetFromMap(new IdentityHashMap<>());
 			for (Change change : changes) {
 				Task task = change.task();
+				boolean taskLevelingDelayReset = forward && change.newDelay() == 0L && change.oldDelay() != 0L;
 				task.setLevelingDelay(forward ? change.newDelay() : change.oldDelay());
 				ManualDates manualDates = manualDateChanges.get(task);
 				if (manualDates != null) {
@@ -426,6 +448,19 @@ public final class ResourceLevelingService {
 				}
 				task.setDirty(true);
 				projects.add(task.getOwningProject());
+				// If clearing task leveling delay (forward) and task has assignments with regular delays,
+				// mark for post-recalculate update to preserve user edits (AC3).
+				if (taskLevelingDelayReset) {
+					tasksNeedingPostRecalcUpdate.add(task);
+				}
+			}
+			// Backup task detail for tasks with assignment changes before applying them (forward)
+			// so that revert can restore the original task start/finish/duration.
+			if (forward && !assignmentChanges.isEmpty()) {
+				for (AssignmentChange change : assignmentChanges) {
+					Task task = change.assignment().getTask();
+					detailBackups.computeIfAbsent(task, Task::backupDetail);
+				}
 			}
 			for (AssignmentChange change : assignmentChanges) {
 				change.assignment().setLevelingDelay(forward ? change.newDelay() : change.oldDelay());
@@ -436,6 +471,129 @@ public final class ResourceLevelingService {
 			for (Project project : projects) {
 				project.recalculate();
 				project.setGroupDirty(true);
+			}
+			// Post-recalculate update for clear case:
+			// - For task-level leveling (isAssignmentLeveling=false): preserve user edits after leveling (old behavior)
+			// - For assignment-level leveling (isAssignmentLeveling=true): restore pre-leveling values per AC3; user edits not preserved
+			if (forward && !tasksNeedingPostRecalcUpdate.isEmpty() && !isAssignmentLeveling) {
+				for (Task task : tasksNeedingPostRecalcUpdate) {
+					Map<Assignment, Long> preserved = preservedAssignmentStarts.get(task);
+					if (preserved != null) {
+						for (Map.Entry<Assignment, Long> entry : preserved.entrySet()) {
+							Assignment a = entry.getKey();
+							long preservedStart = entry.getValue();
+							if (a.getStart() != preservedStart) {
+								a.setStart(preservedStart);
+								a.setDirty(true);
+								projects.add(a.getTask().getOwningProject());
+							}
+						}
+					}
+				}
+				for (Project project : projects) {
+					project.recalculate();
+					project.setGroupDirty(true);
+				}
+			}
+			// After applying assignment-level delays and recalculating, update task start/finish/duration
+			// to match the span of delayed assignments (AC1, AC2).
+			// Move the minimum assignment delay to the task level to break the circular dependency
+			// (assignment start = task start + delay).
+			if (forward && !assignmentChanges.isEmpty()) {
+				Map<Task, List<Assignment>> taskToAssignments = new IdentityHashMap<>();
+				for (AssignmentChange change : assignmentChanges) {
+					Task task = change.assignment().getTask();
+					taskToAssignments.computeIfAbsent(task, k -> new ArrayList<>()).add(change.assignment());
+				}
+				// Reset task current schedule for all affected tasks to allow recalculate to compute fresh dates
+				for (Map.Entry<Task, List<Assignment>> entry : taskToAssignments.entrySet()) {
+					Task task = entry.getKey();
+					if (task instanceof NormalTask normalTask) {
+						normalTask.setCurrentScheduleStart(0);
+						normalTask.setCurrentScheduleFinish(0);
+					} else {
+						task.getCurrentSchedule().setStart(0);
+						task.getCurrentSchedule().setFinish(0);
+					}
+					task.setDirty(true);
+					projects.add(task.getOwningProject());
+				}
+				for (Map.Entry<Task, List<Assignment>> entry : taskToAssignments.entrySet()) {
+					Task task = entry.getKey();
+					// Consider all assignments on the task
+					List<Assignment> allAssignments = new ArrayList<>();
+					if (task instanceof NormalTask normalTask) {
+						for (Object value : normalTask.getAssignments()) {
+							if (value instanceof Assignment a) allAssignments.add(a);
+						}
+					}
+					if (!allAssignments.isEmpty()) {
+						// Find minimum leveling delay across assignments (only move leveling delay, not manual delay)
+						long minLevelingDelay = Long.MAX_VALUE;
+						for (Assignment a : allAssignments) {
+							minLevelingDelay = Math.min(minLevelingDelay, a.getLevelingDelay());
+						}
+						if (minLevelingDelay > 0) {
+							// Move minimum leveling delay to task level
+							if (task instanceof NormalTask normalTask) {
+								long currentTaskLevelingDelay = normalTask.getLevelingDelay();
+								normalTask.setLevelingDelay(currentTaskLevelingDelay + minLevelingDelay);
+							} else {
+								long currentTaskLevelingDelay = task.getLevelingDelay();
+								task.setLevelingDelay(currentTaskLevelingDelay + minLevelingDelay);
+							}
+							// Reduce assignment leveling delays by the minimum
+							for (Assignment a : allAssignments) {
+								long currentAssignmentLevelingDelay = a.getLevelingDelay();
+								a.setLevelingDelay(currentAssignmentLevelingDelay - minLevelingDelay);
+							}
+							task.setDirty(true);
+						}
+						// Now recalculate to propagate task leveling delay to task schedule
+						projects.add(task.getOwningProject());
+					}
+				}
+				for (Project project : projects) {
+					project.recalculate();
+					project.setGroupDirty(true);
+				}
+				// After recalculate, set task current schedule to match assignment span
+				// Only for apply case (minLevelingDelay > 0); for clear case, let recalculate dates stand
+				for (Map.Entry<Task, List<Assignment>> entry : taskToAssignments.entrySet()) {
+					Task task = entry.getKey();
+					// Recompute minLevelingDelay for this task
+					List<Assignment> allAssignments = new ArrayList<>();
+					if (task instanceof NormalTask normalTask) {
+						for (Object value : normalTask.getAssignments()) {
+							if (value instanceof Assignment a) allAssignments.add(a);
+						}
+					}
+					long minLevelingDelay = Long.MAX_VALUE;
+					for (Assignment a : allAssignments) {
+						minLevelingDelay = Math.min(minLevelingDelay, a.getLevelingDelay());
+					}
+					if (minLevelingDelay > 0) {
+						if (!allAssignments.isEmpty()) {
+							long earliestStart = Long.MAX_VALUE;
+							long latestEnd = Long.MIN_VALUE;
+							for (Assignment a : allAssignments) {
+								earliestStart = Math.min(earliestStart, a.getStart());
+								latestEnd = Math.max(latestEnd, a.getEnd());
+							}
+							if (earliestStart != Long.MAX_VALUE && latestEnd != Long.MIN_VALUE) {
+								if (task instanceof NormalTask normalTask) {
+									normalTask.setCurrentScheduleStart(earliestStart);
+									normalTask.setCurrentScheduleFinish(latestEnd);
+								} else {
+									task.getCurrentSchedule().setStart(earliestStart);
+									task.getCurrentSchedule().setFinish(latestEnd);
+								}
+								task.setDirty(true);
+							}
+						}
+						projects.add(task.getOwningProject());
+					}
+				}
 			}
 		}
 
