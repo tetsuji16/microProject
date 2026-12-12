@@ -21,6 +21,8 @@ import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.exchange.mpx.MspImporter;
 import com.microproject.field.FieldContext;
@@ -405,5 +407,87 @@ class MpoProjectDatesRoundTripTest {
 		DurationDefaults reloadedDefaults = reloaded.getDurationDefaults();
 		assertEquals(DurationDefaults.PRODUCT_DEFAULTS.minutesPerDay(), reloadedDefaults.minutesPerDay(), 0.001);
 		assertEquals(DurationDefaults.PRODUCT_DEFAULTS.minutesPerWeek(), reloadedDefaults.minutesPerWeek(), 0.001);
+	}
+
+	// Keep the first task at the project origin so a moved start cannot mask
+	// a finish error. An optional 1h FS anchor keeps even SS -1h on Monday.
+	@ParameterizedTest
+	@CsvSource({"1,-1", "1,0", "1,1", "0,0", "0,1"})
+	void startLinkedFinishSurvivesRestoreAndLateRead(int anchorHours, int lagHours) throws Exception {
+		long hour = 3_600_000L;
+		long monday = Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("SS", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(monday);
+		NormalTask anchor = anchorHours == 0 ? null : project.createScriptedTask();
+		NormalTask source = project.createScriptedTask();
+		NormalTask target = project.createScriptedTask();
+		source.setUniqueId(102L);
+		source.setName("A");
+		source.setDuration((3 - anchorHours) * hour);
+		target.setUniqueId(103L);
+		target.setName("B");
+		target.setDuration(hour);
+		var service = DependencyService.getInstance();
+		if (anchor != null) {
+			anchor.setUniqueId(101L);
+			anchor.setName("C");
+			anchor.setDuration(hour);
+			service.newDependency(anchor, source, DependencyType.Kind.FS, 0L, project);
+		}
+		service.newDependency(source, target, DependencyType.Kind.SS, lagHours * hour, project);
+		project.recalculate();
+		Path file = temp.resolve("ss.mpo");
+		for (int cycle = 0; cycle < 2; cycle++) {
+			assertStartLinkedSchedule(project, monday, hour, anchorHours, lagHours);
+			var writer = new MpoFileImporter();
+			writer.setFileName(file.toString());
+			writer.setProject(project);
+			writer.exportFile();
+			assertTrue(writer.markSavedAfterConfirmation(project));
+			byte[] xml;
+			try (var zip = new ZipFile(file.toFile())) {
+				xml = zip.getInputStream(zip.getEntry(MpoFileImporter.PROJECT_ENTRY)).readAllBytes();
+			}
+			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
+			assertEquals("2026-12-14T11:00:00", MspdiProjectBoundary.childText(root, "FinishDate", root.getNamespaceURI()));
+			project = load(file);
+			assertStartLinkedSchedule(project, monday, hour, anchorHours, lagHours);
+			project.recalculate();
+			assertStartLinkedSchedule(project, monday, hour, anchorHours, lagHours);
+			Project external = new MspImporter().importProject(new ByteArrayInputStream(xml), "xml", (p, label) -> { });
+			assertStartLinkedSchedule(external, monday, hour, anchorHours, lagHours);
+			external.recalculate();
+			assertStartLinkedSchedule(external, monday, hour, anchorHours, lagHours);
+		}
+	}
+
+	private static void assertStartLinkedSchedule(Project project, long monday, long hour, int anchorHours, int lagHours) {
+		Task source = project.findByUniqueId(102L);
+		Task target = project.findByUniqueId(103L);
+		long finish = monday + 3 * hour;
+		long expectedSlack = (2 - anchorHours - lagHours) * hour;
+		assertEquals(monday, project.getStart());
+		assertEquals(finish, project.getEnd());
+		assertEquals(monday + anchorHours * hour, source.getStart());
+		assertEquals(finish, source.getEnd());
+		assertEquals(monday + (anchorHours + lagHours) * hour, target.getStart());
+		assertEquals(monday + (anchorHours + lagHours + 1) * hour, target.getEnd());
+		assertEquals(finish, source.getLateFinish());
+		assertEquals(source.getStart(), source.getLateStart());
+		assertEquals(0L, source.getTotalSlack());
+		assertTrue(source.isCritical());
+		assertEquals(finish, target.getLateFinish());
+		assertEquals(expectedSlack, target.getTotalSlack());
+		assertEquals(expectedSlack, target.getFreeSlack());
+		assertEquals(expectedSlack == 0, target.isCritical());
+		if (anchorHours != 0) {
+			var anchor = project.findByUniqueId(101L);
+			assertEquals(monday, anchor.getStart());
+			assertEquals(monday + hour, anchor.getEnd());
+			assertEquals(0L, anchor.getTotalSlack());
+		}
+		assertEquals(finish, project.getEnd());
 	}
 }

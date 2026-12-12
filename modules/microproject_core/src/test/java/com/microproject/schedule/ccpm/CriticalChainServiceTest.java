@@ -107,6 +107,14 @@ class CriticalChainServiceTest {
 		service.settings(master.project).setEnabled(true);
 		assertThrows(IllegalStateException.class, () -> service.preview(master.project, List.of(master.resource)));
 		assertThrows(IllegalStateException.class, () -> service.apply(master.project, List.of(master.resource)));
+		long beforeStart = first.getStart();
+		boolean dirty = master.project.needsSaving();
+		boolean canUndo = master.project.getUndoController().canUndo();
+		assertThrows(CriticalChainService.DuplicateTaskIdentityException.class,
+			() -> service.apply(master.project, List.of(), service.settings(master.project)));
+		assertEquals(beforeStart, first.getStart());
+		assertEquals(dirty, master.project.needsSaving());
+		assertEquals(canUndo, master.project.getUndoController().canUndo());
 		assertNull(service.findBaseline(master.project));
 	}
 
@@ -690,4 +698,117 @@ class CriticalChainServiceTest {
 	}
 
 	private record Fixture(Project project, ResourceImpl resource) { }
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"UI_EMPTY", "ALL", "EXPLICIT"})
+	void ccpmClearResourceSelectionStillAppliesThePreview(String scope) {
+		Fixture f = fixture();
+		NormalTask first = datedTask(f, "2030-06-03", "First");
+		NormalTask second = datedTask(f, "2030-06-03", "Second");
+		AssignmentService.getInstance().newAssignment(first, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, f.resource, 1D, 0L, this);
+		f.project.recalculate();
+		CriticalChainService s = new CriticalChainService();
+		CriticalChainService.Settings settings = s.settings(f.project);
+		settings.setEnabled(true);
+		settings.setLevelAssignments(false);
+		long originalFirst = first.getStart(), originalSecond = second.getStart();
+		CriticalChainService.Analysis before = s.preview(f.project, null, settings);
+		int changes = before.levelingPlan().changes().size();
+		assertTrue(changes > 0);
+		assertEquals(originalFirst, first.getStart(), "preview must not change the live schedule");
+		assertEquals(originalSecond, second.getStart(), "preview must not change the live schedule");
+		var list = scope.equals("UI_EMPTY") ? List.<ResourceImpl>of() : scope.equals("ALL") ? null : List.of(f.resource);
+		var after = s.apply(f.project, list, settings);
+		var baseline = s.findBaseline(f.project);
+		assertEquals(changes, after.levelingPlan().changes().size(), "Apply should apply what Preview said");
+		assertEquals(0L, first.getLevelingDelay());
+		assertEquals(8L * HOUR, second.getLevelingDelay());
+		assertEquals(projectTime("2030-06-04", "08:00"), second.getStart());
+		assertEquals(before.resourcePredecessors(), after.resourcePredecessors());
+		assertEquals(!scope.equals("EXPLICIT"), baseline.allResources());
+		f.project.getUndoController().undo();
+		assertEquals(originalSecond, second.getStart());
+		assertNull(s.findBaseline(f.project));
+		f.project.getUndoController().redo();
+		assertEquals(projectTime("2030-06-04", "08:00"), second.getStart());
+		assertEquals(baseline, s.findBaseline(f.project));
+	}
+
+	@Test
+	void ccpmExplicitResourceSelectionDoesNotLevelOtherResources() {
+		Fixture f = fixture();
+		ResourceImpl other = f.project.getResourcePool().newResourceInstance();
+		other.setName("Other");
+		NormalTask first = datedTask(f, "2030-06-03", "First");
+		NormalTask second = datedTask(f, "2030-06-03", "Second");
+		NormalTask third = datedTask(f, "2030-06-03", "Third");
+		NormalTask fourth = datedTask(f, "2030-06-03", "Fourth");
+		AssignmentService.getInstance().newAssignment(first, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(third, other, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(fourth, other, 1D, 0L, this);
+		f.project.recalculate();
+		CriticalChainService service = new CriticalChainService();
+		var settings = service.settings(f.project);
+		settings.setEnabled(true);
+		settings.setLevelAssignments(false);
+		var branch = List.of(f.resource);
+		assertEquals(2, service.preview(f.project, null, settings).levelingPlan().changes().size());
+		assertEquals(1, service.preview(f.project, branch, settings).levelingPlan().changes().size());
+		assertEquals(1, service.apply(f.project, branch, settings).levelingPlan().changes().size());
+		assertEquals(0L, third.getLevelingDelay());
+		assertEquals(0L, fourth.getLevelingDelay());
+		assertFalse(service.findBaseline(f.project).allResources());
+		assertEquals(List.of(f.resource.getUniqueId()), service.findBaseline(f.project).resourceIds());
+	}
+
+	@Test
+	void ccpmEmptyResourceSelectionLeavesUnassignedTasksAlone() {
+		Fixture f = fixture();
+		NormalTask only = datedTask(f, "2030-06-03", "Only");
+		CriticalChainService service = new CriticalChainService();
+		var settings = service.settings(f.project);
+		settings.setEnabled(true);
+		long start = only.getStart(), finish = only.getEnd();
+		assertFalse(service.preview(f.project, null, settings).levelingPlan().hasChanges());
+		var result = service.apply(f.project, List.of(), settings);
+		assertFalse(result.levelingPlan().hasChanges());
+		assertEquals(start, only.getStart());
+		assertEquals(finish, only.getEnd());
+		assertTrue(result.resourcePredecessors().isEmpty());
+		assertTrue(service.findBaseline(f.project).allResources());
+	}
+
+	@Test
+	void ccpmReanalysisKeepsAnUnavailableScopedResourceEmptyRatherThanApplyingAll() {
+		Fixture f = fixture();
+		NormalTask first = datedTask(f, "2030-06-03", "First");
+		NormalTask second = datedTask(f, "2030-06-03", "Second");
+		AssignmentService.getInstance().newAssignment(first, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, f.resource, 1D, 0L, this);
+		f.project.recalculate();
+		CriticalChainService service = new CriticalChainService();
+		var settings = service.settings(f.project);
+		settings.setEnabled(true);
+		settings.setLevelAssignments(false);
+		assertTrue(service.preview(f.project, null, settings).levelingPlan().hasChanges());
+		var scoped = new CriticalChainService.Baseline(f.project.getEnd(), 0L, settings.getBufferFraction(),
+			List.of(first.getUniqueId(), second.getUniqueId()), java.util.Map.of(), java.util.Map.of(),
+			false, List.of(Long.MAX_VALUE));
+		service.restoreBaseline(f.project, scoped);
+		long start = second.getStart(), delay = second.getLevelingDelay();
+		var sync = service.analysis(f.project);
+		assertNotNull(sync);
+		assertFalse(sync.levelingPlan().hasChanges());
+		assertTrue(sync.resourcePredecessors().isEmpty());
+		var pending = service.prepareAnalysis(f.project);
+		assertNotNull(pending);
+		var async = service.finishAnalysis(pending, pending.work().compute());
+		assertNotNull(async);
+		assertFalse(async.levelingPlan().hasChanges());
+		assertTrue(async.resourcePredecessors().isEmpty());
+		assertEquals(start, second.getStart());
+		assertEquals(delay, second.getLevelingDelay());
+		assertEquals(scoped, service.findBaseline(f.project));
+	}
 }
