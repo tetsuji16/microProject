@@ -1,17 +1,70 @@
 # microProject 0.1.0 stable release
 
-microProject 0.1.0 is a tested stable release for the workflows and platforms that pass the exact-candidate release gates below. “Stable” describes that verified scope; it does not claim full compatibility with Microsoft Project desktop.
+v0.1.0.1345 の後に直した不具合を、正式版として出す版です。v0.1.0-beta.1347 にだけ入っていた修正と、その後に `master` へ入った修正をすべて含みます。
 
-## Highlights
+open の `bug` issue が残っていますが、所有者の判断で正式版として公開します（[#2175](https://github.com/tetsuji16/microProject/issues/2175)）。残っている不具合は「既知の問題」に書きます。
 
-- Windows is the reference desktop platform. The release GUI evidence covers the Windows acceptance scope, including the full locale/scale visual matrix, alongside the applicable build, import, and packaging gates.
-- MPO is microProject’s native and default save format. The release gates verify native save/reload and reading supported earlier MPO versions.
-- MPP support is bounded to the tested Microsoft Project file read/interoperability cases; it is not a claim of complete MPP compatibility. POD remains a frozen legacy import format, with its serialized contract unchanged.
-- Linux x64 and macOS Apple Silicon packages are optional major-update assets. Their exact-candidate package and launch evidence is recorded only after the release is published; this note does not assert that evidence in advance.
-- Some Windows users have reported an obscured or unresponsive project view, including after reopening MPO files. The cause remains under investigation ([#946](https://github.com/tetsuji16/microProject/issues/946), [#967](https://github.com/tetsuji16/microProject/issues/967)); passing the automated reopen journey does not establish that the reported freeze is fixed.
+「正式版」は、下の公開条件を通った作業と環境についての言葉です。Microsoft Project デスクトップとの完全な互換を意味しません。
 
-VBA/macros, the Microsoft Project object model, COM automation and add-ins, VSTO, and local Office add-ins are excluded from this release claim. MPP write interoperability and other unverified Microsoft Project behaviors remain residual compatibility limits tracked in the roadmap. Project Server, PWA, Project Online, Planner, and other connected cloud services are outside the product scope.
+## v0.1.0.1345 からの変更
 
-## Verification
+### 日付と入力
 
-Publish only after the exact candidate passes the required module tests, architecture and naming checks, full Windows GUI locale/scale suite, fixed MPP/POD import checks, Windows package creation, packaged application launch, and SHA-256 generation. Record the tested source and package evidence with the published release. Do not report Linux or macOS package evidence until those packages have been built and launched for the published release.
+- 日付だけを入力すると、開始が 1 日後、終了が 1 日前になる不具合を直した（#2087）。稼働時間が午前 0 時をまたぐファイルを開くと警告を出す（#2167）。
+- 読み込んだタスクの残存期間に値を入れると 0 になり、達成率が 100% になる不具合を直した（#2088）。
+- タスク情報ダイアログが、タスク表と同じ日付の書き方を受け付けるようにした（#2085）。グループ行の期間の表示を直した（#2084）。
+- 並べ替えやフィルターを使っているときに、貼り付け、フィル、置換が別のタスクに書き込む不具合を直した（#2056、#2057、#2058、#2059、#2060）。
+- タスク表とリボンから入れた達成率を、正しく反映するようにした（#2115）。
+
+### ガント、依存関係、ビュー
+
+- 分割タスクのドラッグと再計算で分割が崩れる不具合を直した（#2061、#2152）。分割タスクの終了を稼働時間で数えるようにした（#2172）。
+- ネットワーク図とタスク情報からの依存関係の作成と削除を、ガントと同じ編集の経路に通した（#2114 の一部、#2295、#2299、#2302、#2304）。
+- フリー スラックを実際に効いている依存関係で計算するようにした（#2127）。
+- タスク使用状況とリソース使用状況に名前と合計の列を足した（#2089、#2091）。列の文字の折り返しを足し、MPO に保存するようにした。
+- リソース表、カレンダー、使用状況ビューの罫線とリソース表の選択位置を保存するようにした（#2105、#2108、#2109、#2110）。
+
+### 保存と読み込み
+
+- MPO の保存と開き直しで、実績、残作業、固定の資材の割り当て、マイルストーンの作業、分割タスクの作業が変わる不具合を直した（#2155、#2156、#2157、#2158 など）。
+- 閉じるときの保存先と、別のウィンドウで開いている MPO の扱いを確かめるようにした（#2130、#2307、#2308）。
+- XLSX と Project XML の読み込みと書き出しをそろえた（#2123、#2291）。
+
+### リソースと CCPM
+
+- 日付ごとのリソースの上限で、過負荷と平準化を計算するようにした（#2290）。リソースの置き換えで単位が無限大になる不具合を直した（#2212）。
+- Team Planner で担当を移すときに、実績と残作業を保つようにした（#2124、#2294、#2296）。
+- CCPM のプロジェクト バッファーを稼働時間で測るようにした（#2252）。配布する CCPM サンプルを直した（#2253、#2274）。
+
+### 起動と終了
+
+- 起動、言語の切り替え、終了の手順を 1 つにまとめ、起動時に設定を確かめるようにした（#2118、#2210、#2285、#2305、#2306）。
+- 起動引数と「開く」で受け付けるファイルの形式をそろえた（#2120）。
+
+## 既知の問題
+
+公開の時点で、次の `bug` issue が open です。最新の一覧は GitHub の issue 一覧を参照してください。
+
+- CCPM 設定の適用後に、リボンの「CCPM を解除」の状態が更新されない（#2353）。
+- 割り当てだけを平準化で遅らせたタスクの開始、終了、期間が一致しない（#2352）。
+- 文書ウィンドウから開くダイアログの親が、その文書のウィンドウにならない場合がある（#2351）。
+- 旧英語版の CCPM サンプルを開くと、割り当ての実績 33 時間が失われる（#2348）。
+- タスク表で先行タスクを追記すると別のラグが変わり、元に戻すでも戻らない（#2346）。
+- CCPM で資源の選択を解除すると、プレビューの平準化が適用されない（#2344）。
+- 負の開始–開始ラグがある MPO を開き直して再計算すると、後続タスクが毎回前倒しになる（#2338）。
+- macOS 版のアプリに MPO 文書の登録情報がない（#2267）。
+- 名前を付けて保存した直後に元の MPO を開くと、コピーが表示される（#2226）。
+- ネットワーク図とタスク情報の依存関係の編集を、ガントと同じ経路に通す作業がまだ一部残っている（#2114）。
+
+## 対象範囲
+
+- Windows が基準のデスクトップ環境です。公開の GUI 試験は、Windows の受け入れ範囲（言語と表示倍率の組み合わせを含む）を対象にします。
+- MPO が microProject の標準の保存形式です。保存と開き直し、以前の版の MPO の読み込みを公開条件で確かめます。
+- MPP は、試験したファイルの読み込みだけを対象にします。MPP の完全な互換は主張しません。POD は凍結した読み込み専用の形式です。
+- Linux x64 と macOS Apple Silicon のパッケージは、公開後にその版で起動を確かめてから結果を記録します。このノートでは事前に主張しません。
+
+VBA とマクロ、Microsoft Project のオブジェクト モデル、COM の自動化とアドイン、VSTO、ローカルの Office アドインは対象外です。Project Server、PWA、Project Online、Planner などの接続サービスは製品の範囲外です。
+
+## 確認
+
+公開する候補そのもので、モジュールのテスト、アーキテクチャと命名の確認、Windows の全 GUI 試験、MPP と POD の読み込みの確認、Windows パッケージの作成と起動、SHA-256 の作成が通ってから公開します。open の `bug` issue と PR の件数の条件だけは所有者の判断で外し、件数は公開 run の summary に警告として残します。

@@ -145,6 +145,131 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		}
 	}
 
+	/** Independent windows share a manager but not a native dialog owner. */
+	@Test
+	void secondDocumentOwnsBothSettingsDialogs(@TempDir Path folder) throws Exception {
+		checkSecondaryWindow(folder, true);
+	}
+
+	@Test
+	void secondDocumentOwnsFirstSaveThroughItsWindowShortcut(@TempDir Path folder) throws Exception {
+		checkSecondaryWindow(folder, false);
+	}
+
+	private static void checkSecondaryWindow(Path folder, boolean settings) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
+		factoryField.setAccessible(true);
+		var previous = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		factoryField.set(null, factory);
+		boolean wasClient = Environment.isClientSide();
+		Environment.setClientSide(true);
+		var previousQueueProvider = com.microproject.job.JobQueueUiServices.getProvider();
+		com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+		try {
+			Path original = folder.resolve("original-a.mpo");
+			Path output = folder.resolve("second-b.mpo");
+			Project a = createSavedProject(factory, "A", original);
+			byte[] initial = Files.readAllBytes(original);
+			a.setReadOnly(true); // B must not change this independently open original.
+			try (GuiProjectWindow app = GuiProjectWindow.open(a)) {
+				GraphicManager manager = app.manager();
+				assertEquals(app.window(), onEdt(() -> SwingUtilities.getWindowAncestor(manager.getCurrentFrame())));
+				Project b = createProject("B");
+				DocumentFrame second = onEdt(() -> {
+					app.window().setAlwaysOnTop(false); // The fixture pins A by default; the product does not.
+					factory.addProject(b, false, false);
+					DocumentFrame frame = manager.addProjectFrame(b);
+					rename(b, "Only in the second document");
+					manager.activateDocumentWindow(frame);
+					return frame;
+				});
+				java.awt.Window window = onEdt(() -> SwingUtilities.getWindowAncestor(second));
+				assertNotNull(window);
+				assertTrue(window != app.window(), "the fixture must have two native windows");
+				SwingUtilities.invokeAndWait(() -> {
+					// Match the reported flow: the second document is maximized and the user is in it.
+					window.setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+					window.toFront();
+					window.requestFocus();
+				});
+				var sheet = onEdt(second::getActiveSpreadSheet);
+				WindowAcceptanceAssertions.clickComponent(app.robot(), sheet);
+				awaitDocumentFocus(window, manager, second);
+				if (settings) {
+					for (Runnable open : List.<Runnable>of(second::doCriticalChainDialog, second::doLevelResourcesDialog)) {
+						SwingUtilities.invokeLater(open);
+						GuiAcceptanceSupport.await(() -> onEdt(() -> showingSettings() != null && showingSettings().isFocused()),
+							"the leveling dialog did not receive keyboard focus");
+						assertEquals(window, onEdt(() -> showingSettings().getOwner()));
+						assertEquals(second, onEdt(manager::getCurrentFrame));
+						AbstractButton close = GuiAcceptanceSupport.findShowingButtonByText(onEdt(SaveAsOpenDocumentTargetGuiAcceptanceTest::showingSettings),
+							com.microproject.ui.dialog.UsabilityStrings.text("common.close"));
+						WindowAcceptanceAssertions.clickComponent(app.robot(), close);
+						awaitDocumentFocus(window, manager, second);
+					}
+					assertArrayEquals(initial, Files.readAllBytes(original));
+					return;
+				}
+				for (boolean cancel : List.of(true, false)) {
+					int modifier = (Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+						& java.awt.event.InputEvent.META_DOWN_MASK) != 0 ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+					app.robot().keyPress(modifier);
+					app.robot().keyPress(KeyEvent.VK_S);
+					app.robot().keyRelease(KeyEvent.VK_S);
+					app.robot().keyRelease(modifier);
+					GuiAcceptanceSupport.await(() -> onEdt(() -> showingSaveChooser() != null), "Ctrl+S did not open Save As");
+					SwingUtilities.invokeAndWait(() -> {
+						var chooser = showingSaveChooser();
+						assertEquals(window, SwingUtilities.getWindowAncestor(chooser).getOwner());
+						assertEquals(second, manager.getCurrentFrame());
+						if (!cancel) chooser.setSelectedFile(output.toFile());
+					});
+					var chooser = onEdt(SaveAsOpenDocumentTargetGuiAcceptanceTest::showingSaveChooser);
+					var button = GuiAcceptanceSupport.findShowingButtonByText(chooser, onEdt(() ->
+						javax.swing.UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.getLocale())));
+					WindowAcceptanceAssertions.clickComponent(app.robot(), button);
+					awaitDocumentFocus(window, manager, second);
+					if (cancel) {
+						assertFalse(Files.exists(output));
+						assertTrue(onEdt(b::needsSaving));
+					}
+				}
+				TestAwait.awaitTrue(() -> Files.isRegularFile(output) && onEdt(() ->
+					!manager.getJobQueue().hasExecutingJobs() && !b.needsSaving()), Duration.ofSeconds(15), "B's save to complete");
+				assertEquals("Only in the second document", readMpo(output).getTaskOutlineIterator().next().getName());
+				assertEquals(output.toString(), onEdt(b::getFileName));
+				assertArrayEquals(initial, Files.readAllBytes(original));
+			}
+		} finally {
+			com.microproject.job.JobQueueUiServices.setProvider(previousQueueProvider);
+			Environment.setClientSide(wasClient);
+			factoryField.set(null, previous);
+		}
+	}
+
+	private static void awaitDocumentFocus(java.awt.Window window, GraphicManager manager, DocumentFrame expected) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingSettings() == null && showingSaveChooser() == null),
+			"a modal remained open instead of returning to the initiating document");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == expected),
+			"the active project changed to a different document");
+		GuiAcceptanceSupport.await(() -> onEdt(window::isFocused), "the initiating document did not receive keyboard focus");
+	}
+
+	private static com.microproject.ui.dialog.ResourceLevelingDialogBox showingSettings() {
+		return java.util.Arrays.stream(java.awt.Window.getWindows()).filter(java.awt.Window::isShowing)
+			.filter(com.microproject.ui.dialog.ResourceLevelingDialogBox.class::isInstance)
+			.map(com.microproject.ui.dialog.ResourceLevelingDialogBox.class::cast).findFirst().orElse(null);
+	}
+
+	private static javax.swing.JFileChooser showingSaveChooser() {
+		return java.util.Arrays.stream(java.awt.Window.getWindows()).filter(java.awt.Window::isShowing)
+			.flatMap(w -> UiComponentWalker.flatten(w).stream()).filter(javax.swing.JFileChooser.class::isInstance)
+			.map(javax.swing.JFileChooser.class::cast).filter(c -> c.isShowing() && c.getDialogType() == javax.swing.JFileChooser.SAVE_DIALOG)
+			.findFirst().orElse(null);
+	}
+
 	/** The real Windows Save As route: File > Save As command, the native chooser typed with a Robot, then its overwrite prompt. */
 	@Test
 	void realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting(@TempDir Path folder) throws Exception {
@@ -286,7 +411,7 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		project.setDirty(true);
 	}
 
-	private static Project createSavedProject(ProjectFactory factory, String name, Path file) throws Exception {
+	private static Project createProject(String name) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("Save As " + name, undo);
 		pool.setLocal(true);
@@ -298,6 +423,11 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		task.setName("Task " + name);
 		project.connectTask(task);
 		project.getTaskOutlines().addToAll(task, null);
+		return project;
+	}
+
+	private static Project createSavedProject(ProjectFactory factory, String name, Path file) throws Exception {
+		Project project = createProject(name);
 		var writer = new MpoFileImporter();
 		writer.setProject(project);
 		writer.setFileName(file.toString());

@@ -25,6 +25,8 @@ package com.microproject.ui.frame;
 
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Frame;
+import java.awt.Window;
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
@@ -466,18 +468,24 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 
+	/** The window containing this document, not whichever document subsequently gains focus. */
+	Frame dialogOwner() {
+		Window window = SwingUtilities.getWindowAncestor(this);
+		return window instanceof Frame owner ? owner : getGraphicManager().getFrame();
+	}
+
 	void doLevelResourcesDialog() {
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getInstance(getGraphicManager().getFrame(), project).setVisible(true);
+		ResourceLevelingDialogBox.getInstance(dialogOwner(), project).setVisible(true);
 	}
 
 	void doCriticalChainDialog() {
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getCriticalChainInstance(getGraphicManager().getFrame(), project).setVisible(true);
+		ResourceLevelingDialogBox.getCriticalChainInstance(dialogOwner(), project).setVisible(true);
 	}
 
 
@@ -2062,7 +2070,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	private TaskFormView getTaskFormView() {
 		if (taskFormView == null) {
-			taskFormView = new TaskFormView(project);
+			taskFormView = new TaskFormView(project, this);
 			if (!taskFormListenersRegistered) {
 				taskFormListenersRegistered = true;
 				project.addScheduleListener(taskFormScheduleListener);
