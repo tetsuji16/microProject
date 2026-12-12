@@ -58,6 +58,9 @@ class MpoDependencySchedulingTest {
 			var d = project.createScriptedTask();
 			a.setName("A"); b.setName("B"); c.setName("C"); d.setName("D");
 			a.setId(1L); b.setId(2L); c.setId(3L); d.setId(4L);
+			// MPO remaps negative session IDs. Use persistent UIDs distinct from the display IDs above.
+			a.setUniqueId(81_001L); b.setUniqueId(81_002L);
+			c.setUniqueId(81_003L); d.setUniqueId(81_004L);
 			var service = DependencyService.getInstance();
 			var first = service.newDependency(b, c, DependencyType.Kind.FS, 0L, this);
 			var last = service.newDependency(c, d, DependencyType.Kind.FS, 0L, this);
