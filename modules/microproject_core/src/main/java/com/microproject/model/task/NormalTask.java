@@ -68,6 +68,7 @@ import com.microproject.options.CalendarOption;
 import com.microproject.options.ScheduleOption;
 import com.microproject.model.assignment.Allocation;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.TimeDistributedFieldVisibility;
 import com.microproject.model.assignment.AssignmentFormat;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.HasAssignments;
@@ -1429,13 +1430,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || getProject() != null && getProject().hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(java.util.List.of(this), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || getProject() != null && getProject().hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(java.util.List.of(this), fieldContext, true);
+	}
+	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
+		return getProject() != null && getProject().hasImportedAggregateWork() && (isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownRemaining(java.util.List.of(this), fieldContext));
 	}
 	public boolean fieldHideBaselineCost(int numBaseline,FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
@@ -1842,6 +1846,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return (Collection<? extends HasTimeDistributedData>) childrenToRollup();
 	}
 
+	/** Values that contribute to the corresponding work rollup. */
+	public Collection<?> aggregateVisibilityChildren(boolean actual) {
+		if (isParentWithoutAssignments()) return actual ? rollupValues() : activeRollupValues();
+		return getAssignments();
+	}
 	private Collection<? extends HasTimeDistributedData> activeRollupValues() {
 		if (isInactiveTask()) return rollupValues(); // retain historical task-row totals
 		return rollupValues().stream()

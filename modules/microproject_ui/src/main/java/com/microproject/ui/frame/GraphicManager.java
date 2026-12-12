@@ -939,7 +939,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
-		if (project == null) {
+		if (project == null || project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null) {
 			return;
 		}
 		String fileName = project.getFileName();

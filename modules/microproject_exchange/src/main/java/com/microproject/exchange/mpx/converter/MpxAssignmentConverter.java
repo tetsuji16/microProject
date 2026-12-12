@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.logging.Logger;
 
 import org.mpxj.Duration;
 import org.mpxj.AssignmentField;
@@ -56,7 +55,6 @@ import com.microproject.model.time.ImmutableInterval;
  * @author Laurent Chretienneau
  */
 public class MpxAssignmentConverter {
-	private static final Logger logger = Logger.getLogger(MpxAssignmentConverter.class.getName());
 
 	public void from(org.mpxj.ResourceAssignment mpxAssignment, Assignment assignment, MpxImportState state, Task task, int snapshotId) {
 			Resource resource = resolveResource(mpxAssignment, state);
@@ -147,6 +145,17 @@ public class MpxAssignmentConverter {
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
 	}
 
+	/** Initializes identity and bounds without fabricating a work distribution. */
+	public void fromLegacyAggregate(org.mpxj.ResourceAssignment source, Assignment target,
+			MpxImportState state, Task task) {
+		Resource resource = resolveResource(source, state);
+		if (resource == null) throw new IllegalStateException("Unresolved aggregate resource");
+		target.setTaskAndResource(task, resource);
+		target.setNotes(source.getNotes());
+		target.initializeImportedBounds(toLong(source.getStart()), toLong(source.getFinish()));
+		if (source.getUnits() != null) target.forceUnits(source.getUnits().doubleValue() / 100D);
+		if (source.getUniqueID() != null) target.setUniqueId(source.getUniqueID().longValue());
+	}
 	private void fromFixedMaterial(org.mpxj.ResourceAssignment source, Assignment target,
 			Task task, Resource resource, MpxImportState state) {
 		var raw = state.getRawMpoMaterialAssignment(source.getUniqueID());
@@ -189,10 +198,7 @@ public class MpxAssignmentConverter {
 	/**
 	 * Imports custom MSPDI contours from the normalized actual/remaining work
 	 * intervals MPXJ exposes. A custom contour without a complete, consistent
-	 * timephased representation is rejected instead of being flattened,
-	 * except when importing a native MPO snapshot where legacy samples may
-	 * have incomplete timephased data; in that case we fall back to a flat
-	 * contour and preserve the scalar work/actual/remaining values.
+	 * timephased representation is rejected instead of being flattened.
 	 */
 	private CustomWorkPlan customWorkPlan(org.mpxj.ResourceAssignment source, long sourceWork,
 			long sourceActualWork, long sourceRemainingWork, MpxImportState.RawMspdiAssignmentWork rawWork,
@@ -206,15 +212,8 @@ public class MpxAssignmentConverter {
 		boolean incomplete = actualTotal != sourceActualWork || remainingTotal != sourceRemainingWork
 				|| Math.addExact(actualTotal, remainingTotal) != sourceWork
 				|| actual.isEmpty() && remaining.isEmpty();
-		if (incomplete) {
-			if (state.isNativeMpoSnapshot()) {
-				// Legacy MPO samples (e.g. old CCPM samples) may have custom contours
-				// without complete timephased data. Fall back to flat contour with warning.
-				logger.warning("Custom MSPDI work contour has incomplete timephased work data in MPO snapshot; falling back to flat contour");
-				return null;
-			}
+		if (incomplete)
 			throw new IllegalArgumentException("Custom MSPDI work contour has incomplete timephased work data");
-		}
 		long assignmentStart = rawWork != null && rawWork.start() != null ? rawWork.start().longValue()
 			: toLong(source.getStart());
 		long assignmentFinish = rawWork != null && rawWork.finish() != null ? rawWork.finish().longValue()

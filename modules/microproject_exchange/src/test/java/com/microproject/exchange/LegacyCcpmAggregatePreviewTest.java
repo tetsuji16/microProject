@@ -26,6 +26,15 @@ class LegacyCcpmAggregatePreviewTest {
 		var beforeTime = Files.getLastModifiedTime(original);
 		try {
 			var view = LegacyCcpmAggregatePreview.inspect(original).orElseThrow();
+			byte[] input = before.clone();
+			assertEquals(view, LegacyCcpmAggregatePreview.inspect(input).orElseThrow());
+			assertArrayEquals(before, input);
+			input[input.length - 1] ^= 1;
+			byte[] modified = input.clone();
+			assertTrue(LegacyCcpmAggregatePreview.inspect(input).isEmpty(),
+				"same-length change to the publisher archive must fail the full-archive identity check");
+			assertArrayEquals(modified, input);
+			assertTrue(LegacyCcpmAggregatePreview.inspect(java.util.Arrays.copyOf(before, before.length + 1)).isEmpty());
 			assertEquals(11, view.assignments().size());
 			assertEquals(java.util.stream.IntStream.rangeClosed(1,11).mapToObj(Integer::toString).toList(),
 				view.assignments().stream().map(LegacyCcpmAggregatePreview.AssignmentRow::id).toList());
@@ -81,6 +90,7 @@ class LegacyCcpmAggregatePreviewTest {
 			Files.copy(java.util.Objects.requireNonNull(input), ordinary);
 		}
 		assertTrue(LegacyCcpmAggregatePreview.inspect(ordinary).isEmpty());
+		assertTrue(LegacyCcpmAggregatePreview.inspect(Files.readAllBytes(ordinary)).isEmpty());
 		assertTrue(LegacyCcpmSampleCatalog.detect(ordinary).isPresent(), "previous repair route is unchanged");
 	}
 
