@@ -224,9 +224,12 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 						var chooser = showingSaveChooser();
 						assertEquals(window, SwingUtilities.getWindowAncestor(chooser).getOwner());
 						assertEquals(second, manager.getCurrentFrame());
-						if (cancel) chooser.cancelSelection();
-						else { chooser.setSelectedFile(output.toFile()); chooser.approveSelection(); }
+						if (!cancel) chooser.setSelectedFile(output.toFile());
 					});
+					var chooser = onEdt(SaveAsOpenDocumentTargetGuiAcceptanceTest::showingSaveChooser);
+					var button = GuiAcceptanceSupport.findShowingButtonByText(chooser, onEdt(() ->
+						javax.swing.UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.getLocale())));
+					WindowAcceptanceAssertions.clickComponent(app.robot(), button);
 					awaitDocumentFocus(window, manager, second);
 					if (cancel) {
 						assertFalse(Files.exists(output));
