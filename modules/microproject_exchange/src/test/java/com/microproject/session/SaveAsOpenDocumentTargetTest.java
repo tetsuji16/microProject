@@ -17,9 +17,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,12 +33,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.microproject.i18n.Messages;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
+import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
+import com.microproject.port.SessionImporter;
+import com.microproject.port.SessionImporterRegistry;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -184,6 +189,129 @@ class SaveAsOpenDocumentTargetTest {
 		assertTrue(Files.isSameFile(cFile, Path.of(a.getFileName())), "Save As binds the document to the new file");
 	}
 
+	@Test
+	void saveAsTargetOpenedAfterJobAdmissionDoesNotOverwriteTheNewDocument() throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Path aFile = folder.resolve("a.mpo");
+		Path bFile = folder.resolve("b.mpo");
+		Project a = openSaved(factory, "a", aFile);
+		Project b = namedLocalProject("b");
+		b.createScriptedTask().setName("original B data");
+		save(b, bFile);
+		b.setFileName(bFile.toString());
+		b.setDirty(false);
+		byte[] bBefore = Files.readAllBytes(bFile);
+		a.createScriptedTask().setName("unsaved A edit");
+		a.setDirty(true);
+
+		SaveOptions options = saveAs(bFile);
+		var admittedBeforeTargetOpened = factory.getSaveProjectJob(a, options);
+		assertNotNull(admittedBeforeTargetOpened, "target is not yet an open document when checked");
+		factory.addProject(b, false, false); // Another window opens the file after admission, before writer execution.
+		runExpectingAdmissionRejection(admittedBeforeTargetOpened);
+		var reopenedTarget = new com.microproject.exchange.MpoFileImporter();
+		reopenedTarget.setFileName(bFile.toString());
+		reopenedTarget.importFile();
+		String persistedFirstTask = reopenedTarget.getProject().getTaskOutlineIterator().next().getName();
+
+		String evidence = "targetBytesChanged=" + !java.util.Arrays.equals(bBefore, Files.readAllBytes(bFile))
+			+ ", A.fileName=" + a.getFileName() + ", A.dirty=" + a.needsSaving()
+			+ ", B.fileName=" + b.getFileName() + ", B.dirty=" + b.needsSaving()
+			+ ", B.modelTasks=" + taskNames(b) + ", persistedFirstTask=" + persistedFirstTask + ", warnings=" + warnings;
+		System.out.println("SAVE_AS_OPEN_TARGET_RACE " + evidence);
+		assertArrayEquals(bBefore, Files.readAllBytes(bFile), evidence);
+		assertEquals(aFile.toString(), a.getFileName(), evidence);
+		assertTrue(a.needsSaving(), evidence);
+		assertEquals(bFile.toString(), b.getFileName(), evidence);
+		assertFalse(b.needsSaving(), evidence);
+	}
+
+	@Test
+	void failedWriterReleasesItsTargetReservation() throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Path source = folder.resolve("source.mpo");
+		Project project = openSaved(factory, "source", source);
+		Path target = folder.resolve("failed.mpo");
+		SaveOptions options = saveAs(target);
+		try (AutoCloseable replacement = replaceMpoImporter(() -> new MpoFileImporter() {
+			@Override public void exportFile() throws Exception { throw new java.io.IOException("intentional writer failure"); }
+		})) {
+			assertNotNull(replacement);
+			var job = factory.getSaveProjectJob(project, options);
+			CountDownLatch completed = new CountDownLatch(1);
+			job.addCompletionRunnable(completed::countDown);
+			job.execute();
+			assertTrue(completed.await(15, TimeUnit.SECONDS), "failed writer job must reach terminal cleanup");
+			assertNotNull(job.getFailureException(), "the injected writer failure must be visible");
+		}
+		var open = factory.requestOpenPath(target.toString());
+		assertTrue(open.ready().isDone(), "writer failure must release its reservation for a later open");
+		open.close();
+	}
+
+	@Test
+	void openAsWithoutDocumentIdentityWaitsForTheActiveWriterBeforeReading() throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		Path source = folder.resolve("source.mpo");
+		Path target = folder.resolve("target.mpo");
+		Project sourceProject = openSaved(factory, "source", source);
+		Project targetContents = namedLocalProject("valid target before write");
+		targetContents.createScriptedTask().setName("before write");
+		save(targetContents, target);
+
+		CountDownLatch writerStarted = new CountDownLatch(1);
+		CountDownLatch allowWriterToCommit = new CountDownLatch(1);
+		CountDownLatch importStarted = new CountDownLatch(1);
+		CountDownLatch importCompleted = new CountDownLatch(1);
+		try (AutoCloseable replacement = replaceMpoImporter(() -> new MpoFileImporter() {
+			@Override public void exportFile() throws Exception {
+				writerStarted.countDown();
+				if (!allowWriterToCommit.await(15, TimeUnit.SECONDS))
+					throw new java.io.IOException("test writer release timed out");
+				super.exportFile();
+			}
+			@Override public void importFile() throws Exception {
+				importStarted.countDown();
+				try { super.importFile(); }
+				finally { importCompleted.countDown(); }
+			}
+		})) {
+			assertNotNull(replacement);
+			SaveOptions saveOptions = saveAs(target);
+			var writer = factory.getSaveProjectJob(sourceProject, saveOptions);
+			CountDownLatch writerCompleted = new CountDownLatch(1);
+			writer.addCompletionRunnable(writerCompleted::countDown);
+			writer.execute();
+			assertTrue(writerStarted.await(15, TimeUnit.SECONDS), "the real MPO writer must hold the target lease");
+
+			LoadOptions openAs = new LoadOptions();
+			openAs.setLocal(true);
+			openAs.setOpenAs(true); // intentionally has no requested document identity
+			openAs.setFileName(target.toString());
+			openAs.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+			assertNull(factory.openProject(openAs), "file opens are asynchronous");
+			assertFalse(importStarted.await(1, TimeUnit.SECONDS),
+				"a file-backed openAs import must not read while the writer owns the target");
+
+			allowWriterToCommit.countDown();
+			assertTrue(writerCompleted.await(15, TimeUnit.SECONDS), "the writer must finish and release its path lease");
+			assertTrue(importStarted.await(15, TimeUnit.SECONDS), "the queued open must start after writer release");
+			assertTrue(importCompleted.await(15, TimeUnit.SECONDS), "the queued importer must finish");
+			EventQueue.invokeAndWait(() -> { });
+		}
+	}
+
+	private static AutoCloseable replaceMpoImporter(Supplier<? extends SessionImporter> replacement) throws Exception {
+		var registryField = LocalSession.class.getDeclaredField("IMPORTER_REGISTRY");
+		registryField.setAccessible(true);
+		var factoryField = SessionImporterRegistry.class.getDeclaredField("factories");
+		factoryField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		var factories = (Map<String, Supplier<? extends SessionImporter>>) factoryField.get(registryField.get(null));
+		var old = factories.put(LocalSession.MPO_PROJECT_IMPORTER, replacement);
+		return () -> factories.put(LocalSession.MPO_PROJECT_IMPORTER, old);
+	}
+
 	private static Project openSaved(ProjectFactory factory, String name, Path file) throws Exception {
 		Project project = namedLocalProject(name);
 		save(project, file);
@@ -208,6 +336,16 @@ class SaveAsOpenDocumentTargetTest {
 		options.setPostSaving(value -> saved.countDown());
 		job.execute();
 		assertTrue(saved.await(15, TimeUnit.SECONDS), "the project was not saved");
+		EventQueue.invokeAndWait(() -> { });
+	}
+
+	private static void runExpectingAdmissionRejection(Job job) throws Exception {
+		assertNotNull(job, "the save job itself must be constructible before the competing open");
+		CountDownLatch completed = new CountDownLatch(1);
+		job.addCompletionRunnable(completed::countDown);
+		job.execute();
+		assertTrue(completed.await(15, TimeUnit.SECONDS), "the canceled save job did not complete");
+		assertTrue(job.isCanceled(), "a target opened after job construction must cancel before any writer runs");
 		EventQueue.invokeAndWait(() -> { });
 	}
 
