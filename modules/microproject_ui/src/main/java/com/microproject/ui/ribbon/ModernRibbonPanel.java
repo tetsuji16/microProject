@@ -2151,9 +2151,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// here repeated the same 8px on both sides, while the width calculation
 		// accounted for only one layer. Keep the row flush inside its shell.
 		bandRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
-		int availableBandWidth = getWidth() > 0
-			? Math.max(0, getWidth() - 2 * SURFACE_HORIZONTAL_INSET - 2 * BAND_ROW_HORIZONTAL_INSET)
-			: 0;
+		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), SURFACE_HORIZONTAL_INSET,
+			BAND_ROW_HORIZONTAL_INSET);
 
 		int tallestContent = 0;
 		int tallestBand = 0;
@@ -2224,7 +2223,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		bandHeights.put(tabId, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET);
 		int requiredWidth = requiredWidth(bandPanels, bandRow);
 		bandRow.setPreferredSize(new Dimension(requiredWidth, bandRowHeight));
-		JComponent commandSurface = availableBandWidth > 0 && requiredWidth > availableBandWidth
+		JComponent commandSurface = RibbonBandLayoutPolicy.needsViewport(availableBandWidth, requiredWidth)
 			? new RibbonBandViewport(bandRow)
 			: bandRow;
 		shell.add(commandSurface, BorderLayout.CENTER);
@@ -2244,22 +2243,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return getWidth() > 0 && !Objects.equals(tabBodyBuildWidths.get(tabId), Integer.valueOf(getWidth()));
 	}
 
-	/**
-	 * Band indices in the order they collapse: ascending keep rank, then right to left.
-	 * The first band is normally kept, but a band that declares a positive keep rank
-	 * outlasts it, so the first band collapses just before the ranked bands.
-	 */
+	// Keep the package-level entry used by the existing characterization tests.
 	static List<Integer> collapseOrder(List<SwingRibbonModel.RibbonBand> bands) {
-		List<Integer> order = new ArrayList<>(bands.size());
-		for (int index = bands.size() - 1; index > 0; index--) order.add(index);
-		order.sort(java.util.Comparator.comparingInt(index -> bands.get(index).getKeepRank()));
-		boolean rankedBandExists = order.stream().anyMatch(index -> bands.get(index).getKeepRank() > 0);
-		if (rankedBandExists && !bands.isEmpty() && bands.get(0).getKeepRank() == 0) {
-			int firstRanked = 0;
-			while (bands.get(order.get(firstRanked)).getKeepRank() == 0) firstRanked++;
-			order.add(firstRanked, 0);
-		}
-		return order;
+		return RibbonBandLayoutPolicy.collapseOrder(bands);
 	}
 
 	/**
@@ -2287,12 +2273,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	private static int requiredWidth(List<RibbonBandPanel> bandPanels, Container container) {
-		int result = container.getInsets().left + container.getInsets().right;
-		for (int index = 0; index < bandPanels.size(); index++) {
-			result += bandPanels.get(index).getPreferredSize().width;
-			if (index > 0) result += BAND_GAP;
-		}
-		return result;
+		int rowInsets = container.getInsets().left + container.getInsets().right;
+		return RibbonBandLayoutPolicy.requiredWidth(bandPanels, band -> band.getPreferredSize().width,
+			rowInsets, BAND_GAP);
 	}
 
 	private static List<RibbonDensity> uniformPresentation(int bandCount, RibbonDensity presentation) {
