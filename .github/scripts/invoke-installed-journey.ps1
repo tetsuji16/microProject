@@ -408,8 +408,7 @@ try {
       $meta = Wait-SavedMpo $SavedPath
       Add-Check 'saved copy MPO format version' '1.0' $meta.formatVersion
       Add-Check 'saved copy writer' 'microProject' $meta.generator
-      Add-Fact 'saved copy applicationVersion (legacy original is 0.0.23)' $meta.applicationVersion
-      Add-Fact 'installed MSI product version' $MsiProductVersion
+      Add-Check 'saved copy applicationVersion equals the installed MSI product version (legacy original is 0.0.23)' $MsiProductVersion $meta.applicationVersion
       if ($meta.applicationVersion -ceq '0.0.23' -or [string]::IsNullOrWhiteSpace($meta.applicationVersion)) {
         throw "Saved copy was not written by the installed application (applicationVersion '$($meta.applicationVersion)')."
       }
@@ -469,8 +468,7 @@ try {
       $meta = Wait-SavedMpo $SavedPath
       Add-Check 'saved new project MPO format version' '1.0' $meta.formatVersion
       Add-Check 'saved new project writer' 'microProject' $meta.generator
-      Add-Fact 'saved new project applicationVersion' $meta.applicationVersion
-      Add-Fact 'installed MSI product version' $MsiProductVersion
+      Add-Check 'saved new project applicationVersion equals the installed MSI product version' $MsiProductVersion $meta.applicationVersion
       if ([string]::IsNullOrWhiteSpace($meta.applicationVersion)) { throw 'Saved new project has no applicationVersion.' }
       Add-Fact 'saved new project archive entries' ($meta.entries -join ', ')
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
