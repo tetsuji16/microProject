@@ -112,9 +112,12 @@ jobs:
           # CFBundleVersion requires a positive first component; offset the semantic major for macOS metadata only.
           IFS=. read -r major minor patch <<< '${{ steps.version.outputs.base_version }}'
           macos_app_version="$((10#$major + 1)).$minor.$patch"
-          jpackage --type app-image --name microProject --app-version "$macos_app_version" --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --dest "$root" --verbose
+          jpackage --type app-image --name microProject --app-version "$macos_app_version" --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --file-associations packaging/macos/file-associations/mpo.properties --dest "$root" --verbose
           test -d "$root/microProject.app"
+          # The app must declare MPO documents for macOS to deliver Finder opens (#2267); check before and after archiving.
+          python3 scripts/check_macos_document_types.py "$root/microProject.app"
           (cd "$root" && ditto -c -k --sequesterRsrc --keepParent microProject.app "microProject-${{ steps.version.outputs.release_version }}-macos-aarch64.zip")
+          python3 scripts/check_macos_document_types.py "$root/microProject-${{ steps.version.outputs.release_version }}-macos-aarch64.zip"
       - name: Upload OS package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
