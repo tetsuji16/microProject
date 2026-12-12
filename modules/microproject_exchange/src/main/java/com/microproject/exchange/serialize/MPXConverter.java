@@ -875,12 +875,26 @@ private static int autoId = 0;
 
 	/** Converts a dependency lag without reinterpreting its milliseconds as the current display unit. */
 	public static org.mpxj.Duration toMPXDependencyLag(long lag) {
-		if (Duration.isPercent(lag))
+		if (Duration.isPercent(lag)) {
+			// MSPDI truncates LinkLag to an integer. A stored 0.29f expands to 28.999999...%.
+			// Use a whole percent only if it uniquely reproduces the stored fraction on import.
+			float fraction = Duration.getPercentAsDecimal(lag);
+			double whole = Math.rint(fraction * 100d);
+			if (whole != 0 && whole >= Integer.MIN_VALUE && whole <= Integer.MAX_VALUE
+					&& matchesPercent(whole, fraction)
+					&& !matchesPercent(whole - 1, fraction) && !matchesPercent(whole + 1, fraction)) {
+				return org.mpxj.Duration.getInstance(whole, MpxUtils.toMpxTimeUnit(Duration.getType(lag)));
+			}
 			return toMPXDuration(lag);
+		}
 		boolean elapsed = Duration.isElapsed(lag);
 		org.mpxj.TimeUnit unit = elapsed
 			? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
 		return org.mpxj.Duration.getInstance(Duration.millis(lag) / 60_000.0d, unit);
+	}
+
+	private static boolean matchesPercent(double percent, float fraction) {
+		return Float.compare((float) (percent / 100d), fraction) == 0;
 	}
 
 	/** Converts the engine's millisecond leveling delay to MSPDI minutes. */
