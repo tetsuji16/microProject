@@ -194,8 +194,7 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 					window.toFront();
 					window.requestFocus();
 				});
-				var sheet = onEdt(second::getActiveSpreadSheet);
-				WindowAcceptanceAssertions.clickComponent(app.robot(), sheet);
+				clickVisibleTaskName(app.robot(), second);
 				awaitDocumentFocus(window, manager, second);
 				if (settings) {
 					for (Runnable open : List.<Runnable>of(second::doCriticalChainDialog, second::doLevelResourcesDialog)) {
@@ -247,6 +246,45 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 			Environment.setClientSide(wasClient);
 			factoryField.set(null, previous);
 		}
+	}
+
+	/** The center of a full spreadsheet can be below its viewport on the hosted desktop. */
+	private static void clickVisibleTaskName(Robot robot, DocumentFrame frame) throws Exception {
+		var sheet = onEdt(frame::getActiveSpreadSheet);
+		java.util.function.Supplier<java.awt.Rectangle> visibleCell = () -> {
+			if (!sheet.isShowing() || !sheet.isEnabled()) return null;
+			var project = frame.getProject();
+			int row = sheet.taskNodeToViewRow(project.getTaskModel().search(project.getTaskOutlineIterator().next()));
+			if (row < 0) return null;
+			for (int column = 0; column < sheet.getColumnCount(); column++) {
+				if (sheet.isNameFieldColumn(column))
+					return sheet.getCellRect(row, column, false).intersection(sheet.getVisibleRect());
+			}
+			return null;
+		};
+		TestAwait.awaitTrue(() -> {
+			var point = onEdt(() -> {
+				var cell = visibleCell.get();
+				if (cell == null || cell.width < 5 || cell.height < 5) return null;
+				var center = new java.awt.Point(cell.x + cell.width / 2, cell.y + cell.height / 2);
+				SwingUtilities.convertPointToScreen(center, sheet);
+				return center;
+			});
+			if (point == null) return false;
+			robot.mouseMove(point.x, point.y);
+			robot.waitForIdle();
+			return onEdt(() -> {
+				var cell = visibleCell.get();
+				var pointer = sheet.getMousePosition();
+				return cell != null && pointer != null && cell.contains(pointer);
+			});
+		}, Duration.ofSeconds(8), "Robot to enter the visible task name cell of the second document");
+		try {
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		} finally {
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		}
+		robot.waitForIdle();
 	}
 
 	private static void awaitDocumentFocus(java.awt.Window window, GraphicManager manager, DocumentFrame expected) throws Exception {
