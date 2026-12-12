@@ -86,22 +86,32 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final CriticalChainGraphPanel criticalChainGraph;
 	private final CriticalChainBufferChartPanel criticalChainBufferChart;
 	private ResourceLevelingService.Plan currentPlan;
+	private Runnable onApply;
 
 	public static ResourceLevelingDialogBox getInstance(Frame owner, Project project) {
-		return new ResourceLevelingDialogBox(owner, project, false);
+		return new ResourceLevelingDialogBox(owner, project, false, null);
+	}
+
+	public static ResourceLevelingDialogBox getInstance(Frame owner, Project project, Runnable onApply) {
+		return new ResourceLevelingDialogBox(owner, project, false, onApply);
 	}
 
 	/** Project > CCPM entry point; it shares the preview/apply controller with leveling. */
 	public static ResourceLevelingDialogBox getCriticalChainInstance(Frame owner, Project project) {
-		return new ResourceLevelingDialogBox(owner, project, true);
+		return new ResourceLevelingDialogBox(owner, project, true, null);
 	}
 
-	private ResourceLevelingDialogBox(Frame owner, Project project, boolean startInCriticalChainMode) {
+	public static ResourceLevelingDialogBox getCriticalChainInstance(Frame owner, Project project, Runnable onApply) {
+		return new ResourceLevelingDialogBox(owner, project, true, onApply);
+	}
+
+	private ResourceLevelingDialogBox(Frame owner, Project project, boolean startInCriticalChainMode, Runnable onApply) {
 		super(owner, UsabilityStrings.text(startInCriticalChainMode ? "ccpm.settingsTitle" : "leveling.title"), true);
 		HelpUtil.addDocHelp(getRootPane(), "Resource_Leveling");
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("leveling.slackOnly"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		this.onApply = onApply;
 		criticalChainGraph = new CriticalChainGraphPanel(project);
 		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
 		CriticalChainService.Settings settings = criticalChainService.findSettings(project);
@@ -324,6 +334,9 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			}
 		}
 		preview();
+		if (onApply != null) {
+			onApply.run();
+		}
 	}
 
 	private void showDuplicateTaskIdentityWarning() {

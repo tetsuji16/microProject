@@ -579,6 +579,26 @@ class RibbonButtonBehaviorTest {
 	}
 
 	@Test
+	void ccpmClearButtonEnabledAfterApplyingCcpm() throws Exception {
+		Harness harness = newHarness();
+		// Initially, no CCPM baseline exists, so CCPM Clear should be disabled
+		SwingUtilities.invokeAndWait(() -> harness.manager.setButtonState(harness.task, harness.project));
+		Action ccpmClearAction = harness.manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR);
+		assertFalse(ccpmClearAction.isEnabled(), "CCPM Clear must be disabled when no baseline exists");
+
+		// Apply CCPM via the service (simulating what the dialog does)
+		com.microproject.schedule.ccpm.CriticalChainService service = new com.microproject.schedule.ccpm.CriticalChainService();
+		com.microproject.schedule.ccpm.CriticalChainService.Settings settings = service.settings(harness.project);
+		settings.setEnabled(true);
+		settings.setBufferFraction(0.5);
+		service.apply(harness.project, null, settings);
+
+		// After applying CCPM, the baseline exists, so CCPM Clear should be enabled
+		SwingUtilities.invokeAndWait(() -> harness.manager.setButtonState(harness.task, harness.project));
+		assertTrue(ccpmClearAction.isEnabled(), "CCPM Clear must be enabled after CCPM baseline is created");
+	}
+
+	@Test
 	void hideSelectedUsesActiveBottomSpreadsheetRowInsteadOfStaleFrameSelection() throws Exception {
 		Harness harness = newHarness();
 		SwingUtilities.invokeAndWait(() -> {
