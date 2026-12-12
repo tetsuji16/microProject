@@ -470,14 +470,16 @@ public class DocumentFrame extends NamedFrame implements
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getInstance(getGraphicManager().getFrame(), project).setVisible(true);
+		ResourceLevelingDialogBox.getInstance(getGraphicManager().getFrame(), project, () -> getGraphicManager().setButtonState(getSelectedImpl(), project)).setVisible(true);
+		getGraphicManager().setButtonState(getSelectedImpl(), project);
 	}
 
 	void doCriticalChainDialog() {
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getCriticalChainInstance(getGraphicManager().getFrame(), project).setVisible(true);
+		ResourceLevelingDialogBox.getCriticalChainInstance(getGraphicManager().getFrame(), project, () -> getGraphicManager().setButtonState(getSelectedImpl(), project)).setVisible(true);
+		getGraphicManager().setButtonState(getSelectedImpl(), project);
 	}
 
 
