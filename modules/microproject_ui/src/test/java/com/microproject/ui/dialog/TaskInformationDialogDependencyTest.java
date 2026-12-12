@@ -31,7 +31,9 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.OpenProjectFileIdentity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -83,6 +85,45 @@ class TaskInformationDialogDependencyTest {
 			assertEquals(kind.code(), dependency.getDependencyType());
 			assertEquals(lag, dependency.getLag());
 			DependencyService.getInstance().remove(dependency, this, false);
+		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"unsaved", "shared", "subproject", "external"})
+	void separateDocumentShapesKeepTheirOriginalLinkPolicy(String shape,
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+		Project first = newProject("Before"), second = newProject("After");
+		try {
+			for (Project project : List.of(first, second)) {
+				project.getResourcePool().setLocal(true);
+				project.setLocal(true);
+				project.initialize(false, false);
+				project.setOpenedFileIdentity(OpenProjectFileIdentity.capture(
+					java.nio.file.Files.createFile(root.resolve(project.getName() + ".mpo")).toString()));
+			}
+			var before = first.createScriptedTask();
+			var after = second.createScriptedTask();
+			assertTrue(TaskCommandGateway.captureCrossDocumentCreations(after, List.of(before), true).containsKey(before));
+			switch (shape) {
+				case "unsaved" -> first.setOpenedFileIdentity(null);
+				case "shared" -> first.setSharedResourcePoolFile("resources.mpo");
+				case "subproject" -> first.setOpenedAsSubproject(true);
+				case "external" -> before.setExternal(true);
+				default -> throw new AssertionError(shape);
+			}
+			assertTrue(TaskCommandGateway.captureCrossDocumentCreations(after, List.of(before), true).isEmpty());
+			if (shape.equals("external")) {
+				var denied = org.junit.jupiter.api.Assertions.assertThrows(com.microproject.association.InvalidAssociationException.class,
+					() -> TaskInformationDialog.createDependency(after, before, true, this));
+				assertEquals(com.microproject.i18n.Messages.getString("Message.cantLinkToExternal"), denied.getMessage());
+			} else {
+				var edge = TaskInformationDialog.createDependency(after, before, true, this);
+				assertSame(edge, before.getSuccessorList().findRight(after));
+				assertSame(edge, after.getPredecessorList().findLeft(before));
+			}
+		} finally {
+			second.dispose();
+			first.dispose();
 		}
 	}
 
