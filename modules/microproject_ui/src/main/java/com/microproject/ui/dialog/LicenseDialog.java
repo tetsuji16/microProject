@@ -135,8 +135,8 @@ public final class LicenseDialog extends AbstractDialog {
 	 */
 
 	public JComponent createContentPanel() {
-		FormLayout layout = new FormLayout("700px", // cols //$NON-NLS-1$
-				"600px"); // rows //$NON-NLS-1$
+		FormLayout layout = new FormLayout("700px:grow", // cols //$NON-NLS-1$
+				"600px:grow"); // rows, the tabbed text view absorbs resize (#724) //$NON-NLS-1$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.

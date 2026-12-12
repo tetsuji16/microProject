@@ -88,6 +88,27 @@ gh run view $runId --json headSha,status,conclusion,url,createdAt,updatedAt
 
 stable branch pushではWindows・Linux x64・macOS Apple Siliconのpackage jobが同一runで動きます。full GUI、module tests、package、Windows launch/import確認、全platform packageが成功するまで公開されません。tagはworkflowがrun numberから作成するため、手動作成しないでください。
 
+### open の bug と PR の件数の条件を外す
+
+open の `bug` issue や未マージ PR が残っていても今の `master` を安定版として出すかどうかは、所有者だけが判断します。所有者の判断がない限り、この条件は外しません。条件を外すときは次の手順に従います。
+
+1. 所有者が、残っている bug と PR を確認したうえで、安定版として出すことを issue か PR に書いて決めます。その判断へのリンクを理由に含めます。
+2. 条件を外せるのは手動実行（`workflow_dispatch`）で `release_channel=stable` を選んだときだけです。stable branch への push で起きた実行では入力が渡らないため、件数の確認は今までどおり行われ、open の bug か PR があれば公開前に止まります。
+3. stable branch を作るために push した場合は、その push で起きた Release run を `gh run cancel <run ID>` で取り消し、手動実行を一度だけ行います。二重 run にしないため、取り消しが完了してから dispatch します。
+4. `waive_open_work_reason` に理由を入れて実行します。空のとき（空白だけのときも）は件数の確認が行われます。
+
+```powershell
+$branch = 'release/stable-0.1.0'
+$reason = '所有者の判断: <issue または PR の URL>。open の bug は既知の問題として release notes に記載。'
+gh workflow run release-and-pages.yml --ref $branch `
+  -f release_channel=stable `
+  -f gui_suite=full `
+  -f build_unix_packages=true `
+  -f waive_open_work_reason=$reason
+```
+
+実行すると、「Recheck the stable candidate and open work」ステップが open の bug と PR の件数と理由を `::warning::` で run の summary に出し、件数では止めません。公開する SHA が最新の `master` と一致するかの確認は、入力に関係なく行われます。そのほかのゲート（全 GUI 試験、パッケージの起動確認など）も変わりません。残っている bug は release notes の「既知の問題」に書きます。
+
 ## 公開後の確認
 
 完了runのsummaryからtagを取得し、Release APIでassetとdigestを確認します。GitHub CLI `gh release view --json`に`isLatest`はありません。latest stableは`/releases/latest`のtagと照合します。公開するのは配布パッケージだけで、チェックサムはGitHubがassetごとに記録するSHA-256 digestを使います。バイナリは通常downloadしません。

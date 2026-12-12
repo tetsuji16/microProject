@@ -1667,6 +1667,79 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return null;
 	}
 
+	/**
+	 * Issue #724 A10: every Task Information tab shares the tallest tab's height on purpose, and the Resources tab
+	 * spends that height on its assignment table instead of leaving a blank band under it.
+	 */
+	@Test
+	void taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		NormalTask task = createTask();
+		Resource assignmentResource = task.getProject().getResourcePool().createScriptedResource();
+		assignmentResource.setName("Task information assigned resource");
+		AssignmentService.getInstance().newAssignment(task, assignmentResource, 1D, 0L, this);
+		showProject(task.getOwningProject());
+		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
+		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"full ribbon task window did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		AbstractButton taskTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("TaskRibbonTask.title"));
+		clickAndAwaitSelected(robot, taskTab, "Robot click did not select the Task ribbon tab");
+		AbstractButton information = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskInformation");
+		GuiAcceptanceSupport.await(information::isEnabled, "Task Properties > Information remained disabled");
+		click(robot, information);
+		GuiAcceptanceSupport.await(() -> findTaskInformationDialog() != null, "Task Information did not open");
+		TaskInformationDialog dialog = findTaskInformationDialog();
+		JTabbedPane tabs = findTabbedPane(dialog);
+		int generalTab = 0;
+		int resourcesTab = tabs.indexOfTab(Messages.getString("TaskInformationDialog.Resources")); //$NON-NLS-1$
+		assertTrue(resourcesTab > 0, "Task Information must expose the Resources tab");
+		int heightOnGeneral = dialog.getHeight();
+
+		clickTab(robot, tabs, resourcesTab);
+		java.awt.Dimension[] resourcesSize = new java.awt.Dimension[1];
+		SwingUtilities.invokeAndWait(() -> {
+			layoutTree(dialog);
+			resourcesSize[0] = dialog.getSize();
+		});
+		assertEquals(heightOnGeneral, resourcesSize[0].height,
+			"selecting the Resources tab must not resize the dialog; the shared tab height is intentional");
+		JScrollPane tab = (JScrollPane) tabs.getComponentAt(resourcesTab);
+		SpreadSheet assignments = findSpreadSheet(tab);
+		assertNotNull(assignments, "Resources tab must contain its assignment spreadsheet");
+		JScrollPane table = enclosingScrollPane(assignments);
+		assertNotNull(table, "assignment spreadsheet must have a scroll pane");
+		Component resourcesView = tab.getViewport().getView();
+		int[] gap = new int[3];
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle tableBounds = SwingUtilities.convertRectangle(table.getParent(), table.getBounds(), resourcesView);
+			gap[0] = resourcesView.getHeight() - (tableBounds.y + tableBounds.height);
+			gap[1] = tableBounds.height;
+			gap[2] = resourcesView.getHeight();
+		});
+		int bottomInset = ((JComponent) resourcesView).getInsets().bottom;
+		assertTrue(gap[0] <= bottomInset + 16, "the assignment table must reach the Resources tab bottom (dialog border allowance 16px): gap=" + gap[0]
+			+ " tableHeight=" + gap[1] + " tabContentHeight=" + gap[2] + " bottomInset=" + bottomInset);
+		DialogLayoutAssertions.assertNoDeadBand((java.awt.Container) resourcesView, "Task Information Resources tab (#724 A10)");
+		DialogScreenshotArtifacts.capture(dialog, "issue-724-task-info-resources");
+		System.out.println("A10 resources tab: dialog=" + resourcesSize[0] + " tabContentHeight=" + gap[2]
+			+ " tableHeight=" + gap[1] + " gapBelowTable=" + gap[0]);
+
+		clickTab(robot, tabs, generalTab);
+		SwingUtilities.invokeAndWait(() -> layoutTree(dialog));
+		assertEquals(heightOnGeneral, dialog.getHeight(), "selecting General again must not resize the dialog");
+	}
+
 	@Test
 	void robotClickOnTaskPropertiesInformationOpensTaskInformation() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -2283,6 +2356,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		}
 		return null;
+	}
+
+	private static void clickTab(Robot robot, JTabbedPane tabs, int index) throws Exception {
+		Rectangle tabsBounds = boundsOnScreen(tabs);
+		Rectangle tabBounds = tabs.getBoundsAt(index);
+		click(robot, new Rectangle(tabsBounds.x + tabBounds.x, tabsBounds.y + tabBounds.y, tabBounds.width, tabBounds.height));
+		GuiAcceptanceSupport.await(() -> tabs.getSelectedIndex() == index, "Robot click did not select Task Information tab " + index);
 	}
 
 	private static void layoutTree(java.awt.Container root) {
@@ -8148,6 +8228,65 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				if (result[0] != null) return;
 			}
 		}
+	}
+
+	/** Issue #724: View > Filter > Date range prompts for its dates in TransformParameterDialog, a fixed-size form. */
+	@Test
+	void physicalDateRangeFilterOpensTheFixedSizeParameterDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-range-filter", undo), undo);
+		project.initialize(false, false);
+		project.createScriptedTask().setName("Date range target");
+		// The production startup installs the parameter-dialog provider in StartupFactory's static initializer.
+		Class.forName("com.microproject.ui.frame.StartupFactory", true, getClass().getClassLoader());
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"date range filter project did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View ribbon tab for filtering");
+		openRibbonPopupCommand(robot, "RibbonChooseFilter", "RibbonMoreFilters");
+		JComboBox<?> filterChoice = findShowingTransformCombo("Filter.DateRange");
+		int rangeIndex = -1;
+		for (int index = 0; index < filterChoice.getItemCount(); index++) {
+			if (filterChoice.getItemAt(index) instanceof CommonTransformFactory factory
+					&& "Filter.DateRange".equals(factory.getId())) rangeIndex = index;
+		}
+		assertTrue(rangeIndex >= 0, "the shared task filter list must expose Date range");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, filterChoice, rangeIndex);
+		Dialog chooser = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() instanceof Dialog dialog
+			? dialog : null;
+		assertNotNull(chooser, "the generic task Filter chooser must remain open after selecting Date range");
+		click(robot, findShowingButtonByText(chooser, javax.swing.UIManager.getString("OptionPane.okButtonText")));
+		final com.microproject.ui.dialog.TransformParameterDialog[] parameters = new com.microproject.ui.dialog.TransformParameterDialog[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate.isShowing() && candidate instanceof com.microproject.ui.dialog.TransformParameterDialog found) {
+					parameters[0] = found;
+					return true;
+				}
+			}
+			return false;
+		}, "choosing the Date range filter did not open the parameter dialog");
+		DialogLayoutAssertions.assertFixedSizeForm(parameters[0], parameters[0], "Date range parameter dialog (#724)");
+		DialogScreenshotArtifacts.capture(parameters[0], "issue-724-transform-parameter");
+		AbstractButton ok = findShowingButtonByText(parameters[0], Messages.getString("ButtonText.OK"));
+		assertTrue(ok != null && ok.isEnabled(), "the parameter dialog must expose an enabled OK button");
+		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !parameters[0].isShowing(), "OK did not close the parameter dialog");
 	}
 
 	@Test

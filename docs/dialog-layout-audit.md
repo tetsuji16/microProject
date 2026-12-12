@@ -160,6 +160,11 @@ rg -n "new FormLayout|preferredFormRows" modules/microproject_ui/src/main/java/c
 | Status Date | Natural `pack()` size; one date field plus the NA checkbox | Centered by the owning command route | Fixed-size form |
 | Move Project | Natural `pack()` size; one date field | Centered by the owning command route | Fixed-size form |
 | Update Project | Natural `pack()` size; radio groups and two date fields | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Column-list Rename (`RenameDialog`) | Natural `pack()` size; current-name label and one name input | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Hierarchical relation (`XbsDependencyDialog`) | Natural `pack()` size; From and To labels and the Remove / Cancel buttons | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Page Setup (`PageSetupDialog`) | Natural `pack()` size; paper, margin, and scaling controls plus buttons | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Date range parameters (`TransformParameterDialog`) | Natural `pack()` size; one label and date field per filter parameter | Centered on screen; titled with the filter name | Fixed-size form |
+| License (`LicenseDialog`) | Tabbed license text; the tab pane is 700×600 preferred and `:grow` in both directions | Centered through `AbstractDialog.pack()` | Resizable: the tab pane absorbs the growth |
 
 `AbstractDialog` owns the contract in one place: `initComponents()` calls
 `setResizable(!isFixedSizeForm())`, and `pack()` keeps the first packed size as
@@ -178,8 +183,20 @@ source tree, and `ResourceAdditionDialog` is referenced only by its own factory,
 so it has no production route. Those four are removed from the matrix.
 `FieldAliasDialog` was listed in the inventory and is now covered through the
 task-table header popup (and the Custom Fields &gt; Rename button).
-`RenameDialog` is a separate, still-uncovered surface reached by clicking the
-current column in the column-list popup.
+`RenameDialog` is a separate surface reached by clicking the current column in
+the column-list popup; it is covered by
+`TaskTableGanttGridGuiAcceptanceTest.physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog`
+(`issue-724-rename-*.png`). `XbsDependencyDialog` is covered through a click on
+a hierarchical link in the WBS view by
+`WbsInteractionGuiAcceptanceTest.robotLinkClickOpensTheFixedSizeXbsDependencyDialog`
+(`issue-724-xbs-dependency-*.png`). `PageSetupDialog`, `TransformParameterDialog`, and `LicenseDialog` are covered by
+`PageSetupDialogGuiAcceptanceTest.pageSetupControlsRemainVisibleAtPreferredWidth`,
+`TaskInformationRibbonGuiAcceptanceTest.physicalDateRangeFilterOpensTheFixedSizeParameterDialog`, and
+`RibbonExternalCommandGuiAcceptanceTest.robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs`
+(`issue-724-page-setup-*.png`, `issue-724-transform-parameter-*.png`, `issue-724-license-*.png`).
+`RenameProjectDialog` already declares a fixed-size form but has no user route: its only path is
+`Job.renameProject` -> `Alert.renameProject` -> `GraphicManager.doRenameProjectDialog`, and `Job.renameProject`
+has no caller in `modules/*/src/main`. It stays covered by the #863 sweep that constructs it directly.
 
 The shared GUI assertions now exercise the target surface after growth and
 check that the top-level window remains inside the usable monitor bounds. The
@@ -201,19 +218,19 @@ Inventory taken at `c7d6ff041` (current master, after PRs #1214, #1219, #1209, #
 | MainRibbonFrame / MainFrame | Gantt + task table, secondary project/resource windows | Yes — the empty task table and Gantt canvas are the work area | `RibbonTabGuiAcceptanceTest` (204 source refs), `MultipleLocalProjectOpenGuiAcceptanceTest`, `ResourcePoolInitialViewGuiAcceptanceTest` | Covered by physical routes; no uniform-size change |
 | PrintPreviewFrame | Print preview of a page | Yes — margins and page canvas are intentional | `TaskInformationRibbonGuiAcceptanceTest.physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute`; `GraphPageable` owns the frame and packs it from the page size | Covered by physical route |
 | TaskInformationDialog — General/Text Style/Advanced | Bounded form + growable rows | Mixed: header and form spacing intentional, unused viewport height is not | `TaskInformationRibbonGuiAcceptanceTest.assertTabsUseAvailableScreenHeight` and `assertTaskAssignmentShowsResource`; `scrollableTab()` sizes every tab to one viewport height | Covered; this is the source row for the #724 A10 conclusion |
-| TaskInformationDialog — Resources | Assigned resources spreadsheet | Yes — with one assignment the grid has one data row and the rest is an empty spreadsheet canvas; `SpreadSheet` sets `FillsViewportHeight=true` in `FlatUiSupport.applySpreadsheetTableStyle`, so the grid paints through the viewport | `assertTaskAssignmentShowsResource` asserts `assignmentBounds.height * 2 >= resourcesView.getHeight()`; `TaskResourcesPanel` uses `fill:150dlu:grow`; screenshot `issue-460-task-information-ja-default.png` | Covered; #724 A10 conclusion recorded here |
+| TaskInformationDialog — Resources | Assigned resources spreadsheet | Yes — with one assignment the grid has one data row and the rest is an empty spreadsheet canvas; `SpreadSheet` sets `FillsViewportHeight=true` in `FlatUiSupport.applySpreadsheetTableStyle`, so the grid paints through the viewport | `assertTaskAssignmentShowsResource` asserts `assignmentBounds.height * 2 >= resourcesView.getHeight()`; `TaskResourcesPanel` uses `fill:150dlu:grow`; screenshot `issue-460-task-information-ja-default.png` | Covered; #724 A10 conclusion recorded here, re-measured by `taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog` (ja / 1.0: dialog 749x1025 unchanged across tab switches, assignment table 817 of 879 px, 9 px dialog border below it; `issue-724-task-info-resources-*.png`) |
 | Preferences / Find / Calendar Options / Change Working Time / Recurring Task / Dependency / Resource Leveling / Baseline / Critical Chain / Team Planner / Timeline | Bounded or table-backed forms | Per the dialog size table above | #724 GUI routes plus the class-specific GuiAcceptanceTests listed in the caller inventory | Covered by #724 contract |
 | WelcomeDialog | Start screen, recent-project list | Yes — empty tiles and recent area when no projects | `WelcomeDialogGuiAcceptanceTest` | Covered |
 | About / Help / License | Bounded informational forms | Yes — fixed layout | `LicenseDialog` 19 refs, `HelpDialog` 12 refs, `AboutDialog` 4 refs | Covered by route tests |
 | CustomReportDialogBox / Assignments (Assignment, ReplaceAssignment, Timesheet) | Table/list-backed forms | Table viewport is the work area | Dedicated GuiAcceptanceTests (7 / 13 / 5 / 8 refs) | Covered |
-| PageSetup / FieldDialog / Projects / RenameProject / Gridlines / TransformParameter / XbsDependency | Bounded dialogs reached through a command route | Yes for bounded forms | #724 route tests use command routes, not class names, so the class-name reference count is zero for PageSetup / XbsDependency / TransformParameter / FieldDialog / Projects / RenameProject / Gridlines | Partly covered by #724; these seven need explicit remaining-surface evidence |
+| FieldDialog / Projects / RenameProject / Gridlines | Bounded dialogs reached through a command route | Yes for bounded forms | #724 route tests use command routes, not class names, so the class-name reference count is zero for FieldDialog / Projects / RenameProject / Gridlines (PageSetup, TransformParameter, and XbsDependency now have their own route tests, see the dialog size table; RenameProject has no user route) | Partly covered by #724; these four need explicit remaining-surface evidence |
 | CustomFieldsDialogBox | Custom fields of selected tasks | Yes — bounded list | `FlatLafLegacyDialogRefreshGuiAcceptanceTest` constructs it directly; `DocumentFrame` opens it through the Custom Fields command | Covered by dialog refresh test; route assertion remains in #724 A8 |
 
 No minimum or preferred size was changed while building this inventory. The
 Resources-tab conclusion is recorded in the row above: the apparent empty area
 is the spreadsheet work canvas, not a layout defect, and the existing
 `assertTaskAssignmentShowsResource` plus `FillsViewportHeight=true` evidence
-closes #724 A10. The remaining unfilled rows are seven bounded dialogs whose
+closes #724 A10. The remaining unfilled rows are four bounded dialogs whose
 command-route evidence is tracked in #724 A8; they are deliberately not given a
 second size contract here.
 

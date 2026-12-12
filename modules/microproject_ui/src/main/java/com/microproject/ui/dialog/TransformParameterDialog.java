@@ -50,6 +50,12 @@ public final class TransformParameterDialog extends AbstractDialog implements Co
 	List<ExtDateField> valueComponents=new ArrayList<>();
 	CommonTransform transform;
 
+	/** The date-parameter prompt is one bounded form (label/date rows and buttons); #724 keeps it packed. */
+	@Override
+	protected boolean isFixedSizeForm() {
+		return true;
+	}
+
 	public TransformParameterDialog() {
 		super();
 		setModal(true);
@@ -59,6 +65,9 @@ public final class TransformParameterDialog extends AbstractDialog implements Co
 	    labels.clear();
 	    valueComponents.clear();
 	    transform=(CommonTransform)obj;
+	    // The prompt is titled with the filter it belongs to, never left without a window title (#724).
+	    setTitle(transform instanceof com.microproject.node.transform.CommonTransformFactory factory
+			? Messages.getString(factory.getId()) : Messages.getContextString("Text.ApplicationTitle"));
 	    for (TransformParameter param : parameters()){
 	        labels.add(/*new JLabel(*/Messages.getString(param.getId())/*)*/);
 	        ExtDateField dateChooser= new ExtDateField(); //ComponentFactory.createDateField(); 

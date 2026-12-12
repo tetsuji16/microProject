@@ -122,6 +122,24 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("pulls?state=open&per_page=1", preflight)
 		self.assertIn("git/ref/heads/master", preflight)
 		self.assertIn("$master -ne $env:CANDIDATE_SHA", preflight)
+		dispatch_inputs = re.search(r"(?ms)^  workflow_dispatch:\r?\n    inputs:\r?\n(.*?)(?=^\S)", self.release).group(1)
+		self.assertRegex(dispatch_inputs, r"(?m)^      waive_open_work_reason:\r?\n(?:        .*\r?\n)*?        type: string\r?$")
+		self.assertRegex(dispatch_inputs, r"(?ms)^      waive_open_work_reason:\r?\n.*?default: ''")
+		self.assertIn("WAIVE_OPEN_WORK_REASON: ${{ inputs.waive_open_work_reason }}", preflight)
+		self.assertIn(
+			"$waiveOpenWork = $env:RELEASE_EVENT -eq 'workflow_dispatch' -and $env:RELEASE_CHANNEL_INPUT -eq 'stable' -and $waiveReason -ne ''",
+			preflight,
+		)
+		waived, enforced = preflight.split("if ($waiveOpenWork) {", 1)[1].split("} else {", 1)
+		self.assertIn("::warning::", waived)
+		self.assertIn("$waiveReason", waived)
+		self.assertNotIn("throw 'Stable publication requires zero", waived)
+		enforced, after = enforced.split("\n          }", 1)
+		self.assertIn("throw 'Stable publication requires zero open bugs.'", enforced)
+		self.assertIn("throw 'Stable publication requires zero open pull requests.'", enforced)
+		self.assertIn("git/ref/heads/master", after)
+		self.assertIn("throw 'Stable publication requires the current master commit.'", after)
+		self.assertNotIn("git/ref/heads/master", waived + enforced)
 
 	def test_release_assets_follow_unix_job_result_not_dispatch_event(self):
 		download = re.search(

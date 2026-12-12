@@ -64,6 +64,12 @@ public final class RenameDialog extends AbstractDialog {
 		return null;
 	}
 
+	/** The rename editor is one bounded form (two rows and the buttons); #724 keeps it packed. */
+	@Override
+	protected boolean isFixedSizeForm() {
+		return true;
+	}
+
 	public static RenameDialog getInstance(Component component, NamedItem namedItem) {
 		return new RenameDialog(component,namedItem);
 	}

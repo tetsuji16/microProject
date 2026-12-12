@@ -2895,6 +2895,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertTrue(title.contains(productName), "License dialog title did not render " + productName + ": " + title);
 		assertFalse(title.contains("ProjectLibre"), "License dialog title still renders the upstream product name");
 		assertDialogBodyIsRendered(license, "Help → License");
+		DialogLayoutAssertions.assertWindowSizeContract(license, license, "License dialog (#724)");
+		DialogScreenshotArtifacts.capture(license, "issue-724-license");
 		JTabbedPane tabs = flatten(license).stream().filter(JTabbedPane.class::isInstance)
 			.map(JTabbedPane.class::cast).findFirst()
 			.orElseThrow(() -> new AssertionError("License dialog has no tabbed license content"));

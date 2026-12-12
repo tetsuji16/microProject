@@ -1621,6 +1621,92 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		assertEquals(selectedIds, reloadedIds, "MPO reload lost the field layout selected by preset " + selectedPreset);
 	}
 
+	/** Issue #724: the column-list popup's current-column item opens RenameDialog, a fixed-size form. */
+	@Test
+	void physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		// RenameDialog resolves its owner through the application GraphicManager, so this route needs the real window.
+		com.microproject.undo.DataFactoryUndoController undo = new com.microproject.undo.DataFactoryUndoController();
+		com.microproject.model.resource.ResourcePool pool = com.microproject.model.resource.ResourcePoolFactory.getInstance().createResourcePool("Untitled 1", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		undo.setDataFactory(project);
+		project.setName("Untitled 1");
+		project.setMaster(true);
+		project.setInitialized(true);
+		((com.microproject.node.model.DefaultNodeModel) project.getTaskOutline()).setDataFactory(project);
+		project.createScriptedTask().setName("Rename route task");
+		try (com.microproject.ui.testsupport.GuiProjectWindow appWindow = com.microproject.ui.testsupport.GuiProjectWindow.open(project)) {
+			renameRouteInAppWindow(appWindow);
+		}
+	}
+
+	private void renameRouteInAppWindow(com.microproject.ui.testsupport.GuiProjectWindow appWindow) throws Exception {
+		Robot robot = appWindow.robot();
+		appWindow.activate();
+		com.microproject.ui.view.spreadsheet.SpreadSheet sheet = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+			() -> appWindow.manager().getCurrentFrame().getActiveSpreadSheet());
+		// The popup marks the current item only when the sheet holds the shared dictionary list itself, which is
+		// what restoring a saved workspace does; apply the same list here, then use the physical popup route.
+		com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			sheet.setFieldArray((java.util.ArrayList) com.microproject.configuration.Dictionary
+				.getAll(com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory)[0]);
+			return null;
+		});
+		GuiAcceptanceSupport.await(() -> sheet.isShowing() && sheet.getWidth() > 0, "task table was not ready for the column-list popup");
+
+		JScrollPane tableScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, sheet);
+		assertTrue(tableScroll != null, "task table must be hosted by a scroll pane");
+		Component corner = tableScroll.getCorner(JScrollPane.UPPER_LEFT_CORNER);
+		assertTrue(corner != null && corner.isShowing(), "task table corner must expose the column-list popup");
+		String beforeName = sheet.getFieldArray().toString();
+		Point cornerPoint = screenCenter((JComponent) corner, new Rectangle(0, 0, corner.getWidth(), corner.getHeight()));
+		robot.mouseMove(cornerPoint.x, cornerPoint.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+
+		final SpreadSheetColumnsPopupMenu[] popup = new SpreadSheetColumnsPopupMenu[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+				if (element instanceof SpreadSheetColumnsPopupMenu menu) {
+					popup[0] = menu;
+					return true;
+				}
+			}
+			return false;
+		}, "physical corner right-click did not open the column-list popup");
+
+		JRadioButtonMenuItem current = null;
+		for (int index = 0; index < popup[0].getComponentCount(); index++) {
+			if (popup[0].getComponent(index) instanceof JRadioButtonMenuItem item && item.isSelected()) {
+				current = item;
+				break;
+			}
+		}
+		assertTrue(current != null, "column-list popup must mark the current column list");
+		clickComponent(robot, current);
+		final Window[] opened = new Window[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate.isShowing() && candidate instanceof com.microproject.ui.dialog.RenameDialog) {
+					opened[0] = candidate;
+					return true;
+				}
+			}
+			return false;
+		}, "Rename dialog did not open from the column-list current item");
+		Window dialog = opened[0];
+		DialogLayoutAssertions.assertFixedSizeForm(dialog, dialog, "Column-list Rename dialog (#724)");
+		JTextField input = findComponent(dialog, JTextField.class);
+		assertTrue(input != null && input.isShowing(), "Rename dialog must expose its visible name input");
+		DialogScreenshotArtifacts.capture((java.awt.Dialog) dialog, "issue-724-rename");
+		JButton cancel = findButton(dialog, com.microproject.i18n.Messages.getString("ButtonText.Cancel"));
+		assertTrue(cancel != null && cancel.isShowing() && cancel.isEnabled(), "Rename dialog must expose an enabled Cancel button");
+		clickComponent(robot, cancel);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Cancel did not close the Rename dialog");
+		assertEquals(beforeName, sheet.getFieldArray().toString(), "Cancel must not change the column list");
+	}
+
 	/**
 	 * Issue #899 (with #894): the Task Mode column has no check boxes. A task row shows the icon and the Auto
 	 * Scheduled / Manually Scheduled text, a void row shows nothing, a click on the active cell opens the list,
