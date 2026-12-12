@@ -25,7 +25,7 @@ $LegacyExpected = [ordered]@{
   ganttDependencyLag = '0'
   ganttTaskPredecessorsDisplayed = '2'
   ccpmTasks = '3'
-  ccpmBuffer = $null
+  ccpmBuffer = '2d'
 }
 
 $NewProjectName = 'Installed new journey'
@@ -46,5 +46,5 @@ $NewExpected = [ordered]@{
   ganttDependencyLag = '0'
   buildPredecessorsDisplayed = '1'
   ccpmTasks = '2'
-  ccpmBuffer = $null
+  ccpmBuffer = '2d'
 }
