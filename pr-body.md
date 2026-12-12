@@ -1,48 +1,27 @@
 ## Summary
 
-- Issue: #1810
-- Closes #1810
-- What changed and why: At Windows 100% display scale and application widths 900/1024, the View ribbon tab's primary view commands (Gantt, Task Usage, Network, Calendar) were being collapsed into a menu for Japanese locale due to wider button text. This change preserves the Task Views band as a higher-ranked band in the existing width-aware collapse policy and sets the four primary commands to the highest collapse priority (100), making them stay direct buttons at reference widths. No command is duplicated.
+Refs #2300
+
+- What changed and why: Share path admission between asynchronous opens and writes so a save cannot race with a document opening the target path, and the inverse race cannot read a path during a write.
 
 ## Verification
 
-- [x] `./gradlew.bat :microproject_ui:test --tests "*RibbonAndToolbarButtonTest*" --console=plain` → BUILD SUCCESSFUL
-- [x] `./gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL (all module tests pass)
-- [x] `./gradlew.bat :microproject_ui:test --tests "*MspRibbonOrderDiffTest*" --console=plain` → BUILD SUCCESSFUL
-- [x] `python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → OK (no output, exit code 0)
-- [x] `git diff --check` → empty (no whitespace issues)
+- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveAsOpenDocumentTargetTest" --console=plain` → BUILD SUCCESSFUL; 9 tests passed, including the reverse-order real openAs-without-identity writer gate and failed-writer lease cleanup (`build/issue-2300-final-exchange-rerun.log`)
+- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveThenCloseCollaborationTest" --console=plain` → BUILD SUCCESSFUL; preSaving callback remains synchronous and ordered before job execution (`build/issue-2300-final-focused-tests.log`)
+- [x] `.\gradlew.bat :microproject_core:test --console=plain` → executed; FAILED: 1997 tests, 1 unrelated failure in `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` at line 70; reproduced unchanged on detached `origin/master` e176217e4 (`build/issue-2300-final-core-rerun.log`; same failure reproduced unchanged on detached baseline e176217e4)
+- [x] `.\gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL (`build/issue-2300-final-ui-rerun.log`)
+- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*SaveAsOpenDocumentTargetGuiAcceptanceTest" --console=plain` → BUILD SUCCESSFUL in 10m20s; 2 GUI cases passed; artifacts report status `passed`, 0 uncaught errors (`build/issue-2300-final-gui-rerun.log`)
+- [x] `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → PASS (`build/issue-2300-source-inventory.log`)
+- [x] `git diff --check` is empty (only a line-ending conversion warning for this draft file).
 
 ## Completion criteria
 
-- [x] Windows の日英100%と幅900・1024で、表示タブのガント、タスク配分状況、ネットワーク図、カレンダーを直接選択でき、実際に対応ビューが開く。 → `RibbonTabGuiAcceptanceTest.primaryViewCommandsStayDirectAtReferenceWidthsAndOpenTheirViews` passed in both ja and en locales at 900px and 1024px; each command verified to open its matching view ID.
-- [x] リソースビューの入口と既存の他のビューが利用でき、狭幅と拡大表示でも折りたたみメニューから操作できる。 → Task tab preserves `RibbonTaskViewGantt`; Resource tab preserves `RibbonResourceViews`; secondary views (Task Sheet, Resources) reachable via View ribbon or its group menu; existing `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` test passes.
-- [x] 変更前後の画面と、タスク、リソース、表示タブの同じ原因の調査結果を記録する。 → Before/after screenshots captured in `modules/microproject_ui/build/reports/issue1810/before-{ja,en}/` and `after-{ja,en}/`; four-tab contact sheets at `before-ribbon` and `after-ribbon` via `OfficeChromePanelVisualSmokeTest` (now includes 900px width).
-- [ ] PR の `build` と `GUI acceptance` が通る
-
-## Command contract (required for GUI-observable changes)
-
-- Command ID and user routes: `RibbonGantt` (ACTION_GANTT), `RibbonTaskUsageDetail` (ACTION_TASK_USAGE_DETAIL), `RibbonNetwork` (ACTION_NETWORK), `RibbonCalendarView` (ACTION_CALENDAR_VIEW) — all on View ribbon tab (`ViewRibbonTask`), accessed via direct button click at widths 900/1024.
-- Selection / active-view / lock preconditions: Active project open; no modal dialogs; View tab selected.
-- Model state before → after: No model mutation; these are view-switching commands that change the active top-level view ID (`GanttView`, `TaskUsageDetailView`, `NetworkView`, `CalendarView`).
-- Visible state before → after: At 900/1024px width, the four commands render as direct buttons (not collapsed) in the View tab's Task Views band; clicking each switches the main view area to the corresponding view.
-- Undo/Redo and save/reload requirement: Not applicable (view switching is not an undoable model change; not persisted).
-- Invalid-state feedback: Commands are enabled when a project is open; disabled state handled by existing ribbon enablement logic.
-
-## Implementation
-
-- [x] I searched menu, ribbon, popup, shortcut, `GraphicManager`, `DocumentFrame`, and the underlying service for equivalent routes.
-- [x] Equivalent routes use one canonical selection resolver and command/mutation/Undo path.
-- [x] This patch removes or avoids duplicated responsibility; it is not a one-entry-point workaround.
-
-## Evidence
-
-- [x] Focused unit/contract test: `RibbonStructureTest.primaryViewGroupOutlastsSecondaryGroupsInCompactLayout` → verifies `ViewTaskRibbonBand.keepRank=2`, `ViewDataRibbonBand.keepRank=1`, and collapsePriority=100 for all four primary view commands.
-- [x] Real Robot route test: `RibbonTabGuiAcceptanceTest.primaryViewCommandsStayDirectAtReferenceWidthsAndOpenTheirViews` → passed in ja and en at 900px and 1024px; each of the four commands verified as direct button and opens correct view.
-- [x] Undo/Redo verified, or not applicable with reason: Not applicable — view switching commands do not mutate the project model and are not undoable.
-- [x] Save/reload verified, or not applicable with reason: Not applicable — view selection is not persisted in MPO.
-- [x] Japanese/English and 100/125/150% visual check, or not applicable with reason: ja/en at 100% (900/1024px) verified via Robot test and contact sheets; 125%/150% not simulated (OS scale fixed at 100%); narrow-width fallback verified via existing `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` test.
-- [x] `git diff --check` and diff/status review completed. → clean
+- [x] 開いたままの別文書を保存先にすると書き込み前に停止する。両ファイルの内容、保存先の紐付け、未保存の編集を保持する。 → `SaveAsOpenDocumentTargetTest.saveAsTargetOpenedAfterJobAdmissionDoesNotOverwriteTheNewDocument` (9 tests passed on the latest code); Windows GUI case also verified both files, bindings, and dirty edits.
+- [x] 自分自身への通常保存と、別のウィンドウで開いていない新規パスへの別名保存は従来どおり成功する。 → `SaveAsOpenDocumentTargetTest` ordinary-save and new-target Save As cases passed.
+- [x] 2文書を実際の保存経路に通す回帰テストと、Windowsの「名前を付けて保存」からの検証で確認する。 → exchange regression tests and both Windows GUI acceptance cases passed.
+- [ ] `build` と `GUI acceptance` が通る。
 
 ## Risk / remaining work
 
-- Actual 125%/150% DPI verification is pending because the reference desktop runs at 100% OS scale and changing OS display settings is prohibited. The existing collapse policy handles narrower widths via group menus (tested by `narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher`). Full GUI acceptance matrix on CI will validate the current implementation.
+- Full core test command has one failure reproduced unchanged on `origin/master` e176217e4. Do not claim this run passed; the broader suite should be green before closing the issue.
+- Full build and required CI remain pending. This PR is draft and references the issue; do not merge until the baseline-reproduced core failure is resolved or dispositioned and all required checks/reviews pass.

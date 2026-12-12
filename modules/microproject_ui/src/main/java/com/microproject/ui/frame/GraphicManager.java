@@ -939,7 +939,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
-		if (project == null) {
+		if (project == null || project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null) {
 			return;
 		}
 		String fileName = project.getFileName();
@@ -7476,7 +7476,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
-	private volatile boolean initialized=false;
+	private volatile boolean initialized=true;
 	private boolean startupInitializationInProgress;
 	private final Object initializationMonitor=new Object();
 	public void beginInitialization(){
