@@ -32,6 +32,8 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.AccessDeniedException;
 import java.util.zip.ZipException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
@@ -44,7 +46,11 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.microproject.association.Association;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.field.FieldParseException;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.node.Node;
 import com.microproject.node.OutlineCollection;
 import com.microproject.port.SessionImporter;
@@ -65,6 +71,10 @@ import com.microproject.util.Environment;
 
 public class ProjectMergeService {
 	private static final Logger logger = Logger.getLogger(ProjectMergeService.class.getName());
+	private static final int MAX_REFRESH_WITNESS_TASKS = 50_000;
+	private static final int MAX_REFRESH_WITNESS_EDGES = 100_000;
+	private static final long MAX_REFRESH_WITNESS_CHILD_VISITS = 250_000L;
+	private static final int MAX_REFRESH_WITNESS_PREDECESSORS = 10_000;
 
 	public enum LoadStatus {
 		SUCCESS,
@@ -458,7 +468,7 @@ public class ProjectMergeService {
 		try {
 			if (boundMpoSource != null && !verifiedRefreshSource(boundMpoSource, sidecarStillNamesSource, mayApply))
 				return deferredOpenedMpoRefresh();
-			return applyLoadedExternalTaskUpdates(target, external, lockedTaskIds, mayApply, result);
+			return applyLoadedExternalTaskUpdates(target, external, lockedTaskIds, boundMpoSource, mayApply, result);
 		} finally {
 			// Only the detached collaboration import belongs to this method. Its MPO
 			// extraction must be retired even when publication was deferred or threw.
@@ -476,13 +486,14 @@ public class ProjectMergeService {
 	}
 
 	private ApplyResult applyLoadedExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds,
-			BooleanSupplier mayApply, ApplyResult result) {
+			OpenProjectFileIdentity boundMpoSource, BooleanSupplier mayApply, ApplyResult result) {
 		boolean wasDirty = target.needsSaving();
 		boolean wasImporting = Environment.isImporting();
 		List<Node> changedNodes = new ArrayList<Node>(external.getTaskList().size());
 		try {
 			Environment.setImporting(true);
-			List<ExternalTaskUpdate> updates = stageExternalTaskUpdates(target, external, lockedTaskIds, result);
+			List<ExternalTaskUpdate> updates = stageExternalTaskUpdates(target, external, lockedTaskIds,
+				sameOpenedMpo(target, external, boundMpoSource), result);
 			if (!updates.isEmpty()) {
 				ProjectTaskSnapshot projectSnapshot = ProjectTaskSnapshot.capture(target);
 				// ProjectTaskSnapshot owns scheduling snapshots and dirty flags; it intentionally omits task identity metadata.
@@ -497,11 +508,21 @@ public class ProjectMergeService {
 						return Boolean.FALSE;
 					}
 					TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
+					var untouchedPredecessors = Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
+					AttachedLocalTasks local = updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
+						&& sameOpenedMpo(target, external, boundMpoSource)
+						? AttachedLocalTasks.capture(target) : null;
+					// Rollback visits even rows after the failure point. Record exact
+					// no-ops before starting, then recheck them just before each setter.
+					if (local != null) {
+						for (ExternalTaskUpdate update : updates)
+							if (sameLocalPredecessors(local, update)) untouchedPredecessors.add(update.localTask());
+					}
 					try {
 						for (int i = 0; i < updates.size(); i++) {
 							ExternalTaskUpdate update = updates.get(i);
 							TaskState before = TaskState.capture(update.localTask());
-							applyExternalTaskValues(update.localTask(), update.values(), durationBatch);
+							applyExternalTaskValues(update, durationBatch, local, untouchedPredecessors);
 							TaskState after = TaskState.capture(update.localTask());
 							if (!before.matches(after)) {
 								result.updatedTaskCount++;
@@ -514,7 +535,7 @@ public class ProjectMergeService {
 					} catch (RuntimeException | Error failure) {
 						Throwable rollbackFailure = null;
 						for (ExternalTaskMetadata values : valueSnapshots) {
-							try { values.restore(); }
+							try { values.restore(!untouchedPredecessors.contains(values.task())); }
 							catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
 						}
 						try { projectSnapshot.restore(target, this); }
@@ -545,8 +566,10 @@ public class ProjectMergeService {
 		return current;
 	}
 
-	private List<ExternalTaskUpdate> stageExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds, ApplyResult result) {
+	private List<ExternalTaskUpdate> stageExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds,
+			boolean checkLocalLinks, ApplyResult result) {
 		List<ExternalTaskUpdate> updates = new ArrayList<>();
+		AttachedLocalTasks incomingLocal = null;
 		for (Iterator<Task> i = external.getTaskOutlineIterator(); i.hasNext();) {
 			Task externalTask = i.next();
 			TaskState incoming = TaskState.capture(externalTask);
@@ -568,9 +591,15 @@ public class ProjectMergeService {
 				result.skippedLockedTaskIds.add(Long.valueOf(localTask.getUniqueId()));
 				continue;
 			}
-			ExternalTaskValues values = ExternalTaskValues.capture(externalTask);
-			if (!TaskState.capture(localTask).matches(incoming))
+			if (!TaskState.capture(localTask).matches(incoming)) {
+				// No graph walk for no-op refreshes or rows without links.
+				if (checkLocalLinks && !externalTask.getPredecessorList().isEmpty()) {
+					checkLocalLinks = false;
+					incomingLocal = AttachedLocalTasks.capture(external);
+				}
+				ExternalTaskValues values = ExternalTaskValues.capture(externalTask, incomingLocal);
 				updates.add(new ExternalTaskUpdate(localTask, values, findTaskNode(target, localTask)));
+			}
 		}
 		return updates;
 	}
@@ -586,20 +615,140 @@ public class ProjectMergeService {
 	private record ExternalTaskUpdate(Task localTask, ExternalTaskValues values, Node node) { }
 
 	private record ExternalTaskValues(String name, String notes, String predecessors, long duration,
-		long end, Double percentComplete, boolean normalTask) {
-		static ExternalTaskValues capture(Task task) {
+		long end, Double percentComplete, boolean normalTask, LocalPredecessors localPredecessors) {
+		static ExternalTaskValues capture(Task task, AttachedLocalTasks document) {
 			return new ExternalTaskValues(task.getName(), task.getNotes(), task.getUniqueIdPredecessors(),
-				task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask);
+				task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask,
+				document == null ? null : document.predecessors(task));
 		}
+	}
+
+	private static boolean sameOpenedMpo(Project target, Project external, OpenProjectFileIdentity source) {
+		// LocalSession replaces the manifest's numeric project ID with a path-based runtime ID.
+		return source != null && source.equals(target.getOpenedFileIdentity()) && target != external
+			&& target.getDocumentId().equals(external.getDocumentId());
+	}
+
+	/** Equality witness only. It never proposes resolving, adding or modifying a dependency. */
+	private record LocalPredecessor(long uid, int kind, long rawWorkingLag) { }
+	private record LocalPredecessors(long successorUid, List<LocalPredecessor> values) { }
+
+	// The UI refresh may run on the EDT. Scan each outgoing list once, never
+	// findRight once per successor on a high-fan-out predecessor. Index by
+	// object identity in both directions, rejecting ambiguous parallel links.
+	static Map<Task, Map<Task, Dependency>> indexRefreshLinks(List<Task> tasks) {
+		if (tasks.size() > MAX_REFRESH_WITNESS_TASKS) return null;
+		Map<Task, Map<Task, Dependency>> bySuccessor = new IdentityHashMap<>();
+		int remaining = MAX_REFRESH_WITNESS_EDGES;
+		long childVisits = MAX_REFRESH_WITNESS_CHILD_VISITS;
+		for (Task from : tasks) {
+			var outgoing = from.getSuccessorList();
+			if (outgoing.size() > remaining) return null;
+			// isSummary scans WBS children, including assignment rows. Charge once
+			// as receiver and once per outgoing edge for a whole comparison pass.
+			var children = from.getWbsChildrenNodes();
+			if (children != null) {
+				childVisits -= (1L + outgoing.size()) * children.size();
+				if (childVisits < 0L) return null;
+			}
+			for (Association association : outgoing) {
+				if (--remaining < 0 || !(association instanceof Dependency edge) || edge.getPredecessor() != from
+						|| !(edge.getSuccessor() instanceof Task to) || to == from || edge.isCrossProject())
+					return null;
+				Map<Task, Dependency> row = bySuccessor.computeIfAbsent(to, ignored -> new IdentityHashMap<>(1));
+				if (row.size() >= MAX_REFRESH_WITNESS_PREDECESSORS || row.put(from, edge) != null) return null;
+			}
+		}
+		return bySuccessor;
+	}
+
+	private record AttachedLocalTasks(Project owner, Map<Long, Task> byUid,
+			Map<Task, Map<Task, Dependency>> bySuccessor) {
+		static AttachedLocalTasks capture(Project owner) {
+			// LocalSession marks even an ordinary standalone MPO master. Exclude actual
+			// linked models/references and shared scope, not the runtime master flag.
+			ResourcePool pool = owner.getResourcePool();
+			if (pool == null || owner.isOpenedAsSubproject() || owner.isResourcePoolProject()
+					|| owner.getTaskList().size() > MAX_REFRESH_WITNESS_TASKS
+					|| !owner.getReferringSubprojectTasks().isEmpty() || owner.getSharedResourcePoolFile() != null
+					|| owner.getSharedResourcePoolProjectId() != 0L || owner.isSharedResourcePoolUnresolved()
+					|| pool.isMaster() || pool.getProjects().stream().anyMatch(project -> project != owner))
+				return null;
+			Map<Long, Task> byUid = new LinkedHashMap<>();
+			for (Iterator<Task> iterator = owner.getTaskOutlineIterator(); iterator.hasNext();) {
+				Task task = iterator.next();
+				long uid = task.getUniqueId();
+				if (uid <= 0L || byUid.size() >= MAX_REFRESH_WITNESS_TASKS
+						|| !ordinaryTask(owner, task) || byUid.putIfAbsent(uid, task) != null)
+					return null;
+			}
+			// Both the editable outline and the scheduler's model must name the exact same objects.
+			Set<Task> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+			for (Task task : owner.getTaskList())
+				if (task == null || byUid.get(task.getUniqueId()) != task || !seen.add(task)) return null;
+			if (seen.size() != byUid.size()) return null;
+			var links = indexRefreshLinks(owner.getTaskList());
+			if (links == null || !seen.containsAll(links.keySet())) return null;
+			return new AttachedLocalTasks(owner, byUid, links);
+		}
+
+		private static boolean ordinaryTask(Project owner, Task task) {
+			return task instanceof NormalTask && task.getProject() == owner && task.getOwningProject() == owner
+				&& !task.isExternal() && !task.isSubproject() && !task.isInSubproject()
+				&& task.getExternalProjectFile() == null;
+		}
+
+		private boolean leaf(Task task) {
+			return byUid.get(task.getUniqueId()) == task && ordinaryTask(owner, task)
+				&& !task.isSummary() && !task.isInactiveTask();
+		}
+
+		LocalPredecessors predecessors(Task successor) {
+			Map<Task, Dependency> reciprocal = bySuccessor.get(successor);
+			if (reciprocal == null || !leaf(successor)) return null;
+			var incoming = successor.getPredecessorList();
+			if (incoming.size() != reciprocal.size()) return null;
+			// Order is observable in the predecessor field. Never silently reinterpret
+			// reordered or partially changed lists as an unchanged association.
+			List<LocalPredecessor> values = new ArrayList<>(incoming.size());
+			Set<Task> seen = Collections.newSetFromMap(new IdentityHashMap<>(incoming.size()));
+			for (Association association : incoming) {
+				// Compare endpoint project IDs only within this graph. Desktop
+				// Open can replace the project UID without rewriting either task.
+				if (!(association instanceof Dependency edge) || edge.getSuccessor() != successor || edge.isDisabled()
+						|| !(edge.getPredecessor() instanceof Task from) || from == successor
+						|| edge.isCrossProject() || !seen.add(from) || reciprocal.get(from) != edge || !leaf(from))
+					return null;
+				long rawLag = edge.getLag();
+				long millis = Duration.millis(rawLag);
+				int unit = Duration.getType(rawLag);
+				if (rawLag == Long.MIN_VALUE || unit < TimeUnit.NONE || unit > TimeUnit.YEARS
+						|| millis < -Duration.MAX_DURATION || millis > Duration.MAX_DURATION
+						|| Duration.isEstimated(rawLag) || rawLag != Duration.setAsTimeUnit(millis, unit)
+						|| edge.getDependencyType() < 0 || edge.getDependencyType() > 3)
+					return null;
+				values.add(new LocalPredecessor(from.getUniqueId(), edge.getDependencyType(), rawLag));
+			}
+			return new LocalPredecessors(successor.getUniqueId(), List.copyOf(values));
+		}
+	}
+
+	private static boolean sameLocalPredecessors(AttachedLocalTasks local, ExternalTaskUpdate update) {
+		LocalPredecessors incoming = update.values().localPredecessors();
+		// A display-row fallback can stage the same local task for another UID.
+		// Do not walk a large live row repeatedly, or admit a different successor.
+		return local != null && incoming != null && incoming.successorUid() == update.localTask().getUniqueId()
+			&& incoming.equals(local.predecessors(update.localTask()));
 	}
 
 	private record ExternalTaskMetadata(Task task, String name, String notes, String predecessors) {
 		static ExternalTaskMetadata capture(Task task) {
 			return new ExternalTaskMetadata(task, task.getName(), task.getNotes(), task.getUniqueIdPredecessors());
 		}
-		void restore() {
+		void restore(boolean restorePredecessors) {
 			task.setName(name);
 			task.setNotes(notes);
+			if (!restorePredecessors) return;
 			try { task.setUniqueIdPredecessors(predecessors); }
 			catch (FieldParseException failure) { throw new IllegalStateException("Could not restore task predecessors", failure); }
 		}
@@ -620,8 +769,10 @@ public class ProjectMergeService {
 		return target == null || target.getTaskOutline() == null ? null : target.getTaskOutline().search(task);
 	}
 
-	private void applyExternalTaskValues(Task localTask, ExternalTaskValues values,
-			TaskDurationBatchService durationBatch) {
+	private void applyExternalTaskValues(ExternalTaskUpdate update, TaskDurationBatchService durationBatch,
+			AttachedLocalTasks local, Set<Task> untouchedPredecessors) {
+		Task localTask = update.localTask();
+		ExternalTaskValues values = update.values();
 		localTask.setName(values.name());
 		localTask.setNotes(values.notes());
 		if (localTask instanceof NormalTask && values.normalTask()) {
@@ -633,10 +784,14 @@ public class ProjectMergeService {
 			if (values.percentComplete() != null && !localNormal.isPercentCompleteDerivedFromChildren())
 				localNormal.setPercentComplete(values.percentComplete().doubleValue());
 		}
-		try {
-			localTask.setUniqueIdPredecessors(values.predecessors());
-		} catch (FieldParseException e) {
-			// Keep the refresh best-effort; malformed external links will still be caught on save.
+		if (!untouchedPredecessors.contains(localTask) || !sameLocalPredecessors(local, update)) {
+			// A throwing setter may have written already; preserve the existing rollback path.
+			untouchedPredecessors.remove(localTask);
+			try {
+				localTask.setUniqueIdPredecessors(values.predecessors());
+			} catch (FieldParseException e) {
+				// Keep the refresh best-effort; malformed external links will still be caught on save.
+			}
 		}
 		localTask.markTaskAsNeedingRecalculation();
 	}
