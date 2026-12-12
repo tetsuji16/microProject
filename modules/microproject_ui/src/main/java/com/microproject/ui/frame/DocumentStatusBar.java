@@ -36,6 +36,7 @@ import javax.swing.border.EmptyBorder;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Task;
 import com.microproject.timescale.TimeScale;
+import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
 
 /**
  * Slim status bar at the bottom of a document frame, mirroring the essential
@@ -61,17 +62,20 @@ public class DocumentStatusBar extends JPanel {
 	}
 
 	public void setMode(String modeKey) {
-		modeLabel.setText(Messages.getString(modeKey));
+		setMessage(Messages.getString(modeKey));
 	}
 
 	/** Shows a short non-modal document warning without interrupting editing. */
 	public void setMessage(String message) {
-		modeLabel.setText(message == null || message.isBlank() ? Messages.getString("StatusBar.Ready") : message);
+		DependencyHistoryFeedback.setMessage(modeLabel,
+			message == null || message.isBlank() ? Messages.getString("StatusBar.Ready") : message);
 	}
+
+	JLabel historyFeedbackLabel() { return modeLabel; }
 
 	/** Clears a transient message only when it is still the message this caller set. */
 	public void clearMessageIfEquals(String message) {
-		if (message != null && message.equals(modeLabel.getText())) setMessage(null);
+		DependencyHistoryFeedback.clearMessageIfEquals(modeLabel, message, Messages.getString("StatusBar.Ready"));
 	}
 
 	public void setZoom(int scaleIndex, int scaleCount) {

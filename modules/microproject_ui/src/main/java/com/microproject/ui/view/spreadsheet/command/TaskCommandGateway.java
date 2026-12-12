@@ -314,6 +314,11 @@ public final class TaskCommandGateway {
 		}, () -> from.getSuccessorList().findRight(to) != null || to.getPredecessorList().findLeft(from) != null);
 	}
 
+	private static final class LockRefusal extends InvalidAssociationException {
+		private static final long serialVersionUID = 1L;
+		LockRefusal(String message) { super(message); }
+	}
+
 	/** Only native Add uses this receipt. It cannot follow a Close or Save As into another binding. */
 	private static final class CrossDocumentCreationEdit extends AbstractUndoableEdit implements EditSupport.PreparedReplay {
 		private static final long serialVersionUID = 1L;
@@ -324,6 +329,7 @@ public final class TaskCommandGateway {
 		private final long toId;
 		private final long fromProjectId;
 		private final long toProjectId;
+		private final transient DependencyHistoryFeedback feedback = new DependencyHistoryFeedback();
 		private transient boolean acknowledging;
 
 		CrossDocumentCreationEdit(CrossDocumentPair pair, Dependency edge) {
@@ -337,6 +343,12 @@ public final class TaskCommandGateway {
 		}
 
 		@Override public String getPresentationName() { return "DependencyCreation"; }
+
+		@Override public void die() {
+			super.die();
+			// Swing discards this particular Redo when a new branch is recorded.
+			if (feedback != null) feedback.discarded();
+		}
 
 		@Override public void undo() {
 			if (!acknowledging) throw new CannotUndoException();
@@ -370,6 +382,7 @@ public final class TaskCommandGateway {
 		@Override public void replay(DataFactoryUndoController.CellStep step) {
 			if (history == null || Thread.holdsLock(history) || ProjectMutationState.isCoordinatorHeldByCurrentThread()) return;
 			boolean[] applied = { false };
+			boolean locked = false;
 			try {
 				withCrossDocumentLocks(pair, execute -> {
 					synchronized (history) {
@@ -390,7 +403,11 @@ public final class TaskCommandGateway {
 			} catch (InvalidAssociationException denied) {
 				// As with cell replay, leave the original step in place on refusal.
 				if (applied[0]) throw new IllegalStateException("Dependency history was already applied", denied);
+				locked = denied instanceof LockRefusal;
+			} finally {
+				if (applied[0]) feedback.applied(history, step.undoing());
 			}
+			if (!applied[0]) feedback.refused(history, step.undoing(), locked);
 		}
 	}
 
@@ -459,9 +476,9 @@ public final class TaskCommandGateway {
 		} catch (LinkRefusal refusal) {
 			throw (InvalidAssociationException) refusal.getCause();
 		} catch (CollaborationSession.TaskEditLockedException locked) {
-			throw new InvalidAssociationException(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
+			throw new LockRefusal(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
 		} catch (CollaborationLockUnavailableException busy) {
-			throw new InvalidAssociationException(Messages.getString("Message.dependencyLockBusy"));
+			throw new LockRefusal(Messages.getString("Message.dependencyLockBusy"));
 		}
 	}
 
