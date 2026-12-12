@@ -1,0 +1,14 @@
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'legacy-mpo-controls.ps1')
+
+$filename = [pscustomobject]@{ ClassName = 'Edit'; Id = 1148; ParentClass = 'ComboBox'; ParentId = 1148 }
+$search = [pscustomobject]@{ ClassName = 'Edit'; Id = 0; ParentClass = 'Search Box'; ParentId = 0 }
+$container = [pscustomobject]@{ ClassName = 'ComboBox'; Id = 1148; ParentClass = 'ComboBoxEx32'; ParentId = 1148 }
+$selected = @(Select-LegacyFilenameEdit @($filename, $search, $container))
+if ($selected.Count -ne 1 -or -not [object]::ReferenceEquals($selected[0], $filename)) {
+  throw 'The hosted Windows filename field must be distinguished from search and its containers.'
+}
+if (@(Select-LegacyFilenameEdit @($search, $container)).Count -ne 0) {
+  throw 'A missing filename field must not match another control.'
+}
+'PASS: filename edit selected from the hosted Windows control hierarchy'
