@@ -534,6 +534,10 @@ public class LocalSession extends AbstractSession{
 			}
 			if (!opt.isRecoverySnapshot() && !FileHelper.isFileNameAllowed(fileN, true)){
 				fileN=SessionFactory.getInstance().getLocalSession().chooseFileName(true,FileHelper.changeFileExtension(fileN, FileHelper.MPO_FILE_TYPE));
+				// A target picked here bypassed the pre-save check; another open
+				// document's file is refused like a cancelled choice (#2300).
+				if (ProjectFactory.getInstance().warnIfSaveTargetsAnotherOpenDocument(project, fileN))
+					fileN = null;
 			}
 			// POD remains byte-compatible with the legacy format and therefore
 			// intentionally has no CCPM payload. Keep CCPM projects lossless by
