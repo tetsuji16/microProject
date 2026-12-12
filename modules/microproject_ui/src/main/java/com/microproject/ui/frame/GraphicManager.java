@@ -97,6 +97,7 @@ import javax.swing.ComponentInputMap;
 import javax.swing.JLayeredPane;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.undo.AbstractUndoableEdit;
@@ -7491,11 +7492,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// looks ready but physical input is delivered to the previously active
 		// window.  Complete the desktop startup transition by activating the
 		// owning window once the complete command surface has been installed.
-		if (container instanceof Window window) {
-			window.toFront();
-			window.requestFocus();
-			window.requestFocusInWindow();
-		}
+		// Use robust activation with retry logic (previously in StartupFactory.activateStartupWindow)
+		// so both cold start and session reconstruction paths behave identically.
+		activateWindowRobustly();
 		initialized=true;
 		startupInitializationInProgress = false;
 		synchronized (initializationMonitor) {
@@ -7505,8 +7504,48 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// Schedule background cleanup of temporary workspace after EDT initialization.
 		Path effectiveRoot = workspaceRoot != null ? workspaceRoot : com.microproject.util.temporary.TemporaryRoot.defaultRoot();
 		com.microproject.application.TemporaryWorkspace.startBackgroundCleanup(effectiveRoot,
-				com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
+			com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
 		onDesktopOpenThread(desktopProjectOpens::ready);
+	}
+
+	/**
+	 * Robust window activation with retry logic for Windows.
+	 * Shows the window, sets focus, and retries briefly if the OS rejects
+	 * the first foreground request while the launcher is handing off focus.
+	 * Uses temporary {@code setAlwaysOnTop(true)} to force foreground on Windows.
+	 * Does not steal focus if the window is already active (background request safety).
+	 */
+	private void activateWindowRobustly() {
+		if (!(container instanceof Window window)) return;
+		Runnable activate = () -> {
+			if (!window.isDisplayable() || !window.isVisible()) return;
+			window.setFocusableWindowState(true);
+			if (!window.isAlwaysOnTop()) window.setAlwaysOnTop(true);
+			window.toFront();
+			window.requestFocus();
+			window.requestFocusInWindow();
+		};
+		window.addWindowListener(new WindowAdapter() {
+			@Override public void windowOpened(WindowEvent event) { activate.run(); }
+		});
+		SwingUtilities.invokeLater(activate);
+		// Windows can reject the first foreground request while the launcher is
+		// still handing off focus. Retry briefly without listening to
+		// windowActivated (that event is emitted by requestFocus itself and would
+		// recurse through DefaultFrameManager).
+		javax.swing.Timer retry = new javax.swing.Timer(100, null);
+		final int[] attempts = {0};
+		retry.addActionListener(event -> {
+			if (!window.isDisplayable() || !window.isVisible() || window.isActive() || ++attempts[0] >= 10) {
+				((javax.swing.Timer) event.getSource()).stop();
+				if (window.isDisplayable() && window.isVisible() && window.isAlwaysOnTop())
+					window.setAlwaysOnTop(false);
+				return;
+			}
+			activate.run();
+		});
+		retry.setInitialDelay(100);
+		retry.start();
 	}
 	public void waitInitialization(){
 		synchronized (initializationMonitor) {
