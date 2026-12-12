@@ -36,6 +36,8 @@ import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.TaskCellLinkPlan;
+import com.microproject.model.dependency.TaskCellCommand;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
@@ -447,6 +449,7 @@ public final class TaskCommandGateway {
 		private final boolean predecessors;
 		private final long topologyRevision;
 		private final List<DependencyCellValue> before;
+		private final TaskCellLinkPlan.Capture captured;
 
 		private DependencyCellEdit(Project project, NodeModel outline, Node node, Task task, Field field,
 				boolean predecessors, long topologyRevision, List<DependencyCellValue> before) {
@@ -458,6 +461,7 @@ public final class TaskCommandGateway {
 			this.predecessors = predecessors;
 			this.topologyRevision = topologyRevision;
 			this.before = before;
+			captured = task.isWbsParent() || before.stream().anyMatch(edge -> edge.edge().isCrossProject()) ? null : TaskCellLinkPlan.capture(task, predecessors);
 		}
 
 		public boolean matchesCell(Node node, Field currentField) {
@@ -589,8 +593,48 @@ public final class TaskCommandGateway {
 			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "dependency-editor-document-changed");
 		var undo = edit.outline.getUndoableEditSupport();
 		boolean standaloneHistory = undo != null && undo.mayStartGuardedCommand();
+		if (edit.captured != null) {
+			if (!standaloneHistory || !(intent.value() instanceof String text))
+				return new TaskCommandResult(TaskCommandResult.Status.STALE_VALUE, "dependency-requires-standalone-history");
+			FieldContext context = model.getFieldContext();
+			var controller = edit.project.getUndoController();
+			BooleanSupplier current = () -> {
+				if (model.getCache() == null || model.getCache().getModel() != edit.outline
+						|| edit.outline.getDataFactory() != edit.project || edit.outline.getUndoableEditSupport() != undo
+						|| controller == null || controller.getEditSupport() != undo || controller != edit.project.getUndoController()
+						|| !ordinaryLocalDependencyDocument(edit.project,edit.task) || !attachedToOutline(edit.outline,edit.node)
+						|| !sameOrderedDependencyValues(edit.before,edit.currentDependencies(),true)) return false;
+				var projection = model.getCache().getVisibleNodes().getProjectionIndex();
+				int row = projection.rowForKey(new ProjectionRowKey.TaskRow(intent.taskKey(),intent.occurrence()));
+				return row >= 0 && projection.topologyRevision() == edit.topologyRevision
+					&& intent.projectionRevision() == edit.topologyRevision && edit.matchesCell(projection.nodeAt(row).getNode(),intent.field())
+					&& Objects.deepEquals(intent.expectedValue(),edit.field.getValue(edit.node,model.getCache().getWalkersModel(),context));
+			};
+			if (!ProjectMutationState.coordinated(current::getAsBoolean))
+				return TaskCommandResult.of(!attachedToOutline(edit.outline,edit.node) || !ordinaryLocalDependencyDocument(edit.project,edit.task)
+					? TaskCommandResult.Status.STALE_PROJECTION : TaskCommandResult.Status.STALE_VALUE);
+			if (Objects.deepEquals(intent.expectedValue(),text)) return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+			TaskCellLinkPlan plan;
+			try {
+				plan = ProjectMutationState.coordinated(() -> {
+					try { return edit.captured.parse(text); }
+					catch (FieldParseException failure) { throw new CellParseFailure(failure); }
+				});
+			} catch (CellParseFailure failed) { throw (FieldParseException)failed.getCause(); }
+			if (plan.changedTasks().isEmpty()) return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
+			return TaskCommandResult.of(switch (new TaskCellCommand(plan,edit.field,context).commit(current)) {
+				case CHANGED -> TaskCommandResult.Status.CHANGED;
+				case STALE -> TaskCommandResult.Status.STALE_VALUE;
+				case LOCKED -> TaskCommandResult.Status.LOCKED;
+			});
+		}
 		return withProjectMutation(edit.project,
 			progress -> executeFieldEditInProject(model, intent, eventSource, progress, edit, standaloneHistory));
+	}
+
+	private static final class CellParseFailure extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+		private CellParseFailure(FieldParseException cause) { super(cause); }
 	}
 
 	public static TaskCommandResult execute(SpreadSheetModel sheetModel, TaskFieldEditIntent intent,
