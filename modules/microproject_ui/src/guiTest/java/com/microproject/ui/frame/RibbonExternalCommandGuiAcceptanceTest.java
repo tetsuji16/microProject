@@ -143,7 +143,17 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private Locale previousFormatLocale;
 	private Locale previousDisplayLocale;
 	private RibbonDisplayMode previousRibbonDisplayMode;
-	private boolean podJourneyDispatcherInstalled;
+	private boolean fixtureSwingDispatcherInstalled;
+
+
+	private void installFixtureSwingDispatcher() {
+		// Directly-constructed windows do not pass through StartupFactory. Do
+		// not replace or later reset the service if startup already installed it.
+		if (!SwingUiDispatcher.callAndWait(UiDispatch::isDispatchThread)) {
+			UiDispatch.setDispatcher(new SwingUiDispatcher());
+			fixtureSwingDispatcherInstalled = true;
+		}
+	}
 
 	@BeforeEach
 	void showRibbonCommandsForAcceptance() {
@@ -158,7 +168,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
 			if (window != null) SwingUtilities.invokeAndWait(window::dispose);
 		} finally {
-			if (podJourneyDispatcherInstalled) UiDispatch.setDispatcher(null);
+			if (fixtureSwingDispatcherInstalled) UiDispatch.setDispatcher(null);
 		}
 		Alert.setPresenter(null);
 		Environment.setRibbonUI(previousRibbonUi);
@@ -231,9 +241,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Path nativePod = Files.write(directory.resolve("native.pod"), sampleBytes);
 		Path embeddedPod = Files.write(directory.resolve("embedded.pod"), embeddedRecovery);
 		Path plainPod = Files.write(directory.resolve("plain.pod"), plainXml);
-		// This fixture creates the window directly, so mirror StartupFactory's UI callback dispatcher.
-		UiDispatch.setDispatcher(new SwingUiDispatcher());
-		podJourneyDispatcherInstalled = true;
+		installFixtureSwingDispatcher();
 		createWindow("microProject — Legacy sample File/Open acceptance");
 		AtomicReference<Path> openPath = new AtomicReference<>();
 		AtomicReference<Path> savePath = new AtomicReference<>();
@@ -882,6 +890,126 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertArrayEquals(untouched, Files.readAllBytes(original));
 		assertArrayEquals(untouched, Files.readAllBytes(anotherDownload));
 		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+	}
+
+	/** Physical File/Open, Save As and reopen for both archived publisher samples. */
+	@Test
+	void fileOpenInspectsIncompleteArchiveWithoutOpeningOrSavingIt(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		installFixtureSwingDispatcher();
+		Robot robot = openLegacySampleTestWindow();
+		String warning = Messages.getString("AggregateOnly.readOnlyWarning");
+		for (String language : java.util.List.of("English", "Japanese")) {
+			Path fixture = Path.of(System.getProperty("microproject.project.dir", "."), "modules",
+				"microproject_exchange", "src", "test", "resources", "legacy-aggregate-work", language + ".mpo");
+			Path original = Files.copy(fixture, directory.resolve(language + "-original.mpo")).toAbsolutePath();
+			Path copy = directory.resolve(language + "-copy.mpo").toAbsolutePath();
+			byte[] before = Files.readAllBytes(original);
+			var modified = Files.getLastModifiedTime(original);
+			activateWindowForRobot(robot, false);
+			clickBackstageOpenTile(robot);
+			legacyChooserEntry(robot, original, false);
+			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "aggregate warning text missing");
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+			String midnightWarning = java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings")
+				.getString("midnightCalendar.warning");
+			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(midnightWarning) != null, "cross-midnight calendar warning missing");
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(midnightWarning) == null, "calendar warning did not close");
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(original.toString()) != null,
+				"File/Open did not install the archived sample");
+			Project project = manager.findFrameForProjectFile(original.toString()).getProject();
+			assertAggregateUiValues(project, language);
+			assertRenderedAggregateCellsAndEditing(robot, manager.findFrameForProjectFile(original.toString()), language);
+			assertNotNull(manager.findFrameForProjectFile(original.toString()).getTopSpreadSheet());
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProjectAs", robot));
+			legacyChooserEntry(robot, copy, true);
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(copy) && copy.toString().equals(project.getFileName()),
+				"Save As did not complete and bind the copy");
+			assertArrayEquals(before, Files.readAllBytes(original));
+			assertEquals(modified, Files.getLastModifiedTime(original));
+			activateWindowForRobot(robot);
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) == null, "saved copy did not close");
+			activateWindowForRobot(robot, false);
+			clickBackstageOpenTile(robot);
+			legacyChooserEntry(robot, copy, false);
+			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "reopen warning text missing");
+			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) != null, "copy did not reopen");
+			Project reloaded = manager.findFrameForProjectFile(copy.toString()).getProject();
+			assertAggregateUiValues(reloaded, language);
+			assertRenderedAggregateCellsAndEditing(robot, manager.findFrameForProjectFile(copy.toString()), language);
+			assertNotNull(manager.findFrameForProjectFile(copy.toString()).getTopSpreadSheet());
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
+			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) == null, "reopened copy did not close");
+		}
+	}
+
+	private void assertRenderedAggregateCellsAndEditing(Robot robot, DocumentFrame frame, String language) throws Exception {
+		var sheet = frame.getTopSpreadSheet();
+		var project = frame.getProject();
+		var task = (com.microproject.model.task.NormalTask) project.getTaskList().stream().filter(value -> value.getUniqueId() == 4L).findFirst().orElseThrow();
+		var first = project.getTaskList().stream().filter(value -> value.getUniqueId() == 1L).findFirst().orElseThrow();
+		int[] rows = new int[2];
+		Point[] target = new Point[1];
+		String[] text = new String[3];
+		SwingUtilities.invokeAndWait(() -> {
+			var dictionary = com.microproject.configuration.FieldDictionary.getInstance();
+			sheet.setFieldArray(new java.util.ArrayList<>(java.util.List.of(dictionary.getFieldFromId("Field.name"),
+				dictionary.getFieldFromId("Field.work"), dictionary.getFieldFromId("Field.actualWork"),
+				dictionary.getFieldFromId("Field.remainingWork"))));
+			rows[0] = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+			rows[1] = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
+			assertTrue(rows[0] >= 0 && rows[1] >= 0);
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			int[] columns = new int[] {-1, -1, -1};
+			String[] ids = {"Field.work", "Field.actualWork", "Field.remainingWork"};
+			for (int column = 0; column < sheet.getColumnCount(); column++) {
+				var field = model.getFieldInViewColumn(column);
+				for (int index = 0; index < ids.length; index++) if (field != null && ids[index].equals(field.getId())) columns[index] = column;
+			}
+			for (int index = 0; index < columns.length; index++) {
+				int column = columns[index];
+				assertTrue(column >= 0, "missing column " + ids[index]);
+				var rendered = sheet.prepareRenderer(sheet.getCellRenderer(rows[0], column), rows[0], column);
+				text[index] = rendered instanceof javax.swing.JLabel label ? label.getText() : rendered.toString();
+				assertNotNull(text[index]);
+				assertFalse(text[index].isBlank(), "recorded numeric value must render for " + ids[index]);
+			}
+			var unknown = sheet.prepareRenderer(sheet.getCellRenderer(rows[1], columns[1]), rows[1], columns[1]);
+			String unknownText = unknown instanceof javax.swing.JLabel label ? label.getText() : unknown.toString();
+			if ("Japanese".equals(language)) assertTrue(unknownText == null || unknownText.isBlank(), "unknown actual work must render blank: " + unknownText);
+			else assertTrue(unknownText != null && unknownText.contains("0"), "resolved actual zero must render as zero: " + unknownText);
+			assertFalse(sheet.isCellEditable(rows[0], columns[1]), "aggregate actual work is protected");
+			Rectangle rect = sheet.getCellRect(rows[0], columns[1], true);
+			Point origin = sheet.getLocationOnScreen();
+			target[0] = new Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2);		});
+		String[] expectedHours = "Japanese".equals(language) ? new String[] {"648", "486", "162"} : new String[] {"216", "162", "54"};
+		for (int i = 0; i < text.length; i++)
+			assertTrue(text[i].replace(",", "").contains(expectedHours[i]), language + " rendered value: " + text[i]);		long actualBefore = task.getActualWork(null);
+		activateWindowForRobot(robot);
+		robot.mouseMove(target[0].x, target[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_F2);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "read-only aggregate editing attempt");
+		assertFalse(SwingUiDispatcher.callAndWait(sheet::isEditing), "F2 must not attach an editor");
+		assertEquals(actualBefore, task.getActualWork(null), language + " actual work after rejected edit");
+	}
+	private static void assertAggregateUiValues(Project project, String language) {
+		assertTrue(project.isReadOnly());
+		var task = (com.microproject.model.task.NormalTask) project.getTaskList().stream()
+			.filter(value -> value.getUniqueId() == 4L).findFirst().orElseThrow();
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		long actualHours = "Japanese".equals(language) ? 486L : 162L;
+		assertEquals(actualHours * 3_600_000L, assignment.getActualWork(null));
+		assertTrue(assignment.isReadOnly());
+	}
+	private static Window visibleArchivePreview() {
+		for (Window window : Window.getWindows())
+			if (window.isShowing() && flatten(window).stream().anyMatch(c -> "legacyCcpmArchivePreview".equals(c.getName())))
+				return window;
+		return null;
 	}
 
 	private Robot openLegacySampleTestWindow() throws Exception {

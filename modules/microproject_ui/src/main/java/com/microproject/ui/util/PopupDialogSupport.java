@@ -38,7 +38,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JRootPane;
 import javax.swing.KeyStroke;
 
-import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.i18n.UsabilityText;
 
 public final class PopupDialogSupport {
 	static final String ESCAPE_ACTION_KEY = "microproject.closeOnEscape";
@@ -98,7 +98,7 @@ public final class PopupDialogSupport {
 	}
 
 	private static String localized(String key, String fallback) {
-		return UsabilityStrings.text(key, fallback);
+		return UsabilityText.text(key, fallback);
 	}
 
 	/**

@@ -29,6 +29,7 @@ import java.util.function.Consumer;
 
 import com.microproject.job.Job;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
 
 public class SaveOptions implements Cloneable{
@@ -58,6 +59,16 @@ public class SaveOptions implements Cloneable{
 	private boolean requireCurrentRevisionForClose;
 	private Consumer<Job> standaloneCloseWriteCheck;
 	private Project annotationOnlyNativeSaveOwner;
+	private ProjectFactory projectFileAdmissionFactory;
+
+	/** Supplies the portfolio and shared path admission for this save job. */
+	public void setProjectFileAdmissionFactory(ProjectFactory factory) {
+		projectFileAdmissionFactory = factory;
+	}
+
+	public ProjectFactory getProjectFileAdmissionFactory() {
+		return projectFileAdmissionFactory;
+	}
 
 	/** A clean MPO editor explicitly saving its pending Gantt annotation, not its child branch. */
 	public void limitAnnotationOnlyNativeSaveTo(Project owner) {

@@ -677,16 +677,21 @@ public class EnterpriseResource implements Resource {
 	public boolean fieldHideCost(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext);
 	}
+	private transient boolean importedAggregateWork;
+	public void markImportedAggregateWork() { importedAggregateWork = true; }
+	public boolean hasImportedAggregateWork() { return importedAggregateWork; }
 	public boolean fieldHideWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || importedAggregateWork && TimeDistributedFieldVisibility.hasUnknownAggregate(activeAssignments(), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || importedAggregateWork && TimeDistributedFieldVisibility.hasUnknownAggregate(childrenToRollup(), fieldContext, true);
 	}
-	public boolean fieldHideBaselineCost(int numBaseline,FieldContext fieldContext) {
+	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
+		return importedAggregateWork && (isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownRemaining(childrenToRollup(), fieldContext));
+	}	public boolean fieldHideBaselineCost(int numBaseline,FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
 	}
 	public boolean fieldHideBaselineWork(int numBaseline,FieldContext fieldContext) {

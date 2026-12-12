@@ -197,6 +197,13 @@ val coreLeafForbiddenPackages = listOf(
 data class ModuleLeafRule(val packageRoot: String, val leaves: Map<String, List<String>>)
 
 val moduleLeafRules = mapOf(
+    "microproject_ui" to ModuleLeafRule(
+        "com.microproject.ui",
+        mapOf(
+            "util" to listOf("com.microproject.ui.dialog."),
+            "i18n" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.util.")
+        )
+    ),
     "microproject_reports" to ModuleLeafRule(
         "com.microproject.reports",
         mapOf(
@@ -641,6 +648,31 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
                 reportsLeafDetected[1].contains("ReportsLeafReachesUp.java:5:")) {
                 "Reports leaf fixture must reject an upward import and a fully qualified reference, " +
                     "and ignore comments and literals; detected=$reportsLeafDetected"
+            }
+
+            val uiLeaves = moduleLeafRules.getValue("microproject_ui").leaves
+            val uiFixture = fixtureRoot.resolve("UiBoundary.java")
+            uiFixture.writeText(
+                "package com.microproject.ui.util;\n" +
+                    "import com.microproject.ui.i18n.UsabilityText;\n" +
+                    "import com.microproject.ui.dialog.UsabilityStrings;\n"
+            )
+            require(packageLayerViolations(uiFixture, uiLeaves.getValue("util")).single()
+                .contains("UiBoundary.java:3:")) {
+                "Popup utilities may use shared UI text, but must not import a dialog."
+            }
+            uiFixture.writeText(
+                "package com.microproject.ui.i18n;\n" +
+                    "class UiBoundary {\n" +
+                    "  String bundle = \"com.microproject.ui.dialog.usability\";\n" +
+                    "  Class<?> dialog = com.microproject.ui.dialog.InformationDialog.class;\n" +
+                    "  Class<?> util = com.microproject.ui.util.PopupDialogSupport.class;\n" +
+                    "}\n"
+            )
+            val uiTextDetected = packageLayerViolations(uiFixture, uiLeaves.getValue("i18n"))
+            require(uiTextDetected.size == 2 && uiTextDetected[0].contains("UiBoundary.java:4:") &&
+                uiTextDetected[1].contains("UiBoundary.java:5:")) {
+                "UI text may use a bundle name, but must not depend on a dialog or popup utility."
             }
 
             val presentationFixture = fixtureRoot.resolve("NewPresentationDependency.java")

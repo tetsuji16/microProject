@@ -382,6 +382,9 @@ public final class CriticalChainService {
 	}
 
 	public Analysis apply(Project project, Collection<? extends Resource> resources, Settings requestedSettings) {
+		// The dialog treats an empty selection as all resources when previewing;
+		// keep the applied plan and its persisted baseline in that same scope.
+		if (resources != null && resources.isEmpty()) resources = null;
 		assertUnambiguousTaskIds(project, resources);
 		EditSupport editSupport = project.getUndoController().getEditSupport();
 		State before = captureState(project);
@@ -404,7 +407,7 @@ public final class CriticalChainService {
 			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(project, resources, options);
 			plan.apply(editSupport);
 			Analysis analysis = analyze(project, plan, settings, resources);
-			boolean allResources = resources == null || resources.isEmpty();
+			boolean allResources = resources == null;
 			Baseline baseline = new Baseline(currentProjectFinish(project), analysis.projectBufferMillis(), settings.getBufferFraction(),
 				analysis.criticalTaskIds(), taskStarts(project, analysis.feedingBufferMillis().keySet()), analysis.feedingBufferMillis(),
 				allResources, allResources ? List.of() : resourceIds(resources));
