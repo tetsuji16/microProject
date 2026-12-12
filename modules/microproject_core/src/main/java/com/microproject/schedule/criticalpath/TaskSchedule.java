@@ -29,6 +29,7 @@ import java.io.ObjectOutputStream;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -576,6 +577,18 @@ public final class TaskSchedule implements Cloneable {
 			return;
 		}
 		long begin = getBeginDependency();
+		if (context.forward && task == context.sentinel && !context.finishSources.isEmpty()) {
+			// Use EARLY even on the non-assigning restoration pass. Include
+			// unchanged sources when a localized edit shrinks the horizon.
+			if (context.pass <= 1) {
+				for (Task source : context.finishSources)
+					context.ssBoundary = Math.max(context.ssBoundary, source.getEarlyFinish());
+			}
+			begin = Math.max(begin, context.ssBoundary);
+		} else if (!context.forward && context.finishSources.contains(task)) {
+			// Signed dates: the tighter of the successor LF and project LF.
+			begin = begin == 0 ? context.boundary : Math.max(begin, context.boundary);
+		}
 		Task parent = task.getWbsParentTask();
 		
 		//boolean useSooner = (forward != task.hasDuration()); // shortcut: if forward and is milestone, use sooner, otherwise later.  And conversely, if reverse and isn't milestone, use sooner, othewise later
@@ -762,6 +775,9 @@ public final class TaskSchedule implements Cloneable {
 		boolean forward;
 		boolean honorRequiredDates;
 		Task sentinel;
+		Set<Task> finishSources = Set.of();
+		boolean refreshFinish;
+		long ssBoundary;
 		Map<Task, Dependency> sentinelDependencyIndex;
 		PredecessorTaskList.TaskReference.Kind taskReferenceKind;
 		long boundary;

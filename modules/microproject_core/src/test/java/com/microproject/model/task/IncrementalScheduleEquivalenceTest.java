@@ -7,7 +7,10 @@ package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -362,5 +365,99 @@ class IncrementalScheduleEquivalenceTest {
 		f.project.getUndoController().undo();
 		f.project.getUndoController().undo();
 		assertEquals(before, f.snapshot(), "undo must restore all dates");
+	}
+
+	// Inferred from https://support.microsoft.com/en-us/project/late-finish-task-field:
+	// both successors and project completion can limit LF, even when a separate
+	// terminal task masks the missing finish edge on the project itself.
+	@ParameterizedTest
+	@ValueSource(strings = {"ASAP", "ALAP", "manual", "inactive"})
+	void startLinkedSourceCanMoveTheFinishWithoutMovingItsSuccessor(String mode) throws Exception {
+		long hour = 3_600_000L;
+		long monday = Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("SS", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(monday);
+		NormalTask source = project.createScriptedTask();
+		NormalTask target = project.createScriptedTask();
+		NormalTask other = project.createScriptedTask();
+		source.setDuration(hour);
+		target.setDuration(hour);
+		other.setDuration(hour / 2);
+		if ("manual".equals(mode)) other.setManuallyScheduled(true);
+		if ("inactive".equals(mode)) other.setInactiveTask(true);
+		if (!"ASAP".equals(mode)) other.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		var service = DependencyService.getInstance();
+		var link = service.newDependency(source, target, DependencyType.Kind.SS, -hour, project);
+		project.recalculate();
+		for (long duration : new long[] {hour, 3 * hour, hour}) {
+			setDuration(source, duration);
+			for (int pass = 0; pass < 2; pass++) {
+				if (pass == 1) project.recalculate();
+				assertEquals(monday + duration, project.getEnd());
+				assertEquals(monday, source.getLateStart());
+				assertEquals(monday + duration, source.getLateFinish());
+				assertEquals(0L, source.getTotalSlack());
+				assertTrue(source.isCritical());
+				assertEquals(monday + duration, target.getLateFinish());
+				assertEquals(duration, target.getFreeSlack());
+				assertFalse(target.isCritical());
+				assertEquals(monday + duration, project.getEnd());
+			}
+		}
+		service.remove(link, this, true, project);
+		assertEquals(monday, target.getStart());
+		undo.undo();
+		assertEquals(Instant.parse("2026-12-11T16:00:00Z").toEpochMilli(), target.getStart());
+		assertEquals(monday + hour, project.getEnd());
+		assertEquals(monday + hour, source.getLateFinish());
+		undo.redo();
+		assertEquals(monday, target.getStart());
+		assertEquals(monday + hour, project.getEnd());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"deadline", "markTaskAsMilestone"})
+	void ssCompletionSurvivesSheetMetadataEdits(String field) throws Exception {
+		long hour = 3_600_000L;
+		long monday = Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+		long future = Instant.parse("2026-12-17T17:00:00Z").toEpochMilli();
+		boolean deadline = "deadline".equals(field);
+		FieldContext context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		for (int hours : new int[] {1, 4}) {
+			var undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("SS", undo), undo);
+			project.initialize(false, false);
+			project.setStartDate(monday);
+			NormalTask source = project.createScriptedTask();
+			NormalTask target = project.createScriptedTask();
+			NormalTask other = project.createScriptedTask();
+			source.setDuration(3 * hour);
+			target.setDuration(hour);
+			other.setDuration(hours * hour);
+			DependencyService.getInstance().newDependency(source, target, DependencyType.Kind.SS, 0L, project);
+			project.recalculate();
+			long finish = hours == 1 ? source.getEnd() : other.getEnd();
+			for (NormalTask edited : List.of(source, target)) {
+				for (Object value : deadline ? List.of(future, monday + hour / 2, 0L) : List.of(true, false)) {
+					Configuration.getFieldFromId("Field." + field).setValue(edited, this, value, context);
+					if (deadline) assertEquals(value, edited.getDeadline());
+					else assertEquals(value, edited.isMarkTaskAsMilestone());
+					boolean missed = deadline && value.equals(monday + hour / 2);
+					for (int pass = 0; pass < 2; pass++) {
+						if (pass == 1) project.recalculate();
+						assertEquals(finish, project.getEnd());
+						assertEquals(finish, source.getLateFinish());
+						assertEquals(hours == 1 ? 0L : hour, source.getTotalSlack());
+						assertEquals(missed || edited == source && hours == 1, edited.isCritical());
+						assertEquals(missed, new ScheduleDiagnosticsService().diagnose(edited).stream()
+							.anyMatch(issue -> issue.type() == ScheduleDiagnosticsService.Type.MISSED_DEADLINE));
+					}
+				}
+			}
+			project.dispose();
+		}
 	}
 }

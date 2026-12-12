@@ -36,6 +36,7 @@ import org.apache.commons.lang3.builder.ToStringBuilder;
 
 import com.microproject.association.Association;
 import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
 import com.microproject.document.Document;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
@@ -218,7 +219,8 @@ public class CriticalPath implements SchedulingAlgorithm {
 		long firstBoundary = isForward() ? project.getStartConstraint() : -project.getEnd();
 		boolean hasReverseScheduledTasks = predecessorTaskList.hasReverseScheduledTasks();
 
-		context = new TaskSchedule.CalculationContext();
+		Set<Task> previousSources = context == null ? Set.of() : context.finishSources;
+		context = newCalculationContext();
 		context.stateCount = getNextCalculationStateCount();
 		context.honorRequiredDates = isHonorRequiredDates();
 		context.forward = isForward();
@@ -232,7 +234,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		context.pass = 0;
 		boolean affectsCriticalPath = (startTask == beginSentinel) || startTask.getSchedule(context.scheduleType).affectsCriticalPath(context);
 		
-		boolean worstCase = affectsCriticalPath && hasReverseScheduledTasks;
+		boolean worstCase = (affectsCriticalPath || context.refreshFinish) && hasReverseScheduledTasks;
 		context.earlyOnly = worstCase;
 		context.assign = true;
 		context.pass = 1;
@@ -258,6 +260,12 @@ public class CriticalPath implements SchedulingAlgorithm {
 		
 		// A localized forward pass moves the task's own late dates and its predecessors' late finishes even off the critical path.
 		{
+			// Preserve incremental propagation when the set of virtual finish
+			// edges and the effective finish are unchanged. A structural edit
+			// (including the last SS removal) must still refresh late bounds.
+			if (context.refreshFinish && (affectsCriticalPath || !previousSources.equals(context.finishSources)
+					|| project.getEnd() != finishSentinel.getEarlyFinish()))
+				markLatePassDirty();
 			context.stateCount = getNextCalculationStateCount(); // backward pass treats next increment
 			context.sentinel = endSentinel;
 			long secondBoundary = -endSentinel.getSchedule(context.scheduleType).getBegin(); // sent bounds of end sentinel for backward pass
@@ -274,7 +282,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 			project.setStart(startSentinel.getEarlyStart());
 			project.setEnd(finishSentinel.getEarlyFinish());
 			
-			if (affectsCriticalPath && hasReverseScheduledTasks) {
+			if (worstCase) {
 				context.stateCount = getNextCalculationStateCount(); // backward pass treats next increment
 				context.forward = !context.forward;
 				context.boundary = firstBoundary;
@@ -310,7 +318,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		Task beginSentinel = getBeginSentinel(true);
 		Task endSentinel = getEndSentinel(true);
 		long firstBoundary = project.getStartConstraint();
-		context = new TaskSchedule.CalculationContext();
+		context = newCalculationContext();
 		context.stateCount = getNextCalculationStateCount();
 		context.honorRequiredDates = isHonorRequiredDates();
 		context.forward = true;
@@ -334,14 +342,9 @@ public class CriticalPath implements SchedulingAlgorithm {
 		calculationInProgress = true;
 		try (CalendarDefinition.AddCacheScope _ = CalendarDefinition.beginAddCacheScope()) {
 			lateDatesDirty = false;
-			project.markAllTasksAsNeedingRecalculation(false);
+			initEarliestAndLatest();
+			markLatePassDirty();
 			context.stateCount = getNextCalculationStateCount();
-			startSentinel.setCalculationStateCount(context.stateCount);
-			finishSentinel.setCalculationStateCount(context.stateCount);
-			for (Object taskObject : project.getTaskList())
-				((Task) taskObject).getLateSchedule().invalidate();
-			startSentinel.getLateSchedule().invalidate();
-			finishSentinel.getLateSchedule().invalidate();
 			context.sentinel = lateDateEndSentinel;
 			long secondBoundary = -lateDateEndSentinel.getSchedule(context.scheduleType).getBegin();
 			context.boundary = secondBoundary;
@@ -396,8 +399,85 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 	}
 	
+	// A start-to-start link carries no finish constraint. Its source can still
+	// drive project completion even if the successor is already finished.
+	// Represent the extra finish edges only for this calculation: the real
+	// dependency graph, user links, and restored CURRENT dates stay untouched.
+	private TaskSchedule.CalculationContext newCalculationContext() {
+		var next = new TaskSchedule.CalculationContext();
+		if (!isForward())
+			return next;
+		next.finishSources = startLinkedFinishSources();
+		// Moving an SS source alone (or removing the last edge) need not
+		// invalidate any terminal dependency. Revisit the sentinel anyway.
+		next.refreshFinish = !next.finishSources.isEmpty() || (context != null && !context.finishSources.isEmpty());
+		return next;
+	}
+
+	// Join the same edge by identity in both directions. Check reciprocal
+	// membership in linear time even for many predecessors of one successor.
+	private Set<Task> startLinkedFinishSources() {
+		Map<Dependency, Boolean> incoming = new IdentityHashMap<>();
+		for (Task target : project.getTaskList()) {
+			boolean checked = false;
+			for (Association edge : target.getPredecessorList()) {
+				Dependency link = (Dependency) edge;
+				if (link.getDependencyKind() != DependencyType.Kind.SS || link.getSuccessor() != target
+						|| !link.isEffectiveForScheduling() || link.isCrossProject()
+						|| Duration.isElapsed(link.getLag()) || Duration.isPercent(link.getLag()))
+					continue;
+				if (!checked && !ordinaryLeaf(target))
+					break;
+				checked = true;
+				incoming.put(link, !incoming.containsKey(link));
+			}
+		}
+		if (incoming.isEmpty())
+			return Set.of();
+		Set<Task> sources = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Task source : project.getTaskList()) {
+			for (Association edge : source.getSuccessorList()) {
+				if (!Boolean.TRUE.equals(incoming.get(edge)) || edge.getLeft() != source)
+					continue;
+				if (ordinaryLeaf(source) && Collections.frequency(source.getSuccessorList(), edge) == 1)
+					sources.add(source);
+				break; // a task contributes its finish once, not once per link
+			}
+		}
+		return sources;
+	}
+
+	// A deadline affects warnings and criticality, and a nonzero task can be
+	// drawn as a milestone. Neither sheet edit removes its physical work.
+	private boolean ordinaryLeaf(Task task) {
+		return task instanceof NormalTask leaf && leaf.getOwningProject() == project && leaf.getProject() == project
+			&& !leaf.isSummary() && !leaf.isExternal() && Duration.millis(leaf.getRawDuration()) > 0
+			&& !leaf.isSubproject() && !leaf.isInSubproject() && leaf.getWbsParentTask() == null
+			&& !leaf.isManuallyScheduled() && leaf.getConstraintTypeKind() == ConstraintType.Kind.ASAP
+			&& leaf.getActualStart() == 0 && leaf.getPercentComplete() == 0
+			&& leaf.getLevelingDelay() == 0 && !Duration.isElapsed(leaf.getRawDuration())
+			&& leaf.getEffectiveWorkCalendar() == project.getEffectiveWorkCalendar()
+			&& !leaf.hasRealAssignments() && leaf.getTaskSplitIntervals().isEmpty();
+	}
+
+	// The changed finish is a boundary of the whole reverse pass, including
+	// unrelated terminal tasks. Rebuild late dates just as for a lazy read.
+	private void markLatePassDirty() {
+		int state = getCalculationStateCount() + 1;
+		for (Task task : project.getTaskList()) {
+			task.setCalculationStateCount(state);
+			task.getLateSchedule().invalidate();
+		}
+		startSentinel.setCalculationStateCount(state);
+		finishSentinel.setCalculationStateCount(state);
+		startSentinel.getLateSchedule().invalidate();
+		finishSentinel.getLateSchedule().invalidate();
+	}
+
 	/** Caller holds this monitor while traversing the mutable predecessor task order. */
 	private void doPass(Task startTask, TaskSchedule.CalculationContext context) {
+		if (context.refreshFinish && context.forward && context.pass <= 1)
+			finishSentinel.setCalculationStateCount(context.stateCount);
 		if (startTask != null) {
 			startTask.getSchedule(context.scheduleType).invalidate();
 			startTask.setCalculationStateCount(getCalculationStateCount());
