@@ -71,3 +71,13 @@ Three packages, four internal edges, and one two-package cycle.
 
 Gate: `reports.model` and `reports.text` must not name `reports.render`, and
 `reports.text` must not name `reports.adapter` or `reports.model`.
+
+## microproject_ui: popup text
+
+`dialog.InformationDialog` uses `util.FlatUiSupport`. Keep that direction.
+`util.PopupDialogSupport` now reads localized confirmation labels through
+`i18n.UsabilityText`, not `dialog.UsabilityStrings`; the dialog facade still
+uses the same lookup and resource bundles.
+
+Gate: `ui.util` must not refer to `ui.dialog`. The shared `ui.i18n` package
+must not refer to either. This cuts one reciprocal edge, not every UI cycle.
