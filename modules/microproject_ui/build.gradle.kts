@@ -91,10 +91,10 @@ tasks.test {
     enabled = true
     useJUnitPlatform()
     // The full UI unit suite has exhausted Gradle's default test-worker heap on
-    // hosted Linux (#2201) and macOS (#2227). Keep application, daemon and GUI workers unchanged.
+    // hosted Linux (#2201), macOS (#2227) and Windows (#2353). Keep application, daemon and GUI workers unchanged.
     val ciRunnerOs = providers.environmentVariable("RUNNER_OS").orNull
     if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
-        && (ciRunnerOs == "Linux" || ciRunnerOs == "macOS")) {
+        && (ciRunnerOs == "Linux" || ciRunnerOs == "macOS" || ciRunnerOs == "Windows")) {
         maxHeapSize = "768m"
         doFirst {
             logger.lifecycle("$ciRunnerOs CI UI unit-test worker max heap: $maxHeapSize")

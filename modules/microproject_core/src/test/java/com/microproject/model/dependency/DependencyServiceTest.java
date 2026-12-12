@@ -75,6 +75,175 @@ class DependencyServiceTest {
 		DependencyWarningNotifications.setCircularLinkWarningHandler(null);
 	}
 
+	private static Project createCellProject(String name) {
+		var history = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool(name, history);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, history);
+		project.initialize(false, false);
+		return project;
+	}
+
+	@Test
+	void cellHistoryAndGraphCommitTogetherEvenWhenAPublicationListenerThrows() throws Exception {
+		Project project = createCellProject("cell-history-publication");
+		try {
+			var a = project.createScriptedTask();
+			var b = project.createScriptedTask();
+			var history = project.getUndoController();
+			var support = history.getEditSupport();
+			history.clear();
+			var plan = TaskCellLinkPlan.capture(b, true).parse(a.getId() + "FS");
+			var command = new TaskCellCommand(plan,
+				com.microproject.configuration.Configuration.getFieldFromId("Field.predecessors"), null);
+			var revision = project.getMutationState().revision();
+			RuntimeException refused = new IllegalStateException("listener after registration");
+			AtomicReference<String> label = new AtomicReference<>();
+			com.microproject.undo.EditListener observer = edit -> {
+				label.set(history.getUndoPresentationName());
+				throw refused;
+			};
+			support.addEditListener(observer);
+			try {
+				assertSame(refused, assertThrows(RuntimeException.class, () -> command.commit(() -> true)));
+			} finally { support.removeEditListener(observer); }
+			var edge = a.getSuccessorList().findRight(b);
+			assertTrue(edge != null && edge == b.getPredecessorList().findLeft(a));
+			assertEquals(revision + 1, project.getMutationState().revision());
+			assertTrue(history.canUndo());
+			assertFalse(history.canRedo());
+			assertEquals(history.getUndoPresentationName(), label.get());
+
+			for (boolean undo : new boolean[] { true, false }) {
+				RuntimeException publicationFailure = new IllegalStateException("object listener");
+				var observed = new AtomicReference<Long>();
+				ObjectEvent.Listener listener = event -> {
+					if (observed.compareAndSet(null, event.getPublicationRevision())) throw publicationFailure;
+				};
+				project.getObjectEventManager().addListener(listener);
+				try {
+					assertSame(publicationFailure, assertThrows(RuntimeException.class, () -> {
+						if (undo) history.undo();
+						else history.redo();
+					}));
+				} finally { project.getObjectEventManager().removeListener(listener); }
+				revision++;
+				assertEquals(revision + 1, project.getMutationState().revision());
+				assertEquals(revision + 1, observed.get());
+				assertEquals(!undo, history.canUndo());
+				assertEquals(undo, history.canRedo());
+				assertSame(undo ? null : edge, a.getSuccessorList().findRight(b));
+				assertSame(undo ? null : edge, b.getPredecessorList().findLeft(a));
+			}
+			history.undo();
+			assertFalse(history.canUndo());
+			assertNull(a.getSuccessorList().findRight(b));
+		} finally { project.dispose(); }
+	}
+
+	@Test
+	void atomicCellCommandRestoresMixedChangesAndHistoryOnSentinelFailure() throws Exception {
+		Project project = createCellProject("atomic-cell-change");
+		try {
+			NormalTask first = project.createScriptedTask();
+			NormalTask row = project.createScriptedTask();
+			NormalTask removed = project.createScriptedTask();
+			FailingSentinelTask added = new FailingSentinelTask(project);
+			project.connectTask(added);
+			addTaskToOutline(project, added);
+			first.setId(1L);
+			row.setId(2L);
+			removed.setId(3L);
+			added.setId(4L);
+			var service = DependencyService.getInstance();
+			var kept = service.newDependency(first, row, DependencyType.FS, 2_700_000L, this);
+			var old = service.newDependency(removed, row, DependencyType.FS, 0L, this);
+			var c = project.createScriptedTask();
+			var d = project.createScriptedTask();
+			var e = project.createScriptedTask();
+			var f = project.createScriptedTask();
+			c.setId(5L); d.setId(6L); e.setId(7L); f.setId(8L);
+			service.newDependency(row, c, DependencyType.FS, 0L, this);
+			var downstream = service.newDependency(c, d, DependencyType.FS, 0L, this);
+			service.newDependency(e, added, DependencyType.FS, 0L, this);
+			var upstream = service.newDependency(f, e, DependencyType.FS, 0L, this);
+			Runnable checkNeighbors = () -> {
+				assertSame(downstream, c.getSuccessorList().findRight(d));
+				assertSame(downstream, d.getPredecessorList().findLeft(c));
+				assertSame(upstream, f.getSuccessorList().findRight(e));
+				assertSame(upstream, e.getPredecessorList().findLeft(f));
+			};
+			checkNeighbors.run();
+			var history = project.getUndoController();
+			history.clear();
+			var plan = TaskCellLinkPlan.capture(row, true).parse(first.getId() + "SS;" + added.getId() + "FS");
+			var command = new TaskCellCommand(plan,
+				com.microproject.configuration.Configuration.getFieldFromId("Field.predecessors"), null);
+			var dirty = project.captureDirtyState();
+			long revision = project.getMutationState().revision();
+			List<Object> notifications = new ArrayList<>();
+			project.addObjectListener(event -> notifications.add(event.getObject()));
+			added.failNextEndSentinelUpdate();
+			var failed = assertThrows(IllegalStateException.class, () -> command.commit(() -> true));
+			assertEquals("injected sentinel update failure", failed.getMessage());
+			checkNeighbors.run();
+			assertTrue(hasEndSentinel(project, added));
+			assertFalse(hasEndSentinel(project, removed));
+			assertEquals(List.of(kept, old), new ArrayList<>(row.getPredecessorList()));
+			assertSame(kept, first.getSuccessorList().findRight(row));
+			assertEquals(DependencyType.FS, kept.getDependencyType());
+			assertEquals(2_700_000L, kept.getLag());
+			assertSame(old, removed.getSuccessorList().findRight(row));
+			assertNull(added.getSuccessorList().findRight(row));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.captureDirtyState());
+			assertFalse(history.canUndo());
+			assertFalse(history.canRedo());
+			assertTrue(notifications.isEmpty());
+
+			assertEquals(TaskCellCommand.Result.CHANGED, command.commit(() -> true));
+			assertTrue(history.canUndo());
+			revision = project.getMutationState().revision();
+			dirty = project.captureDirtyState();
+			notifications.clear();
+			added.failNextEndSentinelUpdate();
+			assertThrows(IllegalStateException.class, history::undo);
+			checkNeighbors.run();
+			assertFalse(hasEndSentinel(project, added));
+			assertTrue(hasEndSentinel(project, removed));
+			assertTrue(history.canUndo());
+			assertFalse(history.canRedo());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.captureDirtyState());
+			assertTrue(notifications.isEmpty());
+			assertEquals(DependencyType.SS, kept.getDependencyType());
+			assertNull(removed.getSuccessorList().findRight(row));
+			history.undo();
+			assertFalse(history.canUndo());
+			assertSame(old, removed.getSuccessorList().findRight(row));
+			assertEquals(2_700_000L, kept.getLag());
+			revision = project.getMutationState().revision();
+			dirty = project.captureDirtyState();
+			notifications.clear();
+			added.failNextEndSentinelUpdate();
+			assertThrows(IllegalStateException.class, history::redo);
+			checkNeighbors.run();
+			assertFalse(history.canUndo());
+			assertTrue(history.canRedo());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.captureDirtyState());
+			assertTrue(notifications.isEmpty());
+			assertTrue(hasEndSentinel(project, added));
+			assertFalse(hasEndSentinel(project, removed));
+			history.redo();
+			assertTrue(history.canUndo());
+			assertFalse(history.canRedo());
+			assertTrue(added.getSuccessorList().findRight(row) != null);
+			project.recalculate();
+			checkNeighbors.run();
+		} finally { project.dispose(); }
+	}
+
 	@Test
 	void circularCrossProjectWarningIsDeliveredThroughNotificationPort() {
 		AtomicReference<String> received = new AtomicReference<>();
