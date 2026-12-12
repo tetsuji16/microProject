@@ -35,6 +35,9 @@ final class MpoExternalMerge {
 		for (EmbeddedProject embedded : embeddedProjects)
 			archiveEntries.put(embedded.entryName(), embedded.contents());
 		archiveEntries.putAll(capture.entries());
+		byte[] origin = archiveEntries.get(MpoNativeOrigin.ENTRY);
+		if (origin != null)
+			archiveEntries.put(MpoNativeOrigin.ENTRY, MpoNativeOrigin.seal(origin, projectXml));
 		archiveEntries.put(MpoFileImporter.OPERATIONS_ENTRY, operationState.json);
 		byte[] manifest = MpoManifest.manifestFor(projectXml, metadata.documentId(), metadata.uniqueId(),
 					metadata.sharedResourcePoolFile(), embeddedProjects, archiveEntries,

@@ -150,6 +150,9 @@ public class MspImporter {
 		this.importMspdiUnassignedWork = importMspdiUnassignedWork;
 	}
 
+	private Long nativeForwardInput;
+	public void setNativeForwardInput(Long input) { nativeForwardInput = input; }
+
 	public void setNativeMpoSnapshot(boolean nativeMpoSnapshot) {
 		state.setNativeMpoSnapshot(nativeMpoSnapshot);
 	}
@@ -841,6 +844,14 @@ public class MspImporter {
 		MpxProjectConverter converter=new MpxProjectConverter();
 		converter.from(mpxProjectFile.getProjectProperties(), mpxProjectFile.getCalendars(), project, state);
 
+		if (nativeForwardInput != null && project.isForward()) {
+			// Only a native container supplies this GMT-read model input. A predecessor's
+			// lead may legitimately schedule a task before it; that task is an output.
+			project.setStart(nativeForwardInput.longValue());
+			project.setStartConstraint(nativeForwardInput.longValue());
+			project.recordNativeScheduleInput(nativeForwardInput.longValue());
+			return;
+		}
 		if (earliestTaskStart==-1L) // no task carries a start: keep the converted header start
 			return;
 		long start = earliestTaskStart; // fix project start

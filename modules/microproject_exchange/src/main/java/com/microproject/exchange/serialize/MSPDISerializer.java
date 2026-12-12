@@ -352,7 +352,7 @@ public class MSPDISerializer {
 	        
 			MPXConverter.toMPXOptions(project, projectHeader);
 
-			MPXConverter.toMPXProject(project,projectHeader);
+			MPXConverter.toMPXProject(project, projectHeader, nativeMpoSnapshot);
 	        if (job!=null) job.setProgress(0.2f);
 	        
 	        //calendars
