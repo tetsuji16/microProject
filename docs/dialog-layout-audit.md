@@ -162,6 +162,9 @@ rg -n "new FormLayout|preferredFormRows" modules/microproject_ui/src/main/java/c
 | Update Project | Natural `pack()` size; radio groups and two date fields | Centered through `AbstractDialog.pack()` | Fixed-size form |
 | Column-list Rename (`RenameDialog`) | Natural `pack()` size; current-name label and one name input | Centered through `AbstractDialog.pack()` | Fixed-size form |
 | Hierarchical relation (`XbsDependencyDialog`) | Natural `pack()` size; From and To labels and the Remove / Cancel buttons | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Page Setup (`PageSetupDialog`) | Natural `pack()` size; paper, margin, and scaling controls plus buttons | Centered through `AbstractDialog.pack()` | Fixed-size form |
+| Date range parameters (`TransformParameterDialog`) | Natural `pack()` size; one label and date field per filter parameter | Centered on screen; titled with the filter name | Fixed-size form |
+| License (`LicenseDialog`) | Tabbed license text; the tab pane is 700×600 preferred and `:grow` in both directions | Centered through `AbstractDialog.pack()` | Resizable: the tab pane absorbs the growth |
 
 `AbstractDialog` owns the contract in one place: `initComponents()` calls
 `setResizable(!isFixedSizeForm())`, and `pack()` keeps the first packed size as
@@ -186,7 +189,14 @@ the column-list popup; it is covered by
 (`issue-724-rename-*.png`). `XbsDependencyDialog` is covered through a click on
 a hierarchical link in the WBS view by
 `WbsInteractionGuiAcceptanceTest.robotLinkClickOpensTheFixedSizeXbsDependencyDialog`
-(`issue-724-xbs-dependency-*.png`).
+(`issue-724-xbs-dependency-*.png`). `PageSetupDialog`, `TransformParameterDialog`, and `LicenseDialog` are covered by
+`PageSetupDialogGuiAcceptanceTest.pageSetupControlsRemainVisibleAtPreferredWidth`,
+`TaskInformationRibbonGuiAcceptanceTest.physicalDateRangeFilterOpensTheFixedSizeParameterDialog`, and
+`RibbonExternalCommandGuiAcceptanceTest.robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs`
+(`issue-724-page-setup-*.png`, `issue-724-transform-parameter-*.png`, `issue-724-license-*.png`).
+`RenameProjectDialog` already declares a fixed-size form but has no user route: its only path is
+`Job.renameProject` -> `Alert.renameProject` -> `GraphicManager.doRenameProjectDialog`, and `Job.renameProject`
+has no caller in `modules/*/src/main`. It stays covered by the #863 sweep that constructs it directly.
 
 The shared GUI assertions now exercise the target surface after growth and
 check that the top-level window remains inside the usable monitor bounds. The
@@ -213,14 +223,14 @@ Inventory taken at `c7d6ff041` (current master, after PRs #1214, #1219, #1209, #
 | WelcomeDialog | Start screen, recent-project list | Yes — empty tiles and recent area when no projects | `WelcomeDialogGuiAcceptanceTest` | Covered |
 | About / Help / License | Bounded informational forms | Yes — fixed layout | `LicenseDialog` 19 refs, `HelpDialog` 12 refs, `AboutDialog` 4 refs | Covered by route tests |
 | CustomReportDialogBox / Assignments (Assignment, ReplaceAssignment, Timesheet) | Table/list-backed forms | Table viewport is the work area | Dedicated GuiAcceptanceTests (7 / 13 / 5 / 8 refs) | Covered |
-| PageSetup / FieldDialog / Projects / RenameProject / Gridlines / TransformParameter | Bounded dialogs reached through a command route | Yes for bounded forms | #724 route tests use command routes, not class names, so the class-name reference count is zero for PageSetup / TransformParameter / FieldDialog / Projects / RenameProject / Gridlines (XbsDependency now has its own WBS route test, see the dialog size table) | Partly covered by #724; these six need explicit remaining-surface evidence |
+| FieldDialog / Projects / RenameProject / Gridlines | Bounded dialogs reached through a command route | Yes for bounded forms | #724 route tests use command routes, not class names, so the class-name reference count is zero for FieldDialog / Projects / RenameProject / Gridlines (PageSetup, TransformParameter, and XbsDependency now have their own route tests, see the dialog size table; RenameProject has no user route) | Partly covered by #724; these four need explicit remaining-surface evidence |
 | CustomFieldsDialogBox | Custom fields of selected tasks | Yes — bounded list | `FlatLafLegacyDialogRefreshGuiAcceptanceTest` constructs it directly; `DocumentFrame` opens it through the Custom Fields command | Covered by dialog refresh test; route assertion remains in #724 A8 |
 
 No minimum or preferred size was changed while building this inventory. The
 Resources-tab conclusion is recorded in the row above: the apparent empty area
 is the spreadsheet work canvas, not a layout defect, and the existing
 `assertTaskAssignmentShowsResource` plus `FillsViewportHeight=true` evidence
-closes #724 A10. The remaining unfilled rows are six bounded dialogs whose
+closes #724 A10. The remaining unfilled rows are four bounded dialogs whose
 command-route evidence is tracked in #724 A8; they are deliberately not given a
 second size contract here.
 

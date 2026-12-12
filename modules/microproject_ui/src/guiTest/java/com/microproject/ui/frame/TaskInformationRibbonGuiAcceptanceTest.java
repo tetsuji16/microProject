@@ -8150,6 +8150,65 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #724: View > Filter > Date range prompts for its dates in TransformParameterDialog, a fixed-size form. */
+	@Test
+	void physicalDateRangeFilterOpensTheFixedSizeParameterDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-range-filter", undo), undo);
+		project.initialize(false, false);
+		project.createScriptedTask().setName("Date range target");
+		// The production startup installs the parameter-dialog provider in StartupFactory's static initializer.
+		Class.forName("com.microproject.ui.frame.StartupFactory", true, getClass().getClassLoader());
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"date range filter project did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View ribbon tab for filtering");
+		openRibbonPopupCommand(robot, "RibbonChooseFilter", "RibbonMoreFilters");
+		JComboBox<?> filterChoice = findShowingTransformCombo("Filter.DateRange");
+		int rangeIndex = -1;
+		for (int index = 0; index < filterChoice.getItemCount(); index++) {
+			if (filterChoice.getItemAt(index) instanceof CommonTransformFactory factory
+					&& "Filter.DateRange".equals(factory.getId())) rangeIndex = index;
+		}
+		assertTrue(rangeIndex >= 0, "the shared task filter list must expose Date range");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, filterChoice, rangeIndex);
+		Dialog chooser = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() instanceof Dialog dialog
+			? dialog : null;
+		assertNotNull(chooser, "the generic task Filter chooser must remain open after selecting Date range");
+		click(robot, findShowingButtonByText(chooser, javax.swing.UIManager.getString("OptionPane.okButtonText")));
+		final com.microproject.ui.dialog.TransformParameterDialog[] parameters = new com.microproject.ui.dialog.TransformParameterDialog[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate.isShowing() && candidate instanceof com.microproject.ui.dialog.TransformParameterDialog found) {
+					parameters[0] = found;
+					return true;
+				}
+			}
+			return false;
+		}, "choosing the Date range filter did not open the parameter dialog");
+		DialogLayoutAssertions.assertFixedSizeForm(parameters[0], parameters[0], "Date range parameter dialog (#724)");
+		DialogScreenshotArtifacts.capture(parameters[0], "issue-724-transform-parameter");
+		AbstractButton ok = findShowingButtonByText(parameters[0], Messages.getString("ButtonText.OK"));
+		assertTrue(ok != null && ok.isEnabled(), "the parameter dialog must expose an enabled OK button");
+		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !parameters[0].isShowing(), "OK did not close the parameter dialog");
+	}
+
 	@Test
 	void physicalIncompleteTaskFilterPreservesDomainAndSelectsVisibleTaskByStableId() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
