@@ -5029,7 +5029,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				}
 
 				public String chooseSaveAsCopyFileName(Project projectToSave) {
-					return SessionFactory.getInstance().getLocalSession().chooseFileName(true, projectToSave.getGuessedFileName());
+					return chooseDocumentSaveFile(frame, projectToSave.getGuessedFileName());
 				}
 
 				public void afterExport(Project exportedProject, String exportedFileName) {
@@ -5351,14 +5351,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(
 				fileName == null ? project.getGuessedFileName() : fileName);
 			suggested = saveAsInFolder(suggested, initialFolder);
-			fileName = SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
+			fileName = chooseDocumentSaveFile(origin, suggested);
 		} else if (fileName == null) {
-			fileName = SessionFactory.getInstance().getLocalSession().chooseFileName(true, project.getGuessedFileName());
+			fileName = chooseDocumentSaveFile(origin, project.getGuessedFileName());
 		}
 		if (fileName == null || !isSameLocalSaveOwner(origin, project, wasRegistered)
 			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		saveLocalDocument(fileName, chooseSaveAs);
 		return true;
+	}
+
+	private static String chooseDocumentSaveFile(DocumentFrame origin, String suggested) {
+		Frame owner = origin.dialogOwner();
+		if (owner == null)
+			return SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
+		return com.microproject.util.UiServices.getFileChooserProvider().chooseFileName(true, suggested, owner);
 	}
 
 	private boolean isSameLocalSaveOwner(DocumentFrame origin, Project project, boolean wasRegistered) {
@@ -5404,7 +5411,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(suggested);
 		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
 		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
-		String selected = SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
+		String selected = chooseDocumentSaveFile(frame, suggested);
 		if (selected == null || selected.isBlank() || !isSameLocalSaveOwner(frame, project, wasRegistered)
 			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		if (!selected.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) selected += ".mpo";
