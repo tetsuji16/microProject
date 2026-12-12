@@ -288,7 +288,9 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	public boolean fieldHideVac(FieldContext fieldContext) {
 		return globalResource.fieldHideVac(fieldContext);
 	}
-	public boolean fieldHideWork(FieldContext fieldContext) {
+	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
+		return globalResource.fieldHideRemainingWork(fieldContext);
+	}	public boolean fieldHideWork(FieldContext fieldContext) {
 		return globalResource.fieldHideWork(fieldContext);
 	}
 	public Assignment findAssignment(Resource resource) {
