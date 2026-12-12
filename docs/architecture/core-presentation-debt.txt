@@ -88,6 +88,9 @@ com/microproject/view/configuration/shape/PredefinedStroke.java	java.awt.Stroke
 
 # reason: javax.swing.undo is a headless JDK framework, not a UI component. UndoController extends UndoManager, Project/ResourcePool own a DataFactoryUndoController, and core edits implement UndoableEdit so the UI undo history can register them. Replacing the base types needs a core edit contract and a UI adapter; kept until that migration lands (#737).
 com/microproject/command/UpdateProjectCommand.java	javax.swing.undo.AbstractUndoableEdit
+com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.AbstractUndoableEdit
+com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotRedoException
+com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotUndoException
 com/microproject/node/model/DefaultNodeModel.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.CannotRedoException
