@@ -47,6 +47,7 @@ import com.microproject.ui.dialog.PageSetupDialog;
 import com.microproject.ui.print.PageSizes;
 import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiJourney;
@@ -80,6 +81,8 @@ class PageSetupDialogGuiAcceptanceTest {
 			assertTrue(dialog.isActive(), "Page Setup dialog must become active after its physical open route");
 
 			Rectangle dialogBounds = new Rectangle(0, 0, dialog.getRootPane().getWidth(), dialog.getRootPane().getHeight());
+			DialogLayoutAssertions.assertFixedSizeForm(dialog, dialog, "Page Setup dialog (#724)");
+			DialogScreenshotArtifacts.capture(dialog, "issue-724-page-setup");
 			DialogScreenshotArtifacts.capture(dialog, "issue-1359-page-setup-" + locale.getLanguage());
 			JComboBox<?> paperSize = UiComponentWalker.flatten(dialog).stream()
 				.filter(JComboBox.class::isInstance).map(JComboBox.class::cast)

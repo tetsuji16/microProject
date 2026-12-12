@@ -69,6 +69,12 @@ public class XbsDependencyDialog extends AbstractDialog {
 		setDependency(dependency);
 	}
 
+	/** The hierarchical-relation viewer is one bounded form (From/To labels and buttons); #724 keeps it packed. */
+	@Override
+	protected boolean isFixedSizeForm() {
+		return true;
+	}
+
 	public void setDependency(GraphicDependency dependency) {
 		remove= false;
 		this.dependency = dependency;
