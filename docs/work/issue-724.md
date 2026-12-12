@@ -37,8 +37,8 @@ each one has an explicit evidence state.
 | A6 | `UpdateProjectDialogBox` is a fixed-size form through the Project ribbon route | pass | `TaskInformationRibbonGuiAcceptanceTest.robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix`; `issue-724-update-project-ja-1.0.png` |
 | A7 | The audit document records the covered rows and removes unreachable candidates | pass | `docs/dialog-layout-audit.md`, "Dialog size and viewport contract (#724)" |
 | A8 | Remaining reachable dialogs each get route → screenshot → assertion evidence | pass | A14–A16 cover the reachable dialogs; `RenameProjectDialog` has no user route (A17) |
-| A9 | ja/en × 100/125/150%, including constrained usable height | open | needs hosted 1920×1080 desktop |
-| A10 | Task Information Resources-tab blank-area conclusion is recorded | open | unclassified since the 2026-10-02 capture |
+| A9 | ja/en × 100/125/150%, including constrained usable height | pass | 11 covered route tests × 6 combinations, 66 runs, 0 failures, 0 skipped; matrix table under "Latest evidence" |
+| A10 | Task Information Resources-tab blank-area conclusion is recorded | pass | `TaskInformationRibbonGuiAcceptanceTest.taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog`; `issue-724-task-info-resources-*.png`. No blank band: the assignment table takes the spare height of the shared tab height (see "A10 conclusion") |
 | A11 | Existing intentional spacing is recorded, and height is never shrunk uniformly across tabs | pass | The audit table and `docs/dialog-layout-audit.md` "Contract" section keep per-surface rules; this slice changes no uniform height |
 | A12 | `RenameDialog` is a fixed-size form through the column-list popup's current-column item | pass | `TaskTableGanttGridGuiAcceptanceTest.physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog`; `issue-724-rename-ja-1.0.png`, `issue-724-rename-en-1.0.png` |
 | A13 | `XbsDependencyDialog` is a fixed-size form through a click on a hierarchical link in the WBS view | pass | `WbsInteractionGuiAcceptanceTest.robotLinkClickOpensTheFixedSizeXbsDependencyDialog`; `issue-724-xbs-dependency-ja-1.0.png`, `issue-724-xbs-dependency-en-1.0.png` |
@@ -47,36 +47,56 @@ each one has an explicit evidence state.
 | A16 | `LicenseDialog` is a resizable tabbed text view through Help > License; the tab pane absorbs growth | pass | `RibbonExternalCommandGuiAcceptanceTest.robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs` (`assertWindowSizeContract`); `issue-724-license-ja-1.0.png`, `issue-724-license-en-1.0.png` |
 | A17 | `RenameProjectDialog` already declares a fixed-size form but has no user route | pass (unreachable) | `git grep -nE "renameProject\b" -- modules/*/src/main`: only `Job.renameProject` (no caller), `Alert.renameProject` (called only by `Job.renameProject`), `AlertPresenter.renameProject`, and `SwingAlertPresenter.renameProject` -> `GraphicManager.doRenameProjectDialog` -> the dialog. Its fixed-size contract is asserted by `WindowSizeContractSweepGuiAcceptanceTest` (#863 A3), which constructs it directly; no route test is claimed. |
 
-A2–A6 and A12–A17 cover one dialog each, so no route evidence is recorded twice. A9 and
-A10 are the reasons this issue stays open with `Refs #724`.
+A2–A6 and A12–A17 cover one dialog each, so no route evidence is recorded twice. All of A1–A17 now have a pass state; the
+owner decides closure.
 
 ## Current slice
 
-**Done in this slice:** route evidence for the four remaining dialogs (A14–A17).
-**Next:** run the ja/en × 100/125/150% matrix and close A9 and A10.
+**Done in this slice:** the Resources-tab conclusion (A10) and the ja/en x 100/125/150% matrix (A9).
+**Next:** none open in this packet; CI on the candidate SHA is the remaining check.
+
+## A10 conclusion
+
+Task Information wraps every tab in `scrollableTab(...)` (a JScrollPane), and `JTabbedPane` sizes itself to the
+tallest tab, so all tabs share one height on purpose and switching tabs never resizes the window. The Resources
+panel is a non-`Scrollable` BorderLayout panel, so the viewport stretches it, and its FormLayout row
+`fill:150dlu:grow` hands the spare height to the assignment table's scroll pane.
+Measured at ja / scale 1.0 (Robot click on the Resources tab): dialog 749x1025 on General and on Resources and
+again on General; Resources content 879 px high, assignment table scroll pane 817 px (93%), 9 px between the
+table and the tab bottom (the dialog border; the test allows 16 px); `assertNoDeadBand` passes. The empty area seen
+in the 2026-10-02 capture is the spreadsheet canvas below the single assignment row (`FillsViewportHeight=true`),
+not an unused layout band. No production change and no change to the shared tab height.
 
 ## Remaining blockers
 
-- A9: the 125% and 150% runs need a hosted desktop taller than the local usable
-  area.
-- A10: the Resources-tab blank area is still unclassified.
+- None open for A1–A17.
 
 ## Latest evidence
 
-- Compile: `.\gradlew.bat :microproject_ui:compileGuiTestJava --console=plain` -> BUILD SUCCESSFUL (as part of the guiTest runs below).
-- Route tests for A12-A16, ja / scale 1.0 and en / scale 1.0:
-  `.\gradlew.bat :microproject_ui:guiTest --tests "...TaskTableGanttGridGuiAcceptanceTest.physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog" --tests "...WbsInteractionGuiAcceptanceTest.robotLinkClickOpensTheFixedSizeXbsDependencyDialog" --tests "...PageSetupDialogGuiAcceptanceTest.pageSetupControlsRemainVisibleAtPreferredWidth" --tests "...TaskInformationRibbonGuiAcceptanceTest.physicalDateRangeFilterOpensTheFixedSizeParameterDialog" --tests "...RibbonExternalCommandGuiAcceptanceTest.robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs" "-PguiTestLocale=ja" "-PguiTestUiScale=1.0" --console=plain`
-  and the same command with `"-PguiTestLocale=en"` -> 5 tests, 0 failures, 0 skipped in each locale.
-  `GuiDesktopSessionCoordinator` did not refuse any of these runs, including the Help > License route.
-- Setup notes: the Rename route applies the shared dictionary column list to the task sheet before the physical
-  right-click, because the popup marks the current item only when the sheet holds that list itself (what
-  restoring a saved workspace does). The Date range route loads `StartupFactory` first, because its static
-  initializer installs the parameter-dialog provider the production startup always has.
-- Changes found by the new assertions: `LicenseDialog` used fixed 700px/600px form cells, so growth was
-  wasted outside the tab pane; they are now `:grow`. `TransformParameterDialog` had no window title; it is now
-  titled with its filter name.
-- Unit tests: `.\gradlew.bat :microproject_ui:test --console=plain` -> BUILD SUCCESSFUL.
+- Matrix: one `.\gradlew.bat :microproject_ui:guiTest` invocation per combination with the 11 covered route tests
+  (A2-A6: `physicalCustomColumnRenameUsesTheHeaderPopupDialog`, `physicalColumnAutoFilterUsesDisplayedValuesAndUpdatesTheVisibleRows`,
+  `robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix`, `statusDateRibbonRouteUsesSharedMutationFixture`,
+  `projectInformationShowsAllTabsAndButtonsAfterResize`; A12-A16: `physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog`,
+  `robotLinkClickOpensTheFixedSizeXbsDependencyDialog`, `pageSetupControlsRemainVisibleAtPreferredWidth`,
+  `physicalDateRangeFilterOpensTheFixedSizeParameterDialog`, `robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs`;
+  A10: `taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog`), with `"-PguiTestLocale=<l>" "-PguiTestUiScale=<s>"`:
+
+| Combination | Tests | Failures | Skipped |
+|---|---|---|---|
+| ja / 1.0 | 11 | 0 | 0 |
+| en / 1.0 | 11 | 0 | 0 |
+| ja / 1.25 | 11 | 0 | 0 |
+| en / 1.25 | 11 | 0 | 0 |
+| ja / 1.5 | 11 | 0 | 0 |
+| en / 1.5 | 11 | 0 | 0 |
+
+  No run failed from usable-height limits and no assertion was weakened. Two earlier full matrix passes each
+  had one failure of `robotLinkClickOpensTheFixedSizeXbsDependencyDialog` at scale 1.25 (en, then ja): the Robot
+  pointer, rounded at a fractional scale, missed the thin link hit zone. The test now picks a link point whose
+  four neighbours at +-2 px also hit the link and retries the hover-and-click up to three times; the matrix above
+  is the run after that change.
+- Unit tests: `.\gradlew.bat :microproject_ui:test --console=plain` -> BUILD SUCCESSFUL (up to date: no main-source change since the earlier full 6m38s run on this branch).
 - Inventory: `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json`
   -> exit 0. `git diff --check` -> empty.
-- Screenshots: `modules/microproject_ui/build/reports/guiTest-artifacts/issue-724-{rename,xbs-dependency,page-setup,transform-parameter,license}-{ja,en}-1.0.png`.
+- Screenshots: `modules/microproject_ui/build/reports/guiTest-artifacts/issue-724-*-{ja,en}-{1.0,1.25,1.5}.png`.
 - CI: pending candidate SHA.

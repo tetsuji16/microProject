@@ -173,22 +173,23 @@ class WbsInteractionGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findVisibleLinkPoint(graph) != null, "no hierarchical link was painted in the visible WBS area");
 		Point linkPoint = findVisibleLinkPoint(graph);
 		Point origin = onScreen(graph);
-		robot.mouseMove(origin.x + linkPoint.x - 3, origin.y + linkPoint.y - 3);
-		robot.mouseMove(origin.x + linkPoint.x, origin.y + linkPoint.y);
-		robot.waitForIdle();
-		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-
 		final XbsDependencyDialog[] dialog = new XbsDependencyDialog[1];
-		GuiAcceptanceSupport.await(() -> {
-			for (java.awt.Window candidate : java.awt.Window.getWindows()) {
-				if (candidate.isShowing() && candidate instanceof XbsDependencyDialog found) {
-					dialog[0] = found;
-					return true;
-				}
+		// Hovering selects the link before the press; a hover that the event queue has not processed yet makes the
+		// press miss, so the physical hover-and-click is repeated a few times before the route is declared broken.
+		for (int attempt = 0; attempt < 3 && dialog[0] == null; attempt++) {
+			robot.mouseMove(origin.x + linkPoint.x - 3, origin.y + linkPoint.y - 3);
+			robot.mouseMove(origin.x + linkPoint.x, origin.y + linkPoint.y);
+			robot.waitForIdle();
+			robot.delay(150);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			for (int poll = 0; poll < 30 && dialog[0] == null; poll++) {
+				robot.delay(100);
+				for (java.awt.Window candidate : java.awt.Window.getWindows())
+					if (candidate.isShowing() && candidate instanceof XbsDependencyDialog found) dialog[0] = found;
 			}
-			return false;
-		}, "physical click on a WBS link did not open the hierarchical-relation dialog");
+		}
+		assertTrue(dialog[0] != null, "physical click on a WBS link did not open the hierarchical-relation dialog");
 		DialogLayoutAssertions.assertFixedSizeForm(dialog[0], dialog[0], "WBS hierarchical-relation dialog (#724)");
 		DialogScreenshotArtifacts.capture(dialog[0], "issue-724-xbs-dependency");
 		AbstractButton cancel = GuiAcceptanceSupport.findShowingButtonByText(dialog[0], Messages.getString("ButtonText.Cancel"));
@@ -202,13 +203,20 @@ class WbsInteractionGuiAcceptanceTest {
 			Rectangle visible = graph.getVisibleRect();
 			for (int y = visible.y + 4; y < visible.y + visible.height - 4; y += 3) {
 				for (int x = visible.x + 4; x < visible.x + visible.width - 4; x += 3) {
-					if (ui.getNodeAt(x, y) != null) continue;
-					var zone = ui.getLinkAt(x, y);
-					if (zone != null && zone.getObject() instanceof GraphicDependency) return new Point(x, y);
+					if (!hitsOnlyALink(ui, x, y)) continue;
+					// Fractional UI scales move the physical pointer by about a pixel, so the point must sit inside the hit zone.
+					if (hitsOnlyALink(ui, x - 2, y) && hitsOnlyALink(ui, x + 2, y) && hitsOnlyALink(ui, x, y - 2)
+							&& hitsOnlyALink(ui, x, y + 2)) return new Point(x, y);
 				}
 			}
 			return null;
 		});
+	}
+
+	private static boolean hitsOnlyALink(com.microproject.ui.view.graph.GraphUI ui, int x, int y) {
+		if (ui.getNodeAt(x, y) != null) return false;
+		var zone = ui.getLinkAt(x, y);
+		return zone != null && zone.getObject() instanceof GraphicDependency;
 	}
 
 	private void showProject(Project project) throws Exception {

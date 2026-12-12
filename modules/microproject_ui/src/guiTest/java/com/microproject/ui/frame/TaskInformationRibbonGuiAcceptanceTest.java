@@ -1667,6 +1667,79 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return null;
 	}
 
+	/**
+	 * Issue #724 A10: every Task Information tab shares the tallest tab's height on purpose, and the Resources tab
+	 * spends that height on its assignment table instead of leaving a blank band under it.
+	 */
+	@Test
+	void taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		NormalTask task = createTask();
+		Resource assignmentResource = task.getProject().getResourcePool().createScriptedResource();
+		assignmentResource.setName("Task information assigned resource");
+		AssignmentService.getInstance().newAssignment(task, assignmentResource, 1D, 0L, this);
+		showProject(task.getOwningProject());
+		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
+		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
+				&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"full ribbon task window did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		AbstractButton taskTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("TaskRibbonTask.title"));
+		clickAndAwaitSelected(robot, taskTab, "Robot click did not select the Task ribbon tab");
+		AbstractButton information = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskInformation");
+		GuiAcceptanceSupport.await(information::isEnabled, "Task Properties > Information remained disabled");
+		click(robot, information);
+		GuiAcceptanceSupport.await(() -> findTaskInformationDialog() != null, "Task Information did not open");
+		TaskInformationDialog dialog = findTaskInformationDialog();
+		JTabbedPane tabs = findTabbedPane(dialog);
+		int generalTab = 0;
+		int resourcesTab = tabs.indexOfTab(Messages.getString("TaskInformationDialog.Resources")); //$NON-NLS-1$
+		assertTrue(resourcesTab > 0, "Task Information must expose the Resources tab");
+		int heightOnGeneral = dialog.getHeight();
+
+		clickTab(robot, tabs, resourcesTab);
+		java.awt.Dimension[] resourcesSize = new java.awt.Dimension[1];
+		SwingUtilities.invokeAndWait(() -> {
+			layoutTree(dialog);
+			resourcesSize[0] = dialog.getSize();
+		});
+		assertEquals(heightOnGeneral, resourcesSize[0].height,
+			"selecting the Resources tab must not resize the dialog; the shared tab height is intentional");
+		JScrollPane tab = (JScrollPane) tabs.getComponentAt(resourcesTab);
+		SpreadSheet assignments = findSpreadSheet(tab);
+		assertNotNull(assignments, "Resources tab must contain its assignment spreadsheet");
+		JScrollPane table = enclosingScrollPane(assignments);
+		assertNotNull(table, "assignment spreadsheet must have a scroll pane");
+		Component resourcesView = tab.getViewport().getView();
+		int[] gap = new int[3];
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle tableBounds = SwingUtilities.convertRectangle(table.getParent(), table.getBounds(), resourcesView);
+			gap[0] = resourcesView.getHeight() - (tableBounds.y + tableBounds.height);
+			gap[1] = tableBounds.height;
+			gap[2] = resourcesView.getHeight();
+		});
+		int bottomInset = ((JComponent) resourcesView).getInsets().bottom;
+		assertTrue(gap[0] <= bottomInset + 16, "the assignment table must reach the Resources tab bottom (dialog border allowance 16px): gap=" + gap[0]
+			+ " tableHeight=" + gap[1] + " tabContentHeight=" + gap[2] + " bottomInset=" + bottomInset);
+		DialogLayoutAssertions.assertNoDeadBand((java.awt.Container) resourcesView, "Task Information Resources tab (#724 A10)");
+		DialogScreenshotArtifacts.capture(dialog, "issue-724-task-info-resources");
+		System.out.println("A10 resources tab: dialog=" + resourcesSize[0] + " tabContentHeight=" + gap[2]
+			+ " tableHeight=" + gap[1] + " gapBelowTable=" + gap[0]);
+
+		clickTab(robot, tabs, generalTab);
+		SwingUtilities.invokeAndWait(() -> layoutTree(dialog));
+		assertEquals(heightOnGeneral, dialog.getHeight(), "selecting General again must not resize the dialog");
+	}
+
 	@Test
 	void robotClickOnTaskPropertiesInformationOpensTaskInformation() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -2283,6 +2356,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		}
 		return null;
+	}
+
+	private static void clickTab(Robot robot, JTabbedPane tabs, int index) throws Exception {
+		Rectangle tabsBounds = boundsOnScreen(tabs);
+		Rectangle tabBounds = tabs.getBoundsAt(index);
+		click(robot, new Rectangle(tabsBounds.x + tabBounds.x, tabsBounds.y + tabBounds.y, tabBounds.width, tabBounds.height));
+		GuiAcceptanceSupport.await(() -> tabs.getSelectedIndex() == index, "Robot click did not select Task Information tab " + index);
 	}
 
 	private static void layoutTree(java.awt.Container root) {
