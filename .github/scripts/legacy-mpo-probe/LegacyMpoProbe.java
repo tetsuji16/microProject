@@ -178,6 +178,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 						String id = fieldId(table, column);
 						if ("Field.start".equals(id)) {
 							String header = String.valueOf(table.getColumnModel().getColumn(column).getHeaderValue());
+							if (!isStartHeader(header)) throw new IllegalStateException("Start field has unexpected visible header: " + header);
 							String text = renderedText(table, row, column);
 							if (!text.isBlank() && table.getCellRect(row, column, true).intersects(table.getVisibleRect()))
 								return new CellObservation(id + ":" + header, text);
@@ -208,10 +209,16 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 
 	private static String fieldId(JTable table, int column) {
 		try {
-			Object field = table.getColumnModel().getClass().getMethod("getFieldInColumn", int.class)
+			Object field = table.getColumnModel().getClass().getMethod("getFieldInViewColumn", int.class)
 				.invoke(table.getColumnModel(), column);
 			return String.valueOf(field.getClass().getMethod("getId").invoke(field));
 		} catch (ReflectiveOperationException inaccessible) { return ""; }
+	}
+
+	private static boolean isStartHeader(String header) {
+		String normalized = header.trim().toLowerCase(java.util.Locale.ROOT);
+		return normalized.equals("start") || normalized.equals("start date")
+			|| normalized.equals("開始") || normalized.equals("開始日");
 	}
 
 	private static String canonicalDate(String displayed) {
