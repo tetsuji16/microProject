@@ -27,7 +27,9 @@ jobs:
           persist-credentials: false
       - name: Test candidate process ownership checks
         shell: pwsh
-        run: .\.github\scripts\test-windows-candidate-window-ownership.ps1
+        run: |
+          .\.github\scripts\test-windows-candidate-window-ownership.ps1
+          .\.github\scripts\test-legacy-mpo-controls.ps1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

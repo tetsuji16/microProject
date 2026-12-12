@@ -34,6 +34,7 @@ $dialog = $null
 $children = @()
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot 'legacy-mpo-controls.ps1')
 
 Add-Type -TypeDefinition @'
 using System;
@@ -162,9 +163,7 @@ try {
   if ($null -eq $dialog) { throw 'Welcome Open Project did not produce one owned, visible native Open dialog before the deadline.' }
 
   $children = @([LegacyMpoNativeDialog]::Children($dialog.Handle))
-  $edits = @($children | Where-Object {
-    $_.ClassName -eq 'Edit' -and ($_.Id -eq 0x480 -or ($_.ParentClass -eq 'ComboBoxEx32' -and $_.ParentId -eq 0x47c))
-  })
+  $edits = @(Select-LegacyFilenameEdit $children)
   if ($edits.Count -ne 1) { throw "Expected one native filename edit (ID 0x480 or ComboBoxEx32 ID 0x47c); found $($edits.Count)." }
   $edit = $edits[0]
   [void][LegacyMpoNativeDialog]::SetForegroundWindow($dialog.Handle)
@@ -178,8 +177,13 @@ try {
   Set-Clipboard -Value $fixture
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   [System.Windows.Forms.SendKeys]::SendWait('^v')
-  Start-Sleep -Milliseconds 150
-  $entered = [LegacyMpoNativeDialog]::Children($dialog.Handle) | Where-Object { $_.Handle -eq $edit.Handle } | Select-Object -First 1
+  $entered = $null
+  $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
+  while ([DateTime]::UtcNow -lt $pasteDeadline) {
+    $entered = [LegacyMpoNativeDialog]::Children($dialog.Handle) | Where-Object { $_.Handle -eq $edit.Handle } | Select-Object -First 1
+    if ($null -ne $entered -and ($entered.Text -eq $fixture -or $entered.Text -eq [IO.Path]::GetFileName($fixture))) { break }
+    Start-Sleep -Milliseconds 100
+  }
   if ($null -eq $entered -or ($entered.Text -ne $fixture -and $entered.Text -ne [IO.Path]::GetFileName($fixture))) {
     $observedFieldText = if ($null -eq $entered) { '<missing>' } else { $entered.Text }
     throw "Keyboard paste did not populate the verified filename field; observed '$observedFieldText'."
