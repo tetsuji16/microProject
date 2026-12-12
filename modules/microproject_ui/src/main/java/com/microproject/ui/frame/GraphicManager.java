@@ -3350,16 +3350,20 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				setMeAsLastGraphicManager();
 				if (!beforeChooserRoute(actionId)) return;
 				PertView view = getActiveNetworkView();
-				if (view == null || GraphicsEnvironment.isHeadless()) return;
+				if (view == null) return;
 				NetworkCalendarFormatDialogs.OptionPanel panel = panelFactory.apply(view);
-				int answer = PopupDialogSupport.showConfirmDialog(getFrame(), panel, formatText(titleKey),
-					JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-				if (answer != JOptionPane.OK_OPTION) return;
+				if (!confirmNetworkFormatOptions(panel, titleKey)) return;
 				panel.apply();
 				afterApply.accept(view);
 				syncGanttViewRibbonState();
 			}
 		};
+	}
+
+	/** Presentation boundary; only an explicit OK applies the live panel. */
+	boolean confirmNetworkFormatOptions(NetworkCalendarFormatDialogs.OptionPanel panel, String titleKey) {
+		return !GraphicsEnvironment.isHeadless() && PopupDialogSupport.showConfirmDialog(getFrame(), panel, formatText(titleKey),
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) == JOptionPane.OK_OPTION;
 	}
 
 	/** A command or toggle of the Calendar Format tab, acting on the active Calendar view. */
@@ -3418,7 +3422,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			view -> NetworkCalendarFormatDialogs.networkLayout(new NetworkCalendarFormatDialogs.NetworkLayoutChoice(
 				view.getDisplayOptions().isStraightLinks(), view.getDisplayOptions().getBoxSpacing(), view.isSummaryTasksVisible()), text,
 				choice -> view.applyLayoutChoice(choice.straight(), choice.spacing(), choice.summaryTasks())),
-			PertView::layoutNow));
+			PertView::refreshLayout));
 		actionsMap.addHandler(ACTION_CALENDAR_TEXT_STYLES, calendarDialog(ACTION_CALENDAR_TEXT_STYLES, "RibbonCalendarTextStyles.text",
 			settings -> NetworkCalendarFormatDialogs.calendarTextStyles(settings, text)));
 		actionsMap.addHandler(ACTION_CALENDAR_BAR_STYLES, calendarDialog(ACTION_CALENDAR_BAR_STYLES, "RibbonCalendarBarStyles.text",
