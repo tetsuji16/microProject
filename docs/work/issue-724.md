@@ -1,6 +1,6 @@
 # Issue #724 — Dialog minimum-size and resize contracts
 
-State: IN PROGRESS
+State: DONE (A1–A17 pass; closes with PR #2332)
 Issue: https://github.com/tetsuji16/microProject/issues/724
 Contract frozen at: issue body plus owner comments through 2026-11-10 (ordering: #724 signs the dialog contract first, #863 extends it to non-dialog windows, and each dialog's evidence is recorded once here)
 Baseline HEAD: `16102ae94`
