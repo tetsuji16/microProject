@@ -276,6 +276,7 @@ final class AutoRecoveryQueueAdmissionTest {
 	@org.junit.jupiter.params.provider.ValueSource(strings = {
 		"history-close-undo", "history-close-redo", "history-move-undo", "history-move-redo",
 		"history-move-peer-redo", "history-retry-undo", "history-retry-redo",
+		"history-retry-dialog-undo", "history-retry-dialog-redo", "history-retry-name-undo", "history-retry-name-redo",
 		"history-edited-undo", "history-cycle-redo", "history-conflict-redo",
 		"history-readonly-undo", "history-project-id-redo", "history-saved-undo", "history-saved-redo",
 		"history-observer-undo", "history-observer-redo"
@@ -869,6 +870,9 @@ final class AutoRecoveryQueueAdmissionTest {
 		boolean close = mode.startsWith("history-close-");
 		boolean move = mode.startsWith("history-move-");
 		boolean retry = mode.startsWith("history-retry-");
+		boolean dialog = mode.startsWith("history-retry-dialog-");
+		boolean nameEdit = mode.startsWith("history-retry-name-");
+		var feedback = SwingUiDispatcher.callAndWait(() -> new javax.swing.JLabel("before dialog"));
 		var left = first.getUndoController();
 		var right = second.getUndoController();
 		var edge = SwingUiDispatcher.callAndWait(() -> {
@@ -983,7 +987,22 @@ final class AutoRecoveryQueueAdmissionTest {
 				var cleanSecond = second.captureDirtyState();
 				var locksA = Set.copyOf(firstSession.getLocalLocks());
 				var locksB = Set.copyOf(current.getLocalLocks());
-				f.desktop.doUndoRedo(!redo);
+				String otherStatus = close ? null : status(firstFrame);
+				String expected = Messages.getString(retry ? "Message.dependencyHistoryLocked" : "Message.dependencyHistoryBlocked");
+				assertFalse(expected.startsWith("!"));
+				secondFrame.showStatusMessage("before history");
+				if (close || retry) {
+					// A raw controller replay has no UI owner; the CCPM dialog has its own shortcut and label.
+					if (redo) right.redo();
+					else right.undo();
+					assertFalse(replayInStatusDialog(second, !redo, feedback));
+					assertEquals(expected, feedback.getText());
+					assertEquals("before history", status(secondFrame));
+				}
+				if (close) historyShortcut(f.desktop, redo);
+				else f.desktop.doUndoRedo(!redo);
+				assertEquals(expected, status(secondFrame));
+				if (!close) assertEquals(otherStatus, status(firstFrame));
 				assertSame(outgoing, before.getSuccessorList().findRight(after));
 				assertSame(incoming, after.getPredecessorList().findLeft(before));
 				assertSame(reverse, after.getSuccessorList().findRight(before));
@@ -1001,13 +1020,61 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertEquals(locksA, firstSession.getLocalLocks());
 				assertEquals(locksB, current.getLocalLocks());
 				if (peer != null) assertEquals(Set.of(blocked.getUniqueId()), peer.getLocalLocks());
+				if (move && peer == null && !redo) {
+					right.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+						@Override public String getPresentationName() { return "recent edit"; }
+					});
+					Object factoryUI = f.desktop.getMenuManager().getRibbonFactory();
+					var historyMenu = (com.microproject.ui.ribbon.RibbonDropDownSource)
+						accessField(factoryUI.getClass(), "dropDownSource").get(factoryUI);
+					String command = "RibbonTopBarUndo";
+					assertEquals(List.of("recent edit", "DependencyCreation", "older edit"), historyMenu.popupEntries(command));
+					f.desktop.setMeAsLastGraphicManager();
+					int priorCommands = GraphicManager.getHistory().size();
+					secondFrame.showStatusMessage("before menu");
+					historyMenu.selectPopupEntry(command, 2);
+					assertEquals(priorCommands + 2, GraphicManager.getHistory().size(), "do not repeat a refused step");
+					assertEquals(expected, status(secondFrame));
+					assertEquals(otherStatus, status(firstFrame));
+					assertEquals(undo, right.getUndoNames(3));
+					assertEquals(List.of("recent edit"), right.getRedoNames(3));
+					assertSame(edge, before.getSuccessorList().findRight(after));
+					assertSame(edge, after.getPredecessorList().findLeft(before));
+				}
 				return null;
 			});
 		} finally {
 			if (peer != null) peer.stop();
 		}
-		if (retry) SwingUiDispatcher.callAndWait(() -> {
-			f.desktop.doUndoRedo(!redo);
+		if (nameEdit) {
+			// A new cell edit discards an outstanding Redo, but does not discard a deeper Undo.
+			SwingUiDispatcher.callAndWait(() -> {
+				commitTaskName(f.desktop, secondFrame, "ordinary edit");
+				assertFalse(right.canRedo());
+				if (!redo) f.desktop.doUndoRedo(true); // a different step must not resolve the refused Undo
+				assertEquals(!redo, right.getUndoNames(3).contains("DependencyCreation"));
+				return null;
+			});
+			SwingUiDispatcher.callAndWait(() -> {
+				String locked = Messages.getString("Message.dependencyHistoryLocked");
+				assertEquals(redo ? "before history" : locked, status(secondFrame));
+				assertEquals(redo ? "before dialog" : locked, feedback.getText());
+				return null;
+			});
+		} else if (retry) SwingUiDispatcher.callAndWait(() -> {
+			String otherStatus = status(firstFrame);
+			if (dialog) {
+				if (redo) secondFrame.statusBar.clearMessageIfEquals("before history");
+				assertTrue(replayInStatusDialog(second, !redo, feedback));
+			} else {
+				if (redo) secondFrame.showStatusMessage("new notice");
+				else feedback.setText("later dialog notice");
+				f.desktop.doUndoRedo(!redo);
+			}
+			assertEquals(!redo ? "before history" : dialog ? Messages.getString("StatusBar.Ready") : "new notice",
+				status(secondFrame));
+			assertEquals(!dialog && !redo ? "later dialog notice" : "before dialog", feedback.getText());
+			assertEquals(otherStatus, status(firstFrame));
 			assertSame(redo ? edge : null, before.getSuccessorList().findRight(after));
 			assertSame(redo ? edge : null, after.getPredecessorList().findLeft(before));
 			assertEquals(redo ? List.of("DependencyCreation", "older edit") : List.of("older edit"), right.getUndoNames(3));
@@ -1019,7 +1086,32 @@ final class AutoRecoveryQueueAdmissionTest {
 		assertArrayEquals(firstBytes, Files.readAllBytes(source));
 		assertArrayEquals(secondBytes, Files.readAllBytes(sink));
 		if (move) assertArrayEquals(movedBefore, Files.readAllBytes(moved));
-		System.out.printf("REGISTERED_PROPERTIES mode=%s refused=true olderIntact=true retryApplied=%b filesUnchanged=true%n", mode, retry);
+		System.out.printf("REGISTERED_PROPERTIES mode=%s refused=true olderIntact=true retryApplied=%b filesUnchanged=true%n", mode, retry && !nameEdit);
+	}
+
+	private static boolean replayInStatusDialog(Project project, boolean undo, javax.swing.JLabel feedback) throws Exception {
+		var replay = com.microproject.ui.dialog.CriticalChainStatusDialogBox.class.getDeclaredMethod(
+			"replayHistory", Project.class, boolean.class, com.microproject.ui.view.views.CriticalChainBufferChartPanel.class,
+			javax.swing.JLabel.class);
+		replay.setAccessible(true);
+		return (boolean) replay.invoke(null, project, undo, null, feedback);
+	}
+
+	private static String status(DocumentFrame frame) {
+		return ((javax.swing.JLabel) frame.statusBar.getComponent(2)).getText();
+	}
+
+	private static void historyShortcut(GraphicManager desktop, boolean redo) {
+		var input = new javax.swing.InputMap();
+		var actions = new javax.swing.ActionMap();
+		desktop.applyMicrosoftShortcuts(input, actions);
+		var stroke = javax.swing.KeyStroke.getKeyStroke(redo ? java.awt.event.KeyEvent.VK_Y : java.awt.event.KeyEvent.VK_Z,
+			java.awt.event.InputEvent.CTRL_DOWN_MASK);
+		var action = actions.get(input.get(stroke));
+		assertNotNull(action);
+		assertTrue(action.isEnabled());
+		action.actionPerformed(new java.awt.event.ActionEvent(desktop, java.awt.event.ActionEvent.ACTION_PERFORMED,
+			redo ? "redo" : "undo"));
 	}
 
 	private static void releaseFixtureLease(CollaborationSession session, Task task) throws Exception {
@@ -1188,10 +1280,14 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	private static void editTaskName(GraphicManager manager, DocumentFrame frame, String edit) {
+		assertFalse(frame.getProject().needsSaving(), "native Open must start clean");
+		commitTaskName(manager, frame, edit);
+	}
+
+	private static void commitTaskName(GraphicManager manager, DocumentFrame frame, String edit) {
 		manager.setCurrentFrame(frame);
 		var project = frame.getProject();
 		assertSame(frame, manager.getCurrentFrame());
-		assertFalse(project.needsSaving(), "native Open must start clean");
 		var task = project.getTaskOutlineIterator().next();
 		var sheet = frame.getTopSpreadSheet();
 		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));

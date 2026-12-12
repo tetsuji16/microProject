@@ -29,6 +29,7 @@ import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistoryService;
 import com.microproject.schedule.ccpm.CriticalChainReportService;
+import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
 import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
 import com.microproject.ui.view.views.CriticalChainGraphPanel;
 import com.microproject.model.task.Project;
@@ -217,7 +218,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (project == null) return;
 		var controller = project.getUndoController();
 		if (undo ? !controller.canUndo() : !controller.canRedo()) return;
-		if (!replayHistory(project, undo, bufferChart)) return;
+		if (!replayHistory(project, undo, bufferChart, feedback)) return;
 
 		// History can include a schedule or plan edit. Do not replay an old measurement
 		// or record a new observation merely because a history step was restored.
@@ -225,7 +226,6 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		long request = analysisContent.begin(configured);
 		if (analysisWorker != null) analysisWorker.cancel(true);
 		refreshButtons(configured);
-		feedback.setText(" ");
 		if (!configured) bufferChart = null;
 		else showHistoryOrMessage(request, "ccpm.analysisStale");
 	}
@@ -236,11 +236,21 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	 * mutation revision advanced.
 	 */
 	static boolean replayHistory(Project project, boolean undo, CriticalChainBufferChartPanel chart) {
+		return replayHistory(project, undo, chart, null);
+	}
+
+	private static boolean replayHistory(Project project, boolean undo, CriticalChainBufferChartPanel chart, JLabel feedback) {
 		long revision = project.getMutationState().revision();
-		if (undo) project.getUndoController().undo();
-		else project.getUndoController().redo();
+		var controller = project.getUndoController();
+		String previous = feedback == null ? null : feedback.getText();
+		var result = DependencyHistoryFeedback.replay(controller, undo, undo ? controller::undo : controller::redo, feedback);
+		if (result == DependencyHistoryFeedback.Result.REFUSED) return false;
 		if (chart != null) chart.reloadHistory();
-		return revision != project.getMutationState().revision();
+		boolean changed = revision != project.getMutationState().revision();
+		if (changed && result == DependencyHistoryFeedback.Result.OTHER && feedback != null
+				&& !DependencyHistoryFeedback.showing(feedback) && java.util.Objects.equals(previous, feedback.getText()))
+			feedback.setText(" ");
+		return changed;
 	}
 
 	/** Only the buffer status screen falls back to recorded history; the network graph needs just an analysis. */

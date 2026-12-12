@@ -174,6 +174,7 @@ import com.microproject.ui.frame.workspace.NamedFrameListener;
 import com.microproject.ui.theme.LafManager;
 import com.microproject.ui.theme.LafManagerImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -2916,9 +2917,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 
-	public void doUndoRedo(boolean isUndo){
-		DocumentFrame frame=getCurrentFrame();
-		UndoController undoController=getUndoController();
+	public void doUndoRedo(boolean isUndo) {
+		replayHistoryStep(getCurrentFrame(), isUndo);
+	}
+
+	private boolean replayHistoryStep(DocumentFrame frame, boolean isUndo) {
+		if (frame == null || frame != getCurrentFrame()) return false;
+		UndoController undoController = frame.getUndoController();
 		Object[] args=null;
 		if (undoController!=null){
 			if (isUndo){
@@ -2931,8 +2936,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		if (args==null) args=new Object[]{isUndo};
 		addHistory("doUndoRedo",args);
-		frame.doUndoRedo(isUndo);
-
+		return DependencyHistoryFeedback.replay(undoController, isUndo, () -> frame.doUndoRedo(isUndo),
+			frame.statusBar.historyFeedbackLabel()) != DependencyHistoryFeedback.Result.REFUSED;
 	}
 
 //	public class EnterpriseResourcesAction extends MenuActionsMap.DocumentMenuAction {
@@ -4624,8 +4629,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (index < 0 || (!undo && !RIBBON_REDO_ID.equals(commandId)))
 				return;
 			setMeAsLastGraphicManager();
+			DocumentFrame owner = getCurrentFrame();
 			for (int step = 0; step <= index; step++)
-				doUndoRedo(undo);
+				if (!replayHistoryStep(owner, undo)) break;
 		}
 
 		private TransformComboBoxModel model(String commandId) {
