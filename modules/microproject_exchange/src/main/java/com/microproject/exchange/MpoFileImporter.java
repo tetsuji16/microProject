@@ -695,7 +695,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		if (merge != null) {
 			// Apply concurrent operations only to an isolated candidate.  The live
 			// Project and its operation state are committed after the archive replace.
-			Project outputProject = copyOfCapture(captured);
+			Project outputProject = copyOfCapture(captured, captured.entries().get(MpoNativeOrigin.ENTRY));
 			applyMergedOperationsOnEdt(outputProject, merge.replayOperations(), merge.alreadyAppliedOperationIds());
 			merge.applyExtensions(outputProject);
 			outputProject.restoreGanttAnnotation(merge.ganttAnnotation());
@@ -1169,8 +1169,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	/** Creates a detached operation-state plan.  Callers commit it only after
 		* their output transaction has completed successfully. */
 		/** The candidate written to an existing file: the document as reopening the capture would show it. */
-		private Project copyOfCapture(MpoCapture captured) throws IOException {
-			byte[] origin = captured.entries().get(MpoNativeOrigin.ENTRY);
+		private Project copyOfCapture(MpoCapture captured, byte[] origin) throws IOException {
 			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml(),
 				captured.entries().get(MpoAggregateAssignments.ENTRY), MpoNativeOrigin.activeInput(origin));
 			Project copy = transaction.project();
@@ -1354,30 +1353,43 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		}
 	}
 
+	private record RecoveryHeader(long input, long finish) {}
+
+	private static RecoveryHeader stableRecoveryHeader(byte[] xml) {
+		try {
+			// Keep this optional inspection bounded even during failure recovery.
+			if (xml.length > 1024 * 1024) return null;
+			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
+			String ns = root.getNamespaceURI();
+			if (!"1".equals(MspdiProjectBoundary.childText(root, "ScheduleFromStart", ns))) return null;
+			long input = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "StartDate", ns));
+			long finish = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "FinishDate", ns));
+			if (finish < input || input % 1000L != 0L || !stableHeaderTime(input) || !stableHeaderTime(finish)) return null;
+			return new RecoveryHeader(input, finish);
+		} catch (Exception unsupported) {
+			return null;
+		}
+	}
+
 	/**
 	 * Only used after a rejected save. Re-importing the local projection into the
 	 * throwaway copy can promote an SS successor's earlier start into the header.
 	 * Use the captured declaration, never the remote file or a later live edit.
 	 */
 	private Project copyForRecovery(MpoCapture captured) throws IOException {
-		Project copy = copyOfCapture(captured);
+		// Importing an active native origin already changes the copy's start. Reject
+		// unstable projections before import, not just before the fallback correction.
+		RecoveryHeader header = stableRecoveryHeader(captured.serialized().xml());
+		Project copy = copyOfCapture(captured, header == null ? null : captured.entries().get(MpoNativeOrigin.ENTRY));
+		if (header == null) return copy;
 		try {
 			if (!project.getReferringSubprojectTasks().isEmpty() || !copy.isForward()
 					|| !copy.getDocumentId().equals(captured.metadata().documentId())
 					|| !captured.metadata().embeddedSources().isEmpty()
 					|| captured.metadata().sharedResourcePoolProjectId() != 0L
 					|| captured.metadata().sharedResourcePoolFile() != null) return copy;
-			byte[] xml = captured.serialized().xml();
-			// Keep this optional inspection bounded even during failure recovery.
-			if (xml.length > 1024 * 1024) return copy;
-			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
-			String ns = root.getNamespaceURI();
-			if (!"1".equals(MspdiProjectBoundary.childText(root, "ScheduleFromStart", ns))) return copy;
-			long input = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "StartDate", ns));
-			long finish = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "FinishDate", ns));
-			if (input <= copy.getStart() || finish < input || input % 1000L != 0L
-					|| !stableHeaderTime(input) || !stableHeaderTime(finish)
-					|| copy.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return copy;
+			long input = header.input();
+			if (input <= copy.getStart() || copy.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return copy;
 			var ids = MpoSidecarJson.readTaskIdentities(captured.entries().get(TASK_IDENTITIES_ENTRY));
 			if (ids.size() != copy.getTaskList().size()) return copy;
 			long earliest = input;
@@ -1401,7 +1413,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			// the interval. Unlike setStartDate, these setters do not reschedule.
 			if (earliest == copy.getStart()) {
 				copy.setStart(input);
-				copy.setEnd(finish);
+				copy.setEnd(header.finish());
 			}
 		} catch (Exception unsupported) {
 			// An optional correction must never prevent the existing recovery copy.

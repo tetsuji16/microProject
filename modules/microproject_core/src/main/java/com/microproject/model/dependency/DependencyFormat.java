@@ -93,12 +93,29 @@ public class DependencyFormat extends AssociationFormat {
 			if (duration == null)
 				throw new ParseException(getErrorMessage(string), pos.getIndex());
 		}
-		return Dependency.getInstance(	parameters.isLeftAssociation() ? (HasDependencies)found : parameters.getAssociationObject(),
+		Dependency parsed = Dependency.getInstance(	parameters.isLeftAssociation() ? (HasDependencies)found : parameters.getAssociationObject(),
 										parameters.isLeftAssociation() ? parameters.getAssociationObject() : (HasDependencies)found,
 									  	type.intValue(),
 										duration.getEncodedMillis());
-		
+		parsed(parsed, durationPart);
+		return parsed;
 	}
+	// Observe the original suffix before AssociationList coalesces duplicate endpoints.
+	void parsed(Dependency dependency, String suffix) { }
+
+	static DependencyFormat observing(AssociationFormatParameters parameters,
+			java.util.function.BiConsumer<Dependency, String> receipt) {
+		return new DependencyFormat(parameters) {
+			private static final long serialVersionUID = 1L;
+			@Override void parsed(Dependency dependency, String suffix) { receipt.accept(dependency, suffix); }
+		};
+	}
+
+	static String lagText(long lag, Object owner) {
+		return Duration.isZero(lag) ? "" : ((DurationFormat) DurationFormat.getSignedInstance())
+			.format(new Duration(lag), new StringBuffer(), new FieldPosition(0), durationDefaults(owner)).toString();
+	}
+
 	public Object parseObject(String string, ParsePosition pos) {
 		try {
 			return doParse(string, pos);
@@ -121,11 +138,7 @@ public class DependencyFormat extends AssociationFormat {
 		if (!DependencyType.isDefault(dependency.getDependencyKind()) || hasLag)
 			details.append(DependencyType.mapValueToString( Integer.valueOf(dependency.getDependencyType())));
 
-		Duration duration = new Duration(dependency.getLag()); // use duration format to format duration
-		if (hasLag) {
-			details.append(((DurationFormat) DurationFormat.getSignedInstance()).format(duration, new StringBuffer(),
-				new FieldPosition(0), durationDefaults(parameters.getThisObject())));
-		}
+		if (hasLag) details.append(lagText(dependency.getLag(), parameters.getThisObject()));
 		if (details.length() != 0) {
 			if (parameters.isEncloseInBrackets())
 				string.append(Settings.LEFT_BRACKET);
