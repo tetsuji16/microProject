@@ -36,6 +36,31 @@ import org.mpxj.ProjectFile;
 
 class MpxResourceConverterTest {
 	@Test
+	void aggregateResourceKeepsExplicitNonWorkingDayOverride() {
+		Project project = project();
+		ProjectFile sourceFile = new ProjectFile();
+		var parent = sourceFile.addCalendar();
+		parent.setName("Parent");
+		var derived = sourceFile.addCalendar();
+		derived.setName("Override");
+		derived.setParent(parent);
+		derived.setWorkingDay(java.time.DayOfWeek.MONDAY, false);
+		var source = sourceFile.addResource();
+		source.setName("Resource with override");
+		source.setCalendar(derived);
+		MpxImportState state = state(project);
+		state.setAggregateSnapshot(true);
+		var parentModel = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		parentModel.setName("Parent");
+		state.registerImportedCalendar(parentModel, parent);
+		Resource target = project.getResourcePool().newResourceInstance();
+		new MpxResourceConverter().from(source, target, state);
+		var result = (com.microproject.model.calendar.WorkingCalendar) target.getWorkCalendar();
+		assertTrue(result != parentModel, "NON_WORKING override must not collapse to parent");
+		assertNotNull(result.getWeekDay(1));
+		assertFalse(result.getWeekDay(1).isWorking());
+	}
+	@Test
 	void literalMspdiAvailabilityPeriodsRoundTripThroughModelMpoAndMspdi() throws Exception {
 		TimeZone originalZone = TimeZone.getDefault();
 		try {

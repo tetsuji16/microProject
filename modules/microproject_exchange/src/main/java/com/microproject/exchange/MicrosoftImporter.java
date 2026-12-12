@@ -93,6 +93,16 @@ public class MicrosoftImporter extends FileImporter {
 	private boolean importTaskWorkSplits = true;
 	private boolean embeddedMpoSnapshot;
 	private MspImporter embeddedSnapshotImporter;
+	private LegacyCcpmAggregatePreview.Snapshot legacyAggregate;
+	private java.util.Map<Long, Long> aggregateOriginalIds = java.util.Map.of();
+
+	void setLegacyAggregate(LegacyCcpmAggregatePreview.Snapshot snapshot) {
+		legacyAggregate = snapshot;
+	}
+
+	void setAggregateSidecar(MpoAggregateAssignments.Data data) {
+		if (data != null) { legacyAggregate = data.snapshot(); aggregateOriginalIds = data.originalIds(); }
+	}
 
 	public void setImportTaskWorkSplits(boolean importTaskWorkSplits) {
 		this.importTaskWorkSplits = importTaskWorkSplits;
@@ -109,6 +119,7 @@ public class MicrosoftImporter extends FileImporter {
 		if (importer != null) {
 			importer.restoreNativeImplicitActuals();
 			importer.restoreNativeFixedMaterialBounds();
+			importer.restoreLegacyAggregates();
 		}
 	}
 
@@ -117,6 +128,7 @@ public class MicrosoftImporter extends FileImporter {
 		importer.setImportTaskWorkSplits(importTaskWorkSplits && !MpoFileImporter.PROJECT_ENTRY.equalsIgnoreCase(fileName));
 		importer.setImportMspdiUnassignedWork(!embeddedMpoSnapshot);
 		importer.setNativeMpoSnapshot(embeddedMpoSnapshot);
+		importer.setLegacyAggregate(legacyAggregate, aggregateOriginalIds);
 		return importer;
 	}
 

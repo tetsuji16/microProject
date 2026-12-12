@@ -423,6 +423,22 @@ public class MPXConverter {
 	}
 
 	static void toMPXAssignment(Assignment assignment, ResourceAssignment mpxAssignment, boolean nativeMpo) {
+		var aggregate = assignment.getImportedAggregateWork();
+		if (aggregate != null) {
+			if (!nativeMpo) throw new IllegalStateException("Cannot export unknown work distribution");
+			DurationDefaults defaults = assignment.getTask().getProject().getDurationDefaults();
+			if (assignment.getStart() != 0L) mpxAssignment.setStart(toMpxDate(assignment.getStart()));
+			if (assignment.getEnd() != 0L) mpxAssignment.setFinish(toMpxDate(assignment.getEnd()));
+			mpxAssignment.setNotes(assignment.getNotes());
+			mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits() * 100D));
+			if (aggregate.actualStart() != null) mpxAssignment.setActualStart(com.microproject.exchange.mpx.converter.MpxDates.fromModelWallTime(aggregate.actualStart()));
+			if (aggregate.actualFinish() != null) mpxAssignment.setActualFinish(com.microproject.exchange.mpx.converter.MpxDates.fromModelWallTime(aggregate.actualFinish()));
+			if (aggregate.work() != null) mpxAssignment.setWork(toMPXDuration(aggregate.work(), defaults));
+			if (aggregate.actualWork() != null) mpxAssignment.setActualWork(toMPXDuration(aggregate.actualWork(), defaults));
+			if (aggregate.remainingWork() != null) mpxAssignment.setRemainingWork(toMPXDuration(aggregate.remainingWork(), defaults));
+			mpxAssignment.setWorkContour(MpxjApi.workContour(8));
+			return;
+		}
 		boolean material = nativeMpo && assignment.getResource().getResourceTypeKind()
 			== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
 		if (material) {

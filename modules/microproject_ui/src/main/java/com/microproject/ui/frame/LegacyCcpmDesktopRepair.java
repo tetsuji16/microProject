@@ -66,8 +66,10 @@ final class LegacyCcpmDesktopRepair {
 					completion.accept(null);
 					return;
 				}
-				if (finishReadOnlyPreview(inspection.archive(),
-						archive -> LegacyCcpmArchiveDialog.show(manager.getFrame(), archive), completion)) return;
+				if (inspection.archive() != null) {
+					completion.accept(original);
+					return;
+				}
 				int option = PopupDialogSupport.showConfirmDialog(manager.getFrame(), text("prompt"),
 					text("title"), JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
 				if (!canPresent(manager)) return;
