@@ -233,6 +233,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	/** Drags from one task bar to another in the Gantt chart, which creates a Finish-to-Start link. */
 	private void link(String fromTask, String toTask, Map<String, Object> result) throws Exception {
 		widenGantt(result);
+		centerGantt(fromTask, toTask);
 		Point source = ganttBarPoint(fromTask);
 		Point target = ganttBarPoint(toTask);
 		activate(onEdt(() -> SwingUtilities.getWindowAncestor(findGantt())));
@@ -283,6 +284,27 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		result.put("dependencyKind", String.valueOf(call(dependency, "getDependencyKind")));
 		result.put("dependencyLag", String.valueOf(call(dependency, "getLag")));
 		result.put("mouseEvents", events);
+	}
+
+	/** Scrolls the chart so both bars sit mid-viewport; a drag near an edge would auto-scroll away from its target. */
+	private void centerGantt(String firstTask, String secondTask) throws Exception {
+		onEdt(() -> {
+			Component gantt = findGantt();
+			javax.swing.JViewport viewport = (javax.swing.JViewport) gantt.getParent();
+			double sum = 0;
+			for (String name : new String[] { firstTask, secondTask }) {
+				Object task = ganttTask(name);
+				if (task == null) throw new IllegalStateException("Gantt has no task " + name);
+				double start = ((Number) call(task, "getStart")).doubleValue();
+				double end = ((Number) call(task, "getEnd")).doubleValue();
+				sum += ((Number) call(call(gantt, "getCoord"), "toX", (start + end) / 2d)).doubleValue();
+			}
+			int target = (int) Math.round(sum / 2d) - viewport.getWidth() / 2;
+			int max = Math.max(0, gantt.getWidth() - viewport.getWidth());
+			viewport.setViewPosition(new Point(Math.max(0, Math.min(max, target)), viewport.getViewPosition().y));
+			return null;
+		});
+		Thread.sleep(400);
 	}
 
 	/** Drags the sheet/chart splitter left so the Gantt viewport is wide enough that drags need no auto-scroll. */
