@@ -45,11 +45,12 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("'InstallLocation'", self.smoke)
         self.assertLess(self.smoke.index("Test-CandidateInstallLocation $cleanupLocation $installed"),
                         self.smoke.index("""Invoke-MsiExec @('/x', $productCode)"""))
-        self.assertIn("Invoke-PackagedLaunch 'msi-installed' $installed", self.smoke)
+        self.assertIn("Invoke-PackagedLaunch $route $installed", self.smoke)
+        self.assertIn("$route = \"msi-installed-$case-$phase\"", self.smoke)
         self.assertIn("Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable", self.smoke)
         self.assertIn("Invoke-PackagedLaunch 'portable-zip' $portable", self.smoke)
         self.assertIn("--launch-only", self.smoke)
-        self.assertIn("editing and save/reopen not tested", self.smoke)
+        self.assertIn("relaunch, reopen) + portable ZIP startup", self.smoke)
 
     def test_process_window_requires_owned_exact_binary_ancestry_and_evidence(self):
         self.assertIn("test-windows-candidate-window-ownership.ps1", self.workflow)
