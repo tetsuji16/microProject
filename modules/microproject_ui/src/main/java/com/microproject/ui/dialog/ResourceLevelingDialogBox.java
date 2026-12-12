@@ -30,8 +30,6 @@ import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -63,6 +61,7 @@ import com.microproject.ui.view.views.CriticalChainGraphPanel;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.PopupDialogSupport;
+import com.microproject.ui.util.ScheduleDateDisplay;
 
 /** Preview-first resource leveling workflow. */
 public final class ResourceLevelingDialogBox extends FlatLafDialog {
@@ -349,12 +348,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		preview();
 	}
 
-	private static final class ChangeTableModel extends AbstractTableModel {
+	static final class ChangeTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
 		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
 			"leveling.leveledStart", "leveling.delay", "common.resource" };
-		private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-			.withZone(ZoneId.systemDefault());
+		private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 		private record Row(String taskName, long oldStart, long projectedStart, long delay, String resource) { }
 		private List<Row> rows = List.of();
 
@@ -403,12 +401,16 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			Row change = rows.get(rowIndex);
 			return switch (columnIndex) {
 				case 0 -> change.taskName();
-				case 1 -> formatter.format(Instant.ofEpochMilli(change.oldStart()));
-				case 2 -> formatter.format(Instant.ofEpochMilli(change.projectedStart()));
+				case 1 -> startText(change.oldStart());
+				case 2 -> startText(change.projectedStart());
 				case 3 -> humanDuration(change.delay());
 				case 4 -> change.resource();
 				default -> "";
 			};
+		}
+
+		static String startText(long start) {
+			return START_FORMAT.format(ScheduleDateDisplay.atProjectClock(start));
 		}
 
 		static String humanDuration(long milliseconds) {

@@ -2141,6 +2141,12 @@ class MpxExportTrackingTest {
 
 		assertThrows(IllegalArgumentException.class,
 			() -> importMspdi(twoDayCustomContourXml(progress, "")), "Custom contours need complete timephased source data");
+		var nativeImporter = new com.microproject.exchange.mpx.MspImporter();
+		nativeImporter.setNativeMpoSnapshot(true);
+		String incompleteNative = twoDayCustomContourXml(progress, "");
+		assertThrows(IllegalArgumentException.class, () -> nativeImporter.importProject(
+			new ByteArrayInputStream(incompleteNative.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+			"xml", (value, label) -> {}), "Native snapshots also require complete custom contours");
 		String nonPrefixRows = "<TimephasedData><Type>1</Type><UID>1</UID><Start>2026-10-12T08:00:00</Start><Finish>2026-10-12T12:00:00</Finish><Unit>2</Unit><Value>PT2H0M0S</Value></TimephasedData>"
 			+ "<TimephasedData><Type>2</Type><UID>2</UID><Start>2026-10-12T13:00:00</Start><Finish>2026-10-12T17:00:00</Finish><Unit>2</Unit><Value>PT2H0M0S</Value></TimephasedData>"
 			+ "<TimephasedData><Type>1</Type><UID>3</UID><Start>2026-10-13T08:00:00</Start><Finish>2026-10-13T17:00:00</Finish><Unit>2</Unit><Value>PT4H0M0S</Value></TimephasedData>";

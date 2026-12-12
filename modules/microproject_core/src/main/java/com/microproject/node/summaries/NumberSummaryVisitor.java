@@ -32,6 +32,7 @@ public abstract class NumberSummaryVisitor extends SummaryVisitor {
 		super();
 	}
 	public void reset() {
+		clearUnknownAggregate();
 		summary = 0;
 	}
 	public Object getSummary() {

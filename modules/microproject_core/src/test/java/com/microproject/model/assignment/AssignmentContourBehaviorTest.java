@@ -24,6 +24,8 @@
 package com.microproject.model.assignment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,6 +96,168 @@ class AssignmentContourBehaviorTest {
 		assertTrue(children.isEmpty());
 	}
 
+	@Test
+	void importedAggregateWorkRollsUpWithoutCreatingWorkIntervals() {
+		NormalTask task = createTask(createProject());
+		Assignment assignment = firstAssignment(task);
+		assertEquals(ResourceImpl.getUnassignedInstance(), assignment.getResource());
+		assertTrue(assignment.isLabor());
+		long work = 72L * 60L * 60L * 1000L;
+		long start = assignment.getStart();
+		long finish = assignment.getEnd();
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(work, work, null, 8));
+
+		assertEquals(work, assignment.getWork(null));
+		assertEquals(work, assignment.getActualWork(null));
+		assertEquals(0L, assignment.getRemainingWork());
+		assertNull(assignment.getImportedAggregateWork().remainingWork());
+		assertEquals(work, task.getWork(null));
+		assertEquals(work, task.getActualWork(null));
+		assertEquals(0L, task.getRemainingWork());
+		assertEquals(start, assignment.getStart());
+		assertEquals(finish, assignment.getEnd());
+		assertEquals(0L, assignment.work(start, finish));
+		assertEquals(0L, assignment.actualWork(start, finish));
+		assertEquals(0L, assignment.remainingWork(start, finish));
+		assertFalse(assignment.contourGeneratorInstance(HasTimeDistributedData.WORK).hasNext());
+		assertFalse(assignment.contourGeneratorInstance(HasTimeDistributedData.ACTUAL_WORK).hasNext());
+		assertFalse(assignment.contourGeneratorInstance(HasTimeDistributedData.REMAINING_WORK).hasNext());
+		assertTrue(assignment.contourGeneratorInstance(HasTimeDistributedData.COST).hasNext());
+		assertFalse(assignment.hasImportedTimephasedWork());
+		assertTrue(assignment.isReadOnly());
+		assertThrows(IllegalStateException.class, () -> assignment.setWork(1L, null));
+		assertThrows(IllegalStateException.class, () -> assignment.setActualWork(1L, null));
+		assertThrows(IllegalStateException.class, () -> assignment.setRemainingWork(1L, null));
+		assertThrows(IllegalStateException.class, () -> assignment.forceUnits(1D));
+		assertEquals(work, assignment.getWork(null));
+		assertEquals(assignment.getImportedAggregateWork(), ((Assignment) assignment.clone()).getImportedAggregateWork());
+	}
+
+	@Test
+	void absentAggregateTotalsAreHiddenInsteadOfShownAsZero() {
+		NormalTask task = createTask(createProject());
+		Assignment assignment = firstAssignment(task);
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(null, null, null, 0));
+		assertTrue(assignment.fieldHideWork(null));
+		assertTrue(assignment.fieldHideActualWork(null));
+		assertTrue(task.fieldHideWork(null));
+		assertTrue(task.fieldHideActualWork(null));
+	}
+	@Test
+	void omittedActualCanBeResolvedWithoutChangingRawAbsence() {
+		NormalTask task = createTask(createProject());
+		Assignment assignment = firstAssignment(task);
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(3_600_000L, null, 3_600_000L, 8));
+		assertFalse(assignment.fieldHideWork(null));
+		assertFalse(assignment.fieldHideActualWork(null));
+		assertFalse(task.fieldHideActualWork(null));
+		assertEquals(0L, assignment.getActualWork(null));
+		assertNull(assignment.getImportedAggregateWork().actualWork());
+		assertFalse(assignment.fieldHideRemainingWork(null));
+	}
+	@Test
+	void unknownAggregateIsHiddenAtTaskProjectResourceAndPeriodLevels() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		ResourceImpl resource = project.getResourcePool().newResourceInstance();
+		Assignment assignment = Assignment.getInstance(task, resource, 1D, 0);
+		task.addAssignment(assignment);
+		resource.addAssignment(assignment);
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(null, null, null, 0));
+		var period = new com.microproject.field.FieldContext();
+		period.setInterval(new com.microproject.model.time.ImmutableInterval(task.getStart(), task.getEnd()));
+		var cumulative = com.microproject.configuration.Configuration.getFieldFromId("Field.cumulativeWork");
+		assertTrue(cumulative.isHidden(task, period));
+		assertTrue(cumulative.isHidden(resource, period));
+		assertTrue(cumulative.isHidden(assignment, period));
+		for (var context : java.util.Arrays.asList(null, period)) {
+			assertTrue(assignment.fieldHideWork(context));
+			assertTrue(assignment.fieldHideActualWork(context));
+			assertTrue(assignment.fieldHideRemainingWork(context));
+			assertTrue(task.fieldHideWork(context));
+			assertTrue(task.fieldHideActualWork(context));
+			assertTrue(task.fieldHideRemainingWork(context));
+			assertTrue(project.fieldHideWork(context));
+			assertTrue(project.fieldHideActualWork(context));
+			assertTrue(project.fieldHideRemainingWork(context));
+			assertTrue(resource.fieldHideWork(context));
+			assertTrue(resource.fieldHideActualWork(context));
+			assertTrue(resource.fieldHideRemainingWork(context));
+			for (String id : java.util.List.of("Field.work", "Field.actualWork", "Field.remainingWork")) {
+				var field = com.microproject.configuration.Configuration.getFieldFromId(id);
+				org.junit.jupiter.api.Assertions.assertNotNull(field);
+				assertTrue(field.isHidden(task, context), id + " task field");
+				assertTrue(field.isHidden(project, context), id + " project field");
+				assertTrue(field.isHidden(resource, context), id + " resource field");
+			}
+		}
+	}
+	@Test
+	void groupedWorkIsBlankWhenAContributingAggregateIsUnknown() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		Assignment assignment = firstAssignment(task);
+		var group = com.microproject.node.NodeFactory.getInstance().createNode(new com.microproject.node.GroupNodeImpl());
+		var child = com.microproject.node.NodeFactory.getInstance().createNode(task);
+		var children = new java.util.ArrayList<com.microproject.node.Node>(java.util.List.of(child));
+		var model = new com.microproject.node.model.WalkersNodeModel() {
+			public java.util.List<?> getChildren(com.microproject.node.Node node) { return node == group ? children : java.util.List.of(); }
+			public com.microproject.node.Node getParent(com.microproject.node.Node node) { return node == child ? group : null; }
+			public com.microproject.node.Node search(Object key) { return key == task ? child : null; }
+			public boolean isSummary(com.microproject.node.Node node) { return node == group; }
+			public com.microproject.document.Document getDocument() { return project; }
+		};
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualWork");
+		org.junit.jupiter.api.Assertions.assertNotNull(field.getValue(group, model, null), "ordinary grouped work remains numeric");
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(3_600_000L, null, null, 8));
+		assertNull(field.getValue(group, model, null), "unknown contributing actual work must not become zero");
+		var sum = new com.microproject.node.summaries.Sum();
+		sum.setField(field);
+		sum.accept(child);
+		assertTrue(sum.hasUnknownAggregate());
+		sum.reset();
+		assertFalse(sum.hasUnknownAggregate(), "direct visitor reset must clear unknown state");
+		var walker = (com.microproject.node.summaries.NodeWalker) field.getSummaryVisitor(field.getSummaryForGroup(), false);
+		walker.setField(field);
+		walker.setNode(group);
+		walker.setNodeModel(model);
+		assertNull(walker.getSummary());
+		walker.reset();
+		NormalTask ordinary = createTask(createProject());
+		children.set(0, com.microproject.node.NodeFactory.getInstance().createNode(ordinary));
+		org.junit.jupiter.api.Assertions.assertNotNull(walker.getSummary(), "reused walker must not retain a prior unknown");
+	}
+	@Test
+	void detachedTaskVisibilityDoesNotRequireProject() {
+		NormalTask task = new NormalTask(null);
+		assertFalse(TimeDistributedFieldVisibility.hasAggregateOwner(task));
+		assertFalse(TimeDistributedFieldVisibility.hasAggregateOwner(new ResourceImpl()));
+		assertFalse(task.fieldHideWork(null));
+		assertFalse(task.fieldHideActualWork(null));
+		assertFalse(task.fieldHideRemainingWork(null));
+	}
+	@Test
+	void inactiveUnknownDoesNotHideActiveWorkAndOrdinaryRemainingVisibilityIsUnchanged() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		ResourceImpl resource = project.getResourcePool().newResourceInstance();
+		Assignment assignment = Assignment.getInstance(task, resource, 1D, 0);
+		task.addAssignment(assignment);
+		resource.addAssignment(assignment);
+		var outside = new com.microproject.field.FieldContext();
+		outside.setInterval(new com.microproject.model.time.ImmutableInterval(task.getEnd() + 1, task.getEnd() + 2));
+		assertFalse(assignment.fieldHideRemainingWork(outside));
+		assertFalse(task.fieldHideRemainingWork(outside));
+		assertFalse(project.fieldHideRemainingWork(outside));
+		assertFalse(resource.fieldHideRemainingWork(outside));
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(null, null, null, 0));
+		assertTrue(project.fieldHideWork(null));
+		assertTrue(resource.fieldHideWork(null));
+		task.setInactiveTask(true);
+		assertFalse(project.fieldHideWork(null), "inactive work is excluded from the project rollup");
+		assertFalse(resource.fieldHideWork(null), "inactive work is excluded from the resource rollup");
+		assertTrue(project.fieldHideActualWork(null), "actual work uses the unfiltered contributor set");
+	}
 	@Test
 	void contourFactoryRejectsUnknownContourTypes() {
 		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,

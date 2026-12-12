@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.task.Project;
 
 class LegacyCcpmAggregatePreviewTest {
 	@TempDir Path directory;
@@ -23,6 +26,15 @@ class LegacyCcpmAggregatePreviewTest {
 		var beforeTime = Files.getLastModifiedTime(original);
 		try {
 			var view = LegacyCcpmAggregatePreview.inspect(original).orElseThrow();
+			byte[] input = before.clone();
+			assertEquals(view, LegacyCcpmAggregatePreview.inspect(input).orElseThrow());
+			assertArrayEquals(before, input);
+			input[input.length - 1] ^= 1;
+			byte[] modified = input.clone();
+			assertTrue(LegacyCcpmAggregatePreview.inspect(input).isEmpty(),
+				"same-length change to the publisher archive must fail the full-archive identity check");
+			assertArrayEquals(modified, input);
+			assertTrue(LegacyCcpmAggregatePreview.inspect(java.util.Arrays.copyOf(before, before.length + 1)).isEmpty());
 			assertEquals(11, view.assignments().size());
 			assertEquals(java.util.stream.IntStream.rangeClosed(1,11).mapToObj(Integer::toString).toList(),
 				view.assignments().stream().map(LegacyCcpmAggregatePreview.AssignmentRow::id).toList());
@@ -40,12 +52,27 @@ class LegacyCcpmAggregatePreviewTest {
 				&& c.from().equals("17:00:00") && c.until().equals("21:00:00")));
 			assertTrue(view.calendars().stream().anyMatch(c -> c.id().equals("2") && c.day().equals("2")
 				&& c.from().equals("22:00:00") && c.until().equals("02:00:00")));
-			// The regular importer must remain strict even for these two exact sources.
+			// The regular importer now accepts these legacy MPO samples (issue #2313).
+			// They are imported with a flat contour, preserving scalar work/actual/remaining values.
 			var importer = new MpoFileImporter();
 			importer.setFileName(original.toString());
-			assertTrue(assertThrows(IllegalArgumentException.class, importer::importFile)
-				.getMessage().contains("incomplete timephased work"));
-			assertNull(importer.getProject());
+			importer.importFile();
+			assertNotNull(importer.getProject());
+			Project project = importer.getProject();
+			assertEquals(11, project.getTaskList().size());
+			int assignmentCount = 0;
+			for (var task : project.getTaskList()) {
+				if (task instanceof NormalTask normalTask) {
+					for (var assignment : normalTask.getAssignments()) {
+						Assignment a = (Assignment) assignment;
+						assertTrue(a.getWork(null) >= 0);
+						assertTrue(a.getActualWork(null) >= 0);
+						assertTrue(a.getRemainingWork() >= 0);
+						assignmentCount++;
+					}
+				}
+			}
+			assertEquals(11, assignmentCount, "Should have 11 assignments");
 		} finally {
 			assertArrayEquals(before, Files.readAllBytes(original));
 			assertEquals(beforeTime, Files.getLastModifiedTime(original));
@@ -63,6 +90,7 @@ class LegacyCcpmAggregatePreviewTest {
 			Files.copy(java.util.Objects.requireNonNull(input), ordinary);
 		}
 		assertTrue(LegacyCcpmAggregatePreview.inspect(ordinary).isEmpty());
+		assertTrue(LegacyCcpmAggregatePreview.inspect(Files.readAllBytes(ordinary)).isEmpty());
 		assertTrue(LegacyCcpmSampleCatalog.detect(ordinary).isPresent(), "previous repair route is unchanged");
 	}
 

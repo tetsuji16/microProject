@@ -691,15 +691,6 @@ public class DependencyService {
 				snapshot(task.getPredecessorList());
 				snapshot(task.getSuccessorList());
 			}
-			List<Association> adjacent = lists.values().stream().flatMap(List::stream).toList();
-			for (Association association : adjacent) {
-				if (association instanceof Dependency dependency) {
-					snapshot(dependency.getPredecessor().getPredecessorList());
-					snapshot(dependency.getPredecessor().getSuccessorList());
-					snapshot(dependency.getSuccessor().getPredecessorList());
-					snapshot(dependency.getSuccessor().getSuccessorList());
-				}
-			}
 			for (Dependency dependency : dependencies) dirtyStates.put(dependency, dependency.isDirty());
 		}
 
@@ -708,23 +699,38 @@ public class DependencyService {
 			lists.put(list, List.copyOf(list));
 		}
 
+		// Only command endpoints can acquire or lose a link. In particular, an unseen
+		// reciprocal list on the next task is not evidence that its edge was just created.
+		private void restoreList(AssociationList list, List<Association> before) {
+			Set<Association> previous = Collections.newSetFromMap(new IdentityHashMap<>());
+			previous.addAll(before);
+			Set<Association> retained = Collections.newSetFromMap(new IdentityHashMap<>());
+			var live = list.listIterator();
+			while (live.hasNext()) {
+				var association = live.next();
+				if (previous.contains(association)) retained.add(association);
+				else if (dirtyStates.containsKey(association)) live.remove();
+			}
+			// Restore missing links in their original slots. An ordered cell edit may
+			// also have permuted retained links. Do not rewrite unrelated associations.
+			live = list.listIterator();
+			for (var association : before) {
+				if (!retained.contains(association)) {
+					if (dirtyStates.containsKey(association)) live.add(association);
+					continue;
+				}
+				while (live.hasNext()) {
+					var current = live.next();
+					if (!previous.contains(current)) continue;
+					if (current != association && dirtyStates.containsKey(current)
+							&& dirtyStates.containsKey(association)) live.set(association);
+					break;
+				}
+			}
+		}
+
 		private void restore() {
-			IdentityHashMap<Association, Boolean> candidates = new IdentityHashMap<>();
-			for (Map.Entry<AssociationList, List<Association>> entry : lists.entrySet()) {
-				for (Association association : entry.getValue()) candidates.put(association, Boolean.TRUE);
-				for (Association association : entry.getKey()) candidates.put(association, Boolean.TRUE);
-			}
-			for (Association association : candidates.keySet()) {
-				if (!(association instanceof Dependency dependency)) continue;
-				AssociationList predecessorList = dependency.getPredecessor().getSuccessorList();
-				AssociationList successorList = dependency.getSuccessor().getPredecessorList();
-				if (!lists.containsKey(predecessorList)) predecessorList.remove(dependency);
-				if (!lists.containsKey(successorList)) successorList.remove(dependency);
-			}
-			for (Map.Entry<AssociationList, List<Association>> entry : lists.entrySet()) {
-				entry.getKey().clear();
-				entry.getKey().addAll(entry.getValue());
-			}
+			lists.forEach(this::restoreList);
 			for (Task task : endpoints) refreshTaskSentinels(task);
 			for (Project project : affectedProjects) {
 				if (project.getSchedulingAlgorithm() != null)

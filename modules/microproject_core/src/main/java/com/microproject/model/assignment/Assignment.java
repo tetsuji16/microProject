@@ -202,7 +202,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public boolean isReadOnly() {
-		return getTask().isReadOnly();
+		return getImportedAggregateWork() != null || getTask().isReadOnly();
 	}
 
 	/** Assignment-specific notes; copied with the assignment detail for undo. */
@@ -231,6 +231,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		Resource resource = getResource();
 		detail = (AssignmentDetail) from.detail.clone();
 		detail.clearImportedTimephasedWork();
+		detail.importedAggregateWork = null;
 	    detail.replaceResourceAndUnits(units,resource);
 
 		if (!compatibleTypes) // don't want to set units if not compatible
@@ -344,12 +345,65 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return contourFacade.getContour(type);
 	}
 
+	/** Imported current work totals whose distribution over time was not recorded. */
+	public record ImportedAggregateWork(Long work, Long actualWork, Long remainingWork, int sourceContourCode,
+			Long actualStart, Long actualFinish) {
+		public ImportedAggregateWork(Long work, Long actualWork, Long remainingWork, int sourceContourCode) {
+			this(work, actualWork, remainingWork, sourceContourCode, null, null);
+		}
+		public ImportedAggregateWork {
+			if ((work != null && work < 0L) || (actualWork != null && actualWork < 0L)
+					|| (remainingWork != null && remainingWork < 0L))
+				throw new IllegalArgumentException("Imported work totals cannot be negative");
+			if (work != null && ((actualWork != null && actualWork > work)
+					|| (remainingWork != null && remainingWork > work)))
+				throw new IllegalArgumentException("Imported actual or remaining work exceeds total work");
+			if (actualWork != null && remainingWork != null) {
+				if (actualWork > Long.MAX_VALUE - remainingWork
+						|| (work != null && actualWork.longValue() != work - remainingWork))
+					throw new IllegalArgumentException("Imported work totals disagree");
+			}
+		}
+
+		public long workMillis() {
+			if (work != null) return work.longValue();
+			return actualWork != null && remainingWork != null ? actualWork + remainingWork : NO_VALUE_LONG;
+		}
+
+		public long actualWorkMillis() {
+			if (actualWork != null) return actualWork.longValue();
+			return work != null && remainingWork != null ? work - remainingWork : NO_VALUE_LONG;
+		}
+
+		public long remainingWorkMillis() {
+			if (remainingWork != null) return remainingWork.longValue();
+			return work != null && actualWork != null ? work - actualWork : NO_VALUE_LONG;
+		}
+	}
+
+	public ImportedAggregateWork getImportedAggregateWork() {
+		return detail.importedAggregateWork;
+	}
+
+	/** Restores saved totals after the assignment's dates and allocation have been loaded. */
+	public void restoreImportedAggregateWork(ImportedAggregateWork aggregateWork) {
+		if (!isLabor() || isBaselineAssignment() || hasImportedTimephasedWork())
+			throw new IllegalStateException("Aggregate-only work requires a current labor assignment without work profiles");
+		AssignmentDetail restored = cloneDetail();
+		restored.importedAggregateWork = java.util.Objects.requireNonNull(aggregateWork, "aggregateWork");
+		if (getProject() != null) getProject().markImportedAggregateWork();
+		if (getResource() instanceof ResourceImpl resource && resource.getGlobalResource() != null) resource.getGlobalResource().markImportedAggregateWork();
+		detail = restored;
+	}
+
 	/**
 	 * Installs separate actual and remaining profiles for imported timephased data.
 	 * The profiles are transient and are preserved by assignment snapshots; native
 	 * MPO persistence writes them through the existing MSPDI timephased rows.
 	 */
 	public void setImportedTimephasedWork(AbstractContour actual, AbstractContour remaining) {
+		if (getImportedAggregateWork() != null)
+			throw new IllegalStateException("Aggregate-only work has no timephased profiles");
 		detail.setImportedTimephasedWork(actual, remaining);
 	}
 
@@ -499,13 +553,19 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		restoreImportedProfilesAfterScheduleEdit(importedProfiles, importedActualWork);
 	}
 
+	private void requireKnownWorkDistribution() {
+		if (getImportedAggregateWork() != null)
+			throw new IllegalStateException("Cannot edit work with an unknown time distribution");
+	}
 	public void setWork(long work, FieldContext context) {
+		requireKnownWorkDistribution();
 		timeFacade.setWork(work, context);
 		clearImportedBaselineValuesForBaselineMutation();
 	}
 
 	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
 	public void setImportedWorkMillis(long workMillis) {
+		requireKnownWorkDistribution();
 		timeFacade.setWorkMillis(workMillis, null);
 		clearImportedBaselineValuesForBaselineMutation();
 	}
@@ -553,6 +613,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public void setActualWork(long actualWork, FieldContext fieldContext) {
+		requireKnownWorkDistribution();
 		timeFacade.setActualWork(actualWork, fieldContext);
 
 	}
@@ -1318,7 +1379,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			long work, long actualWork, double units) {
 		if (!(getTask() instanceof NormalTask task) || getResource() != ResourceImpl.getUnassignedInstance()
 				|| !isLabor() || getWorkContourTypeKind() != ContourTypes.Kind.FLAT
-				|| hasImportedTimephasedWork() || getLevelingSplitState() != null
+				|| getImportedAggregateWork() != null || hasImportedTimephasedWork() || getLevelingSplitState() != null
 				|| getDelay() != 0L || getLevelingDelay() != 0L || detail.getOvertimeWork() != 0L
 				|| getPercentComplete() != 0D || getActualWork(null) != 0L
 				|| start <= 0L || start != getStart() || finish != getEnd()
@@ -1350,7 +1411,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 */
 	public boolean restoreMpoFullRateDefaultWork(long work) {
 		if (!isDefault() || !isLabor() || work <= 0L || getDurationMillis() != work
-				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || hasImportedTimephasedWork()
+				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || getImportedAggregateWork() != null
+				|| hasImportedTimephasedWork()
 				|| getLevelingSplitState() != null || getDelay() != 0L || getLevelingDelay() != 0L
 				|| getPercentComplete() != 0D || getStop() != 0L
 				|| getActualStart() != 0L || getActualDuration() != 0L || getActualWork(null) != 0L
@@ -1369,6 +1431,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public void forceUnits(double units) {
+		requireKnownWorkDistribution();
 		AssignmentDetail importedProfiles = detail.hasImportedTimephasedWork() ? cloneDetail() : null;
 		long importedActualWork = importedProfiles == null ? 0L : getActualWork(null);
 		withImportedProfilesPreserved(() -> newDetail().setUnits(units));
@@ -1486,6 +1549,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long work(long start, long end) {
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		if (aggregate != null)
+			return FieldContext.isScalar(start, end) ? aggregate.workMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
 			return NO_VALUE_LONG;
 //		if (!isLabor()) // Non-labor work is handled elsewhere for this path.
@@ -1511,6 +1577,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long actualWork(long start, long end) {
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		if (aggregate != null)
+			return FieldContext.isScalar(start, end) ? aggregate.actualWorkMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
 			return NO_VALUE_LONG;
 		if (!isLabor())
@@ -1526,6 +1595,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long remainingWork(long start, long end) {
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		if (aggregate != null)
+			return FieldContext.isScalar(start, end) ? aggregate.remainingWorkMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
 			return NO_VALUE_LONG;
 		if (!isLabor())
@@ -1595,13 +1667,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		return isFieldHidden(fieldContext) || aggregate != null && (FieldContext.hasInterval(fieldContext)
+			|| aggregate.work() == null && (aggregate.actualWork() == null || aggregate.remainingWork() == null));
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
-		return fieldHideWork(fieldContext);
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		return isFieldHidden(fieldContext) || aggregate != null && (FieldContext.hasInterval(fieldContext)
+			|| aggregate.actualWork() == null && (aggregate.work() == null || aggregate.remainingWork() == null));
+	}
+	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		return aggregate != null && (isFieldHidden(fieldContext) || FieldContext.hasInterval(fieldContext)
+			|| aggregate.remainingWork() == null && (aggregate.work() == null || aggregate.actualWork() == null));
 	}
 	public boolean fieldHideBaselineCost(int numBaseline, FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
@@ -1897,6 +1978,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return detail.getPercentComplete();
 	}
 	public void setPercentComplete(double percentComplete) {
+		requireKnownWorkDistribution();
 		newDetail().setPercentComplete(percentComplete);
 	}
 	public long getEnd() {
@@ -1907,18 +1989,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		clearImportedBaselineValuesForBaselineMutation();
 	}
 	public long getActualStart() {
-		return detail.getActualStart();
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		return aggregate == null ? detail.getActualStart() : aggregate.actualStart() == null ? 0L : aggregate.actualStart();
 	}
 	public void setActualStart(long actualStart) {
+		requireKnownWorkDistribution();
 		newDetail().setActualStart(actualStart);
 	}
 	public void setRemainingDuration(long remainingDuration) {
 		newDetail().setRemainingDuration(remainingDuration);
 	}
 	public long getActualFinish() {
-		return detail.getActualFinish();
+		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		return aggregate == null ? detail.getActualFinish() : aggregate.actualFinish() == null ? 0L : aggregate.actualFinish();
 	}
 	public void setActualFinish(long actualFinish) {
+		requireKnownWorkDistribution();
 		newDetail().setActualFinish(actualFinish);
 	}
 	public long getResume() {
@@ -2217,11 +2303,13 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
     }
 
     public void setRemainingWork(long remainingWork, FieldContext fieldContext) {
+		requireKnownWorkDistribution();
 		applyRemainingWork(remainingWork, fieldContext, () -> timeFacade.setRemainingWork(remainingWork, fieldContext));
 	}
 
 	/** Applies imported remaining milliseconds on top of the restored actual work. */
 	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
+		requireKnownWorkDistribution();
 		applyRemainingWork(remainingWorkMillis, null,
 			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
 	}
@@ -2294,7 +2382,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		}
 	}
 	public boolean isReadOnlyWork(FieldContext fieldContext) {
-
+		if (getImportedAggregateWork() != null) return true;
 		if (fieldContext == null) {
 			return isMaterial(); //// material resource assignments cannot have their total work modified
 		}
@@ -2307,7 +2395,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
-		return false;
+		return getImportedAggregateWork() != null;
 	}
 	public boolean isReadOnlyRemainingWork(FieldContext fieldContext) {
 		return isReadOnlyWork(fieldContext);

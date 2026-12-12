@@ -615,10 +615,10 @@ public class ProjectMergeService {
 	private record ExternalTaskUpdate(Task localTask, ExternalTaskValues values, Node node) { }
 
 	private record ExternalTaskValues(String name, String notes, String predecessors, long duration,
-		long end, Double percentComplete, boolean normalTask, LocalPredecessors localPredecessors) {
+		Double percentComplete, boolean normalTask, LocalPredecessors localPredecessors) {
 		static ExternalTaskValues capture(Task task, AttachedLocalTasks document) {
 			return new ExternalTaskValues(task.getName(), task.getNotes(), task.getUniqueIdPredecessors(),
-				task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask,
+				task.getDuration(), independentPercentComplete(task), task instanceof NormalTask,
 				document == null ? null : document.predecessors(task));
 		}
 	}
@@ -777,8 +777,10 @@ public class ProjectMergeService {
 		localTask.setNotes(values.notes());
 		if (localTask instanceof NormalTask && values.normalTask()) {
 			NormalTask localNormal = (NormalTask) localTask;
-			durationBatch.apply(localNormal, values.duration());
-			localNormal.setEnd(values.end());
+			// Finish is derived from start, duration and calendar by the batch recalculation.
+			// Writing it through the entry setter would snap it to the default end time.
+			if (values.duration() != localNormal.getDuration())
+				durationBatch.apply(localNormal, values.duration());
 			// A different parent field (such as notes) may legitimately require a refresh.
 			// Do not write rolled-up progress, which can change descendant state past their locks.
 			if (values.percentComplete() != null && !localNormal.isPercentCompleteDerivedFromChildren())

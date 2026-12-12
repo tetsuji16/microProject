@@ -33,8 +33,11 @@ import com.microproject.node.NodeVisitor;
  *
  */
 public abstract class SummaryVisitor implements NodeVisitor {
+	private static final java.util.Set<String> UNKNOWN_WORK_FIELDS = java.util.Set.of("Field.work", "Field.actualWork", "Field.remainingWork",
+		"Field.cumulativeWork", "Field.overallocation", "Field.remainingAvailability");
 	protected Field field;
 	private FieldContext context = null;
+	private boolean unknownAggregate;
 	public SummaryVisitor() {
 	}
 	/*public SummaryVisitor(NodeField field) {
@@ -52,11 +55,19 @@ public abstract class SummaryVisitor implements NodeVisitor {
 	
 	public void accept(Object node) {
 	    Object nodeImpl=((Node)node).getImpl();
+		if (field.getId() != null && UNKNOWN_WORK_FIELDS.contains(field.getId())
+				&& com.microproject.model.assignment.TimeDistributedFieldVisibility.hasAggregateOwner(nodeImpl)
+				&& field.isHidden(nodeImpl, context)) {
+			unknownAggregate = true;
+			return;
+		}
 		Object value = field.getValue(nodeImpl,context);
 		if (value != null)
 			addToSummary(value);
 	}
 	
+	public boolean hasUnknownAggregate() { return unknownAggregate; }
+	protected final void clearUnknownAggregate() { unknownAggregate = false; }
 	public abstract  Object getSummary();
 	
 	public  abstract void addToSummary(Object value); //summary+=((Integer)value).intValue(); for extense

@@ -6,6 +6,7 @@ package com.microproject.application;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.List;
 
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -56,7 +57,18 @@ public final class ProjectPortCoordinator {
 		var invalid = ProjectExportTargetPolicy.validate(formatKey, request);
 		if (invalid.isPresent())
 			return PortResult.failure(invalid.get());
-		return port.exportProject(project, request);
+		ProjectFactory factory = ProjectFactory.getInstance();
+		var reservation = factory.tryReserveSaveTargets(List.of(
+			new com.microproject.model.task.LocalProjectFileAdmission.SaveTarget(project, target.toString())));
+		if (!reservation.acquired()) {
+			factory.warnSaveTargetAdmissionConflict(reservation);
+			return failure("SAVE_TARGET_OPEN", "The export target is open in another project document");
+		}
+		try {
+			return port.exportProject(project, request);
+		} finally {
+			reservation.lease().close();
+		}
 	}
 
 	private ImportPort lookupImport(String key) {
