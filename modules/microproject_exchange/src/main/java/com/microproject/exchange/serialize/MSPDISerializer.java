@@ -364,9 +364,22 @@ public class MSPDISerializer {
 			projectFile.getProjectConfig().setAutoCalendarUniqueID(true);
 			ImportedCalendarService.cleanUp();
 			LinkedHashSet<WorkingCalendar> calendars = collectProjectCalendars(project);
+			java.util.Map<Long, ProjectCalendar> aggregateCalendarIds = new java.util.HashMap<>();
+			java.util.Map<Long, WorkingCalendar> aggregateCalendarSources = new java.util.HashMap<>();
+			boolean aggregateProject = project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null;
 			for (WorkingCalendar workCalendar : calendars) {
-				ProjectCalendar cal = projectFile.addCalendar();
-				MPXConverter.toMpxCalendar(workCalendar, cal);
+				ProjectCalendar cal = aggregateProject && workCalendar.getId() > 0L
+					? aggregateCalendarIds.get(workCalendar.getId()) : null;
+				if (cal == null) {
+					cal = projectFile.addCalendar();
+					MPXConverter.toMpxCalendar(workCalendar, cal);
+					if (aggregateProject && workCalendar.getId() > 0L) {
+						aggregateCalendarIds.put(workCalendar.getId(), cal);
+						aggregateCalendarSources.put(workCalendar.getId(), workCalendar);
+					}
+				} else if (!aggregateCalendarSources.get(workCalendar.getId()).hasSameDefinition(workCalendar)) {
+					throw new IllegalStateException("Conflicting aggregate calendar identities");
+				}
 				ImportedCalendarService.getInstance().addExportedCalendar(cal, workCalendar);
 			}
 			setDefaultCalendar(project, projectHeader);
@@ -407,6 +420,9 @@ public class MSPDISerializer {
 			return calendars;
 		}
 		collectCalendar(project.getWorkCalendar(), calendars, visited);
+		var aggregateCalendars = project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class);
+		if (aggregateCalendars != null) for (WorkingCalendar calendar : aggregateCalendars.calendars())
+			collectCalendar(calendar, calendars, visited);
 		if (project.getResourcePool() != null) {
 			for (com.microproject.model.resource.Resource resource : project.getResourcePool().getResourceList()) {
 				collectCalendar(resource.getWorkCalendar(), calendars, visited);

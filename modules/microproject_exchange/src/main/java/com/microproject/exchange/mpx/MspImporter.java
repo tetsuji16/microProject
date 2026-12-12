@@ -107,6 +107,37 @@ public class MspImporter {
 	protected org.mpxj.Task mpxRootTask=null;
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 	private final List<String> importWarnings = new ArrayList<>();
+	private final java.util.Map<Long, com.microproject.exchange.LegacyCcpmAggregatePreview.AssignmentRow> legacyRows = new java.util.HashMap<>();
+	private java.util.Map<Long, Long> legacyOriginalIds = java.util.Map.of();
+	private final java.util.Map<Long, Assignment> legacyTargets = new java.util.HashMap<>();
+
+	public void setLegacyAggregate(com.microproject.exchange.LegacyCcpmAggregatePreview.Snapshot snapshot, java.util.Map<Long, Long> originalIds) {
+		legacyOriginalIds = originalIds == null ? java.util.Map.of() : java.util.Map.copyOf(originalIds);
+		state.setAggregateSnapshot(snapshot != null);
+		legacyRows.clear();
+		legacyTargets.clear();
+		if (snapshot == null) return;
+		for (var row : snapshot.assignments()) {
+			long id = Long.parseLong(row.id());
+			if (legacyRows.put(id, row) != null) throw new IllegalArgumentException("Duplicate legacy assignment UID");
+		}
+	}
+
+	public void restoreLegacyAggregates() {
+		if (!legacyRows.keySet().equals(legacyTargets.keySet()))
+			throw new IllegalArgumentException("Unconsumed legacy assignment");
+		legacyRows.forEach((id, row) -> {
+			Assignment target = legacyTargets.get(id);
+			target.setUniqueId(legacyOriginalIds.getOrDefault(id, id));
+			target.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(
+				row.work() == null ? null : row.work().toMillis(),
+				row.actual() == null ? null : row.actual().toMillis(),
+				row.remaining() == null ? null : row.remaining().toMillis(),
+				row.contourCode().isEmpty() ? 0 : Integer.parseInt(row.contourCode()),
+				row.actualStart().isEmpty() ? null : com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(java.time.LocalDateTime.parse(row.actualStart())),
+				row.actualFinish().isEmpty() ? null : com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(java.time.LocalDateTime.parse(row.actualFinish()))));
+		});
+	}
 	private final List<ImportedAssignmentScheduleDelays> importedAssignmentScheduleDelays = new ArrayList<>();
 	private boolean importTaskWorkSplits = true;
 	private boolean importMspdiUnassignedWork = true;
@@ -856,12 +887,15 @@ public class MspImporter {
 		for (ProjectCalendar mpxBaseCalendar : mpxProjectFile.getCalendars())
 			addParentsFirst(mpxBaseCalendar, sourceCalendars, visited, ordered);
 		for (ProjectCalendar mpxBaseCalendar : ordered) {
-			WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+			WorkingCalendar calendar = !legacyRows.isEmpty() && !mpxBaseCalendar.isDerived()
+				? WorkingCalendar.getInstance() : WorkingCalendar.getStandardBasedInstance();
 			if (ProjectCalendar.DEFAULT_BASE_CALENDAR_NAME.equals(mpxBaseCalendar.getName())) {
 				state.setMpxStandardBaseCalendar(mpxBaseCalendar);
 				standardBaseCalendar = calendar;
 			}
 			converter.from(mpxBaseCalendar, calendar, state);
+			if (!legacyRows.isEmpty() && !mpxBaseCalendar.isDerived()) project.getOrCreateTransientDocumentState(
+				com.microproject.exchange.LegacyAggregateCalendars.class, com.microproject.exchange.LegacyAggregateCalendars::new).add(calendar);
 			// register into the global calendar service via the import bridge
 			ImportedCalendarService.getInstance().addImportedCalendar(calendar, mpxBaseCalendar);
 			state.mapBaseCalendar(calendar, mpxBaseCalendar);
@@ -1154,7 +1188,8 @@ public class MspImporter {
 	protected void importAssignments(org.mpxj.Task mpxTask, Task task) {
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			boolean unassigned = isUnassignedAssignment(mpxAssignment);
-			if (unassigned && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+			var legacy = mpxAssignment.getUniqueID() == null ? null : legacyRows.get(mpxAssignment.getUniqueID().longValue());
+			if (unassigned && legacy == null && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
 				continue;
 			MpxAssignmentConverter converter = new MpxAssignmentConverter();
 			Assignment assignment;
@@ -1163,14 +1198,24 @@ public class MspImporter {
 				if (assignment == null)
 					throw new IllegalStateException("Task is missing its default assignment before source work import");
 				assignment.setWork(0L, null);
-				converter.from(mpxAssignment, assignment, state, task, 0);
+				if (legacy == null) converter.from(mpxAssignment, assignment, state, task, 0);
+				else converter.fromLegacyAggregate(mpxAssignment, assignment, state, task);
 			} else {
 				assignment = Assignment.getInstance(task, ResourceImpl.getUnassignedInstance(), 0, 0);
-				converter.from(mpxAssignment, assignment, state, task, 0);
+				if (legacy == null) converter.from(mpxAssignment, assignment, state, task, 0);
+				else converter.fromLegacyAggregate(mpxAssignment, assignment, state, task);
 				((NormalTask) task).addAssignment(assignment);
 				assignment.getResource().addAssignment(assignment);
 			}
-			// Attaching a non-default assignment can copy the default assignment's
+			if (legacy != null) {
+				long id = mpxAssignment.getUniqueID().longValue();
+				if (Long.parseLong(legacy.taskId()) != task.getUniqueId()
+						|| (mpxAssignment.getResourceUniqueID() == null
+							? Long.parseLong(legacy.resourceId()) != EnterpriseResource.UNASSIGNED_ID
+							: Long.parseLong(legacy.resourceId()) != mpxAssignment.getResourceUniqueID().longValue())
+						|| legacyTargets.put(id, assignment) != null)
+					throw new IllegalArgumentException("Legacy assignment identity mismatch: row=" + legacy + " modelTask=" + task.getUniqueId() + " sourceResource=" + mpxAssignment.getResourceUniqueID());
+			}			// Attaching a non-default assignment can copy the default assignment's
 			// detail object and erase this imported value.
 			converter.restoreScheduleDelays(mpxAssignment, assignment, state);
 			converter.importBaselines(mpxAssignment, assignment, state);
@@ -1200,6 +1245,7 @@ public class MspImporter {
 		if (!normalTask.isNormal() && !zeroDurationMilestone && !markedMilestone)
 			return;
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
+			if (mpxAssignment.getUniqueID() != null && legacyRows.containsKey(mpxAssignment.getUniqueID().longValue())) return;
 			if (!isUnassignedAssignment(mpxAssignment)
 					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
 				return; // imported source work already shapes the default assignment

@@ -36,21 +36,36 @@ final class MpoExternalMerge {
 			archiveEntries.put(embedded.entryName(), embedded.contents());
 		archiveEntries.putAll(capture.entries());
 		archiveEntries.put(MpoFileImporter.OPERATIONS_ENTRY, operationState.json);
+		byte[] manifest = MpoManifest.manifestFor(projectXml, metadata.documentId(), metadata.uniqueId(),
+					metadata.sharedResourcePoolFile(), embeddedProjects, archiveEntries,
+					metadata.sharedResourcePoolProjectId(), metadata.statusDate()).getBytes(StandardCharsets.UTF_8);
+		checkWriteBudget(archiveEntries.values(), manifest, MpoArchiveBudgetValidator.DEFAULT_BUDGET, MpoFileImporter.MAX_ENTRY_BYTES);
 		MpoArchiveSnapshot snapshot = snapshotForWrite(metadata, projectXml, archiveEntries, embeddedProjects);
 		java.util.List<MpoMergePlan.Operation> writeOperations = archiveEntries.keySet().stream()
 				.map(name -> new MpoMergePlan.Operation(name, MpoMergePlan.Action.KEEP)).toList();
 		validateMergePlan(planFor(snapshot, writeOperations, java.util.List.of()));
 		try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
 			MpoFileImporter.writeMimetypeEntry(zip);
-			MpoFileImporter.writeEntry(zip, MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(projectXml, metadata.documentId(), metadata.uniqueId(),
-					metadata.sharedResourcePoolFile(), embeddedProjects, archiveEntries,
-					metadata.sharedResourcePoolProjectId(), metadata.statusDate()).getBytes(StandardCharsets.UTF_8));
+			MpoFileImporter.writeEntry(zip, MpoFileImporter.MANIFEST_ENTRY, manifest);
 			for (java.util.Map.Entry<String, byte[]> entry : archiveEntries.entrySet()) {
 				if (!MpoFileImporter.MANIFEST_ENTRY.equals(entry.getKey()) && !MpoFileImporter.MIMETYPE_ENTRY.equals(entry.getKey()))
 					MpoFileImporter.writeEntry(zip, entry.getKey(), entry.getValue());
 			}
 		}
 	}
+	/** Validate the exact uncompressed output, including its manifest, before writing the first ZIP byte. */
+	static void checkWriteBudget(java.util.Collection<byte[]> entries, byte[] manifest,
+			MpoArchiveBudgetValidator.Budget budget, int maxEntryBytes) throws IOException {
+		if ((long) entries.size() + 1 > budget.maxEntries()) throw new IOException("MPOF output exceeds entry-count-limit");
+		long total = manifest.length;
+		if (total > maxEntryBytes) throw new IOException("MPOF manifest exceeds entry-size-limit");
+		for (byte[] value : entries) {
+			if (value.length > maxEntryBytes) throw new IOException("MPOF output exceeds entry-size-limit");
+			total += value.length;
+		}
+		if (total > budget.maxDecompressedBytes()) throw new IOException("MPOF output exceeds decompressed-size-limit");
+	}
+
 	static MpoArchiveSnapshot snapshotForWrite(MpoDocumentMetadata metadata, byte[] projectXml,
 			java.util.Map<String, byte[]> archiveEntries, java.util.List<EmbeddedProject> embeddedProjects) {
 		String documentId = metadata.documentId() == null ? "" : metadata.documentId();

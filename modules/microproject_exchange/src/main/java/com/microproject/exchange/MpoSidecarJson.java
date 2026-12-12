@@ -115,7 +115,8 @@ final class MpoSidecarJson {
 		com.microproject.exchange.serialize.MSPDISerializer serializer = new com.microproject.exchange.serialize.MSPDISerializer();
 		try {
 			serializer.saveEmbeddedMpoProjectOrThrow(project, xml);
-			return new SerializedProjectXml(xml.toByteArray(), serializer.exportedAssignmentUniqueIds());
+			var assignmentUids = serializer.exportedAssignmentUniqueIds();
+			return new SerializedProjectXml(MpoAggregateAssignments.normalizeXml(xml.toByteArray(), assignmentUids), assignmentUids);
 		} catch (Exception exception) {
 			if (exception instanceof IOException io) throw io;
 			throw new IOException("Unable to serialize mpo project snapshot", exception);
