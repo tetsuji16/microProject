@@ -355,18 +355,27 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		// The analysis aggregates in a worker, so the chart arrives after the dialog opens.
 		GuiAcceptanceSupport.await(() -> visibleComponentExists(buffer, CriticalChainBufferChartPanel.class),
 			"applied plan must render the buffer view");
+		assertTrue(labelVisible(buffer, UsabilityStrings.text("ccpm.summary.history")));
 		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
 		robot.keyPress(java.awt.event.KeyEvent.VK_Z);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_Z);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> service.findBaseline(project) == null,
 			"Ctrl+Z did not undo the CCPM apply");
+		GuiAcceptanceSupport.await(() -> labelVisible(buffer, UsabilityStrings.text("ccpm.noAppliedPlan")),
+			"Undo must remove the applied summary");
+		assertTrue(findButton(buffer, UsabilityStrings.text("ccpm.configure")).isShowing());
+		assertFalse(visibleComponentExists(buffer, CriticalChainBufferChartPanel.class));
 		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
 		robot.keyPress(java.awt.event.KeyEvent.VK_Y);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_Y);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> service.findBaseline(project) != null,
 			"Ctrl+Y did not restore the CCPM apply");
+		GuiAcceptanceSupport.await(() -> labelVisible(buffer, UsabilityStrings.text("ccpm.summary.recorded")),
+			"Redo must not reuse a previous analysis or create an observation");
+		assertFalse(labelVisible(buffer, UsabilityStrings.text("ccpm.summary.history")));
+		assertTrue(findButton(buffer, "CSV").isShowing());
 		SwingUtilities.invokeAndWait(buffer::dispose);
 		observer.close();
 		observer = null;
