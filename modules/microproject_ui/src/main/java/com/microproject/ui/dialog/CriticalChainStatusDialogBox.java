@@ -44,12 +44,14 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private static final long serialVersionUID = 1L;
 	public static final String EMBEDDED_DIALOG_PROPERTY = "microProject.criticalChainDialog";
 	private final Project project;
-	private final JPanel analysisContent = new JPanel(new BorderLayout());
+	private final CriticalChainStatusContent analysisContent = new CriticalChainStatusContent();
 	private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 	private final Frame owner;
 	private final Surface surface;
 	private CriticalChainBufferChartPanel bufferChart;
 	private JButton retractObservation;
+	private JButton configureButton;
+	private final JButton close;
 	private final JLabel feedback = new JLabel(" ");
 	private boolean settingsOpening;
 	private final boolean embeddedNetwork;
@@ -79,27 +81,16 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		boolean configured = hasAppliedPlan(service, project);
 		add(analysisContent, BorderLayout.CENTER);
 		if (!embeddedNetwork) {
-			analysisContent.add(new JLabel(UsabilityStrings.text(configured ? "ccpm.loading" : "ccpm.noAppliedPlan")),
-				BorderLayout.CENTER);
-			if (configured) loadAnalysis(service, project, surface, analysisContent);
+			long request = analysisContent.begin(configured);
+			if (configured) loadAnalysis(service, request);
 		}
 
-		JButton close = createCloseButton();
+		close = createCloseButton();
 		getRootPane().setDefaultButton(close);
-		if (!configured && !embeddedNetwork)
-			buttons.add(createConfigureButton(owner, project, surface));
-		if (configured && !embeddedNetwork) {
-			addExportButtons();
-			if (surface == Surface.BUFFER_STATUS && project != null && !project.isReadOnly()) {
-				retractObservation = new JButton(UsabilityStrings.text("ccpm.retractObservation"));
-				retractObservation.setActionCommand(MenuActionConstants.ACTION_CCPM_BUFFER_OBSERVATION_RETRACT);
-				retractObservation.setToolTipText(UsabilityStrings.text("ccpm.retractObservationTooltip"));
-				retractObservation.setEnabled(false);
-				retractObservation.addActionListener(event -> retractSelectedObservation());
-				buttons.add(retractObservation);
-			}
+		if (!embeddedNetwork) {
+			setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+			refreshButtons(configured);
 		}
-		buttons.add(close);
 		JPanel south = new JPanel(new BorderLayout());
 		south.add(feedback, BorderLayout.CENTER);
 		south.add(buttons, BorderLayout.EAST);
@@ -128,6 +119,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	public void closeEmbeddedNetwork() {
 		embeddedNetworkClosed = true;
+		analysisContent.cancelPending();
 		if (analysisWorker != null) analysisWorker.cancel(true);
 	}
 
@@ -147,20 +139,31 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (analysisWorker != null) analysisWorker.cancel(true);
 		CriticalChainService service = new CriticalChainService();
 		boolean configured = hasAppliedPlan(service, project);
-		analysisContent.removeAll();
-		analysisContent.add(new JLabel(UsabilityStrings.text(configured ? "ccpm.loading" : "ccpm.noAppliedPlan")), BorderLayout.CENTER);
-		analysisContent.revalidate();
-		analysisContent.repaint();
+		long request = analysisContent.begin(configured);
+		refreshButtons(configured);
+		if (configured) loadAnalysis(service, request);
+	}
+
+	private void refreshButtons(boolean configured) {
 		buttons.removeAll();
-		if (configured) {
-			addExportButtons();
+		retractObservation = null;
+		if (!configured) {
+			if (configureButton == null) configureButton = createConfigureButton(owner, project, surface);
+			buttons.add(configureButton);
 		} else {
-			buttons.add(createConfigureButton(owner, project, surface));
+			addExportButtons();
+			if (surface == Surface.BUFFER_STATUS && project != null && !project.isReadOnly()) {
+				retractObservation = new JButton(UsabilityStrings.text("ccpm.retractObservation"));
+				retractObservation.setActionCommand(MenuActionConstants.ACTION_CCPM_BUFFER_OBSERVATION_RETRACT);
+				retractObservation.setToolTipText(UsabilityStrings.text("ccpm.retractObservationTooltip"));
+				retractObservation.setEnabled(false);
+				retractObservation.addActionListener(event -> retractSelectedObservation());
+				buttons.add(retractObservation);
+			}
 		}
-		buttons.add(createCloseButton());
+		buttons.add(close);
 		buttons.revalidate();
 		buttons.repaint();
-		if (configured) loadAnalysis(service, project, surface, analysisContent);
 	}
 
 	private void addExportButtons() {
@@ -200,20 +203,34 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		input.put(KeyStroke.getKeyStroke(KeyEvent.VK_Y, InputEvent.CTRL_DOWN_MASK), "ccpm-redo");
 		actions.put("ccpm-undo", new javax.swing.AbstractAction() {
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) {
-				if (project != null && project.getUndoController().canUndo()) {
-					project.getUndoController().undo();
-					if (bufferChart != null) bufferChart.reloadHistory();
-				}
+				replay(true);
 			}
 		});
 		actions.put("ccpm-redo", new javax.swing.AbstractAction() {
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) {
-				if (project != null && project.getUndoController().canRedo()) {
-					project.getUndoController().redo();
-					if (bufferChart != null) bufferChart.reloadHistory();
-				}
+				replay(false);
 			}
 		});
+	}
+
+	private void replay(boolean undo) {
+		if (project == null) return;
+		var controller = project.getUndoController();
+		if (undo ? !controller.canUndo() : !controller.canRedo()) return;
+		long revision = project.getMutationState().revision();
+		if (undo) controller.undo();
+		else controller.redo();
+		if (revision == project.getMutationState().revision()) return;
+
+		// History can include a schedule or plan edit. Do not replay an old measurement
+		// or record a new observation merely because a history step was restored.
+		boolean configured = hasAppliedPlan(new CriticalChainService(), project);
+		long request = analysisContent.begin(configured);
+		if (analysisWorker != null) analysisWorker.cancel(true);
+		refreshButtons(configured);
+		feedback.setText(" ");
+		if (!configured) bufferChart = null;
+		else showHistoryOrMessage(request, "ccpm.analysisStale");
 	}
 
 	private void openSettingsAndReturn(Frame owner, Project project, Surface surface) {
@@ -237,51 +254,88 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	}
 
 	@Override public void dispose() {
+		analysisContent.cancelPending();
 		if (analysisWorker != null) analysisWorker.cancel(true);
 		super.dispose();
 	}
 
-	private void loadAnalysis(CriticalChainService service, Project project, Surface surface, JPanel content) {
+	private boolean acceptsAnalysis(long request) {
+		return analysisContent.current(request) && (embeddedNetwork ? !embeddedNetworkClosed : isDisplayable());
+	}
+
+	private void loadAnalysis(CriticalChainService service, long request) {
 		// Capture and the remaining model operations stay on the EDT. Only the
 		// immutable resource interval sweep and buffer aggregation run in the worker.
 		SwingUtilities.invokeLater(() -> {
-			if ((embeddedNetwork && embeddedNetworkClosed) || (!embeddedNetwork && !isDisplayable())) return;
+			if (!acceptsAnalysis(request)) return;
 			try {
 				CriticalChainService.PendingAnalysis pending = service.prepareAnalysis(project);
-				if (pending == null) { showAnalysisMessage(content, "ccpm.noAppliedPlan"); return; }
+				if (!acceptsAnalysis(request)) return;
+				if (pending == null) {
+					if (hasAppliedPlan(service, project)) showHistoryOrMessage(request, "ccpm.summary.unavailable");
+					else analysisContent.message(request, "ccpm.noAppliedPlan");
+					return;
+				}
 				CriticalChainService.ResourceWork work = pending.work();
 				analysisWorker = new javax.swing.SwingWorker<>() {
 					@Override protected CriticalChainService.ResourceWorkResult doInBackground() { return work.compute(); }
 					@Override protected void done() {
-						if ((embeddedNetwork && embeddedNetworkClosed) || (!embeddedNetwork && !isDisplayable()) || isCancelled()) return;
+						if (!acceptsAnalysis(request) || isCancelled()) return;
 						try {
 							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, get());
-							if (analysis == null) { showAnalysisMessage(content, "ccpm.analysisStale"); return; }
-							content.removeAll();
+							if (!acceptsAnalysis(request)) return;
+							if (analysis == null) { analysisContent.message(request, "ccpm.analysisStale"); return; }
+							if (analysis.projectBuffer() == null || !isMeasured(service.findBaseline(project), service.findSettings(project))) {
+								showHistoryOrMessage(request, "ccpm.summary.unavailable");
+								return;
+							}
+							JComponent chart;
 							if (surface == Surface.NETWORK) {
 								CriticalChainGraphPanel graph = new CriticalChainGraphPanel(project);
 								graph.setAnalysis(analysis);
-								content.add(new JScrollPane(graph), BorderLayout.CENTER);
+								chart = new JScrollPane(graph);
 							} else {
-								bufferChart = new CriticalChainBufferChartPanel(project);
-								bufferChart.setSelectionListener(ignored -> updateRetractionEnabled());
-								bufferChart.setAnalysis(analysis, true);
-								content.add(bufferChart, BorderLayout.CENTER);
-								updateRetractionEnabled();
+								chart = bufferView(analysis);
 							}
-							content.revalidate(); content.repaint();
+							analysisContent.display(request, surface, analysis, chart);
 						} catch (Exception failure) {
-							showAnalysisMessage(content, duplicateTaskIdentityFailure(failure)
+							analysisContent.message(request, duplicateTaskIdentityFailure(failure)
 								? "ccpm.duplicateTaskId" : "ccpm.analysisFailed");
 						}
 					}
 				};
 				analysisWorker.execute();
 			} catch (Exception failure) {
-				showAnalysisMessage(content, duplicateTaskIdentityFailure(failure)
+				analysisContent.message(request, duplicateTaskIdentityFailure(failure)
 					? "ccpm.duplicateTaskId" : "ccpm.analysisFailed");
 			}
 		});
+	}
+
+	private void showHistoryOrMessage(long request, String key) {
+		if (!acceptsAnalysis(request)) return;
+		if (surface == Surface.NETWORK) {
+			analysisContent.message(request, key);
+		} else {
+			analysisContent.display(request, surface, null, bufferView(null));
+		}
+	}
+
+	private CriticalChainBufferChartPanel bufferView(CriticalChainService.Analysis measurement) {
+		if (bufferChart == null) {
+			bufferChart = new CriticalChainBufferChartPanel(project);
+			bufferChart.setSelectionListener(ignored -> updateRetractionEnabled());
+		}
+		if (measurement == null) bufferChart.showRecordedHistory();
+		else bufferChart.setAnalysis(measurement, true);
+		updateRetractionEnabled();
+		return bufferChart;
+	}
+
+	// A different buffer policy yields a recommendation, not measured consumption.
+	static boolean isMeasured(CriticalChainService.Baseline baseline, CriticalChainService.Settings settings) {
+		return baseline != null && baseline.projectFinishMillis() > 0 && settings != null && settings.isEnabled()
+			&& Double.compare(baseline.bufferFraction(), settings.getBufferFraction()) == 0;
 	}
 
 	private static boolean duplicateTaskIdentityFailure(Throwable failure) {
@@ -289,12 +343,6 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			if (cause instanceof CriticalChainService.DuplicateTaskIdentityException) return true;
 		}
 		return false;
-	}
-
-	private static void showAnalysisMessage(JPanel content, String key) {
-		content.removeAll();
-		content.add(new JLabel(UsabilityStrings.text(key)), BorderLayout.CENTER);
-		content.revalidate(); content.repaint();
 	}
 
 	private void updateRetractionEnabled() {

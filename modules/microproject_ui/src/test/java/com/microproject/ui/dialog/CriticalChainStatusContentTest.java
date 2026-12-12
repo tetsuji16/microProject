@@ -1,0 +1,243 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.ui.dialog;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.BorderLayout;
+import java.text.MessageFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.ResourceBundle;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.Test;
+
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
+import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.schedule.ccpm.CriticalChainService.Analysis;
+import com.microproject.schedule.ccpm.CriticalChainService.Buffer;
+import com.microproject.schedule.ccpm.CriticalChainService.BufferStatus;
+import com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface;
+import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
+import com.microproject.undo.DataFactoryUndoController;
+
+class CriticalChainStatusContentTest {
+	private static Analysis analysis(Buffer buffer) {
+		// The recommendation deliberately differs from the applied buffer.
+		return new Analysis(null, List.of(1L, 3L), 86_400_000L, Map.of(), buffer, Map.of(), Map.of(), List.of());
+	}
+
+	private static JComponent part(CriticalChainStatusContent pane, String position) {
+		return (JComponent)((BorderLayout)pane.getLayout()).getLayoutComponent(position);
+	}
+
+	private static String line(JComponent heading, int index) {
+		return ((JLabel)heading.getComponent(index)).getText();
+	}
+
+	@Test
+	void newerRefreshAndCloseInvalidateBothOldSuccessAndFailure() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var pane = new CriticalChainStatusContent();
+			long old = pane.begin(true);
+			assertEquals(UsabilityStrings.text("ccpm.loading"), line(pane, 0));
+			long current = pane.begin(true);
+			assertFalse(pane.current(old));
+			var view = new JPanel();
+			var result = analysis(new Buffer(90_000L, 30_000L, 60_000L, 1.0 / 3, BufferStatus.GREEN));
+			pane.display(current, Surface.NETWORK, result, view);
+			pane.message(old, "ccpm.analysisFailed");
+			pane.display(old, Surface.BUFFER_STATUS, result, new JPanel());
+			assertSame(view, part(pane, BorderLayout.CENTER));
+			for (String key : List.of("ccpm.analysisStale", "ccpm.analysisFailed", "ccpm.duplicateTaskId")) {
+				long next = pane.begin(true);
+				assertNull(part(pane, BorderLayout.NORTH));
+				pane.message(next, key);
+				assertEquals(1, pane.getComponentCount());
+				assertEquals(UsabilityStrings.text(key), line(pane, 0));
+			}
+			long last = pane.begin(true);
+			pane.cancelPending();
+			pane.display(last, Surface.NETWORK, result, view);
+			assertNull(part(pane, BorderLayout.NORTH));
+			pane.begin(false);
+			pane.message(last, "ccpm.analysisFailed");
+			assertEquals(UsabilityStrings.text("ccpm.noAppliedPlan"), line(pane, 0));
+		});
+	}
+
+	@Test
+	void sameMeasuredValuesHaveDistinctAccessibleGuidanceOnEachSurface() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var pane = new CriticalChainStatusContent();
+			var result = analysis(new Buffer(3_660_000L, 3_658_750L, 1_250L, .99966, BufferStatus.RED));
+			for (Surface surface : Surface.values()) {
+				var view = new JPanel();
+				pane.display(pane.begin(true), surface, result, view);
+				var heading = part(pane, BorderLayout.NORTH);
+				boolean network = surface == Surface.NETWORK;
+				String title = UsabilityStrings.text(network ? "ccpm.summary.network" : "ccpm.summary.monitor");
+				String hint = UsabilityStrings.text(network ? "ccpm.summary.explore" : "ccpm.summary.history");
+				assertEquals(MessageFormat.format(title, 2), line(heading, 0));
+				assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.summary.buffer"),
+					MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25),
+					"1" + UsabilityStrings.text("ccpm.summary.hour") + " 1" + UsabilityStrings.text("ccpm.summary.minute")),
+					line(heading, 1));
+				assertEquals(hint, line(heading, 2));
+				assertEquals(UsabilityStrings.text("ccpm.summary.title"), heading.getAccessibleContext().getAccessibleName());
+				String help = UsabilityStrings.text(network ? "ccpm.summary.exploreHelp" : "ccpm.summary.historyHelp");
+				assertEquals(help, heading.getAccessibleContext().getAccessibleDescription());
+				assertEquals(help, ((JLabel)heading.getComponent(2)).getToolTipText());
+				assertTrue(heading.getMinimumSize().width <= 40, "labels must not force a wide dock");
+				assertSame(view, part(pane, BorderLayout.CENTER));
+			}
+		});
+	}
+
+	@Test
+	void zeroIsNotAMissingMeasurementOrDifferentPolicy() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var pane = new CriticalChainStatusContent();
+			var exhausted = analysis(new Buffer(1, 1, 0, 1, BufferStatus.RED));
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, exhausted, new JPanel());
+			var heading = part(pane, BorderLayout.NORTH);
+			String seconds = UsabilityStrings.text("ccpm.summary.seconds");
+			assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.summary.exhausted"),
+				MessageFormat.format(seconds, 0.001)), line(heading, 1));
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS,
+				analysis(new Buffer(0, 0, 0, 0, BufferStatus.GREEN)), new JPanel());
+			assertEquals(UsabilityStrings.text("ccpm.summary.none"), line(part(pane, BorderLayout.NORTH), 1));
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, null, new JPanel());
+			heading = part(pane, BorderLayout.NORTH);
+			assertEquals(UsabilityStrings.text("ccpm.summary.recorded"), line(heading, 0));
+			assertEquals(UsabilityStrings.text("ccpm.summary.reopen"), line(heading, 1));
+			assertEquals(2, heading.getComponentCount());
+		});
+	}
+
+	@Test
+	void existingChartOwnsObservationAndSelectionNotTheHeading() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("ccpm-summary", undo), undo);
+			project.setReadOnly(true);
+			var result = analysis(new Buffer(60_000L, 0, 60_000L, 0, BufferStatus.GREEN));
+			var chart = new CriticalChainBufferChartPanel(project);
+			chart.setAnalysis(result, true);
+			assertEquals(1, chart.activeObservationCount());
+			var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+			var points = List.copyOf(history.points());
+			var dirty = project.captureDirtyState();
+			var revision = project.getMutationState().revision();
+			var pane = new CriticalChainStatusContent();
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, chart);
+			chart.setSize(600, 320);
+			chart.selectAt(64, 320 - 52); // first observation, zero progress and consumption
+			assertNotNull(chart.selectedPoint());
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, chart);
+			assertEquals(points.getFirst(), chart.selectedPoint());
+			assertEquals(points, history.points());
+			assertSame(history, project.findTransientDocumentState(CriticalChainBufferHistory.class));
+			assertEquals(dirty, project.captureDirtyState());
+			assertEquals(revision, project.getMutationState().revision());
+			assertNull(project.findTransientDocumentState(CriticalChainService.Settings.class));
+			assertFalse(undo.canUndo());
+			assertTrue(project.isReadOnly());
+		});
+	}
+
+	@Test
+	void eachDocumentOwnsItsRefreshEvenWhenTheRequestNumbersMatch() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var first = new CriticalChainStatusContent();
+			var second = new CriticalChainStatusContent();
+			long firstRequest = first.begin(true);
+			second.begin(false);
+			var graph = new JPanel();
+			first.display(firstRequest, Surface.NETWORK,
+				analysis(new Buffer(0, 0, 0, 0, BufferStatus.GREEN)), graph);
+			assertSame(graph, part(first, BorderLayout.CENTER));
+			assertEquals(UsabilityStrings.text("ccpm.noAppliedPlan"), line(second, 0));
+			assertNull(part(second, BorderLayout.NORTH));
+			second.cancelPending();
+			assertTrue(first.current(firstRequest));
+		});
+	}
+
+	@Test
+	void changedBufferPolicyCannotPresentARecommendationAsApplied() {
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(true);
+		settings.setBufferFraction(.5);
+		var baseline = new CriticalChainService.Baseline(1L, 0L, .5, List.of(1L), Map.of(), Map.of());
+		assertTrue(CriticalChainStatusDialogBox.isMeasured(baseline, settings));
+		assertFalse(CriticalChainStatusDialogBox.isMeasured(null, settings));
+		assertFalse(CriticalChainStatusDialogBox.isMeasured(
+			new CriticalChainService.Baseline(0L, 0L, .5, List.of(), Map.of(), Map.of()), settings));
+		settings.setBufferFraction(.25);
+		assertFalse(CriticalChainStatusDialogBox.isMeasured(baseline, settings));
+	}
+
+	@Test
+	void recordedOnlyDoesNotFabricateAZeroPointAndSupportsRetractionUndo() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("ccpm-history", undo), undo);
+			var chart = new CriticalChainBufferChartPanel(project);
+			chart.showRecordedHistory();
+			assertNull(project.findTransientDocumentState(CriticalChainBufferHistory.class));
+			chart.setAnalysis(analysis(new Buffer(60_000L, 30_000L, 30_000L, .5, BufferStatus.AMBER)), true);
+			var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+			var points = history.points();
+			assertEquals(1, points.size());
+			assertEquals(50D, points.getFirst().consumptionPercent());
+			chart.showRecordedHistory();
+			assertEquals(points, history.points());
+			assertEquals(1, chart.activeObservationCount());
+			var commands = new com.microproject.schedule.ccpm.CriticalChainBufferHistoryService();
+			assertTrue(commands.retract(project, points.getFirst().observationId(), "duplicate", "test", "test").changed());
+			chart.reloadHistory();
+			assertEquals(0, chart.activeObservationCount());
+			undo.undo();
+			chart.showRecordedHistory();
+			assertEquals(points, history.points());
+			assertEquals(1, chart.activeObservationCount());
+			undo.redo();
+			chart.showRecordedHistory();
+			assertTrue(history.points().isEmpty());
+			assertEquals(1, history.retractions().size());
+		});
+	}
+
+	@Test
+	void bothLanguagesHaveDedicatedStatusAndGuidance() {
+		String name = "com.microproject.ui.dialog.usability";
+		var en = ResourceBundle.getBundle(name, Locale.ROOT);
+		var ja = ResourceBundle.getBundle(name, Locale.JAPANESE);
+		for (String suffix : List.of("network", "monitor", "title", "buffer", "unavailable",
+				"explore", "history", "hour", "minute", "seconds", "none", "exhausted", "recorded", "reopen",
+				"exploreHelp", "historyHelp")) {
+			String key = "ccpm.summary." + suffix;
+			assertFalse(en.getString(key).isBlank());
+			assertFalse(ja.getString(key).isBlank());
+			assertNotEquals(en.getString(key), ja.getString(key));
+		}
+	}
+}
