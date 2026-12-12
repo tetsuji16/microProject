@@ -332,6 +332,7 @@ class CollaborationConflictTest {
 		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
 		var localFirst = namedTask(target, "Predecessor");
 		var localSecond = namedTask(target, "Successor");
+		var scheduleBefore = RefreshSchedule.of(localSecond);
 		var old = firstPredecessor(localSecond);
 		String firstNotes = localFirst.getNotes();
 		String secondNotes = localSecond.getNotes();
@@ -391,6 +392,7 @@ class CollaborationConflictTest {
 			assertEquals(revision, target.getMutationState().revision());
 			assertEquals(0, publications.get());
 		}
+		assertEquals(scheduleBefore, RefreshSchedule.of(localSecond));
 		assertSame(old, firstPredecessor(localSecond));
 		assertSame(old, localFirst.getSuccessorList().findRight(localSecond));
 		assertEquals(8_100_000L, old.getLag());
@@ -583,6 +585,160 @@ class CollaborationConflictTest {
 		assertFalse(result.hasLoadFailure());
 		assertEquals("A separate change stages this row", local.getNotes());
 		assertEquals(replayed, firstPredecessor(local).getLag());
+	}
+
+	private record RefreshSchedule(long start, long end, long duration, long work, boolean milestone, boolean manual) {
+		static RefreshSchedule of(com.microproject.model.task.Task task) {
+			return new RefreshSchedule(task.getStart(), task.getEnd(), task.getDuration(), ((NormalTask) task).getWork(null),
+				task.isMilestone(), task.isManuallyScheduled());
+		}
+	}
+
+	private File createShortMpo(int minutes, boolean manual, boolean secondRow) throws Exception {
+		Project seed = newProject();
+		seed.setName("Local");
+		seed.setLocal(true);
+		seed.setMaster(true);
+		seed.setDurationDefaults(DurationDefaults.PRODUCT_DEFAULTS);
+		seed.initialize(false, false);
+		seed.setStartDate(java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli());
+		var first = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+		first.setName("Short");
+		first.setDuration(minutes * 60_000L);
+		if (secondRow) {
+			var second = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+			second.setName("Rescheduled");
+			second.setDuration(3_600_000L);
+		}
+		seed.recalculate();
+		if (manual) first.setManualDates(first.getStart(), first.getEnd());
+		File file = tempDir.resolve("short.mpo").toFile();
+		saveNativeMpo(seed, file);
+		return file;
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"0,false", "60,false", "210,true"})
+	void boundMpoNotesPreserveScheduleAlongsideRealDurationChange(int minutes, boolean manual) throws Exception {
+		File file = createShortMpo(minutes, manual, true);
+		Project target = openMpoThroughLocalSession(file);
+		var shortTask = namedTask(target, "Short");
+		var before = RefreshSchedule.of(shortTask);
+		assertEquals(minutes * 60_000L, before.duration());
+		assertEquals(minutes == 0, before.milestone());
+		assertEquals(manual, before.manual());
+		Project publisher = openMpoThroughLocalSession(file);
+		namedTask(publisher, "Short").setNotes("Note only");
+		var changed = (NormalTask) namedTask(publisher, "Rescheduled");
+		changed.setNotes("Also changed duration");
+		changed.setDuration(28_800_000L);
+		publisher.recalculate();
+		saveNativeMpo(publisher, file);
+		Project disk = openMpoThroughLocalSession(file);
+		assertEquals(before, RefreshSchedule.of(namedTask(disk, "Short")));
+		var expected = RefreshSchedule.of(namedTask(disk, "Rescheduled"));
+		assertEquals(28_800_000L, expected.duration());
+		assertNotEquals(expected, RefreshSchedule.of(namedTask(target, "Rescheduled")));
+
+		var id = target.getOpenedFileIdentity();
+		var result = new ProjectMergeService().refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			id, () -> true, () -> id.equals(target.getOpenedFileIdentity()));
+		assertFalse(result.hasLoadFailure());
+		assertEquals(2, result.getUpdatedTaskCount());
+		assertEquals("Note only", shortTask.getNotes());
+		assertEquals("Also changed duration", namedTask(target, "Rescheduled").getNotes());
+		assertEquals(expected, RefreshSchedule.of(namedTask(target, "Rescheduled")));
+		assertEquals(before, RefreshSchedule.of(shortTask));
+		assertFalse(target.needsSaving());
+		target.recalculate();
+		assertEquals(expected, RefreshSchedule.of(namedTask(target, "Rescheduled")));
+		assertEquals(before, RefreshSchedule.of(shortTask));
+		assertFalse(target.needsSaving());
+	}
+
+	@Test
+	void openedMpoNotesPreserveOneHourThroughWatchedRefresh() throws Exception {
+		File file = createShortMpo(60, false, false);
+		String path = file.getAbsolutePath();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = openMpoThroughLocalSession(file);
+		var task = namedTask(target, "Short");
+		var before = RefreshSchedule.of(task);
+		assertEquals(3_600_000L, before.duration());
+		assertEquals(before.start() + 3_600_000L, before.end());
+		assertTrue(task.getPredecessorList().isEmpty());
+		var watcher = CollaborationSession.create(target, path, "observer");
+		assertNotNull(watcher);
+		var id = watcher.getBoundProjectFileIdentity();
+		assertEquals(target.getOpenedFileIdentity(), id);
+		var refreshed = new java.util.concurrent.CompletableFuture<ProjectMergeService.ApplyResult>();
+		watcher.setExternalReloadHandler(new CollaborationSession.ExternalProjectReloadHandler() {
+			@Override public void reload(Project source) {
+				javax.swing.SwingUtilities.invokeLater(() -> {
+					try (var lease = watcher.beginExternalProjectRefresh()) {
+						assertSame(target, source);
+						var result = new ProjectMergeService().refreshOpenedMpo(source, path, lease.getLockedTaskIds(),
+							id, () -> id.equals(OpenProjectFileIdentity.capture(path)),
+							() -> watcher.ownsExternalReloadHandler(this) && target.getCollaborationSession() == watcher
+								&& id.equals(target.getOpenedFileIdentity()));
+						assertFalse(result.hasLoadFailure());
+						watcher.afterExternalProjectRefresh(lease);
+						refreshed.complete(result);
+					} catch (Throwable failure) {
+						refreshed.completeExceptionally(failure);
+					}
+				});
+			}
+		});
+		target.setCollaborationSession(watcher);
+		try {
+			watcher.start();
+			namedTask(publisher, "Short").setNotes("Updated note only");
+			saveNativeMpo(publisher, file);
+			byte[] bytes = Files.readAllBytes(file.toPath());
+			var result = refreshed.get(15, java.util.concurrent.TimeUnit.SECONDS);
+			assertEquals(1, result.getUpdatedTaskCount());
+			assertEquals("Updated note only", task.getNotes());
+			assertEquals(before, RefreshSchedule.of(namedTask(openMpoThroughLocalSession(file), "Short")));
+			assertEquals(before, RefreshSchedule.of(task));
+			assertFalse(target.needsSaving());
+			target.recalculate();
+			assertEquals(before, RefreshSchedule.of(task));
+			assertFalse(target.needsSaving());
+			assertArrayEquals(bytes, Files.readAllBytes(file.toPath()));
+		} finally {
+			watcher.stop();
+			target.setCollaborationSession(null);
+		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {120, 0, 480})
+	void boundMpoDurationChangeMatchesTheReopenedFile(int minutes) throws Exception {
+		File file = createShortMpo(60, false, false);
+		Project target = openMpoThroughLocalSession(file);
+		var task = namedTask(target, "Short");
+		var before = RefreshSchedule.of(task);
+		assertEquals(3_600_000L, before.duration());
+		Project publisher = openMpoThroughLocalSession(file);
+		((NormalTask) namedTask(publisher, "Short")).setDuration(minutes * 60_000L);
+		publisher.recalculate();
+		saveNativeMpo(publisher, file);
+		var expected = RefreshSchedule.of(namedTask(openMpoThroughLocalSession(file), "Short"));
+		assertEquals(minutes * 60_000L, expected.duration());
+		assertEquals(before.start(), expected.start());
+		assertEquals(minutes == 0, expected.milestone());
+
+		var id = target.getOpenedFileIdentity();
+		var result = new ProjectMergeService().refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			id, () -> true, () -> id.equals(target.getOpenedFileIdentity()));
+		assertFalse(result.hasLoadFailure());
+		assertEquals(1, result.getUpdatedTaskCount());
+		assertEquals(expected, RefreshSchedule.of(task));
+		assertFalse(target.needsSaving());
+		target.recalculate();
+		assertEquals(expected, RefreshSchedule.of(task));
+		assertFalse(target.needsSaving());
 	}
 
 	private static Project openMpoThroughLocalSession(File file) throws Exception {
