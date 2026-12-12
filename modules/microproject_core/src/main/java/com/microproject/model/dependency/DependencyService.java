@@ -71,6 +71,13 @@ public class DependencyService {
 
 	public Dependency newDependency(Object predecessor, Object successor, DependencyType.Kind dependencyType,
 			long lead, Object eventSource, Project undoProject) throws InvalidAssociationException {
+		return newDependency(predecessor, successor, dependencyType, lead, eventSource, undoProject, null);
+	}
+
+	/** A caller with a live multi-document binding may attach its own prepared history receipt. */
+	public Dependency newDependency(Object predecessor, Object successor, DependencyType.Kind dependencyType,
+			long lead, Object eventSource, Project undoProject,
+			java.util.function.Function<Dependency, EditSupport.PreparedReplay> prepared) throws InvalidAssociationException {
 		java.util.Objects.requireNonNull(dependencyType, "dependencyType");
 		validateExplicitLinkEndpoints(predecessor, successor);
 		Task predecessorTask = (Task)predecessor;
@@ -80,9 +87,9 @@ public class DependencyService {
 				dependencyType, lead);
 		DependencyGraphSnapshot snapshot = new DependencyGraphSnapshot(List.of(dependency), List.of(predecessorTask, successorTask));
 		runDependencyMutation(List.of(predecessorTask, successorTask), eventSource, (context, mutationSource) -> {
-			return restoringOnFailure(snapshot, () -> {
+			return changeCreation(snapshot, dependency, prepared != null, null, () -> {
 				dependency.testValid(false); // throws if exception
-				connectInternal(dependency, mutationSource, undoProject, context);
+				connectInternal(dependency, mutationSource, undoProject, context, prepared);
 				dependency.setDirty(true);
 				return true;
 			});
@@ -271,8 +278,57 @@ public class DependencyService {
 		return connectInternal(dependency, eventSource, null, context);
 	}
 
+	/** Reuse the exact edge. A failed receipt rolls the graph back inside both model commands. */
+	public void replayCreation(Dependency edge, boolean undo, EditSupport.PreparedReplay edit, Runnable receipt) {
+		var tasks = List.of((Task) edge.getPredecessor(), (Task) edge.getSuccessor());
+		var snapshot = new DependencyGraphSnapshot(List.of(edge), tasks);
+		runDependencyMutation(tasks, edit, (context, source) -> changeCreation(snapshot, edge, true, receipt, () -> {
+			boolean applied = undo ? removeInternal(edge, source, false, context) : connectInternal(edge, source, context);
+			if (!applied) throw new IllegalStateException("Dependency creation history changed");
+			return true;
+		}), true);
+	}
+
+	/** Only prepared cross-document creation has two live save owners. The ordinary edge
+	 * dirties the predecessor; the successor stores its PredecessorLink in the MPO. */
+	private static <E extends Exception> boolean changeCreation(DependencyGraphSnapshot snapshot,
+			Dependency edge, boolean prepared, Runnable receipt, RollbackableMutation<Boolean, E> write) throws E {
+		if (!prepared) return restoringOnFailure(snapshot, write);
+		var first = ((Task) edge.getPredecessor()).getProject();
+		var second = ((Task) edge.getSuccessor()).getProject();
+		var firstState = first.captureDirtyState();
+		var secondState = second.captureDirtyState();
+		try {
+			boolean changed = write.apply();
+			if (changed) {
+				if (!second.isGroupDirty()) second.setGroupDirty(true);
+				if (receipt != null) receipt.run();
+			}
+			return changed;
+		} catch (RuntimeException | Error failure) {
+			// A synchronous dirty observer can throw again while the previous flags are being restored.
+			// Restore both owners and preserve the original failure, even if a cleanup callback fails.
+			restoreCreationState(failure, snapshot::restore);
+			restoreCreationState(failure, () -> first.restoreDirtyState(firstState));
+			restoreCreationState(failure, () -> second.restoreDirtyState(secondState));
+			throw failure;
+		}
+	}
+
+	private static void restoreCreationState(Throwable failure, Runnable restore) {
+		try { restore.run(); }
+		catch (RuntimeException | Error cleanup) {
+			if (cleanup != failure) failure.addSuppressed(cleanup);
+		}
+	}
+
 	private boolean connectInternal(Dependency dependency, Object eventSource, Project undoProject,
 			MutationContext context) {
+		return connectInternal(dependency, eventSource, undoProject, context, null);
+	}
+
+	private boolean connectInternal(Dependency dependency, Object eventSource, Project undoProject,
+			MutationContext context, java.util.function.Function<Dependency, EditSupport.PreparedReplay> prepared) {
 		if (dependency.getPredecessor().getSuccessorList().findRight(dependency.getSuccessor()) == dependency
 				&& dependency.getSuccessor().getPredecessorList().findLeft(dependency.getPredecessor()) == dependency)
 			return false;
@@ -287,7 +343,8 @@ public class DependencyService {
 
 		EditSupport undoableEditSupport=undoProject == null ? getEditSupport(dependency) : getEditSupport(undoProject);
 		if (undoableEditSupport!=null&&eventSource!=null&&shouldRecordUndo(eventSource)){
-			undoableEditSupport.postEdit(new DependencyCreationEdit(dependency,eventSource));
+			undoableEditSupport.postEdit(prepared == null
+				? new DependencyCreationEdit(dependency,eventSource) : prepared.apply(dependency));
 		}
 		return true;
 	}

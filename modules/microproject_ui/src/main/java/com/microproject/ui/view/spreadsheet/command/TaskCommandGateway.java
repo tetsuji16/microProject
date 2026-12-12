@@ -25,6 +25,7 @@ import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.collaboration.CollaborationMetadataStore;
 import com.microproject.configuration.Configuration;
 import com.microproject.collaboration.CollaborationSession;
+import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
 
 import com.microproject.ui.view.collaboration.CollaborationHelper;
@@ -289,6 +290,9 @@ public final class TaskCommandGateway {
 	private static Dependency createCrossDocumentDependency(CrossDocumentPair pair,
 			DependencyType.Kind type, long lag, Object source) throws InvalidAssociationException {
 		Task from = pair.predecessor.task(), to = pair.successor.task();
+		var history = pair.initiating.getUndoController();
+		if (history == null || Thread.holdsLock(history) || ProjectMutationState.isCoordinatorHeldByCurrentThread())
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
 		return withCrossDocumentLocks(pair, execute -> {
 			if (pair.isReadOnly())
 				throw new InvalidAssociationException(Messages.getString("Message.dependencyReadOnly"));
@@ -300,8 +304,94 @@ public final class TaskCommandGateway {
 					return existing;
 				throw new InvalidAssociationException(Messages.getString("Message.dependencyAlreadyExistsForEdit"));
 			}
-			return execute ? DependencyService.getInstance().newDependency(from, to, type, lag, source, pair.initiating) : null;
+			// A prepared receipt cannot be replayed as one child of an ambient edit.
+			if (history != pair.initiating.getUndoController() || history.getDataFactory() != pair.initiating
+					|| !history.getEditSupport().mayStartGuardedCommand() || history.getEditSupport().hasPendingHistory()
+					|| source == null || EditSupport.isUndoEditSource(source))
+				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+			return execute ? DependencyService.getInstance().newDependency(from, to, type, lag, source, pair.initiating,
+				edge -> new CrossDocumentCreationEdit(pair, edge)) : null;
 		}, () -> from.getSuccessorList().findRight(to) != null || to.getPredecessorList().findLeft(from) != null);
+	}
+
+	/** Only native Add uses this receipt. It cannot follow a Close or Save As into another binding. */
+	private static final class CrossDocumentCreationEdit extends AbstractUndoableEdit implements EditSupport.PreparedReplay {
+		private static final long serialVersionUID = 1L;
+		private final transient CrossDocumentPair pair;
+		private final transient DependencyEditTarget target;
+		private final transient DataFactoryUndoController history;
+		private final long fromId;
+		private final long toId;
+		private final long fromProjectId;
+		private final long toProjectId;
+		private transient boolean acknowledging;
+
+		CrossDocumentCreationEdit(CrossDocumentPair pair, Dependency edge) {
+			this.pair = pair;
+			target = DependencyEditTarget.capture(edge);
+			history = pair.initiating.getUndoController();
+			fromId = target.predecessor().getUniqueId();
+			toId = target.successor().getUniqueId();
+			fromProjectId = target.predecessor().getProjectId();
+			toProjectId = target.successor().getProjectId();
+		}
+
+		@Override public String getPresentationName() { return "DependencyCreation"; }
+
+		@Override public void undo() {
+			if (!acknowledging) throw new CannotUndoException();
+			super.undo();
+		}
+
+		@Override public void redo() {
+			if (!acknowledging) throw new CannotRedoException();
+			super.redo();
+		}
+
+		private boolean current(DataFactoryUndoController.CellStep step) throws InvalidAssociationException {
+			var edge = target.edge();
+			var from = target.predecessor();
+			var to = target.successor();
+			var expected = step.undoing() ? edge : null;
+			if (!step.current(history, this) || history != pair.initiating.getUndoController()
+					|| history.getDataFactory() != pair.initiating || !history.getEditSupport().mayStartGuardedCommand()
+					|| pair.isReadOnly() || from.isReadOnly() || to.isReadOnly()
+					|| from.getProject().getSchedulingAlgorithm() == null || to.getProject().getSchedulingAlgorithm() == null
+					|| from.getUniqueId() != fromId || to.getUniqueId() != toId
+					|| from.getProjectId() != fromProjectId || to.getProjectId() != toProjectId
+					|| edge.getPredecessor() != from || edge.getSuccessor() != to || edge.isDisabled()
+					|| edge.getDependencyKind() != target.type() || edge.getLag() != target.lag()
+					|| from.getSuccessorList().findRight(to) != expected
+					|| to.getPredecessorList().findLeft(from) != expected) return false;
+			if (!step.undoing()) edge.testValid(false);
+			return true;
+		}
+
+		@Override public void replay(DataFactoryUndoController.CellStep step) {
+			if (history == null || Thread.holdsLock(history) || ProjectMutationState.isCoordinatorHeldByCurrentThread()) return;
+			boolean[] applied = { false };
+			try {
+				withCrossDocumentLocks(pair, execute -> {
+					synchronized (history) {
+						if (!current(step)) return false;
+						if (!execute) return null;
+						DependencyService.getInstance().replayCreation(target.edge(), step.undoing(), this, () -> {
+							acknowledging = true;
+							try {
+								step.advance();
+								applied[0] = true;
+							} finally {
+								acknowledging = false;
+							}
+						});
+						return true;
+					}
+				}, () -> applied[0]);
+			} catch (InvalidAssociationException denied) {
+				// As with cell replay, leave the original step in place on refusal.
+				if (applied[0]) throw new IllegalStateException("Dependency history was already applied", denied);
+			}
+		}
 	}
 
 	public static boolean applyCrossDocumentDependencyProperties(CrossDocumentDependencyTarget target,
