@@ -7476,7 +7476,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return filterToolBarManager;
 	}
 
-	private volatile boolean initialized=false;
+	private volatile boolean initialized=true;
 	private boolean startupInitializationInProgress;
 	private final Object initializationMonitor=new Object();
 	public void beginInitialization(){

@@ -199,6 +199,175 @@ class TaskTableDependencyCellEditorTest {
 	}
 
 	@Test
+	void predecessorHistoryRestoresExactRawLagsForBothEdgesInOneStep() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				long firstOld = Duration.getInstance(-7.99845, TimeUnit.HOURS, f.project.getDurationDefaults());
+				long secondOld = Duration.getInstance(1.23456, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency first = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, firstOld, f);
+				Dependency second = DependencyService.getInstance().newDependency(f.c, f.b, Kind.SS, secondOld, f);
+				assertTrue(f.b.previewTaskTableDependencyList(f.b.getPredecessors(), true).stream()
+					.anyMatch(value -> ((Dependency) value).getLag() != (value.getLeft() == f.a ? firstOld : secondOld)),
+					"fixture must actually lose precision if history uses the display");
+				f.undo.clear();
+				long beforeRevision = f.project.getMutationState().revision();
+				f.type(f.b, "Field.predecessors", f.a.getId() + "SS-2h;" + f.c.getId() + "FF+3h");
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				long firstNew = Duration.getInstance(-2, TimeUnit.HOURS, f.project.getDurationDefaults());
+				long secondNew = Duration.getInstance(3, TimeUnit.HOURS, f.project.getDurationDefaults());
+				assertEquals(firstNew, first.getLag());
+				assertEquals(secondNew, second.getLag());
+				assertEquals(beforeRevision + 1, f.project.getMutationState().revision());
+				f.undo.undo();
+				assertEquals(firstOld, first.getLag(), "history must restore the original 1.620 seconds hidden by display rounding");
+				assertEquals(secondOld, second.getLag());
+				assertEquals(Kind.FS, first.getDependencyKind());
+				assertEquals(Kind.SS, second.getDependencyKind());
+				assertSame(first, f.edge());
+				assertSame(second, f.c.getSuccessorList().findRight(f.b));
+				assertEquals(beforeRevision + 2, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertEquals(firstNew, first.getLag());
+				assertEquals(secondNew, second.getLag());
+				assertEquals(Kind.SS, first.getDependencyKind());
+				assertEquals(Kind.FF, second.getDependencyKind());
+				assertEquals(beforeRevision + 3, f.project.getMutationState().revision());
+				assertFalse(f.undo.canRedo());
+			}
+		});
+	}
+
+	@Test
+	void successorUndoRedoUsesCommittedRawLagRatherThanReparsingWithCurrentHoursPerDay() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				assertTrue(f.sheet.insertColumn(f.sheet.getFieldArray().size(), Configuration.getFieldFromId("Field.successors")));
+				long originalLag = Duration.getInstance(1, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency edge = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, originalLag, f);
+				long disabledLag = Duration.getInstance(-7.99845, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency disabled = DependencyService.getInstance().newDependency(f.c, f.b, Kind.FF, disabledLag, f);
+				disabled.setDisabled(true);
+				f.undo.clear();
+				long initialRevision = f.project.getMutationState().revision();
+				f.type(f.a, "Field.successors", f.a.getSuccessors());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE, f.outcome.get());
+				assertEquals(initialRevision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+				long committedLag = Duration.getInstance(-1, TimeUnit.DAYS, f.project.getDurationDefaults());
+				f.type(f.a, "Field.successors", f.b.getId() + "SS-1d");
+				assertNull(f.sheet.getLastException());
+				assertEquals(committedLag, edge.getLag());
+				assertEquals(Kind.SS, edge.getDependencyKind());
+				f.undo.undo();
+				assertEquals(originalLag, edge.getLag());
+				assertEquals(Kind.FS, edge.getDependencyKind());
+				f.project.setDurationDefaults(new DurationDefaults(480, 2400, 20, TimeUnit.HOURS, TimeUnit.HOURS));
+				assertTrue(committedLag != Duration.getInstance(-1, TimeUnit.DAYS, f.project.getDurationDefaults()));
+				f.undo.redo();
+				assertSame(edge, f.edge());
+				assertEquals(committedLag, edge.getLag(), "redo restores the raw value that was committed");
+				assertEquals(Kind.SS, edge.getDependencyKind());
+				assertFalse(f.undo.canRedo());
+				assertSame(disabled, f.b.getPredecessorList().findLeft(f.c));
+				assertTrue(disabled.isDisabled());
+				assertEquals(Kind.FF, disabled.getDependencyKind());
+				assertEquals(disabledLag, disabled.getLag());
+			}
+		});
+	}
+
+	@Test
+	void stalePrecisionUndoDoesNotMoveHistoryOrRevisionAndCanBeRetried() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				var service = DependencyService.getInstance();
+				long original = Duration.getInstance(-1, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency edge = service.newDependency(f.a, f.b, Kind.FS, original, f);
+				f.undo.clear();
+				String priorName = f.c.getName();
+				f.type(f.c, "Field.name", "Unrelated earlier step");
+				assertEquals("Unrelated earlier step", f.c.getName());
+				f.type(f.b, "Field.predecessors", f.a.getId() + "SS-7.99845h");
+				assertNull(f.sheet.getLastException());
+				long committed = edge.getLag();
+				long different = Duration.getInstance(-7.99840, TimeUnit.HOURS, f.project.getDurationDefaults());
+				assertTrue(different != committed);
+				String displayed = f.b.getPredecessors();
+				service.setFields(edge, different, Kind.SS, null); // external update without a new Undo entry
+				assertEquals(displayed, f.b.getPredecessors());
+				assertTrue(f.undo.canUndo());
+				prepareCleanReplayBaseline(f);
+				assertRefusedWithoutHistoryMutation(f, f.undo::undo, edge, different, Kind.SS);
+				assertEquals("Unrelated earlier step", f.c.getName(), "must not skip to an older history item");
+				service.setFields(edge, committed, Kind.SS, null);
+				long retriedRevision = f.project.getMutationState().revision();
+				f.undo.undo();
+				assertEquals(original, edge.getLag());
+				assertEquals(Kind.FS, edge.getDependencyKind());
+				assertEquals(retriedRevision + 1, f.project.getMutationState().revision());
+				assertTrue(f.undo.canRedo());
+				f.undo.undo();
+				assertEquals(priorName, f.c.getName());
+				assertEquals(original, edge.getLag());
+			}
+		});
+	}
+
+	@Test
+	void readOnlyRedoDoesNotMoveHistoryOrRevisionAndCanBeRetried() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				long original = Duration.getInstance(-7.99845, TimeUnit.HOURS, f.project.getDurationDefaults());
+				Dependency edge = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, original, f);
+				f.undo.clear();
+				f.type(f.b, "Field.predecessors", f.a.getId() + "SS-2h");
+				assertNull(f.sheet.getLastException());
+				long committed = edge.getLag();
+				f.undo.undo();
+				assertEquals(original, edge.getLag());
+				assertTrue(f.undo.canRedo());
+				prepareCleanReplayBaseline(f);
+				f.project.setReadOnly(true);
+				assertRefusedWithoutHistoryMutation(f, f.undo::redo, edge, original, Kind.FS);
+				f.project.setReadOnly(false);
+				long retriedRevision = f.project.getMutationState().revision();
+				f.undo.redo();
+				assertEquals(committed, edge.getLag());
+				assertEquals(Kind.SS, edge.getDependencyKind());
+				assertEquals(retriedRevision + 1, f.project.getMutationState().revision());
+				assertTrue(f.undo.canUndo());
+			}
+		});
+	}
+
+	private record ReplayState(long revision, Project.DirtyState dirty, java.util.Date modified,
+			boolean undo, boolean redo, String undoName, String redoName) {
+		static ReplayState capture(Fixture f) {
+			return new ReplayState(f.project.getMutationState().revision(), f.project.captureDirtyState(),
+					f.project.getLastModificationDate(), f.undo.canUndo(), f.undo.canRedo(), f.undo.getUndoName(), f.undo.getRedoName());
+		}
+	}
+
+	private static void prepareCleanReplayBaseline(Fixture f) {
+		f.project.markSaved();
+		f.project.setLastModificationDate(new java.util.Date(1_234_567L));
+	}
+
+	private static void assertRefusedWithoutHistoryMutation(Fixture f, Runnable action, Dependency edge,
+			long lag, Kind kind) {
+		ReplayState before = ReplayState.capture(f);
+		RuntimeException failure = null;
+		try { action.run(); } catch (RuntimeException thrown) { failure = thrown; }
+		assertEquals(lag, edge.getLag());
+		assertEquals(kind, edge.getDependencyKind());
+		assertSame(edge, f.edge());
+		assertEquals(before, ReplayState.capture(f), "refusal must preserve history cursor, revision, dirty and modification state");
+		assertNull(failure, "the rejected history step is an ordinary no-op, not an uncaught Swing action error");
+	}
+
+	@Test
 	void staleOpenEditorCannotReplaceAnExactLagThatChangedBehindItsUnchangedDisplay() throws Exception {
 		edt(() -> {
 			try (Fixture f = new Fixture()) {
