@@ -13,6 +13,9 @@ import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.Window;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 
 import javax.swing.AbstractButton;
@@ -36,6 +39,7 @@ import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
+import com.microproject.view.network.PertManualPositions;
 
 /** Network Diagram and Calendar Format tabs: Summary Tasks, Layout Now and calendar Gridlines. */
 class NetworkCalendarRibbonGuiAcceptanceTest {
@@ -67,7 +71,9 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
-		showProject(project());
+		NetworkFixture fixture = networkFixture();
+		Project project = fixture.project();
+		showProject(project);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
@@ -106,10 +112,45 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> network.getDisplayOptions().hasStyles()), "Box Styles did not store a border color");
 		clickCommand(robot, "RibbonNetworkBoxFormat");
 		confirmDialog(robot, dialog -> { });
+		// Pre-existing manual layout from a previous drag or reopening a file.
+		var savedPositions = onEdt(() -> {
+			var state = project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
+			for (int index = 0; index < fixture.tasks().size(); index++) {
+				NormalTask task = fixture.tasks().get(index);
+				org.junit.jupiter.api.Assertions.assertEquals(1L,
+					project.getTasks().stream().filter(candidate -> candidate == task).count(),
+					"the exact fixture task must be attached once: " + task.getName());
+				state.putPosition(task.getUniqueId(), new PertManualPositions.Position(210 + 160 * index, 190));
+			}
+			org.junit.jupiter.api.Assertions.assertEquals(3, state.getPositions().size(),
+				"three distinct fixture tasks must have manually placed boxes");
+			((com.microproject.ui.view.network.Network) network.getViewport().getView()).relayout();
+			project.getUndoController().clear();
+			project.markSaved();
+			return Map.copyOf(state.getPositions());
+		});
 		clickCommand(robot, "RibbonNetworkLayout");
 		confirmDialog(robot, dialog -> ((javax.swing.JSpinner) find(dialog, javax.swing.JSpinner.class).get(0)).setValue(40));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> network.getDisplayOptions().getBoxSpacing() == 40), "the Layout dialog did not set the box spacing");
 
+		onEdt(() -> {
+			org.junit.jupiter.api.Assertions.assertEquals(savedPositions,
+				project.findTransientDocumentState(PertManualPositions.class).getPositions(),
+				"changing display options must not reset previously positioned boxes");
+			org.junit.jupiter.api.Assertions.assertFalse(project.getUndoController().canUndo());
+			org.junit.jupiter.api.Assertions.assertFalse(project.needsSaving());
+			return null;
+		});
+		clickCommand(robot, "RibbonNetworkLayoutNow");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> project.findTransientDocumentState(PertManualPositions.class).isEmpty()),
+			"the explicit Layout Now command must still reset manual boxes");
+		onEdt(() -> {
+			project.getUndoController().undo();
+			org.junit.jupiter.api.Assertions.assertEquals(savedPositions,
+				project.findTransientDocumentState(PertManualPositions.class).getPositions(), "reset is one undoable edit");
+			org.junit.jupiter.api.Assertions.assertFalse(project.getUndoController().canUndo());
+			return null;
+		});
 		click(robot, screenBounds(viewTab));
 		clickCommand(robot, "RibbonCalendarView");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveCalendarDialog() != null), "Calendar view did not open");
@@ -215,17 +256,20 @@ class NetworkCalendarRibbonGuiAcceptanceTest {
 		});
 	}
 
-	private static Project project() throws Exception {
+	private record NetworkFixture(Project project, List<NormalTask> tasks) { }
+
+	private static NetworkFixture networkFixture() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("usage-detail", undo), undo);
 		project.initialize(false, false);
+		List<NormalTask> tasks = new ArrayList<>();
 		for (int index = 0; index < 3; index++) {
+			// createScriptedTask already connects the task and adds it to the project's outlines.
 			NormalTask task = project.createScriptedTask();
 			task.setName("Usage task " + index);
-			project.connectTask(task);
-			project.getTaskOutlines().addToAll(task, null);
+			tasks.add(task);
 		}
-		return project;
+		return new NetworkFixture(project, List.copyOf(tasks));
 	}
 
 	private void clickCommand(Robot robot, String commandId) throws Exception {
