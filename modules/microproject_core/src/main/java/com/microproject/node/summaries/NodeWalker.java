@@ -55,10 +55,11 @@ public abstract class NodeWalker extends SummaryVisitor {
 
 	public Object getSummary() {
 		accept(node);
-		return visitor.getSummary();
+		return visitor.hasUnknownAggregate() ? null : visitor.getSummary();
 	}
 
 	public void reset() {
+		visitor.clearUnknownAggregate();
 		visitor.reset();
 	}
 	

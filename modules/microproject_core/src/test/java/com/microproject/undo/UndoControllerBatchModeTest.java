@@ -23,15 +23,21 @@
  *******************************************************************************/
 package com.microproject.undo;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import javax.swing.undo.AbstractUndoableEdit;
+import javax.swing.undo.UndoableEdit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
 import com.microproject.util.Environment;
 
 class UndoControllerBatchModeTest {
@@ -52,6 +58,40 @@ class UndoControllerBatchModeTest {
 
 		assertThrows(IllegalStateException.class, controller::undo);
 		assertFalse(Environment.isBatchMode());
+	}
+
+	@Test
+	void guardedHistoryCannotPartlyReplayAnUnexpectedMultiEditProjectCommand() {
+		var controller = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("guarded history", controller), controller);
+		try {
+			var calls = new AtomicInteger();
+			class GuardedEdit extends AbstractUndoableEdit implements EditSupport.ReplayPreflight {
+				@Override public boolean permitsReplay(boolean undo) { return true; }
+				@Override public void undo() { super.undo(); calls.incrementAndGet(); }
+			}
+			for (boolean coalesces : new boolean[] { false, true }) {
+				var sibling = new AbstractUndoableEdit() {
+					@Override public boolean addEdit(UndoableEdit other) { return coalesces; }
+					@Override public void undo() { super.undo(); calls.incrementAndGet(); }
+				};
+				project.runModelMutation(markApplied -> {
+					controller.getEditSupport().postEdit(sibling);
+					controller.getEditSupport().postEdit(new GuardedEdit());
+					return true;
+				});
+				long revision = project.getMutationState().revision();
+				assertTrue(controller.canUndo());
+				controller.undo();
+				assertEquals(0, calls.get(), "ordinary sibling must not replay before guard admission");
+				assertEquals(revision, project.getMutationState().revision());
+				assertTrue(controller.canUndo());
+				assertFalse(controller.canRedo());
+				controller.clear();
+			}
+		} finally {
+			project.dispose();
+		}
 	}
 
 	@Test

@@ -57,6 +57,9 @@ public class MpxImportState {
 	protected ResourcePool resourcePool;
 	protected boolean mspdi;
 	private boolean nativeMpoSnapshot;
+	private boolean aggregateSnapshot;
+	public boolean isAggregateSnapshot() { return aggregateSnapshot; }
+	public void setAggregateSnapshot(boolean value) { aggregateSnapshot = value; }
 	protected ProjectFile mpxProjectFile;
 	private final List<Runnable> postScheduleValidations = new ArrayList<>();
 	private Map<Long, RawMspdiAssignmentWork> rawMspdiAssignmentWork = Map.of();
