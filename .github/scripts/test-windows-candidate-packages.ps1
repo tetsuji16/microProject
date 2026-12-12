@@ -85,18 +85,21 @@ function Test-CandidateInstallLocation {
 
 function Invoke-PackagedLaunch {
   param([string] $Route, [string] $PackageRoot, [string] $UiHash, [string] $Workspace, [string] $Evidence,
-        [string] $ProbeJar = '', [string] $ProbeDirectory = '', [string] $LegacyFixture = '')
+        [string] $ProbeJar = '', [string] $ProbeDirectory = '', [scriptblock] $Journey = $null,
+        [string] $ScopeName = '')
   $executable = (Get-Item -LiteralPath (Join-Path $PackageRoot 'microProject.exe')).FullName
   $exeHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
   $uiJar = Join-Path $PackageRoot 'app\microproject_ui.jar'
   $packagedUiHash = (Get-FileHash -LiteralPath $uiJar -Algorithm SHA256).Hash
   if ($packagedUiHash -ne $UiHash) { throw "$Route contains a different UI JAR than the candidate build." }
 
-  $scope = Join-Path $Workspace "$Route-process"
+  # A restart of the same journey reuses its isolated profile directories.
+  $scopeKey = if ($ScopeName) { $ScopeName } else { $Route }
+  $scope = Join-Path $Workspace "$scopeKey-process"
   $local = Join-Path $scope 'local'
   $roaming = Join-Path $scope 'roaming'
   $temp = Join-Path $scope 'tmp'
-  New-Item -ItemType Directory -Path $local, $roaming, $temp | Out-Null
+  New-Item -ItemType Directory -Force -Path $local, $roaming, $temp | Out-Null
   $start = [System.Diagnostics.ProcessStartInfo]::new($executable)
   $start.UseShellExecute = $false
   $start.WorkingDirectory = $PackageRoot
@@ -113,6 +116,7 @@ function Invoke-PackagedLaunch {
 
   $launcher = [System.Diagnostics.Process]::Start($start)
   $windowProcess = $null
+  $journeyError = $null
   $proof = [ordered]@{
     route = $Route
     expectedExecutable = $executable
@@ -152,26 +156,25 @@ function Invoke-PackagedLaunch {
             $proof.windowTitle = $title
             $proof.windowHandle = $handle.ToInt64()
             Write-Host "$($Route): launcher PID $launcherId, verified window PID $($candidate.Id), $executable"
-            if ($ProbeJar) {
-              $proof.legacyFixtureSha256Before = (Get-FileHash -LiteralPath $LegacyFixture -Algorithm SHA256).Hash
+            if ($Journey) {
               try {
-                & (Join-Path $PSScriptRoot 'invoke-legacy-mpo-open.ps1') `
-                  -ProcessId $candidate.Id -WindowHandle $handle -FixturePath $LegacyFixture `
-                  -ExpectedTask 'Predecessor — 8h' -ExpectedDate '2030-06-03' `
-                  -ProbeDirectory $ProbeDirectory -EvidenceDirectory $Evidence
-              } finally {
-                $proof.legacyFixtureSha256After = (Get-FileHash -LiteralPath $LegacyFixture -Algorithm SHA256).Hash
+                & $Journey $candidate $handle
+              } catch {
+                $journeyError = $_
+                throw
               }
-              if ($proof.legacyFixtureSha256Before -cne $proof.legacyFixtureSha256After) {
-                throw 'Opening the legacy MPO modified its source bytes.'
-              }
+              # The journey closed the window itself; the owned process must be gone.
+              $candidate.Refresh()
+              $proof.windowExitedBeforeCleanup = $candidate.HasExited
+              if (-not $candidate.HasExited) { throw "$Route window process was still running after the journey exited the application." }
             }
             $proof.passed = $true
-            return
+            return $proof
           }
         } catch {
           # A direct child can finish while WMI and the window are sampled;
           # never use a departed or reused PID as evidence.
+          if ($null -ne $journeyError) { throw $journeyError }
           if (-not $candidate.HasExited) { throw }
         } finally {
           if (-not [object]::ReferenceEquals($candidate, $windowProcess)) { $candidate.Dispose() }
@@ -260,7 +263,7 @@ if ([int](Invoke-InstallerMember $related 'Count' GetProperty) -ne 0 -or
   portableSha256 = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
   expectedUiJarSha256 = $uiHash
   windowsTimeZone = [TimeZoneInfo]::Local.Id
-  scope = 'MSI install + legacy MPO open and displayed date + portable ZIP startup; editing and save/reopen not tested'
+  scope = 'MSI install + legacy MPO and new-project journeys (sheet edit, Gantt link, CCPM indicator, Save As, exit, relaunch, reopen) + portable ZIP startup; the MSI is the candidate build, not necessarily the distributed bytes'
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'package-provenance.json')
 
 try {
@@ -274,7 +277,45 @@ try {
   }
   [ordered]@{ productCode = $productCode; installedLocation = $registered; productState = 5 } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'msi-registration.json')
-  Invoke-PackagedLaunch 'msi-installed' $installed $uiHash $workspace $evidence $probeJar $probeDirectory $legacyFixture
+  # Case A: the legacy MPO fixture. Case B: a new project from the Welcome dialog.
+  # Each case runs in two separate application processes of the same installed EXE.
+  $journeyScript = Join-Path $PSScriptRoot 'invoke-installed-journey.ps1'
+  $journeyRoot = Join-Path $workspace 'journey-files'
+  New-Item -ItemType Directory -Path $journeyRoot | Out-Null
+  $caseSummary = [ordered]@{}
+  foreach ($case in @('legacy', 'new')) {
+    $savedPath = Join-Path $journeyRoot "$case-saved-copy.mpo"
+    $proofs = @{}
+    foreach ($phase in @('first', 'second')) {
+      $route = "msi-installed-$case-$phase"
+      $phaseProbe = Join-Path $probeDirectory $route
+      New-Item -ItemType Directory -Path $phaseProbe | Out-Null
+      $journeyArguments = @{
+        Case = $case; Phase = $phase; ProbeDirectory = $phaseProbe; EvidenceDirectory = $evidence
+        SavedPath = $savedPath; MsiProductVersion = $msiVersion
+      }
+      if ($case -eq 'legacy') { $journeyArguments.LegacySourcePath = $legacyFixture }
+      $journey = {
+        param($candidate, $handle)
+        $null = & $journeyScript -ProcessId $candidate.Id -WindowHandle $handle.ToInt64() @journeyArguments
+      }.GetNewClosure()
+      $proofs[$phase] = @(Invoke-PackagedLaunch $route $installed $uiHash $workspace $evidence $probeJar $phaseProbe $journey "msi-installed-$case")[-1]
+    }
+    $first = $proofs['first']; $second = $proofs['second']
+    if ($first.windowPid -eq $second.windowPid -and $first.windowStartUtc -eq $second.windowStartUtc) {
+      throw "$case relaunch reused the first application process."
+    }
+    if (-not $first.windowExitedBeforeCleanup -or $first.actualExecutable -ine $second.actualExecutable) {
+      throw "$case restart did not prove exit of the first process and the same installed executable."
+    }
+    $caseSummary[$case] = [ordered]@{
+      installedExecutable = $first.actualExecutable
+      firstProcess = [ordered]@{ windowPid = $first.windowPid; launcherPid = $first.launcherPid; startUtc = $first.windowStartUtc; exitedBeforeSecondLaunch = $first.windowExitedBeforeCleanup }
+      secondProcess = [ordered]@{ windowPid = $second.windowPid; launcherPid = $second.launcherPid; startUtc = $second.windowStartUtc }
+      savedCopy = $savedPath
+    }
+  }
+  $caseSummary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Encoding utf8
 } finally {
   if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -eq 5) {
     # Recheck ownership even after an install failure, or if the registered
