@@ -232,6 +232,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 
 	/** Drags from one task bar to another in the Gantt chart, which creates a Finish-to-Start link. */
 	private void link(String fromTask, String toTask, Map<String, Object> result) throws Exception {
+		widenGantt(result);
 		Point source = ganttBarPoint(fromTask);
 		Point target = ganttBarPoint(toTask);
 		activate(onEdt(() -> SwingUtilities.getWindowAncestor(findGantt())));
@@ -241,6 +242,15 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		result.put("sourcePoint", source.x + "," + source.y);
 		result.put("targetPoint", target.x + "," + target.y);
 		Point start = source, end = target;
+		List<String> events = new ArrayList<>();
+		java.awt.event.MouseAdapter tracker = new java.awt.event.MouseAdapter() {
+			@Override public void mousePressed(java.awt.event.MouseEvent event) { events.add("press " + event.getX() + "," + event.getY()); }
+			@Override public void mouseReleased(java.awt.event.MouseEvent event) { events.add("release " + event.getX() + "," + event.getY()); }
+			@Override public void mouseDragged(java.awt.event.MouseEvent event) { if (events.size() < 60) events.add("drag " + event.getX() + "," + event.getY()); }
+		};
+		Component gantt = onEdt(LegacyMpoProbe::findGantt);
+		onEdt(() -> { gantt.addMouseListener(tracker); gantt.addMouseMotionListener(tracker); return null; });
+		Rectangle viewBefore = onEdt(() -> ((javax.swing.JComponent) gantt).getVisibleRect());
 		moveTo(start);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		try {
@@ -252,17 +262,57 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		} finally {
 			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		}
-		Object dependency = awaitValue("Gantt dependency " + fromTask + " -> " + toTask, 20, () -> {
-			Object task = ganttTask(toTask);
-			if (task == null) return null;
-			Collection<?> predecessors = (Collection<?>) call(task, "getPredecessorList");
-			return predecessors.isEmpty() ? null : predecessors.iterator().next();
-		});
+		Object dependency;
+		try {
+			dependency = awaitValue("Gantt dependency " + fromTask + " -> " + toTask, 20, () -> {
+				Object task = ganttTask(toTask);
+				if (task == null) return null;
+				Collection<?> predecessors = (Collection<?>) call(task, "getPredecessorList");
+				return predecessors.isEmpty() ? null : predecessors.iterator().next();
+			});
+		} catch (IllegalStateException timeout) {
+			Rectangle viewAfter = onEdt(() -> ((javax.swing.JComponent) gantt).getVisibleRect());
+			throw new IllegalStateException(timeout.getMessage() + "; source " + start + " target " + end + "; gantt view before "
+				+ viewBefore + " after " + viewAfter + "; mouse events " + events);
+		} finally {
+			onEdt(() -> { gantt.removeMouseListener(tracker); gantt.removeMouseMotionListener(tracker); return null; });
+		}
 		Object predecessor = call(dependency, "getPredecessor");
 		result.put("dependencyPredecessor", String.valueOf(call(predecessor, "getName")));
 		result.put("dependencySuccessor", toTask);
 		result.put("dependencyKind", String.valueOf(call(dependency, "getDependencyKind")));
 		result.put("dependencyLag", String.valueOf(call(dependency, "getLag")));
+		result.put("mouseEvents", events);
+	}
+
+	/** Drags the sheet/chart splitter left so the Gantt viewport is wide enough that drags need no auto-scroll. */
+	private void widenGantt(Map<String, Object> result) throws Exception {
+		Component gantt = awaitValue("Gantt chart", 20, LegacyMpoProbe::findGantt);
+		javax.swing.JSplitPane split = onEdt(() -> {
+			for (Component parent = gantt.getParent(); parent != null; parent = parent.getParent())
+				if (parent instanceof javax.swing.JSplitPane pane) return pane;
+			return null;
+		});
+		int before = onEdt(() -> ((javax.swing.JViewport) gantt.getParent()).getWidth());
+		result.put("ganttViewportWidthBefore", before);
+		if (split == null || before >= 600) return;
+		Component divider = onEdt(() -> ((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider());
+		Point from = onEdt(() -> {
+			Point origin = divider.getLocationOnScreen();
+			return new Point(origin.x + divider.getWidth() / 2, origin.y + Math.min(divider.getHeight() / 2, 200));
+		});
+		int targetX = onEdt(() -> split.getLocationOnScreen().x + 160);
+		activate(onEdt(() -> SwingUtilities.getWindowAncestor(split)));
+		moveTo(from);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		try {
+			int steps = 12;
+			for (int step = 1; step <= steps; step++) moveTo(new Point(from.x + (targetX - from.x) * step / steps, from.y));
+		} finally {
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		awaitValue("wide Gantt viewport", 15, () -> ((javax.swing.JViewport) gantt.getParent()).getWidth() >= 500 ? Boolean.TRUE : null);
+		result.put("ganttViewportWidthAfter", onEdt(() -> ((javax.swing.JViewport) gantt.getParent()).getWidth()));
 	}
 
 	/** Reads every task bar's span and dependencies from the Gantt chart's own model. */

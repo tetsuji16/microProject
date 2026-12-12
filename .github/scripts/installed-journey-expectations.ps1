@@ -14,7 +14,7 @@ $LegacyExpected = [ordered]@{
   # Sheet edit: Predecessor Duration typed as 2d (16h) -> finishes Tuesday and
   # pushes the finish-to-start Successor from Tuesday to Wednesday.
   editedDuration = '2d'
-  editedDurationDisplayed = $null
+  editedDurationDisplayed = '2 days'
   editedPredecessorFinish = '2030-06-04'
   editedSuccessorStart = '2030-06-05'
   # Gantt drag Successor -> new task makes a finish-to-start link; the new
@@ -37,7 +37,7 @@ $NewExpected = [ordered]@{
   initialStart = '2030-06-03'
   # Sheet edit: Design Duration typed as 3d -> Monday 06-03 to Wednesday 06-05.
   editedDuration = '3d'
-  editedDurationDisplayed = $null
+  editedDurationDisplayed = '3 days'
   editedDesignFinish = '2030-06-05'
   # Gantt drag Design -> Build: finish-to-start, Build starts Thursday.
   linkedBuildStart = '2030-06-06'
