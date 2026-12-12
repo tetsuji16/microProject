@@ -48,17 +48,27 @@ import org.mpxj.Task;
 import org.mpxj.writer.ProjectWriter;
 import com.microproject.exchange.ProjectWriterFactory;
 
+import com.microproject.association.Association;
+import com.microproject.association.AssociationList;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.exchange.LocalFileImporter;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType.Kind;
 import com.microproject.exchange.MpoConflictRecoveryException;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.exchange.MpoConflictRecoveryException;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.TaskSnapshot;
 import com.microproject.port.PortRegistry;
 import com.microproject.port.ProjectArtifactLifecyclePort;
+import com.microproject.job.JobQueue;
+import com.microproject.session.LoadOptions;
 import com.microproject.session.LocalSession;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.util.temporary.TemporaryRoot;
@@ -307,6 +317,317 @@ class CollaborationConflictTest {
 		} finally {
 			providers.put(LocalSession.MPO_PROJECT_IMPORTER, real);
 		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
+	void boundMpoNotesRefreshDoesNotRoundUnchangedWorkingLagEvenOnRollback(int failAfter) throws Exception {
+		var bridge = new ProjectMergeService() {
+			@Override void afterExternalTaskUpdateApplied(int applied) {
+				if (applied == failAfter) throw new IllegalStateException("injected refresh rollback");
+			}
+		};
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		var localFirst = namedTask(target, "Predecessor");
+		var localSecond = namedTask(target, "Successor");
+		var old = firstPredecessor(localSecond);
+		String firstNotes = localFirst.getNotes();
+		String secondNotes = localSecond.getNotes();
+		assertEquals(8_100_000L, old.getLag(), "baseline v1 itself preserves this 135-minute value");
+		assertEquals(Kind.SS, old.getDependencyKind());
+		assertFalse(old.isCrossProject(), "compare endpoint IDs locally, never against the path ID");
+		assertSame(localFirst, old.getPredecessor());
+
+		namedTask(publisher, "Predecessor").setNotes("Other user updated the first task's note");
+		namedTask(publisher, "Successor").setNotes("Other user updated the successor's note");
+		saveNativeMpo(publisher, file);
+		var incomingOnDisk = bridge.loadExternalProject(file.getAbsolutePath());
+		var incomingTask = namedTask(incomingOnDisk, "Successor");
+		assertEquals("Other user updated the successor's note", incomingTask.getNotes());
+		assertFalse(firstPredecessor(incomingTask).isCrossProject());
+		assertEquals(8_100_000L, firstPredecessor(incomingTask).getLag(), "publisher never changed the link");
+		assertEquals(localSecond.getUniqueIdPredecessors(), incomingTask.getUniqueIdPredecessors());
+
+		// Independently run the old refresh text-setter on a detached control. This
+		// lag is exactly representable in v1 but not in the three-digit day display.
+		incomingTask.setUniqueIdPredecessors(incomingTask.getUniqueIdPredecessors());
+		assertEquals(8_092_800L, Duration.millis(firstPredecessor(incomingTask).getLag()));
+
+		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(file.getAbsolutePath());
+		assertNotNull(identity);
+		assertEquals(identity, target.getOpenedFileIdentity());
+		assertTrue(target.isMaster(), "LocalSession marks a top-level MPO master even without any linked projects");
+		assertEquals(target.getDocumentId(), publisher.getDocumentId());
+		assertNotEquals(target.getUniqueId(), publisher.getUniqueId(), "desktop owns a path-derived runtime project ID");
+		target.markSaved();
+		assertFalse(target.needsSaving());
+		target.getUndoController().discardAllEdits();
+		long revision = target.getMutationState().revision();
+		var publications = new AtomicInteger();
+		target.addScheduleListener(event -> publications.incrementAndGet());
+		long dayStart = java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli();
+		long boundary = old.calcForwardDependencyBoundary(dayStart, dayStart, true);
+		byte[] bytesBefore = Files.readAllBytes(file.toPath());
+		var modifiedBefore = Files.getLastModifiedTime(file.toPath());
+
+		java.util.function.BooleanSupplier stillOwns = () -> identity.equals(target.getOpenedFileIdentity());
+		if (failAfter == 0) {
+			var result = bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+				identity, () -> true, stillOwns);
+			assertFalse(result.hasLoadFailure());
+			assertEquals(2, result.getUpdatedTaskCount());
+			assertEquals("Other user updated the first task's note", localFirst.getNotes());
+			assertEquals("Other user updated the successor's note", localSecond.getNotes());
+			assertEquals(revision + 1L, target.getMutationState().revision());
+			assertTrue(publications.get() > 0);
+		} else {
+			var failure = assertThrows(IllegalStateException.class, () ->
+				bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(), identity, () -> true, stillOwns));
+			assertEquals("injected refresh rollback", failure.getMessage());
+			assertEquals(firstNotes, localFirst.getNotes());
+			assertEquals(secondNotes, localSecond.getNotes());
+			assertEquals(revision, target.getMutationState().revision());
+			assertEquals(0, publications.get());
+		}
+		assertSame(old, firstPredecessor(localSecond));
+		assertSame(old, localFirst.getSuccessorList().findRight(localSecond));
+		assertEquals(8_100_000L, old.getLag());
+		assertEquals(boundary, old.calcForwardDependencyBoundary(dayStart, dayStart, true));
+		assertFalse(target.needsSaving());
+		assertFalse(target.getUndoController().canUndo());
+		assertArrayEquals(bytesBefore, Files.readAllBytes(file.toPath()));
+		assertEquals(modifiedBefore, Files.getLastModifiedTime(file.toPath()));
+	}
+
+	@Test
+	void boundMpoRefreshStillAcceptsADeliberateDependencyChange() throws Exception {
+		var bridge = new ProjectMergeService();
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		var localSecond = namedTask(target, "Successor");
+		var remoteSecond = namedTask(publisher, "Successor");
+		DependencyService.getInstance().setFields(firstPredecessor(remoteSecond), 7_200_000L, Kind.FF, this);
+		saveNativeMpo(publisher, file);
+		var identity = OpenProjectFileIdentity.capture(file.getAbsolutePath());
+		assertNotNull(identity);
+		assertEquals(identity, target.getOpenedFileIdentity());
+		assertNotEquals(target.getUniqueId(), publisher.getUniqueId());
+		target.markSaved();
+
+		var result = bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			identity, () -> true, () -> identity.equals(target.getOpenedFileIdentity()));
+
+		assertFalse(result.hasLoadFailure());
+		assertTrue(result.getUpdatedTaskCount() > 0);
+		var changed = firstPredecessor(localSecond);
+		assertSame(namedTask(target, "Predecessor"), changed.getPredecessor());
+		assertEquals(Kind.FF, changed.getDependencyKind());
+		assertEquals(7_200_000L, Duration.millis(changed.getLag()));
+	}
+
+	@Test
+	void equalDisplayButDifferentNativeLagDoesNotTakeTheUnchangedBypass() throws Exception {
+		var bridge = new ProjectMergeService();
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		var localSecond = namedTask(target, "Successor");
+		var remoteSecond = namedTask(publisher, "Successor");
+		assertEquals(8_100_000L, firstPredecessor(localSecond).getLag());
+		DependencyService.getInstance().setFields(firstPredecessor(remoteSecond), 8_094_000L, Kind.SS, this);
+		remoteSecond.setNotes("A separate change stages this row");
+		saveNativeMpo(publisher, file);
+		var onDisk = namedTask(bridge.loadExternalProject(file.getAbsolutePath()), "Successor");
+		assertEquals(8_094_000L, firstPredecessor(onDisk).getLag(), "different but also exactly representable in v1");
+		assertEquals(localSecond.getUniqueIdPredecessors(), onDisk.getUniqueIdPredecessors(),
+			"both exact values share one day-display bucket");
+		var identity = OpenProjectFileIdentity.capture(file.getAbsolutePath());
+		assertNotNull(identity);
+
+		var result = bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			identity, () -> true, () -> identity.equals(target.getOpenedFileIdentity()));
+
+		assertFalse(result.hasLoadFailure());
+		assertEquals("A separate change stages this row", localSecond.getNotes());
+		// This control only rules out a false unchanged bypass. It does not require
+		// the existing rounded setter to preserve the incoming encoded value.
+		onDisk.setUniqueIdPredecessors(onDisk.getUniqueIdPredecessors());
+		assertNotEquals(8_100_000L, Duration.millis(firstPredecessor(onDisk).getLag()));
+		assertEquals(firstPredecessor(onDisk).getLag(), firstPredecessor(localSecond).getLag());
+	}
+
+	@Test
+	void refreshIndexesFanOutOnceAndRejectsDuplicateOutgoingEndpoints() {
+		var scans = new AtomicInteger();
+		var fanOut = new AssociationList() {
+			@Override public java.util.Iterator<Association> iterator() {
+				scans.incrementAndGet();
+				return super.iterator();
+			}
+			@Override public Association findRight(Object right) {
+				throw new AssertionError("per-successor linear lookup");
+			}
+		};
+		var source = new NormalTask() {
+			@Override public AssociationList getSuccessorList() { return fanOut; }
+		};
+		List<com.microproject.model.task.Task> tasks = new ArrayList<>();
+		tasks.add(source);
+		for (int i = 0; i < 512; i++) {
+			var target = new NormalTask();
+			tasks.add(target);
+			var edge = Dependency.getInstance(source, target, Kind.SS, 8_100_000L);
+			// Direct fixture wiring keeps setup independent of the association add scan.
+			fanOut.getList().add(edge);
+			target.getPredecessorList().add(edge);
+		}
+		scans.set(0);
+		var index = ProjectMergeService.indexRefreshLinks(tasks);
+		assertNotNull(index);
+		for (int i = 1; i < tasks.size(); i++)
+			assertSame(firstPredecessor(tasks.get(i)), index.get(tasks.get(i)).get(source));
+		assertEquals(1, scans.get());
+
+		source.setWbsChildrenNodes(java.util.Collections.nCopies(500, null));
+		assertNull(ProjectMergeService.indexRefreshLinks(tasks), "reject excessive per-edge WBS scans");
+		source.setWbsChildrenNodes(null);
+		var first = tasks.get(1);
+		first.setProjectId(1L);
+		assertNull(ProjectMergeService.indexRefreshLinks(tasks), "inconsistent endpoint project IDs");
+		first.setProjectId(source.getProjectId());
+		assertNotNull(ProjectMergeService.indexRefreshLinks(tasks));
+		fanOut.getList().add(Dependency.getInstance(source, first, Kind.SS, 8_100_000L));
+		assertNull(ProjectMergeService.indexRefreshLinks(tasks), "a second object for one pair is ambiguous");
+	}
+
+	@Test
+	void mismatchedEndpointProjectIdsDoNotQualifyEvenWithOneOwningProject() throws Exception {
+		var bridge = new ProjectMergeService();
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		var from = namedTask(target, "Predecessor");
+		var local = namedTask(target, "Successor");
+		var old = firstPredecessor(local);
+		assertSame(from, old.getPredecessor());
+		assertSame(target, from.getOwningProject());
+		assertSame(target, local.getOwningProject());
+		assertFalse(from.isExternal());
+		assertFalse(local.isExternal());
+		assertFalse(old.isCrossProject());
+		assertEquals(8_100_000L, old.getLag());
+
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		namedTask(publisher, "Successor").setNotes("Still use the legacy setter");
+		saveNativeMpo(publisher, file);
+		var control = namedTask(bridge.loadExternalProject(file.getAbsolutePath()), "Successor");
+		control.setUniqueIdPredecessors(control.getUniqueIdPredecessors());
+		long replayed = firstPredecessor(control).getLag();
+		assertNotEquals(old.getLag(), replayed);
+
+		// Simulate stale local endpoint metadata without changing owner or UID.
+		local.setProjectId(from.getProjectId() == 1L ? 2L : 1L);
+		assertTrue(old.isCrossProject());
+		assertSame(target, local.getOwningProject());
+		assertFalse(local.isExternal());
+		var identity = target.getOpenedFileIdentity();
+		var result = bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			identity, () -> true, () -> identity.equals(target.getOpenedFileIdentity()));
+		assertFalse(result.hasLoadFailure());
+		assertEquals("Still use the legacy setter", local.getNotes());
+		assertEquals(replayed, firstPredecessor(local).getLag());
+	}
+
+	@Test
+	void lostOwnerAtCommitLeavesTheLiveDependencyAndNotesAlone() throws Exception {
+		var bridge = new ProjectMergeService();
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		var local = namedTask(target, "Successor");
+		var old = firstPredecessor(local);
+		String notes = local.getNotes();
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		namedTask(publisher, "Successor").setNotes("Must not be applied");
+		saveNativeMpo(publisher, file);
+		var identity = target.getOpenedFileIdentity();
+		var result = bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(), identity, () -> true,
+			() -> !target.getMutationState().isHeldByCurrentThread());
+		assertTrue(result.hasLoadFailure());
+		assertEquals(0, result.getUpdatedTaskCount());
+		assertEquals(notes, local.getNotes());
+		assertSame(old, firstPredecessor(local));
+		assertEquals(8_100_000L, old.getLag());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void unboundOrDifferentDocumentKeepsTheExistingSetter(boolean bound) throws Exception {
+		var bridge = new ProjectMergeService();
+		File file = createMpoWithWorkingLag();
+		Project target = openMpoThroughLocalSession(file);
+		var local = namedTask(target, "Successor");
+		Project publisher = bridge.loadExternalProject(file.getAbsolutePath());
+		namedTask(publisher, "Successor").setNotes("A separate change stages this row");
+		saveNativeMpo(publisher, file);
+		if (bound) target.setDocumentId(java.util.UUID.randomUUID().toString());
+		var control = namedTask(bridge.loadExternalProject(file.getAbsolutePath()), "Successor");
+		control.setUniqueIdPredecessors(control.getUniqueIdPredecessors());
+		long replayed = firstPredecessor(control).getLag();
+		assertNotEquals(replayed, firstPredecessor(local).getLag());
+		var result = bound
+			? bridge.refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(), target.getOpenedFileIdentity(),
+				() -> true, () -> true)
+			: bridge.applyExternalTaskUpdates(target, file.getAbsolutePath(), Set.of());
+		assertFalse(result.hasLoadFailure());
+		assertEquals("A separate change stages this row", local.getNotes());
+		assertEquals(replayed, firstPredecessor(local).getLag());
+	}
+
+	private static Project openMpoThroughLocalSession(File file) throws Exception {
+		LocalSession session = new LocalSession();
+		session.setJobQueue(new JobQueue("bound-mpo-ordinary-open", false));
+		var options = new LoadOptions();
+		var identity = OpenProjectFileIdentity.capture(file.getAbsolutePath());
+		assertNotNull(identity);
+		options.setFileName(file.getAbsolutePath());
+		options.setRequestedFileIdentity(identity);
+		options.setId(session.registerProjectFile(file.getAbsolutePath(), identity));
+		assertTrue(options.getId() > 0);
+		options.setLocal(true);
+		options.setExplicitFileChooserOpen(true);
+		var load = session.getLoadProjectJob(options);
+		var done = new java.util.concurrent.CountDownLatch(1);
+		load.addCompletionRunnable(done::countDown);
+		session.schedule(load);
+		assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS), "local MPO open did not complete");
+		assertNull(load.getFailureException());
+		Project opened = assertInstanceOf(Project.class, load.getCompletionResult());
+		assertEquals(options.getId(), opened.getUniqueId());
+		assertEquals(identity, opened.getOpenedFileIdentity());
+		return opened;
+	}
+
+	private File createMpoWithWorkingLag() throws Exception {
+		Project initial = new ProjectMergeService().loadExternalProject(
+			createWorkbook("Predecessor", "Successor").getAbsolutePath());
+		initial.setUniqueId(3_200_000_000L); // distinct from every 32-bit path-derived descriptor ID
+		initial.setDurationDefaults(DurationDefaults.PRODUCT_DEFAULTS);
+		DependencyService.getInstance().newDependency(namedTask(initial, "Predecessor"), namedTask(initial, "Successor"),
+			Kind.SS, 8_100_000L, this);
+		File file = tempDir.resolve("bound-ordinary-working-lag.mpo").toFile();
+		saveNativeMpo(initial, file);
+		return file;
+	}
+
+	private static com.microproject.model.task.Task namedTask(Project project, String name) {
+		return project.getTaskList().stream().filter(task -> name.equals(task.getName())).findFirst().orElseThrow();
+	}
+
+	private static Dependency firstPredecessor(com.microproject.model.task.Task task) {
+		assertEquals(1, task.getPredecessorList().size());
+		return (Dependency) task.getPredecessorList().iterator().next();
 	}
 
 	@Test
