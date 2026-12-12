@@ -23,7 +23,7 @@ $LegacyExpected = [ordered]@{
   ganttDependencyPredecessor = $LegacySuccessor
   ganttDependencyKind = 'FS'
   ganttDependencyLag = '0'
-  ganttTaskPredecessorsDisplayed = $null
+  ganttTaskPredecessorsDisplayed = '2'
   ccpmTasks = '3'
   ccpmBuffer = $null
 }
@@ -44,7 +44,7 @@ $NewExpected = [ordered]@{
   ganttDependencyPredecessor = $NewDesign
   ganttDependencyKind = 'FS'
   ganttDependencyLag = '0'
-  buildPredecessorsDisplayed = $null
+  buildPredecessorsDisplayed = '1'
   ccpmTasks = '2'
   ccpmBuffer = $null
 }

@@ -450,17 +450,28 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		Window main = onEdt(LegacyMpoProbe::findMainWindow);
 		activate(main);
 		click(awaitValue("Project tab", 15, () -> findNamed(main, "microProjectRibbonTab-ProjectRibbonTask")));
-		AbstractButton command = awaitValue("CCPM settings command", 15, () -> {
+		// The Critical Chain group may be collapsed into a popup at this window width.
+		Object[] route = awaitValue("CCPM settings command", 20, () -> {
 			List<AbstractButton> buttons = new ArrayList<>();
 			collect(main, AbstractButton.class, buttons);
+			for (AbstractButton button : buttons)
+				if (isCommand(button, "RibbonCCPMSettings") && button.isShowing() && button.isEnabled()) return new Object[] { null, button };
 			for (AbstractButton button : buttons) {
-				if ("RibbonCCPMSettings".equals(button.getActionCommand()) || "RibbonCCPMSettings".equals(button.getName())) {
-					if (button.isShowing() && button.isEnabled()) return button;
-				}
+				if (!button.isShowing() || !(button.getClientProperty("MicroProject.ribbonCollapsedPopup") instanceof javax.swing.JPopupMenu popup)) continue;
+				List<AbstractButton> inner = new ArrayList<>();
+				collect(popup, AbstractButton.class, inner);
+				for (AbstractButton candidate : inner) if (isCommand(candidate, "RibbonCCPMSettings")) return new Object[] { button, candidate };
 			}
 			return null;
 		});
-		result.put("route", "ribbon click");
+		AbstractButton command = (AbstractButton) route[1];
+		if (route[0] != null) {
+			result.put("route", "ribbon group popup click, then command click");
+			click((Component) route[0]);
+			awaitValue("CCPM settings command in the opened group", 15, () -> command.isShowing() && command.isEnabled() ? Boolean.TRUE : null);
+		} else {
+			result.put("route", "ribbon command click");
+		}
 		click(command);
 		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
 			for (Window window : Window.getWindows())
@@ -492,6 +503,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		if (close == null) throw new IllegalStateException("CCPM settings dialog has no Close button");
 		click(close);
 		awaitValue("CCPM settings dialog closed", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+	}
+
+	private static boolean isCommand(AbstractButton button, String id) {
+		return id.equals(button.getActionCommand()) || id.equals(button.getName());
 	}
 
 	private void createProject(String name, String startDate, Map<String, Object> result) throws Exception {
