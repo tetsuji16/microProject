@@ -36,6 +36,7 @@ import java.util.function.Consumer;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +93,7 @@ public class ProjectFactory {
 	private static int untitledCount = 0;
 	private Runnable afterSubprojectProjection = () -> {};
 	Portfolio portfolio; // for now just one portfolio.  Perhaps portfolio should reference project factory and not like this
+	private final LocalProjectFileAdmission localProjectFileAdmission = new LocalProjectFileAdmission();
 	private static ProjectFactory projectFactory;
 	public static ProjectFactory getInstance() {
 		if (projectFactory==null) projectFactory=new ProjectFactory();
@@ -267,6 +269,9 @@ public class ProjectFactory {
 		// constructing an importer. Recheck just before publication for delayed loads.
 		final boolean occupiedAtRequest = UiDispatch.isDispatchThread() && wouldShareOpenSidecar(opt);
 		final OpenProjectFileIdentity verifiedStandaloneFile = standaloneOpenIdentity(opt);
+		final String localOpenPath = localProjectReadPath(opt);
+		final LocalProjectFileAdmission.OpenRequest fileAdmission = localOpenPath == null
+				? null : requestOpenPath(localOpenPath);
 		final List<Project> alreadyOpen = occupiedAtRequest ? List.of() : standaloneOwners(verifiedStandaloneFile);
 		if (occupiedAtRequest) {
 			job = session.getEmptyJob("Local project sidecar in use", null);
@@ -318,11 +323,18 @@ public class ProjectFactory {
 				removeLoadingProject(opt.getId());
 		};
 		AtomicReference<JobQueue.AdmissionTicket> admissionTicket = new AtomicReference<>();
-		Consumer<Object> completion = registerOpenProjectCompletion(job, opt, terminalCleanup, () -> {
+		Consumer<Object> baseCompletion = registerOpenProjectCompletion(job, opt, terminalCleanup, () -> {
 			JobQueue.AdmissionTicket ticket = admissionTicket.get();
 			if (ticket != null)
 				ticket.close();
+			if (fileAdmission != null)
+				fileAdmission.close();
 		});
+		Consumer<Object> completion = result -> {
+			if (fileAdmission != null && result instanceof Project opened)
+				fileAdmission.bindOwner(opened);
+			baseCompletion.accept(result);
+		};
 		job.addSwingRunnable(new JobRunnable("Local: addProject"){
 			public Object run() throws Exception{
 				Project project=(Project)getPreviousResult();
@@ -425,7 +437,8 @@ public class ProjectFactory {
 			}
 		});
 		if (opt.isSync()) job.addSync();
-		session.getJobQueue().scheduleOrJoinRetained(job,
+		final Job admittedJob = job;
+		Runnable scheduleOpen = () -> session.getJobQueue().scheduleOrJoinRetained(admittedJob,
 				() -> {
 					// A refused alias must not occupy Beta's verified data key and
 					// coalesce an independent open of Beta's real file.
@@ -442,7 +455,30 @@ public class ProjectFactory {
 						ticket.close();
 					}
 				});
+		boolean synchronousEdtWait = opt.isSync() && fileAdmission != null
+				&& !fileAdmission.ready().isDone() && UiDispatch.isDispatchThread();
+		if (synchronousEdtWait) {
+			// Preserve the synchronous API contract: refuse this unusual request
+			// instead of returning before a background open later mutates the UI.
+			fileAdmission.close();
+			completion.accept(null);
+			Alert.warn(Messages.getString("Message.openLocalProjectWaitForSave"));
+		} else if (fileAdmission == null) {
+			scheduleOpen.run();
+		} else {
+			fileAdmission.ready().whenComplete((lease, failure) -> {
+				if (failure != null) {
+					completion.accept(null);
+					return;
+				}
+				scheduleOpen.run();
+			});
+		}
+		if (synchronousEdtWait) return null;
 		try {
+			if (opt.isSync() && fileAdmission != null && !fileAdmission.ready().isDone()) {
+				fileAdmission.ready().get();
+			}
 			return (opt.isSync())?(Project)job.waitResult():null;
 		} catch (Exception e) {//Forward exception + Alert
 			return null;
@@ -453,6 +489,13 @@ public class ProjectFactory {
 		return options.isLocal() && !options.isSubproject() && !options.isOpenAs()
 				&& options.shouldBindOpenedFileIdentity() && !options.isReloadFromCollaborationSync()
 				&& options.getFileInputStream() == null ? options.getRequestedFileIdentity() : null;
+	}
+
+	/** Every local file-backed import shares admission, even when it will not bind document identity. */
+	private static String localProjectReadPath(LoadOptions options) {
+		String fileName = options.getFileName();
+		return options.isLocal() && options.getFileInputStream() == null
+				&& fileName != null && !fileName.isBlank() ? fileName : null;
 	}
 
 	private List<Project> standaloneOwners(OpenProjectFileIdentity identity) {
@@ -813,6 +856,8 @@ public class ProjectFactory {
 			opt.setFileName(request.selectedPath());
 			opt.setRequestedFileIdentity(request.identity());
 		}
+		final LocalProjectFileAdmission.OpenRequest fileAdmission = request == null
+				? null : requestOpenPath(request.selectedPath());
 		Job job=session.getLoadProjectJob(opt);
 		subprojectTask.setFetching(true);
 		AtomicBoolean requestFinished = new AtomicBoolean();
@@ -829,13 +874,16 @@ public class ProjectFactory {
 					if (!parent.isOpenedAsSubproject())
 						restoreLinkedLocalSubprojects(parent);
 				} finally {
-					ticket.close();
+					if (ticket != null) ticket.close();
+					if (fileAdmission != null)
+						fileAdmission.close();
 				}
 			};
 			try {
 				UiDispatch.invokeLater(finishOnEdt);
 			} catch (RuntimeException | Error e) {
-				ticket.close();
+				if (ticket != null) ticket.close();
+				if (fileAdmission != null) fileAdmission.close();
 				throw e;
 			}
 		};
@@ -865,7 +913,7 @@ public class ProjectFactory {
 			}
 		},false);
 
-		session.getJobQueue().scheduleOrJoinRetained(job,
+		Runnable scheduleLinkedOpen = () -> session.getJobQueue().scheduleOrJoinRetained(job,
 			() -> request == null ? LocalSession.resolveProjectLoadAdmissionKey(opt.getFileName(), id)
 				: LocalSession.capturedProjectLoadAdmissionKey(request.identity()), ticket ->
 			job.addCompletionRunnable(() -> finishRequest.accept(ticket)), (activeJob, ticket) -> {
@@ -890,6 +938,17 @@ public class ProjectFactory {
 				}
 			});
 		});
+		if (fileAdmission == null) {
+			scheduleLinkedOpen.run();
+		} else {
+			fileAdmission.ready().whenComplete((lease, failure) -> {
+				if (failure != null) {
+					finishRequest.accept(null);
+					return;
+				}
+				scheduleLinkedOpen.run();
+			});
+		}
 		return ((Task)subprojectTask).getProject();
 	}
 
@@ -1116,14 +1175,83 @@ public class ProjectFactory {
 	 */
 	public Project findOtherOpenDocumentAt(Project saving, String target) {
 		if (target == null || target.isBlank()) return null;
+		String targetKey = LocalProjectFileAdmission.canonicalPathKey(target);
+		while (true) {
+			List<OpenProjectPath> snapshot = openProjectPathSnapshot();
+			List<OpenProjectPathKey> keyed = snapshot.stream()
+				.filter(open -> open.fileName() != null && !open.fileName().isBlank())
+				.map(open -> new OpenProjectPathKey(open.project(), open.fileName(),
+					LocalProjectFileAdmission.canonicalPathKey(open.fileName())))
+				.toList();
+			Project owner = keyed.stream().filter(open -> open.project() != saving && targetKey.equals(open.key()))
+				.map(OpenProjectPathKey::project).findFirst().orElse(null);
+			if (ProjectMutationState.coordinated(() -> matchesOpenProjectPathSnapshot(snapshot)))
+				return owner;
+		}
+	}
+
+	private record OpenProjectPath(Project project, String fileName) { }
+	private record OpenProjectPathKey(Project project, String fileName, String key) { }
+
+	private List<OpenProjectPath> openProjectPathSnapshot() {
 		return ProjectMutationState.coordinated(() -> {
-			Project[] owner = new Project[1];
-			portfolio.forProjects(open -> {
-				if (owner[0] == null && open != saving && FilePathUtils.sameFileIdentity(target, open.getFileName()))
-					owner[0] = open;
-			});
-			return owner[0];
+			List<OpenProjectPath> snapshot = new ArrayList<>();
+			portfolio.forProjects(open -> snapshot.add(new OpenProjectPath(open, open.getFileName())));
+			return snapshot;
 		});
+	}
+
+	private boolean matchesOpenProjectPathSnapshot(List<OpenProjectPath> snapshot) {
+		IdentityHashMap<Project, String> current = new IdentityHashMap<>();
+		portfolio.forProjects(open -> current.put(open, open.getFileName()));
+		if (current.size() != snapshot.size()) return false;
+		for (OpenProjectPath open : snapshot)
+			if (!current.containsKey(open.project()) || !java.util.Objects.equals(current.get(open.project()), open.fileName()))
+				return false;
+		return true;
+	}
+
+	/** Acquires an open intent before its asynchronous importer is scheduled. */
+	public LocalProjectFileAdmission.OpenRequest requestOpenPath(String fileName) {
+		return localProjectFileAdmission.requestOpen(fileName);
+	}
+
+	/** Atomically verifies open owners and reserves every output path before any writer starts. */
+	public SavePathReservation tryReserveSaveTargets(List<LocalProjectFileAdmission.SaveTarget> targets) {
+		LocalProjectFileAdmission.PreparedWritePaths prepared = localProjectFileAdmission.prepareWriteTargets(targets);
+		while (true) {
+			List<OpenProjectPath> snapshot = openProjectPathSnapshot();
+			List<OpenProjectPathKey> keyed = snapshot.stream()
+				.filter(open -> open.fileName() != null && !open.fileName().isBlank())
+				.map(open -> new OpenProjectPathKey(open.project(), open.fileName(),
+					LocalProjectFileAdmission.canonicalPathKey(open.fileName())))
+				.toList();
+			SavePathReservation result = ProjectMutationState.coordinated(() -> {
+				if (!matchesOpenProjectPathSnapshot(snapshot)) return null;
+				for (LocalProjectFileAdmission.PreparedTarget target : prepared.targets()) {
+					Project owner = keyed.stream().filter(open -> open.project() != target.owner()
+						&& target.key().equals(open.key())).map(OpenProjectPathKey::project).findFirst().orElse(null);
+					if (owner != null)
+						return new SavePathReservation(null, owner, target.key());
+				}
+			LocalProjectFileAdmission.WriteAttempt write = localProjectFileAdmission.tryReserveWrites(prepared);
+			return new SavePathReservation(write.lease(), null, write.blockedPath());
+			});
+			if (result != null) return result;
+		}
+	}
+
+	public void warnSaveTargetAdmissionConflict(SavePathReservation conflict) {
+		if (conflict == null || conflict.acquired()) return;
+		String path = conflict.blockingOwner() == null ? conflict.blockedPath() : conflict.blockingOwner().getFileName();
+		String message = Messages.format("Message.saveTargetOpenInAnotherWindow", FilePathUtils.fileName(path));
+		Runnable warning = () -> Alert.warn(message);
+		if (UiDispatch.isDispatchThread()) warning.run();
+		else UiDispatch.invokeLater(warning);
+	}
+
+	public record SavePathReservation(LocalProjectFileAdmission.WriteLease lease, Project blockingOwner, String blockedPath) {
+		public boolean acquired() { return lease != null; }
 	}
 
 	/** Stops a user save before any write when its target is another open document's file. */
@@ -1156,6 +1284,7 @@ public class ProjectFactory {
 	}
 
 	public Job getSaveProjectJob(final Project project, final SaveOptions opt){
+		opt.setProjectFileAdmissionFactory(this);
 		return getSaveProjectJob(project, opt, false);
 	}
 
@@ -1221,6 +1350,7 @@ public class ProjectFactory {
 		if (projects.size()>0){
 			Session session=SessionFactory.getInstance().getLocalSession();
 			final SaveOptions o=(SaveOptions)opt.clone();
+			o.setProjectFileAdmissionFactory(this);
 			if (closeAfterSave) o.requireCurrentRevisionForClose();
 			// A master-save job can contain only a dirty child, or both the
 			// master and several children.  In either case each member must retain
