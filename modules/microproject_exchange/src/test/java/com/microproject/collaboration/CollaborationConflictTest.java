@@ -741,6 +741,87 @@ class CollaborationConflictTest {
 		assertFalse(target.needsSaving());
 	}
 
+	private File createLinkedShortMpo() throws Exception {
+		Project seed = newProject();
+		seed.setName("Local");
+		seed.setLocal(true);
+		seed.setMaster(true);
+		seed.setDurationDefaults(DurationDefaults.PRODUCT_DEFAULTS);
+		seed.initialize(false, false);
+		seed.setStartDate(java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli());
+		var predecessor = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+		predecessor.setName("Predecessor");
+		predecessor.setDuration(7_200_000L);
+		var successor = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+		successor.setName("Successor");
+		successor.setDuration(3_600_000L);
+		DependencyService.getInstance().newDependency(predecessor, successor, Kind.FS, 0L, this);
+		seed.recalculate();
+		File file = tempDir.resolve("linked-short.mpo").toFile();
+		saveNativeMpo(seed, file);
+		return file;
+	}
+
+	/** Predecessor duration changes move an FS successor without changing its own duration or work. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {60, 0, 180, 480})
+	void boundMpoPredecessorDurationChangeMovesSuccessorLikeTheReopenedFile(int minutes) throws Exception {
+		File file = createLinkedShortMpo();
+		Project target = openMpoThroughLocalSession(file);
+		var successorBefore = RefreshSchedule.of(namedTask(target, "Successor"));
+		assertEquals(3_600_000L, successorBefore.duration());
+		assertEquals(RefreshSchedule.of(namedTask(target, "Predecessor")).end(), successorBefore.start());
+		Project publisher = openMpoThroughLocalSession(file);
+		((NormalTask) namedTask(publisher, "Predecessor")).setDuration(minutes * 60_000L);
+		namedTask(publisher, "Successor").setNotes("Successor note");
+		publisher.recalculate();
+		saveNativeMpo(publisher, file);
+		Project disk = openMpoThroughLocalSession(file);
+		var expectedPredecessor = RefreshSchedule.of(namedTask(disk, "Predecessor"));
+		var expectedSuccessor = RefreshSchedule.of(namedTask(disk, "Successor"));
+		assertEquals(minutes * 60_000L, expectedPredecessor.duration());
+		assertEquals(3_600_000L, expectedSuccessor.duration());
+		assertEquals(3_600_000L, expectedSuccessor.work());
+		assertTrue(expectedSuccessor.start() >= expectedPredecessor.end()); // 17:00 FS starts the next working morning
+
+		var id = target.getOpenedFileIdentity();
+		var result = new ProjectMergeService().refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			id, () -> true, () -> id.equals(target.getOpenedFileIdentity()));
+		assertFalse(result.hasLoadFailure());
+		assertEquals("Successor note", namedTask(target, "Successor").getNotes());
+		assertEquals(expectedPredecessor, RefreshSchedule.of(namedTask(target, "Predecessor")));
+		assertEquals(expectedSuccessor, RefreshSchedule.of(namedTask(target, "Successor")));
+		assertFalse(target.needsSaving());
+		target.recalculate();
+		assertEquals(expectedPredecessor, RefreshSchedule.of(namedTask(target, "Predecessor")));
+		assertEquals(expectedSuccessor, RefreshSchedule.of(namedTask(target, "Successor")));
+
+		File resaved = tempDir.resolve("linked-short-resaved.mpo").toFile();
+		saveNativeMpo(target, resaved);
+		Project reopened = openMpoThroughLocalSession(resaved);
+		assertEquals(expectedPredecessor, RefreshSchedule.of(namedTask(reopened, "Predecessor")));
+		assertEquals(expectedSuccessor, RefreshSchedule.of(namedTask(reopened, "Successor")));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {120, 0, 480})
+	void boundMpoDurationChangeSurvivesReceiverResave(int minutes) throws Exception {
+		File file = createShortMpo(60, false, false);
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = openMpoThroughLocalSession(file);
+		((NormalTask) namedTask(publisher, "Short")).setDuration(minutes * 60_000L);
+		publisher.recalculate();
+		saveNativeMpo(publisher, file);
+		var expected = RefreshSchedule.of(namedTask(openMpoThroughLocalSession(file), "Short"));
+		var id = target.getOpenedFileIdentity();
+		assertFalse(new ProjectMergeService().refreshOpenedMpo(target, file.getAbsolutePath(), Set.of(),
+			id, () -> true, () -> id.equals(target.getOpenedFileIdentity())).hasLoadFailure());
+		namedTask(target, "Short").setName("Renamed by receiver");
+		File resaved = tempDir.resolve("short-resaved.mpo").toFile();
+		saveNativeMpo(target, resaved);
+		assertEquals(expected, RefreshSchedule.of(namedTask(openMpoThroughLocalSession(resaved), "Renamed by receiver")));
+	}
+
 	private static Project openMpoThroughLocalSession(File file) throws Exception {
 		LocalSession session = new LocalSession();
 		session.setJobQueue(new JobQueue("bound-mpo-ordinary-open", false));
