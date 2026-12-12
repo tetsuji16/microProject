@@ -30,6 +30,8 @@ $process.Refresh()
 if ($process.HasExited -or -not $process.Path -or -not $process.Path.EndsWith('\microProject.exe', [StringComparison]::OrdinalIgnoreCase)) {
   throw 'The supplied window process is not a live microProject.exe process.'
 }
+# Keep the launch path: the process has exited by the time the evidence is written.
+$executablePath = $process.Path
 $children = @()
 $dialog = $null
 Add-Type -AssemblyName System.Windows.Forms
@@ -113,7 +115,7 @@ function Save-FailureEvidence([string] $Reason) {
     phase = $Phase
     processId = $ProcessId
     windowHandle = ('0x{0:X}' -f $WindowHandle)
-    processPath = $process.Path
+    processPath = $executablePath
     runnerTimeZone = (Get-TimeZone).Id
     chooser = $dialog
     controls = $children
@@ -508,7 +510,7 @@ try {
     case = $Case
     phase = $Phase
     processId = $ProcessId
-    executablePath = $process.Path
+    executablePath = $executablePath
     runnerTimeZone = (Get-TimeZone).Id
     msiProductVersion = $MsiProductVersion
     savedPath = $SavedPath
