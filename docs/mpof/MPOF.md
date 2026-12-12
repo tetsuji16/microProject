@@ -6,6 +6,7 @@ MPOF is the open, ODF-style project container for microProject.
 
 - `mimetype` — first entry, stored uncompressed; content `application/vnd.microproject.openproject`
 - `content.xml` — MSPDI project snapshot
+- `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `meta.xml` — XML author, generator, and application version metadata
 - `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="1.0"`,
   the `content.xml` entry, and its SHA-256 checksum

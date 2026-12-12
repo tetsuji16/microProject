@@ -143,7 +143,7 @@ public class MpoFileImporter extends FileImporter {
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
-		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY);
+		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY, MpoProjectNotes.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	static final String TASK_SCHEDULES_ENTRY = "microproject/task-schedules.json";
 	/** Detached saved-baseline assignment profiles not representable in MSPDI assignments. */
@@ -287,6 +287,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	 */
 	private static ArchiveParts readFileArchive(File source) throws IOException {
 		ArchiveParts parts = new ArchiveParts();
+		parts.sourcePath = source.toPath();
 		try (ZipFile zip = new ZipFile(source, StandardCharsets.UTF_8)) {
 			MpoValidationResult preflight = MpoArchiveValidator.validateRequiredEntries(zip);
 			if (!preflight.valid())
@@ -501,6 +502,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			baseline.entries.putAll(extensions.entries);
 			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
 		}
+		MpoProjectNotes.remember(project, parts.sourcePath, extensions.entries.get(MpoProjectNotes.ENTRY));
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
 		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr, delegate);
@@ -521,6 +523,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries,
 			String taskIdentities, MicrosoftImporter delegate) throws IOException {
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
+		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -740,6 +743,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		}
 		boolean appliesExternalOperations = merge != null && merge.replayOperations().stream()
 				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
+		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
+		MpoProjectNotes.remember(project, target.toPath(), output.entries().get(MpoProjectNotes.ENTRY));
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
 		MpoCapture committedCapture = output;
@@ -1110,6 +1115,9 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
+		// Write the live note after all passive bytes so a prior value cannot revive a clear.
+		byte[] note = MpoProjectNotes.capture(project, extensions != null && extensions.entries.containsKey(MpoProjectNotes.ENTRY));
+		if (note != null) entries.put(MpoProjectNotes.ENTRY, note);
 		MpoDocumentMetadata metadata = new MpoDocumentMetadata(project.getDocumentId(), project.getUniqueId(),
 				String.valueOf(project.getName()), project.getSharedResourcePoolFile(),
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
@@ -1260,7 +1268,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
 				byte[] remote = external.extensions().entries.get(key);
 				byte[] current = captured.entries().get(key);
-				if (!java.util.Arrays.equals(base, remote) && !java.util.Arrays.equals(current, remote)) {
+				if (!java.util.Arrays.equals(current, remote) && (MpoProjectNotes.ENTRY.equals(key)
+					? !MpoProjectNotes.knows(project, target.toPath(), remote) : !java.util.Arrays.equals(base, remote))) {
 					String entity = "mpo-sidecar:" + key;
 					allConflicts.add(new OperationLog.Conflict(entity, "sidecar", java.util.List.of()));
 				}
@@ -1410,7 +1419,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
 				// The destination retains its own report presets. The conflict
 				// copy must describe the captured local project, not revive the remote slot.
-				if (MpoReportPresets.ENTRY.equals(entry.getKey())) continue;
+				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 			}
 		}
@@ -1909,6 +1918,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		private byte[] ccpmHistory;
 		private byte[] layout;
 		private byte[] visibility;
+		private java.nio.file.Path sourcePath;
 		private byte[] draftCcpm;
 		private byte[] operations;
 		private byte[] draftOperations;
