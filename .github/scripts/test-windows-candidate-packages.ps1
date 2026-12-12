@@ -15,6 +15,15 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
   throw 'Run this smoke only on a disposable GitHub-hosted Windows x64 runner.'
 }
 
+# This runner is disposable; use the actual Windows zone, not only a JVM
+# override, so the packaged launcher observes the same timezone as the OS.
+& (Join-Path $env:SystemRoot 'System32\tzutil.exe') /s 'Tokyo Standard Time'
+if ($LASTEXITCODE -ne 0) { throw 'Could not set the hosted runner timezone to JST.' }
+[TimeZoneInfo]::ClearCachedData()
+if ([TimeZoneInfo]::Local.Id -cne 'Tokyo Standard Time') {
+  throw "Expected Tokyo Standard Time; observed $([TimeZoneInfo]::Local.Id)."
+}
+
 . (Join-Path $PSScriptRoot 'windows-candidate-window-ownership.ps1')
 
 function Invoke-InstallerMember {
@@ -75,7 +84,8 @@ function Test-CandidateInstallLocation {
 }
 
 function Invoke-PackagedLaunch {
-  param([string] $Route, [string] $PackageRoot, [string] $UiHash, [string] $Workspace, [string] $Evidence)
+  param([string] $Route, [string] $PackageRoot, [string] $UiHash, [string] $Workspace, [string] $Evidence,
+        [string] $ProbeJar = '', [string] $ProbeDirectory = '', [string] $LegacyFixture = '')
   $executable = (Get-Item -LiteralPath (Join-Path $PackageRoot 'microProject.exe')).FullName
   $exeHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
   $uiJar = Join-Path $PackageRoot 'app\microproject_ui.jar'
@@ -95,6 +105,11 @@ function Invoke-PackagedLaunch {
   $start.Environment['APPDATA'] = $roaming
   $start.Environment['TEMP'] = $temp
   $start.Environment['TMP'] = $temp
+  if ($ProbeJar) {
+    # Inject only the test-side observer into the installed process; the MSI,
+    # executable, packaged runtime and application JARs stay byte-for-byte intact.
+    $start.Environment['JAVA_TOOL_OPTIONS'] = '"-Xbootclasspath/a:{0}" -Djavax.accessibility.assistive_technologies=LegacyMpoProbe "-Dmicroproject.legacyProbe.directory={1}"' -f $ProbeJar, $ProbeDirectory
+  }
 
   $launcher = [System.Diagnostics.Process]::Start($start)
   $windowProcess = $null
@@ -136,8 +151,22 @@ function Invoke-PackagedLaunch {
             $proof.actualExecutable = $row.ExecutablePath
             $proof.windowTitle = $title
             $proof.windowHandle = $handle.ToInt64()
-            $proof.passed = $true
             Write-Host "$($Route): launcher PID $launcherId, verified window PID $($candidate.Id), $executable"
+            if ($ProbeJar) {
+              $proof.legacyFixtureSha256Before = (Get-FileHash -LiteralPath $LegacyFixture -Algorithm SHA256).Hash
+              try {
+                & (Join-Path $PSScriptRoot 'invoke-legacy-mpo-open.ps1') `
+                  -ProcessId $candidate.Id -WindowHandle $handle -FixturePath $LegacyFixture `
+                  -ExpectedTask 'Predecessor — 8h' -ExpectedDate '2030-06-03' `
+                  -ProbeDirectory $ProbeDirectory -EvidenceDirectory $Evidence
+              } finally {
+                $proof.legacyFixtureSha256After = (Get-FileHash -LiteralPath $LegacyFixture -Algorithm SHA256).Hash
+              }
+              if ($proof.legacyFixtureSha256Before -cne $proof.legacyFixtureSha256After) {
+                throw 'Opening the legacy MPO modified its source bytes.'
+              }
+            }
+            $proof.passed = $true
             return
           }
         } catch {
@@ -190,6 +219,18 @@ $workspace = Join-Path $safeParent ("microproject-candidate-" + [Guid]::NewGuid(
 New-Item -ItemType Directory -Path $workspace | Out-Null
 $installed = Join-Path $workspace 'msi-installed'
 $portable = Join-Path $workspace 'portable'
+$probeJar = Join-Path $workspace 'legacy-mpo-probe.jar'
+$probeDirectory = Join-Path $workspace 'legacy-mpo-probe'
+New-Item -ItemType Directory -Path $probeDirectory | Out-Null
+$fixtureSource = Join-Path $PSScriptRoot '..\..\modules\microproject_exchange\testdata\mpo\fixed-schedule-previous-writer.mpo'
+$legacyFixture = Join-Path $workspace 'legacy-input.mpo'
+Copy-Item -LiteralPath $fixtureSource -Destination $legacyFixture
+if ((Get-FileHash -LiteralPath $fixtureSource -Algorithm SHA256).Hash -cne
+    (Get-FileHash -LiteralPath $legacyFixture -Algorithm SHA256).Hash) {
+  throw 'The isolated legacy fixture does not match the checked-in source.'
+}
+& (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar
+if (-not (Test-Path -LiteralPath $probeJar -PathType Leaf)) { throw 'Legacy MPO probe was not built.' }
 $uiHash = (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = Invoke-InstallerMember $installer 'OpenDatabase' InvokeMethod @($msi.FullName, 0)
@@ -218,7 +259,8 @@ if ([int](Invoke-InstallerMember $related 'Count' GetProperty) -ne 0 -or
   portableFile = $zip.Name
   portableSha256 = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
   expectedUiJarSha256 = $uiHash
-  scope = 'MSI install + installed launcher startup + portable ZIP launcher startup; no documents or editing tested'
+  windowsTimeZone = [TimeZoneInfo]::Local.Id
+  scope = 'MSI install + legacy MPO open and displayed date + portable ZIP startup; editing and save/reopen not tested'
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'package-provenance.json')
 
 try {
@@ -232,7 +274,7 @@ try {
   }
   [ordered]@{ productCode = $productCode; installedLocation = $registered; productState = 5 } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'msi-registration.json')
-  Invoke-PackagedLaunch 'msi-installed' $installed $uiHash $workspace $evidence
+  Invoke-PackagedLaunch 'msi-installed' $installed $uiHash $workspace $evidence $probeJar $probeDirectory $legacyFixture
 } finally {
   if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -eq 5) {
     # Recheck ownership even after an install failure, or if the registered

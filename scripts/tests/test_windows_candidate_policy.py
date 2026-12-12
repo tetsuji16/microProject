@@ -49,7 +49,7 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable", self.smoke)
         self.assertIn("Invoke-PackagedLaunch 'portable-zip' $portable", self.smoke)
         self.assertIn("--launch-only", self.smoke)
-        self.assertIn("no documents or editing tested", self.smoke)
+        self.assertIn("editing and save/reopen not tested", self.smoke)
 
     def test_process_window_requires_owned_exact_binary_ancestry_and_evidence(self):
         self.assertIn("test-windows-candidate-window-ownership.ps1", self.workflow)
@@ -63,6 +63,13 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("[DateTime]::UtcNow -lt $deadline", self.smoke)
         self.assertIn('throw "$Route did not create the microProject window."', self.smoke)
         self.assertNotRegex(self.smoke, r"(?i)Get-Process[\t ]+-Name|Stop-Process[\t ]+-Name")
+
+    def test_jst_is_set_only_after_disposable_runner_guard_and_recorded(self):
+        guard = self.smoke.index("Run this smoke only on a disposable GitHub-hosted Windows x64 runner.")
+        set_zone = self.smoke.index("/s 'Tokyo Standard Time'")
+        self.assertLess(guard, set_zone)
+        self.assertIn("[TimeZoneInfo]::Local.Id -cne 'Tokyo Standard Time'", self.smoke)
+        self.assertIn("windowsTimeZone = [TimeZoneInfo]::Local.Id", self.smoke)
 
     def test_artifact_is_short_lived_evidence_not_installer_distribution(self):
         upload = self.workflow.split("- name: Upload candidate evidence only", 1)[1]
