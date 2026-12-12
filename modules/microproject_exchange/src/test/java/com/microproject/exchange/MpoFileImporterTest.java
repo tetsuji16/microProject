@@ -4056,6 +4056,121 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void loglessV1WithDocumentIdRejectsInPlaceThenSavesAs(@org.junit.jupiter.api.io.TempDir Path directory)
+			throws Exception {
+		checkLoglessV1Migration(directory, "81ac0b3d-ed3d-40cd-a92d-067c1a022c58");
+	}
+
+	@Test
+	void loglessV1WithoutDocumentIdRejectsInPlaceThenSavesAs(@org.junit.jupiter.api.io.TempDir Path directory)
+			throws Exception {
+		checkLoglessV1Migration(directory, null);
+	}
+
+	private void checkLoglessV1Migration(Path directory, String legacyId) throws Exception {
+		byte[] original = loglessV1Archive(legacyId);
+		Path source = Files.write(directory.resolve("legacy.mpo"), original);
+		Files.setLastModifiedTime(source, java.nio.file.attribute.FileTime.fromMillis(1_600_000_000_000L));
+		var modified = Files.getLastModifiedTime(source);
+
+		Project model = load(source.toFile());
+		assertArrayEquals(original, Files.readAllBytes(source));
+		assertEquals(modified, Files.getLastModifiedTime(source));
+		String id = model.getDocumentId();
+		if (legacyId != null) assertEquals(legacyId, id);
+		assertEquals(java.util.UUID.fromString(id).toString(), id);
+		assertMigrationTasks(model, "Successor — partial progress");
+
+		model.findByUniqueId(4202L).setName("Unsaved edit");
+		model.setDirty(true);
+		var dirty = model.captureDirtyState();
+		MpoFileImporter sameFile = new MpoFileImporter();
+		sameFile.setProject(model);
+		sameFile.setFileName(source.toString());
+		IOException refusal = assertThrows(IOException.class, sameFile::exportFile);
+		assertEquals("Cannot merge MPOF without an operation log", refusal.getMessage());
+		// A transaction lock may stay live if retirement fails. Only archive stages matter here.
+		try (var stages = Files.newDirectoryStream(directory, "legacy.mpo.*.tmp")) {
+			assertFalse(stages.iterator().hasNext(), "refusal must not leave an archive stage");
+		}
+		assertFalse(sameFile.confirmSavedState());
+		assertEquals(dirty, model.captureDirtyState());
+		assertEquals(id, model.getDocumentId());
+		assertMigrationTasks(model, "Unsaved edit");
+		assertArrayEquals(original, Files.readAllBytes(source));
+		assertEquals(modified, Files.getLastModifiedTime(source));
+
+		Path destination = directory.resolve("migrated.mpo");
+		assertTrue(Files.notExists(destination));
+		for (int pass = 0; pass < 2; pass++) {
+			// Only the first export is Save As. Change the successor again so a no-op save cannot pass.
+			if (pass == 1) {
+				model.findByUniqueId(4202L).setName("Second edit");
+				model.setDirty(true);
+			}
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setProject(model);
+			writer.setFileName(destination.toString());
+			writer.setReplaceDifferentDocument(pass == 0);
+			writer.exportFile();
+			assertTrue(writer.markSavedAfterConfirmation(model));
+			Map<String, byte[]> entries = readEntries(Files.readAllBytes(destination));
+			var manifest = MpoFileImporter.secureDocumentBuilderFactory().newDocumentBuilder()
+				.parse(new ByteArrayInputStream(entries.get(MpoFileImporter.MANIFEST_ENTRY))).getDocumentElement();
+			assertEquals(MpoFormatVersion.CURRENT.toString(), manifest.getAttribute("formatVersion"));
+			assertEquals(id, manifest.getAttribute("documentId"));
+			assertEquals(id, new OperationLog().readJsonl(entries.get(MpoFileImporter.OPERATIONS_ENTRY)).documentId());
+			model = load(destination.toFile());
+			assertEquals(id, model.getDocumentId());
+			assertMigrationTasks(model, pass == 0 ? "Unsaved edit" : "Second edit");
+			assertArrayEquals(original, Files.readAllBytes(source));
+			assertEquals(modified, Files.getLastModifiedTime(source));
+		}
+		if (legacyId == null) {
+			// A fresh import of the untouched source has no stored identity to share with the copy.
+			String freshId = load(source.toFile()).getDocumentId();
+			assertEquals(java.util.UUID.fromString(freshId).toString(), freshId);
+			assertNotEquals(id, freshId);
+			assertArrayEquals(original, Files.readAllBytes(source));
+			assertEquals(modified, Files.getLastModifiedTime(source));
+		}
+	}
+
+	private static byte[] loglessV1Archive(String documentId) throws IOException {
+		// Keep the input independent of CURRENT: real historical MSPDI plus a fixed 1.0 manifest,
+		// no journal or identity sidecar. 600 tenths of a minute is one representable working hour.
+		Path fixture = Path.of("testdata", "mpo", "fixed-schedule-previous-writer.mpo");
+		Map<String, byte[]> historical = readEntries(Files.readAllBytes(fixture));
+		byte[] content = new String(historical.get("content.xml"), StandardCharsets.UTF_8)
+			.replace("<LinkLag>0</LinkLag>", "<LinkLag>600</LinkLag>").getBytes(StandardCharsets.UTF_8);
+		assertEquals("17705347c5ed304c8741b3a51039761c8afc3c24755182ce8a2bb148a3128852", sha256(content));
+		String manifest = "<manifest format=\"mpof\" formatVersion=\"1.0\" projectEntry=\"content.xml\""
+			+ " projectSha256=\"" + sha256(content) + "\""
+			+ (documentId == null ? "" : " documentId=\"" + documentId + "\"") + "/>";
+		Map<String, byte[]> entries = new LinkedHashMap<>();
+		entries.put("mimetype", historical.get("mimetype"));
+		entries.put("META-INF/manifest.xml", manifest.getBytes(StandardCharsets.UTF_8));
+		entries.put("content.xml", content);
+		return zip(entries).toByteArray();
+	}
+
+	private static void assertMigrationTasks(Project project, String successorName) {
+		assertEquals(2, project.getTaskList().size());
+		Task predecessor = project.findByUniqueId(4201L);
+		Task successor = project.findByUniqueId(4202L);
+		assertNotNull(predecessor);
+		assertNotNull(successor);
+		assertEquals("Predecessor — 8h", predecessor.getName());
+		assertEquals(successorName, successor.getName());
+		assertEquals(1, successor.getPredecessorList().size());
+		Dependency link = (Dependency) successor.getPredecessorList().iterator().next();
+		assertSame(predecessor, link.getPredecessor());
+		assertSame(successor, link.getSuccessor());
+		assertEquals(DependencyType.Kind.FS, link.getDependencyKind());
+		assertEquals(3_600_000L, link.getLag());
+	}
+
+	@Test
 	void mpoDocumentIdentitySurvivesSaveReloadSave() throws Exception {
 		Project original = projectForRoundTrip();
 		ByteArrayOutputStream first = new ByteArrayOutputStream();
