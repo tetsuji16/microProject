@@ -11,27 +11,42 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
+import java.awt.GraphicsEnvironment;
+import java.awt.Robot;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.swing.AbstractButton;
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.formdev.flatlaf.ui.FlatNativeWindowsLibrary;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.TestAwait;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -128,6 +143,142 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 			Environment.setClientSide(wasClientSide);
 			factoryField.set(null, previousFactory);
 		}
+	}
+
+	/** The real Windows Save As route: File > Save As command, the native chooser typed with a Robot, then its overwrite prompt. */
+	@Test
+	void realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting(@TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Assumptions.assumeTrue(FlatNativeWindowsLibrary.isLoaded(), "The real Windows native chooser requires FlatLaf's Windows native library.");
+		var factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
+		factoryField.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		factoryField.set(null, factory);
+		boolean wasClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Robot[] chooserRobot = new Robot[1];
+		var chooserReturned = new AtomicBoolean();
+		try {
+			Path aFile = folder.resolve("a.mpo");
+			Path bFile = folder.resolve("b.mpo");
+			Project a = createSavedProject(factory, "A", aFile);
+			Project b = createSavedProject(factory, "B", bFile);
+			byte[] aBytes = Files.readAllBytes(aFile);
+			byte[] bBytes = Files.readAllBytes(bFile);
+
+			try (GuiProjectWindow app = GuiProjectWindow.open(a)) {
+				RecordingAlerts alerts = new RecordingAlerts();
+				Alert.setPresenter(alerts);
+				GraphicManager manager = app.manager();
+				// GuiProjectWindow forces the Swing chooser; this test needs the real native one.
+				System.clearProperty("flatlaf.useSystemFileChooser");
+				SwingFileChooserProvider nativeProvider = new SwingFileChooserProvider();
+				var chooserStarted = new AtomicBoolean();
+				UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+					@Override public String chooseFileName(boolean save, String hint, Object parent) {
+						chooserStarted.set(true);
+						try { return nativeProvider.chooseFileName(save, hint, parent); }
+						finally { chooserReturned.set(true); }
+					}
+				});
+				var frames = new DocumentFrame[2];
+				SwingUtilities.invokeAndWait(() -> {
+					frames[0] = manager.getFrameForProject(a);
+					frames[1] = manager.addProjectFrame(b);
+					rename(a, "Edited A");
+					rename(b, "Edited B");
+				});
+				SwingUtilities.invokeAndWait(() -> manager.activateDocumentWindow(frames[0]));
+				assertTrue(onEdt(() -> manager.getCurrentFrame().getProject() == a));
+				Robot robot = app.robot();
+				chooserRobot[0] = robot;
+				app.activate();
+
+				AbstractButton fileTab = GuiAcceptanceSupport.findShowingButtonByText(app.window(),
+					ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("FileRibbonTask.title"));
+				WindowAcceptanceAssertions.clickComponent(robot, fileTab);
+				clickNamed(app, "officeBackstageNav-saveAs");
+				var probe = RibbonExternalCommandGuiAcceptanceTest.PreparedNativeChooserProbe.start("save-as-open-document");
+				try {
+					probe.awaitPrepared();
+					clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+					GuiAcceptanceSupport.await(chooserStarted::get, "the native Save As chooser was not invoked");
+					probe.startReadinessDeadline();
+					RibbonExternalCommandGuiAcceptanceTest.requireNativeCancelControl(
+						RibbonExternalCommandGuiAcceptanceTest.awaitNativeChooserSnapshot(probe, "save-as-open-document"),
+						"save-as-open-document");
+				} finally {
+					probe.close();
+				}
+				pasteNativeChooserText(robot, bFile.toString());
+				robot.keyPress(KeyEvent.VK_ENTER);
+				robot.keyRelease(KeyEvent.VK_ENTER);
+				robot.waitForIdle();
+				// The chooser asks whether to replace the existing b.mpo: answer Yes, as a user would.
+				try {
+					TestAwait.awaitTrue(chooserReturned::get, Duration.ofSeconds(3), "the chooser to return");
+				} catch (AssertionError replacePrompt) {
+					robot.keyPress(KeyEvent.VK_Y);
+					robot.keyRelease(KeyEvent.VK_Y);
+					robot.waitForIdle();
+				}
+				GuiAcceptanceSupport.await(chooserReturned::get, "the native Save As chooser did not return");
+
+				String expected = Messages.format("Message.saveTargetOpenInAnotherWindow", "b.mpo");
+				TestAwait.awaitTrue(() -> alerts.warnings.contains(expected), Duration.ofSeconds(10),
+					"the warning that b.mpo is open in another window");
+				SwingUtilities.invokeAndWait(() -> { });
+				assertEquals(List.of(expected), alerts.warnings);
+				assertTrue(onEdt(() -> !manager.getJobQueue().hasExecutingJobs()));
+				assertArrayEquals(aBytes, Files.readAllBytes(aFile));
+				assertArrayEquals(bBytes, Files.readAllBytes(bFile));
+				assertEquals(aFile.toString(), onEdt(a::getFileName));
+				assertEquals(bFile.toString(), onEdt(b::getFileName));
+				assertTrue(onEdt(a::needsSaving));
+				assertTrue(onEdt(b::needsSaving));
+				assertEquals("Edited B", onEdt(() -> b.getTaskOutlineIterator().next().getName()));
+				assertEquals(2, onEdt(() -> manager.getFrameManager().getDocumentFrames().size()));
+				assertTrue(onEdt(() -> manager.getFrameForProject(a) == frames[0] && manager.getFrameForProject(b) == frames[1]));
+			} finally {
+				Alert.setPresenter(new SwingAlertPresenter());
+			}
+		} finally {
+			if (chooserRobot[0] != null && !chooserReturned.get()) {
+				chooserRobot[0].keyPress(KeyEvent.VK_ESCAPE);
+				chooserRobot[0].keyRelease(KeyEvent.VK_ESCAPE);
+				chooserRobot[0].waitForIdle();
+			}
+			Environment.setClientSide(wasClientSide);
+			factoryField.set(null, previousFactory);
+		}
+	}
+
+	private static void clickNamed(GuiProjectWindow app, String name) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(app.window(), name) != null), "File command did not appear: " + name);
+		WindowAcceptanceAssertions.clickComponent(app.robot(), onEdt(() -> named(app.window(), name)));
+	}
+
+	private static AbstractButton named(Component root, String name) {
+		return UiComponentWalker.flatten(root).stream().filter(AbstractButton.class::isInstance)
+			.map(AbstractButton.class::cast).filter(button -> button.isShowing() && button.isEnabled() && name.equals(button.getName()))
+			.findFirst().orElse(null);
+	}
+
+	private static void pasteNativeChooserText(Robot robot, String value) {
+		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(value), null);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_ALT);
+		robot.keyPress(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_ALT);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_V);
+		robot.keyRelease(KeyEvent.VK_V);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
 	}
 
 	private static void rename(Project project, String name) {
