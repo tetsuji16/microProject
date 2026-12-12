@@ -238,7 +238,8 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 				TestAwait.awaitTrue(() -> Files.isRegularFile(output) && onEdt(() ->
 					!manager.getJobQueue().hasExecutingJobs() && !b.needsSaving()), Duration.ofSeconds(15), "B's save to complete");
 				assertEquals("Only in the second document", readMpo(output).getTaskOutlineIterator().next().getName());
-				assertEquals(output.toString(), onEdt(b::getFileName));
+				Path recorded = Path.of(onEdt(b::getFileName));
+				assertTrue(Files.isSameFile(output, recorded), () -> "Expected B to reference " + output + " but was " + recorded);
 				assertArrayEquals(initial, Files.readAllBytes(original));
 			}
 		} finally {
