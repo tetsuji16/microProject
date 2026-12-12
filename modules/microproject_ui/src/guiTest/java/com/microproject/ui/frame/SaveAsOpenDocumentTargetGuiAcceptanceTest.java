@@ -165,6 +165,8 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		factoryField.set(null, factory);
 		boolean wasClient = Environment.isClientSide();
 		Environment.setClientSide(true);
+		var previousQueueProvider = com.microproject.job.JobQueueUiServices.getProvider();
+		com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
 		try {
 			Path original = folder.resolve("original-a.mpo");
 			Path output = folder.resolve("second-b.mpo");
@@ -238,6 +240,7 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 				assertArrayEquals(initial, Files.readAllBytes(original));
 			}
 		} finally {
+			com.microproject.job.JobQueueUiServices.setProvider(previousQueueProvider);
 			Environment.setClientSide(wasClient);
 			factoryField.set(null, previous);
 		}
