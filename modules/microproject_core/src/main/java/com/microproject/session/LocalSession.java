@@ -58,6 +58,7 @@ import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.LocalProjectFileAdmission;
 import com.microproject.persistence.data.ProjectData;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
@@ -520,34 +521,59 @@ public class LocalSession extends AbstractSession{
 		// makes its file name the implicit target for every linked child.
 		final String requestedFileName = opt.getFileName();
 		setCancelMonitorClosure(job);
-        //claur
-//        FileImporter importer=getImporter(opt.getImporter());
-//		importer.setJobQueue(jobQueue);
-//		importer.setProjectFactory(ProjectFactory.getInstance());//used?
-		int count=projs.size();
-		int i=0;
-		for (final Project project : projs) {
-			//if projs.size()>1 opt.getFileName() must be null
-			String fileN=(requestedFileName!=null && i == 0) ? requestedFileName : project.getGuessedFileName();
-			if (!opt.isRecoverySnapshot() && FileHelper.isPodFile(fileN)) {
+		List<SavePlan> plans = new ArrayList<>();
+		int acceptedIndex = 0;
+		for (Project project : projs) {
+			String fileName=(requestedFileName!=null && acceptedIndex == 0) ? requestedFileName : project.getGuessedFileName();
+			if (!opt.isRecoverySnapshot() && FileHelper.isPodFile(fileName)) {
 				throw new IllegalArgumentException("POD is import-only for user saves; save as MPO instead");
 			}
-			if (!opt.isRecoverySnapshot() && !FileHelper.isFileNameAllowed(fileN, true)){
-				fileN=SessionFactory.getInstance().getLocalSession().chooseFileName(true,FileHelper.changeFileExtension(fileN, FileHelper.MPO_FILE_TYPE));
+			if (!opt.isRecoverySnapshot() && !FileHelper.isFileNameAllowed(fileName, true)){
+				fileName=SessionFactory.getInstance().getLocalSession().chooseFileName(true,FileHelper.changeFileExtension(fileName, FileHelper.MPO_FILE_TYPE));
 				// A target picked here bypassed the pre-save check; another open
 				// document's file is refused like a cancelled choice (#2300).
-				if (ProjectFactory.getInstance().warnIfSaveTargetsAnotherOpenDocument(project, fileN))
-					fileN = null;
+				ProjectFactory admissionFactory = admissionFactory(opt);
+				if (admissionFactory.warnIfSaveTargetsAnotherOpenDocument(project, fileName))
+					fileName = null;
 			}
 			// POD remains byte-compatible with the legacy format and therefore
 			// intentionally has no CCPM payload. Keep CCPM projects lossless by
 			// choosing the open mpo container instead.
-			if (FileHelper.isPodFile(fileN) && new CriticalChainService().requiresMpo(project)) {
-				fileN = FileHelper.changeFileExtension(fileN, FileHelper.MPO_FILE_TYPE);
+			if (FileHelper.isPodFile(fileName) && new CriticalChainService().requiresMpo(project)) {
+				fileName = FileHelper.changeFileExtension(fileName, FileHelper.MPO_FILE_TYPE);
 			}
-			final String fileName=fileN;
 			if (fileName==null) continue;
-			final boolean explicitSaveAs = opt.isSaveAs() && i == 0;
+			plans.add(new SavePlan(project, fileName, opt.isSaveAs() && acceptedIndex == 0, acceptedIndex));
+			acceptedIndex++;
+		}
+
+		if (!opt.isRecoverySnapshot() && !plans.isEmpty()) {
+			List<LocalProjectFileAdmission.SaveTarget> targets = plans.stream()
+				.map(plan -> new LocalProjectFileAdmission.SaveTarget(plan.project(), plan.fileName())).toList();
+			AtomicReference<LocalProjectFileAdmission.WriteLease> writeLease = new AtomicReference<>();
+			job.addCompletionRunnable(() -> {
+				LocalProjectFileAdmission.WriteLease lease = writeLease.getAndSet(null);
+				if (lease != null) lease.close();
+			});
+			ProjectFactory admissionFactory = admissionFactory(opt);
+			job.addRunnable(new JobRunnable("Local: reserve project output paths before writing") {
+				@Override public Object run() {
+					ProjectFactory.SavePathReservation reservation = admissionFactory.tryReserveSaveTargets(targets);
+					if (!reservation.acquired()) {
+						admissionFactory.warnSaveTargetAdmissionConflict(reservation);
+						getJob().cancel();
+						return null;
+					}
+					writeLease.set(reservation.lease());
+					return null;
+				}
+			});
+		}
+
+		for (SavePlan plan : plans) {
+			final Project project = plan.project();
+			final String fileName = plan.fileName();
+			final boolean explicitSaveAs = plan.explicitSaveAs();
 			
 			//claur saving mpp as pod was selecting xml exporter
 			if (FileHelper.isPodFile(fileName)){ //$NON-NLS-1$
@@ -571,9 +597,11 @@ public class LocalSession extends AbstractSession{
 			
 			importer.setFileName(fileName);
 			importer.setProject(project);
-			importer.setReplaceDifferentDocument(!opt.isExportOnly() && opt.isSaveAs() && requestedFileName != null && i == 0);
-			if (opt.getPreSaving() != null)
-				opt.getPreSaving().accept(project);
+			importer.setReplaceDifferentDocument(!opt.isExportOnly() && opt.isSaveAs() && requestedFileName != null
+				&& plan.projectIndex() == 0);
+			// Preserve the established contract: callers use this callback to capture
+			// view state before getSaveProjectJob returns and before export setup.
+			if (opt.getPreSaving() != null) opt.getPreSaving().accept(project);
 
 			var closeWriteCheck = opt.standaloneCloseWriteCheck();
 			if (closeWriteCheck != null) {
@@ -622,8 +650,6 @@ public class LocalSession extends AbstractSession{
 				}
 			});
 
-			i++;
-			//setProgress(((float)++i)/((float)count));
 		}
 		job.addExceptionRunnable(new JobRunnable("Local: exception"){
 			public Object run() throws Exception{
@@ -639,6 +665,13 @@ public class LocalSession extends AbstractSession{
 		});
     	return job;
      }
+
+	private record SavePlan(Project project, String fileName, boolean explicitSaveAs, int projectIndex) { }
+
+	private static ProjectFactory admissionFactory(SaveOptions options) {
+		ProjectFactory factory = options.getProjectFileAdmissionFactory();
+		return factory == null ? ProjectFactory.getInstance() : factory;
+	}
 
 	/** Called on the EDT before any destructive close steps, including in a composite quit job. */
 	public static void cancelUnconfirmedClose(Job job) {

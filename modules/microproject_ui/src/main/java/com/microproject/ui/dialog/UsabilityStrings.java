@@ -23,20 +23,16 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.util.MissingResourceException;
-import java.util.ResourceBundle;
+import com.microproject.ui.i18n.UsabilityText;
 
 /** Localized text shared by the modern usability dialogs. */
 public final class UsabilityStrings {
-	private static final String BUNDLE_NAME = "com.microproject.ui.dialog.usability";
 	private UsabilityStrings() { }
 	public static String text(String key) {
 		return text(key, key);
 	}
 	/** The bundle text, or {@code fallback} when the key is missing. */
 	public static String text(String key, String fallback) {
-		// The JDK caches bundles per locale and class loader. Resolve again after an in-process language change.
-		try { return ResourceBundle.getBundle(BUNDLE_NAME).getString(key); }
-		catch (MissingResourceException error) { return fallback; }
+		return UsabilityText.text(key, fallback);
 	}
 }
