@@ -258,7 +258,19 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		if (fileInputStream == null) {
 			if (fileName == null) throw new IOException("MPOF preflight validation failed: source-null");
 			File source = verifiedSource == null ? new File(fileName) : verifiedSource.toFile();
-			project = finishArchive(readFileArchive(source));
+			long size = Files.size(source.toPath());
+			if (size == 5087 || size == 5759) {
+				byte[] candidate;
+				try (InputStream input = Files.newInputStream(source.toPath())) {
+					candidate = input.readNBytes(5760);
+				}
+				if (LegacyCcpmAggregatePreview.inspect(candidate).isPresent())
+					project = loadProject(new ByteArrayInputStream(candidate));
+				else
+					project = finishArchive(readFileArchive(source));
+			} else {
+				project = finishArchive(readFileArchive(source));
+			}
 		} else {
 			// The stream is supplied by the session/application and remains owned by
 			// that caller.  loadProject(InputStream) follows the same non-closing
@@ -310,9 +322,13 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	public Project loadProject(InputStream in) throws Exception {
 		Objects.requireNonNull(in, "in");
 		ArchiveParts parts = new ArchiveParts();
+		// Inspect exactly the bytes fed to the archive parser, with bounded lookahead.
+		byte[] prefix = in.readNBytes(5760);
+		parts.legacyAggregate = LegacyCcpmAggregatePreview.inspect(prefix).orElse(null);
+		InputStream archiveInput = new java.io.SequenceInputStream(new ByteArrayInputStream(prefix), new NonClosingInputStream(in));
 		// ZipInputStream.close() also closes its source.  Shield the public input
 		// stream so callers can reuse/close it according to their own lifecycle.
-		try (ZipInputStream zip = new ZipInputStream(new NonClosingInputStream(in), StandardCharsets.UTF_8)) {
+		try (ZipInputStream zip = new ZipInputStream(new NonClosingInputStream(archiveInput), StandardCharsets.UTF_8)) {
 			ZipEntry entry;
 			while ((entry = zip.getNextEntry()) != null) {
 				MpoArchiveBudgetValidator.validateEntryName(entry.getName(), MpoArchiveBudgetValidator.DEFAULT_BUDGET);
@@ -322,6 +338,44 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		}
 		return finishArchive(parts);
 	}
+
+	private static java.util.Map<Long, String> aggregateRows(Project project) throws IOException {
+		java.util.Map<Long, String> rows = new java.util.TreeMap<>();
+		for (Task task : project.getTaskList()) if (task instanceof NormalTask normal) {
+			for (Object value : normal.getAssignments()) {
+				Assignment assignment = (Assignment) value;
+				var aggregate = assignment.getImportedAggregateWork();
+				if (aggregate == null) continue;
+				String row = task.getUniqueId() + ":" + assignment.getResource().getUniqueId() + ":" + assignment.getUnits() + ":" + aggregate;
+				if (rows.put(assignment.getUniqueId(), row) != null) throw new IOException("Duplicate aggregate UID");
+			}
+		}
+		return rows;
+	}
+	private static String aggregateCalendarState(Project project) throws IOException {
+		var state = project.findTransientDocumentState(LegacyAggregateCalendars.class);
+		if (state == null) throw new IOException("Missing aggregate calendars");
+		var rows = new java.util.TreeMap<Long, String>();
+		for (WorkingCalendar calendar : state.calendars()) {
+			StringBuilder row = new StringBuilder(calendar.getName());
+			for (int day = 0; day < 7; day++) {
+				WorkDay workDay = calendar.getWeekDay(day);
+				row.append('|');
+				if (workDay == null || workDay.getWorkingHours() == null) continue;
+				for (WorkRange range : workDay.getWorkingHours().getIntervals())
+					if (range != null) row.append(range.getStart()).append('-').append(range.getEnd()).append(',');
+			}
+			if (rows.put(calendar.getId(), row.toString()) != null) throw new IOException("Duplicate aggregate calendar UID");
+		}
+		StringBuilder refs = new StringBuilder(rows.toString()).append("|project=").append(calendarRef(project.getWorkCalendar()));
+		for (Task task : project.getTaskList()) refs.append("|t").append(task.getUniqueId()).append('=').append(calendarRef(task.getWorkCalendar()));
+		for (Resource resource : project.getResourcePool().getResourceList()) refs.append("|r").append(resource.getUniqueId()).append('=').append(calendarRef(resource.getWorkCalendar()));
+		return refs.toString();
+	}
+	private static String calendarRef(com.microproject.model.calendar.WorkCalendar calendar) {
+		return calendar instanceof WorkingCalendar working ? working.getId() + ":" + working.getName() : "none";
+	}
+	private record AggregateWitness(String fingerprint) { }
 
 	private record ValidatedArchive(ManifestData manifest, OperationLog.DocumentLog operationLog,
 			java.util.Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot) { }
@@ -347,6 +401,9 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			throw new IOException("MPOF operation log document identity does not match its manifest");
 		java.util.Map<Long, Long> taskIdentities = parts.taskIdentities == null ? null
 			: MpoSidecarJson.readTaskIdentities(parts.taskIdentities);
+		if (parts.extensions.entries.containsKey(MpoAggregateAssignments.ENTRY) && !manifest.checksums().containsKey(MpoAggregateAssignments.ENTRY))
+			throw new IOException("Aggregate sidecar must have a manifest checksum");
+		MpoAggregateAssignments.read(parts.extensions.entries.get(MpoAggregateAssignments.ENTRY), parts.projectXml);
 		if (parts.ccpmHistory != null) validateCcpmHistory(parts.ccpmHistory);
 		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifest, parts.projectXml, parts.extensions.entries);
 		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
@@ -390,8 +447,13 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
 		delegate.setEmbeddedMpoSnapshot();
+		delegate.setLegacyAggregate(parts.legacyAggregate);
+		MpoAggregateAssignments.Data aggregateData = MpoAggregateAssignments.read(parts.extensions.entries.get(MpoAggregateAssignments.ENTRY), projectXml);
+		if (parts.legacyAggregate != null && aggregateData != null) throw new IOException("Conflicting aggregate sources");
+		delegate.setAggregateSidecar(aggregateData);
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory);
+		if (parts.legacyAggregate != null) projectXml = MpoAggregateAssignments.splitLegacyCalendars(projectXml);
 		project = delegate.loadProject(new ByteArrayInputStream(projectXml));
 		if (manifestData.documentId() != null) try {
 			project.setDocumentId(manifestData.documentId());
@@ -448,6 +510,12 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		// project end from the finish sentinel so it matches the scheduler's view of
 		// the restored dates (issue #1564).
 		project.getSchedulingAlgorithm().recomputeProjectEndFromRestoredSchedules();
+		if (parts.legacyAggregate != null || aggregateData != null) {
+			project.setReadOnly(true);
+			project.addLoadWarning(Messages.getString("AggregateOnly.readOnlyWarning"));
+			String witness = aggregateWitnessOf(captureModel(project, MpoSidecarJson.serializeProject(project)));
+			project.getOrCreateTransientDocumentState(AggregateWitness.class, () -> new AggregateWitness(witness));
+		}
 		return project;
 	}
 
@@ -535,6 +603,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		}
 	}
 
+	private static void protectPublisherOriginal(Path target) throws IOException {
+		if (LegacyCcpmAggregatePreview.inspect(target).isPresent())
+			throw new IOException("This original sample is protected. Use Save As to create a separate MPO file.");
+	}
 	/**
 	 * Acquires the save guard.  The holder can be waiting for the EDT while it
 	 * commits merged operations, so an EDT caller must not block: it waits in a
@@ -605,9 +677,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	* model still equals what was captured.
 	*/
 	private void exportFileLocked(File target) throws Exception {
+		protectPublisherOriginal(target.toPath());
 		committed = false;
 		MpoCapture captured = captureLiveModel(project);
 		MpoOperationState operationState = captured.operationState();
+		if (project.findTransientDocumentState(AggregateWitness.class) != null && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS))
+			throw new IOException("Choose a new file for this read-only aggregate project");
 		MpoMergePreparation merge = target.isFile() && target.length() > 0L
 				? prepareExternalMerge(target, captured, operationState) : null;
 		MpoCapture output = captured;
@@ -645,7 +720,21 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				// Validate before replacement; failures must also clean up the stage.
 				verifyMergeApplicability(project, merge.replayOperations(), merge.alreadyAppliedOperationIds());
 			}
-			moveTemporary(temporary.toPath(), target.toPath());
+						protectPublisherOriginal(target.toPath());
+			if (project.findTransientDocumentState(AggregateWitness.class) != null) {
+				Project verified;
+				try (InputStream input = Files.newInputStream(temporary.toPath())) {
+					verified = new MpoFileImporter().loadProject(input);
+				}
+				if (!aggregateRows(project).equals(aggregateRows(verified)) || !aggregateCalendarState(project).equals(aggregateCalendarState(verified)))
+					throw new IOException("Staged aggregate values do not match the source project");
+				if (!aggregateWitnessOf(captured).equals(aggregateWitnessOf(captureModel(project, MpoSidecarJson.serializeProject(project)))))
+					throw new IOException("Read-only aggregate project changed during save");
+				LegacyCcpmSampleRepair.publishNew(temporary.toPath(), target.toPath());
+				TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
+			} else {
+				moveTemporary(temporary.toPath(), target.toPath());
+			}
 			moved = true;
 		} finally {
 			// A preflight or replacement failure must not leave a staged archive.
@@ -777,6 +866,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		long authoredProgressRevision = ProjectMutationState.coordinated(
 			() -> project.getMutationState().authoredProgressRevision());
 		MpoCapture captured = captureModel(project, MpoSidecarJson.serializeProject(project));
+		AggregateWitness witness = project.findTransientDocumentState(AggregateWitness.class);
+		if (witness != null && !witness.fingerprint().equals(aggregateWitnessOf(captured)))
+			throw new IOException("Read-only aggregate project changed; refusing to save inconsistent data");
 		java.util.Map<Long, Long> taskIdentities = MpoSidecarJson.readTaskIdentities(captured.entries().get(TASK_IDENTITIES_ENTRY));
 		MpoOperationState reservation = ProjectMutationState.coordinated(() -> {
 			try {
@@ -868,7 +960,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	protected void verifyMergeApplicability(Project source, java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
-		Project preflight = copyProjectForTransaction(source, MpoSidecarJson.serializeProjectXml(source)).project();
+		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
+		Project preflight = copyProjectForTransaction(source, preflightXml.xml(), MpoAggregateAssignments.write(source, preflightXml)).project();
 		// Preflight is an internal validation pass.  Keep it independent from
 		// the overridable commit-stage seam so an injected commit failure cannot
 		// accidentally make the archive replacement happen later than intended.
@@ -923,6 +1016,39 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 	return d;
 }
 
+	/** Protect schedule data while excluding open-path identity and per-user layout. */
+	private static String aggregateWitnessOf(MpoCapture capture) throws IOException {
+		try {
+			var document = MspdiProjectBoundary.parseSecureDocument(capture.serialized().xml());
+			var root = document.getDocumentElement();
+			for (var node = root.getFirstChild(); node != null;) {
+				var next = node.getNextSibling();
+				if (node instanceof org.w3c.dom.Element element && java.util.Set.of("Name", "Title", "CurrentDate").contains(element.getLocalName()))
+					root.removeChild(node);
+				node = next;
+			}
+			var transformerFactory = javax.xml.transform.TransformerFactory.newInstance();
+			transformerFactory.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+			var xml = new ByteArrayOutputStream();
+			transformerFactory.newTransformer().transform(new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(xml));
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			digest.update(xml.toByteArray());
+			for (String name : java.util.List.of(MpoAggregateAssignments.ENTRY, TASK_SCHEDULES_ENTRY, TASK_SPLITS_ENTRY,
+					TASK_LEVELING_OPTIONS_ENTRY, BASELINE_PROFILES_ENTRY, ASSIGNMENT_LEVELING_SPLITS_ENTRY)) {
+				byte[] value = capture.entries().get(name);
+				if (value == null) continue;
+				if (MpoAggregateAssignments.ENTRY.equals(name)) {
+					var aggregate = (ObjectNode) readTree(value);
+					aggregate.remove("xmlSha256");
+					value = jsonBytes(aggregate);
+				}
+				digest.update(name.getBytes(StandardCharsets.UTF_8));
+				digest.update(value);
+			}
+			return java.util.HexFormat.of().formatHex(digest.digest());
+		} catch (IOException e) { throw e; }
+		catch (Exception e) { throw new IOException("Cannot validate aggregate project witness", e); }
+	}
 	private static String fingerprintOf(Project project) throws IOException {
 		return captureModel(project, MpoSidecarJson.serializeProject(project)).fingerprint();
 	}
@@ -955,6 +1081,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
 		byte[] sheetColumnWraps = MpoSidecarJson.sheetColumnWrapsJson(project);
 		if (sheetColumnWraps != null) entries.put(SHEET_COLUMN_WRAPS_ENTRY, sheetColumnWraps);
+		byte[] aggregates = MpoAggregateAssignments.write(project, serialized);
+		if (aggregates != null) entries.put(MpoAggregateAssignments.ENTRY, aggregates);
 		entries.put(TASK_SCHEDULES_ENTRY, MpoSidecarJson.taskSchedulesJson(project, taskIdentities));
 		entries.put(BASELINE_PROFILES_ENTRY, MpoSidecarJson.baselineProfilesJson(project, taskIdentities,
 					MpoSidecarJson.resourceIdentitiesForMpo(project)));
@@ -978,7 +1106,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
-			if (MpoReportPresets.ENTRY.equals(extension.getKey())) continue;
+			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoAggregateAssignments.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
@@ -1029,7 +1157,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		* their output transaction has completed successfully. */
 		/** The candidate written to an existing file: the document as reopening the capture would show it. */
 		private Project copyOfCapture(MpoCapture captured) throws IOException {
-			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml());
+			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml(), captured.entries().get(MpoAggregateAssignments.ENTRY));
 			Project copy = transaction.project();
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			copy.restoreGanttAnnotation(captured.ganttAnnotation().current());
@@ -1041,11 +1169,12 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 
 	private record TransactionProject(Project project, MicrosoftImporter importer) {}
 
-	private TransactionProject copyProjectForTransaction(Project source, byte[] xml) throws IOException {
+	private TransactionProject copyProjectForTransaction(Project source, byte[] xml, byte[] aggregates) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
 		delegate.setEmbeddedMpoSnapshot();
+		delegate.setAggregateSidecar(MpoAggregateAssignments.read(aggregates, xml));
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory == null ? ProjectFactory.getInstance() : projectFactory);
 		try (InputStream in = new ByteArrayInputStream(xml)) {
@@ -1781,6 +1910,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 
 	/** Mutable only while an archive is being collected; handed off once complete. */
 	private static final class ArchiveParts {
+		private LegacyCcpmAggregatePreview.Snapshot legacyAggregate;
 		private byte[] manifest;
 		private byte[] projectXml;
 		private byte[] meta;

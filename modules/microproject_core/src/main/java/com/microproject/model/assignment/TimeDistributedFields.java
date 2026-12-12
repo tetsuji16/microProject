@@ -49,6 +49,7 @@ public interface TimeDistributedFields {
 	boolean fieldHideBaselineWork(int numBaseline,FieldContext fieldContext);
 	boolean fieldHideActualCost(FieldContext fieldContext);
 	boolean fieldHideActualWork(FieldContext fieldContext);
+	boolean fieldHideRemainingWork(FieldContext fieldContext);
 	double getFixedCost(FieldContext fieldContext);
 	void setFixedCost(double fixedCost, FieldContext fieldContext);
 	boolean isReadOnlyFixedCost(FieldContext fieldContext);

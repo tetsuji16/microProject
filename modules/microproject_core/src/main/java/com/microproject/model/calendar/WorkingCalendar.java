@@ -79,7 +79,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable 
 	}
 
 	/** Compares persisted local calendar data, excluding caches and object identity. */
-	boolean hasSameDefinition(WorkingCalendar other) {
+	public boolean hasSameDefinition(WorkingCalendar other) {
 		if (other == null || baseCalendar != other.baseCalendar || !java.util.Objects.equals(getName(), other.getName()))
 			return false;
 		CalendarDefinition left = differences;
