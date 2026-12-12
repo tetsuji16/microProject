@@ -217,10 +217,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (project == null) return;
 		var controller = project.getUndoController();
 		if (undo ? !controller.canUndo() : !controller.canRedo()) return;
-		long revision = project.getMutationState().revision();
-		if (undo) controller.undo();
-		else controller.redo();
-		if (revision == project.getMutationState().revision()) return;
+		if (!replayHistory(project, undo, bufferChart)) return;
 
 		// History can include a schedule or plan edit. Do not replay an old measurement
 		// or record a new observation merely because a history step was restored.
@@ -231,6 +228,25 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		feedback.setText(" ");
 		if (!configured) bufferChart = null;
 		else showHistoryOrMessage(request, "ccpm.analysisStale");
+	}
+
+	/**
+	 * Replays one undo/redo step. Buffer observation edits restore transient history without necessarily
+	 * advancing the mutation revision, so the chart reloads on every replay. Returns whether the project
+	 * mutation revision advanced.
+	 */
+	static boolean replayHistory(Project project, boolean undo, CriticalChainBufferChartPanel chart) {
+		long revision = project.getMutationState().revision();
+		if (undo) project.getUndoController().undo();
+		else project.getUndoController().redo();
+		if (chart != null) chart.reloadHistory();
+		return revision != project.getMutationState().revision();
+	}
+
+	/** Only the buffer status screen falls back to recorded history; the network graph needs just an analysis. */
+	static boolean showsHistoryOnly(Surface surface, CriticalChainService.Analysis analysis,
+			CriticalChainService.Baseline baseline, CriticalChainService.Settings settings) {
+		return surface == Surface.BUFFER_STATUS && (analysis.projectBuffer() == null || !isMeasured(baseline, settings));
 	}
 
 	private void openSettingsAndReturn(Frame owner, Project project, Surface surface) {
@@ -285,7 +301,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, get());
 							if (!acceptsAnalysis(request)) return;
 							if (analysis == null) { analysisContent.message(request, "ccpm.analysisStale"); return; }
-							if (analysis.projectBuffer() == null || !isMeasured(service.findBaseline(project), service.findSettings(project))) {
+							if (showsHistoryOnly(surface, analysis, service.findBaseline(project), service.findSettings(project))) {
 								showHistoryOrMessage(request, "ccpm.summary.unavailable");
 								return;
 							}

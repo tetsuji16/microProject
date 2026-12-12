@@ -196,6 +196,44 @@ class CriticalChainStatusContentTest {
 	}
 
 	@Test
+	void undoAndRedoOfAnObservationRetractionAlwaysReloadTheHistoryDisplay() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("ccpm-replay", undo), undo);
+			var chart = new CriticalChainBufferChartPanel(project);
+			chart.setAnalysis(analysis(new Buffer(60_000L, 30_000L, 30_000L, .5, BufferStatus.AMBER)), true);
+			var point = project.findTransientDocumentState(CriticalChainBufferHistory.class).points().getFirst();
+			assertTrue(new com.microproject.schedule.ccpm.CriticalChainBufferHistoryService()
+				.retract(project, point.observationId(), "duplicate", "test", "test").changed());
+			chart.reloadHistory();
+			assertEquals(0, chart.activeObservationCount());
+
+			CriticalChainStatusDialogBox.replayHistory(project, true, chart);
+			assertEquals(1, chart.activeObservationCount(), "undo must refresh the chart even without a revision change");
+			CriticalChainStatusDialogBox.replayHistory(project, false, chart);
+			assertEquals(0, chart.activeObservationCount(), "redo must refresh the chart even without a revision change");
+		});
+	}
+
+	@Test
+	void networkSurfaceKeepsTheGraphWhileOnlyTheBufferScreenFallsBackToHistory() {
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(true);
+		settings.setBufferFraction(.25);
+		var baseline = new CriticalChainService.Baseline(1L, 0L, .5, List.of(1L), Map.of(), Map.of());
+		var withBuffer = analysis(new Buffer(60_000L, 30_000L, 30_000L, .5, BufferStatus.AMBER));
+		var withoutBuffer = analysis(null);
+		for (var changed : List.of(baseline, new CriticalChainService.Baseline(0L, 0L, .5, List.of(), Map.of(), Map.of()))) {
+			assertFalse(CriticalChainStatusDialogBox.showsHistoryOnly(Surface.NETWORK, withBuffer, changed, settings));
+			assertTrue(CriticalChainStatusDialogBox.showsHistoryOnly(Surface.BUFFER_STATUS, withBuffer, changed, settings));
+		}
+		assertFalse(CriticalChainStatusDialogBox.showsHistoryOnly(Surface.NETWORK, withoutBuffer, baseline, settings));
+		assertTrue(CriticalChainStatusDialogBox.showsHistoryOnly(Surface.BUFFER_STATUS, withoutBuffer, baseline, settings));
+		settings.setBufferFraction(.5);
+		assertFalse(CriticalChainStatusDialogBox.showsHistoryOnly(Surface.BUFFER_STATUS, withBuffer, baseline, settings));
+	}
+
+	@Test
 	void recordedOnlyDoesNotFabricateAZeroPointAndSupportsRetractionUndo() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var undo = new DataFactoryUndoController();
