@@ -64,6 +64,20 @@ class GuiDesktopSessionCoordinatorTest {
 		try {
 			try (GuiDesktopSessionCoordinator.ForegroundMonitor monitor =
 					GuiDesktopSessionCoordinator.monitorForegroundOverlaps(temporaryDirectory)) {
+				Path launchDiagnosticLog;
+				try (var files = Files.list(temporaryDirectory)) {
+					launchDiagnosticLog = files.filter(path -> path.getFileName().toString().startsWith("desktop-monitor-launch-"))
+						.findFirst().orElseThrow(() -> new AssertionError("desktop launch diagnostic log was not created"));
+				}
+				Path monitorDiagnosticLog;
+				try (var files = Files.list(temporaryDirectory)) {
+					monitorDiagnosticLog = files.filter(path -> path.getFileName().toString().startsWith("desktop-overlap-")
+						&& path.getFileName().toString().endsWith(".diagnostic.log"))
+						.findFirst().orElseThrow(() -> new AssertionError("desktop monitor diagnostic log was not created"));
+				}
+				System.out.println("desktop monitor launch phases: java=" + Files.readString(launchDiagnosticLog,
+					StandardCharsets.UTF_8).replaceAll("\\R", "; ") + " powershell=" + Files.readString(monitorDiagnosticLog,
+						StandardCharsets.UTF_8).replaceAll("\\R", "; "));
 				long eventMark = GuiDesktopSessionCoordinator.beginRobotTest(monitor);
 				try {
 					try (var files = Files.list(temporaryDirectory)) {

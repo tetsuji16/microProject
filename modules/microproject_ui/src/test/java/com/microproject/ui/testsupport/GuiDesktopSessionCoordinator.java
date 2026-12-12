@@ -109,12 +109,27 @@ public final class GuiDesktopSessionCoordinator {
 		String sessionId = processId + "-" + UUID.randomUUID();
 		Path eventLog = artifactDirectory.resolve("desktop-overlap-" + sessionId + ".log");
 		Path diagnosticLog = artifactDirectory.resolve("desktop-overlap-" + sessionId + ".diagnostic.log");
+		Path launchDiagnosticLog = artifactDirectory.resolve("desktop-monitor-launch-" + sessionId + ".diagnostic.log");
 		Path processLog = artifactDirectory.resolve("desktop-monitor-process-" + sessionId + ".log");
 		long startupStarted = System.nanoTime();
-		Process monitor = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-			"-ExecutionPolicy", "Bypass", "-File", script.toString(), "-TargetPid", processId,
-			"-Watch", "-LogFile", eventLog.toString(), "-DiagnosticLogFile", diagnosticLog.toString()).redirectErrorStream(true)
-			.redirectOutput(processLog.toFile()).start();
+		Files.writeString(launchDiagnosticLog, "monitorProcessStartRequestedUtc=" + Instant.now()
+			+ System.lineSeparator(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+		long processBuilderStart = System.nanoTime();
+		Process monitor;
+		try {
+			monitor = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+				"-ExecutionPolicy", "Bypass", "-File", script.toString(), "-TargetPid", processId,
+				"-Watch", "-LogFile", eventLog.toString(), "-DiagnosticLogFile", diagnosticLog.toString()).redirectErrorStream(true)
+				.redirectOutput(processLog.toFile()).start();
+		} catch (IOException launchFailure) {
+			String launchOutput = Files.readString(launchDiagnosticLog, StandardCharsets.UTF_8);
+			throw new IOException("GUI environment monitor process start failed (launchDiagnosticLog="
+				+ launchDiagnosticLog + "): " + launchOutput.trim(), launchFailure);
+		}
+		long processBuilderElapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - processBuilderStart);
+		Files.writeString(launchDiagnosticLog, "monitorProcessStartReturnedUtc=" + Instant.now()
+			+ " elapsedMs=" + processBuilderElapsedMillis + " pid=" + monitor.pid() + System.lineSeparator(),
+			StandardCharsets.UTF_8, StandardOpenOption.APPEND);
 		try {
 			TestAwait.awaitTrue(() -> !monitor.isAlive() || logContains(diagnosticLog, "monitorStarted="),
 				Duration.ofSeconds(30), "the desktop monitor to start");
@@ -131,10 +146,13 @@ public final class GuiDesktopSessionCoordinator {
 		String failureOutput = Files.exists(processLog) ? Files.readString(processLog, StandardCharsets.UTF_8) : "no process output";
 		String diagnosticOutput = Files.exists(diagnosticLog)
 			? Files.readString(diagnosticLog, StandardCharsets.UTF_8) : "no diagnostic log";
+		String launchDiagnosticOutput = Files.exists(launchDiagnosticLog)
+			? Files.readString(launchDiagnosticLog, StandardCharsets.UTF_8) : "no launch diagnostic log";
 		throw new IOException("GUI environment monitor did not report ready within " + elapsedMillis + " ms (process "
 			+ processState + "; exitedAfterDestroy=" + processExitedAfterDestroy + "; log=" + processLog
-			+ "; diagnosticLog=" + diagnosticLog + "): process output: " + failureOutput.trim()
-			+ "; diagnostic output: " + diagnosticOutput.trim());
+			+ "; diagnosticLog=" + diagnosticLog + "; launchDiagnosticLog=" + launchDiagnosticLog
+			+ "): process output: " + failureOutput.trim() + "; diagnostic output: " + diagnosticOutput.trim()
+			+ "; launch diagnostic output: " + launchDiagnosticOutput.trim());
 	}
 
 	static boolean logContains(Path log, String marker) {
