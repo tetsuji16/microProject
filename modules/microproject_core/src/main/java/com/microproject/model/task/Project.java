@@ -232,6 +232,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private transient boolean isGroupDirty = false;
 	private transient boolean isDirty = false;
 	private transient boolean readOnly = false;
+	private transient boolean importedAggregateWork;
+	public boolean hasImportedAggregateWork() { return importedAggregateWork; }
+	public void markImportedAggregateWork() { importedAggregateWork = true; }
 	private transient List<String> loadWarnings;
 	private transient SubprojectHandler subprojectHandler;
 	public transient static Project lastDeserialized = null;
@@ -2096,15 +2099,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(activeTasksForRollup(), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(childrenToRollup(), fieldContext, true);
 	}
-	public boolean fieldHideBaselineCost(int numBaseline,FieldContext fieldContext) {
+	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
+		return hasImportedAggregateWork() && (isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownRemaining(activeTasksForRollup(), fieldContext));
+	}	public boolean fieldHideBaselineCost(int numBaseline,FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
 	}
 	public boolean fieldHideBaselineWork(int numBaseline,FieldContext fieldContext) {
