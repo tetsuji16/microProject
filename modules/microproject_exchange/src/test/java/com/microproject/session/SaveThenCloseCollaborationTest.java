@@ -538,6 +538,86 @@ class SaveThenCloseCollaborationTest {
 		return project;
 	}
 
+	@ParameterizedTest
+	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","unchanged,true","afterCompletion,true"})
+	void localEditAcrossMpoSaveAcknowledgmentSurvivesClose(String edit, boolean saveAs) throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project p = Project.createProject(ResourcePool.createRourcePool("Save header", undo), undo);
+		p.setLocal(true); p.setMaster(true); p.setName("Original project");
+		long monday = java.time.Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+		long tuesday = monday + 86_400_000L;
+		p.setStartDate(monday);
+		// Isolate the calendar-input case from the independent historical task-minimum import rule.
+		var task = edit.equals("projectStart") ? null : p.createScriptedTask();
+		if (task != null) { task.setUniqueId(744001L); task.setName("Original task"); }
+		p.recalculate();
+		Path a = folder.resolve("A.mpo"), target = saveAs ? folder.resolve("B.mpo") : a;
+		save(p, a); factory.addProject(p, false, false);
+		byte[] original = Files.readAllBytes(a);
+		AtomicInteger prompts = new AtomicInteger();
+		Alert.setPresenter(new AnsweringYes(prompts)); Environment.setClientSide(true); Environment.setBatchMode(false);
+		boolean raced = !edit.equals("unchanged") && !edit.equals("afterCompletion");
+		var refused = new java.util.concurrent.atomic.AtomicBoolean();
+		var accepted = new java.util.concurrent.atomic.AtomicBoolean();
+		var session = new LocalSession(); session.setJobQueue(new JobQueue("save-header", false));
+		try (var registry = LocalSessionSaveTest.replaceMpoImporter(() -> new com.microproject.exchange.MpoFileImporter() {
+			@Override public void exportFile() throws Exception {
+				super.exportFile();
+				if (raced) EventQueue.invokeAndWait(() -> {
+					switch (edit) {
+						case "projectName" -> p.setName("Later project");
+						case "projectStart" -> p.setStartDate(tuesday);
+						case "taskName" -> task.setName("Later task");
+						default -> throw new AssertionError(edit);
+					}
+					p.setDirty(true);
+				});
+			}
+		})) {
+			var options = new SaveOptions(); options.setLocal(true); options.setSaveAs(saveAs); options.setFileName(target.toString());
+			var notified = new CountDownLatch(1);
+			options.setPostSaving(ignored -> { accepted.set(true); notified.countDown(); });
+			options.setUnconfirmedSave(ignored -> { refused.set(true); notified.countDown(); });
+			var job = session.getSaveProjectJob(List.of(p), options);
+			var ended = new CountDownLatch(1); job.addCompletionRunnable(ended::countDown); job.execute();
+			assertTrue(notified.await(15, TimeUnit.SECONDS), "wait for the real EDT save result");
+			assertTrue(ended.await(15, TimeUnit.SECONDS)); assertNull(job.getFailureException());
+		}
+		assertEquals(raced, refused.get(), "refusal was not delivered"); assertEquals(!raced, accepted.get(), "success was not delivered");
+		assertEquals(raced, p.needsSaving());
+		assertEquals((raced ? a : target).toString(), p.getFileName());
+		if (saveAs) assertArrayEquals(original, Files.readAllBytes(a));
+		var physical = new com.microproject.exchange.MpoFileImporter();
+		physical.setProjectFactory(factory); physical.setFileName(target.toString()); physical.importFile();
+		assertEquals("Original project", physical.getProject().getName());
+		if (task != null) assertEquals("Original task", physical.getProject().findByUniqueId(744001).getName());
+		assertEquals(monday, physical.getProject().getStartDate());
+		if (edit.equals("afterCompletion")) {p.setName("Later project"); p.setDirty(true);}
+		boolean mustSave = raced || edit.equals("afterCompletion");
+		Path current = Path.of(p.getFileName());
+		if (edit.equals("projectName") && saveAs) {
+			byte[] beforeCancel = Files.readAllBytes(current);
+			Alert.setPresenter(new AnsweringYes(prompts) {
+				@Override public int confirm(Object message) { prompts.incrementAndGet(); return Alert.CANCEL_OPTION; }
+			});
+			assertNull(factory.getRemoveProjectJob(p, true, true, false));
+			assertEquals(1, prompts.getAndSet(0)); assertSame(p, factory.findFromId(p.getUniqueId()));
+			assertTrue(p.needsSaving()); assertArrayEquals(beforeCancel,Files.readAllBytes(current));
+			Alert.setPresenter(new AnsweringYes(prompts));
+		}
+		Job close = factory.getRemoveProjectJob(p, true, true, false); assertNotNull(close);
+		var ended = new CountDownLatch(1); close.addCompletionRunnable(ended::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(close); assertTrue(ended.await(15, TimeUnit.SECONDS));
+		assertNull(close.getFailureException()); assertNull(factory.findFromId(p.getUniqueId()));
+		assertEquals(mustSave ? 1 : 0, prompts.get());
+		var r = new com.microproject.exchange.MpoFileImporter();
+		r.setProjectFactory(factory); r.setFileName(current.toString()); r.importFile();
+		assertEquals(edit.equals("projectName") || edit.equals("afterCompletion") ? "Later project" : "Original project",r.getProject().getName());
+		assertEquals(edit.equals("projectStart") ? tuesday : monday, r.getProject().getStartDate());
+		if (task != null) assertEquals(edit.equals("taskName") ? "Later task" : "Original task",r.getProject().findByUniqueId(744001L).getName());
+	}
+
 	private static void save(Project project, Path destination) throws Exception {
 		CountDownLatch saved = new CountDownLatch(1);
 		SaveOptions options = new SaveOptions();
@@ -557,7 +637,7 @@ class SaveThenCloseCollaborationTest {
 		}
 	}
 
-	private static final class AnsweringYes implements AlertPresenter {
+	private static class AnsweringYes implements AlertPresenter {
 		private final AtomicInteger prompts;
 		private final List<Object> warnings;
 		private final Runnable whileConfirming;
