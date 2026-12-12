@@ -143,6 +143,11 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
   $dialog = $null
   while ([DateTime]::UtcNow -lt $deadline) {
+    $earlyResult = Join-Path $probe 'result.json'
+    if (Test-Path -LiteralPath $earlyResult) {
+      $early = Get-Content -LiteralPath $earlyResult -Raw | ConvertFrom-Json
+      if ($null -ne $early.PSObject.Properties['error']) { throw "In-process GUI probe failed: $($early.error)" }
+    }
     if (Test-Path -LiteralPath $requestPath) {
       $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
       if ([int]$request.pid -ne $ProcessId) { throw 'Open request came from an unexpected process.' }
@@ -154,7 +159,7 @@ try {
     if ((Get-Process -Id $ProcessId -ErrorAction SilentlyContinue).HasExited) { throw 'Candidate JVM exited before the Open dialog appeared.' }
     Start-Sleep -Milliseconds 100
   }
-  if ($null -eq $dialog) { throw 'Normal Ctrl+O did not produce one owned, visible native Open dialog before the deadline.' }
+  if ($null -eq $dialog) { throw 'Welcome Open Project did not produce one owned, visible native Open dialog before the deadline.' }
 
   $children = @([LegacyMpoNativeDialog]::Children($dialog.Handle))
   $edits = @($children | Where-Object {
@@ -232,4 +237,11 @@ try {
 } catch {
   Save-FailureEvidence $_.Exception.Message $dialog $children
   throw
+} finally {
+  foreach ($name in @('ready.json', 'open-request.json', 'result.json')) {
+    $path = Join-Path $probe $name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+      Copy-Item -LiteralPath $path -Destination (Join-Path $evidence "legacy-probe-$name")
+    }
+  }
 }

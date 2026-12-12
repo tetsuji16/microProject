@@ -6,8 +6,10 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.Frame;
+import java.awt.Point;
 import java.awt.Robot;
 import java.awt.Window;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import javax.accessibility.AccessibilityProvider;
 import javax.swing.JLabel;
+import javax.swing.AbstractButton;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -39,6 +42,14 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		String configured = System.getProperty("microproject.legacyProbe.directory");
 		if (configured == null || configured.isBlank()) throw new IllegalStateException("Probe directory is missing");
 		directory = Path.of(configured);
+		if (!"true".equals(System.getenv("GITHUB_ACTIONS"))
+				|| !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) {
+			throw new IllegalStateException("Legacy MPO probe requires a disposable hosted runner");
+		}
+		// Update prompts are unrelated to this document journey and depend on
+		// network timing. Set the normal user preference in the disposable VM.
+		java.util.prefs.Preferences.userRoot().node("/com/microproject/preference/ui")
+			.putBoolean("checkForUpdates", false);
 		String zoneId = ZoneId.systemDefault().getId();
 		if (!"Asia/Tokyo".equals(zoneId)) {
 			write("ready.json", "{\"pid\":" + ProcessHandle.current().pid() + ",\"zoneId\":\""
@@ -84,12 +95,26 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		robot.setAutoDelay(35);
 		Window main = onEdt(() -> findMainWindow());
 		if (main == null) throw new IllegalStateException("No visible microProject frame in this process");
-		onEdt(() -> { main.toFront(); main.requestFocus(); return null; });
+		long welcomeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		AbstractButton open = null;
+		while (open == null && System.nanoTime() < welcomeDeadline) {
+			open = onEdt(LegacyMpoProbe::findWelcomeOpenButton);
+			if (open == null) Thread.sleep(100);
+		}
+		if (open == null) throw new IllegalStateException("Welcome dialog Open Project button did not appear");
+		AbstractButton openButton = open;
+		Window welcome = onEdt(() -> SwingUtilities.getWindowAncestor(openButton));
+		onEdt(() -> { welcome.toFront(); welcome.requestFocus(); return null; });
 		long focusDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-		while (!onEdt(main::isFocused) && System.nanoTime() < focusDeadline) Thread.sleep(100);
-		if (!onEdt(main::isFocused)) throw new IllegalStateException("Owned main window did not receive focus for Ctrl+O");
-		robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(KeyEvent.VK_O);
-		robot.keyRelease(KeyEvent.VK_O); robot.keyRelease(KeyEvent.VK_CONTROL);
+		while (!onEdt(welcome::isFocused) && System.nanoTime() < focusDeadline) Thread.sleep(100);
+		if (!onEdt(welcome::isFocused)) throw new IllegalStateException("Owned welcome dialog did not receive focus");
+		Point location = onEdt(() -> {
+			Point point = openButton.getLocationOnScreen();
+			point.translate(openButton.getWidth() / 2, openButton.getHeight() / 2);
+			return point;
+		});
+		robot.mouseMove(location.x, location.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 
 		write("open-request.json", "{\"pid\":" + ProcessHandle.current().pid() + ",\"fixture\":\""
 			+ json(fixture) + "\",\"expectedTask\":\"" + json(expectedTask) + "\",\"expectedDate\":\""
@@ -122,6 +147,19 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		}
 		for (Window window : Window.getWindows())
 			if (window.isShowing() && window instanceof Frame && !(window instanceof Dialog)) return window;
+		return null;
+	}
+
+	private static AbstractButton findWelcomeOpenButton() {
+		for (Window window : Window.getWindows()) {
+			if (!window.isShowing() || !window.getClass().getName().equals("com.microproject.ui.dialog.WelcomeDialog")) continue;
+			List<AbstractButton> buttons = new ArrayList<>();
+			collect(window, AbstractButton.class, buttons);
+			for (AbstractButton button : buttons) {
+				if (button.isShowing() && button.isEnabled()
+						&& ("Open Project".equals(button.getText()) || "プロジェクトを開く".equals(button.getText()))) return button;
+			}
+		}
 		return null;
 	}
 
