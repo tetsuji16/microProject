@@ -34,13 +34,24 @@ public final class TaskDurationBatchService {
 
 	/** Applies one task's duration without making a per-task project snapshot. */
 	public void apply(NormalTask task, long duration) {
+		requireWritable(task);
+		task.applyDurationForBatch(duration);
+		appliedCount++;
+	}
+
+	/** Preserve the same ownership checks and final scheduling pass for a row whose
+	 * duration is unchanged, but whose progress or predecessors may still change. */
+	public void includeForRecalculation(NormalTask task) {
+		requireWritable(task);
+		appliedCount++;
+	}
+
+	private void requireWritable(NormalTask task) {
 		if (finished) throw new IllegalStateException("Duration batch is already finished");
 		Objects.requireNonNull(task, "task");
 		if (task.isReadOnly() || task.getOwningProject() != project || !rollbackOwner.owns(project, task)
 				|| !containsIdentity(project.getTaskList(), task))
 			throw new IllegalArgumentException("Duration batch task must be writable and covered by its rollback snapshot");
-		task.applyDurationForBatch(duration);
-		appliedCount++;
 	}
 
 	private static boolean containsIdentity(Iterable<Task> tasks, Task target) {

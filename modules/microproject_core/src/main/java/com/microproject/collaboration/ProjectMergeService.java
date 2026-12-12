@@ -509,8 +509,8 @@ public class ProjectMergeService {
 					}
 					TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
 					var untouchedPredecessors = Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
-					AttachedLocalTasks local = updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
-						&& sameOpenedMpo(target, external, boundMpoSource)
+					boolean boundDocument = sameOpenedMpo(target, external, boundMpoSource);
+					AttachedLocalTasks local = boundDocument && updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
 						? AttachedLocalTasks.capture(target) : null;
 					// Rollback visits even rows after the failure point. Record exact
 					// no-ops before starting, then recheck them just before each setter.
@@ -522,7 +522,7 @@ public class ProjectMergeService {
 						for (int i = 0; i < updates.size(); i++) {
 							ExternalTaskUpdate update = updates.get(i);
 							TaskState before = TaskState.capture(update.localTask());
-							applyExternalTaskValues(update, durationBatch, local, untouchedPredecessors);
+							applyExternalTaskValues(update, durationBatch, boundDocument, local, untouchedPredecessors);
 							TaskState after = TaskState.capture(update.localTask());
 							if (!before.matches(after)) {
 								result.updatedTaskCount++;
@@ -614,11 +614,11 @@ public class ProjectMergeService {
 
 	private record ExternalTaskUpdate(Task localTask, ExternalTaskValues values, Node node) { }
 
-	private record ExternalTaskValues(String name, String notes, String predecessors, long duration,
+	private record ExternalTaskValues(String name, String notes, String predecessors, long uid, long start, long duration,
 		long end, Double percentComplete, boolean normalTask, LocalPredecessors localPredecessors) {
 		static ExternalTaskValues capture(Task task, AttachedLocalTasks document) {
 			return new ExternalTaskValues(task.getName(), task.getNotes(), task.getUniqueIdPredecessors(),
-				task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask,
+				task.getUniqueId(), task.getStart(), task.getDuration(), task.getEnd(), independentPercentComplete(task), task instanceof NormalTask,
 				document == null ? null : document.predecessors(task));
 		}
 	}
@@ -770,18 +770,28 @@ public class ProjectMergeService {
 	}
 
 	private void applyExternalTaskValues(ExternalTaskUpdate update, TaskDurationBatchService durationBatch,
-			AttachedLocalTasks local, Set<Task> untouchedPredecessors) {
+			boolean boundDocument, AttachedLocalTasks local, Set<Task> untouchedPredecessors) {
 		Task localTask = update.localTask();
 		ExternalTaskValues values = update.values();
 		localTask.setName(values.name());
 		localTask.setNotes(values.notes());
 		if (localTask instanceof NormalTask && values.normalTask()) {
 			NormalTask localNormal = (NormalTask) localTask;
-			durationBatch.apply(localNormal, values.duration());
-			localNormal.setEnd(values.end());
+			// A refresh is not a date entry. Replaying an equal duration clears imported
+			// work; setEnd normalizes even an identical intraday finish to end of day.
+			boolean sameDates = boundDocument && values.uid() == localNormal.getUniqueId()
+				&& values.start() == localNormal.getStart() && values.end() == localNormal.getEnd()
+				&& values.duration() == localNormal.getDuration();
+			if (sameDates) {
+				durationBatch.includeForRecalculation(localNormal);
+			} else {
+				durationBatch.apply(localNormal, values.duration());
+				localNormal.setEnd(values.end());
+			}
 			// A different parent field (such as notes) may legitimately require a refresh.
 			// Do not write rolled-up progress, which can change descendant state past their locks.
-			if (values.percentComplete() != null && !localNormal.isPercentCompleteDerivedFromChildren())
+			if (values.percentComplete() != null && !localNormal.isPercentCompleteDerivedFromChildren()
+					&& (!sameDates || !values.percentComplete().equals(localNormal.getPercentComplete())))
 				localNormal.setPercentComplete(values.percentComplete().doubleValue());
 		}
 		if (!untouchedPredecessors.contains(localTask) || !sameLocalPredecessors(local, update)) {
