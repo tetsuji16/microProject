@@ -116,6 +116,7 @@ public class MpoFileImporter extends FileImporter {
 	private boolean replaceDifferentDocument;
 	private volatile boolean committed;
 	private long committedAuthoredProgressRevision;
+	private MpoCapture.ProjectHeader committedHeader;
 	private Project.GanttAnnotationState capturedGanttAnnotation;
 	private Project.GanttAnnotation committedGanttAnnotation;
 	private NativeArchiveStamp committedNativeArchive;
@@ -744,7 +745,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		MpoCapture committedCapture = output;
 		var committedTaskCellWraps = MpoSidecarJson.taskCellWrapFields(committedCapture.entries().get(LAYOUT_ENTRY));
 		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations,
-			committedCapture, committedTaskCellWraps, captured.authoredProgressRevision(), captured.ganttAnnotation());
+			committedCapture, committedTaskCellWraps, captured.authoredProgressRevision(), captured.ganttAnnotation(), captured.header());
 		if (appliesExternalOperations) runOnEdt(commit);
 		else commit.run();
 	}
@@ -752,12 +753,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
 			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
 			java.util.Set<String> committedTaskCellWraps, long capturedAuthoredProgressRevision,
-			Project.GanttAnnotationState capturedAnnotation) throws IOException {
+			Project.GanttAnnotationState capturedAnnotation, MpoCapture.ProjectHeader capturedHeader) throws IOException {
 		try {
 			ProjectMutationState.coordinated(() -> {
 				try {
 					commitReplacedArchiveCoordinated(target, merge, plan, appliesExternalOperations,
-						committedCapture, committedTaskCellWraps, capturedAuthoredProgressRevision, capturedAnnotation);
+						committedCapture, committedTaskCellWraps, capturedAuthoredProgressRevision, capturedAnnotation, capturedHeader);
 				} catch (IOException failure) {
 					throw new UncheckedIOException(failure);
 				}
@@ -770,10 +771,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	private void commitReplacedArchiveCoordinated(File target, MpoMergePreparation merge,
 			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
 			java.util.Set<String> committedTaskCellWraps, long capturedAuthoredProgressRevision,
-			Project.GanttAnnotationState capturedAnnotation) throws IOException {
+			Project.GanttAnnotationState capturedAnnotation, MpoCapture.ProjectHeader capturedHeader) throws IOException {
 		// The capture belongs to the original live document, not the detached merged
 		// output. Progress actuals may change without producing a different journal scalar.
-		if (authoredProgressChanged(capturedAuthoredProgressRevision) || hasUnjournaledChanges(project))
+		if (authoredProgressChanged(capturedAuthoredProgressRevision) || !capturedHeader.matches(project) || hasUnjournaledChanges(project))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 		if (merge != null) {
@@ -801,6 +802,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			else extensions.entries.put(key, value.clone());
 		}
 		committedAuthoredProgressRevision = capturedAuthoredProgressRevision;
+		committedHeader = capturedHeader;
 		capturedGanttAnnotation = capturedAnnotation;
 		committedGanttAnnotation = committedCapture.ganttAnnotation().current();
 		committed = true;
@@ -826,7 +828,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			// A structural edit can invalidate the read itself.
 			throw new MpoPartialApplyException(target.toPath(), unreadable);
 		}
-		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.fingerprint().equals(current))
+		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project) || !captured.fingerprint().equals(current))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 	}
@@ -879,12 +881,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// both content reads. A detached merge capture must not replace this witness.
 		try {
 			return ProjectMutationState.coordinated(() -> {
-				if (project.getMutationState().authoredProgressRevision() != authoredProgressRevision)
+				if (project.getMutationState().authoredProgressRevision() != authoredProgressRevision || !captured.header().matches(project))
 					return null;
 				try {
 					MpoExternalMerge.commitOperationState(project, reservation);
 					return new MpoCapture(captured.serialized(), captured.entries(), captured.metadata(),
-						captured.fingerprint(), reservation.copy(), authoredProgressRevision, captured.ganttAnnotation());
+						captured.fingerprint(), reservation.copy(), authoredProgressRevision, captured.ganttAnnotation(), captured.header());
 				} catch (IOException failure) {
 					throw new UncheckedIOException(failure);
 				}
@@ -934,7 +936,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	}
 
 	private boolean isSaveCurrentCoordinated() {
-		if (!committed || authoredProgressChanged(committedAuthoredProgressRevision)) return false;
+		if (!committed || authoredProgressChanged(committedAuthoredProgressRevision) || !committedHeader.matches(project)) return false;
 		try {
 			return !hasUnjournaledChanges(project);
 		} catch (RuntimeException | IOException exception) {
@@ -1113,7 +1115,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
 				MpoEmbeddedProjects.embeddedSourcesFor(project));
 		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata, modelSettings),
-			null, -1L, annotation);
+			null, -1L, annotation, MpoCapture.ProjectHeader.of(project));
 	}
 
 	/** The journal and the independently acknowledged Gantt annotation are not scheduling edits. */

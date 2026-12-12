@@ -983,7 +983,60 @@ class LocalSessionSaveTest {
 		return project;
 	}
 
-	private static AutoCloseable replaceMpoImporter(Supplier<? extends SessionImporter> replacement) throws Exception {
+	@Test
+	void onlyAMatchingProjectHeaderCanClearDirtyAfterPreliminaryConfirmation() throws Exception {
+		var project = namedProject("Current plan"); project.setLocal(true);
+		Path file = tempDirectory.resolve("header.mpo"), alternate = tempDirectory.resolve("next.mpo");
+		var pending = new MpoFileImporter(); pending.setProject(project); pending.setFileName(file.toString()); pending.exportFile();
+		assertTrue(pending.confirmSavedState());
+		project.setName("Rename after first check"); project.setDirty(true);
+		assertFalse(pending.markSavedAfterConfirmation(project)); assertTrue(project.needsSaving());
+		var latest = new MpoFileImporter(); latest.setProject(project); latest.setFileName(alternate.toString()); latest.exportFile();
+		assertTrue(latest.markSavedAfterConfirmation(project));
+		// The old receipt describes the former name; completing another save did not repair that receipt.
+		assertFalse(pending.markSavedAfterConfirmation(project));
+		project.setName("Rename after first check"); project.setDirty(true);
+		assertTrue(latest.markSavedAfterConfirmation(project), "a setter with the same header values is not an edit");
+		project.setManager("Changed project manager"); project.setDirty(true);
+		assertFalse(latest.markSavedAfterConfirmation(project)); assertTrue(project.needsSaving());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"manager", "statusDate", "finish", "sameEffectiveStatus"})
+	void receiptProtectsTheRepresentedProjectHeader(String field) throws Exception {
+		var p = namedProject("Header"); p.setLocal(true); p.setManager("Original manager");
+		long monday = java.time.Instant.parse("2026-12-14T08:00:00Z").toEpochMilli(), tuesday = monday + 86_400_000L;
+		p.setStatusDate(monday);
+		if (field.equals("finish")) {p.setForward(false); p.setFinishDate(monday + 9*3_600_000L);}
+		else p.setStartDate(monday);
+		var writer = new MpoFileImporter(); var a = tempDirectory.resolve("header-values.mpo");
+		writer.setProject(p); writer.setFileName(a.toString()); writer.exportFile();
+		assertTrue(writer.confirmSavedState());
+		switch (field) {
+			case "manager" -> p.setManager("Later manager");
+			case "statusDate" -> p.setStatusDate(tuesday);
+			case "finish" -> p.setFinishDate(tuesday + 9*3_600_000L);
+			case "sameEffectiveStatus" -> p.setStatusDate(monday + 3_600_000L); // same calendar-normalized day
+			default -> throw new AssertionError(field);
+		}
+		p.setDirty(true);
+		boolean same = field.startsWith("sameEffective");
+		assertEquals(same, writer.markSavedAfterConfirmation(p)); assertEquals(!same, p.needsSaving());
+		var effective = new MpoFileImporter(); effective.setProjectFactory(ProjectFactory.getInstance());
+		effective.setFileName(a.toString()); effective.importFile();
+		assertEquals("Original manager", effective.getProject().getManager());
+		if (!same) {
+			var second = tempDirectory.resolve("later-header.mpo"); writer.setFileName(second.toString()); writer.exportFile();
+			assertTrue(writer.markSavedAfterConfirmation(p));
+			effective.setFileName(second.toString()); effective.importFile();
+			var r = effective.getProject();
+			assertEquals(p.getManager(), r.getManager());
+			assertEquals(p.getStatusDate(), r.getStatusDate()); assertEquals(p.isForward(), r.isForward());
+			if(field.equals("finish")) assertEquals(p.getFinishDate(), r.getFinishDate());
+		}
+	}
+
+	static AutoCloseable replaceMpoImporter(Supplier<? extends SessionImporter> replacement) throws Exception {
 		var registryField = LocalSession.class.getDeclaredField("IMPORTER_REGISTRY");
 		registryField.setAccessible(true);
 		var factoryField = SessionImporterRegistry.class.getDeclaredField("factories");
