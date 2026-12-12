@@ -7,6 +7,7 @@ package com.microproject.exchange;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.calendar.WorkingHours;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType.Kind;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -722,5 +727,236 @@ class MpoTransactionBoundaryTest {
 		try (var input = Files.newInputStream(sample)) {
 			return reader.loadProject(input);
 		}
+	}
+
+	@Test
+	void conflictCopyKeepsLocalSchedulingInput(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		verifyRecoveryInput(dir, true, false, false, 1, false);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {1, 3, 4, 5})
+	void lockFailureCopyKeepsLocalSchedulingInput(int hours, @org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		verifyRecoveryInput(dir, false, false, false, hours, false);
+	}
+
+	@Test
+	void lockFailureKeepsChangedLocalStartInsteadOfOriginal(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		verifyRecoveryInput(dir, false, false, false, 1, true);
+	}
+
+	@Test
+	void lockFailureStillRecoversAfterSwitchToFinish(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		verifyRecoveryInput(dir, false, true, false, 1, false);
+	}
+
+	@Test
+	void lockFailureStillRecoversManualTask(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		verifyRecoveryInput(dir, false, false, true, 1, false);
+	}
+
+	private static void verifyRecoveryInput(Path dir, boolean concurrentEdit, boolean backward, boolean manual,
+			int hours, boolean moveStart) throws Exception {
+		long monday = java.time.Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+		long hour = 3_600_000L;
+		long friday = java.time.Instant.parse("2026-12-11T17:00:00Z").toEpochMilli();
+		Project local = ordinaryLead(monday);
+		if (hours != 1) {
+			var link = (Dependency) local.findByUniqueId(102L).getPredecessorList().iterator().next();
+			DependencyService.getInstance().setFields(link, -hours * hour, Kind.SS, local);
+			if (hours == 3) {
+				// Keep a real Monday finish even when the short SS successor ends on Friday.
+				local.findByUniqueId(101L).setDuration(hour);
+				local.findByUniqueId(102L).setDuration(hour);
+				var third = local.createScriptedTask();
+				third.setName("Independent");
+				third.setUniqueId(103L);
+				third.setDuration(hour);
+			}
+			local.recalculate();
+		}
+		assertEquals(monday, local.getStart());
+		assertEquals(monday, local.findByUniqueId(101L).getStart());
+		assertEquals(friday - (hours > 4 ? hours + 1 : hours) * hour, local.findByUniqueId(102L).getStart());
+		assertTrue(local.getEnd() >= monday);
+		Path file = dir.resolve("shared.mpo");
+		writeProject(local, file);
+		if (moveStart) {
+			long priorFinish = local.getEnd();
+			assertEquals(new ProjectHeader(monday, priorFinish), header(file));
+			long tuesday = monday + 24 * hour;
+			local.setStartDate(tuesday);
+			local.recalculate();
+			assertEquals(tuesday, local.getStart());
+			assertTrue(local.getEnd() > priorFinish);
+			assertEquals(tuesday, local.findByUniqueId(101L).getStart());
+			assertEquals(tuesday + 9 * hour, local.findByUniqueId(101L).getEnd());
+			assertEquals(monday + 8 * hour, local.findByUniqueId(102L).getStart());
+			assertEquals(tuesday + 8 * hour, local.findByUniqueId(102L).getEnd());
+		}
+		if (concurrentEdit) {
+			Project remote = readProject(Files.readAllBytes(file));
+			remote.findByUniqueId(101L).setName("Remote edit");
+			writeProject(remote, file);
+		} else {
+			Files.createDirectory(dir.resolve("shared.mpo.lock"));
+		}
+		if (backward) {
+			local.setForward(false);
+			local.setFinishDate(java.time.Instant.parse("2026-12-15T17:00:00Z").toEpochMilli());
+			local.recalculate();
+		}
+		if (manual) {
+			local.findByUniqueId(102L).setManuallyScheduled(true);
+			local.recalculate();
+		}
+		local.findByUniqueId(101L).setName("Local edit");
+		local.setDirty(true);
+		long input = local.getStart(), end = local.getEnd(), successor = local.findByUniqueId(102L).getStart();
+		byte[] original = Files.readAllBytes(file);
+		var stamp = Files.getLastModifiedTime(file);
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(file.toString());
+		writer.setProject(local);
+		var failure = assertThrows(MpoConflictRecoveryException.class, writer::exportFile);
+		assertEquals(concurrentEdit, !failure.conflicts().isEmpty());
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(local));
+		assertTrue(local.isDirty());
+		assertEquals(input, local.getStart());
+		assertEquals(end, local.getEnd());
+		assertEquals("Local edit", local.findByUniqueId(101L).getName());
+		assertEquals(successor, local.findByUniqueId(102L).getStart());
+		assertArrayEquals(original, Files.readAllBytes(file));
+		assertEquals(stamp, Files.getLastModifiedTime(file));
+
+		Path copy = failure.recoveryCopy();
+		assertFalse(Files.isSameFile(file, copy));
+		Project recovered = readProject(Files.readAllBytes(copy));
+		assertEquals(local.getDocumentId(), recovered.getDocumentId());
+		assertEquals("Local edit", recovered.findByUniqueId(101L).getName());
+		Task restored = recovered.findByUniqueId(102L);
+		assertEquals(manual, restored.isManuallyScheduled());
+		assertEquals(successor, restored.getStart());
+		assertEquals(-hours * hour, ((Dependency) restored.getPredecessorList().iterator().next()).getLag());
+		assertEquals(!backward, recovered.isForward());
+		if (backward) assertEquals(end, recovered.getEnd());
+		if (!manual && !backward) {
+			// The unmarked native reader may still promote the earlier task on reopen.
+			// The recovery writer must store the input, not that derived task date.
+			assertEquals(new ProjectHeader(input, end), header(copy));
+			for (long uid : new long[] {101L, 102L}) {
+				assertEquals(local.findByUniqueId(uid).getStart(), recovered.findByUniqueId(uid).getStart());
+				assertEquals(local.findByUniqueId(uid).getEnd(), recovered.findByUniqueId(uid).getEnd());
+			}
+		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"2026-03-06", "2026-10-30", "2026-03-13"})
+	void recoveryDoesNotProjectADstShiftTwice(String friday, @org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		// -PtestTimeZone=America/Los_Angeles: spring, autumn, ordinary Sunday.
+		// In UTC and Tokyo all three are ordinary controls. Never change the worker's zone.
+		long input = java.time.Instant.parse(friday + "T08:00:00Z").toEpochMilli();
+		Project local = ordinaryLead(input);
+		var calendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		calendar.setName("Working Sunday");
+		calendar.setUniqueId(-9_200_009L);
+		var day = new com.microproject.model.calendar.WorkDay();
+		var hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+		hours.setInterval(1, WorkingHours.hourTime(13), WorkingHours.hourTime(17));
+		day.setWorkingHours(hours);
+		calendar.setWeekDay(java.util.Calendar.SUNDAY - 1, day);
+		calendar.invalidate();
+		local.setWorkCalendar(calendar);
+		local.setStartDate(input);
+		var independent = local.createScriptedTask();
+		independent.setName("Independent");
+		independent.setUniqueId(103L);
+		independent.setDuration(30_600_000L); // 8.5 hours, ends Sunday at 08:30
+		local.recalculate();
+		assertEquals(input + 48 * 3_600_000L + 1_800_000L, local.getEnd());
+		assertEquals(independent.getEnd(), local.getEnd());
+		Path file = dir.resolve("sunday.mpo");
+		writeProject(local, file);
+		var original = header(file);
+		assertEquals(input, original.start());
+		Files.createDirectory(dir.resolve("sunday.mpo.lock"));
+		local.setDirty(true);
+		var writer = new MpoFileImporter();
+		writer.setProject(local);
+		writer.setFileName(file.toString());
+		var failure = assertThrows(MpoConflictRecoveryException.class, writer::exportFile);
+		assertTrue(failure.conflicts().isEmpty());
+		assertFalse(writer.confirmSavedState());
+		assertTrue(local.isDirty());
+		var recovery = header(failure.recoveryCopy());
+		if (original.finish() == local.getEnd()) {
+			assertEquals(original, recovery);
+		} else {
+			// The original projection already shifted the Sunday finish. Leave the
+			// existing recovery path alone instead of applying the offset twice.
+			assertEquals(local.findByUniqueId(102L).getStart(), recovery.start());
+			assertNotEquals(original.finish() + (original.finish() - local.getEnd()), recovery.finish());
+		}
+	}
+
+	private record ProjectHeader(long start, long finish) {}
+
+	private static ProjectHeader header(Path file) throws Exception {
+		try (var zip = new java.util.zip.ZipFile(file.toFile());
+				var in = zip.getInputStream(zip.getEntry(MpoFileImporter.PROJECT_ENTRY))) {
+			var root = MspdiProjectBoundary.parseSecureDocument(in.readAllBytes()).getDocumentElement();
+			return new ProjectHeader(MspdiProjectBoundary.parseWallTime(
+					MspdiProjectBoundary.childText(root, "StartDate", root.getNamespaceURI())),
+					MspdiProjectBoundary.parseWallTime(
+							MspdiProjectBoundary.childText(root, "FinishDate", root.getNamespaceURI())));
+		}
+	}
+
+	private static Project ordinaryLead(long start) throws Exception {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var pool = com.microproject.model.resource.ResourcePool.createRourcePool("Ordinary", undo);
+		Project source = Project.createProject(pool, undo);
+		source.setName("Ordinary");
+		source.setLocal(true);
+		source.setMaster(true);
+		source.setDurationDefaults(com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS);
+		source.setStartDate(start);
+		var from = source.createScriptedTask();
+		from.setUniqueId(101L);
+		from.setName("Predecessor");
+		var to = source.createScriptedTask();
+		to.setUniqueId(102L);
+		to.setName("Successor");
+		var links = DependencyService.getInstance();
+		links.newDependency(from, to, Kind.SS, 3_600_000L, source);
+		source.recalculate();
+		var stream = new java.io.ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(source, stream));
+		Project local = readProject(stream.toByteArray());
+		local.setStartDate(start);
+		var relation = (Dependency) local.findByUniqueId(102L).getPredecessorList().iterator().next();
+		links.setFields(relation, -3_600_000L, Kind.SS, local);
+		local.recalculate();
+		return local;
+	}
+
+	private static Project readProject(byte[] data) throws Exception {
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		return reader.loadProject(new ByteArrayInputStream(data));
+	}
+
+	private static void writeProject(Project project, Path file) throws Exception {
+		var writer = new MpoFileImporter();
+		writer.setFileName(file.toString());
+		writer.setProject(project);
+		writer.exportFile();
+		assertTrue(writer.markSavedAfterConfirmation(project));
 	}
 }

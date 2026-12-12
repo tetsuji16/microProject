@@ -1,0 +1,891 @@
+/*
+ * Copyright (c) 2026 microProject
+ * SPDX-License-Identifier: MIT
+ */
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dialog;
+import java.awt.Frame;
+import java.awt.MouseInfo;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Robot;
+import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import javax.accessibility.AccessibilityProvider;
+import javax.swing.AbstractButton;
+import javax.swing.JLabel;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.table.TableCellRenderer;
+import javax.swing.text.JTextComponent;
+
+/**
+ * Test-only in-process bridge used only by the disposable installed-MSI acceptance job.
+ * It drives the installed application through physical Robot input and reports what the
+ * Swing components display; it never changes the application, the MSI or its runtime.
+ */
+public final class LegacyMpoProbe extends AccessibilityProvider {
+	private Path directory;
+	private volatile boolean running;
+	private Robot robot;
+
+	@Override public String getName() { return "LegacyMpoProbe"; }
+
+	@Override public void activate() {
+		String configured = System.getProperty("microproject.legacyProbe.directory");
+		if (configured == null || configured.isBlank()) throw new IllegalStateException("Probe directory is missing");
+		directory = Path.of(configured);
+		if (!"true".equals(System.getenv("GITHUB_ACTIONS"))
+				|| !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) {
+			throw new IllegalStateException("Legacy MPO probe requires a disposable hosted runner");
+		}
+		// Update prompts are unrelated to this document journey and depend on
+		// network timing. Set the normal user preference in the disposable VM.
+		java.util.prefs.Preferences.userRoot().node("/com/microproject/preference/ui")
+			.putBoolean("checkForUpdates", false);
+		String zoneId = ZoneId.systemDefault().getId();
+		if (!"Asia/Tokyo".equals(zoneId)) {
+			write("ready.json", "{\"pid\":" + ProcessHandle.current().pid() + ",\"zoneId\":\""
+				+ json(zoneId) + "\",\"error\":\"target JVM is not in Asia/Tokyo\"}");
+			return;
+		}
+		running = true;
+		Thread worker = new Thread(this::poll, "legacy-mpo-acceptance-probe");
+		worker.setDaemon(true);
+		worker.start();
+		write("ready.json", "{\"pid\":" + ProcessHandle.current().pid()
+			+ ",\"zoneId\":\"" + json(zoneId)
+			+ "\",\"startedAt\":\"" + json(ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)) + "\"}");
+	}
+
+	private void poll() {
+		Path command = directory.resolve("command.txt");
+		while (running) {
+			try {
+				if (Files.isRegularFile(command)) {
+					List<String> lines = Files.readAllLines(command, StandardCharsets.UTF_8);
+					Files.deleteIfExists(command);
+					if (!lines.isEmpty()) runCommand(lines);
+				}
+				Thread.sleep(100);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return;
+			} catch (Throwable failure) {
+				try { dumpWindows("error"); } catch (Throwable ignored) { }
+				Map<String, Object> error = new LinkedHashMap<>();
+				error.put("passed", false);
+				error.put("pid", ProcessHandle.current().pid());
+				error.put("error", failure.toString());
+				write("result.json", render(error));
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ commands
+
+	private void runCommand(List<String> lines) throws Exception {
+		String commandId = lines.get(0).trim();
+		List<String> args = lines.subList(1, lines.size());
+		if (robot == null) {
+			robot = new Robot();
+			robot.setAutoDelay(35);
+		}
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("commandId", commandId);
+		result.put("pid", ProcessHandle.current().pid());
+		switch (commandId) {
+			case "welcome" -> welcome(args.get(0), result);
+			case "snapshot" -> snapshotInto(result);
+			case "await-rows" -> awaitRows(args, result);
+			case "edit" -> edit(args.get(0), args.get(1), args.get(2), result);
+			case "add-task" -> addTask(Integer.parseInt(args.get(0)), args.get(1), result);
+			case "link" -> link(args.get(0), args.get(1), result);
+			case "backstage" -> backstage(args.get(0), args.get(1), result);
+			case "ccpm" -> ccpm(result);
+			case "dependencies" -> dependencies(result);
+			case "create-project" -> createProject(args.get(0), args.get(1), result);
+			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
+			default -> throw new IllegalArgumentException("Unsupported command " + commandId);
+		}
+		result.put("passed", true);
+		write("result.json", render(result));
+	}
+
+	/** Maximizes the application frame, then physically clicks one Welcome dialog button. */
+	private void welcome(String which, Map<String, Object> result) throws Exception {
+		Window main = onEdt(LegacyMpoProbe::findMainWindow);
+		if (main == null) throw new IllegalStateException("No visible microProject frame in this process");
+		if (main instanceof Frame frame) onEdt(() -> { frame.setExtendedState(Frame.MAXIMIZED_BOTH); return null; });
+		String[] labels = "open".equals(which)
+			? new String[] { "Open Project", "プロジェクトを開く" } : new String[] { "Create Project", "プロジェクトを作成" };
+		AbstractButton button = awaitValue("Welcome dialog button " + which, 25, () -> {
+			for (Window window : Window.getWindows()) {
+				if (!window.isShowing() || !window.getClass().getName().equals("com.microproject.ui.dialog.WelcomeDialog")) continue;
+				List<AbstractButton> buttons = new ArrayList<>();
+				collect(window, AbstractButton.class, buttons);
+				for (AbstractButton candidate : buttons) {
+					if (candidate.isShowing() && candidate.isEnabled()
+							&& (labels[0].equals(candidate.getText()) || labels[1].equals(candidate.getText()))) return candidate;
+				}
+			}
+			return null;
+		});
+		Window welcome = onEdt(() -> SwingUtilities.getWindowAncestor(button));
+		activate(welcome);
+		click(button);
+		result.put("clicked", which);
+		result.put("windowTitle", onEdt(() -> main instanceof Frame frame ? frame.getTitle() : main.getClass().getName()));
+	}
+
+	private void snapshotInto(Map<String, Object> result) throws Exception {
+		Map<String, Object> snapshot = onEdt(LegacyMpoProbe::readSheet);
+		if (snapshot == null) throw new IllegalStateException("No task sheet is displayed");
+		result.putAll(snapshot);
+	}
+
+	private void awaitRows(List<String> names, Map<String, Object> result) throws Exception {
+		Map<String, Object> snapshot = awaitValue("task sheet with rows " + names, 60, () -> {
+			Map<String, Object> current = readSheet();
+			if (current == null) return null;
+			@SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) current.get("rows");
+			for (String name : names) {
+				boolean found = false;
+				for (Map<String, Object> row : rows) if (name.equals(row.get("name"))) found = true;
+				if (!found) return null;
+			}
+			// Dates are rendered after the first recalculation; require a non-blank start.
+			for (Map<String, Object> row : rows) if (String.valueOf(row.get("start")).isBlank()) return null;
+			return current;
+		});
+		result.putAll(snapshot);
+	}
+
+	private void edit(String taskName, String fieldId, String text, Map<String, Object> result) throws Exception {
+		JTable sheet = onEdt(LegacyMpoProbe::findTaskSheet);
+		if (sheet == null) throw new IllegalStateException("No task sheet is displayed");
+		int row = onEdt(() -> rowOf(sheet, taskName));
+		if (row < 0) throw new IllegalStateException("Task row not found: " + taskName);
+		int column = onEdt(() -> columnOf(sheet, fieldId));
+		if (column < 0) throw new IllegalStateException("Task sheet has no column " + fieldId);
+		enterCell(sheet, row, column, text);
+		result.put("task", taskName);
+		result.put("field", fieldId);
+		result.put("typed", text);
+	}
+
+	private void addTask(int row, String name, Map<String, Object> result) throws Exception {
+		JTable sheet = onEdt(LegacyMpoProbe::findTaskSheet);
+		if (sheet == null) throw new IllegalStateException("No task sheet is displayed");
+		int column = onEdt(() -> columnOf(sheet, "Field.name"));
+		if (column < 0) throw new IllegalStateException("Task sheet has no Field.name column");
+		enterCell(sheet, row, column, name);
+		awaitValue("new task row " + name, 20, () -> rowOf(sheet, name) >= 0 ? Boolean.TRUE : null);
+		result.put("row", row);
+		result.put("task", name);
+	}
+
+	/** Types into one task-sheet cell exactly like a user: click, F2, select all, type, Enter. */
+	private void enterCell(JTable sheet, int row, int column, String text) throws Exception {
+		Rectangle cell = awaitValue("task cell " + row + "," + column + " visible", 15, () -> {
+			sheet.scrollRectToVisible(sheet.getCellRect(row, column, false));
+			Rectangle bounds = sheet.getCellRect(row, column, false).intersection(sheet.getVisibleRect());
+			if (!sheet.isShowing() || bounds.isEmpty()) return null;
+			Point origin = sheet.getLocationOnScreen();
+			bounds.translate(origin.x, origin.y);
+			return bounds;
+		});
+		activate(onEdt(() -> SwingUtilities.getWindowAncestor(sheet)));
+		clickAt(new Point(cell.x + cell.width / 2, cell.y + cell.height / 2));
+		awaitValue("task sheet focus", 10, () -> sheet.isFocusOwner() ? Boolean.TRUE : null);
+		key(KeyEvent.VK_F2);
+		awaitValue("task cell editor", 10, () -> sheet.isEditing() ? Boolean.TRUE : null);
+		awaitValue("task editor focus", 10, () -> {
+			Component focused = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			Component editor = sheet.getEditorComponent();
+			return focused != null && editor != null && (focused == editor || SwingUtilities.isDescendingFrom(focused, editor))
+				? Boolean.TRUE : null;
+		});
+		ctrl(KeyEvent.VK_A);
+		typeText(text);
+		key(KeyEvent.VK_ENTER);
+		awaitValue("task cell commit", 15, () -> !sheet.isEditing() ? Boolean.TRUE : null);
+	}
+
+	/** Drags from one task bar to another in the Gantt chart, which creates a Finish-to-Start link. */
+	private void link(String fromTask, String toTask, Map<String, Object> result) throws Exception {
+		widenGantt(result);
+		centerGantt(fromTask, toTask);
+		Point source = ganttBarPoint(fromTask);
+		Point target = ganttBarPoint(toTask);
+		activate(onEdt(() -> SwingUtilities.getWindowAncestor(findGantt())));
+		// Re-read after any scroll so both points belong to the same viewport.
+		source = ganttBarPoint(fromTask);
+		target = ganttBarPoint(toTask);
+		result.put("sourcePoint", source.x + "," + source.y);
+		result.put("targetPoint", target.x + "," + target.y);
+		Point start = source, end = target;
+		List<String> events = new ArrayList<>();
+		java.awt.event.MouseAdapter tracker = new java.awt.event.MouseAdapter() {
+			@Override public void mousePressed(java.awt.event.MouseEvent event) { events.add("press " + event.getX() + "," + event.getY()); }
+			@Override public void mouseReleased(java.awt.event.MouseEvent event) { events.add("release " + event.getX() + "," + event.getY()); }
+			@Override public void mouseDragged(java.awt.event.MouseEvent event) { if (events.size() < 60) events.add("drag " + event.getX() + "," + event.getY()); }
+		};
+		Component gantt = onEdt(LegacyMpoProbe::findGantt);
+		onEdt(() -> { gantt.addMouseListener(tracker); gantt.addMouseMotionListener(tracker); return null; });
+		Rectangle viewBefore = onEdt(() -> ((javax.swing.JComponent) gantt).getVisibleRect());
+		moveTo(start);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		try {
+			// Leave the source row vertically first, then slide along the destination row.
+			int steps = 10;
+			for (int step = 1; step <= steps; step++) moveTo(new Point(start.x + step % 2, start.y + (end.y - start.y) * step / steps));
+			for (int step = 1; step <= steps; step++) moveTo(new Point(start.x + (end.x - start.x) * step / steps, end.y));
+			moveTo(end);
+		} finally {
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		Object dependency;
+		try {
+			dependency = awaitValue("Gantt dependency " + fromTask + " -> " + toTask, 20, () -> {
+				Object task = ganttTask(toTask);
+				if (task == null) return null;
+				Collection<?> predecessors = (Collection<?>) call(task, "getPredecessorList");
+				return predecessors.isEmpty() ? null : predecessors.iterator().next();
+			});
+		} catch (IllegalStateException timeout) {
+			Rectangle viewAfter = onEdt(() -> ((javax.swing.JComponent) gantt).getVisibleRect());
+			throw new IllegalStateException(timeout.getMessage() + "; source " + start + " target " + end + "; gantt view before "
+				+ viewBefore + " after " + viewAfter + "; mouse events " + events);
+		} finally {
+			onEdt(() -> { gantt.removeMouseListener(tracker); gantt.removeMouseMotionListener(tracker); return null; });
+		}
+		Object predecessor = call(dependency, "getPredecessor");
+		result.put("dependencyPredecessor", String.valueOf(call(predecessor, "getName")));
+		result.put("dependencySuccessor", toTask);
+		result.put("dependencyKind", String.valueOf(call(dependency, "getDependencyKind")));
+		result.put("dependencyLag", String.valueOf(call(dependency, "getLag")));
+		result.put("mouseEvents", events);
+	}
+
+	/** Scrolls the chart so both bars sit mid-viewport; a drag near an edge would auto-scroll away from its target. */
+	private void centerGantt(String firstTask, String secondTask) throws Exception {
+		onEdt(() -> {
+			Component gantt = findGantt();
+			javax.swing.JViewport viewport = (javax.swing.JViewport) gantt.getParent();
+			double sum = 0;
+			for (String name : new String[] { firstTask, secondTask }) {
+				Object task = ganttTask(name);
+				if (task == null) throw new IllegalStateException("Gantt has no task " + name);
+				double start = ((Number) call(task, "getStart")).doubleValue();
+				double end = ((Number) call(task, "getEnd")).doubleValue();
+				sum += ((Number) call(call(gantt, "getCoord"), "toX", (start + end) / 2d)).doubleValue();
+			}
+			int target = (int) Math.round(sum / 2d) - viewport.getWidth() / 2;
+			int max = Math.max(0, gantt.getWidth() - viewport.getWidth());
+			viewport.setViewPosition(new Point(Math.max(0, Math.min(max, target)), viewport.getViewPosition().y));
+			return null;
+		});
+		Thread.sleep(400);
+	}
+
+	/** Drags the sheet/chart splitter left so the Gantt viewport is wide enough that drags need no auto-scroll. */
+	private void widenGantt(Map<String, Object> result) throws Exception {
+		Component gantt = awaitValue("Gantt chart", 20, LegacyMpoProbe::findGantt);
+		javax.swing.JSplitPane split = onEdt(() -> {
+			for (Component parent = gantt.getParent(); parent != null; parent = parent.getParent())
+				if (parent instanceof javax.swing.JSplitPane pane) return pane;
+			return null;
+		});
+		int before = onEdt(() -> ((javax.swing.JViewport) gantt.getParent()).getWidth());
+		result.put("ganttViewportWidthBefore", before);
+		if (split == null || before >= 600) return;
+		Component divider = onEdt(() -> ((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider());
+		Point from = onEdt(() -> {
+			Point origin = divider.getLocationOnScreen();
+			return new Point(origin.x + divider.getWidth() / 2, origin.y + Math.min(divider.getHeight() / 2, 200));
+		});
+		int targetX = onEdt(() -> split.getLocationOnScreen().x + 160);
+		activate(onEdt(() -> SwingUtilities.getWindowAncestor(split)));
+		moveTo(from);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		try {
+			int steps = 12;
+			for (int step = 1; step <= steps; step++) moveTo(new Point(from.x + (targetX - from.x) * step / steps, from.y));
+		} finally {
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		awaitValue("wide Gantt viewport", 15, () -> ((javax.swing.JViewport) gantt.getParent()).getWidth() >= 500 ? Boolean.TRUE : null);
+		result.put("ganttViewportWidthAfter", onEdt(() -> ((javax.swing.JViewport) gantt.getParent()).getWidth()));
+	}
+
+	/** Reads every task bar's span and dependencies from the Gantt chart's own model. */
+	private void dependencies(Map<String, Object> result) throws Exception {
+		List<Map<String, Object>> tasks = onEdt(() -> {
+			Component gantt = findGantt();
+			if (gantt == null) throw new IllegalStateException("No Gantt chart is displayed");
+			Object cache = call(call(gantt, "getModel"), "getCache");
+			Object coord = call(gantt, "getCoord");
+			List<Map<String, Object>> found = new ArrayList<>();
+			int size = ((Number) call(cache, "getSize")).intValue();
+			for (int row = 0; row < size; row++) {
+				Object impl = call(call(call(cache, "getElementAt", row), "getNode"), "getImpl");
+				if (impl == null || !hasMethod(impl, "getStart")) continue;
+				double start = ((Number) call(impl, "getStart")).doubleValue();
+				double end = ((Number) call(impl, "getEnd")).doubleValue();
+				Map<String, Object> entry = new LinkedHashMap<>();
+				entry.put("row", row);
+				entry.put("name", String.valueOf(call(impl, "getName")));
+				entry.put("modelStartDate", java.time.Instant.ofEpochMilli((long) start).atZone(ZoneId.of("UTC")).toLocalDate().toString());
+				entry.put("modelEndDate", java.time.Instant.ofEpochMilli((long) end).atZone(ZoneId.of("UTC")).toLocalDate().toString());
+				entry.put("barLeftPx", Math.round(((Number) call(coord, "toX", start)).doubleValue()));
+				entry.put("barRightPx", Math.round(((Number) call(coord, "toX", end)).doubleValue()));
+				List<Map<String, Object>> predecessors = new ArrayList<>();
+				for (Object dependency : (Collection<?>) call(impl, "getPredecessorList")) {
+					Map<String, Object> link = new LinkedHashMap<>();
+					link.put("predecessor", String.valueOf(call(call(dependency, "getPredecessor"), "getName")));
+					link.put("kind", String.valueOf(call(dependency, "getDependencyKind")));
+					link.put("lag", String.valueOf(call(dependency, "getLag")));
+					predecessors.add(link);
+				}
+				entry.put("predecessors", predecessors);
+				found.add(entry);
+			}
+			return found;
+		});
+		result.put("tasks", tasks);
+	}
+
+	private Point ganttBarPoint(String taskName) throws Exception {
+		for (int attempt = 0; attempt < 8; attempt++) {
+			Point point = onEdt(() -> {
+				Component gantt = findGantt();
+				if (gantt == null) return null;
+				Object model = call(gantt, "getModel");
+				Object cache = call(model, "getCache");
+				int size = ((Number) call(cache, "getSize")).intValue();
+				for (int row = 0; row < size; row++) {
+					Object node = call(cache, "getElementAt", row);
+					Object impl = call(call(node, "getNode"), "getImpl");
+					if (impl == null || !hasMethod(impl, "getStart") || !taskName.equals(call(impl, "getName"))) continue;
+					double start = ((Number) call(impl, "getStart")).doubleValue();
+					double end = ((Number) call(impl, "getEnd")).doubleValue();
+					Object coord = call(gantt, "getCoord");
+					int x = (int) Math.round(((Number) call(coord, "toX", (start + end) / 2d)).doubleValue());
+					Object ui = call(gantt, "getUI");
+					double barY = ((Number) call(ui, "getBarY", row)).doubleValue();
+					double offset = ((Number) call(node, "getGanttShapeOffset")).doubleValue();
+					int height = Math.max(4, ((Number) call(gantt, "getRowHeight")).intValue());
+					Rectangle visible = ((javax.swing.JComponent) gantt).getVisibleRect();
+					int baseY = (int) Math.ceil(barY + offset) + 1;
+					if (!visible.contains(x, baseY)) {
+						((javax.swing.JComponent) gantt).scrollRectToVisible(new Rectangle(x - 80, baseY - 30, 160, 60));
+						return new Point(Integer.MIN_VALUE, row);
+					}
+					for (int y = baseY; y < baseY + height; y++) {
+						Object zone = call(ui, "getNodeAt", (double) x, (double) y);
+						if (zone == null || call(zone, "getObject") != node) continue;
+						Point screen = new Point(x, y);
+						SwingUtilities.convertPointToScreen(screen, gantt);
+						return screen;
+					}
+					throw new IllegalStateException("Gantt row " + row + " for " + taskName + " has no addressable bar at x=" + x);
+				}
+				throw new IllegalStateException("Gantt has no bar for task " + taskName);
+			});
+			if (point.x != Integer.MIN_VALUE) return point;
+			Thread.sleep(250);
+		}
+		throw new IllegalStateException("Gantt bar for " + taskName + " could not be scrolled into view");
+	}
+
+	private static Object ganttTask(String taskName) throws Exception {
+		Component gantt = findGantt();
+		if (gantt == null) return null;
+		Object cache = call(call(gantt, "getModel"), "getCache");
+		int size = ((Number) call(cache, "getSize")).intValue();
+		for (int row = 0; row < size; row++) {
+			Object impl = call(call(call(cache, "getElementAt", row), "getNode"), "getImpl");
+			if (impl != null && hasMethod(impl, "getStart") && taskName.equals(call(impl, "getName"))) return impl;
+		}
+		return null;
+	}
+
+	/** File tab, then a Backstage destination, then one of its commands (all by physical clicks). */
+	private void backstage(String page, String commandId, Map<String, Object> result) throws Exception {
+		Window main = onEdt(LegacyMpoProbe::findMainWindow);
+		activate(main);
+		click(awaitValue("File tab", 15, () -> findNamed(main, "microProjectRibbonTab-FileRibbonTask")));
+		awaitValue("Backstage view", 15, () -> findNamed(main, "officeBackstageView"));
+		click(awaitValue("Backstage page " + page, 15, () -> findNamed(main, "officeBackstageNav-" + page)));
+		Component command = awaitValue("Backstage command " + commandId, 15, () -> {
+			Component candidate = findNamed(main, "officeBackstageCommand-" + commandId);
+			return candidate != null && candidate.isEnabled() ? candidate : null;
+		});
+		click(command);
+		result.put("page", page);
+		result.put("command", commandId);
+	}
+
+	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
+	private void ccpm(Map<String, Object> result) throws Exception {
+		Window main = onEdt(LegacyMpoProbe::findMainWindow);
+		activate(main);
+		click(awaitValue("Project tab", 15, () -> findNamed(main, "microProjectRibbonTab-ProjectRibbonTask")));
+		// The Critical Chain group may be collapsed into a popup at this window width.
+		Object[] route = awaitValue("CCPM settings command", 20, () -> {
+			List<AbstractButton> buttons = new ArrayList<>();
+			collect(main, AbstractButton.class, buttons);
+			for (AbstractButton button : buttons)
+				if (isCommand(button, "RibbonCCPMSettings") && button.isShowing() && button.isEnabled()) return new Object[] { null, button };
+			for (AbstractButton button : buttons) {
+				if (!button.isShowing() || !(button.getClientProperty("MicroProject.ribbonCollapsedPopup") instanceof javax.swing.JPopupMenu popup)) continue;
+				List<AbstractButton> inner = new ArrayList<>();
+				collect(popup, AbstractButton.class, inner);
+				for (AbstractButton candidate : inner) if (isCommand(candidate, "RibbonCCPMSettings")) return new Object[] { button, candidate };
+			}
+			return null;
+		});
+		AbstractButton command = (AbstractButton) route[1];
+		if (route[0] != null) {
+			result.put("route", "ribbon group popup click, then command click");
+			click((Component) route[0]);
+			awaitValue("CCPM settings command in the opened group", 15, () -> command.isShowing() && command.isEnabled() ? Boolean.TRUE : null);
+		} else {
+			result.put("route", "ribbon command click");
+		}
+		click(command);
+		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
+			for (Window window : Window.getWindows())
+				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
+			return null;
+		});
+		String status = awaitValue("CCPM status", 40, () -> {
+			List<JLabel> labels = new ArrayList<>();
+			collect(dialog, JLabel.class, labels);
+			for (JLabel label : labels)
+				if (label.isShowing() && label.getText() != null && label.getText().contains("Critical chain:")) return label.getText();
+			return null;
+		});
+		java.util.regex.Matcher matcher = java.util.regex.Pattern
+			.compile("Critical chain: (\\d+) task\\(s\\); recommended project buffer: (.*?)\\.(?: Project buffer:|$)").matcher(status);
+		result.put("dialogTitle", onEdt(() -> dialog instanceof Dialog d ? d.getTitle() : dialog.getName()));
+		result.put("status", status);
+		if (matcher.find()) {
+			result.put("criticalChainTasks", matcher.group(1));
+			result.put("recommendedProjectBuffer", matcher.group(2));
+		} else {
+			result.put("criticalChainTasks", "unparsed");
+			result.put("recommendedProjectBuffer", "unparsed");
+		}
+		List<AbstractButton> buttons = new ArrayList<>();
+		onEdt(() -> { collect(dialog, AbstractButton.class, buttons); return null; });
+		AbstractButton close = null;
+		for (AbstractButton button : buttons) if (button.isShowing() && "Close".equals(button.getText())) close = button;
+		if (close == null) throw new IllegalStateException("CCPM settings dialog has no Close button");
+		click(close);
+		awaitValue("CCPM settings dialog closed", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+	}
+
+	private static boolean isCommand(AbstractButton button, String id) {
+		return id.equals(button.getActionCommand()) || id.equals(button.getName());
+	}
+
+	private void createProject(String name, String startDate, Map<String, Object> result) throws Exception {
+		Window dialog = awaitValue("New project dialog", 30, () -> {
+			for (Window window : Window.getWindows())
+				if (window.isShowing() && window.getClass().getName().endsWith(".ProjectDialog")) return window;
+			return null;
+		});
+		activate(dialog);
+		JTextComponent nameField = (JTextComponent) onEdt(() -> declaredField(dialog, "name"));
+		click(nameField);
+		ctrl(KeyEvent.VK_A);
+		typeText(name);
+		Component dateChooser = (Component) onEdt(() -> declaredField(dialog, "startDateChooser"));
+		JTextComponent dateField = onEdt(() -> {
+			if (dateChooser instanceof JTextComponent text) return text;
+			List<JTextComponent> texts = new ArrayList<>();
+			collect((Container) dateChooser, JTextComponent.class, texts);
+			return texts.isEmpty() ? null : texts.get(0);
+		});
+		if (dateField == null) throw new IllegalStateException("Start date chooser has no text field");
+		result.put("defaultStartText", onEdt(dateField::getText));
+		click(dateField);
+		ctrl(KeyEvent.VK_A);
+		typeText(startDate);
+		key(KeyEvent.VK_TAB);
+		result.put("typedName", onEdt(nameField::getText));
+		result.put("typedStart", onEdt(dateField::getText));
+		if (!name.equals(onEdt(nameField::getText))) throw new IllegalStateException("Project name was not typed: " + onEdt(nameField::getText));
+		List<AbstractButton> buttons = new ArrayList<>();
+		onEdt(() -> { collect(dialog, AbstractButton.class, buttons); return null; });
+		AbstractButton ok = null;
+		for (AbstractButton button : buttons) if (button.isShowing() && "OK".equals(button.getText())) ok = button;
+		if (ok == null) throw new IllegalStateException("New project dialog has no OK button");
+		click(ok);
+		awaitValue("new project task sheet", 60, () -> findTaskSheet() != null && !dialog.isShowing() ? Boolean.TRUE : null);
+	}
+
+	// ------------------------------------------------------------- sheet reading
+
+	private static Window findMainWindow() {
+		for (Window window : Window.getWindows()) {
+			if (window.isShowing() && window instanceof Frame frame && !(window instanceof Dialog)
+					&& (frame.getTitle() == null || frame.getTitle().toLowerCase().contains("microproject"))) return window;
+		}
+		for (Window window : Window.getWindows())
+			if (window.isShowing() && window instanceof Frame && !(window instanceof Dialog)) return window;
+		return null;
+	}
+
+	private static JTable findTaskSheet() {
+		for (Window window : Window.getWindows()) if (window.isShowing()) {
+			List<JTable> tables = new ArrayList<>();
+			collect(window, JTable.class, tables);
+			for (JTable table : tables)
+				if (table.isShowing() && columnOf(table, "Field.name") >= 0 && columnOf(table, "Field.start") >= 0) return table;
+		}
+		return null;
+	}
+
+	private static Map<String, Object> readSheet() {
+		JTable table = findTaskSheet();
+		if (table == null) return null;
+		int name = columnOf(table, "Field.name"), duration = columnOf(table, "Field.duration"),
+			start = columnOf(table, "Field.start"), finish = columnOf(table, "Field.finish"),
+			predecessors = columnOf(table, "Field.predecessors");
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for (int row = 0; row < table.getRowCount(); row++) {
+			String taskName = renderedText(table, row, name);
+			if (taskName.isBlank()) continue;
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("row", row);
+			entry.put("name", taskName);
+			entry.put("duration", duration < 0 ? "" : renderedText(table, row, duration));
+			String startText = renderedText(table, row, start);
+			entry.put("start", startText);
+			entry.put("startDate", canonicalDate(startText));
+			String finishText = finish < 0 ? "" : renderedText(table, row, finish);
+			entry.put("finish", finishText);
+			entry.put("finishDate", finish < 0 ? "" : canonicalDate(finishText));
+			entry.put("predecessors", predecessors < 0 ? "" : renderedText(table, row, predecessors));
+			rows.add(entry);
+		}
+		Map<String, Object> snapshot = new LinkedHashMap<>();
+		Window window = SwingUtilities.getWindowAncestor(table);
+		snapshot.put("windowTitle", window instanceof Frame frame ? frame.getTitle() : String.valueOf(window));
+		snapshot.put("columns", columnIds(table));
+		snapshot.put("rows", rows);
+		return snapshot;
+	}
+
+	private static List<String> columnIds(JTable table) {
+		List<String> ids = new ArrayList<>();
+		for (int column = 0; column < table.getColumnCount(); column++) ids.add(fieldId(table, column));
+		return ids;
+	}
+
+	private static int columnOf(JTable table, String fieldId) {
+		for (int column = 0; column < table.getColumnCount(); column++)
+			if (fieldId.equals(fieldId(table, column))) return column;
+		return -1;
+	}
+
+	private static int rowOf(JTable table, String taskName) {
+		int name = columnOf(table, "Field.name");
+		if (name < 0) return -1;
+		for (int row = 0; row < table.getRowCount(); row++) if (taskName.equals(renderedText(table, row, name))) return row;
+		return -1;
+	}
+
+	private static String renderedText(JTable table, int row, int column) {
+		TableCellRenderer renderer = table.getCellRenderer(row, column);
+		Component component = table.prepareRenderer(renderer, row, column);
+		List<String> fragments = new ArrayList<>();
+		collectRenderedText(component, fragments);
+		return String.join(" ", fragments).trim();
+	}
+
+	private static void collectRenderedText(Component component, List<String> fragments) {
+		if (component instanceof JLabel label && label.getText() != null && !label.getText().isBlank())
+			fragments.add(label.getText().trim());
+		else if (component instanceof JTextComponent text && !text.getText().isBlank())
+			fragments.add(text.getText().trim());
+		else if (component instanceof Container nested)
+			for (Component child : nested.getComponents()) collectRenderedText(child, fragments);
+	}
+
+	private static String fieldId(JTable table, int column) {
+		try {
+			Object field = table.getColumnModel().getClass().getMethod("getFieldInViewColumn", int.class)
+				.invoke(table.getColumnModel(), column);
+			return String.valueOf(field.getClass().getMethod("getId").invoke(field));
+		} catch (ReflectiveOperationException inaccessible) { return ""; }
+	}
+
+	private static String canonicalDate(String displayed) {
+		String value = displayed.trim();
+		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d{1,4})[./-](\\d{1,2})[./-](\\d{1,4})").matcher(value);
+		if (matcher.find()) {
+			String first = matcher.group(1), second = matcher.group(2), third = matcher.group(3);
+			value = first.length() == 4 ? first + "-" + second + "-" + third : first + "/" + second + "/" + third;
+		}
+		for (DateTimeFormatter format : List.of(DateTimeFormatter.ofPattern("M/d/uuuu"),
+				DateTimeFormatter.ofPattern("M/d/uu"), DateTimeFormatter.ofPattern("uuuu/M/d"),
+				DateTimeFormatter.ofPattern("uuuu-M-d"), DateTimeFormatter.ofPattern("M月d日, uuuu年"),
+				DateTimeFormatter.ofPattern("uuuu年M月d日"))) {
+			try { return java.time.LocalDate.parse(value, format).toString(); }
+			catch (RuntimeException ignored) { }
+		}
+		return "unparsed:" + value;
+	}
+
+	// ------------------------------------------------------------ Swing helpers
+
+	private static Component findGantt() {
+		for (Window window : Window.getWindows()) if (window.isShowing()) {
+			List<Component> all = new ArrayList<>();
+			collect(window, Component.class, all);
+			for (Component component : all) {
+				for (Class<?> type = component.getClass(); type != null; type = type.getSuperclass())
+					if (type.getName().equals("com.microproject.ui.view.gantt.Gantt") && component.isShowing()) return component;
+			}
+		}
+		return null;
+	}
+
+	private static Component findNamed(Container root, String name) {
+		List<Component> all = new ArrayList<>();
+		collect(root, Component.class, all);
+		for (Component component : all) if (component.isShowing() && name.equals(component.getName())) return component;
+		return null;
+	}
+
+	private static Object declaredField(Object target, String name) {
+		try {
+			java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
+			field.setAccessible(true);
+			return field.get(target);
+		} catch (ReflectiveOperationException failure) { throw new IllegalStateException("Missing field " + name, failure); }
+	}
+
+	private static <T extends Component> void collect(Container root, Class<T> type, List<T> found) {
+		if (type.isInstance(root)) found.add(type.cast(root));
+		for (Component child : root.getComponents()) if (child instanceof Container nested) collect(nested, type, found);
+	}
+
+	private static boolean hasMethod(Object target, String name) {
+		for (Method method : target.getClass().getMethods()) if (method.getName().equals(name) && method.getParameterCount() == 0) return true;
+		return false;
+	}
+
+	/** Calls a no-security-boundary method by name and arity on an application object. */
+	private static Object call(Object target, String name, Object... args) throws Exception {
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			List<Method> methods = new ArrayList<>(List.of(type.getDeclaredMethods()));
+			if (type == target.getClass()) methods.addAll(List.of(type.getMethods()));
+			for (Method method : methods) {
+				if (!method.getName().equals(name) || method.getParameterCount() != args.length) continue;
+				Class<?>[] parameters = method.getParameterTypes();
+				boolean match = true;
+				for (int index = 0; index < parameters.length; index++) match &= accepts(parameters[index], args[index]);
+				if (!match) continue;
+				method.setAccessible(true);
+				return method.invoke(target, args);
+			}
+		}
+		throw new NoSuchMethodException(target.getClass().getName() + "." + name);
+	}
+
+	private static boolean accepts(Class<?> parameter, Object argument) {
+		if (argument == null) return !parameter.isPrimitive();
+		if (parameter == int.class) return argument instanceof Integer;
+		if (parameter == double.class) return argument instanceof Double;
+		if (parameter == long.class) return argument instanceof Long;
+		if (parameter == boolean.class) return argument instanceof Boolean;
+		return parameter.isInstance(argument);
+	}
+
+	private static <T> T onEdt(EdtCall<T> call) throws Exception {
+		if (SwingUtilities.isEventDispatchThread()) return call.run();
+		java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(call::run);
+		SwingUtilities.invokeLater(task);
+		try {
+			return task.get(10, TimeUnit.SECONDS);
+		} catch (java.util.concurrent.ExecutionException failure) {
+			if (failure.getCause() instanceof Exception cause) throw cause;
+			throw failure;
+		}
+	}
+
+	/** Polls a value on the EDT until it is non-null; fails with the description after the deadline. */
+	private static <T> T awaitValue(String description, int seconds, EdtCall<T> supplier) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+		Exception last = null;
+		while (System.nanoTime() < deadline) {
+			try {
+				T value = onEdt(supplier);
+				if (value != null) return value;
+			} catch (java.util.concurrent.TimeoutException | java.lang.reflect.InvocationTargetException transientFailure) {
+				last = transientFailure;
+			}
+			Thread.sleep(120);
+		}
+		throw new IllegalStateException("Timed out after " + seconds + "s waiting for " + description
+			+ (last == null ? "" : " (" + last + ")"));
+	}
+
+	// -------------------------------------------------------------- Robot input
+
+	private void activate(Window window) throws Exception {
+		onEdt(() -> { window.toFront(); window.requestFocus(); return null; });
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (!onEdt(window::isActive) && System.nanoTime() < deadline) Thread.sleep(100);
+	}
+
+	private void click(Component component) throws Exception {
+		Point point = awaitValue("component on screen", 10, () -> {
+			if (!component.isShowing() || component.getWidth() <= 0) return null;
+			Point origin = component.getLocationOnScreen();
+			return new Point(origin.x + component.getWidth() / 2, origin.y + component.getHeight() / 2);
+		});
+		clickAt(point);
+	}
+
+	private void clickAt(Point point) throws Exception {
+		moveTo(point);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+	}
+
+	private void moveTo(Point point) throws Exception {
+		robot.mouseMove(point.x, point.y);
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (!MouseInfo.getPointerInfo().getLocation().equals(point) && System.nanoTime() < deadline) {
+			robot.mouseMove(point.x, point.y);
+			Thread.sleep(25);
+		}
+		if (!MouseInfo.getPointerInfo().getLocation().equals(point))
+			throw new IllegalStateException("Robot pointer did not reach " + point + "; at " + MouseInfo.getPointerInfo().getLocation());
+	}
+
+	private void key(int keyCode) {
+		robot.keyPress(keyCode);
+		robot.keyRelease(keyCode);
+	}
+
+	private void ctrl(int keyCode) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		key(keyCode);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+	}
+
+	private void typeText(String text) {
+		for (char character : text.toCharArray()) {
+			int keyCode = KeyEvent.getExtendedKeyCodeForChar(Character.toLowerCase(character));
+			if (keyCode == KeyEvent.VK_UNDEFINED) throw new IllegalArgumentException("Cannot type '" + character + "'");
+			boolean shift = Character.isUpperCase(character);
+			if (shift) robot.keyPress(KeyEvent.VK_SHIFT);
+			key(keyCode);
+			if (shift) robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		robot.waitForIdle();
+	}
+
+	// --------------------------------------------------------------- diagnostics
+
+	/** Writes a bounded component outline of every showing window, for failure evidence. */
+	private void dumpWindows(String label) throws Exception {
+		List<String> lines = new ArrayList<>();
+		onEdt(() -> {
+			for (Window window : Window.getWindows()) {
+				if (!window.isShowing()) continue;
+				lines.add("WINDOW " + window.getClass().getName() + " title="
+					+ (window instanceof Frame frame ? frame.getTitle() : window instanceof Dialog dialog ? dialog.getTitle() : "")
+					+ " bounds=" + window.getBounds() + " active=" + window.isActive());
+				dumpComponent(window, 1, lines);
+			}
+			return null;
+		});
+		Files.createDirectories(directory);
+		Files.write(directory.resolve("dump-" + label.replaceAll("[^A-Za-z0-9._-]", "_") + ".txt"), lines, StandardCharsets.UTF_8);
+	}
+
+	private static void dumpComponent(Component component, int depth, List<String> lines) {
+		if (lines.size() > 6000 || depth > 40) return;
+		if (component instanceof Container container) for (Component child : container.getComponents()) {
+			if (!child.isShowing()) continue;
+			String text = child instanceof AbstractButton button ? button.getText()
+				: child instanceof JLabel label ? label.getText()
+				: child instanceof JTextComponent field ? field.getText() : null;
+			lines.add("  ".repeat(depth) + child.getClass().getName() + " name=" + child.getName()
+				+ (text == null ? "" : " text=" + text.replace("\n", "\\n")) + " bounds=" + child.getBounds());
+			dumpComponent(child, depth + 1, lines);
+		}
+	}
+
+	// ----------------------------------------------------------------- output
+
+	private void write(String file, String content) {
+		try {
+			Files.createDirectories(directory);
+			Path target = directory.resolve(file), temporary = directory.resolve(file + ".tmp");
+			Files.writeString(temporary, content, StandardCharsets.UTF_8);
+			try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+			catch (AtomicMoveNotSupportedException unsupported) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }
+		}
+		catch (IOException ignored) { }
+	}
+
+	private static String render(Object value) {
+		if (value == null) return "null";
+		if (value instanceof Map<?, ?> map) {
+			StringBuilder out = new StringBuilder("{");
+			boolean first = true;
+			for (Map.Entry<?, ?> entry : map.entrySet()) {
+				if (!first) out.append(',');
+				first = false;
+				out.append('"').append(json(String.valueOf(entry.getKey()))).append("\":").append(render(entry.getValue()));
+			}
+			return out.append('}').toString();
+		}
+		if (value instanceof Collection<?> collection) {
+			StringBuilder out = new StringBuilder("[");
+			boolean first = true;
+			for (Object item : collection) {
+				if (!first) out.append(',');
+				first = false;
+				out.append(render(item));
+			}
+			return out.append(']').toString();
+		}
+		if (value instanceof Number || value instanceof Boolean) return String.valueOf(value);
+		return "\"" + json(String.valueOf(value)) + "\"";
+	}
+
+	private static String json(String value) {
+		return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "\\r").replace("\n", "\\n");
+	}
+
+	@FunctionalInterface private interface EdtCall<T> { T run() throws Exception; }
+}

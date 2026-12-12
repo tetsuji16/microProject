@@ -183,6 +183,12 @@ public class CollaborationSession {
 		return boundProjectFileIdentity;
 	}
 
+	/** An active session for this exact model and cached file identity; does not read the filesystem. */
+	public boolean isActiveBindingFor(Project model, OpenProjectFileIdentity file) {
+		return project == model && !stopped && poller != null
+			&& file != null && file.equals(boundProjectFileIdentity);
+	}
+
 	public static boolean sidecarReservedByAnotherOpenFile(SelectedSidecarIdentity sidecar, OpenProjectFileIdentity requested) {
 		for (CollaborationSession owner : OPEN_SIDECAR_OWNERS) {
 			if (!sidecar.matches(owner.selectedSidecar) || requested.equals(owner.boundProjectFileIdentity))

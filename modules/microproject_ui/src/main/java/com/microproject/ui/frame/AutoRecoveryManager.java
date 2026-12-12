@@ -24,11 +24,13 @@
 package com.microproject.ui.frame;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Locale;
@@ -73,6 +75,13 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	private static final Logger LOGGER = Logger.getLogger(AutoRecoveryManager.class.getName());
 
 	private record Owner(GraphicManager manager, JobQueue queue) { }
+	private static final class SnapshotSeries {
+		private final String id = java.util.UUID.randomUUID().toString();
+		private boolean retired; // guarded by publicationLock
+	}
+
+	record SnapshotClaim(long projectId, SnapshotSeries series) { }
+
 	private enum LeaseDisposition { RELEASE, DISMISS, RETIRE }
 
 	private final ProjectFactory projectFactory;
@@ -86,15 +95,24 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	private final Set<Long> savesInProgress = ConcurrentHashMap.newKeySet();
 	private final Object publicationLock = new Object();
 	private final Object recoveryIoLock = new Object();
-	private final java.util.Map<Long, Long> publicationEpochs = new java.util.HashMap<>();
+	// A copied MPO can have the same project ID (and name) as its source.
+	// Capture its exact in-memory owner at admission, before an asynchronous
+	// save can outlive a close/reopen. Never persist this as the MPO identity.
+	private final Map<Project, SnapshotSeries> activeSeries = new IdentityHashMap<>();
 	private boolean normalShutdown;
-	private final java.util.Map<Long, java.util.Set<java.nio.file.Path>> ownedSnapshots = new java.util.HashMap<>();
+	// Guarded by recoveryIoLock. Do not retain Project objects in the file ledger.
+	private final Map<SnapshotSeries, Map<Path, Long>> ownedSnapshots = new IdentityHashMap<>();
+	private record DeferredRetirement(String series, AutoRecoveryStore.Entry receipt) { }
+	// Only positively identified generations with a live OS offer lease reach here.
+	// Access is serialized with publication; no timer, EDT I/O or model retention.
+	private final java.util.ArrayDeque<DeferredRetirement> busyRetirements = new java.util.ArrayDeque<>();
+	private static final int RETIREMENT_RETRIES_PER_PUBLICATION = 4;
 	// Guarded by publicationLock. Receipt ownership is the loaded model object,
 	// not a filename or a reused numeric ID. Store-issued leases identify the
 	// exact old generations while this desktop session continues.
 	private final Map<Project, Set<OfferCandidate>> recoveredLeases = new IdentityHashMap<>();
 	private final Set<Project> confirmedRetirements = Collections.newSetFromMap(new IdentityHashMap<>());
-	private final String recoverySeries = java.util.UUID.randomUUID().toString();
+
 	private final ExecutorService recoveryExecutor;
 	private final Timer timer;
 
@@ -179,6 +197,8 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			submitCleanup(() -> closeRecoveredLeases(false));
 			// Do not interrupt a native export or file replacement already running.
 			recoveryExecutor.shutdown();
+			// Do not clear activeSeries here: already-admitted publications
+			// may still receive an exact confirmed save before the worker drains.
 		}
 	}
 
@@ -198,27 +218,46 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	}
 
 	void discard(Project project) {
-		if (project != null) discard(project.getUniqueId(), project);
-	}
-
-	void discard(long projectId) {
-		discard(projectId, null);
-	}
-
-	private void discard(long projectId, Project ownerOfReceipt) {
+		if (project == null) return;
 		synchronized (publicationLock) {
-			publicationEpochs.merge(projectId, 1L, Long::sum);
-			if (recoveredLeases.containsKey(ownerOfReceipt)) confirmedRetirements.add(ownerOfReceipt);
+			SnapshotSeries series = activeSeries.remove(project);
+			if (series != null) series.retired = true;
+			if (recoveredLeases.containsKey(project)) confirmedRetirements.add(project);
+			else if (series == null) return;
 			submitCleanup(() -> {
 				Set<OfferCandidate> receipts;
 				synchronized (publicationLock) {
-					receipts = recoveredLeases.remove(ownerOfReceipt);
-					confirmedRetirements.remove(ownerOfReceipt);
+					receipts = recoveredLeases.remove(project);
+					confirmedRetirements.remove(project);
 				}
 				if (receipts != null) for (var receipt : receipts) finishLease(receipt, LeaseDisposition.RETIRE);
-				java.util.Set<java.nio.file.Path> snapshots = ownedSnapshots.remove(projectId);
-				if (snapshots != null) for (var snapshot : snapshots) store.discardGeneration(projectId, snapshot);
+				Map<Path, Long> snapshots = ownedSnapshots.remove(series);
+				if (snapshots != null) discardSnapshots(series, snapshots);
 			});
+		}
+	}
+
+	private void discardSnapshots(SnapshotSeries series, Map<Path, Long> snapshots) throws IOException {
+		for (var snapshot : snapshots.entrySet()) {
+			var result = store.retireOwnedGeneration(snapshot.getValue(), snapshot.getKey(), series.id, null);
+			if (result.outcome() == AutoRecoveryStore.RetirementOutcome.LEASE_BUSY)
+				busyRetirements.addLast(new DeferredRetirement(series.id, result.busyGeneration()));
+		}
+	}
+
+	private void retryBusyRetirements(int maximum) {
+		// Rotate busy receipts fairly, at most once per pass. A changed or shared
+		// manifest is a permanent refusal, never authorization to remove new bytes.
+		for (int i = 0, n = Math.min(maximum, busyRetirements.size()); i < n; i++) {
+			var pending = busyRetirements.removeFirst();
+			var receipt = pending.receipt();
+			try {
+				var result = store.retireOwnedGeneration(receipt.projectId(), receipt.snapshot(), pending.series(), receipt);
+				if (result.outcome() == AutoRecoveryStore.RetirementOutcome.LEASE_BUSY) busyRetirements.addLast(pending);
+			} catch (IOException ex) {
+				busyRetirements.addLast(pending);
+				LOGGER.log(Level.FINE, "Could not retry retirement of a recovery generation", ex);
+			}
 		}
 	}
 
@@ -448,14 +487,17 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	}
 
 	void completeNormalShutdown() {
-		synchronized (publicationLock) { normalShutdown = true; }
+		synchronized (publicationLock) {
+			normalShutdown = true;
+			activeSeries.clear();
+		}
 		// Existing quit callers perform this on their completion worker. Wait for
 		// any publication already in progress before removing recovery metadata.
 		try {
 			synchronized (recoveryIoLock) {
 				closeRecoveredLeases(true);
-				for (var owned : ownedSnapshots.entrySet())
-					for (var snapshot : owned.getValue()) store.discardGeneration(owned.getKey(), snapshot);
+				retryBusyRetirements(busyRetirements.size());
+				for (var owned : ownedSnapshots.entrySet()) discardSnapshots(owned.getKey(), owned.getValue());
 				ownedSnapshots.clear();
 			}
 		} catch (IOException ex) {
@@ -469,28 +511,41 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		return button;
 	}
 
+	SnapshotClaim captureClaim(Project project) {
+		synchronized (publicationLock) {
+			return claimFor(project, project.getUniqueId());
+		}
+	}
+
+	// Caller holds publicationLock. Capture the numeric storage ID once, but
+	// never use it to decide who owns the generation.
+	private SnapshotClaim claimFor(Project project, long id) {
+		return new SnapshotClaim(id, activeSeries.computeIfAbsent(project, ignored -> new SnapshotSeries()));
+	}
+
 	private void save(Project project, Owner captured) {
 		if (project == null) {
 			return;
 		}
-		long projectId = project.getUniqueId();
-		long epoch;
+		SnapshotClaim claim;
 		synchronized (publicationLock) {
-			if (owner != captured || normalShutdown || !beginSave(projectId)) return;
-			epoch = publicationEpochs.getOrDefault(projectId, 0L);
+			long id = project.getUniqueId();
+			if (owner != captured || normalShutdown || !beginSave(id)) return;
+			claim = claimFor(project, id);
 		}
 		try {
-			recoveryExecutor.execute(() -> saveOnWorker(project, projectId, epoch, captured));
+			recoveryExecutor.execute(() -> saveOnWorker(project, claim, captured));
 		} catch (RejectedExecutionException ex) {
 			// stop() may race with a timer event.  A rejected task must not leave
 			// the project permanently claimed for a recovery save.
-			completeSave(projectId);
+			completeSave(claim.projectId());
 			LOGGER.log(Level.FINE, "Recovery save skipped after shutdown", ex);
 		}
 	}
 
 	/** Builds and schedules the complete save job away from the Swing EDT. */
-	private void saveOnWorker(Project project, long projectId, long epoch, Owner captured) {
+	private void saveOnWorker(Project project, SnapshotClaim claim, Owner captured) {
+		long projectId = claim.projectId();
 		java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
 		java.util.concurrent.atomic.AtomicBoolean publicationStarted = new java.util.concurrent.atomic.AtomicBoolean();
 		Runnable release = () -> { if (released.compareAndSet(false, true)) completeSave(projectId); };
@@ -517,7 +572,7 @@ final class AutoRecoveryManager implements AutoSaveControl {
 					// MPO snapshots, whose replacement may otherwise stall repainting).
 					String projectName = project.getName();
 					publicationStarted.set(true);
-					recordSnapshotAsync(projectId, projectName, originalFileName, snapshotPath, epoch, release);
+					recordSnapshotAsync(claim, projectName, originalFileName, snapshotPath, release);
 				}
 			});
 			// Building the job updates project dates; never interleave that with an
@@ -579,19 +634,20 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		release.run();
 	}
 
-	void recordSnapshotAsync(long projectId, String projectName, String originalFileName,
-			java.nio.file.Path snapshotPath, long epoch, Runnable release) {
+	void recordSnapshotAsync(SnapshotClaim claim, String projectName, String originalFileName,
+			Path snapshotPath, Runnable release) {
 		try {
 			recoveryExecutor.execute(() -> {
 				try {
 					synchronized (recoveryIoLock) {
 						boolean current;
 						synchronized (publicationLock) {
-							current = !normalShutdown && publicationEpochs.getOrDefault(projectId, 0L) == epoch;
+							current = !normalShutdown && !claim.series().retired;
 						}
 						if (current) {
-							store.recordCompletedSnapshot(projectId, projectName, originalFileName, Instant.now(), snapshotPath, recoverySeries);
-							ownedSnapshots.computeIfAbsent(projectId, ignored -> new java.util.HashSet<>()).add(snapshotPath);
+							store.recordCompletedSnapshot(claim.projectId(), projectName, originalFileName, Instant.now(), snapshotPath, claim.series().id);
+							ownedSnapshots.computeIfAbsent(claim.series(), ignored -> new HashMap<>()).put(snapshotPath, claim.projectId());
+							retryBusyRetirements(RETIREMENT_RETRIES_PER_PUBLICATION);
 						} else {
 							java.nio.file.Files.deleteIfExists(snapshotPath);
 						}

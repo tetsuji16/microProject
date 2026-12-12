@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -42,6 +43,9 @@ public final class TemporaryWorkspace implements AutoCloseable {
 	private static final long MPOF_MANIFEST_MAX_BYTES = 16L * 1024L;
 	private static final Logger LOGGER = Logger.getLogger(TemporaryWorkspace.class.getName());
 
+	/** Tracks whether background cleanup has been scheduled for the process. */
+	private static final AtomicBoolean backgroundCleanupScheduled = new AtomicBoolean(false);
+
 	private final Path root;
 	private final Duration retention;
 	private final Map<Path, TempArtifact> owned = new ConcurrentHashMap<>();
@@ -51,18 +55,43 @@ public final class TemporaryWorkspace implements AutoCloseable {
 		this.root = normalizeRoot(root);
 		this.retention = validateRetention(retention);
 		Files.createDirectories(this.root);
-		TemporaryCleanupQueue.retry(this.root);
-		cleanupStale(this.root, Instant.now(), this.retention);
+		// Retry-marker scans and stale-artifact cleanup run after EDT initialization.
 	}
 
-	/** Opens the per-user temporary workspace and runs startup cleanup. */
+	/** Opens the per-user temporary workspace without scanning or deleting residual files. */
 	public static TemporaryWorkspace openDefault() throws IOException {
 		return open(defaultRoot(), DEFAULT_RETENTION);
 	}
 
-	/** Opens a workspace rooted at {@code root}; primarily useful for a session or test. */
+	/** Opens a workspace rooted at {@code root}; residual cleanup is scheduled separately. */
 	public static TemporaryWorkspace open(Path root, Duration retention) throws IOException {
 		return new TemporaryWorkspace(root, retention);
+	}
+
+	/**
+	 * Schedules a one-time background retry of prior deletions and cleanup of stale artifacts.
+	 * Safe to call multiple times; only the first call schedules the cleanup.
+	 * The cleanup runs on a platform thread and does not block the caller.
+	 */
+	public static void startBackgroundCleanup(Path root, Duration retention) {
+		startBackgroundCleanup(root, retention, () -> runStartupCleanup(root, retention));
+	}
+
+	static void startBackgroundCleanup(Path root, Duration retention, Runnable cleanup) {
+		if (backgroundCleanupScheduled.compareAndSet(false, true)) {
+			Thread.ofPlatform().daemon(true).name("temporary-workspace-cleanup").start(() -> {
+				try {
+					cleanup.run();
+				} catch (RuntimeException ex) {
+					LOGGER.log(Level.FINE, "Background temporary workspace cleanup failed", ex);
+				}
+			});
+		}
+	}
+
+	static void runStartupCleanup(Path root, Duration retention) {
+		TemporaryCleanupQueue.retry(root);
+		cleanupStale(root, Instant.now(), retention);
 	}
 
 	/** The normalized, application-owned root. */
