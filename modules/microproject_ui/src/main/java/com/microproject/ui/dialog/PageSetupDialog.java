@@ -54,6 +54,11 @@ public class PageSetupDialog extends AbstractDialog {
 		});
 		HelpUtil.addDocHelp(this,"Print_Preview"); // Keep the help topic aligned with the print preview flow.
 	}
+	/** Page Setup is one bounded settings form (paper, margins, scaling, buttons); #724 keeps it packed. */
+	@Override
+	protected boolean isFixedSizeForm() {
+		return true;
+	}
 	public JComponent createContentPanel() {
 		return setup.createContentPanel(false);
 	}
