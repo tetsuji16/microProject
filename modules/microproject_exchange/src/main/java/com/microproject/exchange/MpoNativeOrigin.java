@@ -130,7 +130,7 @@ final class MpoNativeOrigin {
 
 	// A recorded physical write is not a clean-save acknowledgement. An autosave to B
 	// must not grant authority over a changed A; these origins belong to individual paths.
-	private record Witness(Long marker, String rawBoundary) {}
+	private record Witness(Long marker, String rawBoundary, String links) {}
 	private final Map<Path, Witness> written = new LinkedHashMap<>();
 	/** Remember only the declared input, never a task-derived minimum. No second file read. */
 	static String rawBoundary(byte[] xml) {
@@ -145,11 +145,11 @@ final class MpoNativeOrigin {
 	}
 	private Path first;
 	private static final int MAX_PATHS = 8;
-	static void remember(Project project, Path file, byte[] bytes, byte[] xml) throws IOException {
+	static void remember(Project project, Path file, byte[] bytes, byte[] xml, String links) throws IOException {
 		var verified = file == null ? null : OpenProjectFileIdentity.capture(file.toString());
 		if (verified == null) return; // streams carry no authority over a named file
 		Path key = verified.path();
-		Witness value = new Witness(decode(bytes), rawBoundary(xml));
+		Witness value = new Witness(decode(bytes), rawBoundary(xml), links);
 		var state = project.getOrCreateTransientDocumentState(MpoNativeOrigin.class, MpoNativeOrigin::new);
 		synchronized (state) {
 			if (state.first == null) state.first = key;
@@ -164,6 +164,27 @@ final class MpoNativeOrigin {
 					.ifPresent(state.written::remove);
 		}
 	}
+	// Foreign link identities, like the raw project origin, belong to this physical file only.
+	static boolean canWriteLinks(Project project, Path file, String local, String remote) {
+		if (local != null && local.equals(remote)) return true;
+		// A new resource pool has a model-only pool flag: its archive can report an empty
+		// standalone projection. Never equate that scope change with any actual link.
+		boolean linkedScope = local == null || remote == null;
+		if (linkedScope && (hasLinks(local) || hasLinks(remote))) return false;
+		var state = project.findTransientDocumentState(MpoNativeOrigin.class);
+		var verified = OpenProjectFileIdentity.capture(file.toString());
+		if (state == null || verified == null) return linkedScope;
+		synchronized (state) {
+			var receipt = state.written.get(verified.path());
+			if (linkedScope) return receipt == null || !hasLinks(receipt.links());
+			return receipt != null && remote.equals(receipt.links());
+		}
+	}
+
+	private static boolean hasLinks(String signature) {
+		return signature != null && !signature.isEmpty();
+	}
+
 	static boolean canWrite(Project project, Path file, byte[] local, byte[] remote, String remoteBoundary) throws IOException {
 		Long l = decode(local), r = decode(remote);
 		var state = project.findTransientDocumentState(MpoNativeOrigin.class);
