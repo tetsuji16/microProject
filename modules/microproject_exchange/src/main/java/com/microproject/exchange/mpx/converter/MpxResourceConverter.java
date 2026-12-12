@@ -133,6 +133,14 @@ public class MpxResourceConverter {
 		// convert calendar
 		WorkCalendar calendar;
 		ProjectCalendar mpxCalendar = mpxResource.getCalendar();
+		if (state.isAggregateSnapshot() && mpxCalendar != null && mpxCalendar.isDerived()
+				&& mpxCalendar.getParent() != null && mpxCalendar.getCalendarExceptions().isEmpty()
+				&& mpxCalendar.getWorkWeeks().isEmpty()) {
+			boolean hasOverrides = false;
+			for (var day : java.time.DayOfWeek.values())
+				if (mpxCalendar.getCalendarHours(day) != null || mpxCalendar.getCalendarDayType(day) != org.mpxj.DayType.DEFAULT) hasOverrides = true;
+			if (!hasOverrides) mpxCalendar = mpxCalendar.getParent();
+		}
 		if (mpxCalendar == null) {
 			calendar = state.getProjectBaseCalendar();
 		} else {

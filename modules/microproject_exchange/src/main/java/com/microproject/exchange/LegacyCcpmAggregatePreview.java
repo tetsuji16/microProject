@@ -21,7 +21,7 @@ public final class LegacyCcpmAggregatePreview {
 	private static final String MSPDI = "http://schemas.microsoft.com/project";
 	private static final int XML_LIMIT = 128 * 1024;
 
-	public record AssignmentRow(String id, String taskId, String resourceId, String units, String contourCode,
+	public record AssignmentRow(String id, String taskId, String resourceId, String units, String contourCode, String actualStart, String actualFinish,
 			Duration work, Duration actual, Duration remaining) { }
 	public record CalendarRow(String id, String name, String day, String from, String until) { }
 	public record Snapshot(String projectName, String projectCalendarId, List<AssignmentRow> assignments,
@@ -34,22 +34,23 @@ public final class LegacyCcpmAggregatePreview {
 
 	private LegacyCcpmAggregatePreview() { }
 
-	/** The reported values are taken from the SAME bounded bytes as the exact full-archive identity. */
+	/** Reads a bounded candidate from a file and identifies it by its full archive bytes. */
 	public static Optional<Snapshot> inspect(Path source) throws IOException {
 		if (!Files.isRegularFile(source)) return Optional.empty();
 		long length = Files.size(source);
-		// Original publisher archives: 89fbbd8bfa856c4e5aa4cc57cdaf27ef7c4f5bca, under samples/.
-		String expected = switch ((int) Math.min(length, Integer.MAX_VALUE)) {
-			case 5087 -> "efaf823a64311b8266a66404eb2b91ec0e3ea5a76acdfcc10e2e57050daaafcc";
-			case 5759 -> "dc3d95e147b684891655dec8d82ca3e3b13df2591f86e3caa6d35c19790be877";
-			default -> null;
-		};
-		if (expected == null) return Optional.empty();
-		byte[] original;
+		if (publisherSha256(length) == null) return Optional.empty();
 		try (var input = Files.newInputStream(source)) {
-			original = input.readNBytes((int) length + 1);
+			byte[] candidate = input.readNBytes((int) length + 1);
+			return candidate.length == length ? inspect(candidate) : Optional.empty();
 		}
-		if (original.length != length || !expected.equals(sha256(original))) return Optional.empty();
+	}
+
+	/** Verifies and parses the same bounded snapshot without modifying the caller's bytes. */
+	public static Optional<Snapshot> inspect(byte[] candidate) throws IOException {
+		String expected = publisherSha256(candidate.length);
+		if (expected == null) return Optional.empty();
+		byte[] original = candidate.clone();
+		if (!expected.equals(sha256(original))) return Optional.empty();
 		try (var archive = new ZipInputStream(new ByteArrayInputStream(original))) {
 			for (var entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry()) {
 				if (!"content.xml".equals(entry.getName()) || entry.isDirectory()) continue;
@@ -61,13 +62,20 @@ public final class LegacyCcpmAggregatePreview {
 		throw new IOException("Missing project data in archived sample");
 	}
 
-	private static Snapshot project(byte[] xml) throws IOException {
+	private static String publisherSha256(long length) {
+		// Original publisher archives: 89fbbd8bfa856c4e5aa4cc57cdaf27ef7c4f5bca, under samples/.
+		if (length == 5087) return "efaf823a64311b8266a66404eb2b91ec0e3ea5a76acdfcc10e2e57050daaafcc";
+		if (length == 5759) return "dc3d95e147b684891655dec8d82ca3e3b13df2591f86e3caa6d35c19790be877";
+		return null;
+	}
+
+	static Snapshot project(byte[] xml) throws IOException {
 		try {
 			Element root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
 			List<AssignmentRow> assignments = new ArrayList<>();
 			for (Element row : children(child(root, "Assignments"), "Assignment")) {
 				assignments.add(new AssignmentRow(value(row, "UID"), value(row, "TaskUID"),
-					value(row, "ResourceUID"), value(row, "Units"), value(row, "WorkContour"),
+					value(row, "ResourceUID"), value(row, "Units"), value(row, "WorkContour"), value(row, "ActualStart"), value(row, "ActualFinish"),
 					duration(row, "Work"), duration(row, "ActualWork"), duration(row, "RemainingWork")));
 			}
 			List<CalendarRow> calendars = new ArrayList<>();

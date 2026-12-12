@@ -32,6 +32,12 @@ import com.microproject.model.resource.Resource;
  * (other rows have no availability and report zero).
  */
 public interface UsageDetailFields extends HasTimeDistributedData {
+	default boolean fieldHideCumulativeWork(FieldContext context) {
+		return FieldContext.hasInterval(context) && TimeDistributedFieldVisibility.hasAggregateOwner(this)
+			&& this instanceof TimeDistributedFields fields && fields.fieldHideWork(context);
+	}
+	default boolean fieldHideOverallocation(FieldContext context) { return fieldHideCumulativeWork(context); }
+	default boolean fieldHideRemainingAvailability(FieldContext context) { return fieldHideCumulativeWork(context); }
 	default long getCumulativeWork(FieldContext fieldContext) {
 		return UsageDetailValues.cumulativeWork(this, FieldContext.end(fieldContext));
 	}
