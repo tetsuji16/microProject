@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      waive_open_work_reason:
+        description: 'Stable manual runs only: reason for waiving the open bug and pull request count condition'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -461,13 +466,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_SHA: ${{ github.sha }}
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_CHANNEL_INPUT: ${{ inputs.release_channel }}
+          WAIVE_OPEN_WORK_REASON: ${{ inputs.waive_open_work_reason }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = $env:GITHUB_REPOSITORY
-          $bugs = gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length
-          if ($LASTEXITCODE -ne 0 -or $bugs -ne '0') { throw 'Stable publication requires zero open bugs.' }
-          $pullRequests = gh api "repos/$repo/pulls?state=open&per_page=1" --jq length
-          if ($LASTEXITCODE -ne 0 -or $pullRequests -ne '0') { throw 'Stable publication requires zero open pull requests.' }
+          $waiveReason = "$env:WAIVE_OPEN_WORK_REASON".Trim()
+          $waiveOpenWork = $env:RELEASE_EVENT -eq 'workflow_dispatch' -and $env:RELEASE_CHANNEL_INPUT -eq 'stable' -and $waiveReason -ne ''
+          if ($waiveOpenWork) {
+            $bugs = gh api -X GET search/issues -f q="repo:$repo is:issue is:open label:bug" --jq .total_count
+            if ($LASTEXITCODE -ne 0) { throw 'Could not count open bugs.' }
+            $pullRequests = gh api -X GET search/issues -f q="repo:$repo is:pr is:open" --jq .total_count
+            if ($LASTEXITCODE -ne 0) { throw 'Could not count open pull requests.' }
+            Write-Host "::warning::Stable open-work condition waived by the owner. Open bugs: $bugs. Open pull requests: $pullRequests."
+            Write-Host "::warning::Waiver reason: $waiveReason"
+          } else {
+            $bugs = gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length
+            if ($LASTEXITCODE -ne 0 -or $bugs -ne '0') { throw 'Stable publication requires zero open bugs.' }
+            $pullRequests = gh api "repos/$repo/pulls?state=open&per_page=1" --jq length
+            if ($LASTEXITCODE -ne 0 -or $pullRequests -ne '0') { throw 'Stable publication requires zero open pull requests.' }
+          }
           $master = gh api "repos/$repo/git/ref/heads/master" --jq .object.sha
           if ($LASTEXITCODE -ne 0 -or $master -ne $env:CANDIDATE_SHA) { throw 'Stable publication requires the current master commit.' }
           Write-Host "Stable candidate verified against master: $master"
