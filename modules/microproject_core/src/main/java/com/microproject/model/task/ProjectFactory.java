@@ -1109,6 +1109,34 @@ public class ProjectFactory {
 		return true;
 	}
 
+	/**
+	 * Returns another open document, linked subprojects included, whose file is
+	 * {@code target}. Writing there would replace that document's file while its
+	 * window keeps its own edits and binding.
+	 */
+	public Project findOtherOpenDocumentAt(Project saving, String target) {
+		if (target == null || target.isBlank()) return null;
+		return ProjectMutationState.coordinated(() -> {
+			Project[] owner = new Project[1];
+			portfolio.forProjects(open -> {
+				if (owner[0] == null && open != saving && FilePathUtils.sameFileIdentity(target, open.getFileName()))
+					owner[0] = open;
+			});
+			return owner[0];
+		});
+	}
+
+	/** Stops a user save before any write when its target is another open document's file. */
+	public boolean warnIfSaveTargetsAnotherOpenDocument(Project saving, String target) {
+		Project owner = findOtherOpenDocumentAt(saving, target);
+		if (owner == null) return false;
+		String message = Messages.format("Message.saveTargetOpenInAnotherWindow", FilePathUtils.fileName(owner.getFileName()));
+		Runnable warning = () -> Alert.warn(message);
+		if (UiDispatch.isDispatchThread()) warning.run();
+		else UiDispatch.invokeLater(warning);
+		return true;
+	}
+
 	public void saveProject(final Project project, final SaveOptions opt) {
 		if (!opt.isRecoverySnapshot() && warnIfSaveBlockedByClose(project)) return;
 		Job job=getSaveProjectJob(project,opt);
@@ -1177,6 +1205,10 @@ public class ProjectFactory {
 				}
 			}
 		}
+		// Issue #2300: a chosen target that is another open document's file would
+		// replace that file while its window keeps its own edits and binding.
+		if (!opt.isRecoverySnapshot() && warnIfSaveTargetsAnotherOpenDocument(project, opt.getFileName()))
+			return null;
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
