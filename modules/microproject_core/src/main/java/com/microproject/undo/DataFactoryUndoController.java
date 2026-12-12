@@ -85,6 +85,14 @@ public class DataFactoryUndoController extends UndoController {
 			else super.redo();
 			return;
 		}
+		// A typed local dependency step needs external leases. Select it without I/O, then
+		// drop the monitor. The step checks the same cursor again inside its atomic command.
+		UndoableEdit step;
+		synchronized (this) { step = undo ? editToBeUndone() : editToBeRedone(); }
+		if (step instanceof com.microproject.model.dependency.TaskCellCommand cell) {
+			cell.replay(new CellStep(step, undo));
+			return;
+		}
 		project.runModelMutation(markApplied -> {
 			synchronized (this) {
 				if (!(undo ? canUndo() : canRedo())) return false;
@@ -97,6 +105,42 @@ public class DataFactoryUndoController extends UndoController {
 				return true;
 			}
 		});
+	}
+
+	/** Only this controller can issue a cursor receipt for its own current cell step. */
+	public final class CellStep {
+		private final UndoableEdit expected;
+		private final boolean undo;
+
+		private CellStep(UndoableEdit expected, boolean undo) {
+			this.expected = expected;
+			this.undo = undo;
+		}
+
+		public boolean undoing() { return undo; }
+
+		public boolean current(DataFactoryUndoController owner, UndoableEdit step) {
+			synchronized (DataFactoryUndoController.this) {
+				if (owner != DataFactoryUndoController.this || step != expected
+						|| !(undo ? canUndo() : canRedo())
+						|| (undo ? editToBeUndone() : editToBeRedone()) != expected) return false;
+				// Swing also replays insignificant children adjacent to the cursor. No unrelated
+				// write may take place while the graph's success receipt is being moved.
+				for (int i = undo ? edits.size()-1 : 0; i >= 0 && i < edits.size(); i += undo ? -1 : 1) {
+					UndoableEdit edit = edits.get(i);
+					if (edit == expected) return true;
+					if (undo ? edit.canUndo() : edit.canRedo()) return false;
+				}
+				return false;
+			}
+		}
+
+		public void advance() {
+			if (!Thread.holdsLock(DataFactoryUndoController.this) || !current(DataFactoryUndoController.this,expected))
+				throw new IllegalStateException("History step changed");
+			if (undo) DataFactoryUndoController.super.undo();
+			else DataFactoryUndoController.super.redo();
+		}
 	}
 
 	public NodeModelDataFactory getDataFactory() {

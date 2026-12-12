@@ -677,6 +677,58 @@ public class DependencyService {
 		}, true);
 	}
 
+	/** Called only inside the cell's atomic project command, after validating both directions.
+	 * The caller's publication (field + single history receipt) belongs to the same rollback scope. */
+	void changeCellLinks(TaskCellLinkPlan plan, boolean undo, TaskCellCommand command, Runnable publish)
+			throws InvalidAssociationException {
+		Project project = plan.project();
+		List<Dependency> edges = new ArrayList<>();
+		for (var arc : plan.source(undo)) edges.add(arc.edge());
+		for (var arc : plan.destination(undo)) if (plan.added(arc,undo)) edges.add(arc.edge());
+		var graph = new DependencyGraphSnapshot(edges, plan.changedTasks());
+		var tasks = com.microproject.model.task.ProjectTaskSnapshot.capture(project);
+		var generations = com.microproject.model.task.ProjectTaskSnapshot.captureCalculationStates(project);
+		var context = new MutationContext();
+		try {
+			for (var arc : plan.source(undo))
+				if (plan.removed(arc,undo) && !removeInternal(arc.edge(),command,false,context))
+					throw new IllegalStateException("Dependency removal was not applied");
+			var order = new com.microproject.association.AssociationComparator(
+				com.microproject.configuration.Configuration.getFieldFromId("Field.id"));
+			var rank = new IdentityHashMap<Association, Integer>();
+			for (var arc : plan.destination(undo)) {
+				rank.put(arc.edge(), rank.size());
+				if (plan.added(arc,undo)) {
+					if (!connectInternal(arc.edge(),command,context))
+						throw new IllegalStateException("Dependency addition was not applied");
+					// Exactly one arc changes in this peer's list. Never sort its unrelated edges.
+					var peer = plan.reciprocal(arc);
+					if (peer.getLast() != arc.edge()) throw new IllegalStateException("New link not appended");
+					int index = 0;
+					if (undo) index = plan.originalIndex(arc);
+					else for (var sibling : peer) {
+						if (sibling == arc.edge() || order.compare(sibling, arc.edge()) > 0) break;
+						index++;
+					}
+					if (index != peer.size() - 1) peer.add(index, peer.remove(peer.size() - 1));
+				} else {
+					setFieldsInternal(arc.edge(),arc.lag(),arc.type(),command,context);
+				}
+			}
+			// Undo restores the actual encounter order, which need not equal display ID order.
+			plan.editedList().sort(java.util.Comparator.comparingInt(rank::get));
+			if (!plan.valid(!undo,false)) throw new IllegalStateException("Dependency result changed");
+			publish.run();
+		} catch (InvalidAssociationException | RuntimeException | Error failure) {
+			for (var arc : plan.source(undo)) arc.edge().copyPrincipalFieldsFrom(
+				Dependency.getInstance(arc.from(),arc.to(),arc.type(),arc.lag()));
+			graph.restore();
+			tasks.restoreExact(project,command);
+			generations.forEach(Task::setCalculationStateCount);
+			throw failure;
+		}
+	}
+
 	/** Restores dependency adjacency and sentinel lists if an atomic bulk unlink fails mid-command. */
 	private static final class DependencyGraphSnapshot {
 		private final Map<AssociationList, List<Association>> lists = new IdentityHashMap<>();

@@ -272,7 +272,11 @@ public final class EditSupport {
 				}
 				if (group.edits.isEmpty()) continue;
 				UndoableEdit edit;
-				if (!group.compound && group.edits.size() == 1) edit = group.edits.get(0);
+				// A prepared dependency receipt must be the complete history step. Do not
+				// wrap its single success marker in a CompoundEdit that toggles state first.
+				if (group.edits.size() == 1 && (!group.compound ||
+						group.edits.getFirst() instanceof com.microproject.model.dependency.TaskCellCommand))
+					edit = group.edits.getFirst();
 				else {
 					CompoundEdit compound = group.edits.stream().anyMatch(ReplayPreflight.class::isInstance)
 						? new GuardedCommandEdit(group.edits) : new CompoundEdit();
