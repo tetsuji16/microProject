@@ -1481,12 +1481,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (project != null) addProjectFrame(project);
 	}
 
+	private static boolean refuseExternalAttachment(Project project) {
+		if (!com.microproject.exchange.MpoExternalPredecessors.preventsAttachment(project)) return false;
+		Alert.warn(Messages.getString("Message.externalAttachment"));
+		return true;
+	}
+
 	private boolean doingOpenDialog = false;
 	private void doInsertProjectDialog() {
 		if (doingOpenDialog) return;
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		if (project == null) return;
+		if (project == null || refuseExternalAttachment(project)) return;
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
@@ -1539,8 +1545,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void insertSubproject(final Project project, final long subprojectUniqueId, final boolean undo,
 			boolean readOnly, String linkedFileName) {
-		addHistory("insertSubproject", new Object[]{project.getName(),project.getUniqueId(),subprojectUniqueId});
+		if (refuseExternalAttachment(project)) return;
 		Project openedAlready = ProjectFactory.getInstance().findFromId(subprojectUniqueId);
+		if (openedAlready != null && (linkedFileName == null || linkedFileName.isBlank()
+				|| openedAlready.getOpenedFileIdentity() != null
+					&& openedAlready.getOpenedFileIdentity().equals(OpenProjectFileIdentity.capture(linkedFileName)))
+				&& refuseExternalAttachment(openedAlready)) return;
+		addHistory("insertSubproject", new Object[]{project.getName(),project.getUniqueId(),subprojectUniqueId});
 
 		if (!project.getSubprojectHandler().canInsertProject(subprojectUniqueId)) {
 			Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject")); //$NON-NLS-1$
@@ -5194,6 +5205,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive() || !isDocumentWritable()) return;
 			Project sharer = getCurrentFrame().getProject();
+			if (refuseExternalAttachment(sharer)) return;
 			List<Project> candidates = getOpenProjects().stream()
 				.filter(project -> project != sharer && project.getFileName() != null && !project.getFileName().isBlank())
 				.toList();
@@ -5215,7 +5227,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				Messages.getString("SharedResourcePool.title"), JOptionPane.PLAIN_MESSAGE, null,
 				new String[] { Messages.getString("SharedResourcePool.poolPrecedence"), Messages.getString("SharedResourcePool.sharerPrecedence") },
 				Messages.getString("SharedResourcePool.poolPrecedence"));
-			if (policy == null) return;
+			if (policy == null || refuseExternalAttachment(sharer)) return;
 			SharedResourcePoolService.ConflictPolicy conflictPolicy = Messages.getString("SharedResourcePool.sharerPrecedence").equals(policy)
 				? SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE;
 			SharedResourcePoolService.getInstance().share(sharer, poolProject, conflictPolicy);
@@ -5327,6 +5339,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject"));
 				continue;
 			}
+			DocumentFrame selected = findFrameForProjectFile(fileName);
+			if (selected != null && refuseExternalAttachment(selected.getProject())) continue;
 			long id = session.registerProjectFile(fileName);
 			if (id <= 0L) {
 				Alert.error(Messages.getString("Error.projectDoesNotExist"));

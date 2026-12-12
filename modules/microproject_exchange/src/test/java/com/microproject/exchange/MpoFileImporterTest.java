@@ -89,6 +89,390 @@ class MpoFileImporterTest {
 	final OpenedProjectContext opened = new OpenedProjectContext();
 
 	@Test
+	void nativeExternalPredecessorRemainsExternalThroughOrdinarySave(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		verifyNativeExternalPredecessor(dir, null);
+	}
+
+	@Test
+	void nativeExternalPredecessorKeepsUnopenedFileAfterSaveAs(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		verifyNativeExternalPredecessor(dir, "C:/missing/peer.mpo");
+	}
+
+	private void verifyNativeExternalPredecessor(Path dir, String reference) throws Exception {
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true); // ordinary File/Open sets this on both standalone documents
+		Task foreign = firstTask(a), local = firstTask(b), target = b.createScriptedTask();
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(87); // the imported placeholder's local row is not 87
+		foreign.setExternalProjectFile(reference);
+		local.setName("Local");
+		local.setUniqueId(5);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setMarked(true);
+		Path file = dir.resolve("B.mpo");
+		DependencyService service = DependencyService.getInstance();
+		service.newDependency(local, target, DependencyType.Kind.SS, 0L, this);
+		if (reference == null) saveExternalModel(b, file); // the first linked save overwrites an existing MPO
+		service.newDependency(foreign, target, DependencyType.Kind.FS, 3_600_000L, this);
+		assertSame(foreign, ((Dependency) target.getPredecessorList().findLeft(foreign)).getPredecessor());
+		long placeholder = 0;
+		for (int pass = 0; pass < 3; pass++) {
+			saveExternalModel(b, file);
+			String xml = new String(readEntries(Files.readAllBytes(file)).get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+			assertTrue(xml.contains("<CrossProject>1</CrossProject>"));
+			assertTrue(xml.contains("<CrossProjectName>" + (reference == null ? "321" : reference) + "\\87</CrossProjectName>"));
+			b = load(file.toFile());
+			b.setMaster(true);
+			Task reloaded = findByName(b, "Target");
+			assertTrue(reloaded.isMarked());
+			assertFalse(findByName(b, "Local").isMarked());
+			assertEquals(2, reloaded.getPredecessorList().size());
+			var external = b.getTaskList().stream().filter(Task::isExternal).toList();
+			assertEquals(1, external.size());
+			Task unresolved = external.getFirst();
+			if (pass == 0) placeholder = unresolved.getUniqueId();
+			assertEquals(placeholder, unresolved.getUniqueId());
+			assertTrue(unresolved.isReadOnly());
+			assertEquals(reference, unresolved.getExternalProjectFile());
+			if (pass == 0) {
+				Task unrelated = a.createScriptedTask();
+				unrelated.setName("Wrong endpoint");
+				unrelated.setUniqueId(placeholder); // synthetic UID collides with an unrelated real row
+				unrelated.setProjectId(a.getUniqueId());
+				if (reference != null) a.setFileName(reference);
+			}
+			if (pass == 1) b.handleExternalTasks(a, true, false);
+			else a.handleExternalTasks(b, true, false);
+			assertSame(unresolved, ((Dependency) reloaded.getPredecessorList().findLeft(unresolved)).getPredecessor());
+			assertEquals(reference == null ? 321L : 0L, unresolved.getProjectId());
+			var incoming = (Dependency) reloaded.getPredecessorList().findLeft(unresolved);
+			assertSame(incoming, unresolved.getSuccessorList().findRight(reloaded));
+			assertEquals(DependencyType.Kind.FS, incoming.getDependencyKind());
+			assertEquals(3_600_000L, incoming.getLag());
+			var sameFile = (Dependency) reloaded.getPredecessorList().findLeft(findByName(b, "Local"));
+			assertEquals(DependencyType.Kind.SS, sameFile.getDependencyKind());
+			assertEquals(2, b.getTaskList().stream().filter(task -> !task.isExternal()).count());
+			if (reference != null && pass == 0) file = dir.resolve("B copy.mpo");
+		}
+
+		b.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow().setProjectId(123456);
+		assertUntouchedOnRefusal(b, file);
+	}
+
+	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
+		var dir = file.getParent();
+		byte[] before = Files.readAllBytes(file);
+		var modified = Files.getLastModifiedTime(file);
+		List<Path> contents;
+		try (var files = Files.list(dir)) { contents = files.sorted().toList(); }
+		assertThrows(IOException.class, () -> saveExternalModel(changed, file));
+		assertArrayEquals(before, Files.readAllBytes(file));
+		assertEquals(modified, Files.getLastModifiedTime(file));
+		try (var files = Files.list(dir)) { assertEquals(contents, files.sorted().toList()); }
+	}
+
+	private static void saveExternalModel(Project project, Path path) throws Exception {
+		var writer = new MpoFileImporter();
+		writer.setFileName(path.toString());
+		writer.setProject(project);
+		writer.exportFile();
+	}
+
+	@Test
+	void nativeRepeatedExternalReferencesKeepIndependentPeersAndLocalSidecars(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		Project b = projectForRoundTrip();
+		Task local = firstTask(b), one = b.createScriptedTask(), two = b.createScriptedTask();
+		local.setName("Local");
+		local.setMarked(true);
+		one.setName("One");
+		two.setName("Two");
+		two.setMarked(true);
+		Task a = firstTask(projectForRoundTrip()), c = firstTask(projectForRoundTrip());
+		a.setExternalProjectFile("a.mpo");
+		c.setExternalProjectFile("c.mpo");
+		a.setUniqueId(917);
+		c.setUniqueId(717);
+		a.setId(87);
+		c.setId(45);
+		var service = DependencyService.getInstance();
+		service.newDependency(a, one, DependencyType.Kind.FS, 0L, this);
+		service.newDependency(c, two, DependencyType.Kind.SS, 0L, this);
+		service.newDependency(a, two, DependencyType.Kind.FF, 0L, this);
+
+		Path file = dir.resolve("B.mpo");
+		for (int pass = 0; pass < 3; pass++) {
+			saveExternalModel(b, file);
+			var entries = readEntries(Files.readAllBytes(file));
+			String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+			String key = "a.mpo\\87";
+			int first = xml.indexOf(key);
+			assertTrue(first >= 0 && xml.lastIndexOf(key) > first);
+			assertTrue(xml.contains("c.mpo\\45"));
+			if (pass == 0) {
+				// A second successor may reuse one UID, but not with a different peer.
+				String conflict = xml.substring(0, first) + "d.mpo\\87" + xml.substring(first + key.length());
+				byte[] ambiguous = nativeFixtureWithContent(entries, conflict);
+				assertThrows(IOException.class, () -> readFromBytes(ambiguous));
+			}
+			b = load(file.toFile());
+			assertTrue(findByName(b, "Local").isMarked());
+			assertFalse(findByName(b, "One").isMarked());
+			assertTrue(findByName(b, "Two").isMarked());
+			var peers = b.getTaskList().stream().filter(Task::isExternal).toList();
+			assertEquals(2, peers.size());
+			var fromA = peers.stream().filter(t -> "a.mpo".equals(t.getExternalProjectFile())).findFirst().orElseThrow();
+			var fromC = peers.stream().filter(t -> "c.mpo".equals(t.getExternalProjectFile())).findFirst().orElseThrow();
+			var toOne = findByName(b, "One").getPredecessorList();
+			var toTwo = findByName(b, "Two").getPredecessorList();
+			assertEquals(1, toOne.size());
+			assertEquals(2, toTwo.size());
+			assertEquals(DependencyType.Kind.FS, ((Dependency) toOne.findLeft(fromA)).getDependencyKind());
+			assertEquals(DependencyType.Kind.FF, ((Dependency) toTwo.findLeft(fromA)).getDependencyKind());
+			assertEquals(DependencyType.Kind.SS, ((Dependency) toTwo.findLeft(fromC)).getDependencyKind());
+		}
+	}
+	@Test
+	void nativeLinkOnlyOmissionNeverDiscardsLocalData(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project b = projectForRoundTrip();
+		Task local = firstTask(b), target = b.createScriptedTask(), foreign = firstTask(projectForRoundTrip());
+		local.setUniqueId(5);
+		local.setName("Local");
+		target.setUniqueId(29);
+		target.setName("Target");
+		target.setMarked(true);
+		foreign.setUniqueId(12);
+		foreign.setId(1);
+		foreign.setProjectId(321);
+		var service = DependencyService.getInstance();
+		service.newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(b, file);
+		var entries = readEntries(Files.readAllBytes(file));
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		String conflict = xml.replaceFirst("<PredecessorUID>\\d+</PredecessorUID>", "<PredecessorUID>5</PredecessorUID>");
+		assertThrows(IOException.class, () -> readFromBytes(nativeFixtureWithContent(entries, conflict)));
+		for (String edit : List.of("note", "mark", "field", "drawing", "assignment", "clean")) {
+			Project copy = load(file.toFile());
+			NormalTask stub = (NormalTask) copy.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+			Task successor = findByName(copy, "Target");
+			service.remove((Dependency) successor.getPredecessorList().findLeft(stub), copy, true);
+			assertTrue(stub.getSuccessorList().isEmpty());
+			long uid = stub.getUniqueId();
+			switch (edit) {
+				case "note" -> stub.setNotes("Keep this");
+				case "mark" -> stub.setMarked(true);
+				case "field" -> stub.setCustomText(0, "Keep this");
+				case "drawing" -> copy.getGanttDrawings().add(copy, GanttDrawing.Kind.TEXT_BOX, uid,
+					GanttDrawing.AnchorSide.START, 4, 5, 60, 14, 0xFF445566, 0, "Keep this");
+				case "assignment" -> {
+					Resource resource = copy.getResourcePool().newResourceInstance();
+					resource.setName("Person");
+					assertNull(AssignmentService.getInstance().newAssignment(stub, resource, 1D, 0L, this));
+					// Even a directly hydrated assignment bypassing the read-only command must not vanish.
+					stub.addAssignment(Assignment.getInstance(stub, resource, 1D, 0L));
+					assertTrue(stub.hasRealAssignments());
+				}
+			}
+			if (!"clean".equals(edit)) {
+				assertUntouchedOnRefusal(copy, file);
+				continue;
+			}
+			findByName(copy, "Local").setNotes("Local change");
+			saveExternalModel(copy, file);
+			assertSame(stub, copy.findByUniqueId(uid)); // projection only, never delete a live row
+			assertTrue(stub.isReadOnly());
+			for (int pass = 0; pass < 2; pass++) {
+				Project result = load(file.toFile());
+				assertEquals(2, result.getTaskList().size());
+				assertNull(result.findByUniqueId(uid));
+				assertTrue(findByName(result, "Target").getPredecessorList().isEmpty());
+				assertTrue(findByName(result, "Target").isMarked());
+				assertEquals("Local change", findByName(result, "Local").getNotes());
+				saveExternalModel(result, file);
+			}
+		}
+	}
+
+	@Test
+	void nativeStaleSaveCannotReverseAnExternalChange(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project original = projectForRoundTrip();
+		firstTask(original).setName("Local");
+		firstTask(original).setUniqueId(5);
+		Task target = original.createScriptedTask();
+		target.setName("Target");
+		target.setUniqueId(29);
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(original, file);
+		var service = DependencyService.getInstance();
+		Project editor = load(file.toFile());
+		editor.setMaster(true);
+		Task real = firstTask(projectForRoundTrip());
+		real.setUniqueId(12);
+		real.setId(1);
+		real.setProjectId(321);
+		Dependency edge = service.newDependency(real, findByName(editor, "Target"), DependencyType.Kind.FS, 0L, this);
+		saveExternalModel(editor, file);
+		for (String change : List.of("project", "row", "type", "lag", "remove")) {
+			Project stale = load(file.toFile());
+			stale.setMaster(true);
+			findByName(stale, "Local").setNotes("Stale change");
+			service.remove(edge, editor, true);
+			if (!"remove".equals(change)) {
+				if ("project".equals(change)) real.setExternalProjectFile("C.mpo");
+				if ("row".equals(change)) real.setId(2);
+				int lag = "lag".equals(change) ? 3_600_000 : 0;
+				var kind = "type".equals(change) || "lag".equals(change) ? DependencyType.Kind.SS : DependencyType.Kind.FS;
+				edge = service.newDependency(real, findByName(editor, "Target"), kind, lag, this);
+			}
+			saveExternalModel(editor, file);
+			assertUntouchedOnRefusal(stale, file);
+			assertEquals("Stale change", findByName(stale, "Local").getNotes());
+			// A separate copy is safe: the failed destination did not consume the local edit.
+			Path rescue = dir.resolve(change + ".mpo");
+			saveExternalModel(stale, rescue);
+			assertEquals("Stale change", findByName(load(rescue.toFile()), "Local").getNotes());
+		}
+		Project fresh = load(file.toFile());
+		findByName(fresh, "Local").setNotes("Fresh change");
+		saveExternalModel(fresh, file);
+		assertEquals("Fresh change", findByName(load(file.toFile()), "Local").getNotes());
+	}
+
+	@Test
+	void nativeLinkOnlyIgnoresExtensionsDeclaredRowsAndLinkedArchives(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		String link = "<PredecessorLink><PredecessorUID>30</PredecessorUID><CrossProject>1</CrossProject>"
+			+ "<CrossProjectName>321\\87</CrossProjectName></PredecessorLink>";
+		String xml = "<Project xmlns=\"http://schemas.microsoft.com/project\"><Tasks>"
+			+ "<Task><UID>29</UID>" + link + "<Extension>" + link.replace("321", "999") + "</Extension></Task>"
+			+ "</Tasks><Extension><Task><UID>30</UID></Task></Extension></Project>";
+		assertEquals(Map.of(30L, "321\\87"), MpoExternalPredecessors.linkOnlyReferences(
+			MspdiProjectBoundary.parseSecureDocument(xml.getBytes(StandardCharsets.UTF_8))));
+		String declared = xml.replace("</Tasks>", "<Task><UID>30</UID><ExternalTask>1</ExternalTask></Task></Tasks>");
+		assertTrue(MpoExternalPredecessors.linkOnlyReferences(
+			MspdiProjectBoundary.parseSecureDocument(declared.getBytes(StandardCharsets.UTF_8))).isEmpty());
+
+		Project child = projectForRoundTrip();
+		child.setUniqueId(321);
+		Task source = firstTask(child);
+		source.setUniqueId(917);
+		source.setId(1);
+		Path peer = dir.resolve("peer.mpo");
+		saveExternalModel(child, peer);
+		source.setExternalProjectFile(peer.toString());
+		for (String mode : List.of("master", "pool", "poolId")) {
+			Project host = projectForRoundTrip();
+			host.setUniqueId(888);
+			Task local = firstTask(host);
+			local.setUniqueId(29);
+			local.setName("Local");
+			if ("master".equals(mode)) {
+				host.setMaster(true);
+				addEmbeddedReference(host, child, peer.toFile());
+			} else if ("pool".equals(mode)) host.setSharedResourcePoolFile(peer.toString());
+			else host.setSharedResourcePoolProjectId(321);
+			DependencyService.getInstance().newDependency(source, local, DependencyType.Kind.FS, 0L, this);
+			Path file = dir.resolve(mode + ".mpo");
+			saveExternalModel(host, file);
+			assertNull(MpoFileImporter.readExternalArchive(file.toFile()).externalLinks());
+			Project reloaded = load(file.toFile());
+			assertNull(reloaded.findTransientDocumentState(MpoExternalPredecessors.class));
+			assertTrue(reloaded.getTaskList().stream().anyMatch(Task::isExternal));
+			saveExternalModel(reloaded, dir.resolve(mode + " copy.mpo"));
+			if (!"master".equals(mode)) saveExternalModel(reloaded, file);
+		}
+	}
+
+	@Test
+	void externalScopeChangeRequiresStandaloneDetachSaveAndReopen(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		Project b = projectForRoundTrip();
+		firstTask(b).setName("Local");
+		Task foreign = firstTask(projectForRoundTrip());
+		foreign.setProjectId(321);
+		foreign.setUniqueId(12);
+		foreign.setId(1);
+		var service = DependencyService.getInstance();
+		service.newDependency(foreign, firstTask(b), DependencyType.Kind.FS, 0L, this);
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(b, file);
+		Project active = load(file.toFile());
+		Task local = findByName(active, "Local");
+		Task stub = active.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		Dependency edge = (Dependency) local.getPredecessorList().findLeft(stub);
+		local.setNotes("Keep this edit");
+		var admission = active.findTransientDocumentState(com.microproject.model.task.ProjectFactory.SubprojectAdmission.class);
+		assertNotNull(admission);
+		assertTrue(admission.requiresStandalone(active));
+		assertTrue(MpoExternalPredecessors.preventsAttachment(active));
+		active.setSharedResourcePoolProjectId(222);
+		active.setGroupDirty(true);
+		long revision = active.getMutationState().revision();
+		assertUntouchedOnRefusal(active, file);
+		Path attempted = dir.resolve("copy.mpo");
+		Throwable cause = assertThrows(IOException.class, () -> saveExternalModel(active, attempted));
+		while (cause != null && !(cause instanceof com.microproject.port.SaveFailureFeedback)) cause = cause.getCause();
+		var feedback = org.junit.jupiter.api.Assertions.assertInstanceOf(com.microproject.port.SaveFailureFeedback.class, cause);
+		assertEquals(com.microproject.i18n.Messages.getString("Message.saveExternalScope"), feedback.userFacingMessage());
+		assertFalse(feedback.userFacingMessage().contains("Message.saveExternalScope"));
+		assertFalse(Files.exists(attempted));
+		assertEquals(revision, active.getMutationState().revision());
+		assertTrue(active.needsSaving());
+		assertSame(edge, stub.getSuccessorList().findRight(local));
+		assertSame(edge, local.getPredecessorList().findLeft(stub));
+		assertEquals("Keep this edit", local.getNotes());
+
+		active.setSharedResourcePoolProjectId(0L);
+		service.remove(edge, active, true);
+		assertTrue(MpoExternalPredecessors.preventsAttachment(active)); // orphan still in the live outline
+		saveExternalModel(active, file);
+		Project reopened = load(file.toFile());
+		assertFalse(reopened.getTaskList().stream().anyMatch(Task::isExternal));
+		assertFalse(MpoExternalPredecessors.preventsAttachment(reopened));
+		assertNull(reopened.findTransientDocumentState(com.microproject.model.task.ProjectFactory.SubprojectAdmission.class));
+		reopened.setSharedResourcePoolProjectId(222);
+		saveExternalModel(reopened, file);
+		Project linked = load(file.toFile());
+		assertEquals(222, linked.getSharedResourcePoolProjectId());
+		assertEquals("Keep this edit", findByName(linked, "Local").getNotes());
+	}
+
+	@Test
+	void masterResourcePoolWithoutExternalLinksCanRepeatSave(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		for (boolean withTask : List.of(false, true)) {
+			var undo = new DataFactoryUndoController();
+			var pool = Project.createProject(ResourcePool.createRourcePool("Pool", undo), undo);
+			pool.initialize(false, false);
+			pool.setMaster(true);
+			pool.setLocal(true);
+			pool.setResourcePoolProject(true);
+			pool.getResourcePool().setMaster(true);
+			if (withTask) pool.createScriptedTask().setName("Local");
+			Path file = dir.resolve(withTask ? "one.mpo" : "empty.mpo");
+			for (int pass = 0; pass < 3; pass++) {
+				String notes = "Pool note " + pass;
+				pool.setNotes(notes);
+				pool.setGroupDirty(true);
+				saveExternalModel(pool, file);
+				Project result = load(file.toFile());
+				assertEquals(notes, result.getNotes());
+				assertEquals(withTask ? 1 : 0, result.getTaskList().size());
+				if (withTask) assertEquals("Local", firstTask(result).getName());
+			}
+		}
+	}
+
+
+	@Test
 	void authoredFlatUnassignedActualsSurviveNativeOpenAndTwoResaves(@org.junit.jupiter.api.io.TempDir Path directory)
 			throws Exception {
 		// Captured from the unmodified native writer (feca38abb5b0) after entering

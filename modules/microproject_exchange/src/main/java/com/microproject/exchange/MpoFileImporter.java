@@ -421,7 +421,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		parts.extensions.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(parts.layout);
 		return new ExternalMpo(archive.operationLog(), parts.extensions, manifest.documentId(),
 			manifest.projectUniqueId(), archive.taskIdentities(), archive.snapshot(),
-			MpoManifest.readGanttAnnotation(parts.settings), MpoNativeOrigin.rawBoundary(parts.projectXml));
+			MpoManifest.readGanttAnnotation(parts.settings), MpoNativeOrigin.rawBoundary(parts.projectXml),
+			MpoExternalPredecessors.isStandalone(manifest) ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 	}
 
 	private Project finishArchive(ArchiveParts parts) throws Exception {
@@ -447,7 +448,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
-		delegate.setEmbeddedMpoSnapshot();
+		boolean standalone = MpoExternalPredecessors.isStandalone(manifestData);
+		delegate.setEmbeddedMpoSnapshot(standalone);
 		delegate.setLegacyAggregate(parts.legacyAggregate);
 		MpoAggregateAssignments.Data aggregateData = MpoAggregateAssignments.read(parts.extensions.entries.get(MpoAggregateAssignments.ENTRY), projectXml);
 		if (parts.legacyAggregate != null && aggregateData != null) throw new IOException("Conflicting aggregate sources");
@@ -507,7 +509,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
 		}
 		MpoProjectNotes.remember(project, parts.sourcePath, extensions.entries.get(MpoProjectNotes.ENTRY));
-		MpoNativeOrigin.remember(project, parts.sourcePath, origin, parts.projectXml);
+		MpoNativeOrigin.remember(project, parts.sourcePath, origin, parts.projectXml,
+			standalone ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
 		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr, delegate);
@@ -689,8 +692,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		if (project.findTransientDocumentState(AggregateWitness.class) != null && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Choose a new file for this read-only aggregate project");
 		Long capturedOrigin = captured.header().nativeStart();
+		String links = MpoExternalPredecessors.isStandalone(project) ? MpoExternalPredecessors.signature(captured) : null;
 		MpoMergePreparation merge = target.isFile() && target.length() > 0L
-				? prepareExternalMerge(target, captured, operationState) : null;
+				? prepareExternalMerge(target, captured, operationState, links) : null;
 		MpoCapture output = captured;
 		if (merge != null) {
 			// Apply concurrent operations only to an isolated candidate.  The live
@@ -708,6 +712,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			// Merging may apply operations from a concurrent editor.  Serialize only
 			// after that merge so content.xml and the journal describe the same state.
 			output = captureModel(outputProject, MpoSidecarJson.serializeProject(outputProject));
+			if (links != null && !links.equals(MpoExternalPredecessors.signature(output)))
+				throw new MpoExternalPredecessors.Refusal("Message.saveExternalChanged");
 			operationState.remapTaskIds(MpoSidecarJson.readTaskIdentities(output.entries().get(TASK_IDENTITIES_ENTRY)));
 		}
 		File temporary = createTemporaryFile(target);
@@ -753,7 +759,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
 		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
 		MpoProjectNotes.remember(project, target.toPath(), output.entries().get(MpoProjectNotes.ENTRY));
-		MpoNativeOrigin.remember(project, target.toPath(), output.entries().get(MpoNativeOrigin.ENTRY), output.serialized().xml());
+		MpoNativeOrigin.remember(project, target.toPath(), output.entries().get(MpoNativeOrigin.ENTRY), output.serialized().xml(), links);
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
 		MpoCapture committedCapture = output;
@@ -1189,7 +1195,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
-		delegate.setEmbeddedMpoSnapshot();
+		delegate.setEmbeddedMpoSnapshot(MpoExternalPredecessors.isStandalone(source));
 		delegate.setAggregateSidecar(MpoAggregateAssignments.read(aggregates, xml));
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setNativeForwardInput(origin);
@@ -1251,13 +1257,15 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		return result;
 	}
 
-	private MpoMergePreparation prepareExternalMerge(File target, MpoCapture captured, MpoOperationState local) throws IOException {
+	private MpoMergePreparation prepareExternalMerge(File target, MpoCapture captured, MpoOperationState local, String links) throws IOException {
 		ExternalMpo external = MpoExternalMerge.externalOperations(target);
 		// An explicit Save As over another document replaces it; there is nothing to merge.
 		if (replaceDifferentDocument && !(local.documentId.equals(external.document().documentId())
 				&& local.documentId.equals(external.manifestDocumentId()))) return null;
 		if (!local.documentId.equals(external.document().documentId())) throw new IOException("Cannot merge mpo files with different document IDs");
 		if (!local.documentId.equals(external.manifestDocumentId())) throw new IOException("Cannot merge mpo with mismatched manifest document ID");
+		if (!MpoNativeOrigin.canWriteLinks(project, target.toPath(), links, external.externalLinks()))
+			throw new MpoExternalPredecessors.Refusal("Message.saveExternalChanged");
 		// The numeric Project unique id is an in-memory/importer identifier and is
 		// intentionally not used as a collaboration identity: MSPDI reloads may
 		// allocate a different value for the same document.  The stable mpo

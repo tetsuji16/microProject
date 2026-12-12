@@ -129,7 +129,7 @@ final class MpoSidecarJson {
 			javax.xml.parsers.DocumentBuilderFactory factory = MpoFileImporter.secureDocumentBuilderFactory();
 			org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(projectXml));
 			org.w3c.dom.NodeList xmlTasks = document.getElementsByTagName("Task");
-			java.util.Iterator<?> modelTasks = project.getTaskOutlineIterator();
+			java.util.Iterator<Task> modelTasks = MpoExternalPredecessors.localOutline(project, document, root);
 			for (int i = 0; i < xmlTasks.getLength() && modelTasks.hasNext(); i++) {
 				org.w3c.dom.Element xmlTask = (org.w3c.dom.Element) xmlTasks.item(i);
 				String nullValue = childText(xmlTask, "IsNull");
@@ -137,7 +137,7 @@ final class MpoSidecarJson {
 				if ("1".equals(nullValue == null ? null : nullValue.trim())) continue;
 				String uid = childText(xmlTask, "UID");
 				if (uid != null) {
-					Task task = (Task) modelTasks.next();
+					Task task = modelTasks.next();
 					root.put(String.valueOf(task.getUniqueId()), Long.parseLong(uid));
 				}
 			}
@@ -229,7 +229,8 @@ final class MpoSidecarJson {
 			// The current core model cannot encode MSPDI recurrence. Preserve an
 			// imported recurring task's effective No/Yes values even when they equal
 			// that source task's recurrence-sensitive defaults.
-			task -> !task.isRecurringTask() && task.isLevelingCanSplit() && task.isLevelAssignments()
+			task -> MpoExternalPredecessors.isOrphan(project, task)
+				|| !task.isRecurringTask() && task.isLevelingCanSplit() && task.isLevelAssignments()
 				&& !task.isIgnoreWarnings(),
 			(task, node) -> {
 				node.put("levelingCanSplit", task.isLevelingCanSplit());

@@ -105,6 +105,11 @@ public class MspImporter {
 	protected Project nativeProject;
 	protected long earliestTaskStart=-1L;
 	protected org.mpxj.Task mpxRootTask=null;
+	private boolean standaloneMpo;
+	private Map<Long, String> nativeLinkOnly = Map.of();
+
+	public void setStandaloneMpo(boolean standaloneMpo) { this.standaloneMpo = standaloneMpo; }
+
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 	private final List<String> importWarnings = new ArrayList<>();
 	private final java.util.Map<Long, com.microproject.exchange.LegacyCcpmAggregatePreview.AssignmentRow> legacyRows = new java.util.HashMap<>();
@@ -322,6 +327,7 @@ public class MspImporter {
 
 	private void resetRawMspdiInputState() {
 		importWarnings.clear();
+		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		mpxProjectFile = null;
 		nativeProject = null;
@@ -417,6 +423,8 @@ public class MspImporter {
 	private RawMspdiData parseRawMspdiData(byte[] xml)
 			throws Exception {
 		org.w3c.dom.Document document = MspdiProjectBoundary.parseSecureDocument(xml);
+		if (state.isNativeMpoSnapshot() && standaloneMpo)
+			nativeLinkOnly = com.microproject.exchange.MpoExternalPredecessors.linkOnlyReferences(document);
 		MspdiProjectBoundary.Declarations projectBoundary = MspdiProjectBoundary.declarations(document);
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
@@ -1044,7 +1052,15 @@ public class MspImporter {
 			task.setExternal(true);
 			task.setProjectId(externalProjectId(mpxTask));
 			task.setExternalProjectFile(externalProjectFile(mpxTask));
-			project.addExternalTask(task);
+			// The link UID is assigned in this document, not authenticated by the other project.
+			// Registering it for auto-resolution can silently bind to an unrelated remote task.
+			String reference = mpxTask.getUniqueID() == null ? null : nativeLinkOnly.get(mpxTask.getUniqueID().longValue());
+			if (reference == null) {
+				project.addExternalTask(task);
+			} else {
+				com.microproject.exchange.MpoExternalPredecessors.remember(project, task, mpxTask, reference);
+				task.markTaskAsNeedingRecalculation();
+			}
 		}
 		updateEarliestTaskStart(task, com.microproject.exchange.mpx.converter.MpxDates.toDate(mpxTask.getStart()));
 		state.mapTask(mpxTask, task);
