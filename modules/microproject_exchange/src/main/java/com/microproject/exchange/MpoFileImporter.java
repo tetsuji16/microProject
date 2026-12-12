@@ -63,6 +63,10 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.model.task.Task;
 import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.datatype.Duration;
+import com.microproject.core.time.TimeUtil;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.AssignmentLevelingSplitState;
@@ -1188,9 +1192,87 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		}
 	}
 
+	/**
+	 * Only used after a rejected save. Re-importing the local projection into the
+	 * throwaway copy can promote an SS successor's earlier start into the header.
+	 * Use the captured declaration, never the remote file or a later live edit.
+	 */
+	private Project copyForRecovery(MpoCapture captured) throws IOException {
+		Project copy = copyOfCapture(captured);
+		try {
+			if (!project.getReferringSubprojectTasks().isEmpty() || !copy.isForward()
+					|| !copy.getDocumentId().equals(captured.metadata().documentId())
+					|| !captured.metadata().embeddedSources().isEmpty()
+					|| captured.metadata().sharedResourcePoolProjectId() != 0L
+					|| captured.metadata().sharedResourcePoolFile() != null) return copy;
+			byte[] xml = captured.serialized().xml();
+			// Keep this optional inspection bounded even during failure recovery.
+			if (xml.length > 1024 * 1024) return copy;
+			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
+			String ns = root.getNamespaceURI();
+			if (!"1".equals(MspdiProjectBoundary.childText(root, "ScheduleFromStart", ns))) return copy;
+			long input = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "StartDate", ns));
+			long finish = MspdiProjectBoundary.parseWallTime(MspdiProjectBoundary.childText(root, "FinishDate", ns));
+			if (input <= copy.getStart() || finish < input || input % 1000L != 0L
+					|| !stableHeaderTime(input) || !stableHeaderTime(finish)
+					|| copy.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return copy;
+			var ids = MpoSidecarJson.readTaskIdentities(captured.entries().get(TASK_IDENTITIES_ENTRY));
+			if (ids.size() != copy.getTaskList().size()) return copy;
+			long earliest = input;
+			for (Task task : copy.getTaskList()) {
+				long uid = task.getUniqueId();
+				if (uid <= 0L || !ids.remove(uid, uid)
+						|| !(task instanceof NormalTask normal) || task.getOwningProject() != copy
+						|| task.isExternal() || task.isSubproject() || task.isSummary() || task.isInactiveTask()
+						|| task.isManuallyScheduled() || task.getActualStart() != 0L
+						|| task.getConstraintType() != ConstraintType.ASAP || task.getConstraintDate() != 0L
+						|| normal.isDurationPinnedByScheduleEdit() || !normal.getTaskSplitIntervals().isEmpty()
+						|| task.getEffectiveWorkCalendar() != copy.getEffectiveWorkCalendar()) return copy;
+				if (task.getStart() >= input) {
+					if (!task.getPredecessorList().isEmpty()) return copy;
+					continue;
+				}
+				if (!isOrdinaryLead(copy, task, input)) return copy;
+				earliest = Math.min(earliest, task.getStart());
+			}
+			// Restore the pair: keeping the copy's recalculated finish could invert
+			// the interval. Unlike setStartDate, these setters do not reschedule.
+			if (earliest == copy.getStart()) {
+				copy.setStart(input);
+				copy.setEnd(finish);
+			}
+		} catch (Exception unsupported) {
+			// An optional correction must never prevent the existing recovery copy.
+			return copy;
+		}
+		return copy;
+	}
+
+	private static boolean stableHeaderTime(long wallTime) {
+		// MPXConverter.toMpxDate subtracts the offset and renders in the host zone.
+		// Across a DST transition a second projection may shift a captured value again.
+		return TimeUtil.addTimeZoneOffset(TimeUtil.removeTimeZoneOffset(wallTime)) == wallTime;
+	}
+
+	private static boolean isOrdinaryLead(Project copy, Task task, long input) {
+		var links = task.getPredecessorList();
+		if (links.size() != 1 || !(links.iterator().next() instanceof Dependency link)
+				|| link.getSuccessor() != task || !(link.getPredecessor() instanceof Task from)
+				|| from.getOwningProject() != copy || from.getStart() != input || link.isCrossProject()
+				|| !link.isEffectiveForScheduling() || link.getDependencyKind() != DependencyType.Kind.SS) return false;
+		long lag = link.getLag();
+		if (Duration.isElapsed(lag) || Duration.isPercent(lag) || Duration.millis(lag) >= 0L
+				|| task.isMilestone() || task.isWbsParent() || Duration.millis(task.getLevelingDelay()) != 0L
+				|| Duration.isElapsed(task.getRawDuration()) || Duration.millis(task.getRawDuration()) <= 0L) return false;
+		long boundary = link.calcForwardDependencyBoundary(from.getStart(), from.getEnd(), true);
+		// TaskSchedule normalizes a working successor at the end of a work interval,
+		// e.g. a noon boundary schedules the start after the lunch break.
+		return task.getEffectiveWorkCalendar().add(boundary, 0L, false) == task.getStart();
+	}
+
 	private Path persistRecoveryCopy(File target, MpoCapture captured, MpoOperationState local,
 			java.util.List<OperationLog.Operation> mergedOperations, MpoExtensions externalExtensions) throws IOException {
-		Project recoveryProject = copyOfCapture(captured);
+		Project recoveryProject = copyForRecovery(captured);
 		if (externalExtensions != null && !externalExtensions.entries.isEmpty()) {
 			MpoExtensions recoveryExtensions = recoveryProject.getOrCreateTransientDocumentState(MpoExtensions.class,
 					MpoExtensions::new);
