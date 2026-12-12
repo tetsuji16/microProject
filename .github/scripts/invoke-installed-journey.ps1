@@ -520,5 +520,8 @@ try {
   } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence "journey-$journeyName.json") -Encoding utf8
   Save-ProbeFiles
 }
-$script:steps | ForEach-Object { if ($_.passed) { Write-Host "PASS $($_.step): expected '$($_.expected)' observed '$($_.observed)'" } }
+foreach ($step in $script:steps) {
+  $expectedText = if ($step.Contains('expected')) { " expected '$($step['expected'])'" } else { '' }
+  Write-Host "PASS $($step['step']):$expectedText observed '$($step['observed'])'"
+}
 Write-Output "PASS: installed $Case journey, phase $Phase"
