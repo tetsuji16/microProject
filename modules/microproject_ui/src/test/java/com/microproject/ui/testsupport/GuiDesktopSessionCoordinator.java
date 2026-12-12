@@ -127,9 +127,14 @@ public final class GuiDesktopSessionCoordinator {
 		long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startupStarted);
 		String processState = monitor.isAlive() ? "still running" : "exited with code " + monitor.exitValue();
 		monitor.destroyForcibly();
+		boolean processExitedAfterDestroy = monitor.waitFor(5, TimeUnit.SECONDS);
 		String failureOutput = Files.exists(processLog) ? Files.readString(processLog, StandardCharsets.UTF_8) : "no process output";
+		String diagnosticOutput = Files.exists(diagnosticLog)
+			? Files.readString(diagnosticLog, StandardCharsets.UTF_8) : "no diagnostic log";
 		throw new IOException("GUI environment monitor did not report ready within " + elapsedMillis + " ms (process "
-			+ processState + "; log=" + processLog + "): " + failureOutput.trim());
+			+ processState + "; exitedAfterDestroy=" + processExitedAfterDestroy + "; log=" + processLog
+			+ "; diagnosticLog=" + diagnosticLog + "): process output: " + failureOutput.trim()
+			+ "; diagnostic output: " + diagnosticOutput.trim());
 	}
 
 	static boolean logContains(Path log, String marker) {

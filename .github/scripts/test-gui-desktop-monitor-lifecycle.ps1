@@ -69,6 +69,15 @@ try {
     throw "The desktop monitor wrote a non-overlap record to the overlap event log. Log: $logText"
   }
   $diagnosticLogText = Get-Content -LiteralPath $diagnosticLogFile -Raw
+  $phaseMarkers = @('monitorScriptStarted=', 'monitorAddTypeStarted=', 'monitorAddTypeCompleted=', 'monitorStarted=')
+  $previousPhasePosition = -1
+  foreach ($phaseMarker in $phaseMarkers) {
+    $phasePosition = $diagnosticLogText.IndexOf($phaseMarker, [StringComparison]::Ordinal)
+    if ($phasePosition -le $previousPhasePosition) {
+      throw "The desktop monitor diagnostic log omitted or reordered phase '$phaseMarker'. Diagnostic log: $diagnosticLogText"
+    }
+    $previousPhasePosition = $phasePosition
+  }
   if ($diagnosticLogText -notmatch '(?m)^monitorStarted=.*monitorPid=\d+ targetPid=\d+') {
     throw 'The desktop monitor did not write its process identity to the diagnostic log.'
   }

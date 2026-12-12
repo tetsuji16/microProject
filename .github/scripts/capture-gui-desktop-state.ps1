@@ -35,6 +35,18 @@ if ($PrepareNativeChooser) {
   Write-NativeChooserProbeLine("nativeChooserProbe processStartedUtc=$($probeScriptStartedUtc.ToString('o'))")
 }
 
+if ($Watch) {
+  if ([string]::IsNullOrWhiteSpace($LogFile)) { throw 'LogFile is required with Watch.' }
+  if ([string]::IsNullOrWhiteSpace($DiagnosticLogFile)) {
+    $DiagnosticLogFile = [System.IO.Path]::ChangeExtension($LogFile, '.diagnostic.log')
+  }
+  $monitorLogEncoding = [System.Text.UTF8Encoding]::new($false)
+  [System.IO.File]::AppendAllText($DiagnosticLogFile,
+    "monitorScriptStarted=$([DateTime]::UtcNow.ToString('o'))`r`n", $monitorLogEncoding)
+  [System.IO.File]::AppendAllText($DiagnosticLogFile,
+    "monitorAddTypeStarted=$([DateTime]::UtcNow.ToString('o'))`r`n", $monitorLogEncoding)
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -423,10 +435,11 @@ public static class GuiDesktopWindowProbe {
 '@
 
 if ($Watch) {
-  if ([string]::IsNullOrWhiteSpace($LogFile)) { throw 'LogFile is required with Watch.' }
-  if ([string]::IsNullOrWhiteSpace($DiagnosticLogFile)) {
-    $DiagnosticLogFile = [System.IO.Path]::ChangeExtension($LogFile, '.diagnostic.log')
-  }
+  [System.IO.File]::AppendAllText($DiagnosticLogFile,
+    "monitorAddTypeCompleted=$([DateTime]::UtcNow.ToString('o'))`r`n", $monitorLogEncoding)
+}
+
+if ($Watch) {
   $logStream = [System.IO.FileStream]::new($LogFile, [System.IO.FileMode]::Append,
     [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
   $logWriter = [System.IO.StreamWriter]::new($logStream, [System.Text.UTF8Encoding]::new($false))
