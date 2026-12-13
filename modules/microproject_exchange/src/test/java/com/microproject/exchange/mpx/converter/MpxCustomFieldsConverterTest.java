@@ -249,6 +249,54 @@ class MpxCustomFieldsConverterTest {
 		assertEquals(List.of(), reimporter.getImportWarnings(), "export writes no assignment custom fields");
 	}
 
+	/**
+	 * Issue #2390: a custom date with a time zone, a fraction or no time used to import as an empty
+	 * value without notice.  Only the floating yyyy-MM-ddTHH:mm:ss form is accepted; any other form
+	 * stops the import and names the row, the field and the value.
+	 */
+	@Test
+	void customDatesOtherThanTheFloatingMspdiFormAreRejectedWithTheirRow() throws Exception {
+		int date1 = org.mpxj.common.FieldTypeHelper.getFieldID(org.mpxj.TaskField.DATE1);
+		int start1 = org.mpxj.common.FieldTypeHelper.getFieldID(org.mpxj.TaskField.START1);
+		assertCustomMspdiAccepted(taskWithCustomValue(date1, "2030-06-03T17:00:00"));
+		assertCustomMspdiAccepted(taskWithCustomValue(start1, " 2030-06-03T17:00:00 "));
+		for (String unsupported : List.of("2030-06-03T17:00:00Z", "2030-06-03T17:00:00+09:00",
+				"2030-06-03T17:00:00.125", "2030-06-03", "2030-06-03T17:00", "2030-02-30T17:00:00"))
+			assertCustomMspdiRejected(taskWithCustomValue(date1, unsupported),
+				"Task UID 7 \"Dated\" custom FieldID " + date1 + ": " + unsupported);
+	}
+
+	@Test
+	void importingAnUnsupportedCustomDateFailsInsteadOfDroppingIt() throws Exception {
+		Path fixture = Path.of("testdata", "mpxj", "project2019", "assignment-assignments-project2019-mspdi.xml");
+		if (!Files.isRegularFile(fixture))
+			fixture = Path.of("modules", "microproject_exchange", "testdata", "mpxj", "project2019",
+				"assignment-assignments-project2019-mspdi.xml");
+		String xml = Files.readString(fixture, StandardCharsets.UTF_8);
+		int date1 = org.mpxj.common.FieldTypeHelper.getFieldID(org.mpxj.TaskField.DATE1);
+		String supported = insertCustomValue(xml, "Tasks", "Task", "Task 1", date1, "2030-06-03T17:00:00");
+		Project imported = new com.microproject.exchange.mpx.MspImporter().importProject(
+			new ByteArrayInputStream(supported.getBytes(StandardCharsets.UTF_8)), "xml", (progress, label) -> {});
+		long expected = com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(
+			java.time.LocalDateTime.of(2030, 6, 3, 17, 0));
+		assertEquals(expected, imported.getTaskList().stream().filter(task -> "Task 1".equals(task.getName()))
+			.findFirst().orElseThrow().getCustomDate(0));
+
+		String unsupported = insertCustomValue(xml, "Tasks", "Task", "Task 1", date1, "2030-06-03T17:00:00Z");
+		Exception failure = assertThrows(Exception.class, () -> new com.microproject.exchange.mpx.MspImporter()
+			.importProject(new ByteArrayInputStream(unsupported.getBytes(StandardCharsets.UTF_8)), "xml",
+				(progress, label) -> {}));
+		String messages = "";
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) messages += cause.getMessage() + "\n";
+		org.junit.jupiter.api.Assertions.assertTrue(messages.contains("2030-06-03T17:00:00Z"), messages);
+		org.junit.jupiter.api.Assertions.assertTrue(messages.contains("\"Task 1\""), messages);
+	}
+
+	private static String taskWithCustomValue(int fieldId, String value) {
+		return "<Task><UID>7</UID><Name>Dated</Name><ExtendedAttribute><FieldID>" + fieldId + "</FieldID><Value>"
+			+ value + "</Value></ExtendedAttribute></Task>";
+	}
+
 	@Test
 	void assignmentCustomFieldIdsAreReportedInsteadOfRejected() throws Exception {
 		String namespace = "http://schemas.microsoft.com/project";

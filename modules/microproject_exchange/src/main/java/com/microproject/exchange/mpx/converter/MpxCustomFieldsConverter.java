@@ -140,7 +140,7 @@ public final class MpxCustomFieldsConverter {
 					throw new IllegalArgumentException("MSPDI custom-field ValueGUID lookup values are not supported");
 				if (value == null)
 					throw new IllegalArgumentException("MSPDI custom FieldID " + fieldId + " is missing Value");
-				validateValueType(elementName, fieldId, type, value);
+				validateValueType(elementName, rowLabel(element, namespace), fieldId, type, value);
 				String previous = seen.putIfAbsent(Integer.valueOf(fieldId), value);
 				if (previous != null && !previous.equals(value))
 					throw new IllegalArgumentException("MSPDI " + elementName
@@ -149,17 +149,30 @@ public final class MpxCustomFieldsConverter {
 		}
 	}
 
-	private static void validateValueType(String elementName, int fieldId, ValueType type, String value) {
+	/** Names the row in a validation message: its UID and, when present, its name. */
+	private static String rowLabel(org.w3c.dom.Element element, String namespace) {
+		String uid = childText(element, "UID", namespace);
+		String name = childText(element, "Name", namespace);
+		if (uid == null && name == null) return null;
+		return (uid == null ? "" : "UID " + uid.trim()) + (name == null ? "" : (uid == null ? "" : " ") + "\"" + name + "\"");
+	}
+
+	private static final java.util.regex.Pattern MSPDI_LOCAL_DATE_TIME =
+		java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}");
+
+	private static void validateValueType(String elementName, String row, int fieldId, ValueType type, String value) {
 		try {
 			switch (type) {
 			case COST, NUMBER -> new BigDecimal(value.trim());
 			case DATE, FINISH, START -> {
-				javax.xml.datatype.XMLGregorianCalendar date = javax.xml.datatype.DatatypeFactory.newInstance()
-					.newXMLGregorianCalendar(value.trim());
-				if (!date.isValid() || date.getYear() == javax.xml.datatype.DatatypeConstants.FIELD_UNDEFINED
-						|| date.getMonth() == javax.xml.datatype.DatatypeConstants.FIELD_UNDEFINED
-						|| date.getDay() == javax.xml.datatype.DatatypeConstants.FIELD_UNDEFINED)
-					throw new IllegalArgumentException("invalid XML date");
+				// Custom dates are floating wall times.  Microsoft Project writes them as
+				// yyyy-MM-ddTHH:mm:ss, the only form the MSPDI reader converts; a time
+				// zone, a fraction or a date alone would otherwise import as an empty
+				// value without notice (issue #2390), and no wall time is guessed for them.
+				if (!MSPDI_LOCAL_DATE_TIME.matcher(value.trim()).matches())
+					throw new IllegalArgumentException("unsupported date form; expected yyyy-MM-ddTHH:mm:ss"
+						+ " without a time zone or fractional seconds");
+				java.time.LocalDateTime.parse(value.trim());
 			}
 			case DURATION -> {
 				// MPXJ parses this using the field's DurationFormat metadata; do not
@@ -172,9 +185,10 @@ public final class MpxCustomFieldsConverter {
 			}
 			case TEXT -> { }
 			}
-		} catch (javax.xml.datatype.DatatypeConfigurationException | IllegalArgumentException invalid) {
+		} catch (IllegalArgumentException | java.time.format.DateTimeParseException invalid) {
 			throw new IllegalArgumentException("Invalid MSPDI " + type + " value for " + elementName
-				+ " custom FieldID " + fieldId + ": " + value, invalid);
+				+ (row == null ? "" : " " + row) + " custom FieldID " + fieldId + ": " + value
+				+ (invalid.getMessage() == null ? "" : " (" + invalid.getMessage() + ")"), invalid);
 		}
 	}
 
