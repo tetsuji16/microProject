@@ -259,6 +259,7 @@ fun legacyNameReference(path: String, line: String, properties: Boolean): String
 
 plugins {
     base
+    id("com.github.spotbugs") version "6.4.8" apply false
 }
 
 group = "com.microproject"
@@ -344,6 +345,43 @@ subprojects {
             systemProperty("user.timezone", zone)
             systemProperty("microproject.testTimeZone", zone)
             inputs.property("testTimeZone", zone)
+        }
+    }
+
+    // SpotBugs configuration for microproject_core, microproject_exchange, microproject_application
+    // Other modules (microproject_ui, microproject_contrib, microproject_reports, microproject_ribbon) are disabled
+    val spotbugsModules = setOf("microproject_core", "microproject_exchange", "microproject_application")
+    // Apply the plugin to every module so the excluded modules report SKIPPED instead of having no task.
+    apply(plugin = "com.github.spotbugs")
+    if (name in spotbugsModules) {
+        extensions.configure<com.github.spotbugs.snom.SpotBugsExtension> {
+            effort = com.github.spotbugs.snom.Effort.MAX
+            reportLevel = com.github.spotbugs.snom.Confidence.HIGH
+            excludeFilter = file("${rootDir}/config/spotbugs/exclude.xml")
+            baselineFile = file("${rootDir}/config/spotbugs/main-baseline.xml")
+        }
+        tasks.withType<com.github.spotbugs.snom.SpotBugsTask>().configureEach {
+            reports {
+                create("html") {
+                    required.set(true)
+                }
+                create("xml") {
+                    required.set(true)
+                }
+            }
+        }
+        // Disable spotbugsTest (test sources are out of scope)
+        tasks.matching { it.name == "spotbugsTest" }.configureEach {
+            enabled = false
+        }
+        // Add spotbugsMain to check task
+        tasks.named("check") {
+            dependsOn("spotbugsMain")
+        }
+    } else {
+        // Disable spotbugs for other modules
+        tasks.matching { it.name.startsWith("spotbugs") }.configureEach {
+            enabled = false
         }
     }
 
