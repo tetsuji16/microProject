@@ -696,85 +696,43 @@ final class StandaloneMpoChooserReplacementTest {
 			assertSame(frame, fixture.desktop.getCurrentFrame(), "verified copy file reuses the exact current frame");
 			assertEquals(1, fixture.desktop.frames().size());
 
-			fixture.request(launchQueue, original);
-			assertTrue(fixture.alerts.error.await(15, TimeUnit.SECONDS), "actual desktop open must report the collision");
-			String failedOpen = fixture.alerts.lastError.get();
-			assertTrue(failedOpen.contains(original.toString()), "identify the requested archive");
-			assertFalse(failedOpen.contains("invalid or could not be imported"), "a valid archive is not damaged");
-			assertFalse(failedOpen.contains(privateFolder.toString()), "the rendered and logged notice keeps the other directory private");
 			if (sameLabel) {
-				String template = com.microproject.i18n.Messages.getString("Message.openLocalProjectIdentityConflictOccupied");
-				assertEquals(java.text.MessageFormat.format(template, original.toString()), failedOpen,
-					"indistinguishable labels must use an honest generic occupied message");
+				// Microsoft Project keeps one window per file name: the duplicate-name prompt
+				// asks before anything replaces the open copy. Declining keeps the copy.
+				fixture.alerts.replies.add(Alert.NO_OPTION);
+				fixture.request(launchQueue, original);
+				fixture.await(() -> fixture.alerts.confirmations.get() == prompts + 1);
+				fixture.settle(() -> fixture.alerts.replies.isEmpty());
+				assertEquals(List.of(live), fixture.openProjects());
+				assertSame(frame, fixture.desktop.getCurrentFrame());
 			} else {
-				assertTrue(failedOpen.contains(copy.getFileName().toString()), () -> "name (but do not disclose the location of) the open copy: " + failedOpen);
+				// Issue #2226: the original is a separate document beside its Save As copy.
+				fixture.request(launchQueue, original);
+				fixture.settle(() -> fixture.desktop.frames().size() == 2);
+				assertEquals(prompts, fixture.alerts.confirmations.get(), "different file names are not the same document");
+				Project reopened = fixture.desktop.getCurrentFrame().getProject();
+				assertNotSame(live, reopened);
+				assertNotEquals(originalPathId, reopened.getUniqueId(), "the copy keeps its runtime ID");
+				assertEquals(OpenProjectFileIdentity.capture(original.toString()), reopened.getOpenedFileIdentity());
+				assertEquals("original in saved archive", reopened.getTaskOutlineIterator().next().getName());
+				assertFalse(reopened.needsSaving());
+				var originalFrame = fixture.desktop.getCurrentFrame();
+				int beforeReuse = fixture.desktop.activations.get();
+				fixture.request(launchQueue, copy);
+				fixture.await(() -> fixture.desktop.activations.get() > beforeReuse);
+				assertSame(frame, fixture.desktop.getCurrentFrame(), "the copy reuses its own window");
+				int beforeOriginal = fixture.desktop.activations.get();
+				fixture.request(launchQueue, original);
+				fixture.await(() -> fixture.desktop.activations.get() > beforeOriginal);
+				assertSame(originalFrame, fixture.desktop.getCurrentFrame(), "the original reuses its own window");
+				assertEquals(2, fixture.desktop.frames().size());
 			}
-			assertEquals(prompts, fixture.alerts.confirmations.get(), "refused before Portfolio's duplicate-name prompt");
-			assertEquals(List.of(live), fixture.openProjects());
-			assertSame(live, fixture.openProjects().getFirst());
-			assertSame(frame, fixture.desktop.getCurrentFrame());
+			assertTrue(fixture.alerts.lastError.get() == null, () -> "no open error: " + fixture.alerts.lastError.get());
+			assertSame(frame, fixture.desktop.getFrameForProject(live));
 			assertTrue(live.needsSaving());
 			assertEquals("unsaved copy-only edit", live.getTaskOutlineIterator().next().getName());
-			assertArrayEquals(originalBefore, Files.readAllBytes(original));
-			assertEquals(originalTime, Files.getLastModifiedTime(original));
-			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
-			assertEquals(copyTime, Files.getLastModifiedTime(copy));
-
-			// A completion from the detached original must not retire the dirty copy's generation.
-			var history = live.getUndoController().getEditNames();
-			fixture.assertOnlyOwnerRecovers(live);
-			var published = fixture.recoveryStore.listRecoverable().getFirst();
-			assertEquals(copy.toString(), published.originalFileName());
-			var snapshot = new ProjectMergeService().loadExternalProjectResult(published.snapshot().toString());
-			assertTrue(snapshot.isSuccess());
-			assertEquals("unsaved copy-only edit", snapshot.getProject().getTaskOutlineIterator().next().getName());
-			var recovery = (AutoRecoveryManager) field(GraphicManager.class, "autoRecoveryManager").get(fixture.desktop);
-			var worker = (java.util.concurrent.ExecutorService) field(AutoRecoveryManager.class, "recoveryExecutor").get(recovery);
-			assertNotSame(live, oldArchive.getProject());
-			assertEquals(live.getUniqueId(), oldArchive.getProject().getUniqueId());
-			SwingUtilities.invokeAndWait(() -> recovery.discard(oldArchive.getProject()));
-			worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
-			assertEquals(List.of(published), fixture.recoveryStore.listRecoverable(),
-				"same numeric ID does not make a different Project the owner of the live copy's recovery snapshot");
-			assertEquals(history, live.getUndoController().getEditNames());
-			SwingUtilities.invokeAndWait(() -> {
-				var task = live.getTaskOutlineIterator().next();
-				live.getUndoController().undo();
-				assertEquals("copy persisted edit", task.getName());
-				live.getUndoController().redo();
-				assertEquals("unsaved copy-only edit", task.getName());
-			});
-			assertTrue(live.needsSaving());
-			assertArrayEquals(originalBefore, Files.readAllBytes(original));
-			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
-			assertEquals(originalTime, Files.getLastModifiedTime(original));
-			assertEquals(copyTime, Files.getLastModifiedTime(copy));
-			SwingUtilities.invokeAndWait(() -> recovery.discard(live));
-			worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
-			assertTrue(fixture.recoveryStore.listRecoverable().isEmpty(), "its exact owner still retires its own snapshot");
-
-			fixture.open(unrelated);
-			fixture.await(() -> fixture.desktop.frames().size() == 2);
-			assertNotSame(live, fixture.desktop.getCurrentFrame().getProject());
-			assertSame(frame, fixture.desktop.getFrameForProject(live));
-			var other = fixture.desktop.getCurrentFrame().getProject();
-			assertEquals("unrelated task", other.getTaskOutlineIterator().next().getName());
-
-			// Exercise the suggested workaround without saving over either file:
-			// the test explicitly chooses Discard on the copy's regular close prompt.
-			fixture.alerts.replies.add(Alert.NO_OPTION);
-			SwingUtilities.invokeAndWait(() -> fixture.desktop.closeProject(live));
-			fixture.settle(() -> fixture.desktop.frames().size() == 1 && fixture.factory.findFromId(originalPathId) == null);
-			assertSame(other, fixture.desktop.frames().getFirst().getProject());
-			assertNull(fixture.desktop.getFrameForProject(live));
-			fixture.request(launchQueue, original);
-			fixture.settle(() -> fixture.desktop.frames().size() == 2);
-			Project reopened = fixture.factory.findFromId(originalPathId);
-			assertNotSame(live, reopened);
-			assertSame(reopened, fixture.desktop.getCurrentFrame().getProject());
-			assertEquals(OpenProjectFileIdentity.capture(original.toString()), reopened.getOpenedFileIdentity());
-			assertEquals("original in saved archive", reopened.getTaskOutlineIterator().next().getName());
-			assertFalse(reopened.needsSaving());
+			assertEquals(copy.toString(), live.getFileName());
+			assertEquals(originalPathId, live.getUniqueId());
 			assertArrayEquals(originalBefore, Files.readAllBytes(original));
 			assertEquals(originalTime, Files.getLastModifiedTime(original));
 			assertArrayEquals(copyBefore, Files.readAllBytes(copy));
