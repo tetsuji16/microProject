@@ -72,6 +72,7 @@ import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
 import com.microproject.model.assignment.contour.ContourFactory;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.assignment.contour.PersonalContour;
+import com.microproject.model.assignment.contour.StandardContour;
 import com.microproject.model.assignment.functor.AssignmentFieldClosureCollection;
 import com.microproject.model.assignment.functor.AssignmentFieldFunctor;
 import com.microproject.model.assignment.functor.CalculatedValuesFunctor;
@@ -576,18 +577,20 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private void applyImportedWorkMillis(long workMillis, boolean customWorkContour) {
-		// Stored Work is already a quantity, not a duration to multiply by Units again.
-		// The remaining-work pass can follow restoration of the actual prefix: do
-		// not resize a matching span or convert its flat contour to a personal one.
-		// A provisional flat rate is not a witness for the actual-work prefix of
-		// a custom plan. Leave its established interval reconstruction unchanged.
+		// Explicit bounds, units and a standard contour may already reproduce the
+		// stored Work. Resizing that span applies the contour a second time and,
+		// after importing actuals, can also turn it into a personal profile.
+		// A custom plan is provisionally flat until its intervals are installed.
 		if (!customWorkContour && !isDefault() && getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code()
-				&& getUnits() > 0D && Double.isFinite(getUnits()) && isFlatOrdinaryReplacementSource()) {
-			if (getWork(null) != workMillis)
+				&& getUnits() > 0D && Double.isFinite(getUnits()) && isOrdinaryStandardWork()) {
+			if (getWork(null) == workMillis) return;
+			// Only flat allocations can be resized here from their rate alone.
+			if (getWorkContourTypeKind() == ContourTypes.Kind.FLAT) {
 				setPlannedWorkForResourceHandover(workMillis);
-		} else {
-			timeFacade.setWorkMillis(workMillis, null);
+				return;
+			}
 		}
+		timeFacade.setWorkMillis(workMillis, null);
 	}
 
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
@@ -601,8 +604,12 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	boolean isFlatOrdinaryReplacementSource() {
+		return isOrdinaryStandardWork() && getWorkContourTypeKind() == ContourTypes.Kind.FLAT;
+	}
+
+	private boolean isOrdinaryStandardWork() {
 		return isLabor() && isTemporal() && !hasImportedTimephasedWork()
-			&& getWorkContourTypeKind() == ContourTypes.Kind.FLAT
+			&& getWorkContour() instanceof StandardContour
 			&& getLevelingSplitState() == null && getLevelingDelay() == 0L && detail.getOvertimeWork() == 0L;
 	}
 
