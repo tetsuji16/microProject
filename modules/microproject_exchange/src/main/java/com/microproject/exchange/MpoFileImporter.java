@@ -1227,6 +1227,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			copy.restoreGanttAnnotation(captured.ganttAnnotation().current());
 			// Use the immutable value that produced settings.xml, not a later edit to the live project.
 			copy.setProgressLineSettings(captured.metadata().progressLines());
+			// content.xml stores whole seconds; the manifest value is the exact native instant.
+			copy.restoreStatusDate(captured.metadata().statusDate());
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
 			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer());
