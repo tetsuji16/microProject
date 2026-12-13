@@ -808,11 +808,11 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable 
 		// merge exceptions
 		for (int i = 0; i < thisDef.exceptions.length; i++) {
 			exceptionDay = thisDef.exceptions[i];
-			newDef.dayExceptions.add(exceptionDay.intersectWith(otherDef.getWorkDay(exceptionDay.getStart())));
+			CalendarDefinition.addIntersectedException(newDef.dayExceptions, exceptionDay, otherDef);
 		}
 		for (int i = 0; i < otherDef.exceptions.length; i++) {
 			exceptionDay = otherDef.exceptions[i];
-			newDef.dayExceptions.add(exceptionDay.intersectWith(thisDef.getWorkDay(exceptionDay.getStart())));
+			CalendarDefinition.addIntersectedException(newDef.dayExceptions, exceptionDay, thisDef);
 		}
 		newDef.addSentinelsAndMakeArray();
         newDef.week = weekResult;
