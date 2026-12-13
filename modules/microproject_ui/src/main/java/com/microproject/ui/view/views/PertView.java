@@ -197,6 +197,11 @@ public class PertView extends JScrollPane implements BaseView {
 		if (pert != null) pert.alignSelectedBoxes(alignment);
 	}
 
+	/** Refresh spacing/filter geometry without discarding manual box overrides. */
+	public void refreshLayout() {
+		pert.relayout();
+	}
+
 	/** Recomputes every box position from the dependency levels (Layout Now). */
 	public void layoutNow() {
 		if (pert == null || pert.getNetworkLayout() == null) return;

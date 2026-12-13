@@ -26,6 +26,18 @@ class NativeChooserSnapshotParserTest {
 	}
 
 	@Test
+	void bindsTheForegroundDialogToItsExactDocumentWithinOneProcess() {
+		assertEquals("0x100", RibbonExternalCommandGuiAcceptanceTest
+			.parseNativeCancelControl(BASE, "second", TARGET_PID, 0x80L).dialogHandle);
+		assertThrows(AssertionError.class, () -> RibbonExternalCommandGuiAcceptanceTest
+			.parseNativeCancelControl(BASE, "other-document", TARGET_PID, 0x81L));
+		assertThrows(AssertionError.class, () -> RibbonExternalCommandGuiAcceptanceTest
+			.parseNativeCancelControl(BASE.replace("owner=0x80", "owner=0x0"), "no-handle", TARGET_PID, 0L));
+		assertThrows(AssertionError.class, () -> RibbonExternalCommandGuiAcceptanceTest
+			.parseNativeCancelControl(BASE.replace("hwnd=0x100 owner=", "hwnd=0x111 owner="), "other-dialog", TARGET_PID, 0x80L));
+	}
+
+	@Test
 	void acceptsForegroundNativeChildOfOwnedDialog() {
 		String snapshot = BASE.replace("hwnd=0x100 class=#32770", "hwnd=0x103 class=Button")
 			+ "nativeChild pid=6616 hwnd=0x103 dialog=0x100 controlId=2 class=Button visible=true enabled=true bounds=800,550,80,30\n";

@@ -46,6 +46,13 @@ public final class EditSupport {
 		boolean permitsReplay(boolean undo);
 	}
 
+	/** External leases must be acquired outside the model and history monitors.
+	 * Only a standalone step may acknowledge its cursor after the graph succeeds. */
+	public interface PreparedReplay extends UndoableEdit, ReplayPreflight {
+		void replay(DataFactoryUndoController.CellStep step);
+		@Override default boolean permitsReplay(boolean undo) { return false; }
+	}
+
 	/** Called before entering a model command; nested, dialog, and replay commands retain their existing history. */
 	public boolean mayStartGuardedCommand() {
 		return active.get() == null && !Boolean.TRUE.equals(recordingSuppressed.get())
@@ -272,7 +279,11 @@ public final class EditSupport {
 				}
 				if (group.edits.isEmpty()) continue;
 				UndoableEdit edit;
-				if (!group.compound && group.edits.size() == 1) edit = group.edits.get(0);
+				// A prepared dependency receipt must be the complete history step. Do not
+				// wrap its single success marker in a CompoundEdit that toggles state first.
+				if (group.edits.size() == 1 && (!group.compound ||
+						group.edits.getFirst() instanceof PreparedReplay))
+					edit = group.edits.getFirst();
 				else {
 					CompoundEdit compound = group.edits.stream().anyMatch(ReplayPreflight.class::isInstance)
 						? new GuardedCommandEdit(group.edits) : new CompoundEdit();

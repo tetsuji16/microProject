@@ -37,6 +37,10 @@ final class HeadlessDocumentFixture implements AutoCloseable {
 	final DocumentFrame frame;
 
 	HeadlessDocumentFixture(String... taskNames) throws Exception {
+		this(GraphicManager::new, taskNames);
+	}
+
+	HeadlessDocumentFixture(java.util.function.Function<JPanel, GraphicManager> managerFactory, String... taskNames) throws Exception {
 		// New-look builds the frame's filter toolbar itself; the classic path needs initView().
 		Environment.setNewLook(true);
 		project = Project.createProject(ResourcePool.createRourcePool("headless-fixture", undo), undo);
@@ -51,7 +55,7 @@ final class HeadlessDocumentFixture implements AutoCloseable {
 		AtomicReference<DocumentFrame> frameRef = new AtomicReference<>();
 		onEdt(() -> {
 			JPanel host = new JPanel();
-			GraphicManager created = new GraphicManager(host);
+			GraphicManager created = managerFactory.apply(host);
 			// initView() installs the ribbon shell, which needs a real JFrame. The
 			// frame manager is the only part of it that document commands require.
 			created.setFrameManager(new DefaultFrameManager(host, new JPanel(), created));

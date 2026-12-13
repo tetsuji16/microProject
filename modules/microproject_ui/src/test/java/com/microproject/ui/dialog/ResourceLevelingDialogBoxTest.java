@@ -7,10 +7,13 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.time.Instant;
 import java.util.TimeZone;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -76,5 +79,16 @@ class ResourceLevelingDialogBoxTest {
 		} finally {
 			TimeZone.setDefault(previous);
 		}
+	}
+
+	@Test
+	void emptyResourceSelectionUsesTheSameAllResourceScopeForPreviewAndApply() {
+		// #2344: Preview and Apply both read the list through resourceScope, so an
+		// empty selection can never mean "no resources" for Apply alone.
+		assertNull(ResourceLevelingDialogBox.resourceScope(java.util.List.of()));
+		assertNull(ResourceLevelingDialogBox.resourceScope(null));
+		java.util.List<com.microproject.model.resource.Resource> explicit = java.util.List.of(
+			ResourcePool.createRourcePool("scope", new DataFactoryUndoController()).newResourceInstance());
+		assertSame(explicit, ResourceLevelingDialogBox.resourceScope(explicit));
 	}
 }

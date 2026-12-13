@@ -51,6 +51,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private final List<CriticalChainBufferHistory.Point> history = new ArrayList<>();
 	private CriticalChainService.Analysis analysis;
 	private boolean enabled;
+	private boolean historyOnly;
 	private UUID selectedObservationId;
 	private Consumer<UUID> selectionListener = ignored -> { };
 
@@ -146,9 +147,17 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	/** Number of active observations currently available to normal views. */
 	public int activeObservationCount() { return history.size(); }
 
+	/** Displays only existing observations when the current buffer cannot be measured. */
+	public void showRecordedHistory() {
+		analysis = null;
+		historyOnly = true;
+		reloadHistory();
+	}
+
 	/** Updates the current point and retains distinct observations made during this dialog session. */
 	public void setAnalysis(CriticalChainService.Analysis analysis, boolean enabled) {
 		this.analysis = analysis;
+		historyOnly = false;
 		boolean hasAnalysis = enabled && analysis != null;
 		if (recordProjectHistory) {
 			if (!enabled && this.enabled) clearHistory();
@@ -175,7 +184,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			// Chart labels are painted directly on Graphics, so do not rely on the
 			// component's inherited font (which can differ across look and feels).
 			applyChartFont(g);
-			if (!enabled || analysis == null) {
+			if (!historyOnly && (!enabled || analysis == null)) {
 				g.setColor(textColor());
 				g.drawString(UsabilityStrings.text("ccpm.bufferChartEmpty"), LEFT, TOP + 20);
 				return;

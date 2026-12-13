@@ -632,9 +632,15 @@ try {
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.fileOpenInspectsIncompleteArchiveWithoutOpeningOrSavingIt',
-      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon'
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon',
+      'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsBothSettingsDialogs',
+      'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsFirstSaveThroughItsWindowShortcut',
+      'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut',
+      'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
+      'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
+      'com.microproject.ui.frame.NetworkCalendarRibbonGuiAcceptanceTest.networkAndCalendarFormatTabsActOnTheirViews'
     )
-    Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, locale/format, and legacy POD journeys (Japanese 100%).'
+    Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, locale/format, legacy POD, and document-owned dialogs / Save As (Japanese 100%).'
     $supplementalArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'

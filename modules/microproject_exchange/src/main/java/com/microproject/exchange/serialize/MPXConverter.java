@@ -181,6 +181,10 @@ public class MPXConverter {
 	}
 
 	public static void toMPXProject(Project project,ProjectProperties projectHeader) {
+		toMPXProject(project, projectHeader, false);
+	}
+
+	static void toMPXProject(Project project, ProjectProperties projectHeader, boolean nativeMpoSnapshot) {
 		projectHeader.setName(project.getName());
 		projectHeader.setProjectTitle(project.getName());
 		projectHeader.setComments(project.getNotes());
@@ -191,7 +195,15 @@ public class MPXConverter {
 		// forward schedule and loses a finish-scheduled project's semantics.
 		projectHeader.setScheduleFrom(project.isForward() ? ScheduleFrom.START : ScheduleFrom.FINISH);
 		projectHeader.setStartDate(toMpxDate(project.getStartDate()));
-		projectHeader.setFinishDate(toMpxDate(project.getFinishDate()));
+		// In a native forward schedule the finish is a derived wall time, not an instant.
+		// Applying the host's offset can shift it on a DST Sunday, including on recovery.
+		Long input = project.getNativeScheduleInput();
+		// Never mix encodings if the existing start projection itself shifted: such
+		// a header cannot establish a native declaration, and could become inverted.
+		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
+			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
+		projectHeader.setFinishDate(nativeForward
+			? MpxDates.fromModelWallTime(project.getFinishDate()) : toMpxDate(project.getFinishDate()));
 		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
 		// using the current date.
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
@@ -863,12 +875,26 @@ private static int autoId = 0;
 
 	/** Converts a dependency lag without reinterpreting its milliseconds as the current display unit. */
 	public static org.mpxj.Duration toMPXDependencyLag(long lag) {
-		if (Duration.isPercent(lag))
+		if (Duration.isPercent(lag)) {
+			// MSPDI truncates LinkLag to an integer. A stored 0.29f expands to 28.999999...%.
+			// Use a whole percent only if it uniquely reproduces the stored fraction on import.
+			float fraction = Duration.getPercentAsDecimal(lag);
+			double whole = Math.rint(fraction * 100d);
+			if (whole != 0 && whole >= Integer.MIN_VALUE && whole <= Integer.MAX_VALUE
+					&& matchesPercent(whole, fraction)
+					&& !matchesPercent(whole - 1, fraction) && !matchesPercent(whole + 1, fraction)) {
+				return org.mpxj.Duration.getInstance(whole, MpxUtils.toMpxTimeUnit(Duration.getType(lag)));
+			}
 			return toMPXDuration(lag);
+		}
 		boolean elapsed = Duration.isElapsed(lag);
 		org.mpxj.TimeUnit unit = elapsed
 			? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
 		return org.mpxj.Duration.getInstance(Duration.millis(lag) / 60_000.0d, unit);
+	}
+
+	private static boolean matchesPercent(double percent, float fraction) {
+		return Float.compare((float) (percent / 100d), fraction) == 0;
 	}
 
 	/** Converts the engine's millisecond leveling delay to MSPDI minutes. */

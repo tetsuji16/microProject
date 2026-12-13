@@ -390,6 +390,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoManifest.validateArchiveChecksums(manifest, parts.mimetype, parts.meta, parts.settings,
 			parts.ccpmHistory, parts.layout, parts.visibility, parts.draftCcpm, parts.operations,
 			parts.draftOperations, parts.taskIdentities, parts.projectXml, parts.extensions.entries);
+		MpoNativeOrigin.discardStale(parts.extensions.entries, manifest, parts.projectXml);
 		if (parts.operations != null && parts.draftOperations != null)
 			throw new IOException("MPOF contains both current and draft operation logs");
 		byte[] operations = parts.operations == null ? parts.draftOperations : parts.operations;
@@ -420,7 +421,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		parts.extensions.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(parts.layout);
 		return new ExternalMpo(archive.operationLog(), parts.extensions, manifest.documentId(),
 			manifest.projectUniqueId(), archive.taskIdentities(), archive.snapshot(),
-			MpoManifest.readGanttAnnotation(parts.settings));
+			MpoManifest.readGanttAnnotation(parts.settings), MpoNativeOrigin.rawBoundary(parts.projectXml),
+			MpoExternalPredecessors.isStandalone(manifest) ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 	}
 
 	private Project finishArchive(ArchiveParts parts) throws Exception {
@@ -446,15 +448,19 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
-		delegate.setEmbeddedMpoSnapshot();
+		boolean standalone = MpoExternalPredecessors.isStandalone(manifestData);
+		delegate.setEmbeddedMpoSnapshot(standalone);
 		delegate.setLegacyAggregate(parts.legacyAggregate);
 		MpoAggregateAssignments.Data aggregateData = MpoAggregateAssignments.read(parts.extensions.entries.get(MpoAggregateAssignments.ENTRY), projectXml);
 		if (parts.legacyAggregate != null && aggregateData != null) throw new IOException("Conflicting aggregate sources");
 		delegate.setAggregateSidecar(aggregateData);
+		byte[] origin = aggregateData == null && parts.legacyAggregate == null ? extensions.entries.get(MpoNativeOrigin.ENTRY) : null;
+		delegate.setNativeForwardInput(MpoNativeOrigin.activeInput(origin));
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory);
 		if (parts.legacyAggregate != null) projectXml = MpoAggregateAssignments.splitLegacyCalendars(projectXml);
 		project = delegate.loadProject(new ByteArrayInputStream(projectXml));
+		MpoNativeOrigin.restoreDeclaration(project, origin);
 		if (manifestData.documentId() != null) try {
 			project.setDocumentId(manifestData.documentId());
 		} catch (IllegalArgumentException exception) {
@@ -503,6 +509,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
 		}
 		MpoProjectNotes.remember(project, parts.sourcePath, extensions.entries.get(MpoProjectNotes.ENTRY));
+		MpoNativeOrigin.remember(project, parts.sourcePath, origin, parts.projectXml,
+			standalone ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
 		String taskIdentitiesStr = taskIdentities == null ? null : new String(taskIdentities, StandardCharsets.UTF_8);
 		restoreTaskExtensions(project, extensions.entries, taskIdentitiesStr, delegate);
@@ -683,8 +691,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		MpoOperationState operationState = captured.operationState();
 		if (project.findTransientDocumentState(AggregateWitness.class) != null && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Choose a new file for this read-only aggregate project");
+		Long capturedOrigin = captured.header().nativeStart();
+		String links = MpoExternalPredecessors.isStandalone(project) ? MpoExternalPredecessors.signature(captured) : null;
 		MpoMergePreparation merge = target.isFile() && target.length() > 0L
-				? prepareExternalMerge(target, captured, operationState) : null;
+				? prepareExternalMerge(target, captured, operationState, links) : null;
 		MpoCapture output = captured;
 		if (merge != null) {
 			// Apply concurrent operations only to an isolated candidate.  The live
@@ -702,6 +712,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			// Merging may apply operations from a concurrent editor.  Serialize only
 			// after that merge so content.xml and the journal describe the same state.
 			output = captureModel(outputProject, MpoSidecarJson.serializeProject(outputProject));
+			if (links != null && !links.equals(MpoExternalPredecessors.signature(output)))
+				throw new MpoExternalPredecessors.Refusal("Message.saveExternalChanged");
 			operationState.remapTaskIds(MpoSidecarJson.readTaskIdentities(output.entries().get(TASK_IDENTITIES_ENTRY)));
 		}
 		File temporary = createTemporaryFile(target);
@@ -720,6 +732,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				// Validate before replacement; failures must also clean up the stage.
 				verifyMergeApplicability(project, merge.replayOperations(), merge.alreadyAppliedOperationIds());
 			}
+			if (!Objects.equals(capturedOrigin, MpoNativeOrigin.value(project)))
+				throw new IOException("The native project start changed before replacement");
 						protectPublisherOriginal(target.toPath());
 			if (project.findTransientDocumentState(AggregateWitness.class) != null) {
 				Project verified;
@@ -745,6 +759,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
 		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
 		MpoProjectNotes.remember(project, target.toPath(), output.entries().get(MpoProjectNotes.ENTRY));
+		MpoNativeOrigin.remember(project, target.toPath(), output.entries().get(MpoNativeOrigin.ENTRY), output.serialized().xml(), links);
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
 		MpoCapture committedCapture = output;
@@ -961,7 +976,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	protected void verifyMergeApplicability(Project source, java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
 		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
-		Project preflight = copyProjectForTransaction(source, preflightXml.xml(), MpoAggregateAssignments.write(source, preflightXml)).project();
+		Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
+			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml())).project();
 		// Preflight is an internal validation pass.  Keep it independent from
 		// the overridable commit-stage seam so an injected commit failure cannot
 		// accidentally make the archive replacement happen later than intended.
@@ -1062,6 +1078,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		var settings = ccpm == null ? null : ccpm.copy();
 		var progress = project.getProgressLineSettings();
 		var annotation = project.getGanttAnnotationState();
+		byte[] origin = MpoNativeOrigin.encode(project, projectXml);
+		if (origin != null) entries.put(MpoNativeOrigin.ENTRY, origin);
 		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null).getBytes(StandardCharsets.UTF_8);
 		entries.put(SETTINGS_ENTRY, annotation.current() == null ? modelSettings
 			: MpoManifest.settingsXml(settings, baseline, progress, annotation.current()).getBytes(StandardCharsets.UTF_8));
@@ -1106,7 +1124,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
-			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoAggregateAssignments.ENTRY.equals(extension.getKey())) continue;
+			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoAggregateAssignments.ENTRY.equals(extension.getKey())
+					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
@@ -1157,8 +1176,11 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		* their output transaction has completed successfully. */
 		/** The candidate written to an existing file: the document as reopening the capture would show it. */
 		private Project copyOfCapture(MpoCapture captured) throws IOException {
-			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml(), captured.entries().get(MpoAggregateAssignments.ENTRY));
+			byte[] origin = captured.entries().get(MpoNativeOrigin.ENTRY);
+			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml(),
+				captured.entries().get(MpoAggregateAssignments.ENTRY), MpoNativeOrigin.activeInput(origin));
 			Project copy = transaction.project();
+			MpoNativeOrigin.restoreDeclaration(copy, origin);
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			copy.restoreGanttAnnotation(captured.ganttAnnotation().current());
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
@@ -1169,13 +1191,14 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 
 	private record TransactionProject(Project project, MicrosoftImporter importer) {}
 
-	private TransactionProject copyProjectForTransaction(Project source, byte[] xml, byte[] aggregates) throws IOException {
+	private TransactionProject copyProjectForTransaction(Project source, byte[] xml, byte[] aggregates, Long origin) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
-		delegate.setEmbeddedMpoSnapshot();
+		delegate.setEmbeddedMpoSnapshot(MpoExternalPredecessors.isStandalone(source));
 		delegate.setAggregateSidecar(MpoAggregateAssignments.read(aggregates, xml));
 		delegate.setImportTaskWorkSplits(false);
+		delegate.setNativeForwardInput(origin);
 		delegate.setProjectFactory(projectFactory == null ? ProjectFactory.getInstance() : projectFactory);
 		try (InputStream in = new ByteArrayInputStream(xml)) {
 			Project copy = delegate.loadProject(in);
@@ -1234,13 +1257,15 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		return result;
 	}
 
-	private MpoMergePreparation prepareExternalMerge(File target, MpoCapture captured, MpoOperationState local) throws IOException {
+	private MpoMergePreparation prepareExternalMerge(File target, MpoCapture captured, MpoOperationState local, String links) throws IOException {
 		ExternalMpo external = MpoExternalMerge.externalOperations(target);
 		// An explicit Save As over another document replaces it; there is nothing to merge.
 		if (replaceDifferentDocument && !(local.documentId.equals(external.document().documentId())
 				&& local.documentId.equals(external.manifestDocumentId()))) return null;
 		if (!local.documentId.equals(external.document().documentId())) throw new IOException("Cannot merge mpo files with different document IDs");
 		if (!local.documentId.equals(external.manifestDocumentId())) throw new IOException("Cannot merge mpo with mismatched manifest document ID");
+		if (!MpoNativeOrigin.canWriteLinks(project, target.toPath(), links, external.externalLinks()))
+			throw new MpoExternalPredecessors.Refusal("Message.saveExternalChanged");
 		// The numeric Project unique id is an in-memory/importer identifier and is
 		// intentionally not used as a collaboration identity: MSPDI reloads may
 		// allocate a different value for the same document.  The stable mpo
@@ -1263,6 +1288,11 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 							"Concurrent " + conflict.kind() + " operations: " + conflict.operationIds()))
 					.toList();
 			java.util.List<OperationLog.Conflict> allConflicts = new java.util.ArrayList<>(conflicts);
+			byte[] nativeLocal = captured.entries().get(MpoNativeOrigin.ENTRY);
+			byte[] nativeRemote = external.extensions().entries.get(MpoNativeOrigin.ENTRY);
+			if (!MpoNativeOrigin.canWrite(project, target.toPath(), nativeLocal, nativeRemote, external.rawBoundary()))
+				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + MpoNativeOrigin.ENTRY,
+					"native project origin", java.util.List.of()));
 			MpoExtensions baselineExtensions = project.findTransientDocumentState(MpoExtensions.class);
 			for (String key : ACTIVE_SIDECAR_BASELINES) {
 				byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
@@ -1394,7 +1424,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		return TimeUtil.addTimeZoneOffset(TimeUtil.removeTimeZoneOffset(wallTime)) == wallTime;
 	}
 
-	private static boolean isOrdinaryLead(Project copy, Task task, long input) {
+	static boolean isOrdinaryLead(Project copy, Task task, long input) {
 		var links = task.getPredecessorList();
 		if (links.size() != 1 || !(links.iterator().next() instanceof Dependency link)
 				|| link.getSuccessor() != task || !(link.getPredecessor() instanceof Task from)
@@ -1419,7 +1449,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
 				// The destination retains its own report presets. The conflict
 				// copy must describe the captured local project, not revive the remote slot.
-				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())) continue;
+				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 			}
 		}

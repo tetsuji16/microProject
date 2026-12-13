@@ -51,6 +51,195 @@ import com.microproject.view.configuration.SpreadSheetCategories;
 
 class TaskTableDependencyCellEditorTest {
 	@Test
+	void anIndependentSummaryIsALegalPeerButItsOwnChildCannotLinkToIt() throws Exception {
+		edt(() -> {
+			for (boolean predecessors : new boolean[] { true, false }) try (Fixture f = new Fixture()) {
+				var outline = f.project.getTaskModel();
+				outline.indent(List.of(outline.search(f.b)), 1, NodeModel.NORMAL);
+				f.cache.update();
+				assertTrue(f.a.isWbsParent());
+				assertSame(f.a, f.b.getWbsParentTask());
+				if (!predecessors)
+					assertTrue(f.sheet.insertColumn(f.sheet.getFieldArray().size(), Configuration.getFieldFromId("Field.successors")));
+				String field = predecessors ? "Field.predecessors" : "Field.successors";
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				f.type(f.b, field, Long.toString(f.a.getId()));
+				assertInstanceOf(FieldParseException.class, f.sheet.getLastException());
+				assertFalse(f.undo.canUndo());
+				assertEquals(revision, f.project.getMutationState().revision());
+				f.type(f.c, field, Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				Task from = predecessors ? f.a : f.c, to = predecessors ? f.c : f.a;
+				var edge = from.getSuccessorList().findRight(to);
+				assertNotNull(edge);
+				assertSame(edge, to.getPredecessorList().findLeft(from));
+				f.undo.undo();
+				assertNull(from.getSuccessorList().findRight(to));
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertSame(edge, to.getPredecessorList().findLeft(from));
+			}
+		});
+	}
+
+	@Test
+	void undoRestoresEncounterOrderOnBothSidesOfAReverseOrderedLink() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				var service = DependencyService.getInstance();
+				var removed = service.newDependency(f.c, f.b, Kind.SS, 0L, f);
+				var kept = service.newDependency(f.a, f.b, Kind.FS, 0L, f);
+				var other = service.newDependency(f.c, f.a, Kind.FS, 0L, f);
+				assertEquals(List.of(removed, kept), f.b.getPredecessorList().stream().toList());
+				assertEquals(List.of(removed, other), f.c.getSuccessorList().stream().toList());
+				f.undo.clear();
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				assertNull(f.c.getSuccessorList().findRight(f.b));
+				f.undo.undo();
+				assertEquals(List.of(removed, kept), f.b.getPredecessorList().stream().toList());
+				assertEquals(List.of(removed, other), f.c.getSuccessorList().stream().toList());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertNull(f.c.getSuccessorList().findRight(f.b));
+				assertSame(other, f.c.getSuccessorList().findRight(f.a));
+				assertFalse(f.undo.canRedo());
+			}
+		});
+	}
+
+	@Test
+	void typedStepStaysSeparateFromAdjacentCompoundsAndRejectsANestedCell() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				var counter = new java.util.concurrent.atomic.AtomicInteger();
+				class OtherEdit extends javax.swing.undo.AbstractUndoableEdit {
+					@Override public void undo() { super.undo(); counter.decrementAndGet(); }
+					@Override public void redo() { super.redo(); counter.incrementAndGet(); }
+				}
+				for (int side = 0; side < 2; side++) {
+					f.undo.beginUpdate();
+					try {
+						for (int i = 0; i < 2; i++) {
+							f.undo.getEditSupport().postEdit(new OtherEdit());
+							counter.incrementAndGet();
+						}
+						if (side == 0) {
+							var dirty = f.project.captureDirtyState();
+							long revision = f.project.getMutationState().revision();
+							f.type(f.b, "Field.predecessors", Long.toString(f.c.getId()));
+							assertNull(f.c.getSuccessorList().findRight(f.b));
+							assertEquals(revision, f.project.getMutationState().revision());
+							assertEquals(dirty, f.project.captureDirtyState());
+						}
+					} finally { f.undo.endUpdate(); }
+					if (side == 0) {
+						f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+						assertNotNull(f.edge());
+					}
+				}
+				assertEquals(3, f.undo.getUndoNames(5).size());
+				var edge = f.edge();
+				f.undo.undo();
+				assertEquals(2, counter.get());
+				assertSame(edge, f.edge());
+				f.undo.undo();
+				assertEquals(2, counter.get());
+				assertNull(f.edge());
+				f.undo.undo();
+				assertEquals(0, counter.get());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertEquals(2, counter.get());
+				assertNull(f.edge());
+				f.undo.redo();
+				assertSame(edge, f.edge());
+				assertEquals(2, counter.get());
+				f.undo.redo();
+				assertEquals(4, counter.get());
+				assertSame(edge, f.edge());
+				assertFalse(f.undo.canRedo());
+			}
+		});
+	}
+
+	@Test
+	void addingALinkKeepsUneditedDayLagOnBothSidesOfTheFridayBoundary() throws Exception {
+		edt(() -> {
+			for (boolean predecessors : new boolean[] { true, false }) try (Fixture f = new Fixture()) {
+				if (!predecessors)
+					assertTrue(f.sheet.insertColumn(f.sheet.getFieldArray().size(), Configuration.getFieldFromId("Field.successors")));
+				f.project.setDurationDefaults(DurationDefaults.PRODUCT_DEFAULTS);
+				f.project.setStartDate(java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli());
+				f.a.setDuration(40L * 3_600_000L);
+				f.b.setDuration(435L * 60_000L);
+				long exact = Duration.getInstance(0.09375, TimeUnit.DAYS, f.project.getDurationDefaults());
+				var original = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, exact, f);
+				f.project.recalculate();
+				assertEquals(2_700_000L, Duration.millis(exact));
+				long finish = java.time.Instant.parse("2026-10-26T17:00:00Z").toEpochMilli();
+				assertEquals(finish, f.b.getEnd());
+				f.undo.clear();
+				Task owner = predecessors ? f.b : f.a;
+				String field = predecessors ? "Field.predecessors" : "Field.successors";
+				JTextField cell = f.open(owner, field);
+				String rendered = cell.getText();
+				Dependency rounded = (Dependency)owner.previewTaskTableDependencyList(rendered, predecessors).getFirst();
+				assertTrue(Duration.millis(rounded.getLag()) > Duration.millis(exact));
+				cell.getDocument().insertString(rendered.length(), ";" + f.c.getId(), null);
+				f.sheet.getCellEditor().stopCellEditing();
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				for (int step = 0; step < 3; step++) {
+					if (step == 1) f.undo.undo();
+					if (step == 2) f.undo.redo();
+					f.project.recalculate();
+					assertSame(original, f.edge());
+					assertEquals(exact, original.getLag());
+					assertEquals(finish, f.b.getEnd());
+					assertEquals(step != 1, f.undo.canUndo());
+					assertEquals(step == 1, f.undo.canRedo());
+					assertEquals(step != 1, (predecessors ? f.c.getSuccessorList().findRight(f.b)
+						: f.c.getPredecessorList().findLeft(f.a)) != null);
+				}
+			}
+		});
+	}
+
+	@Test
+	void mixedCellChangeAndDeletionUseOneStepAndPreserveTheUneditedSuffix() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				long exact = Duration.getInstance(1.23456, TimeUnit.HOURS, f.project.getDurationDefaults());
+				var first = DependencyService.getInstance().newDependency(f.a, f.b, Kind.FS, exact, f);
+				String rendered = f.b.getPredecessors();
+				var second = DependencyService.getInstance().newDependency(f.c, f.b, Kind.FF, exact, f);
+				f.undo.clear();
+				long rev = f.project.getMutationState().revision();
+				f.type(f.b, "Field.predecessors", rendered.replace("FS", "SS"));
+				assertNull(f.sheet.getLastException());
+				assertEquals(rev + 1, f.project.getMutationState().revision());
+				assertEquals(Kind.SS, first.getDependencyKind());
+				assertEquals(exact, first.getLag());
+				assertNull(f.c.getSuccessorList().findRight(f.b));
+				f.undo.undo();
+				assertSame(first, f.edge());
+				assertEquals(Kind.FS, first.getDependencyKind());
+				assertEquals(exact, first.getLag());
+				assertSame(second, f.c.getSuccessorList().findRight(f.b));
+				assertEquals(exact, second.getLag());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertEquals(Kind.SS, first.getDependencyKind());
+				assertEquals(exact, first.getLag());
+				assertNull(f.c.getSuccessorList().findRight(f.b));
+				assertFalse(f.undo.canRedo());
+			}
+		});
+	}
+
+	@Test
 	void predecessorAliasIsANoopWithTheSameDirectedEdgeAndNoUndo() throws Exception {
 		edt(() -> {
 			try (Fixture f = new Fixture()) {
@@ -507,6 +696,168 @@ class TaskTableDependencyCellEditorTest {
 		});
 	}
 
+	@Test
+	void currentMpoKeepsTheRepresentableLagAfterOrdinaryPredecessorCellEdits() throws Exception {
+		var initial = new AtomicReference<byte[]>();
+		edt(() -> {
+			try (Fixture original = new Fixture()) {
+				original.project.setDurationDefaults(DurationDefaults.PRODUCT_DEFAULTS);
+				original.project.setStartDate(java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli());
+				original.a.setName("C7 predecessor A");
+				original.b.setName("C7 successor B");
+				original.c.setName("C7 predecessor C");
+				original.a.setDuration(40L * 3_600_000L);
+				original.b.setDuration(405L * 60_000L);
+				original.c.setDuration(8L * 3_600_000L);
+				long originLag = Duration.getInstance(75D / 480D, TimeUnit.DAYS, original.project.getDurationDefaults());
+				DependencyService.getInstance().newDependency(original.a, original.b, Kind.FS, originLag, original);
+				original.project.recalculate();
+				initial.set(writeCurrentMpo(original.project));
+			}
+		});
+		Project opened = openThroughLocalMpoJob(initial.get());
+		edt(() -> {
+			try (Fixture f = new Fixture(opened)) {
+				assertTrue(f.project.isLocal());
+				assertTrue(f.project.isMaster());
+				assertNotNull(TaskCommandGateway.captureDependencyCellEdit(
+					f.model, f.row(f.b), f.column("Field.predecessors")), "the normal Open job must admit the ordinary local cell");
+				var retained = f.edge();
+				assertNotNull(retained);
+				long lag = retained.getLag();
+				assertEquals(4_500_000L, Duration.millis(lag));
+				long originalFinish = f.b.getEnd();
+				long originalStart = f.b.getStart();
+				assertEquals(java.time.Instant.parse("2026-10-26T17:00:00Z").toEpochMilli(), originalFinish);
+				assertEquals(java.time.Instant.parse("2026-10-26T09:15:00Z").toEpochMilli(), originalStart);
+				f.undo.clear();
+				f.open(f.b, "Field.predecessors");
+				assertTrue(f.sheet.getCellEditor().stopCellEditing());
+				assertNull(f.sheet.getLastException());
+				assertEquals(lag, retained.getLag());
+				assertFalse(f.undo.canUndo());
+
+				String unchanged = f.b.getPredecessors();
+				// Do not silently coalesce two spellings of the same endpoint.
+				long revision = f.project.getMutationState().revision();
+				f.type(f.b, "Field.predecessors", unchanged + ";" + f.a.getId());
+				assertInstanceOf(FieldParseException.class, f.sheet.getLastException());
+				assertSame(retained, f.edge());
+				assertEquals(lag, retained.getLag());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+
+				var editor = f.open(f.b, "Field.predecessors");
+				assertEquals(unchanged, editor.getText());
+				var rounded = (Dependency) f.b.previewTaskTableDependencyList(unchanged, true).getFirst();
+				assertEquals(4_500_000L, Duration.millis(lag));
+				assertEquals(4_492_800L, Duration.millis(rounded.getLag()), "the displayed value alone loses 7.2 seconds");
+				editor.getDocument().insertString(unchanged.length(), ";" + f.c.getId(), null);
+				assertTrue(f.sheet.getCellEditor().stopCellEditing());
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertSame(retained, f.edge());
+				assertEquals(lag, retained.getLag());
+				assertMpoPredecessors(f.project, true, 4_500_000L, originalStart, originalFinish);
+
+				f.undo.undo();
+				assertNull(f.b.getPredecessorList().findLeft(f.c));
+				assertEquals(lag, retained.getLag());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertNotNull(f.b.getPredecessorList().findLeft(f.c));
+				assertEquals(lag, retained.getLag());
+				assertFalse(f.undo.canRedo());
+
+				f.type(f.b, "Field.predecessors", unchanged);
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertSame(retained, f.edge());
+				assertEquals(lag, retained.getLag(), "deleting the other link must not reparse the retained lag");
+				assertNull(f.b.getPredecessorList().findLeft(f.c));
+				assertMpoPredecessors(f.project, false, 4_500_000L, originalStart, originalFinish);
+				f.undo.undo();
+				assertNotNull(f.b.getPredecessorList().findLeft(f.c));
+				assertEquals(lag, retained.getLag());
+
+				// An explicitly different lag must be honored while the second link is deleted.
+				f.type(f.b, "Field.predecessors", f.a.getId() + "FS+0.25d");
+				assertNull(f.sheet.getLastException());
+				assertEquals(TaskCommandResult.Status.CHANGED, f.outcome.get());
+				assertSame(retained, f.edge());
+				assertEquals(7_200_000L, Duration.millis(retained.getLag()));
+				assertNull(f.b.getPredecessorList().findLeft(f.c));
+				f.project.recalculate();
+				long changedStart = f.b.getStart();
+				long changedFinish = f.b.getEnd();
+				assertTrue(changedFinish > originalFinish);
+				assertMpoPredecessors(f.project, false, 7_200_000L, changedStart, changedFinish);
+
+				f.undo.undo();
+				assertEquals(lag, retained.getLag());
+				assertNotNull(f.b.getPredecessorList().findLeft(f.c));
+				assertMpoPredecessors(f.project, true, 4_500_000L, originalStart, originalFinish);
+				f.undo.redo();
+				assertEquals(7_200_000L, Duration.millis(retained.getLag()));
+				assertNull(f.b.getPredecessorList().findLeft(f.c));
+				assertMpoPredecessors(f.project, false, 7_200_000L, changedStart, changedFinish);
+			}
+		});
+	}
+
+	private static void assertMpoPredecessors(Project project, boolean hasC, long lag, long start, long finish)
+			throws Exception {
+		Project reopened = roundTripCurrentMpo(project);
+		try {
+			Task a = c7Task(reopened, "C7 predecessor A");
+			Task b = c7Task(reopened, "C7 successor B");
+			Task c = c7Task(reopened, "C7 predecessor C");
+			for (boolean recalculate : new boolean[] { false, true }) {
+				if (recalculate) reopened.recalculate();
+				var retained = (Dependency) b.getPredecessorList().findLeft(a);
+				assertNotNull(retained);
+				assertSame(retained, a.getSuccessorList().findRight(b));
+				assertEquals(Kind.FS, retained.getDependencyKind());
+				assertEquals(lag, Duration.millis(retained.getLag()), "assert an exactly representable native lag; do not test #2114");
+				assertEquals(hasC, b.getPredecessorList().findLeft(c) != null);
+				assertEquals(hasC ? 2 : 1, b.getPredecessorList().size());
+				assertEquals(start, b.getStart());
+				assertEquals(finish, b.getEnd());
+			}
+		} finally {
+			reopened.dispose();
+		}
+	}
+
+	private static byte[] writeCurrentMpo(Project project) throws Exception {
+		var bytes = new java.io.ByteArrayOutputStream();
+		assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, bytes));
+		return bytes.toByteArray();
+	}
+
+	private static Project openThroughLocalMpoJob(byte[] bytes) throws Exception {
+		var options = new com.microproject.session.LoadOptions();
+		options.setLocal(true);
+		options.setFileName("isolated-c7-round-trip.mpo");
+		options.setFileInputStream(new java.io.ByteArrayInputStream(bytes));
+		var local = new com.microproject.session.LocalSession();
+		local.setJobQueue(new com.microproject.job.JobQueue("c7-local-mpo-open", false));
+		var job = local.getLoadProjectJob(options);
+		job.addSync();
+		job.execute();
+		return assertInstanceOf(Project.class, job.waitResult());
+	}
+
+	private static Project roundTripCurrentMpo(Project project) throws Exception {
+		var importer = new com.microproject.exchange.MpoFileImporter();
+		importer.setProjectFactory(com.microproject.model.task.ProjectFactory.getInstance());
+		return importer.loadProject(new java.io.ByteArrayInputStream(writeCurrentMpo(project)));
+	}
+
+	private static NormalTask c7Task(Project project, String name) {
+		return (NormalTask) project.getTaskList().stream().filter(task -> name.equals(task.getName())).findFirst().orElseThrow();
+	}
+
 	private static void edt(Checked action) throws Exception {
 		var failure = new AtomicReference<Exception>();
 		SwingUtilities.invokeAndWait(() -> {
@@ -529,7 +880,7 @@ class TaskTableDependencyCellEditorTest {
 	}
 
 	private static final class Fixture implements AutoCloseable {
-		final DataFactoryUndoController undo = new DataFactoryUndoController();
+		final DataFactoryUndoController undo;
 		final Project project;
 		final NormalTask a, b, c;
 		final NodeModelCache cache;
@@ -537,15 +888,26 @@ class TaskTableDependencyCellEditorTest {
 		final SpreadSheetModel model;
 		final AtomicReference<TaskCommandResult.Status> outcome = new AtomicReference<>();
 
-		Fixture() {
-			ResourcePool pool = ResourcePool.createRourcePool("direct dependency editor", undo);
-			pool.setLocal(true);
-			project = Project.createProject(pool, undo);
-			project.initialize(false, false);
-			project.setDurationDefaults(new DurationDefaults(360, 1800, 20, TimeUnit.HOURS, TimeUnit.HOURS));
-			a = project.createScriptedTask();
-			b = project.createScriptedTask();
-			c = project.createScriptedTask();
+		Fixture() { this(null); }
+
+		Fixture(Project reopened) {
+			if (reopened == null) {
+				undo = new DataFactoryUndoController();
+				ResourcePool pool = ResourcePool.createRourcePool("direct dependency editor", undo);
+				pool.setLocal(true);
+				project = Project.createProject(pool, undo);
+				project.initialize(false, false);
+				project.setDurationDefaults(new DurationDefaults(360, 1800, 20, TimeUnit.HOURS, TimeUnit.HOURS));
+				a = project.createScriptedTask();
+				b = project.createScriptedTask();
+				c = project.createScriptedTask();
+			} else {
+				project = reopened;
+				undo = project.getUndoController();
+				a = c7Task(project, "C7 predecessor A");
+				b = c7Task(project, "C7 successor B");
+				c = c7Task(project, "C7 predecessor C");
+			}
 			cache = NodeModelCacheFactory.getInstance().createFilteredCache(
 				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "task-field-edit", null);
 			cache.update();

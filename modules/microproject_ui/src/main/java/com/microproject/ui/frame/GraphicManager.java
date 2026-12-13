@@ -174,6 +174,7 @@ import com.microproject.ui.frame.workspace.NamedFrameListener;
 import com.microproject.ui.theme.LafManager;
 import com.microproject.ui.theme.LafManagerImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -1481,12 +1482,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (project != null) addProjectFrame(project);
 	}
 
+	private static boolean refuseExternalAttachment(Project project) {
+		if (!com.microproject.exchange.MpoExternalPredecessors.preventsAttachment(project)) return false;
+		Alert.warn(Messages.getString("Message.externalAttachment"));
+		return true;
+	}
+
 	private boolean doingOpenDialog = false;
 	private void doInsertProjectDialog() {
 		if (doingOpenDialog) return;
 		DocumentFrame frame = getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
-		if (project == null) return;
+		if (project == null || refuseExternalAttachment(project)) return;
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
@@ -1539,8 +1546,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void insertSubproject(final Project project, final long subprojectUniqueId, final boolean undo,
 			boolean readOnly, String linkedFileName) {
-		addHistory("insertSubproject", new Object[]{project.getName(),project.getUniqueId(),subprojectUniqueId});
+		if (refuseExternalAttachment(project)) return;
 		Project openedAlready = ProjectFactory.getInstance().findFromId(subprojectUniqueId);
+		if (openedAlready != null && (linkedFileName == null || linkedFileName.isBlank()
+				|| openedAlready.getOpenedFileIdentity() != null
+					&& openedAlready.getOpenedFileIdentity().equals(OpenProjectFileIdentity.capture(linkedFileName)))
+				&& refuseExternalAttachment(openedAlready)) return;
+		addHistory("insertSubproject", new Object[]{project.getName(),project.getUniqueId(),subprojectUniqueId});
 
 		if (!project.getSubprojectHandler().canInsertProject(subprojectUniqueId)) {
 			Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject")); //$NON-NLS-1$
@@ -2905,9 +2917,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 
-	public void doUndoRedo(boolean isUndo){
-		DocumentFrame frame=getCurrentFrame();
-		UndoController undoController=getUndoController();
+	public void doUndoRedo(boolean isUndo) {
+		replayHistoryStep(getCurrentFrame(), isUndo);
+	}
+
+	private boolean replayHistoryStep(DocumentFrame frame, boolean isUndo) {
+		if (frame == null || frame != getCurrentFrame()) return false;
+		UndoController undoController = frame.getUndoController();
 		Object[] args=null;
 		if (undoController!=null){
 			if (isUndo){
@@ -2920,8 +2936,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		if (args==null) args=new Object[]{isUndo};
 		addHistory("doUndoRedo",args);
-		frame.doUndoRedo(isUndo);
-
+		return DependencyHistoryFeedback.replay(undoController, isUndo, () -> frame.doUndoRedo(isUndo),
+			frame.statusBar.historyFeedbackLabel()) != DependencyHistoryFeedback.Result.REFUSED;
 	}
 
 //	public class EnterpriseResourcesAction extends MenuActionsMap.DocumentMenuAction {
@@ -3350,16 +3366,20 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				setMeAsLastGraphicManager();
 				if (!beforeChooserRoute(actionId)) return;
 				PertView view = getActiveNetworkView();
-				if (view == null || GraphicsEnvironment.isHeadless()) return;
+				if (view == null) return;
 				NetworkCalendarFormatDialogs.OptionPanel panel = panelFactory.apply(view);
-				int answer = PopupDialogSupport.showConfirmDialog(getFrame(), panel, formatText(titleKey),
-					JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-				if (answer != JOptionPane.OK_OPTION) return;
+				if (!confirmNetworkFormatOptions(panel, titleKey)) return;
 				panel.apply();
 				afterApply.accept(view);
 				syncGanttViewRibbonState();
 			}
 		};
+	}
+
+	/** Presentation boundary; only an explicit OK applies the live panel. */
+	boolean confirmNetworkFormatOptions(NetworkCalendarFormatDialogs.OptionPanel panel, String titleKey) {
+		return !GraphicsEnvironment.isHeadless() && PopupDialogSupport.showConfirmDialog(getFrame(), panel, formatText(titleKey),
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) == JOptionPane.OK_OPTION;
 	}
 
 	/** A command or toggle of the Calendar Format tab, acting on the active Calendar view. */
@@ -3418,7 +3438,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			view -> NetworkCalendarFormatDialogs.networkLayout(new NetworkCalendarFormatDialogs.NetworkLayoutChoice(
 				view.getDisplayOptions().isStraightLinks(), view.getDisplayOptions().getBoxSpacing(), view.isSummaryTasksVisible()), text,
 				choice -> view.applyLayoutChoice(choice.straight(), choice.spacing(), choice.summaryTasks())),
-			PertView::layoutNow));
+			PertView::refreshLayout));
 		actionsMap.addHandler(ACTION_CALENDAR_TEXT_STYLES, calendarDialog(ACTION_CALENDAR_TEXT_STYLES, "RibbonCalendarTextStyles.text",
 			settings -> NetworkCalendarFormatDialogs.calendarTextStyles(settings, text)));
 		actionsMap.addHandler(ACTION_CALENDAR_BAR_STYLES, calendarDialog(ACTION_CALENDAR_BAR_STYLES, "RibbonCalendarBarStyles.text",
@@ -4609,8 +4629,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (index < 0 || (!undo && !RIBBON_REDO_ID.equals(commandId)))
 				return;
 			setMeAsLastGraphicManager();
+			DocumentFrame owner = getCurrentFrame();
 			for (int step = 0; step <= index; step++)
-				doUndoRedo(undo);
+				if (!replayHistoryStep(owner, undo)) break;
 		}
 
 		private TransformComboBoxModel model(String commandId) {
@@ -5190,6 +5211,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive() || !isDocumentWritable()) return;
 			Project sharer = getCurrentFrame().getProject();
+			if (refuseExternalAttachment(sharer)) return;
 			List<Project> candidates = getOpenProjects().stream()
 				.filter(project -> project != sharer && project.getFileName() != null && !project.getFileName().isBlank())
 				.toList();
@@ -5211,7 +5233,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				Messages.getString("SharedResourcePool.title"), JOptionPane.PLAIN_MESSAGE, null,
 				new String[] { Messages.getString("SharedResourcePool.poolPrecedence"), Messages.getString("SharedResourcePool.sharerPrecedence") },
 				Messages.getString("SharedResourcePool.poolPrecedence"));
-			if (policy == null) return;
+			if (policy == null || refuseExternalAttachment(sharer)) return;
 			SharedResourcePoolService.ConflictPolicy conflictPolicy = Messages.getString("SharedResourcePool.sharerPrecedence").equals(policy)
 				? SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE;
 			SharedResourcePoolService.getInstance().share(sharer, poolProject, conflictPolicy);
@@ -5323,6 +5345,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject"));
 				continue;
 			}
+			DocumentFrame selected = findFrameForProjectFile(fileName);
+			if (selected != null && refuseExternalAttachment(selected.getProject())) continue;
 			long id = session.registerProjectFile(fileName);
 			if (id <= 0L) {
 				Alert.error(Messages.getString("Error.projectDoesNotExist"));

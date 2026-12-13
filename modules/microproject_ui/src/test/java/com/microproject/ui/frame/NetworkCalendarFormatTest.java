@@ -10,11 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.ActionEvent;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JSpinner;
+
 import org.junit.jupiter.api.Test;
 
 import com.microproject.ui.dialog.CalendarViewDialogBox;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.views.PertView;
+import com.microproject.view.network.PertManualPositions;
 
 /** The Network Diagram and Calendar Format tabs act on their own views and not on the Gantt. */
 class NetworkCalendarFormatTest {
@@ -33,6 +40,56 @@ class NetworkCalendarFormatTest {
 				view.setSummaryTasksVisible(true);
 				assertTrue(view.isSummaryTasksVisible());
 				view.layoutNow();
+			});
+		}
+	}
+
+	@Test
+	void layoutOptionsKeepManualPositionsUntilTheExplicitLayoutNowCommand() throws Exception {
+		AtomicInteger prompts = new AtomicInteger();
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture(host -> new GraphicManager(host) {
+			@Override boolean confirmNetworkFormatOptions(NetworkCalendarFormatDialogs.OptionPanel panel, String titleKey) {
+				JSpinner spinner = Arrays.stream(panel.getComponents()).filter(JSpinner.class::isInstance)
+					.map(JSpinner.class::cast).findFirst().orElseThrow();
+				spinner.setValue(40);
+				return prompts.incrementAndGet() == 2; // cancel first, then accept the same change
+			}
+		}, "First", "Second")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var options = fx.manager.getAction(MenuActionConstants.ACTION_NETWORK_LAYOUT_OPTIONS);
+				var now = fx.manager.getAction(MenuActionConstants.ACTION_NETWORK_LAYOUT_NOW);
+				var event = new ActionEvent(fx.manager, ActionEvent.ACTION_PERFORMED, "layout");
+				options.actionPerformed(event); // inactive when the Gantt is showing
+				assertEquals(0, prompts.get());
+				assertTrue(fx.frame.activateView(MenuActionConstants.ACTION_NETWORK));
+				PertView view = fx.manager.getActiveNetworkView();
+				var positions = fx.project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
+				positions.putPosition(fx.task(0).getUniqueId(), new PertManualPositions.Position(210, 190));
+				positions.putPosition(fx.task(1).getUniqueId(), new PertManualPositions.Position(450, 275));
+				var placed = Map.copyOf(positions.getPositions());
+				assertEquals(2, placed.size());
+				int oldSpacing = view.getDisplayOptions().getBoxSpacing();
+				fx.undo.clear();
+				fx.project.markSaved();
+
+				options.actionPerformed(event);
+				assertEquals(oldSpacing, view.getDisplayOptions().getBoxSpacing(), "cancel discards the pending edit");
+				assertEquals(placed, positions.getPositions());
+				options.actionPerformed(event);
+				assertEquals(2, prompts.get());
+				assertEquals(40, view.getDisplayOptions().getBoxSpacing());
+				assertEquals(placed, positions.getPositions(), "accepting spacing must not throw away manual positions");
+				assertFalse(fx.undo.canUndo(), "display preferences must not insert a position reset in history");
+				assertFalse(fx.project.needsSaving());
+
+				now.actionPerformed(event);
+				assertTrue(positions.isEmpty());
+				assertTrue(fx.undo.canUndo());
+				fx.undo.undo();
+				assertEquals(placed, positions.getPositions());
+				assertFalse(fx.undo.canUndo(), "explicit reset is exactly one edit");
+				fx.undo.redo();
+				assertTrue(positions.isEmpty());
 			});
 		}
 	}
