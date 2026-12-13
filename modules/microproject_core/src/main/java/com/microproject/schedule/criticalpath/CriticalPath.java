@@ -134,7 +134,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 			finishSentinel.setWindowLateFinish(0); //no end constraint
 		} else {
 			startSentinel.setWindowEarlyStart(0); // no start constraint
-			finishSentinel.setWindowLateFinish(project.getEnd());
+			// The backward finish constraint was set on the sentinel by the direction change or explicit edit.
 		}
 		predecessorTaskList.getList().add(0,new PredecessorTaskList.TaskReference(startSentinel));
 		predecessorTaskList.getList().add(new PredecessorTaskList.TaskReference(finishSentinel));
@@ -752,6 +752,10 @@ public class CriticalPath implements SchedulingAlgorithm {
 		startSentinel.setScheduleConstraint(ConstraintType.Kind.SNET, date);
 		markBoundsAsDirty();
 		}
+	@Override
+	public synchronized long getEndConstraint() {
+		return finishSentinel == null ? 0L : finishSentinel.getConstraintDate();
+	}
 	public synchronized void setEndConstraint(long date) {
 		finishSentinel.setScheduleConstraint(ConstraintType.Kind.FNLT, date);
 		markBoundsAsDirty();
