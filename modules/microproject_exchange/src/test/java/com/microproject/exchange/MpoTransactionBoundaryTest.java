@@ -616,6 +616,336 @@ class MpoTransactionBoundaryTest {
 		}
 	}
 
+	private static final long ONE_HOUR = com.microproject.datatype.Duration.getInstance(
+		60D, com.microproject.datatype.TimeUnit.MINUTES);
+
+	private static Project scalarProject() {
+		var history = new com.microproject.undo.DataFactoryUndoController();
+		var project = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("local", history), history);
+		project.initialize(false, false);
+		project.setName("Task scalars");
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setUniqueId(11);
+		task.setName("Service");
+		task.setDuration(3_600_000L);
+		project.recalculate();
+		project.setDirty(true);
+		return project;
+	}
+
+	private static MpoFileImporter exportScalars(Project project, Path file) throws Exception {
+		var writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(file.toString());
+		writer.exportFile();
+		return writer;
+	}
+
+	private static Number scalar(Project project, String field) {
+		var task = (NormalTask) project.findByUniqueId(11);
+		return switch (field) {
+			case "priority" -> Integer.valueOf(task.getPriority());
+			case "number" -> Double.valueOf(task.getCustomNumber(0));
+			default -> Long.valueOf(task.getCustomDuration(0));
+		};
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({
+		"priority,false", "priority,true", "number,false", "number,true", "duration,false", "duration,true"
+	})
+	void committedTaskEditsCannotBeAcknowledgedAgainstAnEarlierFile(String field, boolean preliminary,
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Project p = scalarProject();
+		var task = (NormalTask) p.findByUniqueId(11);
+		Path file = directory.resolve("ordinary.mpo");
+		var old = scalar(p, field);
+		var writer = exportScalars(p, file);
+		byte[] bytes = Files.readAllBytes(file);
+		var modified = Files.getLastModifiedTime(file);
+		if (preliminary) assertTrue(writer.confirmSavedState());
+		switch (field) {
+			case "priority" -> task.setPriority(901);
+			case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
+			case "duration" -> task.setCustomDuration(0, ONE_HOUR);
+		}
+		var edited = scalar(p, field);
+		assertNotEquals(old, edited);
+		p.setDirty(true);
+		var history = p.getUndoController().getUndoNames(30);
+		if (!preliminary) assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(p));
+		assertTrue(p.needsSaving());
+		assertEquals(edited, scalar(p, field));
+		assertEquals(history, p.getUndoController().getUndoNames(30));
+		assertArrayEquals(bytes, Files.readAllBytes(file));
+		assertEquals(modified, Files.getLastModifiedTime(file));
+		assertEquals(old, scalar(readProject(bytes), field));
+		var retry = exportScalars(p, file);
+		assertTrue(retry.confirmSavedState());
+		assertTrue(retry.markSavedAfterConfirmation(p));
+		assertFalse(p.needsSaving());
+		assertEquals(edited, scalar(readProject(Files.readAllBytes(file)), field));
+	}
+
+	@Test
+	void rawScalarsDistinguishRoundedValuesButAcceptExactReversals(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var task = (NormalTask) p.findByUniqueId(11);
+		task.setCustomNumber(0, 0.124);
+		var writer = exportScalars(p, dir.resolve("a.mpo"));
+		assertTrue(writer.confirmSavedState());
+		task.setCustomNumber(0, 0.125); // Both project to the same MSPDI number.
+		assertFalse(writer.confirmSavedState());
+		task.setCustomNumber(0, 0.124);
+		task.setCustomNumber(19, -0.0D);
+		assertFalse(writer.confirmSavedState());
+		task.setCustomNumber(19, 0.0D);
+		task.getCustomFields().setCustomDuration(9, ONE_HOUR);
+		assertFalse(writer.confirmSavedState());
+		task.setCustomDuration(9, 0L);
+		task.setPriority(901);
+		task.setPriority(500);
+		p.setDirty(true);
+		assertTrue(writer.markSavedAfterConfirmation(p));
+		assertTrue(writer.confirmSavedState());
+		task.setPriority(901);
+		var newer = exportScalars(p, dir.resolve("b.mpo"));
+		assertTrue(newer.confirmSavedState());
+		task.setPriority(500);
+		p.setDirty(true);
+		assertFalse(writer.markSavedAfterConfirmation(p), "a superseded receipt must not clear a new edit");
+		assertFalse(newer.markSavedAfterConfirmation(p));
+		assertTrue(p.needsSaving());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false,true", "true,true", "true,false"})
+	void previousReceiptCannotCleanDuringReplacement(boolean preliminary, boolean replace,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project p = scalarProject();
+		Task task = p.findByUniqueId(11);
+		Path file = dir.resolve("reserved.mpo");
+		var previous = exportScalars(p, file);
+		byte[] original = Files.readAllBytes(file);
+		if (preliminary) assertTrue(previous.confirmSavedState());
+		task.setPriority(901);
+		p.setDirty(true);
+		var entered = new AtomicBoolean();
+		var confirmed = new AtomicBoolean();
+		var accepted = new AtomicBoolean();
+		var next = new MpoFileImporter() {
+			@Override protected void moveTemporary(Path from, Path to) throws IOException {
+				if (replace) super.moveTemporary(from, to);
+				entered.set(true);
+				// Run the user edit and an older callback on the EDT, outside the writer.
+				var callback = new java.util.concurrent.FutureTask<Void>(() -> {
+					task.setPriority(500);
+					p.setDirty(true);
+					confirmed.set(previous.confirmSavedState());
+					accepted.set(previous.markSavedAfterConfirmation(p));
+					return null;
+				});
+				javax.swing.SwingUtilities.invokeLater(callback);
+				try {
+					callback.get(10, java.util.concurrent.TimeUnit.SECONDS);
+				} catch (Exception e) {
+					throw new AssertionError("replacement must not hold the mutation coordinator", e);
+				}
+				if (!replace) throw new IOException("failed replacement");
+			}
+		};
+		next.setProject(p);
+		next.setFileName(file.toString());
+		if (replace) assertThrows(MpoPartialApplyException.class, next::exportFile);
+		else assertEquals("failed replacement", assertThrows(IOException.class, next::exportFile).getMessage());
+		assertTrue(entered.get());
+		assertFalse(confirmed.get());
+		assertFalse(accepted.get());
+		assertTrue(p.needsSaving());
+		assertFalse(next.confirmSavedState());
+		assertFalse(previous.markSavedAfterConfirmation(p), "do not resurrect an older ticket on failure");
+		assertEquals(500, task.getPriority());
+		assertEquals(replace ? 901 : 500, readProject(Files.readAllBytes(file)).findByUniqueId(11).getPriority());
+		if (!replace) assertArrayEquals(original, Files.readAllBytes(file));
+		assertTrue(exportScalars(p, file).markSavedAfterConfirmation(p));
+		assertFalse(p.needsSaving());
+		assertEquals(500, readProject(Files.readAllBytes(file)).findByUniqueId(11).getPriority());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "name", "manager", "notes"})
+	void previousReceiptAcknowledgedDuringStagingPreventsAnObsoleteReplacement(String field,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project p = scalarProject();
+		Task task = p.findByUniqueId(11);
+		p.setManager("Manager A");
+		p.setNotes("Notes A");
+		Path file = dir.resolve("staging.mpo");
+		var previous = exportScalars(p, file);
+		byte[] original = Files.readAllBytes(file);
+		switch (field) {
+			case "priority" -> task.setPriority(901);
+			case "name" -> p.setName("Task scalars B");
+			case "manager" -> p.setManager("Manager B");
+			case "notes" -> p.setNotes("Notes B");
+		}
+		p.setDirty(true);
+		var accepted = new AtomicBoolean();
+		var next = new MpoFileImporter() {
+			@Override protected java.io.File createTemporaryFile(java.io.File target) throws IOException {
+				switch (field) {
+					case "priority" -> task.setPriority(500);
+					case "name" -> p.setName("Task scalars");
+					case "manager" -> p.setManager("Manager A");
+					case "notes" -> p.setNotes("Notes A");
+				}
+				p.setDirty(true);
+				accepted.set(previous.markSavedAfterConfirmation(p));
+				return super.createTemporaryFile(target);
+			}
+		};
+		next.setProject(p);
+		next.setFileName(file.toString());
+		assertThrows(IOException.class, next::exportFile);
+		assertTrue(accepted.get());
+		assertFalse(p.needsSaving());
+		assertEquals(500, task.getPriority());
+		assertEquals("Task scalars", p.getName());
+		assertEquals("Manager A", p.getManager());
+		assertEquals("Notes A", p.getNotes());
+		assertArrayEquals(original, Files.readAllBytes(file));
+		assertFalse(next.confirmSavedState());
+	}
+
+	@Test
+	void typedSavePreservesUnrepresentedLateNumber(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var typed = new FileImporterPortAdapter("mpo", () -> new MpoFileImporter() {
+			@Override public boolean confirmSavedState() {
+				assertTrue(super.confirmSavedState());
+				p.findByUniqueId(11).setCustomNumber(0, 0.12);
+				p.setDirty(true);
+				return true;
+			}
+		});
+		Path file = dir.resolve("typed.mpo");
+		var result = typed.exportProject(p, new com.microproject.port.ExportPort.ExportRequest(file, true));
+		assertFalse(result.succeeded());
+		assertEquals(0.12, p.findByUniqueId(11).getCustomNumber(0));
+		assertTrue(p.needsSaving());
+		assertEquals(0.0, readProject(Files.readAllBytes(file)).findByUniqueId(11).getCustomNumber(0));
+	}
+
+	@Test
+	void roundedEditAtReplacementRefusesTheCommittedReceipt(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var task = (NormalTask) p.findByUniqueId(11);
+		task.setCustomNumber(0, 0.124);
+		var writer = new MpoFileImporter() {
+			@Override protected void moveTemporary(Path from, Path to) throws IOException {
+				super.moveTemporary(from, to);
+				task.setCustomNumber(0, 0.125);
+				p.setDirty(true);
+			}
+		};
+		writer.setProject(p);
+		writer.setFileName(dir.resolve("replaced.mpo").toString());
+		assertThrows(MpoPartialApplyException.class, writer::exportFile);
+		assertFalse(writer.confirmSavedState());
+		assertEquals(0.125, task.getCustomNumber(0));
+		assertTrue(p.needsSaving());
+	}
+
+	@Test
+	void acceptedRemoteTaskMembershipKeepsLocalRawValues(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path path = dir.resolve("shared.mpo");
+		var local = scalarProject();
+		Task retained = local.findByUniqueId(11);
+		retained.setCustomNumber(0, 0.124);
+		exportScalars(local, path);
+		Project remote = readProject(Files.readAllBytes(path));
+		Task added = (Task) remote.createLocalTaskNode(null).getImpl();
+		added.setUniqueId(22);
+		added.setName("Remote");
+		remote.findByUniqueId(11).setNotes("Remote notes");
+		remote.recalculate();
+		exportScalars(remote, path);
+		var first = exportScalars(local, path);
+		assertTrue(first.markSavedAfterConfirmation(local));
+		assertEquals("Remote notes", retained.getNotes());
+		assertEquals(0.124, retained.getCustomNumber(0));
+		assertEquals("Remote", local.findByUniqueId(22).getName());
+		local.findByUniqueId(22).setCustomDuration(0, ONE_HOUR);
+		assertFalse(first.confirmSavedState());
+		local.findByUniqueId(22).setCustomDuration(0, 0);
+		// Both editors open the version containing the creation. Otherwise the journal
+		// correctly treats an unseen create/delete pair as an unapproved conflict.
+		local = readProject(Files.readAllBytes(path));
+		retained = local.findByUniqueId(11);
+		retained.setCustomNumber(0, 0.124);
+		remote = readProject(Files.readAllBytes(path));
+		remote.removeExternal(remote.findByUniqueId(22));
+		exportScalars(remote, path);
+		var second = exportScalars(local, path);
+		assertTrue(second.markSavedAfterConfirmation(local));
+		org.junit.jupiter.api.Assertions.assertNull(local.findByUniqueId(22));
+		assertEquals(0.124, retained.getCustomNumber(0));
+	}
+
+	@Test
+	void reusedTaskUidAndWrongDocumentAreNotTheCapturedOwner(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var writer = exportScalars(p, dir.resolve("one.mpo"));
+		var other = scalarProject();
+		assertFalse(writer.markSavedAfterConfirmation(other));
+		assertTrue(other.needsSaving());
+		p.removeExternal(p.findByUniqueId(11));
+		Task otherRow = (Task) p.createLocalTaskNode(null).getImpl();
+		otherRow.setUniqueId(11);
+		otherRow.setName("Service");
+		p.setDirty(true);
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(p));
+		assertTrue(p.needsSaving());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "number", "duration"})
+	void concurrentScalarStoresWaitForFinalClean(String field, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var task = (NormalTask) p.findByUniqueId(11);
+		var writer = exportScalars(p, dir.resolve("clean.mpo"));
+		var started = new java.util.concurrent.CountDownLatch(1);
+		var edit = new Thread(() -> {
+			started.countDown();
+			switch (field) {
+				case "priority" -> task.setPriority(901);
+				case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
+				case "duration" -> task.getCustomFields().setCustomDuration(0, ONE_HOUR);
+			}
+			p.setDirty(true);
+		}, "late-task-store");
+		try (var scope = p.getMutationState().begin()) {
+			assertTrue(writer.confirmSavedState());
+			edit.start();
+			assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			com.microproject.testsupport.TestAwait.awaitTrue(
+				() -> !edit.isAlive() || edit.getState() == Thread.State.WAITING, java.time.Duration.ofSeconds(5),
+				"the storage setter must wait for the save boundary");
+			assertTrue(edit.isAlive());
+			assertTrue(writer.markSavedAfterConfirmation(p));
+			assertFalse(p.needsSaving());
+		} finally {
+			edit.join(5_000);
+		}
+		assertFalse(edit.isAlive());
+		assertTrue(p.needsSaving());
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(p));
+		assertTrue(p.needsSaving());
+	}
+
 	private AuthoredProgressFixture authoredProgressFixture() {
 		var undo = new com.microproject.undo.DataFactoryUndoController();
 		var pool = com.microproject.model.resource.ResourcePool.createRourcePool("progress-save-ack", undo);

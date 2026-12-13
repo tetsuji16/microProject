@@ -9,7 +9,7 @@ import com.microproject.model.task.Project;
 
 record MpoCapture(SerializedProjectXml serialized, java.util.Map<String, byte[]> entries,
 		MpoDocumentMetadata metadata, String fingerprint, MpoOperationState operationState, long authoredProgressRevision,
-		Project.GanttAnnotationState ganttAnnotation, ProjectHeader header) {
+		Project.GanttAnnotationState ganttAnnotation, ProjectHeader header, MpoTaskValues taskValues) {
 	/** Cheap, live header values not represented by the task operation journal.
 	 * Compare the active scheduling input, not the opposite endpoint derived from tasks. */
 	record ProjectHeader(String name, String manager, String notes, boolean forward, long activeDate, long statusDate, Long nativeStart) {
