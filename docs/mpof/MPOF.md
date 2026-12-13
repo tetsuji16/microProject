@@ -8,6 +8,7 @@ MPOF is the open, ODF-style project container for microProject.
 - `content.xml` — MSPDI project snapshot
 - `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `microproject/project-fields-v1.json` — optional Project Information values that MSPDI has no project-level element for: `priority`, `status`, `type`, `expenseType`, `division`, `group`, `netPresentValue`, `benefit`, `risk` (with `version` 1). No entry means the defaults; once written, the entry is kept so that returning a value to its default is saved. An unreadable entry is ignored on open and kept unchanged while the values stay at their defaults.
+- `microproject/task-exact-values.json` — optional per-task values that MSPDI rounds or omits: the task's own `expenseType` (absent means inherited) and full-precision custom `numbers` and `durations` keyed by field index. A custom value replaces the `content.xml` value only while that value is still its rounded form (two decimals for numbers, whole seconds for durations).
 - `meta.xml` — XML author, generator, and application version metadata
 - `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="1.0"`,
   the `content.xml` entry, and its SHA-256 checksum

@@ -7559,6 +7559,87 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void taskExpenseTypeAndExactCustomValuesSurviveMpoSaves(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project original = projectForRoundTrip();
+		original.setManager("Manager A");
+		original.setNotes("Project note");
+		Task explicit = firstTask(original);
+		explicit.setName("Explicit");
+		explicit.setPriority(800);
+		explicit.setExpenseKind(com.microproject.model.costing.ExpenseType.Kind.DIRECT);
+		explicit.setCustomNumber(0, 0.125D);
+		explicit.setCustomNumber(1, 2.5D);
+		explicit.setCustomDuration(0, 3600420L);
+		explicit.setCustomDuration(1, 3605580L);
+		Task inherited = original.createScriptedTask();
+		inherited.setName("Inherited");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, inherited.getExpenseKind());
+		long exactDuration = explicit.getCustomDuration(0);
+
+		Path file = dir.resolve("task-values.mpo");
+		saveExternalModel(original, file);
+		assertTrue(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		Project reopened = load(file.toFile());
+		assertTaskValues(reopened, exactDuration);
+		saveExternalModel(original, file);
+		assertTaskValues(load(file.toFile()), exactDuration);
+		saveExternalModel(reopened, file);
+		Project again = load(file.toFile());
+		assertTaskValues(again, exactDuration);
+		Path saveAs = dir.resolve("task-values-copy.mpo");
+		saveExternalModel(again, saveAs);
+		Project copied = load(saveAs.toFile());
+		assertTaskValues(copied, exactDuration);
+		assertEquals("Manager A", copied.getManager());
+		assertEquals("Project note", copied.getNotes());
+		assertEquals(800, findByName(copied, "Explicit").getPriority());
+
+		// Clearing the explicit type and the values is saved as well.
+		Task clearedTask = findByName(again, "Explicit");
+		clearedTask.setExpenseKind(com.microproject.model.costing.ExpenseType.Kind.NONE);
+		for (int i = 0; i < 2; i++) {
+			clearedTask.setCustomNumber(i, 0.0D);
+			clearedTask.setCustomDuration(i, 0L);
+		}
+		saveExternalModel(again, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		Task cleared = findByName(load(file.toFile()), "Explicit");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, cleared.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, cleared.getEffectiveExpenseKind());
+		assertEquals(0.0D, cleared.getCustomNumber(0));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(cleared.getCustomDuration(0)));
+	}
+
+	@Test
+	void exactCustomValuesYieldToAnEditedSnapshotValue() throws Exception {
+		Project original = projectForRoundTrip();
+		Task task = firstTask(original);
+		task.setCustomNumber(0, 0.125D);
+		task.setCustomDuration(0, 3600420L);
+		Map<String, byte[]> entries = readEntries(saveProjectBytes(original));
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		assertTrue(xml.contains("<Value>0.12</Value>"), "the snapshot keeps its rounded MSPDI form");
+		// Another program changed Number1 in content.xml and kept the exact-values entry unread.
+		Task reloaded = firstTask(loadFromBytes(nativeFixtureWithContent(entries,
+			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>"))));
+		assertEquals(7.5D, reloaded.getCustomNumber(0));
+		assertEquals(3600420L, com.microproject.datatype.Duration.millis(reloaded.getCustomDuration(0)));
+	}
+
+	private static void assertTaskValues(Project project, long exactDuration) {
+		Task explicit = findByName(project, "Explicit");
+		Task inherited = findByName(project, "Inherited");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.DIRECT, explicit.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, inherited.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.DIRECT, explicit.getEffectiveExpenseKind());
+		assertEquals(0.125D, explicit.getCustomNumber(0));
+		assertEquals(2.5D, explicit.getCustomNumber(1));
+		assertEquals(exactDuration, explicit.getCustomDuration(0));
+		assertEquals(3600420L, com.microproject.datatype.Duration.millis(explicit.getCustomDuration(0)));
+		assertEquals(3605580L, com.microproject.datatype.Duration.millis(explicit.getCustomDuration(1)));
+	}
+
+	@Test
 	void explicitGanttAnnotationRoundTripsWithoutChangingTheMpoVersionOrTaskModel() throws Exception {
 		Project project = projectForRoundTrip();
 		project.markSaved();
