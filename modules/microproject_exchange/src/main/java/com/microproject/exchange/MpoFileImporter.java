@@ -118,6 +118,8 @@ public class MpoFileImporter extends FileImporter {
 	private long committedAuthoredProgressRevision;
 	private MpoCapture.ProjectHeader committedHeader;
 	private MpoTaskValues committedTaskValues;
+	/** The document-owned task-table layout written to the archive (issue #2405). */
+	private byte[] committedLayout;
 	// A replacement attempt supersedes old receipts, even for an A -> B -> A edit.
 	private static final class LastReplacement { Object ticket; }
 	private Object ticket;
@@ -829,7 +831,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// The capture belongs to the original live document, not the detached merged
 		// output. Progress actuals may change without producing a different journal scalar.
 		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project)
-				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false))
+				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false)
+				|| !layoutMatches(captured.entries().get(LAYOUT_ENTRY)))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 		if (merge != null) {
@@ -847,6 +850,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		}
 		try {
 			committedTaskValues = captured.taskValues().afterReplay(replay);
+			committedLayout = captured.entries().get(LAYOUT_ENTRY);
 		} catch (IOException | RuntimeException failure) {
 			throw new MpoPartialApplyException(target.toPath(), failure);
 		}
@@ -873,6 +877,11 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	}
 
 	/** Compares the model with the journal baseline; cheap enough for the EDT. */
+	/** A column layout changed after the archive was written is not acknowledged as saved. */
+	private boolean layoutMatches(byte[] written) throws IOException {
+		return java.util.Arrays.equals(written, MpoSidecarJson.layoutJson(project));
+	}
+
 	private static boolean hasUnjournaledChanges(Project project) throws IOException {
 		MpoOperationState probe = MpoExternalMerge.workingOperationStateFor(project);
 		int before = probe.operations.size();
@@ -1005,7 +1014,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				|| last.ticket != ticket || authoredProgressChanged(committedAuthoredProgressRevision)
 				|| !committedHeader.matches(project)) return false;
 		try {
-			return !hasUnjournaledChanges(project) && committedTaskValues.matches(project, false);
+			return !hasUnjournaledChanges(project) && committedTaskValues.matches(project, false)
+				&& layoutMatches(committedLayout);
 		} catch (RuntimeException | IOException exception) {
 			return false;
 		}
