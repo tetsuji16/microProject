@@ -66,6 +66,9 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		private final long[] durations;
 		private final double[] numbers;
 		private final String[] texts;
+		private final long[] dates;
+		private final long[] finishes;
+		private final long[] starts;
 
 		private ScalarSnapshot(CustomFieldsImpl source) {
 			revision = source.scalarRevision;
@@ -75,6 +78,10 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 				: Arrays.copyOf(source.number, Math.min(NUM_NUMBER, source.number.length));
 			texts = source.text == null ? null
 				: Arrays.copyOf(source.text, Math.min(NUM_TEXT, source.text.length));
+			dates = source.date == null ? null : Arrays.copyOf(source.date, Math.min(NUM_DATE, source.date.length));
+			finishes = source.finish == null ? null
+				: Arrays.copyOf(source.finish, Math.min(NUM_FINISH, source.finish.length));
+			starts = source.start == null ? null : Arrays.copyOf(source.start, Math.min(NUM_START, source.start.length));
 		}
 
 		/** Only the capture bracket needs the revision, to detect changes during serialization. */
@@ -89,6 +96,14 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 			if (texts != null || live.text != null)
 				for (int i = 0; i < NUM_TEXT; i++)
 					if (!Objects.equals(textAt(texts, i), textAt(live.text, i))) return false;
+			return sameLongs(dates, live.date, NUM_DATE) && sameLongs(finishes, live.finish, NUM_FINISH)
+				&& sameLongs(starts, live.start, NUM_START);
+		}
+
+		private static boolean sameLongs(long[] captured, long[] live, int count) {
+			if (captured == null && live == null) return true;
+			for (int i = 0; i < count; i++)
+				if (durationAt(captured, i) != durationAt(live, i)) return false;
 			return true;
 		}
 	}
@@ -198,18 +213,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		this.cost[i] = cost;
 	}
 	public long getCustomDate(int i) {
-		if (date == null)
-			return 0;
-		if (date.length!=NUM_DATE)
-			date=Arrays.copyOf(date, NUM_DATE);
-		return date[i];
+		if (date == null) return 0;
+		Objects.checkIndex(i, NUM_DATE);
+		return durationAt(date, i);
 	}
 	public void setCustomDate(int i, long date) {
-		if (this.date == null)
-			this.date = new long[NUM_DATE];
-		if (this.date.length!=NUM_DATE)
-			this.date=Arrays.copyOf(this.date, NUM_DATE);
-		this.date[i] = date;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_DATE);
+			if (this.date == null) this.date = new long[NUM_DATE];
+			else if (this.date.length != NUM_DATE) this.date = Arrays.copyOf(this.date, NUM_DATE);
+			if (this.date[i] != date) scalarRevision++;
+			this.date[i] = date;
+		});
 	}
 	public long getCustomDuration(int i) {
 		if (duration == null) return 0;
@@ -226,18 +241,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		});
 	}
 	public long getCustomFinish(int i) {
-		if (finish == null)
-			return 0;
-		if (finish.length!=NUM_FINISH)
-			finish=Arrays.copyOf(finish, NUM_FINISH);
-		return finish[i];
+		if (finish == null) return 0;
+		Objects.checkIndex(i, NUM_FINISH);
+		return durationAt(finish, i);
 	}
 	public void setCustomFinish(int i, long finish) {
-		if (this.finish == null)
-			this.finish = new long[NUM_FINISH];
-		if (this.finish.length!=NUM_FINISH)
-			this.finish=Arrays.copyOf(this.finish, NUM_FINISH);
-		this.finish[i] = finish;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_FINISH);
+			if (this.finish == null) this.finish = new long[NUM_FINISH];
+			else if (this.finish.length != NUM_FINISH) this.finish = Arrays.copyOf(this.finish, NUM_FINISH);
+			if (this.finish[i] != finish) scalarRevision++;
+			this.finish[i] = finish;
+		});
 	}
 	public boolean getCustomFlag(int i) {
 		if (flag == null)
@@ -268,18 +283,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		});
 	}
 	public long getCustomStart(int i) {
-		if (start == null || i>= start.length)
-			return 0;
-		if (start.length!=NUM_START)
-			start=Arrays.copyOf(start, NUM_START);
-		return start[i];
+		if (start == null) return 0;
+		Objects.checkIndex(i, NUM_START);
+		return durationAt(start, i);
 	}
 	public void setCustomStart(int i, long start) {
-		if (this.start == null)
-			this.start = new long[NUM_START];
-		if (this.start.length!=NUM_START)
-			this.start=Arrays.copyOf(this.start, NUM_START);
-		this.start[i] = start;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_START);
+			if (this.start == null) this.start = new long[NUM_START];
+			else if (this.start.length != NUM_START) this.start = Arrays.copyOf(this.start, NUM_START);
+			if (this.start[i] != start) scalarRevision++;
+			this.start[i] = start;
+		});
 	}
 	public String getCustomText(int i) {
 		if (text == null) return null;
