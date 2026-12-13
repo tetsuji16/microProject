@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.exchange.mpx.converter;
 
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -197,8 +196,8 @@ public final class MpxCustomFieldsConverter {
 			java.time.LocalDateTime sourceDate = (java.time.LocalDateTime) typedValue(source, fields[i],
 				java.time.LocalDateTime.class);
 			if (sourceDate != null) {
-				Date date = MpxDates.toDate(sourceDate);
-				long modelTime = com.microproject.exchange.converter.type.DateUTCConverter.toModelTime(date);
+				// Going through the host zone would normalize custom wall times in a DST gap.
+				long modelTime = MpxDates.toModelWallTime(sourceDate);
 				switch (kind) {
 				case 0 -> target.setCustomDate(i, modelTime);
 				case 1 -> target.setCustomFinish(i, modelTime);
