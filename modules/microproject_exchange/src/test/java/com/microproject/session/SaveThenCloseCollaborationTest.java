@@ -539,7 +539,8 @@ class SaveThenCloseCollaborationTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","taskNumber,true","taskNumber,false","unchanged,true","afterCompletion,true"})
+	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","taskNumber,true","taskNumber,false",
+		"taskText,true","taskText,false","unchanged,true","afterCompletion,true"})
 	void localEditAcrossMpoSaveAcknowledgmentSurvivesClose(String edit, boolean saveAs) throws Exception {
 		ProjectFactory factory = ProjectFactory.createInstance();
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -551,6 +552,9 @@ class SaveThenCloseCollaborationTest {
 		// Isolate the calendar-input case from the independent historical task-minimum import rule.
 		var task = edit.equals("projectStart") ? null : p.createScriptedTask();
 		if (task != null) { task.setUniqueId(744001L); task.setName("Original task"); }
+		boolean editText = edit.equals("taskText");
+		var history = new AtomicReference<List<String>>();
+		if (editText) task.setCustomText(0, "first entry");
 		p.recalculate();
 		Path a = folder.resolve("A.mpo"), target = saveAs ? folder.resolve("B.mpo") : a;
 		save(p, a); factory.addProject(p, false, false);
@@ -564,7 +568,7 @@ class SaveThenCloseCollaborationTest {
 		try (var registry = LocalSessionSaveTest.replaceMpoImporter(() -> new com.microproject.exchange.MpoFileImporter() {
 			@Override public void exportFile() throws Exception {
 				super.exportFile();
-				if (raced) EventQueue.invokeAndWait(() -> {
+				if (raced && !editText) EventQueue.invokeAndWait(() -> {
 					switch (edit) {
 						case "projectName" -> p.setName("Later project");
 						case "projectStart" -> p.setStartDate(tuesday);
@@ -583,6 +587,26 @@ class SaveThenCloseCollaborationTest {
 					}
 					p.setDirty(true);
 				});
+			}
+
+			@Override public boolean confirmSavedState() {
+				boolean confirmed = super.confirmSavedState();
+				if (confirmed && editText) {
+					// Publish a real, undoable task-sheet edit between the two acknowledgments.
+					assertTrue(EventQueue.isDispatchThread());
+					var context = new com.microproject.field.FieldContext();
+					context.setTaskSheetUpdate(true);
+					var field = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.customText1");
+					var model = p.getTaskModel();
+					try {
+						model.setFieldValue(field, model.search(task), this, "late entry", context,
+							com.microproject.node.model.NodeModel.NORMAL);
+					} catch (Exception error) {
+						throw new AssertionError(error);
+					}
+					history.set(undo.getUndoNames(30));
+				}
+				return confirmed;
 			}
 		})) {
 			var options = new SaveOptions(); options.setLocal(true); options.setSaveAs(saveAs); options.setFileName(target.toString());
@@ -610,7 +634,13 @@ class SaveThenCloseCollaborationTest {
 			assertEquals(0.12, task.getCustomNumber(0));
 			assertEquals(0.0, physical.getProject().findByUniqueId(744001).getCustomNumber(0));
 		}
-		if ((edit.equals("projectName") || edit.equals("taskNumber")) && saveAs) {
+		if (editText) {
+			assertEquals("late entry", task.getCustomText(0));
+			assertEquals("first entry", physical.getProject().findByUniqueId(744001).getCustomText(0));
+			assertFalse(history.get().isEmpty());
+			assertEquals(history.get(), undo.getUndoNames(30));
+		}
+		if ((edit.equals("projectName") || edit.equals("taskNumber") || editText) && saveAs) {
 			byte[] beforeCancel = Files.readAllBytes(current);
 			Alert.setPresenter(new AnsweringYes(prompts) {
 				@Override public int confirm(Object message) { prompts.incrementAndGet(); return Alert.CANCEL_OPTION; }
@@ -630,6 +660,7 @@ class SaveThenCloseCollaborationTest {
 		assertEquals(edit.equals("projectName") || edit.equals("afterCompletion") ? "Later project" : "Original project",r.getProject().getName());
 		assertEquals(edit.equals("projectStart") ? tuesday : monday, r.getProject().getStartDate());
 		if (edit.equals("taskNumber")) assertEquals(0.12, r.getProject().findByUniqueId(744001).getCustomNumber(0));
+		if (editText) assertEquals("late entry", r.getProject().findByUniqueId(744001).getCustomText(0));
 		if (task != null) assertEquals(edit.equals("taskName") ? "Later task" : "Original task",r.getProject().findByUniqueId(744001L).getName());
 	}
 
