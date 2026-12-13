@@ -67,8 +67,10 @@ import com.microproject.ui.view.graph.Graph;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
+import com.microproject.ui.view.spreadsheet.command.TaskDependencyIntent;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.view.configuration.BarStyles;
 
@@ -196,7 +198,7 @@ class PertDependencyGatewayTest {
 
 	@Test
 	void rejectedAndDuplicatePertLinksReturnOnlyLeasesAcquiredForThisAttempt(@TempDir Path folder) throws Exception {
-		Path document = Files.writeString(folder.resolve("pert-collaboration.mpo"), "Local test project lease");
+		Path document = folder.resolve("pert-collaboration.mpo");
 		AtomicReference<Throwable> failure = new AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
 			try {
@@ -222,6 +224,13 @@ class PertDependencyGatewayTest {
 		var dependencyService = DependencyService.getInstance();
 		Dependency existing = dependencyService.newDependency(first, second, DependencyType.Kind.FS, 0L, document);
 		dependencyService.newDependency(second, third, DependencyType.Kind.FS, 0L, document);
+		try (var output = Files.newOutputStream(document)) {
+			assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, output));
+		}
+		try (var input = Files.newInputStream(document)) {
+			var reopened = new com.microproject.exchange.MpoFileImporter().loadProject(input);
+			assertEquals(2, reopened.getTaskList().stream().mapToInt(task -> task.getPredecessorList().size()).sum());
+		}
 		NodeModelCache cache = NodeModelCacheFactory.getInstance().createAntiAssignmentFilteredCache(
 			NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "Network", null);
 		cache.update();
@@ -250,6 +259,34 @@ class PertDependencyGatewayTest {
 			var lockedSnapshot = SavedFile.read(sidecar);
 			assertTrue(interactor.commit(b, c), "an existing edge is a no-op even when its endpoint is held by another editor");
 			assertEquals(lockedSnapshot, SavedFile.read(sidecar), "duplicate does not rewrite the existing collaboration sidecar");
+			assertEquals(TaskCommandResult.Status.NO_CHANGE,
+				TaskCommandGateway.createDependency(cache, b, c, interactor).status(),
+				"Gantt must not request an edit lease for the same existing edge");
+			assertSame(third.getPredecessorList().findLeft(second),
+				TaskCommandGateway.createLocalDependency(project, second, third, DependencyType.Kind.FS, 0L, interactor));
+			var projection = cache.getVisibleNodes().getProjectionIndex();
+			var rows = List.of(a, b, c).stream().map(node ->
+				(ProjectionRowKey.TaskRow)
+					projection.keyAt(projection.rowForNode(node))).toList();
+			assertEquals(TaskCommandResult.Status.NO_CHANGE,
+				TaskCommandGateway.execute(cache, new TaskDependencyIntent(
+					TaskDependencyIntent.Operation.LINK, rows,
+					projection.topologyRevision(), null), interactor).status(),
+				"repeating an entirely connected eligible selection takes no leases");
+			assertEquals(lockedSnapshot, SavedFile.read(sidecar));
+			var partial = List.of(b, c, d).stream().map(node ->
+				(ProjectionRowKey.TaskRow)
+					projection.keyAt(projection.rowForNode(node))).toList();
+			assertEquals(TaskCommandResult.Status.LOCKED,
+				TaskCommandGateway.execute(cache, new TaskDependencyIntent(
+					TaskDependencyIntent.Operation.LINK, partial,
+					projection.topologyRevision(), null), interactor).status(),
+				"one existing edge must not hide a missing edge in a peer-locked selection");
+			assertNull(fourth.getPredecessorList().findLeft(third));
+			assertEquals(TaskCommandResult.Status.LOCKED,
+				TaskCommandGateway.createDependency(cache, d, c, interactor).status(),
+				"new edges still honor another editor's lock");
+			assertNull(third.getPredecessorList().findLeft(fourth));
 			assertTrue(interactor.commit(a, b), "an existing link is handled without a model edit");
 			assertSame(existing, second.getPredecessorList().findLeft(first));
 			assertEquals(Set.of(first.getUniqueId()), alice.getLocalLocks(), "duplicate must not retain the second lease");

@@ -1298,6 +1298,13 @@ public final class TaskCommandGateway {
 		CollaborationSession session = owner == null ? null : owner.getCollaborationSession();
 		if (session == null)
 			return createLinks(service, tasks, eventSource, project, progress, before, mode);
+		// A repeated link on editable rows in this document cannot change the graph.
+		// Do not borrow a peer's task lease merely to acknowledge an existing chain.
+		// Keep the selected-row filtering and explicit linked-marker policies unchanged.
+		if (mode == LinkMode.SELECTED_TASKS && tasks.stream().allMatch(task ->
+				task.getProject() == project && task.getOwningProject() == project && !task.isReadOnly())
+				&& adjacentLinksToCreate(tasks) == 0)
+			return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 		try {
 			return session.runWithTaskEditLocks(tasks, () -> {
 				try {
