@@ -547,6 +547,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -804,13 +805,24 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 * from now on, even if the move later throws with an uncertain result.
 	 */
 	private void reserveReplacement(MpoCapture captured) throws IOException {
-		boolean ready = ProjectMutationState.coordinated(() -> {
-			if (!captured.header().matches(project) || !captured.taskValues().matches(project, false)) return false;
-			ticket = new Object();
-			project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
-			return true;
-		});
-		if (!ready) throw new IOException("Project header or task values changed while staging the MPO file");
+		boolean ready;
+		try {
+			ready = ProjectMutationState.coordinated(() -> {
+				boolean sameLayout;
+				try {
+					sameLayout = layoutMatches(captured.entries().get(LAYOUT_ENTRY));
+				} catch (IOException failure) {
+					throw new UncheckedIOException(failure);
+				}
+				if (!captured.header().matches(project) || !captured.taskValues().matches(project, false) || !sameLayout) return false;
+				ticket = new Object();
+				project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
+				return true;
+			});
+		} catch (UncheckedIOException failure) {
+			throw failure.getCause();
+		}
+		if (!ready) throw new IOException("Project values changed while staging the MPO file");
 	}
 
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
@@ -1219,8 +1231,11 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] projectFields = MpoProjectFields.capture(project,
 			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
 		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
+		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
+		if (externalDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, externalDates);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
 			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
 					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
