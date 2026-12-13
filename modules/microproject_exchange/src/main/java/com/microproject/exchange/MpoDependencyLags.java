@@ -45,19 +45,30 @@ final class MpoDependencyLags {
 						|| !(dependency.getPredecessor() instanceof Task predecessor)) continue;
 				Long predecessorId = serializedIds.get(Long.valueOf(predecessor.getUniqueId()));
 				if (predecessorId == null || predecessor.isExternal()) continue;
+				long lag = dependency.getLag();
+				// Legacy POD encodes a zero lag with arbitrary unit bits. Preserve meaningful exact
+				// milliseconds, but canonicalize this semantic zero like the MSPDI projection does.
+				if (!com.microproject.datatype.Duration.isPercent(lag)
+						&& !com.microproject.datatype.Duration.isElapsed(lag)
+						&& com.microproject.datatype.Duration.millis(lag) == 0L) lag = 0L;
 				values.add(new LinkValue(predecessorId.longValue(), successorId.longValue(),
-					dependency.getDependencyKind().name(), dependency.getLag()));
+					dependency.getDependencyKind().name(), lag));
 			}
 		}
 		values.sort(Comparator.comparingLong(LinkValue::predecessorUid)
 			.thenComparingLong(LinkValue::successorUid).thenComparing(LinkValue::type));
-		Set<LinkKey> keys = new HashSet<>();
+		Map<LinkKey, Long> keys = new HashMap<>();
 		ObjectNode root = MpoFileImporter.JSON.createObjectNode();
 		root.put("version", VERSION);
 		ArrayNode links = root.putArray("links");
 		for (LinkValue value : values) {
 			LinkKey key = new LinkKey(value.predecessorUid(), value.successorUid(), value.type());
-			if (!keys.add(key)) throw new IOException("Duplicate same-document dependency in MPO snapshot: " + key);
+			Long existing = keys.putIfAbsent(key, Long.valueOf(value.lag()));
+			if (existing != null) {
+				if (existing.longValue() != value.lag())
+					throw new IOException("Conflicting same-document dependencies in MPO snapshot: " + key);
+				continue;
+			}
 			ObjectNode link = links.addObject();
 			link.put("predecessorUid", value.predecessorUid());
 			link.put("successorUid", value.successorUid());
@@ -92,7 +103,7 @@ final class MpoDependencyLags {
 				throw new IOException("Duplicate MPO exact dependency lag record");
 		}
 
-		Map<LinkKey, Dependency> actual = new HashMap<>();
+		Map<LinkKey, List<Dependency>> actual = new HashMap<>();
 		for (Task successor : project.getTaskList()) {
 			if (!serializedIds.contains(Long.valueOf(successor.getUniqueId()))) continue;
 			for (Object value : successor.getPredecessorList()) {
@@ -102,14 +113,13 @@ final class MpoDependencyLags {
 					|| !serializedIds.contains(Long.valueOf(predecessor.getUniqueId()))) continue;
 				LinkKey key = new LinkKey(predecessor.getUniqueId(), successor.getUniqueId(),
 					dependency.getDependencyKind().name());
-				if (actual.putIfAbsent(key, dependency) != null)
-					throw new IOException("Duplicate dependency identity in MPO content.xml: " + key);
+				actual.computeIfAbsent(key, ignored -> new ArrayList<>()).add(dependency);
 			}
 		}
 		if (!actual.keySet().containsAll(expected.keySet()))
 			throw new IOException("MPO exact dependency lag records do not match content.xml links");
 		for (Map.Entry<LinkKey, Long> entry : expected.entrySet())
-			actual.get(entry.getKey()).setLag(entry.getValue().longValue());
+			for (Dependency dependency : actual.get(entry.getKey())) dependency.setLag(entry.getValue().longValue());
 	}
 
 	private static long positiveLong(JsonNode node, String field) throws IOException {
