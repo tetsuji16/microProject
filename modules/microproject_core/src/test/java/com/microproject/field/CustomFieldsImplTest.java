@@ -36,7 +36,7 @@ class CustomFieldsImplTest {
 		var fields = new CustomFieldsImpl();
 		var numbers = fields.number = new double[] {0.12};
 		var durations = fields.duration = new long[] {42L};
-		var snapshot = fields.numericSnapshot();
+		var snapshot = fields.scalarSnapshot();
 		assertEquals(0.0, fields.getCustomNumber(19));
 		assertEquals(0L, fields.getCustomDuration(9));
 		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, true));
@@ -48,6 +48,33 @@ class CustomFieldsImplTest {
 		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, false), "reverted after export");
 		fields.setCustomDuration(9, com.microproject.datatype.Duration.getInstance(0, com.microproject.datatype.TimeUnit.HOURS));
 		org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, false), "duration units are part of the value");
+	}
+
+	@Test
+	void textReceiptUsesRawSlotsWithoutNormalizingOldStorage() {
+		var fields = new CustomFieldsImpl();
+		var shortText = fields.text = new String[] {"first"};
+		var snapshot = fields.scalarSnapshot();
+		org.junit.jupiter.api.Assertions.assertNull(fields.getCustomText(29));
+		fields.setCustomText(0, new String("first"));
+		fields.setCustomText(29, null);
+		assertSame(shortText, fields.text);
+		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, true));
+		for (int i = 0; i < 30; i++) {
+			String prior = fields.getCustomText(i);
+			fields.setCustomText(i, "");
+			org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, false));
+			fields.setCustomText(i, prior);
+			org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, false));
+		}
+		org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, true), "ABA during capture");
+		var longText = fields.text = new String[31];
+		longText[30] = "legacy";
+		fields.scalarSnapshot();
+		fields.getCustomText(0);
+		fields.setCustomText(29, "last");
+		assertSame(longText, fields.text);
+		assertEquals("legacy", longText[30]);
 	}
 
 	@Test

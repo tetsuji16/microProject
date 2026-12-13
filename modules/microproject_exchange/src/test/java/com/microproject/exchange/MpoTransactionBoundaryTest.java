@@ -641,18 +641,19 @@ class MpoTransactionBoundaryTest {
 		return writer;
 	}
 
-	private static Number scalar(Project project, String field) {
+	private static Object scalar(Project project, String field) {
 		var task = (NormalTask) project.findByUniqueId(11);
 		return switch (field) {
 			case "priority" -> Integer.valueOf(task.getPriority());
 			case "number" -> Double.valueOf(task.getCustomNumber(0));
+			case "text" -> task.getCustomText(29);
 			default -> Long.valueOf(task.getCustomDuration(0));
 		};
 	}
 
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.CsvSource({
-		"priority,false", "priority,true", "number,false", "number,true", "duration,false", "duration,true"
+		"priority,false", "priority,true", "number,false", "number,true", "duration,false", "duration,true", "text,false", "text,true"
 	})
 	void committedTaskEditsCannotBeAcknowledgedAgainstAnEarlierFile(String field, boolean preliminary,
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
@@ -668,6 +669,7 @@ class MpoTransactionBoundaryTest {
 			case "priority" -> task.setPriority(901);
 			case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
 			case "duration" -> task.setCustomDuration(0, ONE_HOUR);
+			case "text" -> task.getCustomFields().setCustomText(29, " 仕様変更 ");
 		}
 		var edited = scalar(p, field);
 		assertNotEquals(old, edited);
@@ -686,6 +688,84 @@ class MpoTransactionBoundaryTest {
 		assertTrue(retry.markSavedAfterConfirmation(p));
 		assertFalse(p.needsSaving());
 		assertEquals(edited, scalar(readProject(Files.readAllBytes(file)), field));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void taskSheetTextEditSurvivesStagingAndReplacement(boolean replaced,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var task = p.findByUniqueId(11);
+		task.setCustomText(29, "first");
+		Path file = dir.resolve("stage.mpo");
+		assertTrue(exportScalars(p, file).markSavedAfterConfirmation(p));
+		byte[] original = Files.readAllBytes(file);
+		task.setCustomText(29, "staged");
+		var edit = new java.util.concurrent.FutureTask<Void>(() -> {
+			var context = new com.microproject.field.FieldContext();
+			context.setTaskSheetUpdate(true);
+			var field = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.customText30");
+			field.setValue(task, this, "late", context);
+			return null;
+		});
+		var writer = new MpoFileImporter() {
+			private void editOnEdt() {
+				javax.swing.SwingUtilities.invokeLater(edit);
+				try {
+					edit.get(10, java.util.concurrent.TimeUnit.SECONDS);
+				} catch (Exception failure) {
+					throw new AssertionError(failure);
+				}
+			}
+			@Override protected java.io.File createTemporaryFile(java.io.File target) throws IOException {
+				if (!replaced) editOnEdt();
+				return super.createTemporaryFile(target);
+			}
+			@Override protected void moveTemporary(Path from, Path to) throws IOException {
+				super.moveTemporary(from, to);
+				if (replaced) editOnEdt();
+			}
+		};
+		writer.setProject(p);
+		writer.setFileName(file.toString());
+		if (replaced) assertThrows(MpoPartialApplyException.class, writer::exportFile);
+		else {
+			assertThrows(IOException.class, writer::exportFile);
+			assertArrayEquals(original, Files.readAllBytes(file));
+		}
+		assertFalse(writer.confirmSavedState());
+		assertTrue(p.needsSaving());
+		assertEquals("late", task.getCustomText(29));
+		assertEquals(replaced ? "staged" : "first", readProject(Files.readAllBytes(file)).findByUniqueId(11).getCustomText(29));
+		assertTrue(exportScalars(p, file).markSavedAfterConfirmation(p));
+		assertEquals("late", readProject(Files.readAllBytes(file)).findByUniqueId(11).getCustomText(29));
+	}
+
+	@Test
+	void textReceiptDistinguishesMissingEmptyAndEqualHashes(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		var task = p.findByUniqueId(11);
+		task.setCustomText(0, "FB");
+		Path path = dir.resolve("text.mpo");
+		var writer = exportScalars(p, path);
+		task.setCustomText(0, new String("FB"));
+		assertTrue(writer.confirmSavedState());
+		task.setCustomText(0, "Ea"); // Same String.hashCode(), not the same saved text.
+		assertFalse(writer.confirmSavedState());
+		task.setCustomText(0, "FB");
+		task.setCustomText(29, "");
+		assertFalse(writer.confirmSavedState());
+		task.setCustomText(29, null);
+		assertTrue(writer.markSavedAfterConfirmation(p));
+		task.setCustomText(0, "retry");
+		p.setDirty(true);
+		var retry = exportScalars(p, path);
+		task.setCustomText(0, "FB");
+		assertFalse(writer.markSavedAfterConfirmation(p), "a retry supersedes the earlier receipt");
+		assertTrue(p.needsSaving());
+		task.setCustomText(0, "retry");
+		assertTrue(retry.markSavedAfterConfirmation(p));
+		assertEquals("retry", readProject(Files.readAllBytes(path)).findByUniqueId(11).getCustomText(0));
 	}
 
 	@Test
@@ -774,7 +854,7 @@ class MpoTransactionBoundaryTest {
 	}
 
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "name", "manager", "notes"})
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "name", "manager", "notes", "text"})
 	void previousReceiptAcknowledgedDuringStagingPreventsAnObsoleteReplacement(String field,
 			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		Project p = scalarProject();
@@ -786,6 +866,7 @@ class MpoTransactionBoundaryTest {
 		byte[] original = Files.readAllBytes(file);
 		switch (field) {
 			case "priority" -> task.setPriority(901);
+			case "text" -> task.setCustomText(29, "staged");
 			case "name" -> p.setName("Task scalars B");
 			case "manager" -> p.setManager("Manager B");
 			case "notes" -> p.setNotes("Notes B");
@@ -796,6 +877,7 @@ class MpoTransactionBoundaryTest {
 			@Override protected java.io.File createTemporaryFile(java.io.File target) throws IOException {
 				switch (field) {
 					case "priority" -> task.setPriority(500);
+					case "text" -> task.setCustomText(29, null);
 					case "name" -> p.setName("Task scalars");
 					case "manager" -> p.setManager("Manager A");
 					case "notes" -> p.setNotes("Notes A");
@@ -863,6 +945,7 @@ class MpoTransactionBoundaryTest {
 		var local = scalarProject();
 		Task retained = local.findByUniqueId(11);
 		retained.setCustomNumber(0, 0.124);
+		retained.setCustomText(29, "retained");
 		exportScalars(local, path);
 		Project remote = readProject(Files.readAllBytes(path));
 		Task added = (Task) remote.createLocalTaskNode(null).getImpl();
@@ -875,7 +958,12 @@ class MpoTransactionBoundaryTest {
 		assertTrue(first.markSavedAfterConfirmation(local));
 		assertEquals("Remote notes", retained.getNotes());
 		assertEquals(0.124, retained.getCustomNumber(0));
+		assertEquals("retained", retained.getCustomText(29));
 		assertEquals("Remote", local.findByUniqueId(22).getName());
+		local.findByUniqueId(22).setCustomText(0, "new local edit");
+		assertFalse(first.confirmSavedState());
+		local.findByUniqueId(22).setCustomText(0, null);
+		assertTrue(first.confirmSavedState());
 		local.findByUniqueId(22).setCustomDuration(0, ONE_HOUR);
 		assertFalse(first.confirmSavedState());
 		local.findByUniqueId(22).setCustomDuration(0, 0);
@@ -911,7 +999,7 @@ class MpoTransactionBoundaryTest {
 	}
 
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "number", "duration"})
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "number", "duration", "text"})
 	void concurrentScalarStoresWaitForFinalClean(String field, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		var p = scalarProject();
 		var task = (NormalTask) p.findByUniqueId(11);
@@ -923,6 +1011,7 @@ class MpoTransactionBoundaryTest {
 				case "priority" -> task.setPriority(901);
 				case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
 				case "duration" -> task.getCustomFields().setCustomDuration(0, ONE_HOUR);
+				case "text" -> task.getCustomFields().setCustomText(29, "new value");
 			}
 			p.setDirty(true);
 		}, "late-task-store");

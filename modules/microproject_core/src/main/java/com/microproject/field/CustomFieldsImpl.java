@@ -28,6 +28,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.Objects;
 
 import com.microproject.transaction.ProjectMutationState;
 
@@ -57,38 +58,44 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 	protected long start[];
 	protected String text[];
 
-	private transient long numericRevision;
+	private transient long scalarRevision;
 
-	/** Detached scalar values. Missing slots read as zero without resizing a legacy array. */
-	public static final class NumericSnapshot {
+	/** Detached scalar values. Missing slots read as zero or null without resizing a legacy array. */
+	public static final class ScalarSnapshot {
 		private final long revision;
 		private final long[] durations;
 		private final double[] numbers;
+		private final String[] texts;
 
-		private NumericSnapshot(CustomFieldsImpl source) {
-			revision = source.numericRevision;
+		private ScalarSnapshot(CustomFieldsImpl source) {
+			revision = source.scalarRevision;
 			durations = source.duration == null ? null
 				: Arrays.copyOf(source.duration, Math.min(NUM_DURATION, source.duration.length));
 			numbers = source.number == null ? null
 				: Arrays.copyOf(source.number, Math.min(NUM_NUMBER, source.number.length));
+			texts = source.text == null ? null
+				: Arrays.copyOf(source.text, Math.min(NUM_TEXT, source.text.length));
 		}
 
 		/** Only the capture bracket needs the revision, to detect changes during serialization. */
 		public boolean matches(CustomFieldsImpl live, boolean duringCapture) {
-			if (duringCapture && revision != live.numericRevision) return false;
+			if (duringCapture && revision != live.scalarRevision) return false;
 			if (numbers != null || live.number != null)
 				for (int i = 0; i < NUM_NUMBER; i++)
 					if (bits(numbers, i) != bits(live.number, i)) return false;
 			if (durations != null || live.duration != null)
 				for (int i = 0; i < NUM_DURATION; i++)
 					if (durationAt(durations, i) != durationAt(live.duration, i)) return false;
+			if (texts != null || live.text != null)
+				for (int i = 0; i < NUM_TEXT; i++)
+					if (!Objects.equals(textAt(texts, i), textAt(live.text, i))) return false;
 			return true;
 		}
 	}
 
 	/** Call within the document mutation coordinator, together with the other task fields. */
-	public NumericSnapshot numericSnapshot() {
-		return new NumericSnapshot(this);
+	public ScalarSnapshot scalarSnapshot() {
+		return new ScalarSnapshot(this);
 	}
 
 	private static long bits(double[] values, int i) {
@@ -97,6 +104,10 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 
 	private static long durationAt(long[] values, int i) {
 		return values == null || i >= values.length ? 0L : values[i];
+	}
+
+	private static String textAt(String[] values, int i) {
+		return values == null || i >= values.length ? null : values[i];
 	}
 
 	public void serialize(ObjectOutputStream s) throws IOException {
@@ -202,7 +213,7 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 	}
 	public long getCustomDuration(int i) {
 		if (duration == null) return 0;
-		java.util.Objects.checkIndex(i, NUM_DURATION);
+		Objects.checkIndex(i, NUM_DURATION);
 		return durationAt(duration, i);
 	}
 
@@ -210,7 +221,7 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		ProjectMutationState.coordinated(() -> {
 			if (this.duration == null) this.duration = new long[NUM_DURATION];
 			else if (this.duration.length != NUM_DURATION) this.duration = Arrays.copyOf(this.duration, NUM_DURATION);
-			if (this.duration[i] != duration) numericRevision++;
+			if (this.duration[i] != duration) scalarRevision++;
 			this.duration[i] = duration;
 		});
 	}
@@ -244,7 +255,7 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 	}
 	public double getCustomNumber(int i) {
 		if (number == null) return 0.0D;
-		java.util.Objects.checkIndex(i, NUM_NUMBER);
+		Objects.checkIndex(i, NUM_NUMBER);
 		return i < number.length ? number[i] : 0.0D;
 	}
 
@@ -252,7 +263,7 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		ProjectMutationState.coordinated(() -> {
 			if (this.number == null) this.number = new double[NUM_NUMBER];
 			else if (this.number.length != NUM_NUMBER) this.number = Arrays.copyOf(this.number, NUM_NUMBER);
-			if (bits(this.number, i) != Double.doubleToRawLongBits(number)) numericRevision++;
+			if (bits(this.number, i) != Double.doubleToRawLongBits(number)) scalarRevision++;
 			this.number[i] = number;
 		});
 	}
@@ -271,18 +282,19 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		this.start[i] = start;
 	}
 	public String getCustomText(int i) {
-		if (text == null)
-			return null;
-		if (text.length!=NUM_TEXT)
-			text=Arrays.copyOf(text, NUM_TEXT);
-		return text[i];
+		if (text == null) return null;
+		Objects.checkIndex(i, NUM_TEXT);
+		return textAt(text, i);
 	}
+
 	public void setCustomText(int i, String text) {
-		if (this.text == null)
-			this.text = new String[NUM_TEXT];
-		if (this.text.length!=NUM_TEXT)
-			this.text=Arrays.copyOf(this.text, NUM_TEXT);
-		this.text[i] = text;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_TEXT);
+			if (Objects.equals(textAt(this.text, i), text)) return;
+			if (this.text == null) this.text = new String[NUM_TEXT];
+			else if (this.text.length < NUM_TEXT) this.text = Arrays.copyOf(this.text, NUM_TEXT);
+			this.text[i] = text;
+			scalarRevision++;
+		});
 	}
-	
 }
