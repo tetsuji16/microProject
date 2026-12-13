@@ -7562,6 +7562,178 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void projectInformationFieldsSurviveNewSameAndSaveAsMpoSaves(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project original = projectForRoundTrip();
+		original.setManager("Manager A");
+		original.setNotes("Project note");
+		firstTask(original).setPriority(800);
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		java.util.Map<String, Object> edited = new java.util.LinkedHashMap<>();
+		edited.put("Field.priority", 900);
+		edited.put("Field.projectStatus", 2);
+		edited.put("Field.projectType", 3);
+		edited.put("Field.expenseType", 2);
+		edited.put("Field.projectDivision", "Design");
+		edited.put("Field.projectGroup", "Group B");
+		edited.put("Field.netPresentValue", 1234.56D);
+		edited.put("Field.benefit", 6);
+		edited.put("Field.risk", 0.125D);
+		java.util.Map<String, Object> expected = new java.util.LinkedHashMap<>();
+		for (java.util.Map.Entry<String, Object> entry : edited.entrySet()) {
+			Field field = dictionary.getFieldFromId(entry.getKey());
+			assertNotNull(field, entry.getKey());
+			field.setValue(original, this, entry.getValue(), null);
+			expected.put(entry.getKey(), field.getValue(original, null));
+		}
+		assertEquals(900, original.getPriority());
+		assertEquals("Design", original.getDivision());
+		assertEquals(0.125D, original.getRisk());
+
+		Path file = dir.resolve("project-info.mpo");
+		saveExternalModel(original, file);
+		assertTrue(readEntries(Files.readAllBytes(file)).containsKey(MpoProjectFields.ENTRY));
+		Project reopened = load(file.toFile());
+		assertProjectFields(expected, reopened);
+		// Same path twice, then a save of the reopened document, then Save As.
+		saveExternalModel(original, file);
+		assertProjectFields(expected, load(file.toFile()));
+		saveExternalModel(reopened, file);
+		assertProjectFields(expected, load(file.toFile()));
+		Path saveAs = dir.resolve("project-info-copy.mpo");
+		saveExternalModel(reopened, saveAs);
+		Project copied = load(saveAs.toFile());
+		assertProjectFields(expected, copied);
+		assertEquals("Manager A", copied.getManager());
+		assertEquals("Project note", copied.getNotes());
+		assertEquals(800, firstTask(copied).getPriority());
+		assertEquals(900, copied.getPriority());
+
+		// Returning every value to its default is saved too.
+		dictionary.getFieldFromId("Field.priority").setValue(reopened, this, 500, null);
+		reopened.setProjectStatusKind(com.microproject.model.task.ProjectStatus.Kind.PLANNING);
+		reopened.setProjectTypeKind(com.microproject.model.task.ProjectType.Kind.OTHER);
+		reopened.setExpenseKind(com.microproject.model.costing.ExpenseType.Kind.NONE);
+		reopened.setDivision(null);
+		reopened.setGroup(null);
+		reopened.setNetPresentValue(0.0D);
+		reopened.setBenefit(0);
+		reopened.setRisk(0.0D);
+		saveExternalModel(reopened, file);
+		Project cleared = load(file.toFile());
+		assertEquals(500, cleared.getPriority());
+		assertNull(cleared.getDivision());
+		assertEquals(0.0D, cleared.getRisk());
+		assertEquals(com.microproject.model.task.ProjectStatus.Kind.PLANNING, cleared.getProjectStatusKind());
+	}
+
+	@Test
+	void olderMpoWithoutProjectFieldsKeepsDefaultsAndOpeningDoesNotRewriteIt(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project plain = projectForRoundTrip();
+		Path file = dir.resolve("older.mpo");
+		saveExternalModel(plain, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoProjectFields.ENTRY),
+			"default values add no entry, so ordinary files look like older ones");
+		byte[] before = Files.readAllBytes(file);
+		var modified = Files.getLastModifiedTime(file);
+		Project reopened = load(file.toFile());
+		assertArrayEquals(before, Files.readAllBytes(file));
+		assertEquals(modified, Files.getLastModifiedTime(file));
+		assertEquals(500, reopened.getPriority());
+		assertNull(reopened.getDivision());
+		assertEquals(0.0D, reopened.getNetPresentValue());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, reopened.getExpenseKind());
+		saveExternalModel(reopened, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoProjectFields.ENTRY));
+	}
+
+	private static void assertProjectFields(java.util.Map<String, Object> expected, Project project) {
+		FieldDictionary dictionary = FieldDictionary.getInstance();
+		for (java.util.Map.Entry<String, Object> entry : expected.entrySet())
+			assertEquals(entry.getValue(), dictionary.getFieldFromId(entry.getKey()).getValue(project, null), entry.getKey());
+	}
+
+	@Test
+	void taskExpenseTypeAndExactCustomValuesSurviveMpoSaves(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project original = projectForRoundTrip();
+		original.setManager("Manager A");
+		original.setNotes("Project note");
+		Task explicit = firstTask(original);
+		explicit.setName("Explicit");
+		explicit.setPriority(800);
+		explicit.setExpenseKind(com.microproject.model.costing.ExpenseType.Kind.DIRECT);
+		explicit.setCustomNumber(0, 0.125D);
+		explicit.setCustomNumber(1, 2.5D);
+		explicit.setCustomDuration(0, 3600420L);
+		explicit.setCustomDuration(1, 3605580L);
+		Task inherited = original.createScriptedTask();
+		inherited.setName("Inherited");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, inherited.getExpenseKind());
+		long exactDuration = explicit.getCustomDuration(0);
+
+		Path file = dir.resolve("task-values.mpo");
+		saveExternalModel(original, file);
+		assertTrue(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		Project reopened = load(file.toFile());
+		assertTaskValues(reopened, exactDuration);
+		saveExternalModel(original, file);
+		assertTaskValues(load(file.toFile()), exactDuration);
+		saveExternalModel(reopened, file);
+		Project again = load(file.toFile());
+		assertTaskValues(again, exactDuration);
+		Path saveAs = dir.resolve("task-values-copy.mpo");
+		saveExternalModel(again, saveAs);
+		Project copied = load(saveAs.toFile());
+		assertTaskValues(copied, exactDuration);
+		assertEquals("Manager A", copied.getManager());
+		assertEquals("Project note", copied.getNotes());
+		assertEquals(800, findByName(copied, "Explicit").getPriority());
+
+		// Clearing the explicit type and the values is saved as well.
+		Task clearedTask = findByName(again, "Explicit");
+		clearedTask.setExpenseKind(com.microproject.model.costing.ExpenseType.Kind.NONE);
+		for (int i = 0; i < 2; i++) {
+			clearedTask.setCustomNumber(i, 0.0D);
+			clearedTask.setCustomDuration(i, 0L);
+		}
+		saveExternalModel(again, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		Task cleared = findByName(load(file.toFile()), "Explicit");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, cleared.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, cleared.getEffectiveExpenseKind());
+		assertEquals(0.0D, cleared.getCustomNumber(0));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(cleared.getCustomDuration(0)));
+	}
+
+	@Test
+	void exactCustomValuesYieldToAnEditedSnapshotValue() throws Exception {
+		Project original = projectForRoundTrip();
+		Task task = firstTask(original);
+		task.setCustomNumber(0, 0.125D);
+		task.setCustomDuration(0, 3600420L);
+		Map<String, byte[]> entries = readEntries(saveProjectBytes(original));
+		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		assertTrue(xml.contains("<Value>0.12</Value>"), "the snapshot keeps its rounded MSPDI form");
+		// Another program changed Number1 in content.xml and kept the exact-values entry unread.
+		Task reloaded = firstTask(loadFromBytes(nativeFixtureWithContent(entries,
+			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>"))));
+		assertEquals(7.5D, reloaded.getCustomNumber(0));
+		assertEquals(3600420L, com.microproject.datatype.Duration.millis(reloaded.getCustomDuration(0)));
+	}
+
+	private static void assertTaskValues(Project project, long exactDuration) {
+		Task explicit = findByName(project, "Explicit");
+		Task inherited = findByName(project, "Inherited");
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.DIRECT, explicit.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.NONE, inherited.getExpenseKind());
+		assertEquals(com.microproject.model.costing.ExpenseType.Kind.DIRECT, explicit.getEffectiveExpenseKind());
+		assertEquals(0.125D, explicit.getCustomNumber(0));
+		assertEquals(2.5D, explicit.getCustomNumber(1));
+		assertEquals(exactDuration, explicit.getCustomDuration(0));
+		assertEquals(3600420L, com.microproject.datatype.Duration.millis(explicit.getCustomDuration(0)));
+		assertEquals(3605580L, com.microproject.datatype.Duration.millis(explicit.getCustomDuration(1)));
+	}
+
+	@Test
 	void explicitGanttAnnotationRoundTripsWithoutChangingTheMpoVersionOrTaskModel() throws Exception {
 		Project project = projectForRoundTrip();
 		project.markSaved();

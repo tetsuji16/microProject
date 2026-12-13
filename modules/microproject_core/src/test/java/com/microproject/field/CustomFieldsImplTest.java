@@ -78,6 +78,41 @@ class CustomFieldsImplTest {
 	}
 
 	@Test
+	void dateStartAndFinishReceiptsUseRawSlotsAndDetectEditsDuringCapture() {
+		var fields = new CustomFieldsImpl();
+		var shortDates = fields.date = new long[] {1000L};
+		var snapshot = fields.scalarSnapshot();
+		assertEquals(0L, fields.getCustomDate(9));
+		assertEquals(0L, fields.getCustomStart(9));
+		assertEquals(0L, fields.getCustomFinish(9));
+		assertSame(shortDates, fields.date, "reading must not resize legacy storage");
+		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, true));
+		fields.setCustomStart(0, 0L);
+		fields.setCustomFinish(0, 0L);
+		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, true), "storing the same value is no edit");
+		for (int kind = 0; kind < 3; kind++) {
+			for (int i = 0; i < 10; i++) {
+				long prior = get(fields, kind, i);
+				set(fields, kind, i, prior + 1L);
+				org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, false), kind + ":" + i);
+				set(fields, kind, i, prior);
+				org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, false), kind + ":" + i);
+			}
+		}
+		org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, true), "ABA during capture");
+	}
+
+	private static long get(CustomFieldsImpl fields, int kind, int i) {
+		return kind == 0 ? fields.getCustomDate(i) : kind == 1 ? fields.getCustomStart(i) : fields.getCustomFinish(i);
+	}
+
+	private static void set(CustomFieldsImpl fields, int kind, int i, long value) {
+		if (kind == 0) fields.setCustomDate(i, value);
+		else if (kind == 1) fields.setCustomStart(i, value);
+		else fields.setCustomFinish(i, value);
+	}
+
+	@Test
 	void cloneCopiesTextArrayButReusesImmutableStrings() {
 		CustomFieldsImpl fields = new CustomFieldsImpl();
 		fields.text = new String[] { new String("value"), null };

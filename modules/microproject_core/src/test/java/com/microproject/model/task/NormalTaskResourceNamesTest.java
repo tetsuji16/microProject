@@ -222,7 +222,57 @@ class NormalTaskResourceNamesTest {
 		assertWork(task, actualHours, 80, stop, progress);
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "true", "false" })
+	void firstFixedDurationAllocationKeepsRecordedWorkLikeAnEditedRate(boolean direct) throws Exception {
+		var task = startedTask(8, false, SchedulingType.Kind.FIXED_DURATION);
+		var project = task.getProject();
+		var undo = project.getUndoController();
+		var resource = project.getResourcePool().getResourceList().getFirst();
+		long stop = task.getStop();
+		long finish = task.getEnd();
+		if (!direct) {
+			edit(task, "Field.resourceNames", "Alpha");
+			assertFixedDuration(task, resource, 1D, 80, stop, finish);
+		}
+		edit(task, "Field.resourceNames", "Alpha[50%]");
+		for (int cycle = 0; cycle < 3; cycle++) {
+			assertFixedDuration(task, resource, 0.5D, 44, stop, finish);
+			if (cycle == 2) break;
+			undo.undo();
+			project.recalculate();
+			if (direct) assertEquals("", task.getResourceNames());
+			else assertFixedDuration(task, resource, 1D, 80, stop, finish);
+			assertEquals(8 * HOUR, task.getActualWork(null));
+			assertEquals(finish, task.getEnd());
+			undo.redo();
+			project.recalculate();
+		}
+	}
+
+	private static void assertFixedDuration(NormalTask task, Resource resource, double units, int workHours,
+			long stop, long finish) {
+		assertEquals(1, task.getAssignments().size());
+		var assignment = (Assignment) task.getAssignments().getFirst();
+		assertSame(resource, assignment.getResource());
+		assertEquals(units, assignment.getUnits());
+		assertEquals(workHours * HOUR, assignment.getWork(null));
+		assertEquals(8 * HOUR, assignment.getActualWork(null));
+		assertEquals((workHours - 8) * HOUR, assignment.getRemainingWork());
+		assertEquals(workHours * HOUR, task.getWork(null));
+		assertEquals(8 * HOUR, task.getActualWork(null));
+		assertEquals((workHours - 8) * HOUR, task.getRemainingWork(null));
+		assertEquals(stop, task.getStop());
+		assertEquals(80 * HOUR, Duration.millis(task.getDuration()));
+		assertEquals(finish, task.getEnd());
+		assertEquals(finish, assignment.getEnd());
+	}
+
 	private NormalTask startedTask(int actualHours, boolean shortDays) throws Exception {
+		return startedTask(actualHours, shortDays, SchedulingType.Kind.FIXED_WORK);
+	}
+
+	private NormalTask startedTask(int actualHours, boolean shortDays, SchedulingType.Kind type) throws Exception {
 		var undo = new DataFactoryUndoController();
 		var pool = ResourcePool.createRourcePool("Recorded work", undo);
 		var project = Project.createProject(pool, undo);
@@ -247,8 +297,8 @@ class NormalTaskResourceNamesTest {
 		}
 		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		task.getCurrentSchedule().setStart(monday);
-		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
-		task.setEffortDriven(true);
+		task.setSchedulingType(type);
+		task.setEffortDriven(type == SchedulingType.Kind.FIXED_WORK);
 		task.setDuration(Duration.setAsDays(80L * HOUR));
 		task.setWork(80L * HOUR);
 		project.recalculate();

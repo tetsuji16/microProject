@@ -741,6 +741,69 @@ class MpoTransactionBoundaryTest {
 		assertEquals("late", readProject(Files.readAllBytes(file)).findByUniqueId(11).getCustomText(29));
 	}
 
+	/** Issue #2405: a document-owned task-table layout applied after the file was written stays unsaved. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void columnLayoutChangedAfterWritingIsNotAcknowledged(boolean saveAs, @org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		var p = scalarProject();
+		var other = scalarProject();
+		p.setFieldArray(nameLayout(310));
+		other.setFieldArray(nameLayout(310));
+		Path file = dir.resolve("layout.mpo");
+		assertTrue(exportScalars(p, file).markSavedAfterConfirmation(p));
+		assertEquals(310, readProject(Files.readAllBytes(file)).getFieldArray().getWidth(0));
+		p.setDirty(true);
+		Path target = saveAs ? dir.resolve("layout-copy.mpo") : file;
+		var writer = exportScalars(p, target);
+		assertTrue(writer.confirmSavedState(), "preliminary confirmation before the late edit");
+		other.setFieldArray(nameLayout(499));
+		assertTrue(writer.confirmSavedState(), "another document's preset is not this document's edit");
+		p.setFieldArray(nameLayout(499));
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(p));
+		assertTrue(p.needsSaving());
+		assertEquals(310, readProject(Files.readAllBytes(target)).getFieldArray().getWidth(0));
+		p.setFieldArray(nameLayout(310));
+		assertTrue(writer.confirmSavedState(), "returning to the written layout is not an unsaved edit");
+		p.setFieldArray(nameLayout(499));
+		assertTrue(exportScalars(p, target).markSavedAfterConfirmation(p));
+		assertFalse(p.needsSaving());
+		assertEquals(499, readProject(Files.readAllBytes(target)).getFieldArray().getWidth(0));
+	}
+
+	@Test
+	void columnLayoutChangedWhileStagingFailsBeforeReplacement(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var p = scalarProject();
+		p.setFieldArray(nameLayout(310));
+		Path file = dir.resolve("staging.mpo");
+		assertTrue(exportScalars(p, file).markSavedAfterConfirmation(p));
+		byte[] original = Files.readAllBytes(file);
+		p.setDirty(true);
+		var writer = new MpoFileImporter() {
+			@Override protected java.io.File createTemporaryFile(java.io.File target) throws IOException {
+				p.setFieldArray(nameLayout(499));
+				return super.createTemporaryFile(target);
+			}
+		};
+		writer.setProject(p);
+		writer.setFileName(file.toString());
+		assertThrows(IOException.class, writer::exportFile);
+		assertFalse(writer.confirmSavedState());
+		assertArrayEquals(original, Files.readAllBytes(file));
+		assertTrue(p.needsSaving());
+	}
+
+	private static com.microproject.view.configuration.SpreadSheetFieldArray nameLayout(int nameWidth) {
+		var dictionary = com.microproject.configuration.FieldDictionary.getInstance();
+		var layout = new com.microproject.view.configuration.SpreadSheetFieldArray();
+		layout.add(dictionary.getFieldFromId("Field.name"));
+		layout.add(dictionary.getFieldFromId("Field.duration"));
+		layout.setWidths(new java.util.ArrayList<>(List.of(nameWidth, 88)));
+		layout.setManualWidths(new java.util.ArrayList<>(List.of(true, false)));
+		return layout;
+	}
+
 	@Test
 	void textReceiptDistinguishesMissingEmptyAndEqualHashes(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		var p = scalarProject();

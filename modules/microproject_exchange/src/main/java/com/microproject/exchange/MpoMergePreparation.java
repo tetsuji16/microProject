@@ -25,6 +25,7 @@ record MpoMergePreparation(java.util.List<OperationLog.Operation> replayOperatio
 			// Report presets are compared against their active baseline and
 			// captured from the local model, never restored from this raw union.
 			if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+					|| MpoProjectFields.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())) continue;
 			target.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 		}
