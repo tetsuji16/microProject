@@ -660,7 +660,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				if (assignment.isInitialized())
 					assignment.usePropertiesOf(defaultAssignment); // interactive replacement inherits task properties
 				AssignmentService.getInstance().remove(defaultAssignment, null,true);
-			} else if (assignment.isInitialized()) {
+			} else if (assignment.isInitialized() && !getAssignments().isEmpty()) {
+				// Redo reconnects the original assignment after removing the implicit one.
+				// Only an existing peer can supply a remaining duration; the transient
+				// empty set has no finish and must not resize the saved allocation.
 				// Imported assignments already carry their saved work and dates.
 				// if the task is started already, then only apply to remaining duration.  This means added delay to new assignment
 				if (getActualStart() != 0L)

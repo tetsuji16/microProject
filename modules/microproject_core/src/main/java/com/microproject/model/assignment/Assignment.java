@@ -565,9 +565,29 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
 	public void setImportedWorkMillis(long workMillis) {
+		setImportedWorkMillis(workMillis, false);
+	}
+
+	/** A custom source contour is provisionally flat until its intervals are installed. */
+	public void setImportedWorkMillis(long workMillis, boolean customWorkContour) {
 		requireKnownWorkDistribution();
-		timeFacade.setWorkMillis(workMillis, null);
+		applyImportedWorkMillis(workMillis, customWorkContour);
 		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	private void applyImportedWorkMillis(long workMillis, boolean customWorkContour) {
+		// Stored Work is already a quantity, not a duration to multiply by Units again.
+		// The remaining-work pass can follow restoration of the actual prefix: do
+		// not resize a matching span or convert its flat contour to a personal one.
+		// A provisional flat rate is not a witness for the actual-work prefix of
+		// a custom plan. Leave its established interval reconstruction unchanged.
+		if (!customWorkContour && !isDefault() && getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code()
+				&& getUnits() > 0D && Double.isFinite(getUnits()) && isFlatOrdinaryReplacementSource()) {
+			if (getWork(null) != workMillis)
+				setPlannedWorkForResourceHandover(workMillis);
+		} else {
+			timeFacade.setWorkMillis(workMillis, null);
+		}
 	}
 
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
@@ -2309,9 +2329,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Applies imported remaining milliseconds on top of the restored actual work. */
 	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
+		setImportedRemainingWorkMillis(remainingWorkMillis, false);
+	}
+
+	/** Uses the same source contour as the preceding imported work pass. */
+	public void setImportedRemainingWorkMillis(long remainingWorkMillis, boolean customWorkContour) {
 		requireKnownWorkDistribution();
 		applyRemainingWork(remainingWorkMillis, null,
-			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
+			() -> applyImportedWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), customWorkContour));
 	}
 
 	private void applyRemainingWork(long remainingWork, FieldContext fieldContext, Runnable edit) {
