@@ -6424,6 +6424,75 @@ class MpoFileImporterTest {
 			"clearing CCPM must retain the reloaded task document");
 	}
 
+	@Test
+	void mpoRoundTripKeepsTheAllResourceScopeOfAnEmptyCcpmSelection() throws Exception {
+		// #2344: the CCPM dialog previews an empty resource selection as all
+		// resources; Apply, Undo/Redo and the saved baseline must keep that scope.
+		Project original = projectForRoundTrip();
+		NormalTask first = (NormalTask) firstTask(original);
+		NormalTask second = (NormalTask) original.createLocalTaskNode(null).getImpl();
+		second.setName("Second mpo task");
+		assignPositiveUniqueIds(original);
+		Resource resource = original.getResourcePool().newResourceInstance();
+		resource.setName("Shared engineer");
+		AssignmentService.getInstance().newAssignment(first, resource, 1D, 0L, null, false);
+		AssignmentService.getInstance().newAssignment(second, resource, 1D, 0L, null, false);
+		original.recalculate();
+		long firstStart = first.getStart();
+		long secondStart = second.getStart();
+		org.junit.jupiter.api.Assertions.assertEquals(firstStart, secondStart, "fixture tasks must start together");
+
+		CriticalChainService service = new CriticalChainService();
+		CriticalChainService.Settings settings = service.settings(original);
+		settings.setEnabled(true);
+		settings.setLevelAssignments(false);
+		CriticalChainService.Analysis preview = service.preview(original, null, settings);
+		org.junit.jupiter.api.Assertions.assertFalse(preview.levelingPlan().changes().isEmpty(), "preview must level the overallocation");
+		CriticalChainService.Analysis applied = service.apply(original, java.util.List.of(), settings);
+		long leveledSecond = second.getStart();
+		org.junit.jupiter.api.Assertions.assertTrue(leveledSecond > firstStart, "apply must move the overlapping task");
+		org.junit.jupiter.api.Assertions.assertEquals(preview.resourcePredecessors(), applied.resourcePredecessors());
+		CriticalChainService.Baseline baseline = service.findBaseline(original);
+		org.junit.jupiter.api.Assertions.assertTrue(baseline.allResources());
+		org.junit.jupiter.api.Assertions.assertTrue(baseline.resourceIds().isEmpty());
+		original.getUndoController().undo();
+		org.junit.jupiter.api.Assertions.assertEquals(secondStart, second.getStart());
+		org.junit.jupiter.api.Assertions.assertNull(service.findBaseline(original));
+		original.getUndoController().redo();
+		org.junit.jupiter.api.Assertions.assertEquals(leveledSecond, second.getStart());
+		org.junit.jupiter.api.Assertions.assertEquals(baseline, service.findBaseline(original));
+
+		File mpo = File.createTempFile("mpo-ccpm-empty-scope", ".mpo");
+		mpo.deleteOnExit();
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(mpo.getAbsolutePath());
+		writer.setProject(original);
+		writer.exportFile();
+
+		Project loaded = load(mpo);
+		CriticalChainService loadedService = new CriticalChainService();
+		CriticalChainService.Baseline restored = loadedService.findBaseline(loaded);
+		org.junit.jupiter.api.Assertions.assertNotNull(restored);
+		org.junit.jupiter.api.Assertions.assertTrue(restored.allResources(), "reload must keep the all-resource scope");
+		org.junit.jupiter.api.Assertions.assertTrue(restored.resourceIds().isEmpty());
+		org.junit.jupiter.api.Assertions.assertEquals(baseline.criticalTaskIds(), restored.criticalTaskIds());
+		java.util.Map<Long, Long> starts = new java.util.HashMap<>();
+		for (java.util.Iterator<?> tasks = loaded.getTaskOutlineIterator(); tasks.hasNext();) {
+			if (tasks.next() instanceof NormalTask task) starts.put(Long.valueOf(task.getUniqueId()), Long.valueOf(task.getStart()));
+		}
+		org.junit.jupiter.api.Assertions.assertEquals(Long.valueOf(firstStart), starts.get(Long.valueOf(first.getUniqueId())));
+		org.junit.jupiter.api.Assertions.assertEquals(Long.valueOf(leveledSecond), starts.get(Long.valueOf(second.getUniqueId())));
+		// The read-only CCPM surfaces re-analyze the baseline's scope; the reloaded
+		// document must see the same leveled schedule as before saving.
+		CriticalChainService.Analysis saved = service.analysis(original);
+		CriticalChainService.Analysis reanalyzed = loadedService.analysis(loaded);
+		org.junit.jupiter.api.Assertions.assertNotNull(reanalyzed);
+		org.junit.jupiter.api.Assertions.assertTrue(reanalyzed.levelingPlan().changes().isEmpty(), "reloaded schedule is already leveled");
+		org.junit.jupiter.api.Assertions.assertEquals(saved.resourcePredecessors(), reanalyzed.resourcePredecessors());
+		org.junit.jupiter.api.Assertions.assertEquals(saved.criticalTaskIds(), reanalyzed.criticalTaskIds());
+		org.junit.jupiter.api.Assertions.assertEquals(saved.projectBufferMillis(), reanalyzed.projectBufferMillis());
+	}
+
 	/**
 	 * Exercises the complete user-facing path on a real legacy ProjectLibre sample:
 	 * load POD, apply CCPM, save as MPO, reload, and preview the restored chain.

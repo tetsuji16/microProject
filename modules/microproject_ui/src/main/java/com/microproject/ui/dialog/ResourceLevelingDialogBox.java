@@ -241,7 +241,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void preview() {
-		List<Resource> selected = resources.getSelectedValuesList();
+		List<Resource> selected = resourceScope(resources.getSelectedValuesList());
 		workingSettings.setEnabled(ccpm.isSelected());
 		workingSettings.setBufferFraction(((Number) bufferPercent.getValue()).doubleValue() / 100D);
 		workingSettings.setLevelingOrder((ResourceLevelingService.Order) order.getSelectedItem());
@@ -253,7 +253,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		workingSettings.setLevelManuallyScheduledTasks(includeManual.isSelected());
 		CriticalChainService.Analysis analysis;
 		try {
-			analysis = criticalChainService.preview(project, selected.isEmpty() ? null : selected, workingSettings);
+			analysis = criticalChainService.preview(project, selected, workingSettings);
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
@@ -279,6 +279,14 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				+ " " + java.text.MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"),
 					ChangeTableModel.humanDuration(analysis.projectBuffer().remainingMillis()),
 					ChangeTableModel.humanDuration(analysis.projectBuffer().plannedMillis()), analysis.projectBuffer().status()) : ""));
+	}
+
+	/**
+	 * Resolves the resource list selection to the scope used by both Preview and
+	 * Apply: no selection means all resources ({@code null}), never "no resources".
+	 */
+	static List<Resource> resourceScope(List<Resource> selected) {
+		return selected == null || selected.isEmpty() ? null : selected;
 	}
 
 	private boolean isEmptyCcpmPlan() {
@@ -308,7 +316,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		if (ccpm.isSelected()) {
 			try {
-				criticalChainService.apply(project, resources.getSelectedValuesList(), workingSettings);
+				criticalChainService.apply(project, resourceScope(resources.getSelectedValuesList()), workingSettings);
 			} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 				showDuplicateTaskIdentityWarning();
 				return;
