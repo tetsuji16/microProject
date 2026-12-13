@@ -7410,6 +7410,64 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void statusDateMillisecondsSurviveRepeatedSaveToTheSamePath(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long subSecond = 1906736400999L;
+		long wholeSecond = 1906736400000L;
+		// New file, then the same path again: both manifest and reload keep the explicit instant.
+		Project original = projectForRoundTrip();
+		original.restoreStatusDate(subSecond);
+		Path same = dir.resolve("same.mpo");
+		saveExternalModel(original, same);
+		assertEquals(subSecond, manifestStatusDate(same));
+		saveExternalModel(original, same);
+		assertEquals(subSecond, manifestStatusDate(same));
+		Project reopened = load(same.toFile());
+		assertTrue(reopened.isStatusDateSet());
+		assertEquals(subSecond, reopened.getStatusDate());
+		saveExternalModel(reopened, same);
+		assertEquals(subSecond, load(same.toFile()).getStatusDate());
+
+		// Unset, then first set on an existing file.
+		Project unset = projectForRoundTrip();
+		Path later = dir.resolve("later.mpo");
+		saveExternalModel(unset, later);
+		assertNull(manifestStatusDate(later));
+		saveExternalModel(unset, later);
+		assertNull(manifestStatusDate(later));
+		assertFalse(load(later.toFile()).isStatusDateSet());
+		unset.restoreStatusDate(subSecond);
+		saveExternalModel(unset, later);
+		assertEquals(subSecond, manifestStatusDate(later));
+		assertEquals(subSecond, load(later.toFile()).getStatusDate());
+
+		// An explicit clear on the same path still clears.
+		unset.restoreStatusDate(0L);
+		saveExternalModel(unset, later);
+		assertNull(manifestStatusDate(later));
+		assertFalse(load(later.toFile()).isStatusDateSet());
+
+		// Whole seconds and Save As are unchanged.
+		Project seconds = projectForRoundTrip();
+		seconds.restoreStatusDate(wholeSecond);
+		Path whole = dir.resolve("whole.mpo");
+		saveExternalModel(seconds, whole);
+		saveExternalModel(seconds, whole);
+		assertEquals(wholeSecond, manifestStatusDate(whole));
+		assertEquals(wholeSecond, load(whole.toFile()).getStatusDate());
+		Path saveAs = dir.resolve("save-as.mpo");
+		saveExternalModel(reopened, saveAs);
+		assertEquals(subSecond, manifestStatusDate(saveAs));
+		assertEquals(subSecond, load(saveAs.toFile()).getStatusDate());
+	}
+
+	private static Long manifestStatusDate(Path mpo) throws Exception {
+		String manifest = new String(readEntries(Files.readAllBytes(mpo)).get(MpoFileImporter.MANIFEST_ENTRY),
+			StandardCharsets.UTF_8);
+		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("statusDate=\"(\\d+)\"").matcher(manifest);
+		return matcher.find() ? Long.valueOf(matcher.group(1)) : null;
+	}
+
+	@Test
 	void explicitGanttAnnotationRoundTripsWithoutChangingTheMpoVersionOrTaskModel() throws Exception {
 		Project project = projectForRoundTrip();
 		project.markSaved();
