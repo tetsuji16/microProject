@@ -11,10 +11,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.Test;
@@ -236,20 +243,7 @@ class AssignmentWorkPrecisionRoundTripTest {
 		"33,BELL,8", "37,BACK_LOADED,8" })
 	void fractionalRateWithAStandardContourKeepsWorkAcrossNativeOpens(int percent, ContourTypes.Kind contour, int actualHours,
 			@TempDir Path directory) throws Exception {
-		long hour = 3_600_000L;
-		Project project = newFixedWorkProject(80 * hour);
-		var task = (NormalTask) project.getTaskOutlineIterator().next();
-		writeResourceName(task, RESOURCE);
-		project.recalculate();
-		writeResourceName(task, RESOURCE + "[" + percent + "%]");
-		project.recalculate();
-		Configuration.getFieldFromId("Field.workContour").setValue(assignment(project), this, contour.code(),
-			new FieldContext());
-		project.recalculate();
-		if (actualHours > 0) {
-			assignment(project).setActualWork(actualHours * hour, null);
-			project.recalculate();
-		}
+		Project project = fractionalStartedProject(percent, contour, actualHours);
 		AssignmentValues expected = values(project);
 		// A shaped or fractional allocation records the actual it can place, not always the typed hours.
 		assertEquals(actualHours > 0, expected.actual() > 0L);
@@ -284,6 +278,49 @@ class AssignmentWorkPrecisionRoundTripTest {
 			}
 			previous = actual;
 		}
+	}
+
+	@Test
+	void legacyStartedShapedMpoWithoutStopKeepsItsWorkAfterTheFirstOpen(@TempDir Path directory) throws Exception {
+		Project project = fractionalStartedProject(33, ContourTypes.Kind.BACK_LOADED, 1);
+		AssignmentValues expected = values(project);
+		Path path = directory.resolve("legacy-without-stop.mpo");
+		saveMpo(project, path);
+		removeAssignmentStops(path);
+		byte[] beforeOpen = Files.readAllBytes(path);
+		project = openMpo(path);
+		assertArrayEquals(beforeOpen, Files.readAllBytes(path));
+		assertMpoValuesWithinStoragePrecision(expected, values(project), "legacy immediate open");
+		project.recalculate();
+		AssignmentValues first = values(project);
+		assertMpoValuesWithinStoragePrecision(expected, first, "legacy recalculation");
+
+		saveMpo(project, path);
+		assertStartedNativeAssignment(path, first, ContourTypes.Kind.BACK_LOADED);
+		byte[] restored = Files.readAllBytes(path);
+		project = openMpo(path);
+		assertArrayEquals(restored, Files.readAllBytes(path));
+		assertMpoValuesWithinStoragePrecision(first, values(project), "second open");
+		project.recalculate();
+		assertMpoValuesWithinStoragePrecision(first, values(project), "second recalculation");
+	}
+
+	private Project fractionalStartedProject(int percent, ContourTypes.Kind contour, int actualHours) throws Exception {
+		long hour = 3_600_000L;
+		Project project = newFixedWorkProject(80 * hour);
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		writeResourceName(task, RESOURCE);
+		project.recalculate();
+		writeResourceName(task, RESOURCE + "[" + percent + "%]");
+		project.recalculate();
+		Configuration.getFieldFromId("Field.workContour").setValue(assignment(project), this, contour.code(),
+			new FieldContext());
+		project.recalculate();
+		if (actualHours > 0) {
+			assignment(project).setActualWork(actualHours * hour, null);
+			project.recalculate();
+		}
+		return project;
 	}
 
 	private static void assertMpoValuesWithinStoragePrecision(AssignmentValues expected, AssignmentValues actual,
@@ -330,6 +367,59 @@ class AssignmentWorkPrecisionRoundTripTest {
 
 	private static long toWholeSecond(long millis) {
 		return Math.round(millis / 1_000D) * 1_000L;
+	}
+
+	private static void removeAssignmentStops(Path path) throws Exception {
+		Path replacement = path.resolveSibling(path.getFileName() + ".without-stop");
+		Map<String, byte[]> entries = new LinkedHashMap<>();
+		try (ZipFile archive = new ZipFile(path.toFile())) {
+			Enumeration<? extends ZipEntry> zipEntries = archive.entries();
+			while (zipEntries.hasMoreElements()) {
+				ZipEntry entry = zipEntries.nextElement();
+				try (var input = archive.getInputStream(entry)) {
+					entries.put(entry.getName(), input.readAllBytes());
+				}
+			}
+		}
+		byte[] originalContent = entries.get("content.xml");
+		byte[] legacyContent = removeAssignmentStops(originalContent);
+		entries.put("content.xml", legacyContent);
+		String oldSha = MpoFileImporter.sha256(originalContent);
+		String newSha = MpoFileImporter.sha256(legacyContent);
+		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8)
+			.replace("projectSha256=\"" + oldSha + "\"", "projectSha256=\"" + newSha + "\"")
+			.replace("path=\"content.xml\" sha256=\"" + oldSha + "\"",
+				"path=\"content.xml\" sha256=\"" + newSha + "\"");
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.getBytes(StandardCharsets.UTF_8));
+		try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(replacement))) {
+			for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+				output.putNextEntry(new ZipEntry(entry.getKey()));
+				output.write(entry.getValue());
+				output.closeEntry();
+			}
+		}
+		Files.move(replacement, path, StandardCopyOption.REPLACE_EXISTING);
+	}
+
+	private static byte[] removeAssignmentStops(byte[] content) throws Exception {
+		var document = MspdiProjectBoundary.parseSecureDocument(content);
+		var assignments = document.getElementsByTagNameNS(
+			"http://schemas.microsoft.com/project", "Assignment");
+		for (int i = 0; i < assignments.getLength(); i++) {
+			Element assignment = (Element) assignments.item(i);
+			for (var child = assignment.getFirstChild(); child != null;) {
+				var next = child.getNextSibling();
+				if (child instanceof Element element && MspdiProjectBoundary.isNamedElement(
+					element, "Stop", assignment.getNamespaceURI())) assignment.removeChild(child);
+				child = next;
+			}
+		}
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		var transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
+		transformer.setOutputProperty(javax.xml.transform.OutputKeys.ENCODING, StandardCharsets.UTF_8.name());
+		transformer.transform(new javax.xml.transform.dom.DOMSource(document),
+			new javax.xml.transform.stream.StreamResult(output));
+		return output.toByteArray();
 	}
 
 	private static long[] dailyWork(Assignment row) {

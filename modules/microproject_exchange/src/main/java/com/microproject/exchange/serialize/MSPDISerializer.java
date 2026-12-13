@@ -560,7 +560,7 @@ public class MSPDISerializer {
 		writer.write(data, serialized);
 		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
 			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, standaloneMspdi ? null : data,
-			exactMarkedMilestoneWork());
+			exactMarkedMilestoneWork(), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop());
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -601,7 +601,8 @@ public class MSPDISerializer {
 	}
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
-		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo, MarkedMilestoneWork exactMilestoneWork) throws Exception {
+		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo, MarkedMilestoneWork exactMilestoneWork,
+		Map<String, NativeStartedAssignment> nativeStartedAssignments) throws Exception {
 		Map<String, org.mpxj.Resource> materialResources = new HashMap<>();
 		if (nativeMpo != null) {
 			for (org.mpxj.Resource resource : nativeMpo.getResources()) {
@@ -673,7 +674,7 @@ public class MSPDISerializer {
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
 				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()
 				&& materialAssignments.isEmpty() && materialResources.isEmpty()
-				&& exactMilestoneWork.tasks().isEmpty()) return xml;
+				&& exactMilestoneWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
@@ -682,6 +683,7 @@ public class MSPDISerializer {
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
 		preserveExactWork(taskNodes, exactMilestoneWork.tasks());
 		preserveExactWork(assignmentNodes, exactMilestoneWork.assignments());
+		preserveNativeStartedAssignments(assignmentNodes, nativeStartedAssignments);
 		java.util.Set<String> applied = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineSlots = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineCostSlots = new java.util.HashSet<>();
@@ -908,6 +910,7 @@ public class MSPDISerializer {
 	private record ExactCurrentWork(long work, long actual, long remaining) {
 		boolean fractionalSeconds() { return work % 1_000L != 0L || actual % 1_000L != 0L || remaining % 1_000L != 0L; }
 	}
+	private record NativeStartedAssignment(long start, long finish, long stop) { }
 	private record MarkedMilestoneWork(Map<String, ExactCurrentWork> tasks, Map<String, ExactCurrentWork> assignments) { }
 
 	/** The pinned writer rounds work onto whole seconds; the standard duration fields allow fractions. */
@@ -932,6 +935,39 @@ public class MSPDISerializer {
 		return new MarkedMilestoneWork(tasks, assignments);
 	}
 
+	/** Native fixed-work rows need an explicit Stop so shaped ActualWork remains a stable prefix on reload. */
+	private Map<String, NativeStartedAssignment> nativeStartedAssignmentsWithStop() throws IOException {
+		Map<String, NativeStartedAssignment> assignments = new HashMap<>();
+		for (Map.Entry<ResourceAssignment, Assignment> entry : exportedAssignments.entrySet()) {
+			Assignment row = entry.getValue();
+			if (!(row.getTask() instanceof NormalTask task)
+					|| task.getSchedulingType() != com.microproject.schedule.SchedulingType.Kind.FIXED_WORK.code()
+					|| row.isDefault() || row.getWorkContour().isPersonal() || row.hasImportedTimephasedWork()
+					|| !task.getTaskSplitIntervals().isEmpty()
+					|| row.getWorkContourTypeKind() == com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT
+					|| row.getWorkContourTypeKind() == com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED)
+				continue;
+			long work = row.getWork(null);
+			long actual = row.getActualWork(null);
+			if (actual <= 0L || actual >= work) continue;
+			long start = row.getStart();
+			long finish = row.getEnd();
+			long stop = row.getStop();
+			if (start <= 0L || stop <= start || stop >= finish)
+				throw new IOException("Native MPO standard-contour assignment has no representable actual Stop");
+			if (!withinOneSecond(actual, row.work(start, stop)))
+				throw new IOException("Native MPO standard-contour Stop does not preserve actual work");
+			Integer uid = entry.getKey().getUniqueID();
+			if (uid == null || assignments.put(uid.toString(), new NativeStartedAssignment(start, finish, stop)) != null)
+				throw new IOException("MSPDI export did not produce a unique started assignment UID");
+		}
+		return Map.copyOf(assignments);
+	}
+
+	private static boolean withinOneSecond(long first, long second) {
+		return first >= second ? first - second <= 1_000L : second - first <= 1_000L;
+	}
+
 	private static void preserveExactWork(org.w3c.dom.NodeList rows, Map<String, ExactCurrentWork> expected)
 			throws IOException {
 		if (expected.isEmpty()) return;
@@ -947,6 +983,38 @@ public class MSPDISerializer {
 			setDurationField(node, "RemainingWork", work.remaining());
 		}
 		if (!seen.equals(expected.keySet())) throw new IOException("MSPDI output omitted a marked milestone's exact Work");
+	}
+
+	private static void preserveNativeStartedAssignments(org.w3c.dom.NodeList rows,
+		Map<String, NativeStartedAssignment> expected) throws IOException {
+		if (expected.isEmpty()) return;
+		Set<String> seen = new HashSet<>();
+		for (int index = 0; index < rows.getLength(); index++) {
+			org.w3c.dom.Element node = (org.w3c.dom.Element) rows.item(index);
+			String uid = childText(node, "UID");
+			NativeStartedAssignment source = expected.get(uid);
+			if (source == null) continue;
+			if (!seen.add(uid)) throw new IOException("MSPDI output duplicated a started assignment identity");
+			replaceNativeMaterialValue(node, "Start", formatMspdiWallTime(source.start()));
+			replaceNativeMaterialValue(node, "Finish", formatMspdiWallTime(source.finish()));
+			setNativeStopValue(node, formatMspdiWallTime(source.stop()));
+		}
+		if (!seen.equals(expected.keySet()))
+			throw new IOException("MSPDI output omitted a started standard-contour assignment");
+	}
+
+	private static void setNativeStopValue(org.w3c.dom.Element parent, String value) throws IOException {
+		List<org.w3c.dom.Element> stops = directChildren(parent, "Stop");
+		if (stops.size() > 1) throw new IOException("MSPDI output duplicated an assignment Stop");
+		if (!stops.isEmpty()) {
+			stops.getFirst().setTextContent(value);
+			return;
+		}
+		org.w3c.dom.Element start = childElement(parent, "Start");
+		if (start == null) throw new IOException("MSPDI output omitted a started assignment's Start");
+		org.w3c.dom.Element stop = parent.getOwnerDocument().createElementNS(parent.getNamespaceURI(), "Stop");
+		stop.setTextContent(value);
+		parent.insertBefore(stop, start.getNextSibling());
 	}
 
 	private static void preserveZeroTaskWork(org.w3c.dom.Element task) throws IOException {
