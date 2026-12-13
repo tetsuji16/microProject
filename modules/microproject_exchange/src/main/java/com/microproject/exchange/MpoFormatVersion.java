@@ -14,7 +14,7 @@ import java.io.IOException;
  * reader/migration, rather than scattering version checks through the importer.
  */
 final class MpoFormatVersion {
-	static final MpoFormatVersion CURRENT = new MpoFormatVersion(1, 0);
+	static final MpoFormatVersion CURRENT = new MpoFormatVersion(2, 0);
 	private final int major;
 	private final int minor;
 
@@ -31,7 +31,7 @@ final class MpoFormatVersion {
 	}
 
 	boolean isReadableBy(MpoFormatVersion reader) {
-		return major == reader.major;
+		return major == reader.major || reader.major == 2 && major == 1;
 	}
 
 	int major() { return major; }

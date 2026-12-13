@@ -306,7 +306,7 @@ class MpoTransactionBoundaryTest {
 					stage[0] = file.toPath();
 					return file;
 				}
-				@Override protected void verifyMergeApplicability(Project source,
+				@Override protected void verifyMergeApplicability(Project source, MpoCapture captured,
 						List<OperationLog.Operation> operations, java.util.Set<String> applied) throws IOException {
 					throw new IOException("injected preflight failure");
 				}

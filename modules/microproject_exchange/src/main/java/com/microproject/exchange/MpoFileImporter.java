@@ -100,7 +100,7 @@ import com.microproject.util.RetirableFileLock;
 import com.microproject.util.SafeFileReplace;
 
 /**
-* Reads and writes MPOF v1.0 containers. An mpo file is a ZIP containing a
+* Reads MPOF 1.x/2.x and writes MPOF 2.0 containers. An mpo file is a ZIP containing a
 * UTF-8 manifest and a standards-based MSPDI XML snapshot; it never embeds a
 * Java serialized object.
 */
@@ -147,7 +147,8 @@ public class MpoFileImporter extends FileImporter {
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
-		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY, MpoProjectNotes.ENTRY);
+		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
+		MpoProjectNotes.ENTRY, MpoDependencyLags.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	static final String TASK_SCHEDULES_ENTRY = "microproject/task-schedules.json";
 	/** Detached saved-baseline assignment profiles not representable in MSPDI assignments. */
@@ -160,15 +161,13 @@ public class MpoFileImporter extends FileImporter {
 		static final String GANTT_DRAWINGS_ENTRY = "microproject/gantt-drawings.json";
 
 static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
-		/** MPOF v1.0 container layout (ODF conventions). */
+		/** MPOF v2.0 container layout (ODF conventions). */
 	static final String FORMAT_ID = "mpof";
 	/** Container version this build writes; every save rewrites the file at this version. */
 	static final String FORMAT_VERSION = MpoFormatVersion.CURRENT.toString();
 	/**
-	* A container is readable when its major version matches. Minor revisions are additive
-	* (unknown entries are carried through as extensions), so an older or newer minor
-	* revision still opens and is upgraded to {@link #FORMAT_VERSION} on the next save
-	* (issue #356). A different major version is rejected with an explicit message.
+	* MPOF 2.x adds a required exact dependency-lag sidecar. This reader also imports
+	* MPOF 1.x and upgrades it on save; older readers reject 2.x before writing.
 	*/
 	static final int SUPPORTED_FORMAT_MAJOR = MpoFormatVersion.CURRENT.major();
 	/** Marker added once MPOF snapshots use the MSPDI minute-based delay unit. */
@@ -391,6 +390,10 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			throw new IOException("MPOF contains both current and draft CCPM settings");
 		if (parts.meta != null) MpoManifest.validateMeta(parts.meta);
 		ManifestData manifest = MpoManifest.readManifest(parts.manifest, parts.projectXml);
+		if (MpoDependencyLags.isRequired(manifest.formatVersion())
+				&& (!parts.extensions.entries.containsKey(MpoDependencyLags.ENTRY)
+					|| !manifest.checksums().containsKey(MpoDependencyLags.ENTRY)))
+			throw new IOException("MPOF 2.x is missing its exact dependency lag entry");
 		MpoManifest.validateArchiveChecksums(manifest, parts.mimetype, parts.meta, parts.settings,
 			parts.ccpmHistory, parts.layout, parts.visibility, parts.draftCcpm, parts.operations,
 			parts.draftOperations, parts.taskIdentities, parts.projectXml, parts.extensions.entries);
@@ -464,6 +467,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		delegate.setProjectFactory(projectFactory);
 		if (parts.legacyAggregate != null) projectXml = MpoAggregateAssignments.splitLegacyCalendars(projectXml);
 		project = delegate.loadProject(new ByteArrayInputStream(projectXml));
+		if (MpoDependencyLags.isRequired(manifestData.formatVersion()))
+			MpoDependencyLags.restore(project, extensions.entries.get(MpoDependencyLags.ENTRY), taskIdentities);
 		MpoNativeOrigin.restoreDeclaration(project, origin);
 		if (manifestData.documentId() != null) try {
 			project.setDocumentId(manifestData.documentId());
@@ -741,7 +746,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		try {
 			if (merge != null) {
 				// Validate before replacement; failures must also clean up the stage.
-				verifyMergeApplicability(project, merge.replayOperations(), merge.alreadyAppliedOperationIds());
+				verifyMergeApplicability(project, captured, merge.replayOperations(), merge.alreadyAppliedOperationIds());
 			}
 			if (!Objects.equals(capturedOrigin, MpoNativeOrigin.value(project)))
 				throw new IOException("The native project start changed before replacement");
@@ -911,6 +916,31 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		throw new IOException("The project kept changing while it was being saved; save again", last);
 	}
 
+	/** Validates an existing MPO merge target without replacing it or reserving live operation IDs. */
+	@Override public void preflightSaveCandidate() throws IOException {
+		if (project == null || fileName == null || fileName.isBlank())
+			throw new IOException("MPO save preflight has no project or target");
+		File target = new File(fileName);
+		if (!target.isFile() || target.length() == 0L) return;
+		MpoTaskValues taskValues = MpoTaskValues.capture(project);
+		long revision = ProjectMutationState.coordinated(() -> project.getMutationState().authoredProgressRevision());
+		MpoCapture base = captureModel(project, MpoSidecarJson.serializeProject(project));
+		MpoOperationState operationState = MpoExternalMerge.workingOperationStateFor(project);
+		operationState.appendChanges(project);
+		ensureOperationCount(operationState.operations);
+		operationState.remapTaskIds(MpoSidecarJson.readTaskIdentities(base.entries().get(TASK_IDENTITIES_ENTRY)));
+		if (revision != project.getMutationState().authoredProgressRevision()
+				|| !base.header().matches(project) || !taskValues.matches(project, true)
+				|| !base.fingerprint().equals(fingerprintOf(project)))
+			throw new IOException("The project changed during linked MPO save preflight");
+		MpoCapture captured = new MpoCapture(base.serialized(), base.entries(), base.metadata(), base.fingerprint(),
+			operationState, revision, base.ganttAnnotation(), base.header(), taskValues);
+		String links = MpoExternalPredecessors.isStandalone(project) ? MpoExternalPredecessors.signature(captured) : null;
+		MpoMergePreparation merge = prepareExternalMerge(target, captured, operationState, links);
+		if (merge != null)
+			verifyMergeApplicability(project, captured, merge.replayOperations(), merge.alreadyAppliedOperationIds());
+	}
+
 	/** @return the capture, or {@code null} when the model changed while it was read */
 	private static MpoCapture captureOnce(Project project) throws IOException {
 		// Bracket both model reads, including ABA changes, without holding the coordinator during I/O.
@@ -1015,11 +1045,14 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		});
 	}
 
-	protected void verifyMergeApplicability(Project source, java.util.List<OperationLog.Operation> operations,
+	protected void verifyMergeApplicability(Project source, MpoCapture captured,
+			java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
 		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
 		Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
 			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml())).project();
+		MpoDependencyLags.restore(preflight, captured.entries().get(MpoDependencyLags.ENTRY),
+			captured.entries().get(TASK_IDENTITIES_ENTRY));
 		// Preflight is an internal validation pass.  Keep it independent from
 		// the overridable commit-stage seam so an injected commit failure cannot
 		// accidentally make the archive replacement happen later than intended.
@@ -1131,6 +1164,7 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		entries.put(OPERATIONS_ENTRY, new byte[0]);
 		String taskIdentities = MpoSidecarJson.taskIdentitiesFor(project, projectXml);
 		entries.put(TASK_IDENTITIES_ENTRY, taskIdentities.getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoDependencyLags.ENTRY, MpoDependencyLags.capture(project, taskIdentities));
 		entries.put(VISIBILITY_ENTRY, MpoSidecarJson.visibilityJson(project, taskIdentities));
 		entries.put(TASK_SPLITS_ENTRY, MpoSidecarJson.taskSplitsJson(project, taskIdentities));
 		entries.put(TASK_LEVELING_OPTIONS_ENTRY, MpoSidecarJson.taskLevelingOptionsJson(project, taskIdentities));
@@ -1173,7 +1207,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		// Write the live note after all passive bytes so a prior value cannot revive a clear.
@@ -1231,6 +1265,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			copy.restoreStatusDate(captured.metadata().statusDate());
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
+			MpoDependencyLags.restore(copy, captured.entries().get(MpoDependencyLags.ENTRY), taskIdentitiesBytes);
 			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer());
 			return copy;
 		}
@@ -1752,7 +1787,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	}
 
 	/**
-	* Accepts any MPOF container whose major version equals {@link #SUPPORTED_FORMAT_MAJOR}.
+	* Reads MPOF 1.x and 2.x; writes the current MPOF major version.
 	* Files written by an older or newer minor revision load unchanged and are rewritten at
 	* {@link #FORMAT_VERSION} the next time they are saved, so opening and saving upgrades a
 	* file to the current layout (issue #356). A different major version cannot be read

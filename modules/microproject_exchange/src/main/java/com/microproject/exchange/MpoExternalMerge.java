@@ -108,7 +108,7 @@ final class MpoExternalMerge {
 				.map(EmbeddedProjectReference::sourcePath).toList();
 		return new MpoArchiveSnapshot(entries,
 				new MpoArchiveSnapshot.MspProjection(documentId, "", new String(projectXml, StandardCharsets.UTF_8)),
-				new MpoArchiveSnapshot.MpofMetadata(MpoFileImporter.FORMAT_VERSION, documentId, embedded));
+				new MpoArchiveSnapshot.MpofMetadata(manifest.formatVersion(), documentId, embedded));
 	}
 	static MpoMergePlan planFor(MpoArchiveSnapshot snapshot,
 			java.util.List<MpoMergePlan.Operation> operations,

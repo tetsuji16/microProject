@@ -570,6 +570,23 @@ public class LocalSession extends AbstractSession{
 			});
 		}
 
+		if (plans.size() > 1 && plans.stream().anyMatch(plan -> FileHelper.isMpoFile(plan.fileName()))) {
+			job.addRunnable(new JobRunnable("Local: preflight linked MPO save candidates") {
+				@Override public Object run() throws Exception {
+					for (SavePlan plan : plans) {
+						if (!FileHelper.isMpoFile(plan.fileName())) continue;
+						SessionImporter preflight = getImporter(MPO_PROJECT_IMPORTER);
+						preflight.setFileName(plan.fileName());
+						preflight.setProject(plan.project());
+						preflight.setReplaceDifferentDocument(!opt.isExportOnly() && opt.isSaveAs()
+							&& requestedFileName != null && plan.projectIndex() == 0);
+						preflight.preflightSaveCandidate();
+					}
+					return null;
+				}
+			});
+		}
+
 		for (SavePlan plan : plans) {
 			final Project project = plan.project();
 			final String fileName = plan.fileName();

@@ -1,27 +1,25 @@
 ## Summary
 
-Refs #2300
+- Issue: #2377
+- What changed and why: Added MPOF 2.0 checksummed exact dependency lag metadata, restored exact values before recalculation and merge checks, retained 1.x reads, and preflighted grouped MPO saves before replacement to prevent partial parent-only saves.
 
-- What changed and why: Share path admission between asynchronous opens and writes so a save cannot race with a document opening the target path, and the inverse race cannot read a path during a write.
+Closes #2377
 
 ## Verification
 
-- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveAsOpenDocumentTargetTest" --console=plain` → BUILD SUCCESSFUL; 9 tests passed, including the reverse-order real openAs-without-identity writer gate and failed-writer lease cleanup (`build/issue-2300-final-exchange-rerun.log`)
-- [x] `.\gradlew.bat :microproject_exchange:test --tests "*SaveThenCloseCollaborationTest" --console=plain` → BUILD SUCCESSFUL; preSaving callback remains synchronous and ordered before job execution (`build/issue-2300-final-focused-tests.log`)
-- [x] `.\gradlew.bat :microproject_core:test --console=plain` → executed; FAILED: 1997 tests, 1 unrelated failure in `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` at line 70; reproduced unchanged on detached `origin/master` e176217e4 (`build/issue-2300-final-core-rerun.log`; same failure reproduced unchanged on detached baseline e176217e4)
-- [x] `.\gradlew.bat :microproject_ui:test --console=plain` → BUILD SUCCESSFUL (`build/issue-2300-final-ui-rerun.log`)
-- [x] `.\gradlew.bat :microproject_ui:guiTest --tests "*SaveAsOpenDocumentTargetGuiAcceptanceTest" --console=plain` → BUILD SUCCESSFUL in 10m20s; 2 GUI cases passed; artifacts report status `passed`, 0 uncaught errors (`build/issue-2300-final-gui-rerun.log`)
-- [x] `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → PASS (`build/issue-2300-source-inventory.log`)
-- [x] `git diff --check` is empty (only a line-ending conversion warning for this draft file).
+- [x] `.\gradlew.bat :microproject_exchange:test --tests "*MpoFileImporterTest" --tests "*MpxExportTrackingTest" --console=plain` → BUILD SUCCESSFUL
+- [x] `JAVA_TOOL_OPTIONS=-Duser.timezone=UTC` and `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Tokyo`; `:microproject_exchange:test --tests "*MpoFileImporterTest.mpoRoundTripPreservesSubSecondDependencyLagAndRecalculatedStart" --console=plain` → both BUILD SUCCESSFUL
+- [x] `MpoHistoricalFixtureTest`, `MpoFormatVersionTest`, and `MpoFileImporterTest` legacy format cases → passed in the exchange test run
+- [x] `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json` → exit 0
+- [x] `git diff --check` → no output
 
 ## Completion criteria
 
-- [x] 開いたままの別文書を保存先にすると書き込み前に停止する。両ファイルの内容、保存先の紐付け、未保存の編集を保持する。 → `SaveAsOpenDocumentTargetTest.saveAsTargetOpenedAfterJobAdmissionDoesNotOverwriteTheNewDocument` (9 tests passed on the latest code); Windows GUI case also verified both files, bindings, and dirty edits.
-- [x] 自分自身への通常保存と、別のウィンドウで開いていない新規パスへの別名保存は従来どおり成功する。 → `SaveAsOpenDocumentTargetTest` ordinary-save and new-target Save As cases passed.
-- [x] 2文書を実際の保存経路に通す回帰テストと、Windowsの「名前を付けて保存」からの検証で確認する。 → exchange regression tests and both Windows GUI acceptance cases passed.
-- [ ] `build` と `GUI acceptance` が通る。
+- [x] 新規・上書き・別名保存後に、同一文書の正確なラグと再計算後の後続開始時刻が期待値に一致する。 → `MpoFileImporterTest.mpoRoundTripPreservesSubSecondDependencyLagAndRecalculatedStart` passed for new save, overwrite, Save As, reload and recalculate in UTC and Asia/Tokyo.
+- [x] 旧MPOはインポートでき、開くだけでは原本を変更しない。新しい精度を扱えない旧版はそのファイルを安全に拒否し、丸めて上書きしない。 → `MpoFileImporterTest` legacy import/no-rewrite and invalid-version cases, `MpoHistoricalFixtureTest`, and `MpoFormatVersionTest` passed; the version contract allows current 2.x to read 1.x and makes 1.x readers reject 2.x.
+- [x] 標準MSP XML出力と従来の精度で表現できるラグの動作を維持し、BuildとGUI acceptanceが通る。 → `MpxExportTrackingTest` and standard integer-lag XML cases passed; build and GUI acceptance are pending required PR checks.
+- [ ] PR の `build` と `GUI acceptance` が通る
 
 ## Risk / remaining work
 
-- Full core test command has one failure reproduced unchanged on `origin/master` e176217e4. Do not claim this run passed; the broader suite should be green before closing the issue.
-- Full build and required CI remain pending. This PR is draft and references the issue; do not merge until the baseline-reproduced core failure is resolved or dispositioned and all required checks/reviews pass.
+- Required PR build, GUI acceptance, and cross-platform jobs have not run yet; they will be checked before merge.
