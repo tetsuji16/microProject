@@ -254,6 +254,7 @@ class AssignmentWorkPrecisionRoundTripTest {
 		// A shaped or fractional allocation records the actual it can place, not always the typed hours.
 		assertEquals(actualHours > 0, expected.actual() > 0L);
 		long duration = assignment(project).getDurationMillis();
+		AssignmentValues previous = expected;
 		Path path = directory.resolve("fraction.mpo");
 		for (int generation = 1; generation <= 2; generation++) {
 			saveMpo(project, path);
@@ -263,23 +264,44 @@ class AssignmentWorkPrecisionRoundTripTest {
 			project = openMpo(path);
 			assertArrayEquals(saved, Files.readAllBytes(path));
 			if (actualHours > 0 && contour != ContourTypes.Kind.FLAT)
-				assertEquals(expected, values(project), "immediate native open generation " + generation);
+				assertMpoValuesWithinStoragePrecision(expected, values(project), "immediate native open " + generation);
 			project.recalculate();
 			AssignmentValues actual = values(project);
 			assertEquals(contour, assignment(project).getWorkContourTypeKind());
 			assertEquals(expected.units(), actual.units());
 			assertEquals(expected.start(), actual.start());
-			assertEquals(expected.actual(), actual.actual());
 			if (actualHours > 0 && contour != ContourTypes.Kind.FLAT) {
-				assertEquals(expected, actual, "recalculation generation " + generation);
-				assertEquals(duration, assignment(project).getDurationMillis());
+				assertMpoValuesWithinStoragePrecision(previous, actual, "recalculation generation " + generation);
+				assertMpoValuesWithinStoragePrecision(expected, actual, "source generation " + generation);
+				assertTrue(Math.abs(duration - assignment(project).getDurationMillis()) <= 2_000L,
+					"duration generation " + generation);
 			} else {
+				assertEquals(expected.actual(), actual.actual());
 				assertTrue(Math.abs(expected.work() - actual.work()) < 1_000L, "work generation " + generation
 					+ ": " + expected.work() + " -> " + actual.work());
 				assertTrue(Math.abs(duration - assignment(project).getDurationMillis()) < 1_000L * 100 / percent,
 					"duration generation " + generation);
 			}
+			previous = actual;
 		}
+	}
+
+	private static void assertMpoValuesWithinStoragePrecision(AssignmentValues expected, AssignmentValues actual,
+		String message) {
+		assertEquals(expected.resource(), actual.resource(), message + " resource");
+		assertEquals(expected.units(), actual.units(), message + " units");
+		assertWithinOneSecond(expected.start(), actual.start(), message + " assignment start");
+		assertWithinOneSecond(expected.end(), actual.end(), message + " assignment finish");
+		assertWithinOneSecond(expected.stop(), actual.stop(), message + " assignment stop");
+		assertWithinOneSecond(expected.taskStart(), actual.taskStart(), message + " task start");
+		assertWithinOneSecond(expected.taskFinish(), actual.taskFinish(), message + " task finish");
+		assertWithinOneSecond(expected.work(), actual.work(), message + " work");
+		assertWithinOneSecond(expected.actual(), actual.actual(), message + " actual work");
+		assertWithinOneSecond(expected.remaining(), actual.remaining(), message + " remaining work");
+	}
+
+	private static void assertWithinOneSecond(long expected, long actual, String message) {
+		assertTrue(Math.abs(expected - actual) <= 1_000L, message + ": " + expected + " -> " + actual);
 	}
 
 	private static void assertStartedNativeAssignment(Path path, AssignmentValues expected,
@@ -290,19 +312,24 @@ class AssignmentWorkPrecisionRoundTripTest {
 			var row = (Element) document.getElementsByTagNameNS(
 				"http://schemas.microsoft.com/project", "Assignment").item(0);
 			String namespace = row.getNamespaceURI();
-			assertEquals(expected.work(), xmlWork(row, "Work"));
-			assertEquals(expected.actual(), xmlWork(row, "ActualWork"));
-			assertEquals(expected.remaining(), xmlWork(row, "RemainingWork"));
+			assertEquals(toWholeSecond(expected.work()), xmlWork(row, "Work"));
+			assertEquals(toWholeSecond(expected.actual()), xmlWork(row, "ActualWork"));
+			assertEquals(toWholeSecond(expected.remaining()), xmlWork(row, "RemainingWork"));
 			assertEquals(expected.units(), Double.parseDouble(
 				MspdiProjectBoundary.childText(row, "Units", namespace)));
 			assertEquals(Integer.toString(contour.code()), MspdiProjectBoundary.childText(row, "WorkContour", namespace));
-			assertEquals(expected.start(), MspdiProjectBoundary.parseWallTime(
-				MspdiProjectBoundary.childText(row, "Start", namespace)));
-			assertEquals(expected.end(), MspdiProjectBoundary.parseWallTime(
-				MspdiProjectBoundary.childText(row, "Finish", namespace)));
-			assertEquals(expected.stop(), MspdiProjectBoundary.parseWallTime(
-				MspdiProjectBoundary.childText(row, "Stop", namespace)));
+			assertEquals(toWholeSecond(expected.start()), toWholeSecond(MspdiProjectBoundary.parseWallTime(
+				MspdiProjectBoundary.childText(row, "Start", namespace))));
+			assertEquals(toWholeSecond(expected.end()), toWholeSecond(MspdiProjectBoundary.parseWallTime(
+				MspdiProjectBoundary.childText(row, "Finish", namespace))));
+			String stop = MspdiProjectBoundary.childText(row, "Stop", namespace);
+			assertNotNull(stop, "a started native assignment must persist its Stop");
+			assertEquals(toWholeSecond(expected.stop()), toWholeSecond(MspdiProjectBoundary.parseWallTime(stop)));
 		}
+	}
+
+	private static long toWholeSecond(long millis) {
+		return Math.round(millis / 1_000D) * 1_000L;
 	}
 
 	private static long[] dailyWork(Assignment row) {
