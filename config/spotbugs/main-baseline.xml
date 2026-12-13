@@ -1,0 +1,988 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BugCollection version="4.9.8" sequence="0">
+  <BugInstance type="NP_NULL_PARAM_DEREF" priority="1" rank="6" abbrev="NP" category="CORRECTNESS" instanceHash="8bc81e2ebade1a772d01f4b2959836a3" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Method call passes null for non-null parameter</ShortMessage>
+    <LongMessage>Null passed for non-null parameter of new CollaborationMetadataStore(File) in new com.microproject.collaboration.CollaborationSession(Project, String, String)</LongMessage>
+    <Class classname="com.microproject.collaboration.CollaborationSession" primary="true">
+      <SourceLine classname="com.microproject.collaboration.CollaborationSession" start="68" end="1392" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java">
+        <Message>At CollaborationSession.java:[lines 68-1392]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.collaboration.CollaborationSession</Message>
+    </Class>
+    <Method classname="com.microproject.collaboration.CollaborationSession" name="&lt;init&gt;" signature="(Lcom/microproject/model/task/Project;Ljava/lang/String;Ljava/lang/String;)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.collaboration.CollaborationSession" start="140" end="141" startBytecode="0" endBytecode="183" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java"/>
+      <Message>In method new com.microproject.collaboration.CollaborationSession(Project, String, String)</Message>
+    </Method>
+    <Method classname="com.microproject.collaboration.CollaborationMetadataStore" name="&lt;init&gt;" signature="(Ljava/io/File;)V" isStatic="false" role="METHOD_CALLED">
+      <SourceLine classname="com.microproject.collaboration.CollaborationMetadataStore" start="93" end="98" startBytecode="0" endBytecode="108" sourcefile="CollaborationMetadataStore.java" sourcepath="com/microproject/collaboration/CollaborationMetadataStore.java" relSourcepath="java/com/microproject/collaboration/CollaborationMetadataStore.java"/>
+      <Message>Called method new com.microproject.collaboration.CollaborationMetadataStore(File)</Message>
+    </Method>
+    <Int value="1" role="INT_MAYBE_NULL_ARG">
+      <Message>Argument 1 might be null but must not be null</Message>
+    </Int>
+    <String value="null" role="STRING_NONSTRING_CONSTANT">
+      <Message>Constant value null</Message>
+    </String>
+    <SourceLine classname="com.microproject.collaboration.CollaborationSession" primary="true" start="140" end="140" startBytecode="24" endBytecode="24" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java" role="SOURCE_LINE_INVOKED">
+      <Message>Method invoked at CollaborationSession.java:[line 140]</Message>
+    </SourceLine>
+    <SourceLine classname="com.microproject.collaboration.CollaborationSession" start="140" end="140" startBytecode="13" endBytecode="13" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java" role="SOURCE_LINE_KNOWN_NULL">
+      <Message>Known null at CollaborationSession.java:[line 140]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE" priority="1" rank="16" abbrev="RCN" category="STYLE" instanceHash="d7c895a3a6bd2ed437dc1add120fb47d" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Redundant nullcheck of value known to be non-null</ShortMessage>
+    <LongMessage>Redundant nullcheck of localWorkspaceStore, which is known to be non-null in com.microproject.collaboration.CollaborationSession.loadWorkspace()</LongMessage>
+    <Class classname="com.microproject.collaboration.CollaborationSession" primary="true">
+      <SourceLine classname="com.microproject.collaboration.CollaborationSession" start="68" end="1392" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java">
+        <Message>At CollaborationSession.java:[lines 68-1392]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.collaboration.CollaborationSession</Message>
+    </Class>
+    <Method classname="com.microproject.collaboration.CollaborationSession" name="loadWorkspace" signature="()Lcom/microproject/workspace/WorkspaceSetting;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.collaboration.CollaborationSession" start="1324" end="1353" startBytecode="0" endBytecode="884" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java"/>
+      <Message>In method com.microproject.collaboration.CollaborationSession.loadWorkspace()</Message>
+    </Method>
+    <LocalVariable name="localWorkspaceStore" register="3" pc="116" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from localWorkspaceStore</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.collaboration.CollaborationSession" primary="true" start="1335" end="1335" startBytecode="117" endBytecode="117" sourcefile="CollaborationSession.java" sourcepath="com/microproject/collaboration/CollaborationSession.java" relSourcepath="java/com/microproject/collaboration/CollaborationSession.java" role="SOURCE_REDUNDANT_NULL_CHECK">
+      <Message>Redundant null check at CollaborationSession.java:[line 1335]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="DM_DEFAULT_ENCODING" priority="1" rank="19" abbrev="Dm" category="I18N" instanceHash="7b756ca90d78c360455d60dd67f6ad47" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="173">
+    <ShortMessage>Reliance on default encoding</ShortMessage>
+    <LongMessage>Found reliance on default encoding in com.microproject.configuration.ConfigurationReader.readString(String, ProvidesDigesterEvents): String.getBytes()</LongMessage>
+    <Class classname="com.microproject.configuration.ConfigurationReader" primary="true">
+      <SourceLine classname="com.microproject.configuration.ConfigurationReader" start="41" end="108" sourcefile="ConfigurationReader.java" sourcepath="com/microproject/configuration/ConfigurationReader.java" relSourcepath="java/com/microproject/configuration/ConfigurationReader.java">
+        <Message>At ConfigurationReader.java:[lines 41-108]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.configuration.ConfigurationReader</Message>
+    </Class>
+    <Method classname="com.microproject.configuration.ConfigurationReader" name="readString" signature="(Ljava/lang/String;Lcom/microproject/configuration/ProvidesDigesterEvents;)Lcom/microproject/configuration/ProvidesDigesterEvents;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.configuration.ConfigurationReader" start="86" end="89" startBytecode="0" endBytecode="106" sourcefile="ConfigurationReader.java" sourcepath="com/microproject/configuration/ConfigurationReader.java" relSourcepath="java/com/microproject/configuration/ConfigurationReader.java"/>
+      <Message>In method com.microproject.configuration.ConfigurationReader.readString(String, ProvidesDigesterEvents)</Message>
+    </Method>
+    <Method classname="java.lang.String" name="getBytes" signature="()[B" isStatic="false" role="METHOD_CALLED">
+      <SourceLine classname="java.lang.String" start="1884" end="1884" startBytecode="0" endBytecode="56" sourcefile="String.java" sourcepath="java/lang/String.java"/>
+      <Message>Called method String.getBytes()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.configuration.ConfigurationReader" primary="true" start="88" end="88" startBytecode="11" endBytecode="11" sourcefile="ConfigurationReader.java" sourcepath="com/microproject/configuration/ConfigurationReader.java" relSourcepath="java/com/microproject/configuration/ConfigurationReader.java">
+      <Message>At ConfigurationReader.java:[line 88]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="DM_DEFAULT_ENCODING" priority="1" rank="19" abbrev="Dm" category="I18N" instanceHash="9f21782900ea1a8ca60604b150c9000c" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="173">
+    <ShortMessage>Reliance on default encoding</ShortMessage>
+    <LongMessage>Found reliance on default encoding in com.microproject.configuration.FieldDictionary.generateFieldDoc(String): String.getBytes()</LongMessage>
+    <Class classname="com.microproject.configuration.FieldDictionary" primary="true">
+      <SourceLine classname="com.microproject.configuration.FieldDictionary" start="54" end="319" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java">
+        <Message>At FieldDictionary.java:[lines 54-319]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.configuration.FieldDictionary</Message>
+    </Class>
+    <Method classname="com.microproject.configuration.FieldDictionary" name="generateFieldDoc" signature="(Ljava/lang/String;)V" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.configuration.FieldDictionary" start="277" end="293" startBytecode="0" endBytecode="414" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java"/>
+      <Message>In method com.microproject.configuration.FieldDictionary.generateFieldDoc(String)</Message>
+    </Method>
+    <Method classname="java.lang.String" name="getBytes" signature="()[B" isStatic="false" role="METHOD_CALLED">
+      <SourceLine classname="java.lang.String" start="1884" end="1884" startBytecode="0" endBytecode="56" sourcefile="String.java" sourcepath="java/lang/String.java"/>
+      <Message>Called method String.getBytes()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.configuration.FieldDictionary" primary="true" start="287" end="287" startBytecode="103" endBytecode="103" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java">
+      <Message>At FieldDictionary.java:[line 287]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="UCF_USELESS_CONTROL_FLOW_NEXT_LINE" priority="1" rank="15" abbrev="UCF" category="STYLE" instanceHash="d6bac62d07366b65c8385966e0922520" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Useless control flow to next line</ShortMessage>
+    <LongMessage>Useless control flow to next line in com.microproject.configuration.FieldDictionary.addField(Field)</LongMessage>
+    <Class classname="com.microproject.configuration.FieldDictionary" primary="true">
+      <SourceLine classname="com.microproject.configuration.FieldDictionary" start="54" end="319" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java">
+        <Message>At FieldDictionary.java:[lines 54-319]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.configuration.FieldDictionary</Message>
+    </Class>
+    <Method classname="com.microproject.configuration.FieldDictionary" name="addField" signature="(Lcom/microproject/field/Field;)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.configuration.FieldDictionary" start="59" end="78" startBytecode="0" endBytecode="287" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java"/>
+      <Message>In method com.microproject.configuration.FieldDictionary.addField(Field)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.configuration.FieldDictionary" primary="true" start="60" end="60" startBytecode="12" endBytecode="12" sourcefile="FieldDictionary.java" sourcepath="com/microproject/configuration/FieldDictionary.java" relSourcepath="java/com/microproject/configuration/FieldDictionary.java">
+      <Message>At FieldDictionary.java:[line 60]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE" priority="1" rank="16" abbrev="RCN" category="STYLE" instanceHash="597a007af563f38088b6c5a66e8e133e" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Redundant nullcheck of value known to be non-null</ShortMessage>
+    <LongMessage>Redundant nullcheck of value, which is known to be non-null in com.microproject.core.fields.FieldUtil.convertField(HasFields, Class, Object, String, int, String, int, String, boolean)</LongMessage>
+    <Class classname="com.microproject.core.fields.FieldUtil" primary="true">
+      <SourceLine classname="com.microproject.core.fields.FieldUtil" start="50" end="284" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java">
+        <Message>At FieldUtil.java:[lines 50-284]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.core.fields.FieldUtil</Message>
+    </Class>
+    <Method classname="com.microproject.core.fields.FieldUtil" name="convertField" signature="(Lcom/microproject/core/fields/HasFields;Ljava/lang/Class;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;Z)V" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.core.fields.FieldUtil" start="96" end="164" startBytecode="0" endBytecode="1141" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java"/>
+      <Message>In method com.microproject.core.fields.FieldUtil.convertField(HasFields, Class, Object, String, int, String, int, String, boolean)</Message>
+    </Method>
+    <LocalVariable name="value" register="9" pc="192" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from value</Message>
+    </LocalVariable>
+    <Method classname="com.microproject.core.fields.HasFields" name="getPropertyValue" signature="(Ljava/lang/String;)Ljava/lang/Object;" isStatic="false" role="METHOD_RETURN_VALUE_OF">
+      <SourceLine classname="com.microproject.core.fields.HasFields" sourcefile="HasFields.java" sourcepath="com/microproject/core/fields/HasFields.java" relSourcepath="java/com/microproject/core/fields/HasFields.java"/>
+      <Message>Return value of com.microproject.core.fields.HasFields.getPropertyValue(String) of type Object</Message>
+    </Method>
+    <SourceLine classname="com.microproject.core.fields.FieldUtil" primary="true" start="135" end="135" startBytecode="194" endBytecode="194" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java" role="SOURCE_REDUNDANT_NULL_CHECK">
+      <Message>Redundant null check at FieldUtil.java:[line 135]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE" priority="1" rank="16" abbrev="RCN" category="STYLE" instanceHash="46f7821eb13e2b32e81fe4e3abe8824e" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Redundant nullcheck of value known to be non-null</ShortMessage>
+    <LongMessage>Redundant nullcheck of value, which is known to be non-null in com.microproject.core.fields.FieldUtil.convertField(HasFields, Class, Object, String, int, String, int, String, boolean)</LongMessage>
+    <Class classname="com.microproject.core.fields.FieldUtil" primary="true">
+      <SourceLine classname="com.microproject.core.fields.FieldUtil" start="50" end="284" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java">
+        <Message>At FieldUtil.java:[lines 50-284]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.core.fields.FieldUtil</Message>
+    </Class>
+    <Method classname="com.microproject.core.fields.FieldUtil" name="convertField" signature="(Lcom/microproject/core/fields/HasFields;Ljava/lang/Class;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;Z)V" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.core.fields.FieldUtil" start="96" end="164" startBytecode="0" endBytecode="1141" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java"/>
+      <Message>In method com.microproject.core.fields.FieldUtil.convertField(HasFields, Class, Object, String, int, String, int, String, boolean)</Message>
+    </Method>
+    <LocalVariable name="value" register="9" pc="96" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from value</Message>
+    </LocalVariable>
+    <Method classname="java.lang.reflect.Method" name="invoke" signature="(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" isStatic="false" role="METHOD_RETURN_VALUE_OF" classAnnotationNames="jdk.internal.reflect.CallerSensitive,jdk.internal.vm.annotation.ForceInline,jdk.internal.vm.annotation.IntrinsicCandidate">
+      <SourceLine classname="java.lang.reflect.Method" start="546" end="565" startBytecode="0" endBytecode="350" sourcefile="Method.java" sourcepath="java/lang/reflect/Method.java"/>
+      <Message>Return value of reflect.Method.invoke(Object, Object[]) of type Object</Message>
+    </Method>
+    <SourceLine classname="com.microproject.core.fields.FieldUtil" primary="true" start="119" end="119" startBytecode="98" endBytecode="98" sourcefile="FieldUtil.java" sourcepath="com/microproject/core/fields/FieldUtil.java" relSourcepath="java/com/microproject/core/fields/FieldUtil.java" role="SOURCE_REDUNDANT_NULL_CHECK">
+      <Message>Redundant null check at FieldUtil.java:[line 119]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="EQ_CHECK_FOR_OPERAND_NOT_COMPATIBLE_WITH_THIS" priority="1" rank="14" abbrev="Eq" category="BAD_PRACTICE" instanceHash="c8a6db13d4d62c8e5b206f2677d07e7b" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Equals checks for incompatible operand</ShortMessage>
+    <LongMessage>com.microproject.core.time.DefaultTimeInterval.equals(Object) checks for operand being a com.microproject.model.time.Interval</LongMessage>
+    <Class classname="com.microproject.core.time.DefaultTimeInterval" primary="true" classAnnotationNames="java.lang.Deprecated">
+      <SourceLine classname="com.microproject.core.time.DefaultTimeInterval" start="35" end="120" sourcefile="DefaultTimeInterval.java" sourcepath="com/microproject/core/time/DefaultTimeInterval.java" relSourcepath="java/com/microproject/core/time/DefaultTimeInterval.java">
+        <Message>At DefaultTimeInterval.java:[lines 35-120]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.core.time.DefaultTimeInterval</Message>
+    </Class>
+    <Method classname="com.microproject.core.time.DefaultTimeInterval" name="equals" signature="(Ljava/lang/Object;)Z" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.core.time.DefaultTimeInterval" start="106" end="110" startBytecode="0" endBytecode="203" sourcefile="DefaultTimeInterval.java" sourcepath="com/microproject/core/time/DefaultTimeInterval.java" relSourcepath="java/com/microproject/core/time/DefaultTimeInterval.java"/>
+      <Message>In method com.microproject.core.time.DefaultTimeInterval.equals(Object)</Message>
+    </Method>
+    <Type descriptor="Lcom/microproject/model/time/Interval;" role="TYPE_FOUND">
+      <SourceLine classname="com.microproject.model.time.Interval" start="37" end="74" sourcefile="Interval.java" sourcepath="com/microproject/model/time/Interval.java" relSourcepath="java/com/microproject/model/time/Interval.java">
+        <Message>At Interval.java:[lines 37-74]</Message>
+      </SourceLine>
+      <Message>Actual type com.microproject.model.time.Interval</Message>
+    </Type>
+    <SourceLine classname="com.microproject.core.time.DefaultTimeInterval" primary="true" start="108" end="108" startBytecode="43" endBytecode="43" sourcefile="DefaultTimeInterval.java" sourcepath="com/microproject/core/time/DefaultTimeInterval.java" relSourcepath="java/com/microproject/core/time/DefaultTimeInterval.java">
+      <Message>At DefaultTimeInterval.java:[line 108]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="IL_INFINITE_RECURSIVE_LOOP" priority="1" rank="9" abbrev="IL" category="CORRECTNESS" instanceHash="42def98757012128951011cffa8f5462" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="674">
+    <ShortMessage>An apparent infinite recursive loop</ShortMessage>
+    <LongMessage>There is an apparent infinite recursive loop in com.microproject.datatype.DurationFormat.formatWork(Object)</LongMessage>
+    <Class classname="com.microproject.datatype.DurationFormat" primary="true">
+      <SourceLine classname="com.microproject.datatype.DurationFormat" start="59" end="318" sourcefile="DurationFormat.java" sourcepath="com/microproject/datatype/DurationFormat.java" relSourcepath="java/com/microproject/datatype/DurationFormat.java">
+        <Message>At DurationFormat.java:[lines 59-318]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.datatype.DurationFormat</Message>
+    </Class>
+    <Method classname="com.microproject.datatype.DurationFormat" name="formatWork" signature="(Ljava/lang/Object;)Ljava/lang/String;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.datatype.DurationFormat" start="317" end="318" startBytecode="0" endBytecode="89" sourcefile="DurationFormat.java" sourcepath="com/microproject/datatype/DurationFormat.java" relSourcepath="java/com/microproject/datatype/DurationFormat.java"/>
+      <Message>In method com.microproject.datatype.DurationFormat.formatWork(Object)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.datatype.DurationFormat" primary="true" start="317" end="317" startBytecode="13" endBytecode="13" sourcefile="DurationFormat.java" sourcepath="com/microproject/datatype/DurationFormat.java" relSourcepath="java/com/microproject/datatype/DurationFormat.java">
+      <Message>At DurationFormat.java:[line 317]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="c3363352e9c0b83113f9c262bd777922" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.datatype.Money.formatCurrency(double, boolean)</LongMessage>
+    <Class classname="com.microproject.datatype.Money" primary="true">
+      <SourceLine classname="com.microproject.datatype.Money" start="39" end="139" sourcefile="Money.java" sourcepath="com/microproject/datatype/Money.java" relSourcepath="java/com/microproject/datatype/Money.java">
+        <Message>At Money.java:[lines 39-139]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.datatype.Money</Message>
+    </Class>
+    <Method classname="com.microproject.datatype.Money" name="formatCurrency" signature="(DZ)Ljava/lang/String;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.datatype.Money" start="117" end="135" startBytecode="0" endBytecode="362" sourcefile="Money.java" sourcepath="com/microproject/datatype/Money.java" relSourcepath="java/com/microproject/datatype/Money.java"/>
+      <Message>In method com.microproject.datatype.Money.formatCurrency(double, boolean)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.datatype.Money" primary="true" start="124" end="124" startBytecode="71" endBytecode="71" sourcefile="Money.java" sourcepath="com/microproject/datatype/Money.java" relSourcepath="java/com/microproject/datatype/Money.java">
+      <Message>At Money.java:[line 124]</Message>
+    </SourceLine>
+    <SourceLine classname="com.microproject.datatype.Money" start="130" end="130" startBytecode="144" endBytecode="144" sourcefile="Money.java" sourcepath="com/microproject/datatype/Money.java" relSourcepath="java/com/microproject/datatype/Money.java" role="SOURCE_LINE_ANOTHER_INSTANCE">
+      <Message>Another occurrence at Money.java:[line 130]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="ES_COMPARING_STRINGS_WITH_EQ" priority="1" rank="9" abbrev="ES" category="BAD_PRACTICE" instanceHash="f60077e5a8e1ed2c13bcedd61ab76dd7" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="595">
+    <ShortMessage>Comparison of String objects using == or !=</ShortMessage>
+    <LongMessage>Comparison of String objects using == or != in com.microproject.field.DynamicSelect.getValue(Object)</LongMessage>
+    <Class classname="com.microproject.field.DynamicSelect" primary="true">
+      <SourceLine classname="com.microproject.field.DynamicSelect" start="45" end="103" sourcefile="DynamicSelect.java" sourcepath="com/microproject/field/DynamicSelect.java" relSourcepath="java/com/microproject/field/DynamicSelect.java">
+        <Message>At DynamicSelect.java:[lines 45-103]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.field.DynamicSelect</Message>
+    </Class>
+    <Method classname="com.microproject.field.DynamicSelect" name="getValue" signature="(Ljava/lang/Object;)Ljava/lang/Object;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.field.DynamicSelect" start="80" end="88" startBytecode="0" endBytecode="32" sourcefile="DynamicSelect.java" sourcepath="com/microproject/field/DynamicSelect.java" relSourcepath="java/com/microproject/field/DynamicSelect.java"/>
+      <Message>In method com.microproject.field.DynamicSelect.getValue(Object)</Message>
+    </Method>
+    <Type descriptor="Ljava/lang/String;" role="TYPE_FOUND">
+      <SourceLine classname="java.lang.String" start="144" end="4986" sourcefile="String.java" sourcepath="java/lang/String.java">
+        <Message>At String.java:[lines 144-4986]</Message>
+      </SourceLine>
+      <Message>Actual type String</Message>
+    </Type>
+    <String value=" " role="STRING_CONSTANT">
+      <Message>String constant &quot; &quot;</Message>
+    </String>
+    <LocalVariable name="name" register="2" pc="39" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from name</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.field.DynamicSelect" primary="true" start="86" end="86" startBytecode="41" endBytecode="41" sourcefile="DynamicSelect.java" sourcepath="com/microproject/field/DynamicSelect.java" relSourcepath="java/com/microproject/field/DynamicSelect.java">
+      <Message>At DynamicSelect.java:[line 86]</Message>
+    </SourceLine>
+    <Property name="edu.umd.cs.findbugs.detect.RefComparisonWarningProperty.DYNAMIC_AND_UNKNOWN" value="true"/>
+  </BugInstance>
+  <BugInstance type="ES_COMPARING_PARAMETER_STRING_WITH_EQ" priority="1" rank="14" abbrev="ES" category="BAD_PRACTICE" instanceHash="35f89f32efc1d29a56b262777cc171a0" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="595">
+    <ShortMessage>Comparison of String parameter using == or !=</ShortMessage>
+    <LongMessage>Comparison of String parameter using == or != in com.microproject.field.Field.setText(Node, WalkersNodeModel, String, FieldContext)</LongMessage>
+    <Class classname="com.microproject.field.Field" primary="true">
+      <SourceLine classname="com.microproject.field.Field" start="90" end="2470" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java">
+        <Message>At Field.java:[lines 90-2470]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.field.Field</Message>
+    </Class>
+    <Method classname="com.microproject.field.Field" name="setText" signature="(Lcom/microproject/node/Node;Lcom/microproject/node/model/WalkersNodeModel;Ljava/lang/String;Lcom/microproject/field/FieldContext;)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.field.Field" start="854" end="878" startBytecode="0" endBytecode="61" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java"/>
+      <Message>In method com.microproject.field.Field.setText(Node, WalkersNodeModel, String, FieldContext)</Message>
+    </Method>
+    <Type descriptor="Ljava/lang/String;" role="TYPE_FOUND">
+      <SourceLine classname="java.lang.String" start="144" end="4986" sourcefile="String.java" sourcepath="java/lang/String.java">
+        <Message>At String.java:[lines 144-4986]</Message>
+      </SourceLine>
+      <Message>Actual type String</Message>
+    </Type>
+    <LocalVariable name="textValue" register="3" pc="44" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from textValue</Message>
+    </LocalVariable>
+    <LocalVariable name="value" register="6" pc="44" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from value</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.field.Field" primary="true" start="863" end="863" startBytecode="45" endBytecode="45" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java">
+      <Message>At Field.java:[line 863]</Message>
+    </SourceLine>
+    <Property name="edu.umd.cs.findbugs.detect.RefComparisonWarningProperty.STATIC_AND_PARAMETER_IN_PUBLIC_METHOD" value="true"/>
+  </BugInstance>
+  <BugInstance type="ES_COMPARING_PARAMETER_STRING_WITH_EQ" priority="1" rank="14" abbrev="ES" category="BAD_PRACTICE" instanceHash="672d03718ff1be08f30e2a9c6e25324a" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="595">
+    <ShortMessage>Comparison of String parameter using == or !=</ShortMessage>
+    <LongMessage>Comparison of String parameter using == or != in com.microproject.field.Field.setText(Object, String, FieldContext)</LongMessage>
+    <Class classname="com.microproject.field.Field" primary="true">
+      <SourceLine classname="com.microproject.field.Field" start="90" end="2470" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java">
+        <Message>At Field.java:[lines 90-2470]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.field.Field</Message>
+    </Class>
+    <Method classname="com.microproject.field.Field" name="setText" signature="(Ljava/lang/Object;Ljava/lang/String;Lcom/microproject/field/FieldContext;)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.field.Field" start="818" end="851" startBytecode="0" endBytecode="75" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java"/>
+      <Message>In method com.microproject.field.Field.setText(Object, String, FieldContext)</Message>
+    </Method>
+    <Type descriptor="Ljava/lang/String;" role="TYPE_FOUND">
+      <SourceLine classname="java.lang.String" start="144" end="4986" sourcefile="String.java" sourcepath="java/lang/String.java">
+        <Message>At String.java:[lines 144-4986]</Message>
+      </SourceLine>
+      <Message>Actual type String</Message>
+    </Type>
+    <LocalVariable name="textValue" register="2" pc="30" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from textValue</Message>
+    </LocalVariable>
+    <LocalVariable name="value" register="4" pc="30" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from value</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.field.Field" primary="true" start="826" end="826" startBytecode="31" endBytecode="31" sourcefile="Field.java" sourcepath="com/microproject/field/Field.java" relSourcepath="java/com/microproject/field/Field.java">
+      <Message>At Field.java:[line 826]</Message>
+    </SourceLine>
+    <Property name="edu.umd.cs.findbugs.detect.RefComparisonWarningProperty.STATIC_AND_PARAMETER_IN_PUBLIC_METHOD" value="true"/>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="2fd894c3c4562b1693cfc7baf203671a" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.model.assignment.AssignmentDetail.getStop()</LongMessage>
+    <Class classname="com.microproject.model.assignment.AssignmentDetail" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" start="75" end="1280" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java">
+        <Message>At AssignmentDetail.java:[lines 75-1280]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.assignment.AssignmentDetail</Message>
+    </Class>
+    <Method classname="com.microproject.model.assignment.AssignmentDetail" name="getStop" signature="()J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" start="1031" end="1035" startBytecode="0" endBytecode="118" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java"/>
+      <Message>In method com.microproject.model.assignment.AssignmentDetail.getStop()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" primary="true" start="1032" end="1032" startBytecode="19" endBytecode="19" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java">
+      <Message>At AssignmentDetail.java:[line 1032]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="4cbcac202a9d3e7867a4693280fb1dc7" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.model.assignment.AssignmentDetail.setStop(long)</LongMessage>
+    <Class classname="com.microproject.model.assignment.AssignmentDetail" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" start="75" end="1280" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java">
+        <Message>At AssignmentDetail.java:[lines 75-1280]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.assignment.AssignmentDetail</Message>
+    </Class>
+    <Method classname="com.microproject.model.assignment.AssignmentDetail" name="setStop" signature="(J)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" start="1048" end="1063" startBytecode="0" endBytecode="209" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java"/>
+      <Message>In method com.microproject.model.assignment.AssignmentDetail.setStop(long)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.model.assignment.AssignmentDetail" primary="true" start="1050" end="1050" startBytecode="16" endBytecode="16" sourcefile="AssignmentDetail.java" sourcepath="com/microproject/model/assignment/AssignmentDetail.java" relSourcepath="java/com/microproject/model/assignment/AssignmentDetail.java">
+      <Message>At AssignmentDetail.java:[line 1050]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="24fdf23fd090e589184062d001d3c163" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.model.assignment.AssignmentService.canTransferRecordedWork(NormalTask, Assignment, Assignment)</LongMessage>
+    <Class classname="com.microproject.model.assignment.AssignmentService" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentService" start="69" end="1403" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java">
+        <Message>At AssignmentService.java:[lines 69-1403]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.assignment.AssignmentService</Message>
+    </Class>
+    <Method classname="com.microproject.model.assignment.AssignmentService" name="canTransferRecordedWork" signature="(Lcom/microproject/model/task/NormalTask;Lcom/microproject/model/assignment/Assignment;Lcom/microproject/model/assignment/Assignment;)Z" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentService" start="948" end="990" startBytecode="0" endBytecode="1011" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java"/>
+      <Message>In method com.microproject.model.assignment.AssignmentService.canTransferRecordedWork(NormalTask, Assignment, Assignment)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.model.assignment.AssignmentService" primary="true" start="960" end="960" startBytecode="227" endBytecode="227" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java">
+      <Message>At AssignmentService.java:[line 960]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="84faf77b1bd24d107cc7e7e5ae841f6c" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.model.assignment.OrdinaryAssignmentReplacement.prepare(Assignment, List)</LongMessage>
+    <Class classname="com.microproject.model.assignment.OrdinaryAssignmentReplacement" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.OrdinaryAssignmentReplacement" start="20" end="194" sourcefile="OrdinaryAssignmentReplacement.java" sourcepath="com/microproject/model/assignment/OrdinaryAssignmentReplacement.java" relSourcepath="java/com/microproject/model/assignment/OrdinaryAssignmentReplacement.java">
+        <Message>At OrdinaryAssignmentReplacement.java:[lines 20-194]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.assignment.OrdinaryAssignmentReplacement</Message>
+    </Class>
+    <Method classname="com.microproject.model.assignment.OrdinaryAssignmentReplacement" name="prepare" signature="(Lcom/microproject/model/assignment/Assignment;Ljava/util/List;)Lcom/microproject/model/assignment/OrdinaryAssignmentReplacement;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.OrdinaryAssignmentReplacement" start="64" end="121" startBytecode="0" endBytecode="1499" sourcefile="OrdinaryAssignmentReplacement.java" sourcepath="com/microproject/model/assignment/OrdinaryAssignmentReplacement.java" relSourcepath="java/com/microproject/model/assignment/OrdinaryAssignmentReplacement.java"/>
+      <Message>In method com.microproject.model.assignment.OrdinaryAssignmentReplacement.prepare(Assignment, List)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.model.assignment.OrdinaryAssignmentReplacement" primary="true" start="75" end="75" startBytecode="190" endBytecode="190" sourcefile="OrdinaryAssignmentReplacement.java" sourcepath="com/microproject/model/assignment/OrdinaryAssignmentReplacement.java" relSourcepath="java/com/microproject/model/assignment/OrdinaryAssignmentReplacement.java">
+      <Message>At OrdinaryAssignmentReplacement.java:[line 75]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="SE_BAD_FIELD" priority="1" rank="14" abbrev="Se" category="BAD_PRACTICE" instanceHash="182268fb2f1e87206d6f5124fe022776" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Non-transient non-serializable instance field in serializable class</ShortMessage>
+    <LongMessage>Class com.microproject.model.calendar.CalendarDefinition defines non-transient non-serializable instance field addCache</LongMessage>
+    <Class classname="com.microproject.model.calendar.CalendarDefinition" primary="true">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" start="50" end="955" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java">
+        <Message>At CalendarDefinition.java:[lines 50-955]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.calendar.CalendarDefinition</Message>
+    </Class>
+    <Field classname="com.microproject.model.calendar.CalendarDefinition" name="addCache" signature="Ljava/util/concurrent/ConcurrentHashMap;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java" synthetic="true">
+        <Message>In CalendarDefinition.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.calendar.CalendarDefinition.addCache</Message>
+    </Field>
+    <Type descriptor="Lcom/microproject/model/calendar/CalendarDefinition$AddCacheKey;" role="TYPE_FOUND">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition$AddCacheKey" start="278" end="278" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java">
+        <Message>At CalendarDefinition.java:[line 278]</Message>
+      </SourceLine>
+      <Message>Actual type com.microproject.model.calendar.CalendarDefinition$AddCacheKey</Message>
+    </Type>
+    <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java" synthetic="true">
+      <Message>In CalendarDefinition.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="VO_VOLATILE_INCREMENT" priority="1" rank="12" abbrev="VO" category="MT_CORRECTNESS" instanceHash="93c6331133e9ac7df960c69c671ebaf9" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="567">
+    <ShortMessage>An increment to a volatile field isn&apos;t atomic</ShortMessage>
+    <LongMessage>Increment of volatile field com.microproject.model.calendar.CalendarDefinition.addCacheGeneration in com.microproject.model.calendar.CalendarDefinition.clearAddCache()</LongMessage>
+    <Class classname="com.microproject.model.calendar.CalendarDefinition" primary="true">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" start="50" end="955" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java">
+        <Message>At CalendarDefinition.java:[lines 50-955]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.calendar.CalendarDefinition</Message>
+    </Class>
+    <Method classname="com.microproject.model.calendar.CalendarDefinition" name="clearAddCache" signature="()V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" start="284" end="286" startBytecode="0" endBytecode="67" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java"/>
+      <Message>In method com.microproject.model.calendar.CalendarDefinition.clearAddCache()</Message>
+    </Method>
+    <Field classname="com.microproject.model.calendar.CalendarDefinition" name="addCacheGeneration" signature="J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java">
+        <Message>In CalendarDefinition.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.calendar.CalendarDefinition.addCacheGeneration</Message>
+    </Field>
+    <SourceLine classname="com.microproject.model.calendar.CalendarDefinition" primary="true" start="284" end="284" startBytecode="7" endBytecode="7" sourcefile="CalendarDefinition.java" sourcepath="com/microproject/model/calendar/CalendarDefinition.java" relSourcepath="java/com/microproject/model/calendar/CalendarDefinition.java">
+      <Message>At CalendarDefinition.java:[line 284]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="LI_LAZY_INIT_UPDATE_STATIC" priority="1" rank="6" abbrev="LI" category="MT_CORRECTNESS" instanceHash="5e1d2a0f06dcb2cf30759623235904be" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="543">
+    <ShortMessage>Incorrect lazy initialization and update of static field</ShortMessage>
+    <LongMessage>Incorrect lazy initialization and update of static field com.microproject.model.snapshot.SnapshottableImpl.snapshotNames in com.microproject.model.snapshot.SnapshottableImpl.getSnapshotNames()</LongMessage>
+    <Class classname="com.microproject.model.snapshot.SnapshottableImpl" primary="true">
+      <SourceLine classname="com.microproject.model.snapshot.SnapshottableImpl" start="42" end="133" sourcefile="SnapshottableImpl.java" sourcepath="com/microproject/model/snapshot/SnapshottableImpl.java" relSourcepath="java/com/microproject/model/snapshot/SnapshottableImpl.java">
+        <Message>At SnapshottableImpl.java:[lines 42-133]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.snapshot.SnapshottableImpl</Message>
+    </Class>
+    <Method classname="com.microproject.model.snapshot.SnapshottableImpl" name="getSnapshotNames" signature="()[Ljava/lang/String;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.snapshot.SnapshottableImpl" start="111" end="116" startBytecode="0" endBytecode="18" sourcefile="SnapshottableImpl.java" sourcepath="com/microproject/model/snapshot/SnapshottableImpl.java" relSourcepath="java/com/microproject/model/snapshot/SnapshottableImpl.java"/>
+      <Message>In method com.microproject.model.snapshot.SnapshottableImpl.getSnapshotNames()</Message>
+    </Method>
+    <Field classname="com.microproject.model.snapshot.SnapshottableImpl" name="snapshotNames" signature="[Ljava/lang/String;" isStatic="true" primary="true" role="FIELD_ON">
+      <SourceLine classname="com.microproject.model.snapshot.SnapshottableImpl" sourcefile="SnapshottableImpl.java" sourcepath="com/microproject/model/snapshot/SnapshottableImpl.java" relSourcepath="java/com/microproject/model/snapshot/SnapshottableImpl.java">
+        <Message>In SnapshottableImpl.java</Message>
+      </SourceLine>
+      <Message>On field com.microproject.model.snapshot.SnapshottableImpl.snapshotNames</Message>
+    </Field>
+    <SourceLine classname="com.microproject.model.snapshot.SnapshottableImpl" primary="true" start="111" end="112" startBytecode="0" endBytecode="12" sourcefile="SnapshottableImpl.java" sourcepath="com/microproject/model/snapshot/SnapshottableImpl.java" relSourcepath="java/com/microproject/model/snapshot/SnapshottableImpl.java">
+      <Message>At SnapshottableImpl.java:[lines 111-112]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="DLS_DEAD_LOCAL_STORE" priority="1" rank="15" abbrev="DLS" category="STYLE" instanceHash="27e01fdf48bdac9ba36823109f4d19f" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="563">
+    <ShortMessage>Dead store to local variable</ShortMessage>
+    <LongMessage>Dead store to stop in com.microproject.model.task.NormalTask.setStopNoExtend(long)</LongMessage>
+    <Class classname="com.microproject.model.task.NormalTask" primary="true">
+      <SourceLine classname="com.microproject.model.task.NormalTask" start="121" end="2865" sourcefile="NormalTask.java" sourcepath="com/microproject/model/task/NormalTask.java" relSourcepath="java/com/microproject/model/task/NormalTask.java">
+        <Message>At NormalTask.java:[lines 121-2865]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.NormalTask</Message>
+    </Class>
+    <Method classname="com.microproject.model.task.NormalTask" name="setStopNoExtend" signature="(J)V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.NormalTask" start="1308" end="1320" startBytecode="0" endBytecode="28" sourcefile="NormalTask.java" sourcepath="com/microproject/model/task/NormalTask.java" relSourcepath="java/com/microproject/model/task/NormalTask.java"/>
+      <Message>In method com.microproject.model.task.NormalTask.setStopNoExtend(long)</Message>
+    </Method>
+    <LocalVariable name="stop" register="1" pc="18" role="LOCAL_VARIABLE_NAMED">
+      <Message>Local variable named stop</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.model.task.NormalTask" primary="true" start="1311" end="1311" startBytecode="17" endBytecode="17" sourcefile="NormalTask.java" sourcepath="com/microproject/model/task/NormalTask.java" relSourcepath="java/com/microproject/model/task/NormalTask.java">
+      <Message>At NormalTask.java:[line 1311]</Message>
+    </SourceLine>
+    <Property name="edu.umd.cs.findbugs.detect.DeadLocalStoreProperty.COPY_VALUE" value="true"/>
+    <Property name="edu.umd.cs.findbugs.detect.DeadLocalStoreProperty.IS_PARAMETER" value="true"/>
+    <Property name="edu.umd.cs.findbugs.detect.DeadLocalStoreProperty.LOCAL_NAME" value="stop"/>
+    <Property name="edu.umd.cs.findbugs.detect.DeadLocalStoreProperty.TWO_STORES_MULTIPLE_LOADS" value="true"/>
+  </BugInstance>
+  <BugInstance type="ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD" priority="1" rank="15" abbrev="ST" category="STYLE" instanceHash="fd88e13c2e2a075b4778791b0d5d87cb" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Write to static field from instance method</ShortMessage>
+    <LongMessage>Write to static field com.microproject.model.task.Project.lastDeserialized from instance method com.microproject.model.task.Project.postDeserialization()</LongMessage>
+    <Class classname="com.microproject.model.task.Project" primary="true">
+      <SourceLine classname="com.microproject.model.task.Project" start="169" end="3900" sourcefile="Project.java" sourcepath="com/microproject/model/task/Project.java" relSourcepath="java/com/microproject/model/task/Project.java">
+        <Message>At Project.java:[lines 169-3900]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.Project</Message>
+    </Class>
+    <Method classname="com.microproject.model.task.Project" name="postDeserialization" signature="()V" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.Project" start="2450" end="2466" startBytecode="0" endBytecode="187" sourcefile="Project.java" sourcepath="com/microproject/model/task/Project.java" relSourcepath="java/com/microproject/model/task/Project.java"/>
+      <Message>In method com.microproject.model.task.Project.postDeserialization()</Message>
+    </Method>
+    <Field classname="com.microproject.model.task.Project" name="lastDeserialized" signature="Lcom/microproject/model/task/Project;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.task.Project" sourcefile="Project.java" sourcepath="com/microproject/model/task/Project.java" relSourcepath="java/com/microproject/model/task/Project.java">
+        <Message>In Project.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.task.Project.lastDeserialized</Message>
+    </Field>
+    <SourceLine classname="com.microproject.model.task.Project" primary="true" start="2450" end="2450" startBytecode="1" endBytecode="1" sourcefile="Project.java" sourcepath="com/microproject/model/task/Project.java" relSourcepath="java/com/microproject/model/task/Project.java">
+      <Message>At Project.java:[line 2450]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="NP_NULL_ON_SOME_PATH" priority="1" rank="6" abbrev="NP" category="CORRECTNESS" instanceHash="3a62b1edc9f3e3f42a5a81bc867a0c70" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Possible null pointer dereference</ShortMessage>
+    <LongMessage>Possible null pointer dereference of projects in com.microproject.model.task.ProjectFactory.getCloseProjectsOnServerJob(Collection)</LongMessage>
+    <Class classname="com.microproject.model.task.ProjectFactory" primary="true">
+      <SourceLine classname="com.microproject.model.task.ProjectFactory" start="92" end="1893" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java">
+        <Message>At ProjectFactory.java:[lines 92-1893]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.ProjectFactory</Message>
+    </Class>
+    <Method classname="com.microproject.model.task.ProjectFactory" name="getCloseProjectsOnServerJob" signature="(Ljava/util/Collection;)Lcom/microproject/job/Job;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.ProjectFactory" start="1522" end="1537" startBytecode="0" endBytecode="443" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java"/>
+      <Message>In method com.microproject.model.task.ProjectFactory.getCloseProjectsOnServerJob(Collection)</Message>
+    </Method>
+    <LocalVariable name="projects" register="1" pc="34" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from projects</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.model.task.ProjectFactory" primary="true" start="1525" end="1525" startBytecode="35" endBytecode="35" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java" role="SOURCE_LINE_DEREF">
+      <Message>Dereferenced at ProjectFactory.java:[line 1525]</Message>
+    </SourceLine>
+    <SourceLine classname="com.microproject.model.task.ProjectFactory" start="1522" end="1522" startBytecode="4" endBytecode="4" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java" role="SOURCE_LINE_KNOWN_NULL">
+      <Message>Known null at ProjectFactory.java:[line 1522]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD" priority="1" rank="15" abbrev="ST" category="STYLE" instanceHash="8d18c95d55a059fef11323dfb9491e7c" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Write to static field from instance method</ShortMessage>
+    <LongMessage>Write to static field com.microproject.model.task.ProjectFactory.untitledCount from instance method com.microproject.model.task.ProjectFactory.createProject()</LongMessage>
+    <Class classname="com.microproject.model.task.ProjectFactory" primary="true">
+      <SourceLine classname="com.microproject.model.task.ProjectFactory" start="92" end="1893" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java">
+        <Message>At ProjectFactory.java:[lines 92-1893]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.ProjectFactory</Message>
+    </Class>
+    <Method classname="com.microproject.model.task.ProjectFactory" name="createProject" signature="()Lcom/microproject/model/task/Project;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.ProjectFactory" start="115" end="118" startBytecode="0" endBytecode="118" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java"/>
+      <Message>In method com.microproject.model.task.ProjectFactory.createProject()</Message>
+    </Method>
+    <Field classname="com.microproject.model.task.ProjectFactory" name="untitledCount" signature="I" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.task.ProjectFactory" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java">
+        <Message>In ProjectFactory.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.task.ProjectFactory.untitledCount</Message>
+    </Field>
+    <SourceLine classname="com.microproject.model.task.ProjectFactory" primary="true" start="117" end="117" startBytecode="36" endBytecode="36" sourcefile="ProjectFactory.java" sourcepath="com/microproject/model/task/ProjectFactory.java" relSourcepath="java/com/microproject/model/task/ProjectFactory.java">
+      <Message>At ProjectFactory.java:[line 117]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="SE_BAD_FIELD" priority="1" rank="14" abbrev="Se" category="BAD_PRACTICE" instanceHash="5918deef90f3f3ece79067f50d056554" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Non-transient non-serializable instance field in serializable class</ShortMessage>
+    <LongMessage>Class com.microproject.model.task.TaskSnapshot defines non-transient non-serializable instance field currentSchedule</LongMessage>
+    <Class classname="com.microproject.model.task.TaskSnapshot" primary="true">
+      <SourceLine classname="com.microproject.model.task.TaskSnapshot" start="60" end="605" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java">
+        <Message>At TaskSnapshot.java:[lines 60-605]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.TaskSnapshot</Message>
+    </Class>
+    <Field classname="com.microproject.model.task.TaskSnapshot" name="currentSchedule" signature="Lcom/microproject/schedule/criticalpath/TaskSchedule;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.TaskSnapshot" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java" synthetic="true">
+        <Message>In TaskSnapshot.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.task.TaskSnapshot.currentSchedule</Message>
+    </Field>
+    <Type descriptor="Lcom/microproject/schedule/criticalpath/TaskSchedule;" role="TYPE_FOUND">
+      <SourceLine classname="com.microproject.schedule.criticalpath.TaskSchedule" start="48" end="769" sourcefile="TaskSchedule.java" sourcepath="com/microproject/schedule/criticalpath/TaskSchedule.java" relSourcepath="java/com/microproject/schedule/criticalpath/TaskSchedule.java">
+        <Message>At TaskSchedule.java:[lines 48-769]</Message>
+      </SourceLine>
+      <Message>Actual type com.microproject.schedule.criticalpath.TaskSchedule</Message>
+    </Type>
+    <SourceLine classname="com.microproject.model.task.TaskSnapshot" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java" synthetic="true">
+      <Message>In TaskSnapshot.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="SE_TRANSIENT_FIELD_NOT_RESTORED" priority="1" rank="14" abbrev="Se" category="BAD_PRACTICE" instanceHash="b83a0ca65c666eb95d1098f6f40b7aac" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Transient field that isn&apos;t set by deserialization.</ShortMessage>
+    <LongMessage>The field com.microproject.model.task.TaskSnapshot.rolledUpFixedCosts is transient but isn&apos;t set by deserialization</LongMessage>
+    <Class classname="com.microproject.model.task.TaskSnapshot" primary="true">
+      <SourceLine classname="com.microproject.model.task.TaskSnapshot" start="60" end="605" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java">
+        <Message>At TaskSnapshot.java:[lines 60-605]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.task.TaskSnapshot</Message>
+    </Class>
+    <Field classname="com.microproject.model.task.TaskSnapshot" name="rolledUpFixedCosts" signature="Ljava/util/List;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.model.task.TaskSnapshot" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java" synthetic="true">
+        <Message>In TaskSnapshot.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.model.task.TaskSnapshot.rolledUpFixedCosts</Message>
+    </Field>
+    <SourceLine classname="com.microproject.model.task.TaskSnapshot" sourcefile="TaskSnapshot.java" sourcepath="com/microproject/model/task/TaskSnapshot.java" relSourcepath="java/com/microproject/model/task/TaskSnapshot.java" synthetic="true">
+      <Message>In TaskSnapshot.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="SE_BAD_FIELD" priority="1" rank="14" abbrev="Se" category="BAD_PRACTICE" instanceHash="18ca4d11f25210f414aabe8be48457fc" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Non-transient non-serializable instance field in serializable class</ShortMessage>
+    <LongMessage>Class com.microproject.node.OutlineCode defines non-transient non-serializable instance field masks</LongMessage>
+    <Class classname="com.microproject.node.OutlineCode" primary="true">
+      <SourceLine classname="com.microproject.node.OutlineCode" start="46" end="135" sourcefile="OutlineCode.java" sourcepath="com/microproject/node/OutlineCode.java" relSourcepath="java/com/microproject/node/OutlineCode.java">
+        <Message>At OutlineCode.java:[lines 46-135]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.node.OutlineCode</Message>
+    </Class>
+    <Field classname="com.microproject.node.OutlineCode" name="masks" signature="Ljava/util/ArrayList;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.node.OutlineCode" sourcefile="OutlineCode.java" sourcepath="com/microproject/node/OutlineCode.java" relSourcepath="java/com/microproject/node/OutlineCode.java" synthetic="true">
+        <Message>In OutlineCode.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.node.OutlineCode.masks</Message>
+    </Field>
+    <Type descriptor="Lcom/microproject/node/OutlineCode$Mask;" role="TYPE_FOUND">
+      <SourceLine classname="com.microproject.node.OutlineCode$Mask" start="145" end="239" sourcefile="OutlineCode.java" sourcepath="com/microproject/node/OutlineCode.java" relSourcepath="java/com/microproject/node/OutlineCode.java">
+        <Message>At OutlineCode.java:[lines 145-239]</Message>
+      </SourceLine>
+      <Message>Actual type com.microproject.node.OutlineCode$Mask</Message>
+    </Type>
+    <SourceLine classname="com.microproject.node.OutlineCode" sourcefile="OutlineCode.java" sourcepath="com/microproject/node/OutlineCode.java" relSourcepath="java/com/microproject/node/OutlineCode.java" synthetic="true">
+      <Message>In OutlineCode.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="CN_IMPLEMENTS_CLONE_BUT_NOT_CLONEABLE" priority="1" rank="14" abbrev="CN" category="BAD_PRACTICE" instanceHash="a2262b6316ba6e6c73fcd818a78cfff0" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="580">
+    <ShortMessage>Class defines clone() but doesn&apos;t implement Cloneable</ShortMessage>
+    <LongMessage>com.microproject.node.model.DefaultNodeModel defines clone() but doesn&apos;t implement Cloneable</LongMessage>
+    <Class classname="com.microproject.node.model.DefaultNodeModel" primary="true">
+      <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="93" end="1345" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java">
+        <Message>At DefaultNodeModel.java:[lines 93-1345]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.node.model.DefaultNodeModel</Message>
+    </Class>
+    <Method classname="com.microproject.node.model.DefaultNodeModel" name="clone" signature="()Ljava/lang/Object;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="718" end="718" startBytecode="0" endBytecode="65" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java" synthetic="true"/>
+      <Message>In method com.microproject.node.model.DefaultNodeModel.clone()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="718" end="718" startBytecode="0" endBytecode="65" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java" synthetic="true">
+      <Message>At DefaultNodeModel.java:[line 718]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="NP_NULL_PARAM_DEREF" priority="1" rank="6" abbrev="NP" category="CORRECTNESS" instanceHash="dbf1ae717c5729f13f6bab8e5e0f0119" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="476">
+    <ShortMessage>Method call passes null for non-null parameter</ShortMessage>
+    <LongMessage>Null passed for non-null parameter of com.microproject.node.hierarchy.HierarchyUtils.extractParents(Collection, Collection) in com.microproject.node.model.DefaultNodeModel.collectRemovalRoots(List, boolean)</LongMessage>
+    <Class classname="com.microproject.node.model.DefaultNodeModel" primary="true">
+      <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="93" end="1345" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java">
+        <Message>At DefaultNodeModel.java:[lines 93-1345]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.node.model.DefaultNodeModel</Message>
+    </Class>
+    <Method classname="com.microproject.node.model.DefaultNodeModel" name="collectRemovalRoots" signature="(Ljava/util/List;Z)Ljava/util/List;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="990" end="994" startBytecode="0" endBytecode="215" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java"/>
+      <Message>In method com.microproject.node.model.DefaultNodeModel.collectRemovalRoots(List, boolean)</Message>
+    </Method>
+    <Method classname="com.microproject.node.hierarchy.HierarchyUtils" name="extractParents" signature="(Ljava/util/Collection;Ljava/util/Collection;)V" isStatic="true" role="METHOD_CALLED">
+      <SourceLine classname="com.microproject.node.hierarchy.HierarchyUtils" start="33" end="48" startBytecode="0" endBytecode="357" sourcefile="HierarchyUtils.java" sourcepath="com/microproject/node/hierarchy/HierarchyUtils.java" relSourcepath="java/com/microproject/node/hierarchy/HierarchyUtils.java"/>
+      <Message>Called method com.microproject.node.hierarchy.HierarchyUtils.extractParents(Collection, Collection)</Message>
+    </Method>
+    <Int value="1" role="INT_MAYBE_NULL_ARG">
+      <Message>Argument 1 might be null but must not be null</Message>
+    </Int>
+    <LocalVariable name="nodes" register="1" pc="23" role="LOCAL_VARIABLE_VALUE_OF">
+      <Message>Value loaded from nodes</Message>
+    </LocalVariable>
+    <SourceLine classname="com.microproject.node.model.DefaultNodeModel" primary="true" start="991" end="991" startBytecode="24" endBytecode="24" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java" role="SOURCE_LINE_INVOKED">
+      <Message>Method invoked at DefaultNodeModel.java:[line 991]</Message>
+    </SourceLine>
+    <SourceLine classname="com.microproject.node.model.DefaultNodeModel" start="990" end="990" startBytecode="8" endBytecode="8" sourcefile="DefaultNodeModel.java" sourcepath="com/microproject/node/model/DefaultNodeModel.java" relSourcepath="java/com/microproject/node/model/DefaultNodeModel.java" role="SOURCE_LINE_KNOWN_NULL">
+      <Message>Known null at DefaultNodeModel.java:[line 990]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="MF_CLASS_MASKS_FIELD" priority="1" rank="6" abbrev="MF" category="CORRECTNESS" instanceHash="41b0c4ec4cb0d21c9696e99a6ca30e4c" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Class defines field that masks a superclass field</ShortMessage>
+    <LongMessage>Field CommonTransformFactory.composition masks field in superclass com.microproject.node.transform.CommonTransform</LongMessage>
+    <Class classname="com.microproject.node.transform.CommonTransformFactory" primary="true">
+      <SourceLine classname="com.microproject.node.transform.CommonTransformFactory" start="37" end="145" sourcefile="CommonTransformFactory.java" sourcepath="com/microproject/node/transform/CommonTransformFactory.java" relSourcepath="java/com/microproject/node/transform/CommonTransformFactory.java">
+        <Message>At CommonTransformFactory.java:[lines 37-145]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.node.transform.CommonTransformFactory</Message>
+    </Class>
+    <Field classname="com.microproject.node.transform.CommonTransformFactory" name="composition" signature="Lorg/apache/commons/collections4/Transformer;" isStatic="false" primary="true" role="FIELD_MASKING">
+      <SourceLine classname="com.microproject.node.transform.CommonTransformFactory" sourcefile="CommonTransformFactory.java" sourcepath="com/microproject/node/transform/CommonTransformFactory.java" relSourcepath="java/com/microproject/node/transform/CommonTransformFactory.java" synthetic="true">
+        <Message>In CommonTransformFactory.java</Message>
+      </SourceLine>
+      <Message>Masking field com.microproject.node.transform.CommonTransformFactory.composition</Message>
+    </Field>
+    <Field classname="com.microproject.node.transform.CommonTransform" name="composition" signature="Lorg/apache/commons/collections4/Transformer;" isStatic="false" role="FIELD_MASKED">
+      <SourceLine classname="com.microproject.node.transform.CommonTransform" sourcefile="CommonTransform.java" sourcepath="com/microproject/node/transform/CommonTransform.java" relSourcepath="java/com/microproject/node/transform/CommonTransform.java">
+        <Message>In CommonTransform.java</Message>
+      </SourceLine>
+      <Message>Masked field com.microproject.node.transform.CommonTransform.composition</Message>
+    </Field>
+    <SourceLine classname="com.microproject.node.transform.CommonTransformFactory" sourcefile="CommonTransformFactory.java" sourcepath="com/microproject/node/transform/CommonTransformFactory.java" relSourcepath="java/com/microproject/node/transform/CommonTransformFactory.java" synthetic="true">
+      <Message>In CommonTransformFactory.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="ef63bd3ce1c05875c3cd7f2cf1f8e088" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.options.CalendarDefaultPreferences.wholeUnit(String, int, int)</LongMessage>
+    <Class classname="com.microproject.options.CalendarDefaultPreferences" primary="true">
+      <SourceLine classname="com.microproject.options.CalendarDefaultPreferences" start="25" end="183" sourcefile="CalendarDefaultPreferences.java" sourcepath="com/microproject/options/CalendarDefaultPreferences.java" relSourcepath="java/com/microproject/options/CalendarDefaultPreferences.java">
+        <Message>At CalendarDefaultPreferences.java:[lines 25-183]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.options.CalendarDefaultPreferences</Message>
+    </Class>
+    <Method classname="com.microproject.options.CalendarDefaultPreferences" name="wholeUnit" signature="(Ljava/lang/String;II)D" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.options.CalendarDefaultPreferences" start="141" end="145" startBytecode="0" endBytecode="169" sourcefile="CalendarDefaultPreferences.java" sourcepath="com/microproject/options/CalendarDefaultPreferences.java" relSourcepath="java/com/microproject/options/CalendarDefaultPreferences.java"/>
+      <Message>In method com.microproject.options.CalendarDefaultPreferences.wholeUnit(String, int, int)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.options.CalendarDefaultPreferences" primary="true" start="143" end="143" startBytecode="42" endBytecode="42" sourcefile="CalendarDefaultPreferences.java" sourcepath="com/microproject/options/CalendarDefaultPreferences.java" relSourcepath="java/com/microproject/options/CalendarDefaultPreferences.java">
+      <Message>At CalendarDefaultPreferences.java:[line 143]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="MF_CLASS_MASKS_FIELD" priority="1" rank="6" abbrev="MF" category="CORRECTNESS" instanceHash="50650f127f298094c91be9c6f2152023" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Class defines field that masks a superclass field</ShortMessage>
+    <LongMessage>Field SerializedDataObject.name masks field in superclass com.microproject.persistence.data.CommonDataObject</LongMessage>
+    <Class classname="com.microproject.persistence.data.SerializedDataObject" primary="true">
+      <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" start="34" end="150" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java">
+        <Message>At SerializedDataObject.java:[lines 34-150]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.persistence.data.SerializedDataObject</Message>
+    </Class>
+    <Field classname="com.microproject.persistence.data.SerializedDataObject" name="name" signature="Ljava/lang/String;" isStatic="false" primary="true" role="FIELD_MASKING">
+      <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java" synthetic="true">
+        <Message>In SerializedDataObject.java</Message>
+      </SourceLine>
+      <Message>Masking field com.microproject.persistence.data.SerializedDataObject.name</Message>
+    </Field>
+    <Field classname="com.microproject.persistence.data.CommonDataObject" name="name" signature="Ljava/lang/String;" isStatic="false" role="FIELD_MASKED">
+      <SourceLine classname="com.microproject.persistence.data.CommonDataObject" sourcefile="CommonDataObject.java" sourcepath="com/microproject/persistence/data/CommonDataObject.java" relSourcepath="java/com/microproject/persistence/data/CommonDataObject.java">
+        <Message>In CommonDataObject.java</Message>
+      </SourceLine>
+      <Message>Masked field com.microproject.persistence.data.CommonDataObject.name</Message>
+    </Field>
+    <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java" synthetic="true">
+      <Message>In SerializedDataObject.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="MF_CLASS_MASKS_FIELD" priority="1" rank="6" abbrev="MF" category="CORRECTNESS" instanceHash="ca900218c082f4cd274190ce56fbd572" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Class defines field that masks a superclass field</ShortMessage>
+    <LongMessage>Field SerializedDataObject.uniqueId masks field in superclass com.microproject.persistence.data.CommonDataObject</LongMessage>
+    <Class classname="com.microproject.persistence.data.SerializedDataObject" primary="true">
+      <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" start="34" end="150" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java">
+        <Message>At SerializedDataObject.java:[lines 34-150]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.persistence.data.SerializedDataObject</Message>
+    </Class>
+    <Field classname="com.microproject.persistence.data.SerializedDataObject" name="uniqueId" signature="J" isStatic="false" primary="true" role="FIELD_MASKING">
+      <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java" synthetic="true">
+        <Message>In SerializedDataObject.java</Message>
+      </SourceLine>
+      <Message>Masking field com.microproject.persistence.data.SerializedDataObject.uniqueId</Message>
+    </Field>
+    <Field classname="com.microproject.persistence.data.CommonDataObject" name="uniqueId" signature="J" isStatic="false" role="FIELD_MASKED">
+      <SourceLine classname="com.microproject.persistence.data.CommonDataObject" sourcefile="CommonDataObject.java" sourcepath="com/microproject/persistence/data/CommonDataObject.java" relSourcepath="java/com/microproject/persistence/data/CommonDataObject.java">
+        <Message>In CommonDataObject.java</Message>
+      </SourceLine>
+      <Message>Masked field com.microproject.persistence.data.CommonDataObject.uniqueId</Message>
+    </Field>
+    <SourceLine classname="com.microproject.persistence.data.SerializedDataObject" sourcefile="SerializedDataObject.java" sourcepath="com/microproject/persistence/data/SerializedDataObject.java" relSourcepath="java/com/microproject/persistence/data/SerializedDataObject.java" synthetic="true">
+      <Message>In SerializedDataObject.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="LI_LAZY_INIT_UPDATE_STATIC" priority="1" rank="6" abbrev="LI" category="MT_CORRECTNESS" instanceHash="9f80ae18a4a3d42acd150f8677d0a2f7" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="543">
+    <ShortMessage>Incorrect lazy initialization and update of static field</ShortMessage>
+    <LongMessage>Incorrect lazy initialization and update of static field com.microproject.preference.ConfigurationFile.confProps in com.microproject.preference.ConfigurationFile.getProperty(String)</LongMessage>
+    <Class classname="com.microproject.preference.ConfigurationFile" primary="true">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" start="41" end="215" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+        <Message>At ConfigurationFile.java:[lines 41-215]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.preference.ConfigurationFile</Message>
+    </Class>
+    <Method classname="com.microproject.preference.ConfigurationFile" name="getProperty" signature="(Ljava/lang/String;)Ljava/lang/String;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" start="78" end="94" startBytecode="0" endBytecode="70" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java"/>
+      <Message>In method com.microproject.preference.ConfigurationFile.getProperty(String)</Message>
+    </Method>
+    <Field classname="com.microproject.preference.ConfigurationFile" name="confProps" signature="Ljava/util/Properties;" isStatic="true" primary="true" role="FIELD_ON">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+        <Message>In ConfigurationFile.java</Message>
+      </SourceLine>
+      <Message>On field com.microproject.preference.ConfigurationFile.confProps</Message>
+    </Field>
+    <SourceLine classname="com.microproject.preference.ConfigurationFile" primary="true" start="82" end="87" startBytecode="30" endBytecode="75" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+      <Message>At ConfigurationFile.java:[lines 82-87]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="LI_LAZY_INIT_UPDATE_STATIC" priority="1" rank="6" abbrev="LI" category="MT_CORRECTNESS" instanceHash="1bdf7a57b6824df1fbf2de92e5fe711b" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="543">
+    <ShortMessage>Incorrect lazy initialization and update of static field</ShortMessage>
+    <LongMessage>Incorrect lazy initialization and update of static field com.microproject.preference.ConfigurationFile.runProps in com.microproject.preference.ConfigurationFile.getRunProperty(String)</LongMessage>
+    <Class classname="com.microproject.preference.ConfigurationFile" primary="true">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" start="41" end="215" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+        <Message>At ConfigurationFile.java:[lines 41-215]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.preference.ConfigurationFile</Message>
+    </Class>
+    <Method classname="com.microproject.preference.ConfigurationFile" name="getRunProperty" signature="(Ljava/lang/String;)Ljava/lang/String;" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" start="155" end="167" startBytecode="0" endBytecode="55" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java"/>
+      <Message>In method com.microproject.preference.ConfigurationFile.getRunProperty(String)</Message>
+    </Method>
+    <Field classname="com.microproject.preference.ConfigurationFile" name="runProps" signature="Ljava/util/Properties;" isStatic="true" primary="true" role="FIELD_ON">
+      <SourceLine classname="com.microproject.preference.ConfigurationFile" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+        <Message>In ConfigurationFile.java</Message>
+      </SourceLine>
+      <Message>On field com.microproject.preference.ConfigurationFile.runProps</Message>
+    </Field>
+    <SourceLine classname="com.microproject.preference.ConfigurationFile" primary="true" start="155" end="160" startBytecode="0" endBytecode="45" sourcefile="ConfigurationFile.java" sourcepath="com/microproject/preference/ConfigurationFile.java" relSourcepath="java/com/microproject/preference/ConfigurationFile.java">
+      <Message>At ConfigurationFile.java:[lines 155-160]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="e6b4c6430d3a5fa044f1cfc64da9e827" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.timescale.TimeScale.getRatio()</LongMessage>
+    <Class classname="com.microproject.timescale.TimeScale" primary="true">
+      <SourceLine classname="com.microproject.timescale.TimeScale" start="47" end="312" sourcefile="TimeScale.java" sourcepath="com/microproject/timescale/TimeScale.java" relSourcepath="java/com/microproject/timescale/TimeScale.java">
+        <Message>At TimeScale.java:[lines 47-312]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.timescale.TimeScale</Message>
+    </Class>
+    <Method classname="com.microproject.timescale.TimeScale" name="getRatio" signature="()D" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.timescale.TimeScale" start="183" end="184" startBytecode="0" endBytecode="74" sourcefile="TimeScale.java" sourcepath="com/microproject/timescale/TimeScale.java" relSourcepath="java/com/microproject/timescale/TimeScale.java"/>
+      <Message>In method com.microproject.timescale.TimeScale.getRatio()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.timescale.TimeScale" primary="true" start="183" end="183" startBytecode="8" endBytecode="8" sourcefile="TimeScale.java" sourcepath="com/microproject/timescale/TimeScale.java" relSourcepath="java/com/microproject/timescale/TimeScale.java">
+      <Message>At TimeScale.java:[line 183]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="VO_VOLATILE_INCREMENT" priority="1" rank="12" abbrev="VO" category="MT_CORRECTNESS" instanceHash="44990d2eb53e092f2e75859c31311ce9" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="567">
+    <ShortMessage>An increment to a volatile field isn&apos;t atomic</ShortMessage>
+    <LongMessage>Increment of volatile field com.microproject.transaction.ProjectMutationState.authoredProgressRevision in com.microproject.transaction.ProjectMutationState.finish(ProjectMutationState$Scope)</LongMessage>
+    <Class classname="com.microproject.transaction.ProjectMutationState" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" start="15" end="249" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+        <Message>At ProjectMutationState.java:[lines 15-249]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.transaction.ProjectMutationState</Message>
+    </Class>
+    <Method classname="com.microproject.transaction.ProjectMutationState" name="finish" signature="(Lcom/microproject/transaction/ProjectMutationState$Scope;)J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" start="167" end="202" startBytecode="0" endBytecode="700" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java"/>
+      <Message>In method com.microproject.transaction.ProjectMutationState.finish(ProjectMutationState$Scope)</Message>
+    </Method>
+    <Field classname="com.microproject.transaction.ProjectMutationState" name="authoredProgressRevision" signature="J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+        <Message>In ProjectMutationState.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.transaction.ProjectMutationState.authoredProgressRevision</Message>
+    </Field>
+    <SourceLine classname="com.microproject.transaction.ProjectMutationState" primary="true" start="179" end="179" startBytecode="131" endBytecode="131" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+      <Message>At ProjectMutationState.java:[line 179]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="VO_VOLATILE_INCREMENT" priority="1" rank="12" abbrev="VO" category="MT_CORRECTNESS" instanceHash="306ac14afdfc794d257174ff2f8477af" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="567">
+    <ShortMessage>An increment to a volatile field isn&apos;t atomic</ShortMessage>
+    <LongMessage>Increment of volatile field com.microproject.transaction.ProjectMutationState.revision in com.microproject.transaction.ProjectMutationState.finish(ProjectMutationState$Scope)</LongMessage>
+    <Class classname="com.microproject.transaction.ProjectMutationState" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" start="15" end="249" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+        <Message>At ProjectMutationState.java:[lines 15-249]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.transaction.ProjectMutationState</Message>
+    </Class>
+    <Method classname="com.microproject.transaction.ProjectMutationState" name="finish" signature="(Lcom/microproject/transaction/ProjectMutationState$Scope;)J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" start="167" end="202" startBytecode="0" endBytecode="700" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java"/>
+      <Message>In method com.microproject.transaction.ProjectMutationState.finish(ProjectMutationState$Scope)</Message>
+    </Method>
+    <Field classname="com.microproject.transaction.ProjectMutationState" name="revision" signature="J" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.transaction.ProjectMutationState" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+        <Message>In ProjectMutationState.java</Message>
+      </SourceLine>
+      <Message>Field com.microproject.transaction.ProjectMutationState.revision</Message>
+    </Field>
+    <SourceLine classname="com.microproject.transaction.ProjectMutationState" primary="true" start="178" end="178" startBytecode="114" endBytecode="114" sourcefile="ProjectMutationState.java" sourcepath="com/microproject/transaction/ProjectMutationState.java" relSourcepath="java/com/microproject/transaction/ProjectMutationState.java">
+      <Message>At ProjectMutationState.java:[line 178]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="DM_GC" priority="1" rank="16" abbrev="Dm" category="PERFORMANCE" instanceHash="5a6efb977a33c909dd6a0e573885ea2c" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Explicit garbage collection; extremely dubious except in benchmarking code</ShortMessage>
+    <LongMessage>com.microproject.util.DebugUtils.isMemoryOk(boolean) forces garbage collection; extremely dubious except in benchmarking code</LongMessage>
+    <Class classname="com.microproject.util.DebugUtils" primary="true">
+      <SourceLine classname="com.microproject.util.DebugUtils" start="35" end="66" sourcefile="DebugUtils.java" sourcepath="com/microproject/util/DebugUtils.java" relSourcepath="java/com/microproject/util/DebugUtils.java">
+        <Message>At DebugUtils.java:[lines 35-66]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.util.DebugUtils</Message>
+    </Class>
+    <Method classname="com.microproject.util.DebugUtils" name="isMemoryOk" signature="(Z)Z" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.util.DebugUtils" start="54" end="66" startBytecode="0" endBytecode="169" sourcefile="DebugUtils.java" sourcepath="com/microproject/util/DebugUtils.java" relSourcepath="java/com/microproject/util/DebugUtils.java"/>
+      <Message>In method com.microproject.util.DebugUtils.isMemoryOk(boolean)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.util.DebugUtils" primary="true" start="57" end="57" startBytecode="27" endBytecode="27" sourcefile="DebugUtils.java" sourcepath="com/microproject/util/DebugUtils.java" relSourcepath="java/com/microproject/util/DebugUtils.java">
+      <Message>At DebugUtils.java:[line 57]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="IA_AMBIGUOUS_INVOCATION_OF_INHERITED_OR_OUTER_METHOD" priority="1" rank="18" abbrev="IA" category="STYLE" instanceHash="577215953f70700143e36ebb1eef95d1" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Potentially ambiguous invocation of either an inherited or outer method</ShortMessage>
+    <LongMessage>Potentially ambiguous invocation of either an outer or inherited method com.microproject.job.JobRunnable.setProgress(float) in com.microproject.exchange.MicrosoftImporter$2.run()</LongMessage>
+    <Class classname="com.microproject.exchange.MicrosoftImporter$2" primary="true">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter$2" start="332" end="348" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java">
+        <Message>At MicrosoftImporter.java:[lines 332-348]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.exchange.MicrosoftImporter$2</Message>
+    </Class>
+    <Method classname="com.microproject.exchange.MicrosoftImporter$2" name="run" signature="()Ljava/lang/Object;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter$2" start="334" end="348" startBytecode="0" endBytecode="191" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java"/>
+      <Message>In method com.microproject.exchange.MicrosoftImporter$2.run()</Message>
+    </Method>
+    <Method classname="com.microproject.job.JobRunnable" name="setProgress" signature="(F)V" isStatic="false" role="METHOD_INHERITED">
+      <SourceLine classname="com.microproject.job.JobRunnable" start="101" end="104" startBytecode="0" endBytecode="106" sourcefile="JobRunnable.java" sourcepath="com/microproject/job/JobRunnable.java"/>
+      <Message>Inherited method com.microproject.job.JobRunnable.setProgress(float)</Message>
+    </Method>
+    <Method classname="com.microproject.exchange.MicrosoftImporter" name="setProgress" signature="(F)V" isStatic="false" role="METHOD_ALTERNATIVE_TARGET">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter" start="211" end="215" startBytecode="0" endBytecode="107" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java"/>
+      <Message>Did you intend to invoke com.microproject.exchange.MicrosoftImporter.setProgress(float)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.exchange.MicrosoftImporter$2" primary="true" start="338" end="338" startBytecode="45" endBytecode="45" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java">
+      <Message>At MicrosoftImporter.java:[line 338]</Message>
+    </SourceLine>
+    <SourceLine classname="com.microproject.exchange.MicrosoftImporter$2" start="346" end="346" startBytecode="73" endBytecode="73" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java" role="SOURCE_LINE_ANOTHER_INSTANCE">
+      <Message>Another occurrence at MicrosoftImporter.java:[line 346]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="IA_AMBIGUOUS_INVOCATION_OF_INHERITED_OR_OUTER_METHOD" priority="1" rank="18" abbrev="IA" category="STYLE" instanceHash="40bd55e25a20100730bffca7869ae29" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Potentially ambiguous invocation of either an inherited or outer method</ShortMessage>
+    <LongMessage>Potentially ambiguous invocation of either an outer or inherited method com.microproject.job.JobRunnable.setProgress(float) in com.microproject.exchange.MicrosoftImporter$4.run()</LongMessage>
+    <Class classname="com.microproject.exchange.MicrosoftImporter$4" primary="true">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter$4" start="488" end="492" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java">
+        <Message>At MicrosoftImporter.java:[lines 488-492]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.exchange.MicrosoftImporter$4</Message>
+    </Class>
+    <Method classname="com.microproject.exchange.MicrosoftImporter$4" name="run" signature="()Ljava/lang/Object;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter$4" start="490" end="492" startBytecode="0" endBytecode="63" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java"/>
+      <Message>In method com.microproject.exchange.MicrosoftImporter$4.run()</Message>
+    </Method>
+    <Method classname="com.microproject.job.JobRunnable" name="setProgress" signature="(F)V" isStatic="false" role="METHOD_INHERITED">
+      <SourceLine classname="com.microproject.job.JobRunnable" start="101" end="104" startBytecode="0" endBytecode="106" sourcefile="JobRunnable.java" sourcepath="com/microproject/job/JobRunnable.java"/>
+      <Message>Inherited method com.microproject.job.JobRunnable.setProgress(float)</Message>
+    </Method>
+    <Method classname="com.microproject.exchange.MicrosoftImporter" name="setProgress" signature="(F)V" isStatic="false" role="METHOD_ALTERNATIVE_TARGET">
+      <SourceLine classname="com.microproject.exchange.MicrosoftImporter" start="211" end="215" startBytecode="0" endBytecode="107" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java"/>
+      <Message>Did you intend to invoke com.microproject.exchange.MicrosoftImporter.setProgress(float)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.exchange.MicrosoftImporter$4" primary="true" start="491" end="491" startBytecode="9" endBytecode="9" sourcefile="MicrosoftImporter.java" sourcepath="com/microproject/exchange/MicrosoftImporter.java" relSourcepath="java/com/microproject/exchange/MicrosoftImporter.java">
+      <Message>At MicrosoftImporter.java:[line 491]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="MF_CLASS_MASKS_FIELD" priority="1" rank="6" abbrev="MF" category="CORRECTNESS" instanceHash="be329c9369f3bc70a5a65ce877c1264c" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Class defines field that masks a superclass field</ShortMessage>
+    <LongMessage>Field DataObjectImpl.name masks field in superclass com.microproject.persistence.data.CommonDataObject</LongMessage>
+    <Class classname="com.microproject.exchange.serialize.DataObjectImpl" primary="true">
+      <SourceLine classname="com.microproject.exchange.serialize.DataObjectImpl" start="38" end="92" sourcefile="DataObjectImpl.java" sourcepath="com/microproject/exchange/serialize/DataObjectImpl.java" relSourcepath="java/com/microproject/exchange/serialize/DataObjectImpl.java">
+        <Message>At DataObjectImpl.java:[lines 38-92]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.exchange.serialize.DataObjectImpl</Message>
+    </Class>
+    <Field classname="com.microproject.exchange.serialize.DataObjectImpl" name="name" signature="Ljava/lang/String;" isStatic="false" primary="true" role="FIELD_MASKING">
+      <SourceLine classname="com.microproject.exchange.serialize.DataObjectImpl" sourcefile="DataObjectImpl.java" sourcepath="com/microproject/exchange/serialize/DataObjectImpl.java" relSourcepath="java/com/microproject/exchange/serialize/DataObjectImpl.java" synthetic="true">
+        <Message>In DataObjectImpl.java</Message>
+      </SourceLine>
+      <Message>Masking field com.microproject.exchange.serialize.DataObjectImpl.name</Message>
+    </Field>
+    <Field classname="com.microproject.persistence.data.CommonDataObject" name="name" signature="Ljava/lang/String;" isStatic="false" role="FIELD_MASKED">
+      <SourceLine classname="com.microproject.persistence.data.CommonDataObject" sourcefile="CommonDataObject.java" sourcepath="com/microproject/persistence/data/CommonDataObject.java">
+        <Message>In CommonDataObject.java</Message>
+      </SourceLine>
+      <Message>Masked field com.microproject.persistence.data.CommonDataObject.name</Message>
+    </Field>
+    <SourceLine classname="com.microproject.exchange.serialize.DataObjectImpl" sourcefile="DataObjectImpl.java" sourcepath="com/microproject/exchange/serialize/DataObjectImpl.java" relSourcepath="java/com/microproject/exchange/serialize/DataObjectImpl.java" synthetic="true">
+      <Message>In DataObjectImpl.java</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="CN_IMPLEMENTS_CLONE_BUT_NOT_CLONEABLE" priority="1" rank="14" abbrev="CN" category="BAD_PRACTICE" instanceHash="cbc5f6adbdd4a02f665a917261945261" instanceOccurrenceNum="0" instanceOccurrenceMax="0" cweid="580">
+    <ShortMessage>Class defines clone() but doesn&apos;t implement Cloneable</ShortMessage>
+    <LongMessage>com.microproject.exchange.serialize.IncrementalData defines clone() but doesn&apos;t implement Cloneable</LongMessage>
+    <Class classname="com.microproject.exchange.serialize.IncrementalData" primary="true">
+      <SourceLine classname="com.microproject.exchange.serialize.IncrementalData" start="34" end="109" sourcefile="IncrementalData.java" sourcepath="com/microproject/exchange/serialize/IncrementalData.java" relSourcepath="java/com/microproject/exchange/serialize/IncrementalData.java">
+        <Message>At IncrementalData.java:[lines 34-109]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.exchange.serialize.IncrementalData</Message>
+    </Class>
+    <Method classname="com.microproject.exchange.serialize.IncrementalData" name="clone" signature="()Ljava/lang/Object;" isStatic="false" primary="true">
+      <SourceLine classname="com.microproject.exchange.serialize.IncrementalData" start="107" end="109" startBytecode="0" endBytecode="93" sourcefile="IncrementalData.java" sourcepath="com/microproject/exchange/serialize/IncrementalData.java" relSourcepath="java/com/microproject/exchange/serialize/IncrementalData.java" synthetic="true"/>
+      <Message>In method com.microproject.exchange.serialize.IncrementalData.clone()</Message>
+    </Method>
+    <SourceLine classname="com.microproject.exchange.serialize.IncrementalData" start="107" end="109" startBytecode="0" endBytecode="93" sourcefile="IncrementalData.java" sourcepath="com/microproject/exchange/serialize/IncrementalData.java" relSourcepath="java/com/microproject/exchange/serialize/IncrementalData.java" synthetic="true">
+      <Message>At IncrementalData.java:[lines 107-109]</Message>
+    </SourceLine>
+  </BugInstance>
+  <BugInstance type="NS_NON_SHORT_CIRCUIT" priority="1" rank="15" abbrev="NS" category="STYLE" instanceHash="4bae1e5edeb3b69abaa2bb5aceb36f70" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Questionable use of non-short-circuit logic</ShortMessage>
+    <LongMessage>Questionable use of non-short-circuit logic in com.microproject.exchange.serialize.Serializer.buildTaskStructure(ProjectData, Collection, Map)</LongMessage>
+    <Class classname="com.microproject.exchange.serialize.Serializer" primary="true">
+      <SourceLine classname="com.microproject.exchange.serialize.Serializer" start="107" end="1436" sourcefile="Serializer.java" sourcepath="com/microproject/exchange/serialize/Serializer.java" relSourcepath="java/com/microproject/exchange/serialize/Serializer.java">
+        <Message>At Serializer.java:[lines 107-1436]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.exchange.serialize.Serializer</Message>
+    </Class>
+    <Method classname="com.microproject.exchange.serialize.Serializer" name="buildTaskStructure" signature="(Lcom/microproject/persistence/data/ProjectData;Ljava/util/Collection;Ljava/util/Map;)V" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.exchange.serialize.Serializer" start="1318" end="1328" startBytecode="0" endBytecode="309" sourcefile="Serializer.java" sourcepath="com/microproject/exchange/serialize/Serializer.java" relSourcepath="java/com/microproject/exchange/serialize/Serializer.java"/>
+      <Message>In method com.microproject.exchange.serialize.Serializer.buildTaskStructure(ProjectData, Collection, Map)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.exchange.serialize.Serializer" primary="true" start="1321" end="1321" startBytecode="69" endBytecode="69" sourcefile="Serializer.java" sourcepath="com/microproject/exchange/serialize/Serializer.java" relSourcepath="java/com/microproject/exchange/serialize/Serializer.java">
+      <Message>At Serializer.java:[line 1321]</Message>
+    </SourceLine>
+  </BugInstance>
+</BugCollection>

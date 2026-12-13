@@ -122,6 +122,24 @@ Use `run_microproject.ps1` when you want to reuse an existing `installDist` outp
 - Confirm the title bar and UI reflect the latest source change.
 - If a fix appears missing, verify that the executable came from `modules/microproject_ui/build/install/microproject_ui`, not an older local copy.
 
+## SpotBugs Static Analysis
+
+SpotBugs 6.4.8 is integrated for `microproject_core`, `microproject_exchange`, and `microproject_application` modules. The other modules (`microproject_ui`, `microproject_contrib`, `microproject_reports`, `microproject_ribbon`) have SpotBugs disabled.
+
+Run SpotBugs on main sources:
+
+```powershell
+.\\gradlew.bat spotbugsMain --console=plain
+```
+
+This runs with `effort=MAX`, `reportLevel=HIGH`, and uses a baseline of the 44 existing High findings (stored in `config/spotbugs/main-baseline.xml`). Excluded bug types: `EI_EXPOSE_REP`, `EI_EXPOSE_REP2`, `MS_SHOULD_BE_FINAL` (filtered via `config/spotbugs/exclude.xml`).
+
+New High-severity findings not in the baseline will fail the build. The `spotbugsMain` task is wired into the `check` task, so `./gradlew.bat build` includes SpotBugs verification.
+
+Reports are generated at:
+- `modules/*/build/reports/spotbugs/main.html`
+- `modules/*/build/reports/spotbugs/main.xml`
+
 ## Notes For Codex
 
 When you are asked to "build and run" or to validate a UI fix, use the installed app layout created by `installDist`. If the user reports that a fix "did not take," check whether the run was done from stale `build/install` output before assuming the source change failed.
