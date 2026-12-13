@@ -24,6 +24,8 @@
 package com.microproject.model.assignment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -33,7 +35,12 @@ import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.datatype.Duration;
+import com.microproject.field.FieldParseException;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.model.calendar.InvalidCalendarIntersectionException;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkingCalendar;
@@ -154,6 +161,86 @@ class InvalidIntersectionFreezeTest {
 		assertTrue(task.isIgnoreResourceCalendar());
 		assertEquals(task.getEffectiveWorkCalendar(), assignment.getEffectiveWorkCalendar());
 		assertEquals(0, alertCount.get(), "startup/import repair must not show a modal error");
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "resourceNames,4,false", "resourceNames,8,false", "resourceInitials,4,false",
+			"resourceInitials,8,false", "resourceNames,8,true", "resourceInitials,8,true" })
+	void recordedWorkPreviewDoesNotSelectIgnoreOrWarn(String field, int actualHours, boolean explicitIgnore)
+			throws Exception {
+		long hour = 3_600_000L;
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Calendar preview", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		WorkingCalendar taskCal = WorkingCalendar.getStandardBasedInstance();
+		WorkingCalendar resourceCal = WorkingCalendar.getStandardBasedInstance();
+		for (int day = Calendar.MONDAY; day <= Calendar.WEDNESDAY; day++)
+			resourceCal.setWeekDay(day - 1, new WorkDay());
+		for (int day = Calendar.THURSDAY; day <= Calendar.FRIDAY; day++)
+			taskCal.setWeekDay(day - 1, new WorkDay());
+		assertThrows(InvalidCalendarIntersectionException.class, () -> taskCal.intersectWith(resourceCal));
+		var resource = pool.createScriptedResource();
+		resource.setName("R");
+		resource.setInitials("RR");
+		resource.setWorkCalendar(resourceCal);
+		var task = project.createScriptedTask();
+		task.setWorkCalendar(taskCal);
+		task.setIgnoreResourceCalendar(explicitIgnore);
+		task.getCurrentSchedule().setStart(monday);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		task.setEffortDriven(true);
+		task.setDuration(Duration.setAsDays(80 * hour));
+		task.setWork(80 * hour);
+		project.recalculate();
+		task.setActualWork(actualHours * hour, null);
+		project.recalculate();
+		undo.clear();
+		task.setDirty(false);
+		project.setGroupDirty(false);
+		var prior = task.getAssignments().getFirst();
+		long revision = project.getMutationState().revision();
+		long stop = task.getStop();
+		long end = task.getEnd();
+		var alerts = new AtomicInteger();
+		AssignmentCalendarSupport.notifier = ignored -> alerts.incrementAndGet();
+		boolean initials = "resourceInitials".equals(field);
+		String text = initials ? "RR" : "R[50%]";
+		if (explicitIgnore)
+			task.validateInitialResourceText("Field." + field, text);
+		else
+			assertThrows(FieldParseException.class, () -> task.validateInitialResourceText("Field." + field, text));
+		assertEquals(explicitIgnore, task.isIgnoreResourceCalendar());
+		assertEquals(0, alerts.get());
+		assertEquals(revision, project.getMutationState().revision());
+		assertSame(prior, task.getAssignments().getFirst());
+		assertFalse(task.isDirty());
+		assertFalse(project.isGroupDirty());
+		assertFalse(undo.canUndo());
+		if (explicitIgnore) {
+			if (initials) task.setResourceInitials(text);
+			else task.setResourceNames(text);
+			project.recalculate();
+			assertEquals(1, task.getRealAssignments().size());
+		} else {
+			if (initials) assertThrows(FieldParseException.class, () -> task.setResourceInitials(text));
+			else assertThrows(FieldParseException.class, () -> task.setResourceNames(text));
+			assertEquals(revision, project.getMutationState().revision());
+			assertSame(prior, task.getAssignments().getFirst());
+			assertEquals(end, task.getEnd());
+			assertFalse(task.isDirty());
+			assertFalse(project.isGroupDirty());
+			assertFalse(undo.canUndo());
+		}
+		assertEquals(explicitIgnore, task.isIgnoreResourceCalendar());
+		assertEquals(0, alerts.get());
+		assertEquals(stop, task.getStop());
+		assertEquals(80 * hour, task.getWork(null));
+		assertEquals(actualHours * hour, task.getActualWork(null));
+		assertEquals((80 - actualHours) * hour, task.getRemainingWork(null));
 	}
 
 	private Project createProject() {

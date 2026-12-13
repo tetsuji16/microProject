@@ -109,7 +109,7 @@ public class MpxAssignmentConverter {
 		// inverse maps the scalar to the assignment span; applying Work as flat
 		// first would shrink the span and reinterpret ActualWork later.
 		assignment.setWorkContourType(workContourType);
-		assignment.setImportedWorkMillis(sourceWork);
+		assignment.setImportedWorkMillis(sourceWork, customWorkContour);
 		// MSPDI assignment PercentWorkComplete is work-based, while the model's
 		// PercentComplete is elapsed-duration based. ActualWork below determines
 		// the completion stop under the imported contour.
@@ -122,7 +122,7 @@ public class MpxAssignmentConverter {
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
 		assignment.setActualWork(sourceActualWork, null);
-		assignment.setImportedRemainingWorkMillis(sourceRemainingWork);
+		assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		// Apply the source contour after progress setters, which may intentionally
 			// convert a standard profile to a personal one. Do not call setWork again:
 			// that setter represents a user scheduling edit and may convert an imported

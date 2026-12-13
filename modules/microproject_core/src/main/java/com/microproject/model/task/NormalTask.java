@@ -661,7 +661,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				if (assignment.isInitialized())
 					assignment.usePropertiesOf(defaultAssignment); // interactive replacement inherits task properties
 				AssignmentService.getInstance().remove(defaultAssignment, null,true);
-			} else if (assignment.isInitialized()) {
+			} else if (assignment.isInitialized() && !getAssignments().isEmpty()) {
+				// Redo reconnects the original assignment after removing the implicit one.
+				// Only an existing peer can supply a remaining duration; the transient
+				// empty set has no finish and must not resize the saved allocation.
 				// Imported assignments already carry their saved work and dates.
 				// if the task is started already, then only apply to remaining duration.  This means added delay to new assignment
 				if (getActualStart() != 0L)
@@ -1047,24 +1050,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return snapshot.work(start, end);
 	}
 
-	public String getResourceInitials() {
-		return AssociationListFormat.getInstance(
-				AssignmentFormat
-						.getInstance(AssociationFormatParameters.getInstance(
-								this, true, Configuration
-										.getFieldFromId("Field.initials"),
-								false, false))).format(getAssignments());
+	private AssignmentFormat resourceInitialsFormat() {
+		return AssignmentFormat.getInstance(AssociationFormatParameters.getInstance(
+				this, true, Configuration.getFieldFromId("Field.initials"), false, false));
 	}
 
-	public void setResourceInitials(String resourceInitials)
-			throws FieldParseException {
-		getAssignments().setAssociations(
-				resourceInitials,
-				AssignmentFormat
-						.getInstance(AssociationFormatParameters.getInstance(
-								this, true, Configuration
-										.getFieldFromId("Field.initials"),
-								false, false)));
+	public String getResourceInitials() {
+		return AssociationListFormat.getInstance(resourceInitialsFormat()).format(getAssignments());
+	}
+
+	public void setResourceInitials(String resourceInitials) throws FieldParseException {
+		setResourceText(resourceInitials, resourceInitialsFormat());
 	}
 
 	public String getResourcePhonetics() {
@@ -1085,22 +1081,31 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				.format(getAssignments());
 	}
 
-	public String getResourceNames() {
-		return AssociationListFormat.getInstance(
-				AssignmentFormat.getInstance(AssociationFormatParameters
-						.getInstance(this, true, Configuration
-								.getFieldFromId("Field.name"), true, true)))
-				.format(getAssignments());
+	private AssignmentFormat resourceNamesFormat() {
+		return AssignmentFormat.getInstance(AssociationFormatParameters.getInstance(
+				this, true, Configuration.getFieldFromId("Field.name"), true, true));
 	}
 
-	public void setResourceNames(String resourceNames)
-			throws FieldParseException {
-		getAssignments().setAssociations(
-				resourceNames,
-				AssignmentFormat.getInstance(AssociationFormatParameters
-						.getInstance(this, true, Configuration
-								.getFieldFromId("Field.name"), true, true)));
+	public String getResourceNames() {
+		return AssociationListFormat.getInstance(resourceNamesFormat()).format(getAssignments());
+	}
 
+	/** Read-only check for Task Sheet commands before they mark a write as applied. */
+	public void validateInitialResourceText(String fieldId, String text) throws FieldParseException {
+		if ("Field.resourceNames".equals(fieldId))
+			resourceNamesFormat().validateInitialRecordedWork(text);
+		else if ("Field.resourceInitials".equals(fieldId))
+			resourceInitialsFormat().validateInitialRecordedWork(text);
+	}
+
+	public void setResourceNames(String resourceNames) throws FieldParseException {
+		setResourceText(resourceNames, resourceNamesFormat());
+	}
+
+	private void setResourceText(String text, AssignmentFormat format) throws FieldParseException {
+		// The setter owns validation even when reached without a Task Sheet preview.
+		format.validateInitialRecordedWork(text);
+		getAssignments().setAssociations(text, format);
 	}
 
 	public double getUnits() {

@@ -876,9 +876,20 @@ public final class TaskCommandGateway {
 				return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
 			}
 		}
+		return applyTaskField(sheetModel, node, intent.field(), intent.value(), eventSource, progress);
+	}
+
+	/** Shared by the clipboard's dry run and the two in-transaction Task Sheet writes. */
+	public static void validateResourceNames(Node node, Field field, Object value) throws FieldParseException {
+		if (value instanceof String text && node != null && node.getImpl() instanceof NormalTask task)
+			task.validateInitialResourceText(field.getId(), text);
+	}
+
+	private static TaskCommandResult applyTaskField(SpreadSheetModel model, Node node, Field field,
+			Object value, Object source, MutationProgress progress) throws FieldParseException {
+		validateResourceNames(node, field, value);
 		progress.markApplied();
-		sheetModel.getCache().getModel().setFieldValue(intent.field(), node, eventSource, intent.value(),
-			sheetModel.getFieldContext(), NodeModel.NORMAL);
+		model.getCache().getModel().setFieldValue(field, node, source, value, model.getFieldContext(), NodeModel.NORMAL);
 		return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
 	}
 
@@ -905,10 +916,7 @@ public final class TaskCommandGateway {
 					&& !com.microproject.model.task.TaskSheetScheduleWorkflow.needsTaskPercentRepair(
 						task, field.getId(), sheetModel.getFieldContext(), value))
 				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
-			progress.markApplied();
-			sheetModel.getCache().getModel().setFieldValue(field, node, eventSource, value,
-				sheetModel.getFieldContext(), NodeModel.NORMAL);
-			return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
+			return applyTaskField(sheetModel, node, field, value, eventSource, progress);
 		});
 	}
 
