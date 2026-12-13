@@ -425,7 +425,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		parts.extensions.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(parts.layout);
 		return new ExternalMpo(archive.operationLog(), parts.extensions, manifest.documentId(),
 			manifest.projectUniqueId(), archive.taskIdentities(), archive.snapshot(),
-			MpoManifest.readGanttAnnotation(parts.settings), MpoNativeOrigin.rawBoundary(parts.projectXml),
+			MpoManifest.readGanttSettings(parts.settings), MpoNativeOrigin.rawBoundary(parts.projectXml),
 			MpoExternalPredecessors.isStandalone(manifest) ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 	}
 
@@ -512,7 +512,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			baseline.entries.putAll(extensions.entries);
 			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
 		}
-		MpoProjectNotes.remember(project, parts.sourcePath, extensions.entries.get(MpoProjectNotes.ENTRY));
+		MpoSidecarReceipts.remember(project, parts.sourcePath, project.getDocumentId(),
+			extensions.entries.get(MpoProjectNotes.ENTRY), project.getProgressLineSettings());
 		MpoNativeOrigin.remember(project, parts.sourcePath, origin, parts.projectXml,
 			standalone ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
@@ -770,7 +771,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		boolean appliesExternalOperations = merge != null && merge.replayOperations().stream()
 				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
 		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
-		MpoProjectNotes.remember(project, target.toPath(), output.entries().get(MpoProjectNotes.ENTRY));
+		MpoSidecarReceipts.remember(project, target.toPath(), output.metadata().documentId(),
+			output.entries().get(MpoProjectNotes.ENTRY), output.metadata().progressLines());
 		MpoNativeOrigin.remember(project, target.toPath(), output.entries().get(MpoNativeOrigin.ENTRY), output.serialized().xml(), links);
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
@@ -1180,7 +1182,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		MpoDocumentMetadata metadata = new MpoDocumentMetadata(project.getDocumentId(), project.getUniqueId(),
 				String.valueOf(project.getName()), project.getSharedResourcePoolFile(),
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
-				MpoEmbeddedProjects.embeddedSourcesFor(project));
+				MpoEmbeddedProjects.embeddedSourcesFor(project), progress);
 		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata, modelSettings),
 			null, -1L, annotation, MpoCapture.ProjectHeader.of(project), null);
 	}
@@ -1223,6 +1225,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			MpoNativeOrigin.restoreDeclaration(copy, origin);
 			MpoSidecarJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
 			copy.restoreGanttAnnotation(captured.ganttAnnotation().current());
+			// Use the immutable value that produced settings.xml, not a later edit to the live project.
+			copy.setProgressLineSettings(captured.metadata().progressLines());
 			byte[] taskIdentitiesBytes = captured.entries().get(TASK_IDENTITIES_ENTRY);
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
 			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer());
@@ -1339,7 +1343,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				byte[] remote = external.extensions().entries.get(key);
 				byte[] current = captured.entries().get(key);
 				if (!java.util.Arrays.equals(current, remote) && (MpoProjectNotes.ENTRY.equals(key)
-					? !MpoProjectNotes.knows(project, target.toPath(), remote) : !java.util.Arrays.equals(base, remote))) {
+					? !MpoSidecarReceipts.knowsNotes(project, target.toPath(), remote) : !java.util.Arrays.equals(base, remote))) {
 					String entity = "mpo-sidecar:" + key;
 					allConflicts.add(new OperationLog.Conflict(entity, "sidecar", java.util.List.of()));
 				}
@@ -1351,8 +1355,15 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + LAYOUT_ENTRY + "#wrapCell",
 						"sidecar", java.util.List.of()));
 			}
+			// No operation or pending-choice marker covers progress lines. Never silently
+			// overwrite an unobserved remote value, including an explicit clear.
+			var remoteProgress = external.gantt().progressLines();
+			if (!Objects.equals(captured.metadata().progressLines(), remoteProgress)
+					&& !MpoSidecarReceipts.knowsProgressLines(project, target.toPath(), remoteProgress))
+				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + SETTINGS_ENTRY + "#progressLines",
+					"sidecar", java.util.List.of()));
 			var localAnnotation = captured.ganttAnnotation();
-			var remoteAnnotation = external.ganttAnnotation();
+			var remoteAnnotation = external.gantt().annotation();
 			var mergedAnnotation = localAnnotation.current();
 			if (remoteAnnotation != null && remoteAnnotation != localAnnotation.saved()
 					&& remoteAnnotation != localAnnotation.current()) {
