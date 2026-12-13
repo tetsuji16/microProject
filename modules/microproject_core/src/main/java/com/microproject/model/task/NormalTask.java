@@ -1105,7 +1105,23 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	private void setResourceText(String text, AssignmentFormat format) throws FieldParseException {
 		// The setter owns validation even when reached without a Task Sheet preview.
 		format.validateInitialRecordedWork(text);
-		getAssignments().setAssociations(text, format);
+		var edits = getProject() == null || getProject().getUndoController() == null ? null
+			: getProject().getUndoController().getEditSupport();
+		if (edits == null) {
+			getAssignments().setAssociations(text, format);
+			return;
+		}
+		// Replacing several assignments resizes the ones that stay; their own
+		// connect/remove edits do not restore that.  Bracket the change with exact
+		// snapshots so one Undo and one Redo return the whole allocation (#2399).
+		edits.beginUpdate();
+		try {
+			edits.postEdit(AllocationSnapshotEdit.before(this, this));
+			getAssignments().setAssociations(text, format);
+			edits.postFinalEdit(AllocationSnapshotEdit.after(this, this));
+		} finally {
+			edits.endUpdate();
+		}
 	}
 
 	public double getUnits() {

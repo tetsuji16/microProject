@@ -343,6 +343,78 @@ class NormalTaskResourceNamesTest {
 		}
 	}
 
+	/** Issue #2399: one Undo of a multi-assignment Resource Names edit restores work, duration and dates. */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+		"FIXED_WORK|Alpha;Bravo|Alpha[50%]",
+		"FIXED_WORK|Alpha[50%]|Bravo[50%]",
+		"FIXED_WORK|Bravo[50%]|''",
+		"FIXED_WORK|Alpha;Bravo|''",
+		"FIXED_WORK|Alpha|Alpha;Bravo",
+		"FIXED_WORK|Alpha[50%]|Alpha[25%]",
+		"FIXED_DURATION|Alpha;Bravo|Alpha[50%]",
+		"FIXED_DURATION|Bravo[50%]|''",
+		"FIXED_UNITS|Alpha;Bravo|Alpha[50%]",
+		"FIXED_UNITS|Bravo[50%]|''"
+	})
+	void undoAndRedoOfAResourceNamesEditRestoreTheWholeAllocation(SchedulingType.Kind type, String before, String after)
+			throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Resource edit history", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		for (String name : new String[] { "Alpha", "Bravo" }) pool.newResourceInstance().setName(name);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(monday);
+		task.setSchedulingType(type);
+		task.setEffortDriven(type == SchedulingType.Kind.FIXED_WORK);
+		task.setDuration(Duration.setAsDays(80L * HOUR));
+		if (type == SchedulingType.Kind.FIXED_WORK) task.setWork(80L * HOUR);
+		project.recalculate();
+		setResourceNames(project, task, before);
+		project.recalculate();
+		undo.clear();
+		String beforeState = allocation(task);
+		setResourceNames(project, task, after);
+		project.recalculate();
+		String afterState = allocation(task);
+		org.junit.jupiter.api.Assertions.assertNotEquals(beforeState, afterState);
+		for (int step = 0; step < 2; ++step) {
+			undo.undo();
+			project.recalculate();
+			assertEquals(beforeState, allocation(task), "Undo " + step);
+			undo.redo();
+			project.recalculate();
+			assertEquals(afterState, allocation(task), "Redo " + step);
+		}
+	}
+
+	private void setResourceNames(Project project, NormalTask task, String names) throws Exception {
+		var model = project.getTaskModel();
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		project.runModelCommand(mark -> {
+			mark.run();
+			model.setFieldValue(Configuration.getFieldFromId("Field.resourceNames"), model.search(task),
+				this, names, context, NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, result -> true);
+	}
+
+	private static String allocation(NormalTask task) {
+		var rows = new java.util.TreeMap<String, String>();
+		for (Object value : task.getAssignments()) {
+			var assignment = (Assignment) value;
+			rows.put(assignment.getResource().getName(), assignment.getUnits() + "/" + assignment.getWork(null) / 60_000L
+				+ "m/" + assignment.getStart() + "-" + assignment.getEnd());
+		}
+		return rows + " work=" + task.getWork(null) / 60_000L + "m duration=" + Duration.millis(task.getDuration()) / 60_000L
+			+ "m " + task.getStart() + "-" + task.getEnd();
+	}
+
 	private static final long HOUR = 3_600_000L;
 
 	private static void assertAllocation(NormalTask task, Resource resource, double units,
