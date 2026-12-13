@@ -32,6 +32,25 @@ import org.junit.jupiter.api.Test;
 
 class CustomFieldsImplTest {
 	@Test
+	void numericReceiptDoesNotResizeOldStorageAndDistinguishesCaptureFromConfirmation() {
+		var fields = new CustomFieldsImpl();
+		var numbers = fields.number = new double[] {0.12};
+		var durations = fields.duration = new long[] {42L};
+		var snapshot = fields.numericSnapshot();
+		assertEquals(0.0, fields.getCustomNumber(19));
+		assertEquals(0L, fields.getCustomDuration(9));
+		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, true));
+		assertSame(numbers, fields.number);
+		assertSame(durations, fields.duration);
+		fields.setCustomNumber(0, 0.125);
+		fields.setCustomNumber(0, 0.12);
+		org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, true), "ABA during capture");
+		org.junit.jupiter.api.Assertions.assertTrue(snapshot.matches(fields, false), "reverted after export");
+		fields.setCustomDuration(9, com.microproject.datatype.Duration.getInstance(0, com.microproject.datatype.TimeUnit.HOURS));
+		org.junit.jupiter.api.Assertions.assertFalse(snapshot.matches(fields, false), "duration units are part of the value");
+	}
+
+	@Test
 	void cloneCopiesTextArrayButReusesImmutableStrings() {
 		CustomFieldsImpl fields = new CustomFieldsImpl();
 		fields.text = new String[] { new String("value"), null };

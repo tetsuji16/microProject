@@ -46,6 +46,7 @@ import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.i18n.Messages;
 import com.microproject.node.Node;
+import com.microproject.model.costing.CostRate;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
@@ -942,11 +943,95 @@ public class AssignmentService {
 		}, Boolean.TRUE::equals, result -> result);
 	}
 
+	/** Preflight a single Resource Names edit against the still-connected implicit assignment. */
+	static boolean canTransferRecordedWork(NormalTask task, Assignment prior, Assignment target) {
+		long actual = prior.getActualWork(null);
+		long remaining = prior.getRemainingWork();
+		double units = target.getUnits();
+		if (!task.isNormal() || task.isManuallyScheduled() || task.isReverseScheduled() || task.isInactiveTask()
+				|| !task.getTaskSplitIntervals().isEmpty() || task.getAssignments().size() != 1
+				|| !target.isInitialized() || !target.isLabor() || !target.isTemporal()
+				|| !prior.isFlatOrdinaryReplacementSource() || prior.getImportedAggregateWork() != null
+				|| prior.hasOrdinaryReplacementTimesheetHistory() || prior.getDelay() != 0L
+				|| prior.getUnits() != 1D || prior.getActualCost(null) != 0D
+				|| actual <= 0L || remaining <= 0L || actual != prior.getActualDuration()
+				|| actual != task.getActualWork(null) || remaining != task.getRemainingWork(null)
+				|| actual + remaining != task.getWork(null)
+				|| !(units > 0D) || !Double.isFinite(units) || units != Math.round(units * 10_000D) / 10_000D)
+			return false;
+
+		// PersonalContourBucket.adjustWork scales the duration and divides the old rate by
+		// the same multiplier. Check both operations, including rounding to native seconds.
+		double multiplier = 1D / units;
+		long duration = (long) (remaining * multiplier);
+		if (duration <= 0L || duration % 1000L != 0L || (long) (duration * (1D / multiplier)) != remaining
+				|| remaining % 1000L != 0L || actual % 1000L != 0L || prior.getStart() % 1000L != 0L
+				|| prior.getStop() % 1000L != 0L) return false;
+
+		if (!target.isDefault()) {
+			for (Object entry : target.getResource().getCostRateTable(prior.getCostRateIndexKind()).getList()) {
+				if (entry instanceof CostRate rate && rate.getStart() < prior.getStop() && rate.getEnd() > prior.getStart()
+						&& (rate.getCostPerUse() != 0D || rate.getStandardRate().getValue() != 0D)) return false;
+			}
+		}
+		// The live assignment resolver may turn on Ignore Resource Calendar and
+		// issue a warning. A preview must only check the intersection, including
+		// for a prospective new resource using the pool's default calendar.
+		var resourceCalendar = target.isDefault() ? task.getProject().getResourcePool().getDefaultCalendar()
+				: target.getResource().getEffectiveWorkCalendar();
+		try {
+			var destination = OrdinaryAssignmentReplacement.destinationCalendar(task, resourceCalendar);
+			long start = prior.getStart();
+			long stop = prior.getStop();
+			return destination != null && destination.adjustInsideCalendar(start, false) == start
+					&& destination.compare(stop, start, false) == actual
+					&& (destination.add(start, actual, true) == stop || destination.add(start, actual, false) == stop);
+		} catch (ReplacementCannotPreserveException incompatible) {
+			return false;
+		}
+	}
+
+	// The Resource Names editor replaces a task's implicit assignment. A native
+	// unassigned task can carry an explicit Work scalar different from the implicit
+	// rate; read the authoritative quantity before addAssignment clears the scalar.
+	private static Assignment initialResourceNameSource(NormalTask task, Assignment target, Object source) {
+		if (source != task.getAssignments() || !target.isInitialized() || !task.isNormal()
+				|| task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code()
+				|| target.isDefault() || !target.isLabor() || !target.isTemporal()
+				|| !(target.getUnits() > 0D) || !Double.isFinite(target.getUnits())) return null;
+		Assignment prior = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (prior == null || !prior.isFlatOrdinaryReplacementSource() || prior.getImportedAggregateWork() != null
+				|| (prior.getActualDuration() != 0L && prior.getActualWork(null) == 0L)) return null;
+		return prior;
+	}
+
 	private boolean connectInternal(Assignment assignment, Object eventSource, NodeUndoInfo undo) {
 		if (!assignment.getTask().isAssignable())
 			return false;
-		withNestedUndoSuppressed(undo == null || !undo.isUndo(),
-			() -> ((NormalTask)assignment.getTask()).addAssignment(assignment));
+		NormalTask task = (NormalTask) assignment.getTask();
+		Assignment prior = initialResourceNameSource(task, assignment, eventSource);
+		boolean started = prior != null && prior.getActualWork(null) > 0L;
+		Long work = prior != null && !started ? task.getWork(null) : null;
+		if (undo != null && undo.isUndo() && !suppressNestedUndo.get()
+				&& (started || work != null && work != prior.getWork(null))) {
+			// Reconnecting alone will not restore the implicit scalar or the original recorded contour.
+			EditSupport edits = getEditSupport(assignment);
+			if (edits != null) edits.postEdit(new ScheduleBackupEdit(task, eventSource));
+		}
+		// Inherit the actual prefix at its original rate. Apply the new rate to the remaining work
+		// just like an edit of an existing assignment, without changing independent task progress.
+		double requested = assignment.getUnits();
+		Double progress = started ? task.getImportedPercentCompleteOverride() : null;
+		if (started && requested != prior.getUnits()) assignment.forceUnits(prior.getUnits());
+		withNestedUndoSuppressed(undo == null || !undo.isUndo(), () -> task.addAssignment(assignment));
+		if (started && requested != assignment.getUnits()) {
+			assignment.adjustRemainingUnits(requested, 0, true, false);
+			assignment.forceUnits(requested);
+			task.updateCachedDuration();
+			task.restoreImportedPercentCompleteOverride(progress);
+		}
+		if (work != null && assignment.getWork(null) != work)
+			assignment.setPlannedWorkForResourceHandover(work);
 		assignment.getResource().addAssignment(assignment);
 		if (undo != null && undo.isUndo() && !suppressNestedUndo.get()) {
 			EditSupport editSupport = getEditSupport(assignment);

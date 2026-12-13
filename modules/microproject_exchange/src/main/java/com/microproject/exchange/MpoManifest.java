@@ -13,6 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.assignment.Assignment;
@@ -372,10 +373,13 @@ final class MpoManifest {
 		return root;
 	}
 
-	static Project.GanttAnnotation readGanttAnnotation(byte[] xmlBytes) throws IOException {
-		if (xmlBytes == null) return null;
+	record GanttSettings(Project.GanttAnnotation annotation, ProgressLineSettings progressLines) { }
+
+	static GanttSettings readGanttSettings(byte[] xmlBytes) throws IOException {
+		if (xmlBytes == null) return new GanttSettings(null, null);
 		try {
-			return ganttAnnotation(settingsRoot(xmlBytes));
+			var root = settingsRoot(xmlBytes);
+			return new GanttSettings(ganttAnnotation(root), progressLines(root));
 		} catch (Exception exception) {
 			throw new IOException("Invalid settings.xml", exception);
 		}
@@ -390,24 +394,27 @@ final class MpoManifest {
 		return Project.GanttAnnotation.valueOf(MpoFileImporter.requiredAttribute(annotation, "value"));
 	}
 
+	private static ProgressLineSettings progressLines(org.w3c.dom.Element root) throws IOException {
+		var nodes = root.getElementsByTagName("progressLines");
+		if (nodes.getLength() > 1) throw new IOException("Duplicate progressLines setting");
+		if (nodes.getLength() == 0) return null;
+		var progress = (org.w3c.dom.Element) nodes.item(0);
+		return new ProgressLineSettings(
+			Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showCurrentLine")),
+			ProgressLineSettings.ReferenceDate.valueOf(MpoFileImporter.requiredAttribute(progress, "referenceDate")),
+			Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showRecurringLines")),
+			Integer.parseInt(MpoFileImporter.requiredAttribute(progress, "recurringInterval")),
+			ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit")),
+			progress.hasAttribute("resumeMode")
+				? ProgressLineSettings.ResumeMode.valueOf(progress.getAttribute("resumeMode")) : null);
+	}
+
 	static void restoreSettings(Project project, byte[] xmlBytes) throws IOException {
 		try {
 			org.w3c.dom.Element root = settingsRoot(xmlBytes);
 			project.restoreGanttAnnotation(ganttAnnotation(root));
-			org.w3c.dom.NodeList progressNodes = root.getElementsByTagName("progressLines");
-			if (progressNodes.getLength() > 1) throw new IOException("Duplicate progressLines setting");
-			if (progressNodes.getLength() == 1) {
-				org.w3c.dom.Element progress = (org.w3c.dom.Element) progressNodes.item(0);
-				project.setProgressLineSettings(new com.microproject.model.task.ProgressLineSettings(
-					Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showCurrentLine")),
-					com.microproject.model.task.ProgressLineSettings.ReferenceDate.valueOf(MpoFileImporter.requiredAttribute(progress, "referenceDate")),
-					Boolean.parseBoolean(MpoFileImporter.requiredAttribute(progress, "showRecurringLines")),
-					Integer.parseInt(MpoFileImporter.requiredAttribute(progress, "recurringInterval")),
-					com.microproject.model.task.ProgressLineSettings.IntervalUnit.valueOf(MpoFileImporter.requiredAttribute(progress, "recurringIntervalUnit")),
-					progress.hasAttribute("resumeMode")
-						? com.microproject.model.task.ProgressLineSettings.ResumeMode.valueOf(progress.getAttribute("resumeMode"))
-						: null));
-			}
+			var progress = progressLines(root);
+			if (progress != null) project.setProgressLineSettings(progress);
 			org.w3c.dom.NodeList nodes = root.getElementsByTagName("ccpm");
 			if (nodes.getLength() == 0) return;
 			org.w3c.dom.Element value = (org.w3c.dom.Element) nodes.item(0);

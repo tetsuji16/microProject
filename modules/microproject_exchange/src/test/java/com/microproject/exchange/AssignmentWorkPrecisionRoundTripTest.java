@@ -28,13 +28,17 @@ import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
 import com.microproject.exchange.mpx.converter.MpxAssignmentConverter;
 import com.microproject.exchange.mpx.converter.MpxImportState;
+import com.microproject.field.FieldContext;
+import com.microproject.node.model.NodeModel;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -45,6 +49,224 @@ class AssignmentWorkPrecisionRoundTripTest {
 
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
+
+	@ParameterizedTest
+	@CsvSource({ "50,NEW,0", "50,EDIT,0", "100,NEW,0", "200,EDIT,0", "50,OPEN,0", "50,EDIT,8", "200,EDIT,8",
+		"50,STARTED,53", "50,STARTED,54", "50,STARTED,72",
+			"50,FIRST,8", "100,FIRST,8", "200,FIRST,8", "33,FIRST,14", "50,FIRST,54", "50,FIRST,72" })
+	void fixedWorkUsesSavedUnitsOnlyOnceAcrossTwoNativeOpens(int percent, String route, int actualHours,
+			@TempDir Path directory) throws Exception {
+		long work = 80L * 3_600_000;
+		long duration = work * 100 / percent;
+		Project project = newFixedWorkProject(work);
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		// Editing an existing 100% allocation isolates import from first assignment.
+		boolean started = "STARTED".equals(route);
+		long recordedStop = 0L;
+		if ("EDIT".equals(route) || started) {
+			task.setResourceNames(RESOURCE);
+			project.recalculate();
+			if (started) {
+				// Only the remaining work uses the new rate. A provisional flat
+				// profile must not stretch the recorded 100% prefix on import.
+				long actual = actualHours * 3_600_000L;
+				assignment(project).setActualWork(actual, null);
+				project.recalculate();
+				recordedStop = assignment(project).getStop();
+				duration = actual + (work - actual) * 100 / percent;
+			}
+		} else if ("OPEN".equals(route)) {
+			Path blank = directory.resolve("unassigned.mpo");
+			saveMpo(project, blank);
+			project = openMpo(blank);
+			task = (NormalTask) project.getTaskOutlineIterator().next();
+			assertEquals(work, task.getWork(null));
+		}
+		boolean recordedBeforeFirstResource = "FIRST".equals(route);
+		if (recordedBeforeFirstResource) {
+			long actual = actualHours * 3_600_000L;
+			task.setActualWork(actual, null);
+			project.recalculate();
+			recordedStop = task.getStop();
+			duration = actual + (work - actual) * 100 / percent;
+		}
+		long oldRemaining = task.getRemainingWork(null);
+		project.getUndoController().clear();
+		writeResourceName(task, RESOURCE + "[" + percent + "%]");
+		project.recalculate();
+		if (recordedBeforeFirstResource || "OPEN".equals(route)) {
+			assertEquals(work, task.getWork(null));
+			assertEquals(actualHours * 3_600_000L, task.getActualWork(null));
+			project.getUndoController().undo();
+			project.recalculate();
+			assertEquals("", task.getResourceNames());
+			assertEquals(work, task.getWork(null));
+			assertEquals(oldRemaining, task.getRemainingWork(null));
+			project.getUndoController().redo();
+			project.recalculate();
+		}
+		if (started || recordedBeforeFirstResource) {
+			assertEquals(recordedStop, assignment(project).getStop());
+		} else if (actualHours > 0) {
+			assignment(project).setActualWork(actualHours * 3_600_000L, null);
+			project.recalculate();
+		}
+		var expected = values(project);
+		assertEquals(work, expected.work());
+		assertEquals(actualHours * 3_600_000L, expected.actual());
+		assertEquals(work - expected.actual(), expected.remaining());
+		assertEquals(percent / 100D, expected.units());
+		assertEquals(duration, Duration.millis(task.getDuration()));
+		for (int generation = 1; generation <= 2; generation++) {
+			Path path = directory.resolve("fixed-" + generation + ".mpo");
+			var writer = new MpoFileImporter();
+			writer.setFileName(path.toString());
+			writer.setProject(project);
+			writer.exportFile();
+			assertTrue(writer.confirmSavedState());
+			assertTrue(writer.markSavedAfterConfirmation(project));
+			byte[] beforeOpen = Files.readAllBytes(path);
+			try (ZipFile archive = new ZipFile(path.toFile());
+					var content = archive.getInputStream(archive.getEntry("content.xml"))) {
+				var document = MspdiProjectBoundary.parseSecureDocument(content.readAllBytes());
+				var assignment = (Element) document.getElementsByTagNameNS(
+					"http://schemas.microsoft.com/project", "Assignment").item(0);
+				assertEquals(work, xmlWork(assignment, "Work"));
+				assertEquals(expected.actual(), xmlWork(assignment, "ActualWork"));
+				if (started)
+					assertEquals("8", MspdiProjectBoundary.childText(assignment, "WorkContour", assignment.getNamespaceURI()));
+				assertEquals(expected.remaining(), xmlWork(assignment, "RemainingWork"));
+				assertEquals(expected.units(), Double.parseDouble(assignment.getElementsByTagNameNS(
+					"http://schemas.microsoft.com/project", "Units").item(0).getTextContent()));
+			}
+			project = openMpo(path);
+			assertArrayEquals(beforeOpen, Files.readAllBytes(path));
+			assertEquals(expected, values(project), "native open " + generation);
+			project.recalculate();
+			assertEquals(expected, values(project), "recalculation " + generation);
+			var restored = (NormalTask) assignment(project).getTask();
+			assertEquals(SchedulingType.Kind.FIXED_WORK.code(), restored.getSchedulingType());
+			assertTrue(restored.isEffortDriven());
+			assertEquals(work, restored.getWork(null));
+			assertEquals(duration, Duration.millis(restored.getDuration()));
+		}
+	}
+
+	private Project newFixedWorkProject(long work) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Fixed work", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setStart(MONDAY);
+		project.setStartConstraint(MONDAY);
+		opened.open(project);
+		var resource = pool.newResourceInstance();
+		resource.setName(RESOURCE);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName(TASK);
+		task.getCurrentSchedule().setStart(MONDAY);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		task.setEffortDriven(true);
+		task.setDuration(Duration.setAsDays(work));
+		task.setWork(work);
+		project.recalculate();
+		return project;
+	}
+
+	// #2402: compare against the distribution after the field edit. This is a
+	// persistence contract, not a rule about how changing the contour sizes Work.
+	@ParameterizedTest
+	@CsvSource({ "FLAT,80,0", "BACK_LOADED,48,0", "BACK_LOADED,48,8", "BACK_LOADED,48,48",
+		"FRONT_LOADED,48,8", "DOUBLE_PEAK,40,0", "EARLY_PEAK,40,0", "LATE_PEAK,40,0",
+		"BELL,40,0", "PLATEAU,56,0" })
+	void fixedWorkKeepsItsStandardDistributionAcrossNativeAndXmlOpens(ContourTypes.Kind contour,
+			int workHours, int actualHours, @TempDir Path directory) throws Exception {
+		long hour = 3_600_000L;
+		Project project = newFixedWorkProject(80 * hour);
+		writeResourceName((NormalTask) project.getTaskOutlineIterator().next(), RESOURCE);
+		project.recalculate();
+		Assignment original = assignment(project);
+		Configuration.getFieldFromId("Field.workContour").setValue(original, this, contour.code(), new FieldContext());
+		project.recalculate();
+		if (actualHours > 0) {
+			original.setActualWork(actualHours * hour, null);
+			project.recalculate();
+		}
+		AssignmentValues expected = values(project);
+		assertEquals(1D, expected.units());
+		assertEquals(workHours * hour, expected.work());
+		assertEquals(actualHours * hour, expected.actual());
+		assertEquals(expected.work() - expected.actual(), expected.remaining());
+		long[] days = dailyWork(original);
+		if (contour == ContourTypes.Kind.BACK_LOADED)
+			assertArrayEquals(new long[] { 2_880_000, 4_320_000, 7_200_000, 14_400_000, 14_400_000,
+				21_600_000, 21_600_000, 28_800_000, 28_800_000, 28_800_000 }, days);
+		assertDistribution(project, contour, expected, days);
+
+		standaloneXml(project, directory);
+		Path path = directory.resolve("distribution.mpo");
+		for (int generation = 1; generation <= 2; generation++) {
+			saveMpo(project, path);
+			byte[] saved = Files.readAllBytes(path);
+			try (ZipFile archive = new ZipFile(path.toFile());
+					var content = archive.getInputStream(archive.getEntry("content.xml"))) {
+				var document = MspdiProjectBoundary.parseSecureDocument(content.readAllBytes());
+				var row = (Element) document.getElementsByTagNameNS(
+					"http://schemas.microsoft.com/project", "Assignment").item(0);
+				assertEquals(expected.work(), xmlWork(row, "Work"));
+				assertEquals(expected.actual(), xmlWork(row, "ActualWork"));
+				assertEquals(expected.remaining(), xmlWork(row, "RemainingWork"));
+			}
+			project = openMpo(path);
+			assertArrayEquals(saved, Files.readAllBytes(path));
+			assertDistribution(project, contour, expected, days);
+			project.recalculate();
+			assertDistribution(project, contour, expected, days);
+		}
+		Project xml = openMspdi(directory.resolve("source.xml"));
+		assertDistribution(xml, contour, expected, days);
+		xml.recalculate();
+		assertDistribution(xml, contour, expected, days);
+	}
+
+	private static long[] dailyWork(Assignment row) {
+		long[] result = new long[10];
+		long from = row.getStart();
+		for (int i = 0; i < result.length; i++) {
+			long to = row.getEffectiveWorkCalendar().add(row.getStart(), (i + 1) * 8L * 3_600_000, true);
+			result[i] = row.work(from, to);
+			from = to;
+		}
+		return result;
+	}
+
+	private static void assertDistribution(Project project, ContourTypes.Kind contour, AssignmentValues expected,
+			long[] days) {
+		Assignment row = assignment(project);
+		assertEquals(expected, values(project));
+		assertEquals(contour, row.getWorkContourTypeKind());
+		assertEquals(80L * 3_600_000, row.getDurationMillis());
+		NormalTask task = (NormalTask) row.getTask();
+		assertEquals(SchedulingType.Kind.FIXED_WORK.code(), task.getSchedulingType());
+		assertEquals(row.getDurationMillis(), Duration.millis(task.getDuration()));
+		assertEquals(expected.work(), task.getWork(null));
+		assertEquals(expected.actual(), task.getActualWork(null));
+		assertEquals(expected.remaining(), task.getRemainingWork(null));
+		assertArrayEquals(days, dailyWork(row));
+	}
+
+	private void writeResourceName(NormalTask task, String value) throws Exception {
+		var project = task.getProject();
+		var model = project.getTaskModel();
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		project.runModelCommand(mark -> {
+			mark.run();
+			model.setFieldValue(Configuration.getFieldFromId("Field.resourceNames"), model.search(task),
+				this, value, context, NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, result -> true);
+	}
 
 	@ParameterizedTest
 	@CsvSource({ "0,0", "30000,0", "59000,0", "60000,0", "7200000,0", "50000,12000", "45000,45000" })

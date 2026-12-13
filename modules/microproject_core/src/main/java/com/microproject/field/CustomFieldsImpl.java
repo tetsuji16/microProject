@@ -29,6 +29,8 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.Arrays;
 
+import com.microproject.transaction.ProjectMutationState;
+
 
 /**
  * Custom fields and their bounds.  The bounds are set from config file by corresponding fields
@@ -54,7 +56,49 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 	protected double number[];
 	protected long start[];
 	protected String text[];
-				  
+
+	private transient long numericRevision;
+
+	/** Detached scalar values. Missing slots read as zero without resizing a legacy array. */
+	public static final class NumericSnapshot {
+		private final long revision;
+		private final long[] durations;
+		private final double[] numbers;
+
+		private NumericSnapshot(CustomFieldsImpl source) {
+			revision = source.numericRevision;
+			durations = source.duration == null ? null
+				: Arrays.copyOf(source.duration, Math.min(NUM_DURATION, source.duration.length));
+			numbers = source.number == null ? null
+				: Arrays.copyOf(source.number, Math.min(NUM_NUMBER, source.number.length));
+		}
+
+		/** Only the capture bracket needs the revision, to detect changes during serialization. */
+		public boolean matches(CustomFieldsImpl live, boolean duringCapture) {
+			if (duringCapture && revision != live.numericRevision) return false;
+			if (numbers != null || live.number != null)
+				for (int i = 0; i < NUM_NUMBER; i++)
+					if (bits(numbers, i) != bits(live.number, i)) return false;
+			if (durations != null || live.duration != null)
+				for (int i = 0; i < NUM_DURATION; i++)
+					if (durationAt(durations, i) != durationAt(live.duration, i)) return false;
+			return true;
+		}
+	}
+
+	/** Call within the document mutation coordinator, together with the other task fields. */
+	public NumericSnapshot numericSnapshot() {
+		return new NumericSnapshot(this);
+	}
+
+	private static long bits(double[] values, int i) {
+		return values == null || i >= values.length ? 0L : Double.doubleToRawLongBits(values[i]);
+	}
+
+	private static long durationAt(long[] values, int i) {
+		return values == null || i >= values.length ? 0L : values[i];
+	}
+
 	public void serialize(ObjectOutputStream s) throws IOException {
 	    s.writeObject(cost);
 	    s.writeObject(date);
@@ -157,18 +201,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		this.date[i] = date;
 	}
 	public long getCustomDuration(int i) {
-		if (duration == null)
-			return 0;
-		if (duration.length!=NUM_DURATION)
-			duration=Arrays.copyOf(duration, NUM_DURATION);
-		return duration[i];
+		if (duration == null) return 0;
+		java.util.Objects.checkIndex(i, NUM_DURATION);
+		return durationAt(duration, i);
 	}
+
 	public void setCustomDuration(int i, long duration) {
-		if (this.duration == null)
-			this.duration = new long[NUM_DATE];
-		if (this.duration.length!=NUM_DURATION)
-			this.duration=Arrays.copyOf(this.duration, NUM_DURATION);
-		this.duration[i] = duration;
+		ProjectMutationState.coordinated(() -> {
+			if (this.duration == null) this.duration = new long[NUM_DURATION];
+			else if (this.duration.length != NUM_DURATION) this.duration = Arrays.copyOf(this.duration, NUM_DURATION);
+			if (this.duration[i] != duration) numericRevision++;
+			this.duration[i] = duration;
+		});
 	}
 	public long getCustomFinish(int i) {
 		if (finish == null)
@@ -199,18 +243,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		this.flag[i] = flag;
 	}
 	public double getCustomNumber(int i) {
-		if (number == null)
-			return 0.0D;
-		if (number.length!=NUM_NUMBER)
-			number=Arrays.copyOf(number, NUM_NUMBER);
-		return number[i];
+		if (number == null) return 0.0D;
+		java.util.Objects.checkIndex(i, NUM_NUMBER);
+		return i < number.length ? number[i] : 0.0D;
 	}
+
 	public void setCustomNumber(int i, double number) {
-		if (this.number == null)
-			this.number = new double[NUM_NUMBER];
-		if (this.number.length!=NUM_NUMBER)
-			this.number=Arrays.copyOf(this.number, NUM_NUMBER);
-		this.number[i] = number;
+		ProjectMutationState.coordinated(() -> {
+			if (this.number == null) this.number = new double[NUM_NUMBER];
+			else if (this.number.length != NUM_NUMBER) this.number = Arrays.copyOf(this.number, NUM_NUMBER);
+			if (bits(this.number, i) != Double.doubleToRawLongBits(number)) numericRevision++;
+			this.number[i] = number;
+		});
 	}
 	public long getCustomStart(int i) {
 		if (start == null || i>= start.length)

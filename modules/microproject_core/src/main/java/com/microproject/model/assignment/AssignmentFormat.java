@@ -32,6 +32,7 @@ import java.util.regex.Pattern;
 
 import com.microproject.association.AssociationFormat;
 import com.microproject.association.AssociationFormatParameters;
+import com.microproject.association.AssociationList;
 import com.microproject.configuration.Settings;
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.RateFormat;
@@ -39,6 +40,9 @@ import com.microproject.datatype.TimeUnit;
 import com.microproject.field.FieldParseException;
 import com.microproject.options.GeneralOption;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.task.NormalTask;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 
@@ -50,10 +54,27 @@ public class AssignmentFormat extends AssociationFormat {
 		return new AssignmentFormat(parameters);
 	}
 	
+	private final boolean preview;
+
 	private AssignmentFormat(AssociationFormatParameters parameters) {
-		super(parameters);
+		this(parameters, false);
 	}
-	
+
+	private AssignmentFormat(AssociationFormatParameters parameters, boolean preview) {
+		super(parameters);
+		this.preview = preview;
+	}
+
+	/** Check the whole edit before the normal parser can create a resource or connect the first name. */
+	public void validateInitialRecordedWork(String text) throws FieldParseException {
+		if (!(parameters.getThisObject() instanceof NormalTask task)
+				|| task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code() || text.trim().isEmpty()) return;
+		Assignment prior = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (prior == null || (prior.getActualWork(null) == 0L && task.getActualWork(null) == 0L)) return;
+		var proposed = AssociationList.parseValidatedAssociations(text, new AssignmentFormat(parameters, true));
+		if (proposed.size() != 1 || !AssignmentService.canTransferRecordedWork(task, prior, (Assignment) proposed.getFirst()))
+			throw new FieldParseException(Messages.getString("Message.cannotAssignRecordedWork"));
+	}
 
 	private String getErrorMessage(String text) {
 		return Messages.getString("Message.invalidAssignments");
@@ -102,8 +123,13 @@ public class AssignmentFormat extends AssociationFormat {
 		
 		Object found = parameters.getIdField().find(matcher.group(1),getContainer(parameters.isLeftAssociation()));
  
+		// For preview only, parse a new name as the default work resource, without changing the pool.
 		if (found == null) {
-			if (GeneralOption.getInstance().isAutomaticallyAddNewResourcesAndTasks()) {
+			if (!GeneralOption.getInstance().isAutomaticallyAddNewResourcesAndTasks())
+				throw new ParseException(getErrorMessage(string), pos.getIndex());
+			if (preview) {
+				found = ResourceImpl.getUnassignedInstance();
+			} else {
 				found = createNewObject(parameters.isLeftAssociation());
 				
 				if (found == null) // if couldn't create, such as trying to create a task on resource pool
@@ -119,8 +145,6 @@ public class AssignmentFormat extends AssociationFormat {
 				} catch (FieldParseException e) {
 					throw new ParseException(e.getMessage(), pos.getIndex());
 				}
-			} else {
-				throw new ParseException(getErrorMessage(string), pos.getIndex());
 			}
 		}
 		
