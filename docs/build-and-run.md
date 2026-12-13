@@ -132,7 +132,7 @@ Run SpotBugs on main sources:
 .\\gradlew.bat spotbugsMain --console=plain
 ```
 
-This runs with `effort=MAX`, `reportLevel=HIGH`, and uses a baseline of 869 existing findings (stored in `config/spotbugs/main-baseline.xml`). Excluded bug types: `EI_EXPOSE_REP`, `EI_EXPOSE_REP2`, `MS_SHOULD_BE_FINAL` (filtered via `config/spotbugs/exclude.xml`).
+This runs with `effort=MAX`, `reportLevel=HIGH`, and uses a baseline of the 44 existing High findings (stored in `config/spotbugs/main-baseline.xml`). Excluded bug types: `EI_EXPOSE_REP`, `EI_EXPOSE_REP2`, `MS_SHOULD_BE_FINAL` (filtered via `config/spotbugs/exclude.xml`).
 
 New High-severity findings not in the baseline will fail the build. The `spotbugsMain` task is wired into the `check` task, so `./gradlew.bat build` includes SpotBugs verification.
 
