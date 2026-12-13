@@ -32,6 +32,7 @@ import com.microproject.field.FieldContext;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
@@ -56,23 +57,8 @@ class AssignmentWorkPrecisionRoundTripTest {
 			@TempDir Path directory) throws Exception {
 		long work = 80L * 3_600_000;
 		long duration = work * 100 / percent;
-		var undo = new DataFactoryUndoController();
-		var pool = ResourcePool.createRourcePool("Fixed work", undo);
-		Project project = Project.createProject(pool, undo);
-		project.initialize(false, false);
-		project.setStart(MONDAY);
-		project.setStartConstraint(MONDAY);
-		opened.open(project);
-		var resource = pool.newResourceInstance();
-		resource.setName(RESOURCE);
-		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
-		task.setName(TASK);
-		task.getCurrentSchedule().setStart(MONDAY);
-		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
-		task.setEffortDriven(true);
-		task.setDuration(Duration.setAsDays(work));
-		task.setWork(work);
-		project.recalculate();
+		Project project = newFixedWorkProject(work);
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
 		// Editing an existing 100% allocation isolates import from first assignment.
 		boolean started = "STARTED".equals(route);
 		long recordedStop = 0L;
@@ -154,6 +140,109 @@ class AssignmentWorkPrecisionRoundTripTest {
 			assertEquals(work, restored.getWork(null));
 			assertEquals(duration, Duration.millis(restored.getDuration()));
 		}
+	}
+
+	private Project newFixedWorkProject(long work) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Fixed work", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setStart(MONDAY);
+		project.setStartConstraint(MONDAY);
+		opened.open(project);
+		var resource = pool.newResourceInstance();
+		resource.setName(RESOURCE);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName(TASK);
+		task.getCurrentSchedule().setStart(MONDAY);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		task.setEffortDriven(true);
+		task.setDuration(Duration.setAsDays(work));
+		task.setWork(work);
+		project.recalculate();
+		return project;
+	}
+
+	// #2402: compare against the distribution after the field edit. This is a
+	// persistence contract, not a rule about how changing the contour sizes Work.
+	@ParameterizedTest
+	@CsvSource({ "FLAT,80,0", "BACK_LOADED,48,0", "BACK_LOADED,48,8", "BACK_LOADED,48,48",
+		"FRONT_LOADED,48,8", "DOUBLE_PEAK,40,0", "EARLY_PEAK,40,0", "LATE_PEAK,40,0",
+		"BELL,40,0", "PLATEAU,56,0" })
+	void fixedWorkKeepsItsStandardDistributionAcrossNativeAndXmlOpens(ContourTypes.Kind contour,
+			int workHours, int actualHours, @TempDir Path directory) throws Exception {
+		long hour = 3_600_000L;
+		Project project = newFixedWorkProject(80 * hour);
+		writeResourceName((NormalTask) project.getTaskOutlineIterator().next(), RESOURCE);
+		project.recalculate();
+		Assignment original = assignment(project);
+		Configuration.getFieldFromId("Field.workContour").setValue(original, this, contour.code(), new FieldContext());
+		project.recalculate();
+		if (actualHours > 0) {
+			original.setActualWork(actualHours * hour, null);
+			project.recalculate();
+		}
+		AssignmentValues expected = values(project);
+		assertEquals(1D, expected.units());
+		assertEquals(workHours * hour, expected.work());
+		assertEquals(actualHours * hour, expected.actual());
+		assertEquals(expected.work() - expected.actual(), expected.remaining());
+		long[] days = dailyWork(original);
+		if (contour == ContourTypes.Kind.BACK_LOADED)
+			assertArrayEquals(new long[] { 2_880_000, 4_320_000, 7_200_000, 14_400_000, 14_400_000,
+				21_600_000, 21_600_000, 28_800_000, 28_800_000, 28_800_000 }, days);
+		assertDistribution(project, contour, expected, days);
+
+		standaloneXml(project, directory);
+		Path path = directory.resolve("distribution.mpo");
+		for (int generation = 1; generation <= 2; generation++) {
+			saveMpo(project, path);
+			byte[] saved = Files.readAllBytes(path);
+			try (ZipFile archive = new ZipFile(path.toFile());
+					var content = archive.getInputStream(archive.getEntry("content.xml"))) {
+				var document = MspdiProjectBoundary.parseSecureDocument(content.readAllBytes());
+				var row = (Element) document.getElementsByTagNameNS(
+					"http://schemas.microsoft.com/project", "Assignment").item(0);
+				assertEquals(expected.work(), xmlWork(row, "Work"));
+				assertEquals(expected.actual(), xmlWork(row, "ActualWork"));
+				assertEquals(expected.remaining(), xmlWork(row, "RemainingWork"));
+			}
+			project = openMpo(path);
+			assertArrayEquals(saved, Files.readAllBytes(path));
+			assertDistribution(project, contour, expected, days);
+			project.recalculate();
+			assertDistribution(project, contour, expected, days);
+		}
+		Project xml = openMspdi(directory.resolve("source.xml"));
+		assertDistribution(xml, contour, expected, days);
+		xml.recalculate();
+		assertDistribution(xml, contour, expected, days);
+	}
+
+	private static long[] dailyWork(Assignment row) {
+		long[] result = new long[10];
+		long from = row.getStart();
+		for (int i = 0; i < result.length; i++) {
+			long to = row.getEffectiveWorkCalendar().add(row.getStart(), (i + 1) * 8L * 3_600_000, true);
+			result[i] = row.work(from, to);
+			from = to;
+		}
+		return result;
+	}
+
+	private static void assertDistribution(Project project, ContourTypes.Kind contour, AssignmentValues expected,
+			long[] days) {
+		Assignment row = assignment(project);
+		assertEquals(expected, values(project));
+		assertEquals(contour, row.getWorkContourTypeKind());
+		assertEquals(80L * 3_600_000, row.getDurationMillis());
+		NormalTask task = (NormalTask) row.getTask();
+		assertEquals(SchedulingType.Kind.FIXED_WORK.code(), task.getSchedulingType());
+		assertEquals(row.getDurationMillis(), Duration.millis(task.getDuration()));
+		assertEquals(expected.work(), task.getWork(null));
+		assertEquals(expected.actual(), task.getActualWork(null));
+		assertEquals(expected.remaining(), task.getRemainingWork(null));
+		assertArrayEquals(days, dailyWork(row));
 	}
 
 	private void writeResourceName(NormalTask task, String value) throws Exception {
