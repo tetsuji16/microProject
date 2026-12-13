@@ -69,6 +69,9 @@ public class MpxTaskConverter {
 			}
 		}
 		task.setWorkCalendar(calendar);
+		// Assignments resolve the task/resource calendar intersection during import.
+		if (task instanceof NormalTask normalTask)
+			normalTask.setIgnoreResourceCalendar(mpxTask.getIgnoreResourceCalendar());
 
 		if (mpxTask.getName() != null)
 			task.setName(mpxTask.getName());
