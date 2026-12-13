@@ -200,6 +200,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			if (field.isBoolean() && value instanceof String text)
 				value = field.parseYesNo(text);
 			field.validateValue(value, validationContext(true));
+			TaskCommandGateway.validateResourceNames(getNodeInRow(row), field, value);
 		} catch (FieldParseException e) {
 			throw new RuntimeException(e);
 		}
