@@ -88,6 +88,16 @@ class DurationUnitNamesTest {
 	}
 
 	@Test
+	void vietnameseDurationUnitsInitializeWithAllElapsedPercentDisplayStyles() {
+		var vi = names(Locale.of("vi"));
+		for (int style = 0; style < DurationFormat.UnitNames.DISPLAY_STYLE_COUNT; style++) {
+			assertEquals("e%", vi.display(style, true, TimeUnit.ELAPSED_PERCENT));
+			assertEquals("e%", vi.display(style, false, TimeUnit.ELAPSED_PERCENT));
+		}
+		assertUnit(vi, "e%", TimeUnit.ELAPSED_PERCENT, false);
+	}
+
+	@Test
 	void englishNamesAreUnchanged() {
 		DurationFormat.UnitNames en = names(Locale.ROOT);
 		assertEquals("day", en.display(LONG_STYLE, true, TimeUnit.DAYS));
