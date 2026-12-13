@@ -566,8 +566,21 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
 	public void setImportedWorkMillis(long workMillis) {
 		requireKnownWorkDistribution();
-		timeFacade.setWorkMillis(workMillis, null);
+		applyImportedWorkMillis(workMillis);
 		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	private void applyImportedWorkMillis(long workMillis) {
+		// Stored Work is already a quantity, not a duration to multiply by Units again.
+		// The remaining-work pass can follow restoration of the actual prefix: do
+		// not resize a matching span or convert its flat contour to a personal one.
+		if (!isDefault() && getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code()
+				&& getUnits() > 0D && Double.isFinite(getUnits()) && isFlatOrdinaryReplacementSource()) {
+			if (getWork(null) != workMillis)
+				setPlannedWorkForResourceHandover(workMillis);
+		} else {
+			timeFacade.setWorkMillis(workMillis, null);
+		}
 	}
 
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
@@ -2311,7 +2324,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
 		requireKnownWorkDistribution();
 		applyRemainingWork(remainingWorkMillis, null,
-			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
+			() -> applyImportedWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis)));
 	}
 
 	private void applyRemainingWork(long remainingWork, FieldContext fieldContext, Runnable edit) {

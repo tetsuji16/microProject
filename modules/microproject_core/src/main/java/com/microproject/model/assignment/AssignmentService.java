@@ -942,11 +942,34 @@ public class AssignmentService {
 		}, Boolean.TRUE::equals, result -> result);
 	}
 
+	// The Resource Names editor replaces a task's implicit assignment. A native
+	// unassigned task can carry an explicit Work scalar different from the implicit
+	// rate; read the authoritative quantity before addAssignment clears the scalar.
+	private static Long initialResourceNameWork(NormalTask task, Assignment target, Object source) {
+		if (source != task.getAssignments() || !target.isInitialized() || !task.isNormal()
+				|| task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code()
+				|| target.isDefault() || !target.isLabor() || !target.isTemporal()
+				|| !(target.getUnits() > 0D) || !Double.isFinite(target.getUnits())) return null;
+		Assignment prior = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (prior == null || !prior.isFlatOrdinaryReplacementSource() || prior.getImportedAggregateWork() != null
+				|| prior.getActualDuration() != 0L || prior.getActualWork(null) != 0L) return null;
+		return task.getWork(null);
+	}
+
 	private boolean connectInternal(Assignment assignment, Object eventSource, NodeUndoInfo undo) {
 		if (!assignment.getTask().isAssignable())
 			return false;
-		withNestedUndoSuppressed(undo == null || !undo.isUndo(),
-			() -> ((NormalTask)assignment.getTask()).addAssignment(assignment));
+		NormalTask task = (NormalTask) assignment.getTask();
+		Long work = initialResourceNameWork(task, assignment, eventSource);
+		if (work != null && undo != null && undo.isUndo() && !suppressNestedUndo.get()
+				&& work != task.findAssignment(ResourceImpl.getUnassignedInstance()).getWork(null)) {
+			// Reconnecting the old implicit assignment alone will not restore its scalar.
+			EditSupport edits = getEditSupport(assignment);
+			if (edits != null) edits.postEdit(new ScheduleBackupEdit(task, eventSource));
+		}
+		withNestedUndoSuppressed(undo == null || !undo.isUndo(), () -> task.addAssignment(assignment));
+		if (work != null && assignment.getWork(null) != work)
+			assignment.setPlannedWorkForResourceHandover(work);
 		assignment.getResource().addAssignment(assignment);
 		if (undo != null && undo.isUndo() && !suppressNestedUndo.get()) {
 			EditSupport editSupport = getEditSupport(assignment);
