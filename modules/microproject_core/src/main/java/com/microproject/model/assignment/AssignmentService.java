@@ -994,14 +994,18 @@ public class AssignmentService {
 	// The Resource Names editor replaces a task's implicit assignment. A native
 	// unassigned task can carry an explicit Work scalar different from the implicit
 	// rate; read the authoritative quantity before addAssignment clears the scalar.
+	// A started fixed-duration task keeps its recorded prefix as well, and its remainder follows the
+	// requested rate exactly as when the rate of an existing assignment is edited.
 	private static Assignment initialResourceNameSource(NormalTask task, Assignment target, Object source) {
+		int type = task.getSchedulingType();
 		if (source != task.getAssignments() || !target.isInitialized() || !task.isNormal()
-				|| task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code()
+				|| type != SchedulingType.Kind.FIXED_WORK.code() && type != SchedulingType.Kind.FIXED_DURATION.code()
 				|| target.isDefault() || !target.isLabor() || !target.isTemporal()
 				|| !(target.getUnits() > 0D) || !Double.isFinite(target.getUnits())) return null;
 		Assignment prior = task.findAssignment(ResourceImpl.getUnassignedInstance());
 		if (prior == null || !prior.isFlatOrdinaryReplacementSource() || prior.getImportedAggregateWork() != null
-				|| (prior.getActualDuration() != 0L && prior.getActualWork(null) == 0L)) return null;
+				|| (prior.getActualDuration() != 0L && prior.getActualWork(null) == 0L)
+				|| type == SchedulingType.Kind.FIXED_DURATION.code() && prior.getActualWork(null) <= 0L) return null;
 		return prior;
 	}
 
