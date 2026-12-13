@@ -742,6 +742,39 @@ class MpoFileImporterTest {
 		assertEquals(expectedLag, dependency.getLag());
 		assertEquals(expectedSuccessorStart, successor.getStart());
 	}
+
+	@Test
+	void mpoRoundTripPreservesNegativeAndElapsedSubsecondDependencyLags(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long[] lags = {-3_600_420L, com.microproject.datatype.Duration.setAsElapsed(3_600_420L)};
+		for (int index = 0; index < lags.length; index++) {
+			Project project = projectForRoundTrip();
+			project.setStartDate(mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8));
+			NormalTask predecessor = (NormalTask) firstTask(project);
+			NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(duration);
+			successor.setDuration(duration);
+			Dependency dependency = DependencyService.getInstance().newDependency(
+				predecessor, successor, DependencyType.FS, lags[index], this);
+			project.recalculate();
+			assignPositiveUniqueIds(project);
+			long predecessorId = predecessor.getUniqueId();
+			long successorId = successor.getUniqueId();
+			long expectedStart = successor.getStart();
+			Path file = dir.resolve("lag-case-" + index + ".mpo");
+			saveToPath(project, file);
+			Project reopened = load(file.toFile());
+			try {
+				reopened.recalculate();
+				assertExactLagAndSuccessorStart(reopened, predecessorId, successorId, lags[index], expectedStart);
+			} finally {
+				project.dispose();
+				reopened.dispose();
+			}
+		}
+	}
+
 	@Test
 	void taskSheetDurationEditSurvivesMpoSaveReloadAndRecalculate() throws Exception {
 		Project project = projectForRoundTrip();
