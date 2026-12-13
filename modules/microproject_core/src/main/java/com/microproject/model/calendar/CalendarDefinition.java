@@ -924,14 +924,47 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 		// merge exceptions
 		for (int i = 0; i < exceptions.length; i++) {
 			exceptionDay = exceptions[i];
-			result.dayExceptions.add(exceptionDay.intersectWith(other.getWorkDay(exceptionDay.getStart())));
+			addIntersectedException(result.dayExceptions, exceptionDay, other);
 		}
 		for (int i = 0; i < other.exceptions.length; i++) {
 			exceptionDay = other.exceptions[i];
-			result.dayExceptions.add(exceptionDay.intersectWith(getWorkDay(exceptionDay.getStart())));
+			addIntersectedException(result.dayExceptions, exceptionDay, this);
 		}
 		result.addSentinelsAndMakeArray();
 		return result;
+	}
+
+	/**
+	 * Adds {@code exception} intersected with the other calendar.  A single day
+	 * (and the sentinels) intersect with the other calendar's day as before.  A
+	 * date range is intersected day by day, because the other calendar's day can
+	 * be an undated week day whose bounds would otherwise cut the range back to
+	 * its first day (issue #2387).  Consecutive days with identical hours are
+	 * kept together as one range.
+	 */
+	static void addIntersectedException(java.util.Collection<WorkDay> target, WorkDay exception, CalendarDefinition other) {
+		long start = exception.getStart();
+		long end = exception.getEnd();
+		if (exception == WorkDay.MINIMUM || exception == WorkDay.MAXIMUM || end <= start) {
+			target.add(exception.intersectWith(other.getWorkDay(start)));
+			return;
+		}
+		WorkDay pending = null;
+		for (long day = DateTime.dayFloor(start); day <= end; day = DateTime.nextDay(day)) {
+			WorkDay single = new WorkDay(day, day);
+			single.setWorkingHours(exception.getWorkingHours());
+			WorkDay intersected = single.intersectWith(other.getWorkDay(day));
+			if (pending != null && pending.getWorkingHours().equals(intersected.getWorkingHours())) {
+				WorkDay extended = new WorkDay(pending.getStart(), day);
+				extended.setWorkingHours(pending.getWorkingHours());
+				pending = extended;
+				continue;
+			}
+			if (pending != null) target.add(pending);
+			pending = new WorkDay(day, day);
+			pending.setWorkingHours(intersected.getWorkingHours());
+		}
+		if (pending != null) target.add(pending);
 	}
 
 	private transient boolean dirty;
