@@ -394,10 +394,11 @@ public class MPXConverter {
 			if (cost != 0.0D)
 				mpx.set(maps.costMap[i],Double.valueOf(cost));
 		}
+		// Custom date, finish and start store floating model times, not instants in the host zone.
 		for (int i = 0; i < maps.dateMap.length; i++) {
 			long d = sourceFields.getCustomDate(i);
 			if (d != 0)
-				mpx.set(maps.dateMap[i],com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(new Date(d)));
+				mpx.set(maps.dateMap[i], MpxDates.fromModelWallTime(d));
 		}
 		for (int i = 0; i < maps.durationMap.length; i++) {
 			long d = sourceFields.getCustomDuration(i);
@@ -407,7 +408,7 @@ public class MPXConverter {
 		for (int i = 0; i < maps.finishMap.length; i++) {
 			long d = sourceFields.getCustomFinish(i);
 			if (d != 0)
-				mpx.set(maps.finishMap[i],com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(new Date(d)));
+				mpx.set(maps.finishMap[i], MpxDates.fromModelWallTime(d));
 		}
 		for (int i = 0; i < maps.flagMap.length; i++) {
 			boolean b = sourceFields.getCustomFlag(i);
@@ -422,7 +423,7 @@ public class MPXConverter {
 		for (int i = 0; i < maps.startMap.length; i++) {
 			long d = sourceFields.getCustomStart(i);
 			if (d != 0)
-				mpx.set(maps.startMap[i],com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(new Date(d)));
+				mpx.set(maps.startMap[i], MpxDates.fromModelWallTime(d));
 		}
 		for (int i = 0; i < maps.textMap.length; i++) {
 			String s = sourceFields.getCustomText(i);
