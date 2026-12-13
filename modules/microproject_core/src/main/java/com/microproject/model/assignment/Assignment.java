@@ -608,8 +608,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private boolean isOrdinaryStandardWork() {
+		return hasOrdinaryLaborProfile() && getWorkContour() instanceof StandardContour;
+	}
+
+	private boolean hasOrdinaryLaborProfile() {
 		return isLabor() && isTemporal() && !hasImportedTimephasedWork()
-			&& getWorkContour() instanceof StandardContour
 			&& getLevelingSplitState() == null && getLevelingDelay() == 0L && detail.getOvertimeWork() == 0L;
 	}
 
@@ -1385,6 +1388,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		Assignment fromAssignment = (Assignment)from;
 		double units = fromAssignment.getUnits();
 		if (fromAssignment.isLabor()) {
+			// Redo may replay the original spelling (e.g. full-width digits) on the
+			// reconnected assignment. Reapplying an identical rate would discard
+			// independent task progress even if it left the amounts unchanged.
+			if (getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code() && units == getUnits()
+					&& hasOrdinaryLaborProfile() && getActualWork(null) > 0L && units == getRemainingUnits()
+					&& (getWorkContourTypeKind() == ContourTypes.Kind.FLAT
+						|| getWorkContourTypeKind() == ContourTypes.Kind.CONTOURED))
+				return;
 			adjustRemainingUnits(fromAssignment.getUnits(), 0, true, false);
 			detail.setUnits(units);
 		} else {

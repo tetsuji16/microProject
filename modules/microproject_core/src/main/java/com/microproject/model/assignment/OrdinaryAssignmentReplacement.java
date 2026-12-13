@@ -105,7 +105,7 @@ record OrdinaryAssignmentReplacement(Assignment source, List<Allocation> allocat
 			long offsetFromTask = calendar.compare(segmentStart, anchor, false);
 			if ((remaining > 0L && segmentWork <= 0L)
 					|| offsetFromTask < 0L || offsetFromTask % NATIVE_DELAY_TICK != 0L
-					|| !sameWorkingDays(calendar, destinationCalendar(task, target), task.getStart(), segmentFinish))
+					|| !sameWorkingDays(calendar, destinationCalendar(task, target.getEffectiveWorkCalendar()), task.getStart(), segmentFinish))
 				throw cannotPreserve();
 			allocations.add(new Allocation(target, segmentStart, segmentFinish, segmentDuration, segmentWork, units));
 			work = Math.addExact(work, segmentWork);
@@ -142,8 +142,8 @@ record OrdinaryAssignmentReplacement(Assignment source, List<Allocation> allocat
 		return work;
 	}
 
-	private static WorkCalendar destinationCalendar(NormalTask task, Resource target) {
-		WorkCalendar resourceCalendar = target.getEffectiveWorkCalendar();
+	/** Read-only destination check: never choose to ignore a resource calendar on the user's behalf. */
+	static WorkCalendar destinationCalendar(NormalTask task, WorkCalendar resourceCalendar) {
 		if (task.isIgnoreResourceCalendar() || resourceCalendar == null) return task.getEffectiveWorkCalendar();
 		if (task.getWorkCalendar() == null) return resourceCalendar;
 		if (task.getEffectiveWorkCalendar() instanceof WorkingCalendar taskCalendar

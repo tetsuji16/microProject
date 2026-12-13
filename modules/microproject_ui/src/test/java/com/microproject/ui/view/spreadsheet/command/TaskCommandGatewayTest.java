@@ -35,6 +35,8 @@ import com.microproject.document.ObjectEvent;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.PercentFormat;
+import com.microproject.field.FieldParseException;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.node.event.HierarchyEvent;
@@ -44,10 +46,14 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
+import com.microproject.ui.view.spreadsheet.PasteValuesCommand;
+import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.assignment.Assignment;
@@ -60,6 +66,7 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.schedule.Schedule;
+import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.schedule.ScheduleInterval;
@@ -459,6 +466,161 @@ class TaskCommandGatewayTest {
 			"task field intent value must survive native project serialization");
 		SwingUtilities.invokeAndWait(() -> fixture.project().getUndoController().undo());
 		assertEquals("Before", fixture.task().getName(), "one Undo must restore the pre-edit task value");
+	}
+
+	@Test
+	void recordedWorkRejectionLeavesBothTaskSheetRoutesUnchanged() throws Exception {
+		var fixture = createDependencyFixture();
+		var project = fixture.project();
+		var task = fixture.task();
+		long hour = 3_600_000L;
+		var names = FieldDictionary.getInstance().getFieldFromId("Field.resourceNames");
+		SwingUtilities.invokeAndWait(() -> {
+			long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			task.getCurrentSchedule().setStart(start);
+			task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+			task.setEffortDriven(true);
+			task.setDuration(Duration.setAsDays(80 * hour));
+			task.setWork(80 * hour);
+			project.recalculate();
+			task.setActualWork(8 * hour, null);
+			project.recalculate();
+			var service = new CriticalChainService();
+			service.settings(project).setEnabled(true);
+			service.settings(project).setLevelAssignments(false);
+			service.apply(project, List.of());
+			project.getUndoController().clear();
+			task.setDirty(false);
+			project.setGroupDirty(false);
+			var node = project.getTaskModel().search(task);
+			var model = fixture.model();
+			var value = names.getValue(node, fixture.cache().getWalkersModel(), model.getFieldContext());
+			var projection = fixture.cache().getVisibleNodes().getProjectionIndex();
+			var intent = new TaskFieldEditIntent(fixture.taskKey(), 0, projection.topologyRevision(),
+				names, value, "New[33%]");
+			var pending = service.prepareAnalysis(project);
+			assertNotNull(pending);
+			long before = project.getMutationState().revision();
+			assertThrows(FieldParseException.class, () -> TaskCommandGateway.execute(model, intent, this));
+			assertThrows(FieldParseException.class, () ->
+				TaskCommandGateway.executeOnResolvedTask(model, node, names, "New[33%]", this));
+			var options = com.microproject.options.GeneralOption.getInstance();
+			boolean autoAdd = options.isAutomaticallyAddNewResourcesAndTasks();
+			try {
+				options.setAutomaticallyAddNewResourcesAndTasks(false);
+				var blocked = new TaskFieldEditIntent(fixture.taskKey(), 0, projection.topologyRevision(),
+					names, value, "New[50%]");
+				assertThrows(FieldParseException.class, () -> TaskCommandGateway.execute(model, blocked, this));
+				assertThrows(FieldParseException.class, () ->
+					TaskCommandGateway.executeOnResolvedTask(model, node, names, "New[50%]", this));
+				var initials = FieldDictionary.getInstance().getFieldFromId("Field.resourceInitials");
+				assertThrows(FieldParseException.class, () ->
+					TaskCommandGateway.executeOnResolvedTask(model, node, initials, "NN", this));
+			} finally {
+				options.setAutomaticallyAddNewResourcesAndTasks(autoAdd);
+			}
+			// A valid first row must not create a resource when a later row is rejected.
+			var sheet = fixture.sheet();
+			var resolver = SheetCellResolver.of(sheet);
+			int column = sheet.convertColumnIndexToView(model.getModelColumnForField(names));
+			int row = sheet.convertRowIndexToView(model.findGraphicNodeRow(fixture.cache().getGraphicNode(node)));
+			assertTrue(resolver.isEditable(resolver.resolve(row + 1, column)));
+			assertTrue(resolver.isEditable(resolver.resolve(row, column)));
+			assertFalse(PasteValuesCommand.pasteIntoSelection(resolver, pass -> {
+				throw new AssertionError("invalid paste must stop before the first write");
+			}, new String[][] { { "New[50%]" }, { "New[33%]" } }, new int[] { row + 1, row }, new int[] { column }));
+			assertEquals(before, project.getMutationState().revision());
+			assertNotNull(service.finishAnalysis(pending, pending.work().compute()));
+			assertFalse(project.getUndoController().canUndo());
+			assertFalse(project.isGroupDirty());
+			assertFalse(task.isDirty());
+			assertEquals("", task.getResourceNames());
+			assertEquals(80 * hour, task.getWork(null));
+			assertEquals(8 * hour, task.getActualWork(null));
+			assertEquals(72 * hour, task.getRemainingWork(null));
+			assertTrue(project.getResourcePool().getResourceList().isEmpty());
+		});
+	}
+
+	@Test
+	void rejectedPasteCannotChangeTheFirstRowsCalendarChoice() throws Exception {
+		var fixture = createDependencyFixture();
+		var project = fixture.project();
+		var first = fixture.task();
+		var second = (NormalTask) project.getTasks().stream()
+			.filter(task -> "Successor".equals(task.getName())).findFirst().orElseThrow();
+		SwingUtilities.invokeAndWait(() -> {
+			long hour = 3_600_000L;
+			long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			var taskCalendar = WorkingCalendar.getStandardBasedInstance();
+			var resourceCalendar = WorkingCalendar.getStandardBasedInstance();
+			for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.WEDNESDAY; day++)
+				resourceCalendar.setWeekDay(day - 1, new WorkDay());
+			for (int day = java.util.Calendar.THURSDAY; day <= java.util.Calendar.FRIDAY; day++)
+				taskCalendar.setWeekDay(day - 1, new WorkDay());
+			var pool = project.getResourcePool();
+			var resource = pool.createScriptedResource();
+			resource.setName("R");
+			resource.setWorkCalendar(resourceCalendar);
+			first.setWorkCalendar(taskCalendar);
+			for (var task : List.of(first, second)) {
+				task.getCurrentSchedule().setStart(start);
+				task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+				task.setEffortDriven(true);
+				task.setDuration(Duration.setAsDays(80 * hour));
+				task.setWork(80 * hour);
+				project.recalculate();
+				task.setActualWork(8 * hour, null);
+				project.recalculate();
+			}
+			project.getUndoController().clear();
+			first.setDirty(false);
+			second.setDirty(false);
+			project.setGroupDirty(false);
+			var original = first.getAssignments().getFirst();
+			var other = second.getAssignments().getFirst();
+			var model = fixture.model();
+			var sheet = fixture.sheet();
+			var resolver = SheetCellResolver.of(sheet);
+			var names = FieldDictionary.getInstance().getFieldFromId("Field.resourceNames");
+			int column = sheet.convertColumnIndexToView(model.getModelColumnForField(names));
+			int row = sheet.convertRowIndexToView(model.findGraphicNodeRow(
+				fixture.cache().getGraphicNode(project.getTaskModel().search(first))));
+			assertEquals(row + 1, sheet.convertRowIndexToView(model.findGraphicNodeRow(
+				fixture.cache().getGraphicNode(project.getTaskModel().search(second)))));
+			assertTrue(resolver.isEditable(resolver.resolve(row, column)));
+			assertTrue(resolver.isEditable(resolver.resolve(row + 1, column)));
+			assertFalse(first.isIgnoreResourceCalendar());
+			long stop = first.getStop();
+			long end = first.getEnd();
+			long before = project.getMutationState().revision();
+			long poolBefore = pool.getCoordinationRevision();
+			assertFalse(PasteValuesCommand.pasteIntoSelection(resolver, pass -> {
+				throw new AssertionError("invalid paste must stop before the first write");
+			}, new String[][] { { "R[50%]" }, { "New[33%]" } }, new int[] { row, row + 1 }, new int[] { column }));
+			assertFalse(first.isIgnoreResourceCalendar());
+			assertEquals(before, project.getMutationState().revision());
+			assertEquals(poolBefore, pool.getCoordinationRevision());
+			assertSame(original, first.getAssignments().getFirst());
+			assertSame(other, second.getAssignments().getFirst());
+			assertEquals(1, pool.getResourceList().size());
+			assertEquals(0, resource.getAssignments().size());
+			assertFalse(project.getUndoController().canUndo());
+			assertFalse(project.isGroupDirty());
+			assertEquals(stop, first.getStop());
+			assertEquals(end, first.getEnd());
+			for (var task : List.of(first, second)) {
+				assertFalse(task.isDirty());
+				assertEquals("", task.getResourceNames());
+				assertEquals(80 * hour, task.getWork(null));
+				assertEquals(8 * hour, task.getActualWork(null));
+				assertEquals(72 * hour, task.getRemainingWork(null));
+			}
+		});
 	}
 
 	@Test

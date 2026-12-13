@@ -52,7 +52,8 @@ class AssignmentWorkPrecisionRoundTripTest {
 
 	@ParameterizedTest
 	@CsvSource({ "50,NEW,0", "50,EDIT,0", "100,NEW,0", "200,EDIT,0", "50,OPEN,0", "50,EDIT,8", "200,EDIT,8",
-		"50,STARTED,53", "50,STARTED,54", "50,STARTED,72" })
+		"50,STARTED,53", "50,STARTED,54", "50,STARTED,72",
+			"50,FIRST,8", "100,FIRST,8", "200,FIRST,8", "33,FIRST,14", "50,FIRST,54", "50,FIRST,72" })
 	void fixedWorkUsesSavedUnitsOnlyOnceAcrossTwoNativeOpens(int percent, String route, int actualHours,
 			@TempDir Path directory) throws Exception {
 		long work = 80L * 3_600_000;
@@ -81,12 +82,21 @@ class AssignmentWorkPrecisionRoundTripTest {
 			task = (NormalTask) project.getTaskOutlineIterator().next();
 			assertEquals(work, task.getWork(null));
 		}
+		boolean recordedBeforeFirstResource = "FIRST".equals(route);
+		if (recordedBeforeFirstResource) {
+			long actual = actualHours * 3_600_000L;
+			task.setActualWork(actual, null);
+			project.recalculate();
+			recordedStop = task.getStop();
+			duration = actual + (work - actual) * 100 / percent;
+		}
 		long oldRemaining = task.getRemainingWork(null);
 		project.getUndoController().clear();
 		writeResourceName(task, RESOURCE + "[" + percent + "%]");
 		project.recalculate();
-		if ("OPEN".equals(route)) {
+		if (recordedBeforeFirstResource || "OPEN".equals(route)) {
 			assertEquals(work, task.getWork(null));
+			assertEquals(actualHours * 3_600_000L, task.getActualWork(null));
 			project.getUndoController().undo();
 			project.recalculate();
 			assertEquals("", task.getResourceNames());
@@ -95,7 +105,7 @@ class AssignmentWorkPrecisionRoundTripTest {
 			project.getUndoController().redo();
 			project.recalculate();
 		}
-		if (started) {
+		if (started || recordedBeforeFirstResource) {
 			assertEquals(recordedStop, assignment(project).getStop());
 		} else if (actualHours > 0) {
 			assignment(project).setActualWork(actualHours * 3_600_000L, null);
