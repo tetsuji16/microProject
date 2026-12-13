@@ -90,9 +90,11 @@ class CcpmDialogApplyRefreshesRibbonGuiAcceptanceTest {
 			"Clear CCPM must start disabled before any CCPM plan exists");
 
 		AtomicReference<Throwable> failure = new AtomicReference<>();
+		java.util.concurrent.atomic.AtomicBoolean dialogReturned = new java.util.concurrent.atomic.AtomicBoolean();
 		SwingUtilities.invokeLater(() -> {
 			try { document.doCriticalChainDialog(); }
 			catch (Throwable t) { failure.set(t); }
+			finally { dialogReturned.set(true); }
 		});
 		AtomicReference<ResourceLevelingDialogBox> dialogRef = new AtomicReference<>();
 		GuiAcceptanceSupport.await(() -> {
@@ -112,6 +114,33 @@ class CcpmDialogApplyRefreshesRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR).isEnabled()),
 			"Clear CCPM must be enabled right after Apply, while the dialog is still open");
 		assertTrue(onEdt(dialog::isShowing), "the dialog must still be open when Clear CCPM becomes enabled");
+
+		SwingUtilities.invokeAndWait(dialog::dispose);
+		GuiAcceptanceSupport.await(dialogReturned::get, "the CCPM dialog route did not return after the dialog closed");
+		if (failure.get() != null) throw new IllegalStateException(failure.get());
+		assertTrue(onEdt(() -> manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR).isEnabled()),
+			"Clear CCPM must still be enabled right after the dialog closes");
+
+		javax.swing.Action clear = onEdt(() -> manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR));
+		java.util.concurrent.atomic.AtomicBoolean clearReturned = new java.util.concurrent.atomic.AtomicBoolean();
+		SwingUtilities.invokeLater(() -> {
+			try {
+				clear.actionPerformed(new java.awt.event.ActionEvent(window,
+					java.awt.event.ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_CCPM_CLEAR));
+			} catch (Throwable t) { failure.set(t); }
+			finally { clearReturned.set(true); }
+		});
+		AtomicReference<AbstractButton> yes = new AtomicReference<>();
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			for (Window candidate : Window.getWindows())
+				if (candidate instanceof javax.swing.JDialog confirm && confirm.isShowing()
+					&& findOptionPane(confirm) != null) yes.set(findMnemonic(confirm, java.awt.event.KeyEvent.VK_Y));
+			return yes.get() != null;
+		}), "the Clear CCPM confirmation did not open");
+		SwingUtilities.invokeAndWait(() -> yes.get().doClick());
+		GuiAcceptanceSupport.await(clearReturned::get, "Clear CCPM did not return after confirmation");
+		if (failure.get() != null) throw new IllegalStateException(failure.get());
+		assertFalse(onEdt(clear::isEnabled), "Clear CCPM must be disabled after the CCPM plan is cleared");
 	}
 
 	private static <T> T onEdt(java.util.concurrent.Callable<T> task) {
@@ -125,6 +154,28 @@ class CcpmDialogApplyRefreshesRibbonGuiAcceptanceTest {
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	private static javax.swing.JOptionPane findOptionPane(Container container) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof javax.swing.JOptionPane pane) return pane;
+			if (child instanceof Container nested) {
+				javax.swing.JOptionPane pane = findOptionPane(nested);
+				if (pane != null) return pane;
+			}
+		}
+		return null;
+	}
+
+	private static AbstractButton findMnemonic(Container container, int mnemonic) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof AbstractButton button && button.getMnemonic() == mnemonic) return button;
+			if (child instanceof Container nested) {
+				AbstractButton button = findMnemonic(nested, mnemonic);
+				if (button != null) return button;
+			}
+		}
+		return null;
 	}
 
 	private static AbstractButton findButton(Container container, String text) {
