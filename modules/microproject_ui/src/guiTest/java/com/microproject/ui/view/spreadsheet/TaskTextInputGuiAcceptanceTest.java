@@ -33,7 +33,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.model.assignment.Assignment;
@@ -92,6 +94,51 @@ class TaskTextInputGuiAcceptanceTest {
 	void robotResourceNameInputCreatesAndAssignsAnUnregisteredResource() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture();
+		editResourceNames(fixture, "Aiko");
+		assertEquals("Aiko", fixture.task.getResourceNames());
+		assertEquals(1, fixture.pool.getResourceList().size());
+		assertEquals("Aiko", ((Assignment) fixture.task.getAssignments().getFirst()).getResource().getName());
+	}
+
+	@Test
+	void firstHalfTimeResourcePreservesFixedWork() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture();
+		NormalTask task = fixture.task;
+		long work = 80L * 3_600_000L;
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = task.getProject();
+			project.setStart(monday);
+			project.setStartConstraint(monday);
+			fixture.pool.newResourceInstance().setName("Alpha");
+			task.getCurrentSchedule().setStart(monday);
+			task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+			task.setEffortDriven(true);
+			task.setDuration(Duration.setAsDays(work));
+			task.setWork(work);
+			project.recalculate();
+			assertEquals("", task.getResourceNames());
+			assertEquals(work, task.getWork(null));
+			assertEquals(work, Duration.millis(task.getDuration()));
+		});
+
+		editResourceNames(fixture, "Alpha[50%]");
+		SwingUtilities.invokeAndWait(() -> {
+			Assignment assignment = (Assignment) task.getAssignments().getFirst();
+			assertEquals("Alpha", assignment.getResource().getName());
+			assertEquals("Alpha[50%]", fixture.sheet.getValueAt(fixture.taskRow, findResourceNamesColumn(fixture.sheet)));
+			assertEquals(0.5D, assignment.getUnits());
+			assertEquals(work, task.getWork(null));
+			assertEquals(work, assignment.getWork(null));
+			assertEquals(160L * 3_600_000L, Duration.millis(task.getDuration()));
+			assertEquals(monday, task.getStart());
+			assertEquals(java.time.Instant.parse("2030-06-28T17:00:00Z").toEpochMilli(), task.getEnd());
+			assertEquals("Untouched", fixture.otherTask.getName());
+		});
+	}
+
+	private void editResourceNames(Fixture fixture, String input) throws Exception {
 		showFixture(fixture);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -100,20 +147,18 @@ class TaskTextInputGuiAcceptanceTest {
 		clickCell(robot, fixture, resourceNamesColumn);
 		GuiAcceptanceSupport.await(() -> fixture.sheet.isFocusOwner(), "spreadsheet did not receive focus");
 
-		SwingUtilities.invokeAndWait(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().dispatchEvent(
-			new KeyEvent(fixture.sheet, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_F2, KeyEvent.CHAR_UNDEFINED)));
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 must start Resource Names editing");
 		SwingUtilities.invokeAndWait(() -> {
 			JTextComponent editor = (JTextComponent) fixture.sheet.getEditorComponent();
-			editor.setText("Aiko");
-			assertTrue(fixture.sheet.getCellEditor().stopCellEditing(), "Resource Names editor rejected a new resource");
+			assertEquals(fixture.taskRow, fixture.sheet.getEditingRow());
+			assertEquals(resourceNamesColumn, fixture.sheet.getEditingColumn());
+			editor.setText(input);
+			assertTrue(fixture.sheet.getCellEditor().stopCellEditing(), "Resource Names editor rejected the assignment");
 		});
 		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing() && fixture.task.getAssignments().size() == 1,
-			"new Resource Names input did not create an assignment");
-
-		assertEquals("Aiko", fixture.task.getResourceNames());
-		assertEquals(1, fixture.pool.getResourceList().size());
-		assertEquals("Aiko", ((Assignment) fixture.task.getAssignments().getFirst()).getResource().getName());
+			"Resource Names input did not create an assignment");
 	}
 
 	private void showFixture(Fixture fixture) throws Exception {
@@ -151,6 +196,9 @@ class TaskTextInputGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> {
 			fixture.sheet.changeSelection(fixture.taskRow, column, false, false);
 			Rectangle bounds = fixture.sheet.getCellRect(fixture.taskRow, column, true);
+			fixture.sheet.scrollRectToVisible(bounds);
+			bounds = bounds.intersection(fixture.sheet.getVisibleRect());
+			assertTrue(!bounds.isEmpty(), "target cell is outside the visible sheet");
 			Point location = fixture.sheet.getLocationOnScreen();
 			cell[0] = new Rectangle(location.x + bounds.x, location.y + bounds.y, bounds.width, bounds.height);
 		});

@@ -85,12 +85,12 @@ public class DataFactoryUndoController extends UndoController {
 			else super.redo();
 			return;
 		}
-		// A typed local dependency step needs external leases. Select it without I/O, then
+		// A prepared dependency step needs external leases. Select it without I/O, then
 		// drop the monitor. The step checks the same cursor again inside its atomic command.
 		UndoableEdit step;
 		synchronized (this) { step = undo ? editToBeUndone() : editToBeRedone(); }
-		if (step instanceof com.microproject.model.dependency.TaskCellCommand cell) {
-			cell.replay(new CellStep(step, undo));
+		if (step instanceof EditSupport.PreparedReplay prepared) {
+			prepared.replay(new CellStep(step, undo));
 			return;
 		}
 		project.runModelMutation(markApplied -> {
@@ -107,7 +107,7 @@ public class DataFactoryUndoController extends UndoController {
 		});
 	}
 
-	/** Only this controller can issue a cursor receipt for its own current cell step. */
+	/** Only this controller can issue a cursor receipt for its own current prepared step. */
 	public final class CellStep {
 		private final UndoableEdit expected;
 		private final boolean undo;

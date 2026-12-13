@@ -1,0 +1,259 @@
+/*
+ * MIT License
+ * Copyright (c) 2026 microProject
+ */
+package com.microproject.exchange;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Objects;
+
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory.SubprojectAdmission;
+import com.microproject.model.task.Task;
+import tools.jackson.databind.node.ObjectNode;
+
+/** Native MSPDI materializes a foreign predecessor as a placeholder in the local outline.
+ * Keep its imported reference, never synthesize a foreign row from the local display ID. */
+public final class MpoExternalPredecessors {
+	private record Reference(String file, int row, long projectId, String path, long uid, String name, int priority) {}
+	private final Map<Task, Reference> references = new IdentityHashMap<>();
+
+	private MpoExternalPredecessors() {}
+
+	/** LocalSession looks through wrapped serialization errors for actionable save guidance. */
+	static final class Refusal extends IOException implements com.microproject.port.SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+		private final String key;
+		Refusal(String key) {
+			super(key);
+			this.key = key;
+		}
+		@Override public String userFacingMessage() { return com.microproject.i18n.Messages.getString(key); }
+	}
+
+	public static void remember(Project project, Task task, org.mpxj.Task source, String reference) {
+		String file = source.getSubprojectFile();
+		Integer row = source.getSubprojectTaskID();
+		if (file == null || file.isBlank() || row == null || row <= 0
+				|| !reference.equals(file + "\\" + row))
+			throw new IllegalArgumentException("Ambiguous native external predecessor");
+		project.getOrCreateTransientDocumentState(SubprojectAdmission.class, () -> MpoExternalPredecessors::preventsAttachment);
+		project.getOrCreateTransientDocumentState(MpoExternalPredecessors.class, MpoExternalPredecessors::new)
+			.references.put(task, new Reference(file, row, task.getProjectId(), task.getExternalProjectFile(), task.getUniqueId(), task.getName(), task.getPriority()));
+	}
+
+	private Reference reference(Task task) throws IOException {
+		var ref = references.get(task);
+		if (ref == null) return null;
+		if (!task.isExternal() || !task.isReadOnly() || task.isWbsParent() || !task.getPredecessorList().isEmpty()
+				|| !(task instanceof NormalTask normal) || normal.hasRealAssignments() || hasLocalData(normal, ref)
+				|| task.getSuccessorList().isEmpty() && hasOrphanData(normal))
+			throw new Refusal("Message.saveExternalReference");
+		if (task.getUniqueId() != ref.uid() || task.getProjectId() != ref.projectId()
+				|| !Objects.equals(task.getExternalProjectFile(), ref.path()))
+			throw new Refusal("Message.saveExternalReference");
+		return ref;
+	}
+
+	/** Refuse a new desktop attachment before changing either project. A live cross-document
+	 * edge can precede the first reload, so it may not have a synthetic row yet. */
+	public static boolean preventsAttachment(Project project) {
+		if (project == null) return false;
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		if (state != null && project.getTaskList().stream().anyMatch(state.references::containsKey)) return true;
+		var session = project.getCollaborationSession();
+		if (session == null || !session.isActiveBindingFor(project, project.getOpenedFileIdentity())
+				|| !isStandalone(project)) return false;
+		for (var task : project.getTaskList()) {
+			for (var edge : task.getPredecessorList()) {
+				var dependency = (com.microproject.model.dependency.Dependency) edge;
+				if (dependency.getPredecessor() instanceof Task predecessor && predecessor.getOwningProject() != project)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	public static MpoExternalPredecessors forStandalone(Project project) throws IOException {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		if (state == null || isStandalone(project)) return state;
+		// Never feed an already imported synthetic row into a different resolver or flatten it
+		// as a local task, even when saving to a new path. Authentic linked inputs have no state.
+		if (project.getTaskList().stream().anyMatch(state.references::containsKey))
+			throw new Refusal("Message.saveExternalScope");
+		return null;
+	}
+
+	static boolean isStandalone(Project project) {
+		// Ordinary File/Open also sets isMaster(); only actual linked context is ineligible.
+		return !project.isOpenedAsSubproject() && project.getContainingSubprojectTask() == null
+			&& !project.isResourcePoolProject()
+			&& project.getReferringSubprojectTasks().isEmpty() && project.getSharedResourcePoolFile() == null
+			&& project.getSharedResourcePoolProjectId() == 0L && project.getTaskList().stream().noneMatch(Task::isSubproject);
+	}
+
+	/** MPXJ generated this read-only row from a link, with no local XML record. Once detached,
+	 * omit it only from the detached projection and only if nothing has been attached to it. */
+	private static boolean hasOrphanData(NormalTask task) {
+		Project p = task.getOwningProject();
+		var drawings = p.findGanttDrawings();
+		var positions = p.findTransientDocumentState(com.microproject.view.network.PertManualPositions.class);
+		if (task.isHiddenTask() || task.isMarked() || task.isLevelingCanSplit() || task.isLevelAssignments()
+				|| task.isIgnoreWarnings() || task.isRecurringTask() || task.getLevelingManualDateState() != null
+				|| !task.getTaskSplitIntervals().isEmpty() || !task.getImportedTaskSplitIntervals().isEmpty()
+				|| task.isDurationPinnedByScheduleEdit() || task.getActualStart() != 0 || task.getPercentComplete() != 0
+				|| task.getActualWork(null) != 0 || task.getConstraintType() != 0 || task.getConstraintDate() != 0
+				|| task.getStart() != task.getEnd()
+				|| drawings != null && drawings.getDrawings().stream().anyMatch(d -> d.anchorTaskUniqueId() == task.getUniqueId())
+				|| positions != null && positions.getPositions().containsKey(task.getUniqueId())) return true;
+		// Text styles still pass through the strict missing-identity check in perTaskOptionsJson.
+		return false;
+	}
+
+	private static boolean hasLocalData(NormalTask task, Reference ref) {
+		if (!Objects.equals(task.getName(), ref.name()) || task.getNotes() != null && !task.getNotes().isEmpty()
+				|| task.getDeadline() != 0 || task.getFixedCost() != 0 || task.getLevelingDelay() != 0
+				|| task.getPriority() != ref.priority() || task.isMarkTaskAsMilestone() || task.isIgnoreResourceCalendar())
+			return true;
+		for (int i = 0; i <= 10; i++) if (task.getSnapshot(i) != null) return true;
+		var fields = task.getCustomFields();
+		for (int i = 0; i < 30; i++) {
+			if (fields.getCustomText(i) != null && !fields.getCustomText(i).isEmpty()) return true;
+			if (i < 20 && (fields.getCustomFlag(i) || fields.getCustomNumber(i) != 0)) return true;
+			if (i < 10 && (fields.getCustomCost(i) != 0 || fields.getCustomDate(i) != 0
+				|| fields.getCustomDuration(i) != 0 || fields.getCustomStart(i) != 0 || fields.getCustomFinish(i) != 0))
+				return true;
+		}
+		return false;
+	}
+
+	static boolean isOrphan(Project project, Task task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		return state != null && state.references.containsKey(task) && task.getSuccessorList().isEmpty();
+	}
+
+	/** A reference is not a local resource-bearing task. MPXJ emits it on PredecessorLink only. */
+	public boolean projectReference(Task task, org.mpxj.Task target) throws IOException {
+		Reference ref = reference(task);
+		if (ref == null) return false;
+		target.setExternalTask(true);
+		target.setSubprojectFile(ref.file());
+		target.setSubprojectTaskID(ref.row());
+		return true;
+	}
+
+	static boolean isStandalone(ManifestData manifest) {
+		return manifest.embeddedProjects().isEmpty() && manifest.sharedResourcePoolPath() == null
+			&& manifest.sharedResourcePoolProjectId() == null;
+	}
+
+	static String signature(MpoCapture capture) throws IOException {
+		var data = capture.metadata();
+		if (!data.embeddedSources().isEmpty() || data.sharedResourcePoolFile() != null
+				|| data.sharedResourcePoolProjectId() != 0L) return null;
+		return signature(capture.serialized().xml());
+	}
+
+	/** Per-file receipt for a multiset of synthetic links. Subprojects and declared external rows
+	 * have their own identity rules. A linked archive must never authorize a standalone edit. */
+	static String signature(byte[] xml) throws IOException {
+		// The native writer emits UTF-8, but a zero byte may indicate a UTF-16 import.
+		String text = new String(xml, java.nio.charset.StandardCharsets.UTF_8);
+		if (!text.contains("CrossProjectName") && text.indexOf('\0') < 0) return "";
+		try {
+			var edges = new ArrayList<String>();
+			collect(MspdiProjectBoundary.parseSecureDocument(xml), edges);
+			if (edges.isEmpty()) return "";
+			edges.sort(null);
+			return MpoFileImporter.sha256(String.join("\0", edges).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		} catch (Exception invalid) {
+			throw new IOException("Cannot verify native external predecessors", invalid);
+		}
+	}
+
+	public static Map<Long, String> linkOnlyReferences(org.w3c.dom.Document xml) throws IOException {
+		return collect(xml, null);
+	}
+
+	private static java.util.List<org.w3c.dom.Element> children(org.w3c.dom.Element parent, String name) {
+		var result = new ArrayList<org.w3c.dom.Element>();
+		for (var child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+			if (child instanceof org.w3c.dom.Element e && MspdiProjectBoundary.isNamedElement(e, name, parent.getNamespaceURI()))
+				result.add(e);
+		}
+		return result;
+	}
+
+	private static String text(org.w3c.dom.Element e, String name) {
+		return MspdiProjectBoundary.childText(e, name, e.getNamespaceURI());
+	}
+
+	private static boolean flag(org.w3c.dom.Element e, String name) {
+		String value = text(e, name);
+		return value != null && ("1".equals(value.trim()) || "true".equalsIgnoreCase(value.trim()));
+	}
+
+	/** Only Project/Tasks/Task/PredecessorLink participates. Ignore similarly named extension data.
+	 * Inspect all declared rows before validating synthetic UIDs; never infer identity from a suffix. */
+	private static Map<Long, String> collect(org.w3c.dom.Document xml, java.util.List<String> edges) throws IOException {
+		var root = xml.getDocumentElement();
+		if (!MspdiProjectBoundary.isNamedElement(root, "Project", root.getNamespaceURI())) return Map.of();
+		var rows = new ArrayList<org.w3c.dom.Element>();
+		var declared = new HashMap<Long, Boolean>();
+		for (var tasks : children(root, "Tasks")) {
+			for (var task : children(tasks, "Task")) {
+				if (text(task, "SubprojectName") != null || flag(task, "IsSubproject")) return Map.of();
+				String id = text(task, "UID");
+				if (id != null) declared.put(Long.valueOf(id.trim()), flag(task, "ExternalTask"));
+				rows.add(task);
+			}
+		}
+		var external = new HashMap<Long, String>();
+		for (var row : rows) {
+			for (var link : children(row, "PredecessorLink")) {
+				if (!flag(link, "CrossProject")) continue;
+				String key = text(link, "PredecessorUID"), name = text(link, "CrossProjectName");
+				if (key == null || name == null || name.isBlank()) continue;
+				Long uid = Long.valueOf(key.trim());
+				if (Boolean.TRUE.equals(declared.get(uid))) continue;
+				if (declared.containsKey(uid)) throw new IOException("External predecessor collides with a local task");
+				String previous = external.putIfAbsent(uid, name);
+				if (previous != null && !previous.equals(name))
+					throw new IOException("Conflicting native external predecessor references");
+				// NUL is forbidden in XML 1.0, including as a character reference.
+				if (edges != null) edges.add(String.join("\0", text(row, "UID"), key, name, text(link, "Type"),
+					text(link, "LinkLag"), text(link, "LagFormat")));
+			}
+		}
+		return external;
+	}
+
+	/** Do not pair a placeholder with the next local XML row. It keeps the UID written on the link. */
+	static Iterator<Task> localOutline(Project project, org.w3c.dom.Document xml, ObjectNode identities) throws IOException {
+		var state = forStandalone(project);
+		var outline = project.getTaskOutlineIterator();
+		if (state == null) return outline;
+		var external = linkOnlyReferences(xml);
+		var local = new ArrayList<Task>();
+		while (outline.hasNext()) {
+			Task task = outline.next();
+			Reference ref = state.reference(task);
+			if (ref == null) {
+				local.add(task);
+			} else {
+				if (task.getSuccessorList().isEmpty()) continue;
+				String key = Long.toString(ref.uid());
+				if (!(ref.file() + "\\" + ref.row()).equals(external.get(ref.uid())))
+					throw new Refusal("Message.saveExternalReference");
+				identities.put(key, ref.uid());
+			}
+		}
+		return local.iterator();
+	}
+}

@@ -7,12 +7,19 @@ package com.microproject.ui.frame;
 import static org.junit.jupiter.api.Assertions.*;
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.application.RecentProjectStore;
+import com.microproject.association.InvalidAssociationException;
+import com.microproject.collaboration.CollaborationMetadataStore;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.collaboration.ProjectMergeService;
+import com.microproject.i18n.Messages;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
 import com.microproject.job.JobRunnable;
 import com.microproject.model.assignment.AssignmentCalendarNotifications;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType.Kind;
 import com.microproject.model.dependency.DependencyWarningNotifications;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -25,6 +32,7 @@ import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.testsupport.InMemoryPreferencesFactory;
 import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.ui.util.SwingUiDispatcher;
+import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
@@ -160,8 +168,8 @@ final class AutoRecoveryQueueAdmissionTest {
 	void realFileOpenAndTaskTableEditsAreRecoveredForBothStoredDocumentsFromOneTick() throws Exception {
 		Path firstFile = root.resolve("First native document.mpo");
 		Path secondFile = root.resolve("Second native document.mpo");
-		String firstDocument = writeNativeSeed(firstFile, "First native document", "First original task", STORED_ID);
-		String secondDocument = writeNativeSeed(secondFile, "Second native document", "Second original task", STORED_ID + 1);
+		String firstDocument = writeSeed(firstFile, "First native document", "First original task", STORED_ID);
+		String secondDocument = writeSeed(secondFile, "Second native document", "Second original task", STORED_ID + 1);
 		assertNotEquals(firstDocument, secondDocument);
 		byte[] firstBytes = Files.readAllBytes(firstFile), secondBytes = Files.readAllBytes(secondFile);
 		var firstMtime = Files.getLastModifiedTime(firstFile);
@@ -255,9 +263,25 @@ final class AutoRecoveryQueueAdmissionTest {
 	@org.junit.jupiter.params.provider.ValueSource(strings = {
 		"peer-predecessor", "peer-successor", "peer-successor-after-borrow", "readonly-successor",
 		"already-owned", "obtain-both", "pending-close", "closed-predecessor", "save-as-successor",
-		"wrong-model-session", "typed-change-after-bind", "bind-after-other-close", "disabled-link-removal"
+		"wrong-model-session", "typed-change-after-bind", "bind-after-other-close", "disabled-link-removal",
+		"create-peer-predecessor", "create-peer-successor", "create-peer-preowned", "create-unlocked",
+		"create-from-predecessor", "create-closed-predecessor", "create-save-as-successor", "create-cycle",
+		"xml-xml", "xml-mpo", "mpo-xml"
 	})
 	void registeredCrossDocumentPropertiesHonorTheExistingLiveOwners(String mode) throws Exception {
+		runRegisteredPropertiesInOwnJvm(mode);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {
+		"history-close-undo", "history-close-redo", "history-move-undo", "history-move-redo",
+		"history-move-peer-redo", "history-retry-undo", "history-retry-redo",
+		"history-retry-dialog-undo", "history-retry-dialog-redo", "history-retry-name-undo", "history-retry-name-redo",
+		"history-edited-undo", "history-cycle-redo", "history-conflict-redo",
+		"history-readonly-undo", "history-project-id-redo", "history-saved-undo", "history-saved-redo",
+		"history-observer-undo", "history-observer-redo"
+	})
+	void crossDocumentAddHistoryRequiresTheSameLiveOwners(String mode) throws Exception {
 		runRegisteredPropertiesInOwnJvm(mode);
 	}
 
@@ -380,9 +404,10 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	private void exerciseRegisteredCrossDocumentProperties(String mode) throws Exception {
-		Path source = root.resolve("Predecessor.mpo"), sink = root.resolve("Successor.mpo");
-		writeNativeSeed(source, "Predecessor project", "Exact predecessor", 51929L);
-		writeNativeSeed(sink, "Successor project", "Exact successor", 51930L);
+		Path source = root.resolve(mode.startsWith("xml-") ? "Predecessor.xml" : "Predecessor.mpo");
+		Path sink = root.resolve(mode.endsWith("-xml") ? "Successor.xml" : "Successor.mpo");
+		writeSeed(source, "Predecessor project", "Exact predecessor", 51929L);
+		writeSeed(sink, "Successor project", "Exact successor", 51930L);
 		byte[] firstBytes = Files.readAllBytes(source), secondBytes = Files.readAllBytes(sink);
 		var factory = ProjectFactory.createInstance();
 		try (var ui = new NativeOpenEnvironment()) {
@@ -408,15 +433,66 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertFalse(first.isOpenedAsSubproject() || second.isOpenedAsSubproject());
 				var firstSession = first.getCollaborationSession();
 				var secondSession = second.getCollaborationSession();
+				if (mode.contains("xml")) {
+					assertNotNull(first.getOpenedFileIdentity());
+					assertNotNull(second.getOpenedFileIdentity());
+					assertEquals(!mode.startsWith("xml-"), firstSession != null);
+					assertEquals(!mode.endsWith("-xml"), secondSession != null);
+					SwingUiDispatcher.callAndWait(() -> {
+						first.getUndoController().clear();
+						second.getUndoController().clear();
+						var edge = addFromTaskInfo(before, after, false);
+						assertSame(edge, before.getSuccessorList().findRight(after));
+						assertSame(edge, after.getPredecessorList().findLeft(before));
+						assertFalse(first.getUndoController().canUndo());
+						assertTrue(second.getUndoController().canUndo());
+						second.getUndoController().undo();
+						assertNull(before.getSuccessorList().findRight(after));
+						assertNull(after.getPredecessorList().findLeft(before));
+						System.out.printf("REGISTERED_PROPERTIES mode=%s created=true sessions=%b,%b%n",
+							mode, firstSession != null, secondSession != null);
+						return null;
+					});
+					assertArrayEquals(firstBytes, Files.readAllBytes(source));
+					assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+					return;
+				}
 				assertNotNull(firstSession);
 				assertNotNull(secondSession);
 				assertNotSame(firstSession, secondSession);
-				var edge = SwingUiDispatcher.callAndWait(() -> {
-					var method = com.microproject.ui.dialog.TaskInformationDialog.class
-						.getDeclaredMethod("createDependency", Task.class, Task.class, boolean.class, Object.class);
-					method.setAccessible(true);
-					return (com.microproject.model.dependency.Dependency) method.invoke(null, after, before, true, this);
-				});
+				if (mode.startsWith("history-observer-")) {
+					exerciseObserverFailure(mode, f, secondFrame, before, after);
+					assertArrayEquals(firstBytes, Files.readAllBytes(source));
+					assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+					return;
+				}
+				if (mode.startsWith("history-saved-")) {
+					exerciseSavedHistory(mode, f, ui, factory, firstFrame, secondFrame, before, after, sink);
+					return;
+				}
+				if (mode.startsWith("history-")) {
+					exerciseHistory(mode, f, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
+						secondSession, source, sink, firstBytes, secondBytes);
+					return;
+				}
+				if (mode.startsWith("create-")) {
+					var pending = SwingUiDispatcher.callAndWait(() ->
+						TaskCommandGateway.captureCrossDocumentCreations(after, List.of(before), true).get(before));
+					assertNotNull(pending);
+					if (mode.equals("create-closed-predecessor"))
+						closePredecessor(f, factory, firstFrame, first, second);
+					if (mode.equals("create-save-as-successor"))
+						saveAsSuccessor(f, factory, secondFrame, second, secondSession);
+					exerciseCreation(mode, first, second, before, after, firstSession, secondSession, pending);
+					assertArrayEquals(firstBytes, Files.readAllBytes(source));
+					assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+					return;
+				}
+				// An actual Add retains both leases. Other Properties scenarios require
+				// an existing edge with no leases, so seed those at the model boundary.
+				var edge = SwingUiDispatcher.callAndWait(() -> mode.equals("already-owned")
+					? addFromTaskInfo(before, after, false)
+					: DependencyService.getInstance().newDependency(before, after, Kind.FS, 0L, this, second));
 				assertSame(edge, before.getSuccessorList().findRight(after));
 				assertSame(edge, after.getPredecessorList().findLeft(before));
 				Project detached = mode.equals("wrong-model-session")
@@ -461,33 +537,14 @@ final class AutoRecoveryQueueAdmissionTest {
 						assertTrue(secondSession.getLocalLocks().isEmpty());
 					}
 					if (mode.equals("closed-predecessor") || bindAfterClose) {
-						SwingUtilities.invokeAndWait(() -> {
-							first.markSaved(); // The fixture explicitly discards temporary edits on Close.
-							f.desktop.closeDocumentWindow(firstFrame);
-						});
-						TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
-							factory.findFromId(first.getUniqueId()) == null && first.getCollaborationSession() == null
-								&& !f.queue.hasExecutingJobs()), Duration.ofSeconds(15), "exact predecessor closes");
-						assertSame(second, factory.findFromId(second.getUniqueId()));
+						closePredecessor(f, factory, firstFrame, first, second);
 						assertTrue(SwingUiDispatcher.callAndWait(() -> com.microproject.model.dependency.DependencyService.getInstance()
 							.getIncidentDependencies(after).stream().anyMatch(candidate -> candidate == edge)),
 							"the still-live successor exposes this exact relationship to the normal Calendar Properties chooser");
 					}
 					var dialog = bindAfterClose ? SwingUiDispatcher.callAndWait(() -> dependencyProperties(edge, second)) : originalDialog;
 					if (mode.equals("save-as-successor")) {
-						Path moved = root.resolve("Successor save as.mpo");
-						UiServices.setFileChooserProvider((save, suggested, parent) -> {
-							assertTrue(save);
-							return moved.toString();
-						});
-						SwingUtilities.invokeAndWait(() -> f.desktop.setCurrentFrame(secondFrame));
-						assertTrue(SwingUiDispatcher.callAndWait(() -> f.desktop.saveLocalProject(true)));
-						TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
-							moved.toString().equals(second.getFileName()) && second.getCollaborationSession() != null
-								&& second.getCollaborationSession() != secondSession && !f.queue.hasExecutingJobs()),
-							Duration.ofSeconds(15), "ordinary Save As rebinds the exact opened successor model");
-						assertTrue(Files.isRegularFile(moved));
-						assertSame(second, factory.findFromId(second.getUniqueId()));
+						saveAsSuccessor(f, factory, secondFrame, second, secondSession);
 					}
 					if (mode.equals("typed-change-after-bind")) SwingUiDispatcher.callAndWait(() -> {
 						var lag = com.microproject.datatype.Duration.getInstance(1.23456D, com.microproject.datatype.TimeUnit.HOURS,
@@ -620,6 +677,555 @@ final class AutoRecoveryQueueAdmissionTest {
 		}
 	}
 
+	private static void closePredecessor(Fixture f, ProjectFactory factory, DocumentFrame firstFrame, Project first,
+			Project second) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			first.markSaved(); // The fixture explicitly discards temporary edits on Close.
+			f.desktop.closeDocumentWindow(firstFrame);
+		});
+		TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+			factory.findFromId(first.getUniqueId()) == null && first.getCollaborationSession() == null
+				&& !f.queue.hasExecutingJobs()), Duration.ofSeconds(15), "exact predecessor closes");
+		assertSame(second, factory.findFromId(second.getUniqueId()));
+	}
+
+	private void saveAsSuccessor(Fixture f, ProjectFactory factory, DocumentFrame secondFrame, Project second,
+			CollaborationSession secondSession) throws Exception {
+		Path moved = root.resolve("Successor save as.mpo");
+		UiServices.setFileChooserProvider((save, suggested, parent) -> {
+			assertTrue(save);
+			return moved.toString();
+		});
+		SwingUtilities.invokeAndWait(() -> f.desktop.setCurrentFrame(secondFrame));
+		assertTrue(SwingUiDispatcher.callAndWait(() -> f.desktop.saveLocalProject(true)));
+		TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+			moved.toString().equals(second.getFileName()) && second.getCollaborationSession() != null
+				&& second.getCollaborationSession() != secondSession && !f.queue.hasExecutingJobs()),
+			Duration.ofSeconds(15), "ordinary Save As rebinds the exact opened successor model");
+		assertTrue(Files.isRegularFile(moved));
+		assertSame(second, factory.findFromId(second.getUniqueId()));
+	}
+
+	private Dependency addFromTaskInfo(Task before, Task after, boolean fromPredecessor) throws Exception {
+		var method = com.microproject.ui.dialog.TaskInformationDialog.class.getDeclaredMethod("createDependency",
+			Task.class, Task.class, boolean.class, Kind.class, long.class, Object.class);
+		method.setAccessible(true);
+		try {
+			return (Dependency) (fromPredecessor
+				? method.invoke(null, before, after, false, Kind.SS, 3_600_420L, this)
+				: method.invoke(null, after, before, true, Kind.FS, 0L, this));
+		} catch (InvocationTargetException failure) {
+			if (failure.getCause() instanceof InvalidAssociationException rejected) throw rejected;
+			throw failure;
+		}
+	}
+
+	// A synchronous save-state observer sees the tentative graph. A deferred observer sees a committed edit.
+	private void exerciseObserverFailure(String mode, Fixture f, DocumentFrame owner, Task before, Task after) throws Exception {
+		var first = before.getProject();
+		var second = after.getProject();
+		var left = first.getCollaborationSession();
+		var right = second.getCollaborationSession();
+		var history = owner.getUndoController();
+		boolean redo = mode.endsWith("-redo");
+		SwingUiDispatcher.callAndWait(() -> {
+			f.desktop.setCurrentFrame(owner);
+			history.clear();
+			var pending = TaskCommandGateway.captureCrossDocumentCreations(after, List.of(before), true).get(before);
+			assertNotNull(pending);
+			Dependency created = null;
+			for (boolean creating : List.of(true, false)) {
+				boolean edgeDirty = created != null && created.isDirty();
+				var original = before.getSuccessorList().findRight(after);
+				var cleanA = first.captureDirtyState();
+				var cleanB = second.captureDirtyState();
+				var tasks = List.of(before.isDirty(), after.isDirty());
+				var undoNames = history.getUndoNames(3);
+				var redoNames = history.getRedoNames(3);
+				long a = first.getMutationState().revision(), b = second.getMutationState().revision();
+				for (var observed : List.of(first, second)) {
+					expectDirtyFailure(observed, false, () -> {
+						if (creating) pending.create(Kind.FS, 0L, this);
+						else f.desktop.doUndoRedo(!redo);
+					});
+					assertSame(original, before.getSuccessorList().findRight(after));
+					assertSame(original, after.getPredecessorList().findLeft(before));
+					if (created != null) assertEquals(edgeDirty, created.isDirty());
+					assertEquals(cleanA, first.captureDirtyState());
+					assertEquals(cleanB, second.captureDirtyState());
+					assertEquals(tasks, List.of(before.isDirty(), after.isDirty()));
+					assertEquals(undoNames, history.getUndoNames(3));
+					assertEquals(redoNames, history.getRedoNames(3));
+					assertFalse(first.getUndoController().canUndo());
+					assertEquals(a, first.getMutationState().revision());
+					assertEquals(b, second.getMutationState().revision());
+					assertTrue(left.getLocalLocks().isEmpty() && right.getLocalLocks().isEmpty());
+				}
+				if (creating) {
+					created = addFromTaskInfo(before, after, false);
+					if (redo) f.desktop.doUndoRedo(true);
+					releaseFixtureLease(left, before);
+					releaseFixtureLease(right, after);
+					first.markSaved();
+					second.markSaved();
+				} else {
+					expectDirtyFailure(second, true, () -> f.desktop.doUndoRedo(!redo));
+					assertEquals(a + 1, first.getMutationState().revision());
+					assertEquals(b + 1, second.getMutationState().revision());
+					assertTrue(first.needsSaving() && second.needsSaving());
+					assertSame(redo ? created : null, before.getSuccessorList().findRight(after));
+					assertSame(before.getSuccessorList().findRight(after), after.getPredecessorList().findLeft(before));
+					assertEquals(redo, history.canUndo());
+					assertEquals(!redo, history.canRedo());
+					assertEquals(Set.of(before.getUniqueId()), left.getLocalLocks());
+					assertEquals(Set.of(after.getUniqueId()), right.getLocalLocks());
+				}
+			}
+			return null;
+		});
+		System.out.printf("REGISTERED_PROPERTIES mode=%s rolledBack=true deferredRetained=true%n", mode);
+	}
+
+	private static void expectDirtyFailure(Project observed, boolean deferred, org.junit.jupiter.api.function.Executable change) {
+		var failure = new IllegalStateException("dirty observer");
+		var listener = new com.microproject.model.task.ProjectListener() {
+			@Override public void nameChanged(com.microproject.model.task.ProjectEvent e) { }
+			@Override public void groupDirtyChanged(com.microproject.model.task.ProjectEvent e) {
+				if (!deferred) throw failure;
+				com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(() -> { throw failure; });
+			}
+		};
+		observed.addProjectListener(listener);
+		try { assertSame(failure, assertThrows(IllegalStateException.class, change)); }
+		finally { observed.removeProjectListener(listener); }
+	}
+
+	// A clean successor must reach the ordinary Save prompt path: it owns the persisted predecessor link.
+	private void exerciseSavedHistory(String mode, Fixture f, NativeOpenEnvironment ui, ProjectFactory factory,
+			DocumentFrame firstFrame, DocumentFrame secondFrame, Task before, Task after, Path sink) throws Exception {
+		var first = firstFrame.getProject();
+		var second = secondFrame.getProject();
+		boolean redo = mode.endsWith("-redo");
+		boolean fromFirst = !redo;
+		var owner = fromFirst ? firstFrame : secondFrame;
+		String taskName = after.getName();
+		var edge = SwingUiDispatcher.callAndWait(() -> {
+			f.desktop.setCurrentFrame(owner);
+			assertFalse(first.needsSaving() || second.needsSaving());
+			var created = addFromTaskInfo(before, after, fromFirst);
+			assertTrue(first.needsSaving() && second.needsSaving());
+			if (redo) f.desktop.doUndoRedo(true);
+			assertSame(redo ? null : created, after.getPredecessorList().findLeft(before));
+			return created;
+		});
+		saveBoth(f, firstFrame, secondFrame);
+		SwingUiDispatcher.callAndWait(() -> {
+			f.desktop.setCurrentFrame(owner);
+			assertFalse(first.needsSaving() || second.needsSaving());
+			f.desktop.doUndoRedo(!redo);
+			assertSame(redo ? edge : null, before.getSuccessorList().findRight(after));
+			assertSame(redo ? edge : null, after.getPredecessorList().findLeft(before));
+			assertTrue(first.needsSaving() && second.needsSaving());
+			return null;
+		});
+		saveBoth(f, firstFrame, secondFrame);
+		SwingUtilities.invokeAndWait(() -> f.desktop.closeDocumentWindow(secondFrame));
+		TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+			factory.findFromId(second.getUniqueId()) == null && second.getCollaborationSession() == null
+				&& !f.queue.hasExecutingJobs()), Duration.ofSeconds(15), "saved successor closes");
+		ui.use(factory);
+		var reopened = openThroughFileMenu(f, ui, sink).getProject();
+		SwingUiDispatcher.callAndWait(() -> {
+			assertNotSame(second, reopened);
+			var rows = reopened.getTaskList().stream().filter(t -> taskName.equals(t.getName())).toList();
+			assertEquals(1, rows.size());
+			// This tests the presence of the saved link, not external endpoint identity restoration.
+			assertEquals(redo ? 1 : 0, rows.getFirst().getPredecessorList().size());
+			return null;
+		});
+		System.out.printf("REGISTERED_PROPERTIES mode=%s savedBoth=true reopenedLinks=%d%n", mode, redo ? 1 : 0);
+	}
+
+	private static void saveBoth(Fixture f, DocumentFrame firstFrame, DocumentFrame secondFrame) throws Exception {
+		for (var frame : List.of(firstFrame, secondFrame)) {
+			var project = frame.getProject();
+			var session = project.getCollaborationSession();
+			assertTrue(SwingUiDispatcher.callAndWait(() -> {
+				f.desktop.setCurrentFrame(frame);
+				assertTrue(project.needsSaving());
+				return f.desktop.saveLocalProject(false);
+			}));
+			TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() ->
+				!project.needsSaving() && !f.queue.hasExecutingJobs()), Duration.ofSeconds(15), "ordinary Save");
+			assertSame(session, project.getCollaborationSession());
+		}
+	}
+
+	// Exercise both live File/Open owners through the actual desktop history handler, not just a model edit.
+	private void exerciseHistory(String mode, Fixture f, ProjectFactory factory, DocumentFrame firstFrame,
+			DocumentFrame secondFrame, Project first, Project second, Task before, Task after,
+			CollaborationSession firstSession, CollaborationSession secondSession, Path source, Path sink,
+			byte[] firstBytes, byte[] secondBytes) throws Exception {
+		boolean redo = mode.endsWith("-redo");
+		boolean close = mode.startsWith("history-close-");
+		boolean move = mode.startsWith("history-move-");
+		boolean retry = mode.startsWith("history-retry-");
+		boolean dialog = mode.startsWith("history-retry-dialog-");
+		boolean nameEdit = mode.startsWith("history-retry-name-");
+		var feedback = SwingUiDispatcher.callAndWait(() -> new javax.swing.JLabel("before dialog"));
+		var left = first.getUndoController();
+		var right = second.getUndoController();
+		var edge = SwingUiDispatcher.callAndWait(() -> {
+			f.desktop.setCurrentFrame(secondFrame);
+			assertTrue(f.desktop.isDocumentActive());
+			assertSame(secondFrame, f.desktop.getCurrentFrame());
+			assertSame(right, secondFrame.getUndoController());
+			left.clear();
+			right.clear();
+			right.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+				@Override public String getPresentationName() { return "older edit"; }
+			});
+			if (mode.equals("history-edited-undo")) {
+				right.beginUpdate();
+				try {
+					assertThrows(InvalidAssociationException.class, () -> addFromTaskInfo(before, after, false));
+				} finally { right.endUpdate(); }
+				assertTrue(firstSession.getLocalLocks().isEmpty() && secondSession.getLocalLocks().isEmpty());
+				assertEquals(List.of("older edit"), right.getUndoNames(3));
+			}
+			var created = addFromTaskInfo(before, after, false);
+			assertSame(created, before.getSuccessorList().findRight(after));
+			assertSame(created, after.getPredecessorList().findLeft(before));
+			assertEquals(Set.of(before.getUniqueId()), firstSession.getLocalLocks());
+			assertEquals(Set.of(after.getUniqueId()), secondSession.getLocalLocks());
+			assertFalse(left.canUndo());
+			assertEquals(List.of("DependencyCreation", "older edit"), right.getUndoNames(3));
+			if (redo) {
+				f.desktop.doUndoRedo(true);
+				assertNull(before.getSuccessorList().findRight(after));
+				assertNull(after.getPredecessorList().findLeft(before));
+				assertEquals(List.of("older edit"), right.getUndoNames(3));
+				assertEquals(List.of("DependencyCreation"), right.getRedoNames(3));
+			}
+			if (mode.equals("history-readonly-undo")) first.setReadOnly(true);
+			if (mode.equals("history-project-id-redo")) {
+				assertTrue(created.isExternal());
+				before.setProjectId(after.getProjectId());
+				assertFalse(created.isExternal());
+			}
+			if (mode.equals("history-cycle-redo"))
+				addFromTaskInfo(after, before, false); // The other document added the reverse arc.
+			if (mode.equals("history-conflict-redo"))
+				addFromTaskInfo(before, after, true); // Same endpoints but an independent SS edge.
+			if (mode.equals("history-edited-undo")) {
+				var bound = TaskCommandGateway.captureCrossDocumentDependency(first, created);
+				assertTrue(TaskCommandGateway.applyCrossDocumentDependencyProperties(bound, Kind.SS, 3_600_420L, false, this));
+			}
+			return created;
+		});
+		if (close) closePredecessor(f, factory, firstFrame, first, second);
+		if (move) saveAsSuccessor(f, factory, secondFrame, second, secondSession);
+		Path moved = move ? Path.of(second.getFileName()) : null;
+		byte[] movedBefore = move ? Files.readAllBytes(moved) : null;
+		var current = second.getCollaborationSession();
+		assertTrue(current.isActiveBindingFor(second, second.getOpenedFileIdentity()));
+		if (move) assertNotSame(secondSession, current);
+		if (retry) {
+			// Let a real peer take one lease without changing either model or its live session.
+			// Also cover compensating the first newly acquired lease when the second is refused.
+			releaseFixtureLease(firstSession, before);
+			if (!redo) releaseFixtureLease(secondSession, after);
+		}
+		boolean lockFirst = retry && redo;
+		Task blocked = lockFirst ? before : after;
+		Path file = lockFirst ? source : move ? moved : sink;
+		Project peerModel = retry || mode.equals("history-move-peer-redo")
+			? new ProjectMergeService().loadExternalProjectResult(file.toString()).getProject() : null;
+		if (retry || mode.equals("history-move-peer-redo")) assertNotNull(peerModel);
+		var peer = peerModel == null ? null : new CollaborationSession(peerModel, file.toString(), "history-peer");
+		try {
+			if (peer != null) {
+				assertNotSame(peerModel, blocked.getProject());
+				var peerTask = peerModel.getTaskList().stream().filter(t -> t.getUniqueId() == blocked.getUniqueId())
+					.findFirst().orElseThrow();
+				assertEquals(blocked.getName(), peerTask.getName());
+				assertFalse(peerTask.isExternal());
+				peer.start();
+				assertTrue(peer.tryAcquireTaskLock(peerTask));
+				assertFalse((lockFirst ? firstSession : current).getLocalLocks().contains(blocked.getUniqueId()));
+			}
+			SwingUiDispatcher.callAndWait(() -> {
+				f.desktop.setCurrentFrame(secondFrame);
+				assertTrue(f.desktop.isDocumentActive());
+				assertSame(secondFrame, f.desktop.getCurrentFrame());
+				assertSame(right, secondFrame.getUndoController());
+				assertSame(second, factory.findFromId(second.getUniqueId()));
+				assertSame(close ? null : first, factory.findFromId(first.getUniqueId()));
+				var outgoing = before.getSuccessorList().findRight(after);
+				var incoming = after.getPredecessorList().findLeft(before);
+				var reverse = after.getSuccessorList().findRight(before);
+				if (mode.equals("history-conflict-redo")) {
+					assertNotNull(outgoing);
+					assertNotSame(edge, outgoing);
+				} else assertSame(redo ? null : edge, outgoing);
+				assertSame(outgoing, incoming);
+				if (mode.equals("history-cycle-redo")) assertNotNull(reverse);
+				if (mode.equals("history-edited-undo")) {
+					assertEquals(Kind.SS, edge.getDependencyKind());
+					assertEquals(3_600_420L, edge.getLag());
+				}
+				var kind = edge.getDependencyKind();
+				long lag = edge.getLag();
+				var priorLeft = left.getUndoNames(3);
+				var undo = right.getUndoNames(3);
+				var redoNames = right.getRedoNames(3);
+				assertEquals(List.of("DependencyCreation"), redo ? redoNames : undo.subList(0, 1));
+				assertTrue(undo.contains("older edit"));
+				long a = first.getMutationState().revision(), b = second.getMutationState().revision();
+				var dirtyFlags = List.of(before.isDirty(), after.isDirty(), edge.isDirty());
+				var cleanFirst = first.captureDirtyState();
+				var cleanSecond = second.captureDirtyState();
+				var locksA = Set.copyOf(firstSession.getLocalLocks());
+				var locksB = Set.copyOf(current.getLocalLocks());
+				String otherStatus = close ? null : status(firstFrame);
+				String expected = Messages.getString(retry ? "Message.dependencyHistoryLocked" : "Message.dependencyHistoryBlocked");
+				assertFalse(expected.startsWith("!"));
+				secondFrame.showStatusMessage("before history");
+				if (close || retry) {
+					// A raw controller replay has no UI owner; the CCPM dialog has its own shortcut and label.
+					if (redo) right.redo();
+					else right.undo();
+					assertFalse(replayInStatusDialog(second, !redo, feedback));
+					assertEquals(expected, feedback.getText());
+					assertEquals("before history", status(secondFrame));
+				}
+				if (close) historyShortcut(f.desktop, redo);
+				else f.desktop.doUndoRedo(!redo);
+				assertEquals(expected, status(secondFrame));
+				if (!close) assertEquals(otherStatus, status(firstFrame));
+				assertSame(outgoing, before.getSuccessorList().findRight(after));
+				assertSame(incoming, after.getPredecessorList().findLeft(before));
+				assertSame(reverse, after.getSuccessorList().findRight(before));
+				assertSame(reverse, before.getPredecessorList().findLeft(after));
+				assertEquals(kind, edge.getDependencyKind());
+				assertEquals(lag, edge.getLag());
+				assertEquals(undo, right.getUndoNames(3));
+				assertEquals(redoNames, right.getRedoNames(3));
+				assertEquals(priorLeft, left.getUndoNames(3));
+				assertEquals(a, first.getMutationState().revision());
+				assertEquals(b, second.getMutationState().revision());
+				assertEquals(dirtyFlags, List.of(before.isDirty(), after.isDirty(), edge.isDirty()));
+				assertEquals(cleanFirst, first.captureDirtyState());
+				assertEquals(cleanSecond, second.captureDirtyState());
+				assertEquals(locksA, firstSession.getLocalLocks());
+				assertEquals(locksB, current.getLocalLocks());
+				if (peer != null) assertEquals(Set.of(blocked.getUniqueId()), peer.getLocalLocks());
+				if (move && peer == null && !redo) {
+					right.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+						@Override public String getPresentationName() { return "recent edit"; }
+					});
+					Object factoryUI = f.desktop.getMenuManager().getRibbonFactory();
+					var historyMenu = (com.microproject.ui.ribbon.RibbonDropDownSource)
+						accessField(factoryUI.getClass(), "dropDownSource").get(factoryUI);
+					String command = "RibbonTopBarUndo";
+					assertEquals(List.of("recent edit", "DependencyCreation", "older edit"), historyMenu.popupEntries(command));
+					f.desktop.setMeAsLastGraphicManager();
+					int priorCommands = GraphicManager.getHistory().size();
+					secondFrame.showStatusMessage("before menu");
+					historyMenu.selectPopupEntry(command, 2);
+					assertEquals(priorCommands + 2, GraphicManager.getHistory().size(), "do not repeat a refused step");
+					assertEquals(expected, status(secondFrame));
+					assertEquals(otherStatus, status(firstFrame));
+					assertEquals(undo, right.getUndoNames(3));
+					assertEquals(List.of("recent edit"), right.getRedoNames(3));
+					assertSame(edge, before.getSuccessorList().findRight(after));
+					assertSame(edge, after.getPredecessorList().findLeft(before));
+				}
+				return null;
+			});
+		} finally {
+			if (peer != null) peer.stop();
+		}
+		if (nameEdit) {
+			// A new cell edit discards an outstanding Redo, but does not discard a deeper Undo.
+			SwingUiDispatcher.callAndWait(() -> {
+				commitTaskName(f.desktop, secondFrame, "ordinary edit");
+				assertFalse(right.canRedo());
+				if (!redo) f.desktop.doUndoRedo(true); // a different step must not resolve the refused Undo
+				assertEquals(!redo, right.getUndoNames(3).contains("DependencyCreation"));
+				return null;
+			});
+			SwingUiDispatcher.callAndWait(() -> {
+				String locked = Messages.getString("Message.dependencyHistoryLocked");
+				assertEquals(redo ? "before history" : locked, status(secondFrame));
+				assertEquals(redo ? "before dialog" : locked, feedback.getText());
+				return null;
+			});
+		} else if (retry) SwingUiDispatcher.callAndWait(() -> {
+			String otherStatus = status(firstFrame);
+			if (dialog) {
+				if (redo) secondFrame.statusBar.clearMessageIfEquals("before history");
+				assertTrue(replayInStatusDialog(second, !redo, feedback));
+			} else {
+				if (redo) secondFrame.showStatusMessage("new notice");
+				else feedback.setText("later dialog notice");
+				f.desktop.doUndoRedo(!redo);
+			}
+			assertEquals(!redo ? "before history" : dialog ? Messages.getString("StatusBar.Ready") : "new notice",
+				status(secondFrame));
+			assertEquals(!dialog && !redo ? "later dialog notice" : "before dialog", feedback.getText());
+			assertEquals(otherStatus, status(firstFrame));
+			assertSame(redo ? edge : null, before.getSuccessorList().findRight(after));
+			assertSame(redo ? edge : null, after.getPredecessorList().findLeft(before));
+			assertEquals(redo ? List.of("DependencyCreation", "older edit") : List.of("older edit"), right.getUndoNames(3));
+			assertEquals(redo ? List.of() : List.of("DependencyCreation"), right.getRedoNames(3));
+			assertEquals(Set.of(before.getUniqueId()), firstSession.getLocalLocks());
+			assertEquals(Set.of(after.getUniqueId()), current.getLocalLocks());
+			return null;
+		});
+		assertArrayEquals(firstBytes, Files.readAllBytes(source));
+		assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+		if (move) assertArrayEquals(movedBefore, Files.readAllBytes(moved));
+		System.out.printf("REGISTERED_PROPERTIES mode=%s refused=true olderIntact=true retryApplied=%b filesUnchanged=true%n", mode, retry && !nameEdit);
+	}
+
+	private static boolean replayInStatusDialog(Project project, boolean undo, javax.swing.JLabel feedback) throws Exception {
+		var replay = com.microproject.ui.dialog.CriticalChainStatusDialogBox.class.getDeclaredMethod(
+			"replayHistory", Project.class, boolean.class, com.microproject.ui.view.views.CriticalChainBufferChartPanel.class,
+			javax.swing.JLabel.class);
+		replay.setAccessible(true);
+		return (boolean) replay.invoke(null, project, undo, null, feedback);
+	}
+
+	private static String status(DocumentFrame frame) {
+		return ((javax.swing.JLabel) frame.statusBar.getComponent(2)).getText();
+	}
+
+	private static void historyShortcut(GraphicManager desktop, boolean redo) {
+		var input = new javax.swing.InputMap();
+		var actions = new javax.swing.ActionMap();
+		desktop.applyMicrosoftShortcuts(input, actions);
+		var stroke = javax.swing.KeyStroke.getKeyStroke(redo ? java.awt.event.KeyEvent.VK_Y : java.awt.event.KeyEvent.VK_Z,
+			java.awt.event.InputEvent.CTRL_DOWN_MASK);
+		var action = actions.get(input.get(stroke));
+		assertNotNull(action);
+		assertTrue(action.isEnabled());
+		action.actionPerformed(new java.awt.event.ActionEvent(desktop, java.awt.event.ActionEvent.ACTION_PERFORMED,
+			redo ? "redo" : "undo"));
+	}
+
+	private static void releaseFixtureLease(CollaborationSession session, Task task) throws Exception {
+		var field = CollaborationSession.class.getDeclaredField("lockManager");
+		field.setAccessible(true);
+		((com.microproject.collaboration.TaskLockManager) field.get(session)).release(task.getUniqueId());
+		assertTrue(session.getLocalLocks().isEmpty());
+	}
+
+	private void exerciseCreation(String mode, Project first, Project second, Task before, Task after,
+			CollaborationSession firstSession, CollaborationSession secondSession,
+			TaskCommandGateway.CrossDocumentCreation pending) throws Exception {
+		boolean sourceLocked = mode.equals("create-peer-predecessor");
+		boolean preowned = mode.equals("create-peer-preowned");
+		boolean reverse = mode.equals("create-from-predecessor");
+		boolean success = reverse || mode.equals("create-unlocked");
+		Task denied = sourceLocked ? before : after;
+		Project blocked = sourceLocked ? first : second;
+		var peer = mode.startsWith("create-peer-")
+			? new CollaborationSession(blocked, blocked.getFileName(), "legitimate-create-peer") : null;
+		try {
+			if (peer != null) {
+				peer.start();
+				assertTrue(peer.tryAcquireTaskLock(denied));
+			}
+			if (preowned) assertTrue(firstSession.tryAcquireTaskLock(before));
+			SwingUiDispatcher.callAndWait(() -> {
+				var opposing = mode.equals("create-cycle")
+					? DependencyService.getInstance().newDependency(after, before, Kind.FS, 0L, this, first) : null;
+				var left = first.getUndoController();
+				var right = second.getUndoController();
+				left.clear();
+				right.clear();
+				if (preowned) {
+					left.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+						@Override public String getPresentationName() { return "existing Undo"; }
+					});
+					right.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+						@Override public String getPresentationName() { return "existing Redo"; }
+					});
+					right.undo();
+				}
+				long a = first.getMutationState().revision(), b = second.getMutationState().revision();
+				var cleanFirst = first.captureDirtyState();
+				var cleanSecond = second.captureDirtyState();
+				if (success) {
+					// A native file with a temporarily missing session must not revert to legacy Add.
+					first.setCollaborationSession(null);
+					try {
+						assertThrows(InvalidAssociationException.class, () -> addFromTaskInfo(before, after, reverse));
+						assertFalse(left.canUndo() || right.canUndo());
+						assertTrue(firstSession.getLocalLocks().isEmpty() && secondSession.getLocalLocks().isEmpty());
+					} finally {
+						first.setCollaborationSession(firstSession);
+					}
+					var edge = addFromTaskInfo(before, after, reverse);
+					var owner = reverse ? left : right;
+					var other = reverse ? right : left;
+					assertSame(edge, before.getSuccessorList().findRight(after));
+					assertSame(edge, after.getPredecessorList().findLeft(before));
+					assertEquals(reverse ? Kind.SS : Kind.FS, edge.getDependencyKind());
+					assertEquals(reverse ? 3_600_420L : 0L, edge.getLag());
+					assertSame(edge, pending.create(edge.getDependencyKind(), edge.getLag(), this));
+					assertThrows(InvalidAssociationException.class, () -> pending.create(Kind.FF, 0L, this));
+					assertEquals(a + 1, first.getMutationState().revision());
+					assertEquals(b + 1, second.getMutationState().revision());
+					assertEquals(Set.of(before.getUniqueId()), firstSession.getLocalLocks());
+					assertEquals(Set.of(after.getUniqueId()), secondSession.getLocalLocks());
+					assertFalse(other.canUndo());
+					assertTrue(owner.canUndo());
+					owner.undo();
+					assertFalse(owner.canUndo());
+					assertNull(before.getSuccessorList().findRight(after));
+					assertNull(after.getPredecessorList().findLeft(before));
+					owner.redo();
+					assertSame(edge, before.getSuccessorList().findRight(after));
+					assertSame(edge, after.getPredecessorList().findLeft(before));
+					assertEquals(reverse ? 3_600_420L : 0L, edge.getLag());
+				} else {
+					if (opposing != null) {
+						assertThrows(InvalidAssociationException.class, () -> pending.create(Kind.FS, 0L, this));
+						assertSame(opposing, after.getSuccessorList().findRight(before));
+						assertSame(opposing, before.getPredecessorList().findLeft(after));
+					} else if (peer == null) {
+						var failure = assertThrows(InvalidAssociationException.class, () -> pending.create(Kind.FS, 0L, this));
+						assertEquals(Messages.getString("Message.dependencyChangedWhileEditing"), failure.getMessage());
+						assertTrue(second.getCollaborationSession().getLocalLocks().isEmpty());
+					} else {
+						var failure = assertThrows(InvalidAssociationException.class, () -> addFromTaskInfo(before, after, false));
+						assertEquals(Messages.format("Message.dependencyTaskLocked", denied.getName(),
+							blocked.getCollaborationSession().describeLockOwner(denied)), failure.getMessage());
+						assertEquals(Set.of(denied.getUniqueId()), peer.getLocalLocks());
+					}
+					assertNull(before.getSuccessorList().findRight(after));
+					assertNull(after.getPredecessorList().findLeft(before));
+					assertEquals(preowned ? List.of("existing Undo") : List.of(), left.getUndoNames(2));
+					assertEquals(preowned ? List.of("existing Redo") : List.of(), right.getRedoNames(2));
+					assertFalse(left.canRedo() || right.canUndo());
+					assertEquals(a, first.getMutationState().revision());
+					assertEquals(b, second.getMutationState().revision());
+					assertEquals(cleanFirst, first.captureDirtyState());
+					assertEquals(cleanSecond, second.captureDirtyState());
+					assertEquals(preowned ? Set.of(before.getUniqueId()) : Set.of(), firstSession.getLocalLocks());
+					assertTrue(secondSession.getLocalLocks().isEmpty());
+				}
+				System.out.printf("REGISTERED_PROPERTIES mode=%s created=%b leases=%s,%s%n", mode,
+					before.getSuccessorList().findRight(after) != null, firstSession.getLocalLocks(), secondSession.getLocalLocks());
+				return null;
+			});
+		} finally {
+			if (peer != null) peer.stop();
+		}
+	}
+
 	private static com.microproject.ui.dialog.DependencyDialog dependencyProperties(
 			com.microproject.model.dependency.Dependency edge, Project owner) throws ReflectiveOperationException {
 		var dialog = com.microproject.ui.testsupport.HeadlessDialogPanels.allocate(com.microproject.ui.dialog.DependencyDialog.class);
@@ -644,7 +1250,7 @@ final class AutoRecoveryQueueAdmissionTest {
 		return (Boolean) (flag == null ? method.invoke(dialog) : method.invoke(dialog, flag));
 	}
 
-	private static String writeNativeSeed(Path file, String projectName, String taskName, long storedId) throws Exception {
+	private static String writeSeed(Path file, String projectName, String taskName, long storedId) throws Exception {
 		var undo = new DataFactoryUndoController();
 		var project = Project.createProject(ResourcePool.createRourcePool(projectName, undo), undo);
 		project.initialize(false, false);
@@ -652,7 +1258,10 @@ final class AutoRecoveryQueueAdmissionTest {
 		project.setUniqueId(storedId);
 		project.createScriptedTask().setName(taskName);
 		try (var output = Files.newOutputStream(file)) {
-			assertTrue(new MpoFileImporter().saveProject(project, output), "real native MPO fixture");
+			if (CollaborationMetadataStore.isMpoCollaborationCandidate(file.toString()))
+				assertTrue(new MpoFileImporter().saveProject(project, output), "real native MPO fixture");
+			else
+				assertTrue(new com.microproject.exchange.MicrosoftImporter().saveProject(project, output), "real XML fixture");
 		}
 		return project.getDocumentId();
 	}
@@ -662,7 +1271,8 @@ final class AutoRecoveryQueueAdmissionTest {
 		SwingUtilities.invokeAndWait(f.desktop::openLocalProject);
 		TestAwait.awaitTrue(() -> SwingUiDispatcher.callAndWait(() -> {
 			DocumentFrame view = f.desktop.findFrameForProjectFile(source.toString());
-			return view != null && view.getProject().getCollaborationSession() != null
+			return view != null && (!CollaborationMetadataStore.isMpoCollaborationCandidate(source.toString())
+					|| view.getProject().getCollaborationSession() != null)
 				&& view.getTopSpreadSheet() != null && !f.queue.hasExecutingJobs();
 		}), Duration.ofSeconds(15), "ordinary File/Open of " + source.getFileName());
 		assertNull(ui.selection.get(), "the genuine File/Open path must consume the chooser result");
@@ -670,10 +1280,14 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	private static void editTaskName(GraphicManager manager, DocumentFrame frame, String edit) {
+		assertFalse(frame.getProject().needsSaving(), "native Open must start clean");
+		commitTaskName(manager, frame, edit);
+	}
+
+	private static void commitTaskName(GraphicManager manager, DocumentFrame frame, String edit) {
 		manager.setCurrentFrame(frame);
 		var project = frame.getProject();
 		assertSame(frame, manager.getCurrentFrame());
-		assertFalse(project.needsSaving(), "native Open must start clean");
 		var task = project.getTaskOutlineIterator().next();
 		var sheet = frame.getTopSpreadSheet();
 		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));

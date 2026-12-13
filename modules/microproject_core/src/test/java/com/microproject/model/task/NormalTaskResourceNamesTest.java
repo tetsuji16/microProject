@@ -7,9 +7,22 @@ package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
+import com.microproject.field.FieldContext;
+import com.microproject.field.FieldParseException;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
+import com.microproject.node.model.NodeModel;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
@@ -46,5 +59,262 @@ class NormalTaskResourceNamesTest {
 
 		assertEquals(1, pool.getResourceList().size());
 		assertSame(resource, ((Assignment) task.getAssignments().getFirst()).getResource());
+	}
+
+	// Microsoft, "Change the task type for more accurate scheduling":
+	// https://support.microsoft.com/en-us/project/change-the-task-type-for-more-accurate-scheduling
+	// Fixed work: changing units recalculates duration; fixed duration: it recalculates work.
+	@ParameterizedTest
+	@CsvSource({
+		"FIXED_WORK,50,80,160", "FIXED_WORK,100,80,80", "FIXED_WORK,200,80,40",
+		"FIXED_DURATION,50,40,80", "FIXED_DURATION,100,80,80"
+	})
+	void initialResourceUnitsAndHistoryRespectTaskType(SchedulingType.Kind type, int percent,
+			int workHours, int durationHours) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Resource units", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		var alpha = pool.newResourceInstance();
+		alpha.setName("Alpha");
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(monday);
+		task.setSchedulingType(type);
+		task.setEffortDriven(type == SchedulingType.Kind.FIXED_WORK);
+		task.setDuration(Duration.setAsDays(80L * HOUR));
+		if (type == SchedulingType.Kind.FIXED_WORK) task.setWork(80L * HOUR);
+		project.recalculate();
+		undo.clear();
+		var original = (Assignment) task.getAssignments().getFirst();
+		assertAllocation(task, original.getResource(), 1D, 80, 80, monday);
+
+		var model = project.getTaskModel();
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		project.runModelCommand(mark -> {
+			mark.run();
+			model.setFieldValue(Configuration.getFieldFromId("Field.resourceNames"), model.search(task),
+				this, "Alpha[" + percent + "%]", context, NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, result -> true);
+		project.recalculate();
+		var assigned = task.findAssignment(alpha);
+		assertAllocation(task, alpha, percent / 100D, workHours, durationHours, monday);
+
+		for (int step = 0; step < 2; ++step) {
+			undo.undo();
+			project.recalculate();
+			assertSame(original, task.getAssignments().getFirst());
+			assertEquals(0, undo.getUndoNames(2).size());
+			assertEquals(0, alpha.getAssignments().size());
+			assertAllocation(task, original.getResource(), 1D, 80, 80, monday);
+			undo.redo();
+			project.recalculate();
+			assertSame(assigned, task.findAssignment(alpha));
+			assertSame(assigned, alpha.findAssignment(task));
+			assertEquals(1, alpha.getAssignments().size());
+			assertAllocation(task, alpha, percent / 100D, workHours, durationHours, monday);
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "50,8,152,false", "100,8,80,false", "200,8,44,false", "33,14,214,false",
+			"50,4,156,true", "50,54,106,false", "50,72,88,false" })
+	void firstResourceKeepsRecordedWorkAndOnlyRescalesTheRemainder(int percent, int actualHours,
+			int durationHours, boolean shortDays) throws Exception {
+		var task = startedTask(actualHours, shortDays);
+		var project = task.getProject();
+		var undo = project.getUndoController();
+		var original = (Assignment) task.getAssignments().getFirst();
+		var resource = project.getResourcePool().getResourceList().getFirst();
+		long stop = task.getStop();
+		long finish = task.getEnd();
+		double progress = task.getPercentComplete();
+		edit(task, "Field.resourceNames", "Alpha[" + percent + "%]");
+		var assigned = task.findAssignment(resource);
+		for (int cycle = 0; cycle < 3; cycle++) {
+			assertSame(assigned, task.getAssignments().getFirst());
+			assertSame(assigned, resource.findAssignment(task));
+			assertEquals(percent / 100D, assigned.getUnits());
+			assertWork(task, actualHours, durationHours, stop, progress);
+			if (cycle == 2) break;
+			undo.undo();
+			project.recalculate();
+			assertSame(original, task.getAssignments().getFirst());
+			assertEquals(0, resource.getAssignments().size());
+			assertEquals(finish, task.getEnd());
+			assertEquals("", task.getResourceNames());
+			assertFalse(undo.canUndo());
+			assertWork(task, actualHours, 80, stop, progress);
+			undo.redo();
+			project.recalculate();
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "Alpha［５０％］", "Alpha[50]", "Alpha[50.00%]" })
+	void equivalentRateSpellingsKeepIndependentProgressThroughRedo(String entry) throws Exception {
+		var task = startedTask(8, false);
+		var project = task.getProject();
+		task.restoreImportedPercentCompleteOverride(0.37D);
+		long stop = task.getStop();
+		edit(task, "Field.resourceNames", entry);
+		assertWork(task, 8, 152, stop, 0.37D);
+		project.getUndoController().undo();
+		project.recalculate();
+		assertWork(task, 8, 80, stop, 0.37D);
+		project.getUndoController().redo();
+		project.recalculate();
+		assertWork(task, 8, 152, stop, 0.37D);
+	}
+
+	@Test
+	void initialsCannotMoveRecordedHoursToAnotherDay() throws Exception {
+		var task = startedTask(8, true);
+		var resource = task.getProject().getResourcePool().getResourceList().getFirst();
+		resource.setInitials("AA");
+		var original = task.getAssignments().getFirst();
+		long stop = task.getStop();
+		double progress = task.getPercentComplete();
+		assertThrows(FieldParseException.class, () -> task.setResourceInitials("AA"));
+		assertSame(original, task.getAssignments().getFirst());
+		assertEquals(0, resource.getAssignments().size());
+		assertWork(task, 8, 80, stop, progress);
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "8,Alpha[50%],true", "8,New[33%],false", "8,Alpha[90%],false",
+			"8,New[50%];Alpha[50%],false", "8,New[0%],false" })
+	void refusesUnrepresentableRecordedWorkBeforeCreatingOrAttachingAResource(int actualHours, String entry,
+			boolean shortDays) throws Exception {
+		var task = startedTask(actualHours, shortDays);
+		var project = task.getProject();
+		var pool = project.getResourcePool();
+		var resources = pool.getResourceList();
+		long poolRevision = pool.getCoordinationRevision();
+		var original = (Assignment) task.getAssignments().getFirst();
+		long start = task.getStart();
+		long stop = task.getStop();
+		long finish = task.getEnd();
+		double progress = task.getPercentComplete();
+		task.setDirty(false);
+		project.setGroupDirty(false);
+		long revision = project.getMutationState().revision();
+		// A direct model write still performs the same check without the UI gateway.
+		var error = assertThrows(FieldParseException.class, () -> task.setResourceNames(entry));
+		assertEquals(com.microproject.i18n.Messages.getString("Message.cannotAssignRecordedWork"), error.getMessage());
+		assertEquals(revision, project.getMutationState().revision());
+		assertSame(original, task.getAssignments().getFirst());
+		assertEquals(1D, original.getUnits());
+		assertEquals(resources, pool.getResourceList());
+		assertEquals(poolRevision, pool.getCoordinationRevision());
+		assertEquals(0, resources.getFirst().getAssignments().size());
+		assertEquals(start, task.getStart());
+		assertEquals(finish, task.getEnd());
+		assertEquals("", task.getResourceNames());
+		assertFalse(project.getUndoController().canUndo());
+		assertFalse(project.getUndoController().canRedo());
+		assertFalse(task.isDirty());
+		assertFalse(project.isGroupDirty());
+		assertWork(task, actualHours, 80, stop, progress);
+	}
+
+	private NormalTask startedTask(int actualHours, boolean shortDays) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Recorded work", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		var resource = pool.createScriptedResource();
+		resource.setName("Alpha");
+		if (shortDays) {
+			var cal = WorkingCalendar.getStandardBasedInstance();
+			cal.setName("Six hours");
+			for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
+				var hours = new WorkingHours();
+				hours.setInterval(0, WorkingHours.hourTime(8), WorkingHours.hourTime(12));
+				hours.setInterval(1, WorkingHours.hourTime(13), WorkingHours.hourTime(15));
+				var workday = new WorkDay();
+				workday.setWorkingHours(hours);
+				cal.setWeekDay(day - 1, workday);
+			}
+			resource.setBaseCalendar(cal);
+		}
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(monday);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		task.setEffortDriven(true);
+		task.setDuration(Duration.setAsDays(80L * HOUR));
+		task.setWork(80L * HOUR);
+		project.recalculate();
+		edit(task, "Field.actualWork", new Duration(actualHours * HOUR));
+		undo.clear();
+		return task;
+	}
+
+	private void edit(NormalTask task, String field, Object value) throws Exception {
+		var project = task.getProject();
+		var model = project.getTaskModel();
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		project.runModelCommand(mark -> {
+			mark.run();
+			model.setFieldValue(Configuration.getFieldFromId(field), model.search(task), this, value, context, NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, result -> true);
+		project.recalculate();
+	}
+
+	private static void assertWork(NormalTask task, int actualHours, int durationHours, long stop, double progress) {
+		assertEquals(1, task.getAssignments().size());
+		var assignment = (Assignment) task.getAssignments().getFirst();
+		assertEquals(80 * HOUR, assignment.getWork(null));
+		assertEquals(actualHours * HOUR, assignment.getActualWork(null));
+		assertEquals((80 - actualHours) * HOUR, assignment.getRemainingWork());
+		assertEquals(stop, assignment.getStop());
+		assertEquals(stop, task.getStop());
+		assertEquals(progress, task.getPercentComplete());
+		assertEquals(durationHours * HOUR, Duration.millis(task.getDuration()));
+		assertEquals(assignment.getEnd(), task.getEnd());
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		for (String field : new String[] { "Field.work", "Field.actualWork", "Field.remainingWork" }) {
+			long expected = switch (field) {
+				case "Field.work" -> 80;
+				case "Field.actualWork" -> actualHours;
+				default -> 80 - actualHours;
+			};
+			assertEquals(expected * HOUR, ((Number) Configuration.getFieldFromId(field).getValue(task, context)).longValue(), field);
+		}
+	}
+
+	private static final long HOUR = 3_600_000L;
+
+	private static void assertAllocation(NormalTask task, Resource resource, double units,
+			int workHours, int durationHours, long start) {
+		assertEquals(1, task.getAssignments().size());
+		var assignment = (Assignment) task.getAssignments().getFirst();
+		assertSame(resource, assignment.getResource());
+		assertEquals(units, assignment.getUnits());
+		assertEquals(workHours * HOUR, assignment.getWork(null));
+		assertEquals(workHours * HOUR, task.getWork(null));
+		assertEquals(workHours * HOUR, task.getRemainingWork(null));
+		assertEquals(0L, task.getActualWork(null));
+		assertEquals(durationHours * HOUR, Duration.millis(task.getDuration()));
+		assertEquals(start, task.getStart());
+		String finish = switch (durationHours) {
+			case 40 -> "2030-06-07T17:00:00Z";
+			case 80 -> "2030-06-14T17:00:00Z";
+			case 160 -> "2030-06-28T17:00:00Z";
+			default -> throw new AssertionError("Missing standard-calendar finish");
+		};
+		assertEquals(java.time.Instant.parse(finish).toEpochMilli(), task.getEnd());
+		assertEquals(task.getStart(), assignment.getStart());
+		assertEquals(task.getEnd(), assignment.getEnd());
 	}
 }

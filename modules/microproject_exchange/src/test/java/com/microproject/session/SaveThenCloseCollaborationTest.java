@@ -539,7 +539,7 @@ class SaveThenCloseCollaborationTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","unchanged,true","afterCompletion,true"})
+	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","taskNumber,true","taskNumber,false","unchanged,true","afterCompletion,true"})
 	void localEditAcrossMpoSaveAcknowledgmentSurvivesClose(String edit, boolean saveAs) throws Exception {
 		ProjectFactory factory = ProjectFactory.createInstance();
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -569,6 +569,16 @@ class SaveThenCloseCollaborationTest {
 						case "projectName" -> p.setName("Later project");
 						case "projectStart" -> p.setStartDate(tuesday);
 						case "taskName" -> task.setName("Later task");
+						case "taskNumber" -> {
+							var context = new com.microproject.field.FieldContext();
+							context.setTaskSheetUpdate(true);
+							var field = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.customNumber1");
+							try {
+								field.setValue(task, this, Double.valueOf(0.12), context);
+							} catch (Exception error) {
+								throw new AssertionError(error);
+							}
+						}
 						default -> throw new AssertionError(edit);
 					}
 					p.setDirty(true);
@@ -596,7 +606,11 @@ class SaveThenCloseCollaborationTest {
 		if (edit.equals("afterCompletion")) {p.setName("Later project"); p.setDirty(true);}
 		boolean mustSave = raced || edit.equals("afterCompletion");
 		Path current = Path.of(p.getFileName());
-		if (edit.equals("projectName") && saveAs) {
+		if (edit.equals("taskNumber")) {
+			assertEquals(0.12, task.getCustomNumber(0));
+			assertEquals(0.0, physical.getProject().findByUniqueId(744001).getCustomNumber(0));
+		}
+		if ((edit.equals("projectName") || edit.equals("taskNumber")) && saveAs) {
 			byte[] beforeCancel = Files.readAllBytes(current);
 			Alert.setPresenter(new AnsweringYes(prompts) {
 				@Override public int confirm(Object message) { prompts.incrementAndGet(); return Alert.CANCEL_OPTION; }
@@ -615,6 +629,7 @@ class SaveThenCloseCollaborationTest {
 		r.setProjectFactory(factory); r.setFileName(current.toString()); r.importFile();
 		assertEquals(edit.equals("projectName") || edit.equals("afterCompletion") ? "Later project" : "Original project",r.getProject().getName());
 		assertEquals(edit.equals("projectStart") ? tuesday : monday, r.getProject().getStartDate());
+		if (edit.equals("taskNumber")) assertEquals(0.12, r.getProject().findByUniqueId(744001).getCustomNumber(0));
 		if (task != null) assertEquals(edit.equals("taskName") ? "Later task" : "Original task",r.getProject().findByUniqueId(744001L).getName());
 	}
 
@@ -627,7 +642,13 @@ class SaveThenCloseCollaborationTest {
 		options.setPostSaving(value -> saved.countDown());
 		LocalSession session = new LocalSession();
 		session.setJobQueue(new JobQueue("save-close-fixture", false));
-		session.getSaveProjectJob(Collections.singletonList(project), options).execute();
+		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
+		// Await both the EDT acknowledgment and the job that releases the owner reservation.
+		CountDownLatch released = new CountDownLatch(1);
+		job.addCompletionRunnable(released::countDown);
+		job.execute();
+		assertTrue(released.await(15, TimeUnit.SECONDS), "the fixture save did not finish");
+		assertNull(job.getFailureException());
 		assertTrue(saved.await(15, TimeUnit.SECONDS), "the fixture project was not saved");
 	}
 

@@ -830,6 +830,10 @@ public class ProjectFactory {
 				refuseLinkedProjectFile(subprojectTask, request.selectedPath());
 				return null;
 			}
+			if (requiresStandalone(openSubproject)) {
+				refuseStandaloneChild(subprojectTask);
+				return null;
+			}
 			if (parent.getSubprojectHandler().wouldCreateCircularReference(openSubproject)) {
 				subprojectTask.setLoadStatus(SubProj.LoadStatus.CYCLE);
 				Alert.error(circularSubprojectReferenceMessage(parent, openSubproject));
@@ -952,15 +956,29 @@ public class ProjectFactory {
 		return ((Task)subprojectTask).getProject();
 	}
 
+	/** Optional, transient document rule provided by the importer; never persisted in a project. */
+	@FunctionalInterface
+	public interface SubprojectAdmission {
+		boolean requiresStandalone(Project candidate);
+	}
+
+	private static boolean requiresStandalone(Project candidate) {
+		var policy = candidate.findTransientDocumentState(SubprojectAdmission.class);
+		return policy != null && policy.requiresStandalone(candidate);
+	}
+
+	private static void refuseStandaloneChild(SubProj reference) {
+		reference.setLoadStatus(SubProj.LoadStatus.UNAVAILABLE);
+		UiDispatch.invokeLater(() -> Alert.warn(Messages.getString("Message.externalAttachment")));
+	}
+
 	private boolean permitLoadedLinkedProject(SubProj reference, Project candidate, LinkedFileRequest request,
 			long id, String importer, boolean ownsLoadedModel) {
-		if (request == null)
-			return true;
-
-		Project owner = portfolio.findByUniqueId(id);
-		boolean sameRequest = request.selectedPath().equals(reference.getSubprojectFile());
-		if (sameRequest && candidate.getUniqueId() == id && request.identity().equals(candidate.getOpenedFileIdentity())
-				&& (owner == null || owner == candidate))
+		Project owner = request == null ? null : portfolio.findByUniqueId(id);
+		boolean sameRequest = request != null && request.selectedPath().equals(reference.getSubprojectFile());
+		boolean matches = request == null || sameRequest && candidate.getUniqueId() == id
+			&& request.identity().equals(candidate.getOpenedFileIdentity()) && (owner == null || owner == candidate);
+		if (matches && !requiresStandalone(candidate))
 			return true;
 
 		if (ownsLoadedModel) {
@@ -974,7 +992,9 @@ public class ProjectFactory {
 			if (!registered.get())
 				discardUnpublishedOpen(candidate, importer);
 		}
-		if (sameRequest)
+		if (matches)
+			refuseStandaloneChild(reference);
+		else if (sameRequest)
 			refuseLinkedProjectFile(reference, request.selectedPath());
 		return false;
 	}
@@ -1068,7 +1088,7 @@ public class ProjectFactory {
 	}
 
 	private boolean replaceOpenSubprojectCoordinated(Project parent, SubProj reference, Project replacement) {
-		if (parent == null || reference == null || replacement == null)
+		if (parent == null || reference == null || replacement == null || requiresStandalone(replacement))
 			return false;
 		Project previous = reference.getSubproject();
 		Node referenceNode = parent.getTaskOutline().search(reference);

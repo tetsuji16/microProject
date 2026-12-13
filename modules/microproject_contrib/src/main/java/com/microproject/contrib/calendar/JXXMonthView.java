@@ -2130,8 +2130,8 @@ public class JXXMonthView extends JComponent {
 		return f;
 	}
 	public static boolean isChinese(){
-		Locale locale = Locale.getDefault();
-		return locale.equals(Locale.SIMPLIFIED_CHINESE) || locale.equals(Locale.TRADITIONAL_CHINESE);
+		// Use the same locale as the weekday formatter, including script tags such as zh-Hant-TW.
+		return Locale.CHINESE.getLanguage().equals(Locale.getDefault(Locale.Category.FORMAT).getLanguage());
 	}
 
 	private static String abbreviateDayLabel(String label) {

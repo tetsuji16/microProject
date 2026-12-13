@@ -19,7 +19,7 @@ import com.microproject.undo.EditSupport;
 
 /** A prepared history step. Only the cursor receipt is replayed by Swing;
  * any refusal or graph write is handled before that point. */
-public final class TaskCellCommand extends AbstractUndoableEdit implements EditSupport.ReplayPreflight {
+public final class TaskCellCommand extends AbstractUndoableEdit implements EditSupport.PreparedReplay {
 	private static final long serialVersionUID = 1L;
 	public enum Result { CHANGED, STALE, LOCKED }
 
@@ -39,9 +39,6 @@ public final class TaskCellCommand extends AbstractUndoableEdit implements EditS
 
 	@Override public String getPresentationName() { return field.getName(); }
 
-	// An ordinary compound or unrelated Swing replay must not consume this step.
-	@Override public boolean permitsReplay(boolean undo) { return false; }
-
 	@Override public void undo() {
 		if (!acknowledging) throw new CannotUndoException();
 		super.undo();
@@ -56,7 +53,7 @@ public final class TaskCellCommand extends AbstractUndoableEdit implements EditS
 		return execute(false,true,cellCurrent,() -> history.getEditSupport().postEdit(this));
 	}
 
-	public void replay(DataFactoryUndoController.CellStep step) {
+	@Override public void replay(DataFactoryUndoController.CellStep step) {
 		execute(step.undoing(),false,() -> step.current(history,this),() -> {
 			acknowledging = true;
 			try { step.advance(); } finally { acknowledging = false; }

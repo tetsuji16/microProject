@@ -148,15 +148,23 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 	/** Independent windows share a manager but not a native dialog owner. */
 	@Test
 	void secondDocumentOwnsBothSettingsDialogs(@TempDir Path folder) throws Exception {
-		checkSecondaryWindow(folder, true);
+		checkSecondaryWindow(folder, SecondaryRoute.SETTINGS);
 	}
 
 	@Test
 	void secondDocumentOwnsFirstSaveThroughItsWindowShortcut(@TempDir Path folder) throws Exception {
-		checkSecondaryWindow(folder, false);
+		checkSecondaryWindow(folder, SecondaryRoute.SWING_SAVE);
 	}
 
-	private static void checkSecondaryWindow(Path folder, boolean settings) throws Exception {
+	@Test
+	void secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut(@TempDir Path folder) throws Exception {
+		Assumptions.assumeTrue(FlatNativeWindowsLibrary.isLoaded(), "The native chooser requires FlatLaf on Windows.");
+		checkSecondaryWindow(folder, SecondaryRoute.NATIVE_SAVE);
+	}
+
+	private enum SecondaryRoute { SETTINGS, SWING_SAVE, NATIVE_SAVE }
+
+	private static void checkSecondaryWindow(Path folder, SecondaryRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		var factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
 		factoryField.setAccessible(true);
@@ -194,10 +202,9 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 					window.toFront();
 					window.requestFocus();
 				});
-				var sheet = onEdt(second::getActiveSpreadSheet);
-				WindowAcceptanceAssertions.clickComponent(app.robot(), sheet);
+				clickVisibleTaskName(app.robot(), second);
 				awaitDocumentFocus(window, manager, second);
-				if (settings) {
+				if (route == SecondaryRoute.SETTINGS) {
 					for (Runnable open : List.<Runnable>of(second::doCriticalChainDialog, second::doLevelResourcesDialog)) {
 						SwingUtilities.invokeLater(open);
 						GuiAcceptanceSupport.await(() -> onEdt(() -> showingSettings() != null && showingSettings().isFocused()),
@@ -212,25 +219,13 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 					assertArrayEquals(initial, Files.readAllBytes(original));
 					return;
 				}
+				if (route == SecondaryRoute.NATIVE_SAVE)
+					System.clearProperty("flatlaf.useSystemFileChooser"); // GuiProjectWindow restores it on close.
 				for (boolean cancel : List.of(true, false)) {
-					int modifier = (Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
-						& java.awt.event.InputEvent.META_DOWN_MASK) != 0 ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
-					app.robot().keyPress(modifier);
-					app.robot().keyPress(KeyEvent.VK_S);
-					app.robot().keyRelease(KeyEvent.VK_S);
-					app.robot().keyRelease(modifier);
-					GuiAcceptanceSupport.await(() -> onEdt(() -> showingSaveChooser() != null), "Ctrl+S did not open Save As");
-					SwingUtilities.invokeAndWait(() -> {
-						var chooser = showingSaveChooser();
-						assertEquals(window, SwingUtilities.getWindowAncestor(chooser).getOwner());
-						assertEquals(second, manager.getCurrentFrame());
-						if (!cancel) chooser.setSelectedFile(output.toFile());
-					});
-					var chooser = onEdt(SaveAsOpenDocumentTargetGuiAcceptanceTest::showingSaveChooser);
-					var button = GuiAcceptanceSupport.findShowingButtonByText(chooser, onEdt(() ->
-						javax.swing.UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.getLocale())));
-					WindowAcceptanceAssertions.clickComponent(app.robot(), button);
-					awaitDocumentFocus(window, manager, second);
+					if (route == SecondaryRoute.NATIVE_SAVE)
+						chooseNativeSaveTarget(app, window, second, output, cancel);
+					else
+						chooseSwingSaveTarget(app, window, second, output, cancel);
 					if (cancel) {
 						assertFalse(Files.exists(output));
 						assertTrue(onEdt(b::needsSaving));
@@ -239,7 +234,8 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 				TestAwait.awaitTrue(() -> Files.isRegularFile(output) && onEdt(() ->
 					!manager.getJobQueue().hasExecutingJobs() && !b.needsSaving()), Duration.ofSeconds(15), "B's save to complete");
 				assertEquals("Only in the second document", readMpo(output).getTaskOutlineIterator().next().getName());
-				assertEquals(output.toString(), onEdt(b::getFileName));
+				Path recorded = Path.of(onEdt(b::getFileName));
+				assertTrue(Files.isSameFile(output, recorded), () -> "Expected B to reference " + output + " but was " + recorded);
 				assertArrayEquals(initial, Files.readAllBytes(original));
 			}
 		} finally {
@@ -247,6 +243,120 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 			Environment.setClientSide(wasClient);
 			factoryField.set(null, previous);
 		}
+	}
+
+	private static void pressSaveShortcut(Robot robot) {
+		int modifier = (Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+			& java.awt.event.InputEvent.META_DOWN_MASK) != 0 ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		try {
+			robot.keyPress(KeyEvent.VK_S);
+			robot.keyRelease(KeyEvent.VK_S);
+		} finally {
+			robot.keyRelease(modifier);
+		}
+	}
+
+	private static void chooseSwingSaveTarget(GuiProjectWindow app, java.awt.Window window, DocumentFrame second,
+			Path output, boolean cancel) throws Exception {
+		pressSaveShortcut(app.robot());
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingSaveChooser() != null), "Ctrl+S did not open Save As");
+		SwingUtilities.invokeAndWait(() -> {
+			var chooser = showingSaveChooser();
+			assertEquals(window, SwingUtilities.getWindowAncestor(chooser).getOwner());
+			assertEquals(second, app.manager().getCurrentFrame());
+			if (!cancel) chooser.setSelectedFile(output.toFile());
+		});
+		var chooser = onEdt(SaveAsOpenDocumentTargetGuiAcceptanceTest::showingSaveChooser);
+		var button = GuiAcceptanceSupport.findShowingButtonByText(chooser, onEdt(() ->
+			javax.swing.UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.getLocale())));
+		WindowAcceptanceAssertions.clickComponent(app.robot(), button);
+		awaitDocumentFocus(window, app.manager(), second);
+	}
+
+	private static void chooseNativeSaveTarget(GuiProjectWindow app, java.awt.Window window, DocumentFrame second,
+			Path output, boolean cancel) throws Exception {
+		long firstHwnd = onEdt(() -> FlatNativeWindowsLibrary.getHWND(app.window()));
+		long secondHwnd = onEdt(() -> FlatNativeWindowsLibrary.getHWND(window));
+		assertTrue(firstHwnd != 0 && secondHwnd != 0 && firstHwnd != secondHwnd, "two distinct document HWNDs required");
+		String route = cancel ? "second-document-first-save-cancel" : "second-document-first-save";
+		int calls = app.chooserFileNameCalls().get();
+		Robot robot = app.robot();
+		var provider = UiServices.getFileChooserProvider();
+		var chooserActive = new AtomicBoolean();
+		UiServices.setFileChooserProvider((save, suggested, parent) -> {
+			chooserActive.set(true);
+			try {
+				return provider.chooseFileName(save, suggested, parent);
+			} finally {
+				chooserActive.set(false);
+			}
+		});
+		try (var probe = RibbonExternalCommandGuiAcceptanceTest.PreparedNativeChooserProbe.start(route)) {
+			probe.awaitPrepared();
+			awaitDocumentFocus(window, app.manager(), second);
+			pressSaveShortcut(robot);
+			probe.startReadinessDeadline();
+			String snapshot = RibbonExternalCommandGuiAcceptanceTest.awaitNativeChooserSnapshot(probe, route);
+			RibbonExternalCommandGuiAcceptanceTest.parseNativeCancelControl(
+				snapshot, route, ProcessHandle.current().pid(), secondHwnd);
+			assertEquals(calls + 1, app.chooserFileNameCalls().get(), "Ctrl+S must enter the default chooser once");
+			assertEquals(second, onEdt(app.manager()::getCurrentFrame));
+			assertTrue(chooserActive.get(), "the native chooser must still be modal before input");
+			if (!cancel) pasteNativeChooserText(robot, output.toString());
+			int key = cancel ? KeyEvent.VK_ESCAPE : KeyEvent.VK_ENTER;
+			robot.keyPress(key);
+			robot.keyRelease(key);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> !chooserActive.get(), "the native chooser did not return");
+			awaitDocumentFocus(window, app.manager(), second);
+		} finally {
+			UiServices.setFileChooserProvider(provider);
+			// Lost document focus after the chooser returned must never send Escape to another window.
+			if (chooserActive.get()) {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			}
+		}
+	}
+
+	/** The center of a full spreadsheet can be below its viewport on the hosted desktop. */
+	private static void clickVisibleTaskName(Robot robot, DocumentFrame frame) throws Exception {
+		var sheet = onEdt(frame::getActiveSpreadSheet);
+		java.util.function.Supplier<java.awt.Rectangle> visibleCell = () -> {
+			if (!sheet.isShowing() || !sheet.isEnabled()) return null;
+			var project = frame.getProject();
+			int row = sheet.taskNodeToViewRow(project.getTaskModel().search(project.getTaskOutlineIterator().next()));
+			if (row < 0) return null;
+			for (int column = 0; column < sheet.getColumnCount(); column++) {
+				if (sheet.isNameFieldColumn(column))
+					return sheet.getCellRect(row, column, false).intersection(sheet.getVisibleRect());
+			}
+			return null;
+		};
+		TestAwait.awaitTrue(() -> {
+			var point = onEdt(() -> {
+				var cell = visibleCell.get();
+				if (cell == null || cell.width < 5 || cell.height < 5) return null;
+				var center = new java.awt.Point(cell.x + cell.width / 2, cell.y + cell.height / 2);
+				SwingUtilities.convertPointToScreen(center, sheet);
+				return center;
+			});
+			if (point == null) return false;
+			robot.mouseMove(point.x, point.y);
+			robot.waitForIdle();
+			return onEdt(() -> {
+				var cell = visibleCell.get();
+				var pointer = sheet.getMousePosition();
+				return cell != null && pointer != null && cell.contains(pointer);
+			});
+		}, Duration.ofSeconds(8), "Robot to enter the visible task name cell of the second document");
+		try {
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		} finally {
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		}
+		robot.waitForIdle();
 	}
 
 	private static void awaitDocumentFocus(java.awt.Window window, GraphicManager manager, DocumentFrame expected) throws Exception {

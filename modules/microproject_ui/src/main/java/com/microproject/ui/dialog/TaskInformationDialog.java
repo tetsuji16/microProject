@@ -339,6 +339,7 @@ public class TaskInformationDialog extends InformationDialog {
 		if (candidates.isEmpty())
 			return;
 		var initialOwner = DependencyEditOwner.of(task);
+		var crossDocument = TaskCommandGateway.captureCrossDocumentCreations(task, candidates, predecessors);
 		DurationDefaults inputDefaults = initialOwner.project().getDurationDefaults();
 		List<TaskDependencyChoices.Choice> choices = new ArrayList<>(candidates.size());
 		var candidateOwners = new IdentityHashMap<Task, DependencyEditOwner>();
@@ -368,7 +369,7 @@ public class TaskInformationDialog extends InformationDialog {
 			if (!initialOwner.stillOwns(task) || selectedOwner == null || !selectedOwner.stillOwns(selected.task()))
 				throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
 			createDependency(initialOwner.project(), task, selected.task(), predecessors, type.kind, lag.longValue(), this,
-				originallyLocal.contains(selected.task()));
+				originallyLocal.contains(selected.task()), crossDocument.get(selected.task()));
 			updateAll();
 		} catch (InvalidAssociationException e) {
 			Alert.warn(e.getMessage(), this);
@@ -424,17 +425,24 @@ public class TaskInformationDialog extends InformationDialog {
 			Object eventSource) throws InvalidAssociationException {
 		Project project = task.getProject();
 		return createDependency(project, task, selectedTask, predecessors, dependencyType, lag, eventSource,
-			TaskCommandGateway.hasLocalDependencyOwner(project, task, selectedTask));
+			TaskCommandGateway.hasLocalDependencyOwner(project, task, selectedTask),
+			TaskCommandGateway.captureCrossDocumentCreations(task, List.of(selectedTask), predecessors).get(selectedTask));
 	}
 
 	private static Dependency createDependency(Project project, Task task, Task selectedTask, boolean predecessors,
-			DependencyType.Kind dependencyType, long lag, Object eventSource, boolean originallyLocal)
+			DependencyType.Kind dependencyType, long lag, Object eventSource, boolean originallyLocal,
+			TaskCommandGateway.CrossDocumentCreation crossDocument)
 			throws InvalidAssociationException {
 		Task from = predecessors ? selectedTask : task;
 		Task to = predecessors ? task : selectedTask;
 		if (originallyLocal)
 			return TaskCommandGateway.createLocalDependency(project, from, to, dependencyType, lag, eventSource);
-		// Cross-document scheduling and its existing initiation/Undo policy are separate.
+		if (crossDocument != null)
+			return crossDocument.create(dependencyType, lag, eventSource);
+		// Do not write through the legacy route if the binding changed during a prompt.
+		if (TaskCommandGateway.captureCrossDocumentCreations(task, List.of(selectedTask), predecessors).containsKey(selectedTask))
+			throw new InvalidAssociationException(Messages.getString("Message.dependencyChangedWhileEditing"));
+		// Unsaved, linked and shared documents retain their separate scheduling and Undo policy.
 		return DependencyService.getInstance().newDependency(from, to, dependencyType, lag, eventSource, project);
 	}
 

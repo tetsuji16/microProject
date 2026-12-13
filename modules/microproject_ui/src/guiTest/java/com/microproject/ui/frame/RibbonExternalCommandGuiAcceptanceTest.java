@@ -2241,6 +2241,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	static NativeCancelControl parseNativeCancelControl(String snapshot, String route, long targetPid) {
+		return parseNativeCancelControl(snapshot, route, targetPid, null);
+	}
+
+	static NativeCancelControl parseNativeCancelControl(String snapshot, String route, long targetPid, Long expectedOwner) {
 		List<String> ownedVisibleDialogs = new ArrayList<>();
 		List<NativeCancelControl> matching = new ArrayList<>();
 		String foregroundLine = null;
@@ -2275,6 +2279,14 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			route + " must expose exactly one visible, enabled direct IDCANCEL (2) Button in the owned #32770 dialog; snapshot="
 				+ snapshot);
 		NativeCancelControl control = matching.get(0);
+		if (expectedOwner != null) {
+			// Several document windows may share a PID. Check GW_OWNER on the exact foreground chooser.
+			Map<String, String> dialog = parseFields(ownedVisibleDialogs.get(0));
+			assertEquals(control.dialogHandle, dialog.get("hwnd"), route + " IDCANCEL must belong to the observed dialog");
+			String hwnd = "0x" + Long.toHexString(expectedOwner);
+			assertTrue(expectedOwner != 0 && hwnd.equalsIgnoreCase(dialog.get("owner")),
+				route + " expected document owner " + hwnd + "; " + ownedVisibleDialogs.get(0));
+		}
 		Map<String, String> foreground = parseFields(foregroundLine);
 		String foregroundPid = foreground.get("pid");
 		String foregroundHandle = foreground.get("hwnd");

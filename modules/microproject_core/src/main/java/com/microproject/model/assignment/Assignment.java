@@ -72,6 +72,7 @@ import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
 import com.microproject.model.assignment.contour.ContourFactory;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.assignment.contour.PersonalContour;
+import com.microproject.model.assignment.contour.StandardContour;
 import com.microproject.model.assignment.functor.AssignmentFieldClosureCollection;
 import com.microproject.model.assignment.functor.AssignmentFieldFunctor;
 import com.microproject.model.assignment.functor.CalculatedValuesFunctor;
@@ -565,9 +566,31 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Applies an imported work quantity already normalized to milliseconds, not user input. */
 	public void setImportedWorkMillis(long workMillis) {
+		setImportedWorkMillis(workMillis, false);
+	}
+
+	/** A custom source contour is provisionally flat until its intervals are installed. */
+	public void setImportedWorkMillis(long workMillis, boolean customWorkContour) {
 		requireKnownWorkDistribution();
-		timeFacade.setWorkMillis(workMillis, null);
+		applyImportedWorkMillis(workMillis, customWorkContour);
 		clearImportedBaselineValuesForBaselineMutation();
+	}
+
+	private void applyImportedWorkMillis(long workMillis, boolean customWorkContour) {
+		// Explicit bounds, units and a standard contour may already reproduce the
+		// stored Work. Resizing that span applies the contour a second time and,
+		// after importing actuals, can also turn it into a personal profile.
+		// A custom plan is provisionally flat until its intervals are installed.
+		if (!customWorkContour && !isDefault() && getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code()
+				&& getUnits() > 0D && Double.isFinite(getUnits()) && isOrdinaryStandardWork()) {
+			if (getWork(null) == workMillis) return;
+			// Only flat allocations can be resized here from their rate alone.
+			if (getWorkContourTypeKind() == ContourTypes.Kind.FLAT) {
+				setPlannedWorkForResourceHandover(workMillis);
+				return;
+			}
+		}
+		timeFacade.setWorkMillis(workMillis, null);
 	}
 
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
@@ -581,8 +604,15 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	boolean isFlatOrdinaryReplacementSource() {
+		return isOrdinaryStandardWork() && getWorkContourTypeKind() == ContourTypes.Kind.FLAT;
+	}
+
+	private boolean isOrdinaryStandardWork() {
+		return hasOrdinaryLaborProfile() && getWorkContour() instanceof StandardContour;
+	}
+
+	private boolean hasOrdinaryLaborProfile() {
 		return isLabor() && isTemporal() && !hasImportedTimephasedWork()
-			&& getWorkContourTypeKind() == ContourTypes.Kind.FLAT
 			&& getLevelingSplitState() == null && getLevelingDelay() == 0L && detail.getOvertimeWork() == 0L;
 	}
 
@@ -1358,6 +1388,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		Assignment fromAssignment = (Assignment)from;
 		double units = fromAssignment.getUnits();
 		if (fromAssignment.isLabor()) {
+			// Redo may replay the original spelling (e.g. full-width digits) on the
+			// reconnected assignment. Reapplying an identical rate would discard
+			// independent task progress even if it left the amounts unchanged.
+			if (getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code() && units == getUnits()
+					&& hasOrdinaryLaborProfile() && getActualWork(null) > 0L && units == getRemainingUnits()
+					&& (getWorkContourTypeKind() == ContourTypes.Kind.FLAT
+						|| getWorkContourTypeKind() == ContourTypes.Kind.CONTOURED))
+				return;
 			adjustRemainingUnits(fromAssignment.getUnits(), 0, true, false);
 			detail.setUnits(units);
 		} else {
@@ -2309,9 +2347,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Applies imported remaining milliseconds on top of the restored actual work. */
 	public void setImportedRemainingWorkMillis(long remainingWorkMillis) {
+		setImportedRemainingWorkMillis(remainingWorkMillis, false);
+	}
+
+	/** Uses the same source contour as the preceding imported work pass. */
+	public void setImportedRemainingWorkMillis(long remainingWorkMillis, boolean customWorkContour) {
 		requireKnownWorkDistribution();
 		applyRemainingWork(remainingWorkMillis, null,
-			() -> timeFacade.setWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), null));
+			() -> applyImportedWorkMillis(Math.addExact(getActualWork(null), remainingWorkMillis), customWorkContour));
 	}
 
 	private void applyRemainingWork(long remainingWork, FieldContext fieldContext, Runnable edit) {

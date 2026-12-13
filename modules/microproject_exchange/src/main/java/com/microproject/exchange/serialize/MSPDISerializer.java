@@ -139,6 +139,11 @@ public class MSPDISerializer {
     		
     		org.mpxj.Task taskData=projectFile.addTask();
     		MPXConverter.toMPXTask(task,taskData);
+			if (args.length > 2 && args[2] instanceof com.microproject.exchange.MpoExternalPredecessors external
+					&& external.projectReference(task, taskData)) {
+				transformationMap.put(task, taskData);
+				return taskData;
+			}
 
     		@SuppressWarnings("unchecked")
 			Map<ResourceImpl, org.mpxj.Resource> resourceMap=(Map<ResourceImpl, org.mpxj.Resource>)args[0];
@@ -232,7 +237,8 @@ public class MSPDISerializer {
 		NodeModelUtil.enumerateNonAssignments(project.getTaskOutline()); // to fix bug, I moved this before tasks are saved. 16.2.06 hk
     	taskLinker.setParent(project);
     	taskLinker.setTransformedParent(projectFile);
-		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot});
+		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot,
+			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forStandalone(project) : null});
     	taskLinker.init();
     	taskLinker.addTransformedObjects();
 		taskLinker.addOutline(project.getTaskOutlineRoot());
@@ -352,7 +358,7 @@ public class MSPDISerializer {
 	        
 			MPXConverter.toMPXOptions(project, projectHeader);
 
-			MPXConverter.toMPXProject(project,projectHeader);
+			MPXConverter.toMPXProject(project, projectHeader, nativeMpoSnapshot);
 	        if (job!=null) job.setProgress(0.2f);
 	        
 	        //calendars
