@@ -92,8 +92,8 @@ public class MpxImportState {
 	public static int assignmentBaselineCostType(int slot) {
 		return assignmentBaselineWorkType(slot) + 1;
 	}
-	public record RawMspdiAssignmentWork(Long start, Long finish, Long work, Long actualWork, Long remainingWork,
-		List<RawMspdiWorkInterval> intervals) {
+	public record RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
+		Long remainingWork, List<RawMspdiWorkInterval> intervals) {
 		public RawMspdiAssignmentWork {
 			intervals = List.copyOf(intervals);
 		}

@@ -125,6 +125,7 @@ public class MicrosoftImporter extends FileImporter {
 		if (importer != null) {
 			importer.restoreNativeImplicitActuals();
 			importer.restoreNativeFixedMaterialBounds();
+			importer.restoreNativeStandardAssignmentActuals();
 			importer.restoreLegacyAggregates();
 		}
 	}
