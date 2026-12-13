@@ -736,6 +736,30 @@ public class LocalSession extends AbstractSession{
 		return registerCanonicalProjectPath(identity.path().toString());
 	}
 
+	/**
+	 * Registers a runtime-only ID for a verified local file whose canonical-path ID is
+	 * still carried by a different open document, such as the copy left by Save As.
+	 * The occupying document keeps its ID; this open gets the next ID that is neither
+	 * in use nor registered for another file. Nothing here is written to the file.
+	 */
+	public long registerDistinctProjectFile(OpenProjectFileIdentity identity, java.util.function.LongPredicate inUse) {
+		if (identity == null || inUse == null)
+			return -1L;
+		String canonicalPath = identity.path().toString();
+		long candidate = localProjectId(canonicalPath);
+		synchronized (descriptorFiles) {
+			for (int attempt = 0; attempt < 1_000_000; attempt++) {
+				candidate = candidate == Long.MAX_VALUE ? 1L : candidate + 1L;
+				String registered = descriptorFiles.get(Long.valueOf(candidate));
+				if ((registered == null || registered.equals(canonicalPath)) && !inUse.test(candidate)) {
+					descriptorFiles.put(Long.valueOf(candidate), canonicalPath);
+					return candidate;
+				}
+			}
+		}
+		return -1L;
+	}
+
 	private long registerCanonicalProjectPath(String canonicalPath) {
 		long id = localProjectId(canonicalPath);
 		synchronized (descriptorFiles) {

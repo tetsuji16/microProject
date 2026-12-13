@@ -291,6 +291,17 @@ public class ProjectFactory {
 			recover = true;
 		} else if (opt.getId()>0){
 			Project p = findFromId(opt.getId());
+			if (p != null && !opt.isOpenAs() && verifiedStandaloneFile != null && opt.getFileName() != null
+					&& !matchesOpenFileRequest(p, opt)) {
+				// Save As keeps the original's runtime ID on the copy. A verified file that
+				// no open document owns is a separate document: give this open its own
+				// runtime ID instead of recovering or refusing because of the copy.
+				long distinctId = distinctRuntimeId(verifiedStandaloneFile);
+				if (distinctId > 0L) {
+					opt.setId(distinctId);
+					p = null;
+				}
+			}
 			if (p != null && !opt.isOpenAs()){
 				// A local numeric ID may be reused after Save As or collide with a distinct path.
 				// Reuse the live model only when it is the file actually requested.
@@ -744,6 +755,19 @@ public class ProjectFactory {
 			if (!subproject.isSubprojectOpen() && subproject.getLoadStatus() == SubProj.LoadStatus.NOT_LOADED)
 				return;
 		}
+	}
+
+	private long distinctRuntimeId(OpenProjectFileIdentity identity) {
+		Session session = SessionFactory.getInstance().getLocalSession();
+		if (!(session instanceof LocalSession localSession))
+			return -1L;
+		return localSession.registerDistinctProjectFile(identity, id -> {
+			synchronized (this) {
+				if (loadingProjects.contains(Long.valueOf(id)))
+					return true;
+			}
+			return findFromId(id) != null;
+		});
 	}
 
 	public Project findFromId(long id) {
