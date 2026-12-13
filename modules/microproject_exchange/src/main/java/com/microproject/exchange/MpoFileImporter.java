@@ -542,6 +542,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -1185,8 +1186,11 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] projectFields = MpoProjectFields.capture(project,
 			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
 		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
+		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
+		if (externalDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, externalDates);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
 			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
 					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.

@@ -23,6 +23,18 @@ import tools.jackson.databind.node.ObjectNode;
 public final class MpoExternalPredecessors {
 	private record Reference(String file, int row, long projectId, String path, long uid, String name, int priority) {}
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
+	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
+	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
+
+	/**
+	 * Start and finish of each external predecessor when the document was saved (issue #2374).
+	 * MSPDI carries only the link, so without this a reloaded placeholder starts at the project
+	 * start and recalculation pulls a finish-to-start successor earlier. Keyed by the same
+	 * {@code file\row} reference that the link carries; an absent entry leaves an older file as it was.
+	 */
+	static final String DATES_ENTRY = "microproject/external-predecessor-dates-v1.json";
+	private static final int DATES_VERSION = 1;
+	private static final int MAX_DATES_BYTES = 1024 * 1024;
 
 	private MpoExternalPredecessors() {}
 
@@ -108,8 +120,8 @@ public final class MpoExternalPredecessors {
 				|| task.isIgnoreWarnings() || task.isRecurringTask() || task.getLevelingManualDateState() != null
 				|| !task.getTaskSplitIntervals().isEmpty() || !task.getImportedTaskSplitIntervals().isEmpty()
 				|| task.isDurationPinnedByScheduleEdit() || task.getActualStart() != 0 || task.getPercentComplete() != 0
-				|| task.getActualWork(null) != 0 || task.getConstraintType() != 0 || task.getConstraintDate() != 0
-				|| task.getStart() != task.getEnd()
+				|| task.getActualWork(null) != 0 || !isPinnedSchedule(p, task) && (task.getConstraintType() != 0
+					|| task.getConstraintDate() != 0 || task.getStart() != task.getEnd())
 				|| drawings != null && drawings.getDrawings().stream().anyMatch(d -> d.anchorTaskUniqueId() == task.getUniqueId())
 				|| positions != null && positions.getPositions().containsKey(task.getUniqueId())) return true;
 		// Text styles still pass through the strict missing-identity check in perTaskOptionsJson.
@@ -131,6 +143,85 @@ public final class MpoExternalPredecessors {
 				return true;
 		}
 		return false;
+	}
+
+	private static boolean isPinnedSchedule(Project project, NormalTask task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		long[] dates = state == null ? null : state.pinned.get(task);
+		return dates != null && task.getConstraintType() == 0 && task.getConstraintDate() == 0
+			&& task.getStart() == dates[0] && task.getEnd() == dates[1];
+	}
+
+	private static String referenceKey(String file, long row) {
+		return file + "\\" + row;
+	}
+
+	/** The reference the native writer emits for this predecessor, or null for a task of this document. */
+	private static String referenceOf(Project project, MpoExternalPredecessors state, Task predecessor) {
+		if (state != null) {
+			Reference ref = state.references.get(predecessor);
+			if (ref != null) return referenceKey(ref.file(), ref.row());
+		}
+		if (predecessor.getOwningProject() == project && !predecessor.isExternal()) return null;
+		String file = predecessor.getExternalProjectFile();
+		return referenceKey(file == null || file.isBlank() ? Long.toString(predecessor.getProjectId()) : file,
+			(int) predecessor.getId());
+	}
+
+	/** Null when the document has no link to another document. */
+	static byte[] captureDates(Project project) throws IOException {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		var dates = new java.util.TreeMap<String, long[]>();
+		for (Task task : project.getTaskList()) {
+			if (task.isExternal()) continue;
+			for (Object association : task.getPredecessorList()) {
+				if (!(((com.microproject.model.dependency.Dependency) association).getPredecessor() instanceof Task predecessor))
+					continue;
+				String key = referenceOf(project, state, predecessor);
+				if (key != null) dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
+			}
+		}
+		if (dates.isEmpty()) return null;
+		ObjectNode document = MpoFileImporter.JSON.createObjectNode();
+		document.put("version", DATES_VERSION);
+		var links = document.putArray("links");
+		for (var entry : dates.entrySet()) {
+			ObjectNode link = links.addObject();
+			link.put("reference", entry.getKey());
+			link.put("start", entry.getValue()[0]);
+			link.put("finish", entry.getValue()[1]);
+		}
+		return MpoFileImporter.jsonBytes(document);
+	}
+
+	/** Pins each placeholder read from this document's links to the dates saved with them. */
+	static void restoreDates(Project project, byte[] data) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		if (state == null || data == null || data.length > MAX_DATES_BYTES) return;
+		var dates = new HashMap<String, long[]>();
+		try {
+			var root = MpoFileImporter.readTree(data);
+			if (root == null || !root.isObject() || root.path("version").intValue() != DATES_VERSION
+					|| !root.path("links").isArray()) return;
+			for (var link : root.path("links")) {
+				if (!link.path("reference").isTextual() || !link.path("start").isIntegralNumber()
+						|| !link.path("finish").isIntegralNumber()) return;
+				long start = link.path("start").longValue(), finish = link.path("finish").longValue();
+				if (start <= 0 || finish < start) return;
+				dates.put(link.path("reference").asText(), new long[] { start, finish });
+			}
+		} catch (IOException invalid) {
+			return;
+		}
+		for (var entry : state.references.entrySet()) {
+			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
+			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
+			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
+			// The scheduler does not move an external task: place it where the other document had it.
+			placeholder.getCurrentSchedule().setStart(saved[0]);
+			placeholder.getCurrentSchedule().setEnd(saved[1]);
+			state.pinned.put(placeholder, saved.clone());
+		}
 	}
 
 	static boolean isOrphan(Project project, Task task) {
