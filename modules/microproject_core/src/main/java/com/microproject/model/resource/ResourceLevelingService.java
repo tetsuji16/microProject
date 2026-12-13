@@ -802,8 +802,9 @@ public final class ResourceLevelingService {
 			for (Assignment assignment : assignments) {
 				long remainder = planned.getOrDefault(assignment, Duration.millis(assignment.getLevelingDelay())) - shared;
 				AssignmentChange change = new AssignmentChange(assignment, assignment.getLevelingDelay(), remainder);
-				if (planned.containsKey(assignment)) adjusted.put(assignment, change);
-				else added.add(change);
+				boolean noOp = remainder == Duration.millis(assignment.getLevelingDelay());
+				if (planned.containsKey(assignment)) adjusted.put(assignment, noOp ? null : change);
+				else if (!noOp) added.add(change);
 			}
 			Change existing = taskChanges.get(task);
 			long oldDelay = existing == null ? task.getLevelingDelay() : existing.oldDelay();
@@ -815,7 +816,10 @@ public final class ResourceLevelingService {
 		}
 		if (adjusted.isEmpty()) return assignmentChanges;
 		List<AssignmentChange> result = new ArrayList<>(assignmentChanges.size() + added.size());
-		for (AssignmentChange change : assignmentChanges) result.add(adjusted.getOrDefault(change.assignment(), change));
+		for (AssignmentChange change : assignmentChanges) {
+			if (!adjusted.containsKey(change.assignment())) result.add(change);
+			else if (adjusted.get(change.assignment()) != null) result.add(adjusted.get(change.assignment()));
+		}
 		result.addAll(added);
 		return result;
 	}

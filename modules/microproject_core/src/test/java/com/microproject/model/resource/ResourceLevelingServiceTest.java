@@ -1190,7 +1190,8 @@ class ResourceLevelingServiceTest {
 			fixture.project, List.of(fixture.resource, secondResource), new ResourceLevelingService.Options(
 				ResourceLevelingService.Order.PRIORITY_STANDARD, false, false, Long.MIN_VALUE, Long.MAX_VALUE,
 				false, ResourceLevelingService.Sensitivity.DAY, true, false));
-		assertEquals(2, plan.assignmentChanges().size());
+		// Issue #2352: each one-assignment task carries its shared delay on the task.
+		assertEquals(2, plan.changes().size());
 		var undo = fixture.project.getUndoController();
 		undo.clear();
 		long revision = fixture.project.getMutationState().revision();
@@ -1200,6 +1201,8 @@ class ResourceLevelingServiceTest {
 
 		assertEquals(0L, com.microproject.datatype.Duration.millis(firstAssignment.getLevelingDelay()));
 		assertEquals(0L, com.microproject.datatype.Duration.millis(secondAssignment.getLevelingDelay()));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(first.getLevelingDelay()));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(second.getLevelingDelay()));
 		assertEquals(revision, fixture.project.getMutationState().revision(), "a failed apply must not publish a revision");
 		assertFalse(undo.canUndo(), "a rolled-back multi-assignment apply must not leave an Undo edit");
 	}
