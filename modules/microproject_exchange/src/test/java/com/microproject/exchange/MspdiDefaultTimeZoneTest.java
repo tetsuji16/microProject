@@ -29,17 +29,24 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
 
+import com.microproject.configuration.FieldDictionary;
 import com.microproject.exchange.mpx.MspImporter;
 import com.microproject.exchange.mpx.converter.MpxAssignmentConverter;
 import com.microproject.exchange.mpx.converter.MpxImportState;
 import com.microproject.exchange.serialize.MPXConverter;
+import com.microproject.field.CustomFields;
+import com.microproject.field.FieldContext;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.schedule.ConstraintType;
+import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.DateTime;
 
 /**
- * MSPDI default times (#989) and assignment baseline dates (#2106) are floating values.
+ * MSPDI default times (#989), assignment baseline dates (#2106) and custom dates (#2384) are floating values.
  * Each zone runs in its own JVM: MPXJ caches per-thread calendars, so the
  * default zone cannot be switched reliably inside one process.
  */
@@ -48,10 +55,12 @@ class MspdiDefaultTimeZoneTest {
 	@ValueSource(strings = {"UTC", "Asia/Tokyo", "America/Los_Angeles", "Asia/Kolkata"})
 	void defaultTimesSurviveRoundTripInEveryHostZone(String zone, @TempDir Path tempDir) throws Exception {
 		Path log = tempDir.resolve("worker.log");
+		boolean japanese = zone.equals("Asia/Tokyo");
 		Process worker = new ProcessBuilder(List.of(
 				Path.of(System.getProperty("java.home"), "bin", "java").toString(),
 				"-Duser.timezone=" + zone, "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
-				"-cp", System.getProperty("java.class.path"), MspdiDefaultTimeZoneTest.class.getName()))
+				"-Duser.language=" + (japanese ? "ja" : "en"), "-Duser.country=" + (japanese ? "JP" : "US"),
+				"-cp", System.getProperty("java.class.path"), MspdiDefaultTimeZoneTest.class.getName(), tempDir.toString()))
 			.redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		assertTrue(worker.waitFor(120, TimeUnit.SECONDS), "worker timed out in " + zone);
 		assertEquals(0, worker.exitValue(), () -> zone + ": " + readLog(log));
@@ -62,6 +71,8 @@ class MspdiDefaultTimeZoneTest {
 		try {
 			verifyInCurrentZone();
 			verifyAssignmentBaselinesInCurrentZone();
+			verifyCustomDates(Path.of(args[0], "date-only.mpo"), true);
+			verifyCustomDates(Path.of(args[0], "date-time.mpo"), false);
 			System.exit(0);
 		} catch (Throwable failure) {
 			failure.printStackTrace();
@@ -243,6 +254,114 @@ class MspdiDefaultTimeZoneTest {
 			actual.put(uid, slots);
 		}
 		assertEquals(expected, actual, route);
+	}
+
+	private static void verifyCustomDates(Path file, boolean dateOnly) throws Exception {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("local", undo), undo);
+		project.initialize(false, false);
+		Project.activateCalendarOption(project);
+		project.setName("Custom dates");
+		long start = epochMilli(LocalDateTime.parse("2030-06-03T08:00:00"));
+		project.setStart(start);
+		project.setStartConstraint(start);
+		project.setWorkCalendar(CalendarService.getInstance().getStandardInstance().copyForBaselineSnapshot());
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setUniqueId(91);
+		task.setName("Task");
+		task.setDuration(TimeUnit.HOURS.toMillis(1));
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, start);
+		task.getCurrentSchedule().setStart(start);
+		var resource = project.getResourcePool().createScriptedResource();
+		resource.setName("Resource");
+		project.recalculate();
+
+		String midnight = "2030-06-03T00:00:00";
+		var dates = List.of(midnight, midnight, midnight);
+		// The model accepts floating times in a US spring gap and fall overlap.
+		var taskDates = dateOnly ? dates : List.of("2030-06-03T17:00:00", "2026-03-08T02:30:00", "2030-06-03T23:59:00");
+		var resourceDates = dateOnly ? dates : List.of("2030-06-03T00:01:00", "2026-11-01T01:30:00", "2030-06-04T00:00:00");
+		setCustomDates(task, taskDates, dateOnly);
+		setCustomDates(resource, resourceDates, dateOnly);
+		assertCustomDates(project, taskDates, resourceDates, start, "before save");
+		String xml = mspdi(project);
+		assertCustomXml(xml, taskDates, resourceDates, "MSPDI");
+		assertCustomDates(importMspdi(xml), taskDates, resourceDates, start, "MSPDI reopen");
+
+		for (int generation = 1; generation <= 2; generation++) {
+			Project.activateCalendarOption(project);
+			var writer = new MpoFileImporter();
+			writer.setFileName(file.toString());
+			writer.setProject(project);
+			writer.exportFile();
+			String route = "MPO " + file.getFileName() + " generation " + generation;
+			assertCustomXml(contentXml(Files.readAllBytes(file)), taskDates, resourceDates, route);
+			var reader = new MpoFileImporter();
+			reader.setFileName(file.toString());
+			reader.importFile();
+			project = reader.getProject();
+			assertCustomDates(project, taskDates, resourceDates, start, route);
+		}
+	}
+
+	private static void setCustomDates(CustomFields owner, List<String> values, boolean dateOnly) throws Exception {
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		var ids = List.of("Field.customDate1", "Field.customStart1", "Field.customFinish1");
+		for (int i = 0; i < ids.size(); i++) {
+			var field = FieldDictionary.getInstance().getFieldFromId(ids.get(i));
+			var input = new java.util.Date(epochMilli(LocalDateTime.parse(values.get(i))));
+			if (dateOnly) field.setText(owner, field.getFormat(owner).format(input), context);
+			else field.setValue(owner, MspdiDefaultTimeZoneTest.class, input, context);
+		}
+		owner.setCustomText(0, "control");
+		owner.setCustomNumber(0, 2.75);
+	}
+
+	private static void assertCustomDates(Project project, List<String> taskDates, List<String> resourceDates,
+		long start, String route) {
+		Project.activateCalendarOption(project);
+		project.recalculate();
+		var task = (NormalTask) project.findByUniqueId(91);
+		assertEquals(start, task.getStart(), route + " task start");
+		assertEquals(start + TimeUnit.HOURS.toMillis(1), task.getEnd(), route + " task finish");
+		assertCustomFields(task, taskDates, route + " task");
+		assertCustomFields(ResourcePool.findResourceByName("Resource", project.getResourcePool()),
+			resourceDates, route + " resource");
+	}
+
+	private static void assertCustomFields(CustomFields owner, List<String> expected, String route) {
+		assertEquals(expected.stream().map(LocalDateTime::parse).map(MspdiDefaultTimeZoneTest::epochMilli).toList(),
+			List.of(owner.getCustomDate(0), owner.getCustomStart(0), owner.getCustomFinish(0)), route);
+		assertEquals(List.of(0L, 0L, 0L),
+			List.of(owner.getCustomDate(1), owner.getCustomStart(1), owner.getCustomFinish(1)), route);
+		assertEquals("control", owner.getCustomText(0), route);
+		assertEquals(2.75, owner.getCustomNumber(0), route);
+	}
+
+	private static void assertCustomXml(String xml, List<String> task, List<String> resource, String route) throws Exception {
+		Element root = MspdiProjectBoundary.parseSecureDocument(xml.getBytes(StandardCharsets.UTF_8)).getDocumentElement();
+		// MSPDI Date1 / Start1 / Finish1 have distinct field IDs for each owner type.
+		assertCustomXml(root, "Task", List.of("188743945", "188743732", "188743733"), task, route);
+		assertCustomXml(root, "Resource", List.of("205521069", "205520998", "205521003"), resource, route);
+	}
+
+	private static void assertCustomXml(Element root, String kind, List<String> ids, List<String> expected, String route) {
+		String ns = root.getNamespaceURI();
+		Map<String, String> actual = new HashMap<>();
+		var nodes = root.getElementsByTagNameNS(ns, kind);
+		for (int i = 0; i < nodes.getLength(); i++) {
+			Element owner = (Element) nodes.item(i);
+			if (!kind.equals(MspdiProjectBoundary.childText(owner, "Name", ns))) continue;
+			var fields = owner.getElementsByTagNameNS(ns, "ExtendedAttribute");
+			for (int j = 0; j < fields.getLength(); j++) {
+				Element field = (Element) fields.item(j);
+				String id = MspdiProjectBoundary.childText(field, "FieldID", ns);
+				assertTrue(!actual.containsKey(id), route + " duplicate " + id);
+				actual.put(id, MspdiProjectBoundary.childText(field, "Value", ns));
+			}
+		}
+		assertEquals(expected, ids.stream().map(actual::get).toList(), route + " " + kind);
 	}
 
 	private static void assertDefaultTimes(String xml, String route) {
