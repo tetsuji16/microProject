@@ -166,6 +166,54 @@ class MpoFileImporterTest {
 		assertUntouchedOnRefusal(b, file);
 	}
 
+	/** Issue #2374: a reloaded FS link to an unopened document keeps the successor where the link put it. */
+	@Test
+	void externalFinishToStartLinkKeepsItsSuccessorThroughReloadAndRecalculate(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long projectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(projectStart);
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 3_600_000L, this);
+		b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertTrue(targetStart > foreignFinish, "the link must place the target after the foreign finish");
+		Path file = dir.resolve("B.mpo");
+		for (int pass = 0; pass < 2; pass++) {
+			saveExternalModel(b, file);
+			b = load(file.toFile());
+			b.setMaster(true);
+			Task reloaded = findByName(b, "Target");
+			Task placeholder = b.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+			String evidence = "pass " + pass + ": placeholder " + java.time.Instant.ofEpochMilli(placeholder.getStart())
+				+ ".." + java.time.Instant.ofEpochMilli(placeholder.getEnd()) + ", target "
+				+ java.time.Instant.ofEpochMilli(reloaded.getStart()) + ".." + java.time.Instant.ofEpochMilli(reloaded.getEnd());
+			assertEquals(targetStart, reloaded.getStart(), "reload keeps the saved schedule; " + evidence);
+			b.recalculate();
+			evidence += " -> after recalculate target " + java.time.Instant.ofEpochMilli(reloaded.getStart());
+			assertEquals(foreignStart, placeholder.getStart(), evidence);
+			assertEquals(foreignFinish, placeholder.getEnd(), evidence);
+			assertEquals(targetStart, reloaded.getStart(), "recalculation may not move the FS successor earlier; " + evidence);
+			assertEquals(targetFinish, reloaded.getEnd(), evidence);
+		}
+	}
+
 	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
 		var dir = file.getParent();
 		byte[] before = Files.readAllBytes(file);
