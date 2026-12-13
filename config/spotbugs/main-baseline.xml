@@ -21131,4 +21131,21 @@ public void foo() {
     </SourceLine>
     <Property name="edu.umd.cs.findbugs.props.GeneralWarningProperty.IN_UNCALLABLE_METHOD" value="true" />
   </BugInstance>
+  <BugInstance type="FE_FLOATING_POINT_EQUALITY" priority="1" rank="15" abbrev="FE" category="STYLE" instanceHash="24fdf23fd090e589184062d001d3c163" instanceOccurrenceNum="0" instanceOccurrenceMax="0">
+    <ShortMessage>Test for floating point equality</ShortMessage>
+    <LongMessage>Test for floating point equality in com.microproject.model.assignment.AssignmentService.canTransferRecordedWork(NormalTask, Assignment, Assignment)</LongMessage>
+    <Class classname="com.microproject.model.assignment.AssignmentService" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentService" start="69" end="1403" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java">
+        <Message>At AssignmentService.java:[lines 69-1403]</Message>
+      </SourceLine>
+      <Message>In class com.microproject.model.assignment.AssignmentService</Message>
+    </Class>
+    <Method classname="com.microproject.model.assignment.AssignmentService" name="canTransferRecordedWork" signature="(Lcom/microproject/model/task/NormalTask;Lcom/microproject/model/assignment/Assignment;Lcom/microproject/model/assignment/Assignment;)Z" isStatic="true" primary="true">
+      <SourceLine classname="com.microproject.model.assignment.AssignmentService" start="948" end="990" startBytecode="0" endBytecode="1011" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java"/>
+      <Message>In method com.microproject.model.assignment.AssignmentService.canTransferRecordedWork(NormalTask, Assignment, Assignment)</Message>
+    </Method>
+    <SourceLine classname="com.microproject.model.assignment.AssignmentService" primary="true" start="960" end="960" startBytecode="227" endBytecode="227" sourcefile="AssignmentService.java" sourcepath="com/microproject/model/assignment/AssignmentService.java" relSourcepath="java/com/microproject/model/assignment/AssignmentService.java">
+      <Message>At AssignmentService.java:[line 960]</Message>
+    </SourceLine>
+  </BugInstance>
   </BugCollection>
