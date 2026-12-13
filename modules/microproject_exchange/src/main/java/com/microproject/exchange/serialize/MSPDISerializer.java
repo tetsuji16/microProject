@@ -469,6 +469,13 @@ public class MSPDISerializer {
 			return false;
 		}
 		File file = new File(fileName).getAbsoluteFile();
+		try {
+			validateMspdiDependencyLags(project);
+		} catch (IOException unsupported) {
+			logger.log(Level.WARNING, "MSPDI export cannot preserve a dependency lag", unsupported);
+			Alert.error(Messages.getString("Message.unsupportedFractionalDependencyLag"));
+			return false;
+		}
 		Path target = file.toPath();
 		Path parent = target.getParent();
 		if (parent == null) {
@@ -539,6 +546,7 @@ public class MSPDISerializer {
 	}
 
 	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
+		if (standaloneMspdi) validateMspdiDependencyLags(project);
 		ProjectFile data = serializeProject(project, false, !standaloneMspdi);
 		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		if (standaloneMspdi)
@@ -555,6 +563,24 @@ public class MSPDISerializer {
 			exactMarkedMilestoneWork());
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
+	}
+
+	static void validateMspdiDependencyLags(Project project) throws IOException {
+		for (Task task : project.getTaskList()) {
+			if (!(task instanceof NormalTask)) continue;
+			for (Object value : task.getPredecessorList()) {
+				if (!(value instanceof Dependency dependency)) continue;
+				long lag = dependency.getLag();
+				if (!com.microproject.datatype.Duration.isPercent(lag)) continue;
+				org.mpxj.Duration projected = MPXConverter.toMPXDependencyLag(lag);
+				if (projected.getUnits() == org.mpxj.TimeUnit.PERCENT
+						|| projected.getUnits() == org.mpxj.TimeUnit.ELAPSED_PERCENT) {
+					double percent = projected.getDuration();
+					if (percent != Math.rint(percent))
+						throw new IOException("MS Project XML cannot preserve fractional percentage dependency lag: " + percent);
+				}
+			}
+		}
 	}
 
 	/**
