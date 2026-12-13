@@ -232,7 +232,7 @@ class AssignmentWorkPrecisionRoundTripTest {
 	// #2406: a fractional rate with a standard contour must not lose work on every native open.
 	@ParameterizedTest
 	@CsvSource({ "33,BACK_LOADED,0", "50,BACK_LOADED,8", "37,BACK_LOADED,0", "33,BELL,0", "50,BACK_LOADED,0",
-		"100,BACK_LOADED,0", "33,FLAT,0", "33,FLAT,8" })
+		"100,BACK_LOADED,0", "33,FLAT,0", "33,FLAT,8", "33,BACK_LOADED,8", "33,BELL,8", "37,BACK_LOADED,8" })
 	void fractionalRateWithAStandardContourKeepsWorkAcrossNativeOpens(int percent, ContourTypes.Kind contour, int actualHours,
 			@TempDir Path directory) throws Exception {
 		long hour = 3_600_000L;
