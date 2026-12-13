@@ -52,6 +52,7 @@ import com.microproject.datatype.ImageLink;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.document.Document;
 import com.microproject.field.CustomFieldsImpl;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.schedule.IntervalConsumer;
@@ -854,7 +855,18 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setPriority(int priority) {
-		this.priority = HasPriority.clampPriority(priority);
+		int next = HasPriority.clampPriority(priority);
+		ProjectMutationState.coordinated(() -> {
+			if (this.priority != next) priorityRevision++;
+			this.priority = next;
+		});
+	}
+
+	private transient long priorityRevision;
+
+	/** Changes, including a change and reversal inside a single serialization pass. */
+	public long priorityRevision() {
+		return priorityRevision;
 	}
 
 	public Assignment findAssignment(Resource resource) {
