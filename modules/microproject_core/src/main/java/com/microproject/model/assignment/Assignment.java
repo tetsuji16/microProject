@@ -583,14 +583,38 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		// A custom plan is provisionally flat until its intervals are installed.
 		if (!customWorkContour && !isDefault() && getTaskSchedulingType() == SchedulingType.Kind.FIXED_WORK.code()
 				&& getUnits() > 0D && Double.isFinite(getUnits()) && isOrdinaryStandardWork()) {
-			if (getWork(null) == workMillis) return;
+			// MSPDI stores Work and the bounds in whole seconds. A fractional rate can leave the
+			// rebuilt span a fraction of a second away from the stored Work; that span is the source.
+			long current = getWork(null);
+			if (current == workMillis || workMillis % 1000L == 0L && Math.abs(current - workMillis) < 1000L) return;
 			// Only flat allocations can be resized here from their rate alone.
 			if (getWorkContourTypeKind() == ContourTypes.Kind.FLAT) {
 				setPlannedWorkForResourceHandover(workMillis);
 				return;
 			}
+			if (workMillis % 1000L == 0L && restoreSecondRoundedStandardSpan(workMillis)) return;
 		}
 		timeFacade.setWorkMillis(workMillis, null);
+	}
+
+	/**
+	 * A shaped standard contour spreads Work over calendar buckets, so a span that MSPDI
+	 * rounded to whole seconds can integrate to a visibly different Work. The saved span
+	 * was within a second of the stored bounds: find that span again instead of
+	 * reinterpreting Work as a duration. Leaves the bounds unchanged when none matches.
+	 */
+	private boolean restoreSecondRoundedStandardSpan(long workMillis) {
+		long remainingDuration = getDurationMillis() - getActualDuration();
+		if (remainingDuration <= 0L) return false;
+		for (long offset = 0L; offset <= 1000L; offset++) {
+			for (long candidate : new long[] { remainingDuration - offset, remainingDuration + offset }) {
+				if (candidate <= 0L || offset == 0L && candidate != remainingDuration - offset) continue;
+				adjustRemainingDuration(candidate, false);
+				if (Math.abs(getWork(null) - workMillis) < 1000L) return true;
+			}
+		}
+		adjustRemainingDuration(remainingDuration, false);
+		return false;
 	}
 
 	/** Sizes the new allocation's working span without a legacy task-type rule or UI hour conversion. */
