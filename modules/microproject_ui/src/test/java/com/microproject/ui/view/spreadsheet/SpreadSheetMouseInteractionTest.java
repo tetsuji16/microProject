@@ -259,6 +259,54 @@ class SpreadSheetMouseInteractionTest {
 		});
 	}
 
+	/** Issue #2411: a finished header drag reaches the document layout once, so a pending save sees it. */
+	@Test
+	void draggingAHeaderBoundaryUpdatesTheDocumentLayoutOnceOnRelease() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			Project project = fixture.project();
+			sheet.setSize(1200, 400);
+			sheet.getTableHeader().setSize(1200, 24);
+			sheet.doLayout();
+			int column = findNameColumn(sheet);
+			var tableColumn = sheet.getColumnModel().getColumn(column);
+			tableColumn.setPreferredWidth(310);
+			tableColumn.setWidth(310);
+			project.setFieldArray(sheet.getFieldArrayWithWidths(null).clone());
+			project.setDirty(false);
+			project.setGroupDirty(false);
+			var saved = project.getFieldArray();
+			int savedWidth = saved.getWidth(column + 1);
+			assertEquals(310, savedWidth);
+			Rectangle bounds = sheet.getTableHeader().getHeaderRect(column);
+			int boundary = bounds.x + bounds.width - 1;
+			var header = sheet.getTableHeader();
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_PRESSED, boundary));
+			tableColumn.setWidth(343); // what the header UI does while the boundary moves
+			assertSame(saved, project.getFieldArray(), "the document changes once, at the end of the gesture");
+			assertFalse(project.needsSaving());
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_RELEASED, boundary + 33));
+			assertEquals(343, project.getFieldArray().getWidth(column + 1));
+			assertTrue(project.needsSaving());
+			var published = project.getFieldArray();
+			// A click that does not change a width publishes nothing.
+			project.setDirty(false);
+			project.setGroupDirty(false);
+			Rectangle moved = sheet.getTableHeader().getHeaderRect(column);
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_PRESSED, moved.x + moved.width - 1));
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_RELEASED, moved.x + moved.width - 1));
+			assertSame(published, project.getFieldArray());
+			assertFalse(project.needsSaving());
+		});
+	}
+
+	private MouseEvent headerMouse(SpreadSheet sheet, int id, int x) {
+		return new MouseEvent(sheet.getTableHeader(), id, System.currentTimeMillis(),
+			id == MouseEvent.MOUSE_RELEASED ? 0 : MouseEvent.BUTTON1_DOWN_MASK,
+			x, Math.max(1, sheet.getTableHeader().getHeaderRect(0).height / 2), 1, false, MouseEvent.BUTTON1);
+	}
+
 	@Test
 	void doubleClickingAHeaderBoundaryFitsTheColumnToItsContent() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
