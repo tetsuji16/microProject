@@ -147,7 +147,7 @@ public class MpoFileImporter extends FileImporter {
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
-		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY, MpoProjectNotes.ENTRY);
+		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY, MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	static final String TASK_SCHEDULES_ENTRY = "microproject/task-schedules.json";
 	/** Detached saved-baseline assignment profiles not representable in MSPDI assignments. */
@@ -537,6 +537,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			String taskIdentities, MicrosoftImporter delegate) throws IOException {
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
+		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -1165,8 +1166,12 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] reportPresets = MpoReportPresets.capture(project,
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
+		byte[] projectFields = MpoProjectFields.capture(project,
+			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
+		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
-			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoAggregateAssignments.ENTRY.equals(extension.getKey())
+			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
@@ -1503,6 +1508,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				// The destination retains its own report presets. The conflict
 				// copy must describe the captured local project, not revive the remote slot.
 				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+					|| MpoProjectFields.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 			}
