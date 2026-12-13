@@ -800,13 +800,24 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 * from now on, even if the move later throws with an uncertain result.
 	 */
 	private void reserveReplacement(MpoCapture captured) throws IOException {
-		boolean ready = ProjectMutationState.coordinated(() -> {
-			if (!captured.header().matches(project) || !captured.taskValues().matches(project, false)) return false;
-			ticket = new Object();
-			project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
-			return true;
-		});
-		if (!ready) throw new IOException("Project header or task values changed while staging the MPO file");
+		boolean ready;
+		try {
+			ready = ProjectMutationState.coordinated(() -> {
+				boolean sameLayout;
+				try {
+					sameLayout = layoutMatches(captured.entries().get(LAYOUT_ENTRY));
+				} catch (IOException failure) {
+					throw new UncheckedIOException(failure);
+				}
+				if (!captured.header().matches(project) || !captured.taskValues().matches(project, false) || !sameLayout) return false;
+				ticket = new Object();
+				project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
+				return true;
+			});
+		} catch (UncheckedIOException failure) {
+			throw failure.getCause();
+		}
+		if (!ready) throw new IOException("Project values changed while staging the MPO file");
 	}
 
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
