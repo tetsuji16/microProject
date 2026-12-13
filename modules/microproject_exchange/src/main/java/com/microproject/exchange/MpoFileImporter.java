@@ -143,6 +143,8 @@ public class MpoFileImporter extends FileImporter {
 	static final String TASK_TEXT_STYLES_ENTRY = "microproject/task-text-styles.json";
 	/** Marked task values are stored here because MSPDI snapshots are recomputed on load. */
 	static final String TASK_MARKED_ENTRY = "microproject/task-marked.json";
+	/** Task expense types and full-precision custom numbers/durations; MSPDI rounds or omits them. */
+	static final String TASK_EXACT_VALUES_ENTRY = "microproject/task-exact-values.json";
 	/** Per-category sheet text styles (Text Styles dialog); not represented by MSPDI. */
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
@@ -548,6 +550,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreTaskTextStyles(project, entries.get(TASK_TEXT_STYLES_ENTRY));
 		if (entries.containsKey(TASK_MARKED_ENTRY))
 			MpoSidecarJson.restoreTaskMarked(project, entries.get(TASK_MARKED_ENTRY));
+		if (entries.containsKey(TASK_EXACT_VALUES_ENTRY))
+			MpoSidecarJson.restoreTaskExactValues(project, entries.get(TASK_EXACT_VALUES_ENTRY));
 		if (entries.containsKey(SHEET_TEXT_STYLES_ENTRY))
 			MpoSidecarJson.restoreSheetTextStyles(project, entries.get(SHEET_TEXT_STYLES_ENTRY));
 		else
@@ -1138,6 +1142,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		entries.put(TASK_TEXT_STYLES_ENTRY, MpoSidecarJson.taskTextStylesJson(project, taskIdentities));
 		byte[] markedTasks = MpoSidecarJson.taskMarkedJson(project, taskIdentities);
 		if (markedTasks != null) entries.put(TASK_MARKED_ENTRY, markedTasks);
+		byte[] exactTaskValues = MpoSidecarJson.taskExactValuesJson(project, taskIdentities);
+		if (exactTaskValues != null) entries.put(TASK_EXACT_VALUES_ENTRY, exactTaskValues);
 		byte[] sheetTextStyles = MpoSidecarJson.sheetTextStylesJson(project);
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
 		byte[] sheetColumnWraps = MpoSidecarJson.sheetColumnWrapsJson(project);
@@ -1178,7 +1184,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		// Write the live note after all passive bytes so a prior value cannot revive a clear.

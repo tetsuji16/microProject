@@ -23,6 +23,8 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.model.task.TaskSplitIntervalSet;
 import com.microproject.model.task.Task;
+import com.microproject.model.costing.ExpenseType;
+import com.microproject.field.CustomFieldsImpl;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.AssignmentLevelingSplitState;
@@ -328,6 +330,123 @@ final class MpoSidecarJson {
 		if (!hasMarkedTask) return null;
 		return perTaskOptionsJson(project, taskIdentities, "marked task", "marked tasks", task -> !task.isMarked(),
 			(task, node) -> node.put("marked", true));
+	}
+
+	/** MSPDI rounds custom numbers to two decimals and custom durations to whole seconds. */
+	private static final double NUMBER_PROJECTION_TOLERANCE = 0.005D;
+	private static final long DURATION_PROJECTION_TOLERANCE = 500L;
+
+	/**
+	 * Exact task values that MSPDI cannot carry (issue #2388): the task's own
+	 * expense type (NONE means inherited) and the full-precision custom numbers
+	 * and durations.  Only non-default values are listed.
+	 */
+	static byte[] taskExactValuesJson(Project project, String taskIdentities) throws IOException {
+		boolean any = false;
+		for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext() && !any;)
+			any = !isDefaultExactValues((Task) iterator.next());
+		if (!any) return null;
+		return perTaskOptionsJson(project, taskIdentities, "exact task values", "exact task values",
+			MpoSidecarJson::isDefaultExactValues, (task, node) -> {
+				ExpenseType.Kind expense = task.getExpenseKind();
+				if (expense != ExpenseType.Kind.NONE) node.put("expenseType", expense.code());
+				ObjectNode numbers = null;
+				for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) {
+					double value = task.getCustomNumber(i);
+					if (value == 0.0D || !Double.isFinite(value)) continue;
+					if (numbers == null) numbers = node.putObject("numbers");
+					numbers.put(Integer.toString(i), value);
+				}
+				ObjectNode durations = null;
+				for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) {
+					long value = task.getCustomDuration(i);
+					if (value == 0L) continue;
+					if (durations == null) durations = node.putObject("durations");
+					durations.put(Integer.toString(i), value);
+				}
+			});
+	}
+
+	private static boolean isDefaultExactValues(Task task) {
+		if (task.getExpenseKind() != ExpenseType.Kind.NONE) return false;
+		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) if (task.getCustomNumber(i) != 0.0D) return false;
+		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) if (task.getCustomDuration(i) != 0L) return false;
+		return true;
+	}
+
+	/**
+	 * Applies the exact values over the MSPDI snapshot.  A custom value is
+	 * replaced only while content.xml still holds its rounded form, so an edit
+	 * written by a program that kept this entry without reading it wins.
+	 */
+	static void restoreTaskExactValues(Project project, byte[] bytes) throws IOException {
+		Project.DirtyState dirtyState = project.captureDirtyState();
+		try {
+			restorePerTaskOptions(project, bytes, "Invalid MPO exact task values", "MPO contains too many exact task values",
+				"Duplicate MPO exact task value identity", "MPO exact task values reference an unknown task", node -> {
+					JsonNode expense = node.get("expenseType");
+					ExpenseType.Kind expenseKind;
+					try {
+						expenseKind = expense == null ? ExpenseType.Kind.NONE : ExpenseType.Kind.fromCode(
+							expense.isInt() ? expense.intValue() : Integer.MIN_VALUE);
+					} catch (IllegalArgumentException invalid) {
+						throw new IOException("Invalid MPO task expense type", invalid);
+					}
+					double[] numbers = new double[CustomFieldsImpl.NUM_NUMBER];
+					boolean[] hasNumber = new boolean[CustomFieldsImpl.NUM_NUMBER];
+					long[] durations = new long[CustomFieldsImpl.NUM_DURATION];
+					boolean[] hasDuration = new boolean[CustomFieldsImpl.NUM_DURATION];
+					readIndexed(node.get("numbers"), CustomFieldsImpl.NUM_NUMBER, (index, value) -> {
+						if (!value.isNumber() || !Double.isFinite(value.doubleValue()))
+							throw new IOException("Invalid MPO custom number");
+						numbers[index] = value.doubleValue();
+						hasNumber[index] = true;
+					});
+					readIndexed(node.get("durations"), CustomFieldsImpl.NUM_DURATION, (index, value) -> {
+						if (!value.isIntegralNumber() || !value.canConvertToLong())
+							throw new IOException("Invalid MPO custom duration");
+						durations[index] = value.longValue();
+						hasDuration[index] = true;
+					});
+					return task -> {
+						boolean wasDirty = task.isDirty();
+						task.setExpenseKind(expenseKind);
+						for (int i = 0; i < numbers.length; i++) {
+							if (hasNumber[i] && Math.abs(task.getCustomNumber(i) - numbers[i])
+									<= NUMBER_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(numbers[i]))) * 8)
+								task.setCustomNumber(i, numbers[i]);
+						}
+						for (int i = 0; i < durations.length; i++) {
+							if (hasDuration[i] && Math.abs(com.microproject.datatype.Duration.millis(task.getCustomDuration(i))
+									- com.microproject.datatype.Duration.millis(durations[i])) <= DURATION_PROJECTION_TOLERANCE)
+								task.setCustomDuration(i, durations[i]);
+						}
+						if (!wasDirty) task.setDirty(false);
+					};
+				});
+		} finally {
+			project.restoreDirtyState(dirtyState);
+		}
+	}
+
+	private interface IndexedValueReader {
+		void read(int index, JsonNode value) throws IOException;
+	}
+
+	private static void readIndexed(JsonNode values, int limit, IndexedValueReader reader) throws IOException {
+		if (values == null) return;
+		if (!values.isObject() || values.size() > limit) throw new IOException("Invalid MPO exact task values");
+		for (java.util.Map.Entry<String, JsonNode> entry : values.properties()) {
+			int index;
+			try {
+				index = Integer.parseInt(entry.getKey());
+			} catch (NumberFormatException invalid) {
+				throw new IOException("Invalid MPO custom field index", invalid);
+			}
+			if (index < 0 || index >= limit || !entry.getKey().equals(Integer.toString(index)))
+				throw new IOException("Invalid MPO custom field index");
+			reader.read(index, entry.getValue());
+		}
 	}
 
 	static void restoreTaskMarked(Project project, byte[] bytes) throws IOException {
