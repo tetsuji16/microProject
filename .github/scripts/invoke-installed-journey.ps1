@@ -8,7 +8,8 @@ param(
   [Parameter(Mandatory)][string] $SavedPath,
   [string] $LegacySourcePath = '',
   [string] $MsiProductVersion = '',
-  [int] $CommandTimeoutSeconds = 60
+  [int] $CommandTimeoutSeconds = 60,
+  [string] $FirstSavedSha256 = ''
 )
 
 Set-StrictMode -Version Latest
@@ -254,23 +255,6 @@ function Invoke-NativeFilePicker {
   $script:steps.Add([ordered]@{ step = "native dialog: $Purpose"; observed = "title '$($picker.Title)', path '$Path'"; passed = $true })
 }
 
-function Read-MpoMeta([string] $Path) {
-  $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
-  try {
-    $names = @($zip.Entries | ForEach-Object { $_.FullName })
-    $entry = $zip.GetEntry('meta.xml')
-    if ($null -eq $entry) { throw "$Path has no meta.xml entry." }
-    $reader = [System.IO.StreamReader]::new($entry.Open(), [System.Text.Encoding]::UTF8)
-    try { $xml = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
-    return [ordered]@{
-      entries = $names
-      formatVersion = $xml.meta.formatVersion
-      generator = $xml.meta.generator
-      applicationVersion = $xml.meta.applicationVersion
-    }
-  } finally { $zip.Dispose() }
-}
-
 function Wait-SavedMpo {
   param([string] $Path, [int] $TimeoutSeconds = 40)
   $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -309,6 +293,7 @@ function Stop-ApplicationWindow {
     try { $null = Send-ProbeCommand @('dump', 'exit-blocked') 15 } catch { }
     throw 'The application did not exit after its main window was closed.'
   }
+  Assert-JourneyNormalExit $requested $closing.ExitCode
   $script:steps.Add([ordered]@{
     step = 'application exit by closing the main window'
     observed = "CloseMainWindow=$requested; PID $ProcessId exited with code $($closing.ExitCode)"
@@ -364,6 +349,12 @@ try {
   if ($ready.zoneId -cne 'Asia/Tokyo') { throw "Installed JVM default zone must be Asia/Tokyo; found '$($ready.zoneId)'." }
   Add-Fact 'target JVM' "PID $ProcessId, zone $($ready.zoneId), Windows zone $((Get-TimeZone).Id), $($process.Path)"
 
+  if ($Phase -eq 'second') {
+    # The first process's successful Save As is the baseline, never what we find at restart.
+    $observed = Get-JourneySavedDigest -Path $SavedPath -FirstSavedSha256 $FirstSavedSha256
+    Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
+  }
+
   if ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
@@ -371,7 +362,6 @@ try {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $LegacySourcePath -Purpose 'Open legacy MPO'
     } else {
-      $savedBefore = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved copy'
     }
@@ -408,7 +398,8 @@ try {
       $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Save As to a different path'
       $meta = Wait-SavedMpo $SavedPath
-      Add-Check 'saved copy MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'saved copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'saved copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       Add-Check 'saved copy writer' 'microProject' $meta.generator
       Add-Check 'saved copy applicationVersion equals the installed MSI product version (legacy original is 0.0.23)' $MsiProductVersion $meta.applicationVersion
       if ($meta.applicationVersion -ceq '0.0.23' -or [string]::IsNullOrWhiteSpace($meta.applicationVersion)) {
@@ -426,9 +417,10 @@ try {
       $ccpm = Send-ProbeCommand @('ccpm') 120
       Test-Ccpm $ccpm 'after reopen,' $LegacyExpected.ccpmTasks $LegacyExpected.ccpmBuffer
       $meta = Read-MpoMeta $SavedPath
-      Add-Check 'reopened saved copy MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'reopened saved copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened saved copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       $savedAfter = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
-      Add-Check 'saved copy SHA-256 after reopen' $savedBefore $savedAfter
+      Add-Check 'saved copy SHA-256 after reopen' $FirstSavedSha256 $savedAfter
       Add-ShaRecord 'after reopen'
     }
   } else {
@@ -468,7 +460,8 @@ try {
       $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Save As new project'
       $meta = Wait-SavedMpo $SavedPath
-      Add-Check 'saved new project MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       Add-Check 'saved new project writer' 'microProject' $meta.generator
       Add-Check 'saved new project applicationVersion equals the installed MSI product version' $MsiProductVersion $meta.applicationVersion
       if ([string]::IsNullOrWhiteSpace($meta.applicationVersion)) { throw 'Saved new project has no applicationVersion.' }
@@ -477,7 +470,6 @@ try {
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
     } else {
-      $savedBefore = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
       $snapshot = Send-ProbeCommand (@('await-rows') + $names) 90
@@ -493,8 +485,9 @@ try {
       $ccpm = Send-ProbeCommand @('ccpm') 120
       Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer
       $meta = Read-MpoMeta $SavedPath
-      Add-Check 'reopened saved new project MPO format version' '1.0' $meta.formatVersion
-      Add-Check 'saved new project SHA-256 after reopen' $savedBefore (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+      Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
+      Add-Check 'saved new project SHA-256 after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
     }
   }
 

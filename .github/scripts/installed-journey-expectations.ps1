@@ -3,6 +3,9 @@
 # They are written here, not read back from the application, so a value that
 # is merely identical before and after saving can never pass on its own.
 
+# Version expected in the newly SAVED copy of either journey, not in its input.
+$ExpectedSavedMpoFormatVersion = '2.0'
+
 $LegacyPredecessor = 'Predecessor — 8h'
 $LegacySuccessor = 'Successor — partial progress'
 $LegacyGanttTask = 'Gantt linked task'
@@ -47,4 +50,43 @@ $NewExpected = [ordered]@{
   buildPredecessorsDisplayed = '1'
   ccpmTasks = '2'
   ccpmBuffer = '2d'
+}
+
+# Only called for newly saved copies (never to impose the current format on a legacy input).
+function Read-MpoMeta([string] $Path) {
+  $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+  try {
+    $docs = @{}
+    foreach ($name in @('meta.xml', 'META-INF/manifest.xml')) {
+      $entries = @($zip.Entries | Where-Object { $_.FullName -ceq $name })
+      if ($entries.Count -ne 1) { throw "Expected exactly one $name entry in $Path." }
+      $reader = [IO.StreamReader]::new($entries[0].Open(), [Text.Encoding]::UTF8)
+      try { $docs[$name] = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    $meta = $docs['meta.xml'].meta
+    return [ordered]@{
+      entries = @($zip.Entries | ForEach-Object { $_.FullName })
+      formatVersion = $meta.formatVersion
+      manifestFormatVersion = $docs['META-INF/manifest.xml'].manifest.formatVersion
+      generator = $meta.generator
+      applicationVersion = $meta.applicationVersion
+    }
+  } finally { $zip.Dispose() }
+}
+
+function Get-JourneySavedDigest([string] $Path, [string] $FirstSavedSha256) {
+  if ($FirstSavedSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
+    throw 'Missing or invalid first-phase savedSha256; cannot confirm saved-copy identity.'
+  }
+  $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+  if ($actual -cne $FirstSavedSha256) {
+    throw "Saved copy differs from the first-phase savedSha256: expected '$FirstSavedSha256', observed '$actual'."
+  }
+  return $actual
+}
+
+function Assert-JourneyNormalExit([bool] $Requested, [int] $ExitCode) {
+  if (-not $Requested -or $ExitCode -ne 0) {
+    throw "Application did not exit normally: CloseMainWindow=$Requested, exitCode=$ExitCode."
+  }
 }

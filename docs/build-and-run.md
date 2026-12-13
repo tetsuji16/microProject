@@ -143,3 +143,25 @@ Reports are generated at:
 ## Notes For Codex
 
 When you are asked to "build and run" or to validate a UI fix, use the installed app layout created by `installDist`. If the user reports that a fix "did not take," check whether the run was done from stale `build/install` output before assuming the source change failed.
+
+### Windows配布候補と同じMSIを検証する（公開操作なし）
+
+既存の `qa/windows-candidate-*` PRのビルドは従来どおり `RebuiltCandidate` であり、コミットやUI JARが一致しても配布予定MSIと同じバイト列の証明ではありません。配布判断には次の `Distribution` モードを使います。使い捨ての **GitHub-hosted Windows x64** ジョブ専用です。手元のWindowsやself-hosted環境では実行せず、環境変数でホスト判定を上書きしないでください。
+
+1. 信頼できる候補作成記録から **候補コミットとMSIの期待SHA-256** を取得します。候補コミットをチェックアウトし、JDK 25（`java`、`javac`、`jar`）を用意します。
+2. 同じ候補のMSI・ポータブルZIP・期待UI JARをランナーのローカルファイルとして用意します。受け取ったMSIをその場でハッシュして期待値にしたり、同じコミットを再ビルドしたMSIを代用したりしないでください。以下の環境変数は信頼済みのジョブで値を設定します。このスクリプトはダウンロード、配布、Release・Pagesの更新を行いません。
+
+```powershell
+# CANDIDATE_SHA: 候補作成記録の40桁Git SHA。このSHAが現在のcheckoutであることも検査する。
+# DISTRIBUTION_MSI_SHA256: 同じ記録から独立に取得した64桁の期待値。
+# DISTRIBUTION_MSI_PATH / CANDIDATE_ZIP_PATH / CANDIDATE_UI_JAR_PATH: 用意した実ファイル。
+$evidence = Join-Path $env:RUNNER_TEMP ('distribution-evidence-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+.\.github\scripts\test-windows-candidate-packages.ps1 `
+  -DistributionMsiPath $env:DISTRIBUTION_MSI_PATH -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
+  -ZipPath $env:CANDIDATE_ZIP_PATH -ExpectedUiJar $env:CANDIDATE_UI_JAR_PATH -EvidenceDirectory $evidence
+```
+
+`msi-identity.json` の `mode=Distribution`・`comparison=matched` は **MSIのバイト一致だけ** を示します。アプリの合格ではありません。現行MPOについては `journey-new-first.json` と `journey-new-second.json` の期待値比較・成功、および `journey-new-restart.json` の終了・別プロセス再起動の証跡を確認します。配布モードで旧MPOは今回のリリース判定対象にせず、`journey-legacy-status.json` に `deferred-not-run`（延期・未実行）を記録します。これを旧形式合格の証拠にはしません。従来の再ビルド検証では旧MPO→新規の両ケースを必ず実行し、一方の失敗でも不合格です。最後にポータブルZIPの起動結果、後片付け、スクリプト全体の終了結果も区別して確認してください。
+
+各ケースで保存直後と再読込後の `meta.xml` と `META-INF/manifest.xml` の両方を固定の現行形式（2.0）と照合します。再起動後は新たな基準を採らず、最初の保存で記録したSHA-256と、開く前・後のファイルを比較します。
