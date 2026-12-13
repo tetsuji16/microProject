@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.model.resource;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -637,9 +638,9 @@ class ResourceLevelingServiceTest {
 	}
 
 	@Test
-	void singleAssignmentTaskDelayLivesOnItsAssignmentAndMovesTheAssignmentStart() {
-		// Document-derived decision (Microsoft Project "Level Assignments"): with the option on, the delay is
-		// stored per assignment even for a one-assignment task; the assignment's start follows it.
+	void singleAssignmentTaskDelayMovesTheTaskWithItsAssignment() {
+		// Issue #2352: assignment starts are derived from the task start, so the delay shared by every
+		// assignment is stored on the task. The task then starts with its only assignment and keeps its duration.
 		Fixture fixture = fixture();
 		NormalTask anchor = task(fixture.project, "Anchor", 1L);
 		NormalTask target = task(fixture.project, "Target", 1L);
@@ -647,15 +648,111 @@ class ResourceLevelingServiceTest {
 		AssignmentService.getInstance().newAssignment(anchor, fixture.resource, 1D, 0L, this);
 		Assignment assignment = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
 		long assignmentStart = assignment.getStart();
+		long duration = target.getDuration();
 		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
 			List.of(fixture.resource), ResourceLevelingService.Options.defaults());
-		assertTrue(plan.changes().isEmpty(), "no task-level delay is planned when assignments are leveled");
-		assertEquals(1, plan.assignmentChanges().size());
-		assertTrue(plan.hasChanges(), "an assignment-only plan must report changes");
+		assertEquals(1, plan.changes().size(), "the shared assignment delay is planned on the task");
+		assertTrue(plan.hasChanges());
 		plan.apply();
-		assertEquals(0L, target.getLevelingDelay());
-		assertTrue(com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L);
+		assertTrue(com.microproject.datatype.Duration.millis(target.getLevelingDelay()) > 0L);
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()));
 		assertTrue(assignment.getStart() > assignmentStart, "the leveled assignment must start later");
+		assertTaskMatchesAssignments(target);
+		assertEquals(duration, target.getDuration(), "a one-assignment task keeps its duration");
+	}
+
+	@Test
+	void assignmentLevelingKeepsTaskDatesConsistentAndClearRestoresThem() throws Exception {
+		// Issue #2352 example: Design 5d -> Build 4d and Testing 3d on the same resource -> Release.
+		Fixture fixture = fixture();
+		NormalTask design = task(fixture.project, "Design", 5L);
+		NormalTask build = task(fixture.project, "Build", 4L);
+		NormalTask testing = task(fixture.project, "Testing", 3L);
+		NormalTask release = task(fixture.project, "Release", 1L);
+		DependencyService.getInstance().newDependency(design, build, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(design, testing, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(build, release, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(testing, release, DependencyType.FS, 0L, this);
+		AssignmentService.getInstance().newAssignment(build, fixture.resource, 1D, 0L, this);
+		Assignment testingAssignment = AssignmentService.getInstance().newAssignment(testing, fixture.resource, 1D, 0L, this);
+		long[] before = dates(build, testing, release);
+
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+			List.of(fixture.resource), ResourceLevelingService.Options.defaults());
+		plan.apply();
+
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		assertEquals(testing.getEffectiveWorkCalendar().add(build.getEnd(), 0L, false), testing.getStart(),
+			"Testing starts when Build releases the resource");
+		assertEquals(testingAssignment.getStart(), testing.getStart());
+		assertEquals(3L * day, testing.getDuration(), "Testing keeps its 3-day duration");
+		assertTaskMatchesAssignments(build);
+		assertTaskMatchesAssignments(testing);
+		assertTrue(release.getStart() >= testing.getEnd(), "the successor follows the leveled finish");
+
+		new ResourceLevelingService().clear(fixture.project);
+		assertArrayEquals(before, dates(build, testing, release), "clear restores start, finish and duration");
+		assertEquals(0L, com.microproject.datatype.Duration.millis(testing.getLevelingDelay()));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(testingAssignment.getLevelingDelay()));
+	}
+
+	@Test
+	void multiAssignmentTaskStartsWithItsEarliestLeveledAssignment() {
+		Fixture fixture = fixture();
+		ResourceImpl second = fixture.project.getResourcePool().newResourceInstance();
+		second.setName("Engineer2");
+		NormalTask blockerOne = task(fixture.project, "Blocker1", 1L);
+		NormalTask blockerTwo = task(fixture.project, "Blocker2", 2L);
+		NormalTask target = task(fixture.project, "Target", 3L);
+		blockerOne.setPriority(900);
+		blockerTwo.setPriority(900);
+		AssignmentService.getInstance().newAssignment(blockerOne, fixture.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(blockerTwo, second, 1D, 0L, this);
+		Assignment first = AssignmentService.getInstance().newAssignment(target, fixture.resource, 1D, 0L, this);
+		Assignment later = AssignmentService.getInstance().newAssignment(target, second, 1D, 0L, this);
+		long[] before = dates(target);
+
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
+			List.of(fixture.resource, second), ResourceLevelingService.Options.defaults());
+		plan.apply();
+
+		assertTrue(first.getStart() < later.getStart(), "the two assignments are delayed by different amounts");
+		assertTrue(com.microproject.datatype.Duration.millis(later.getLevelingDelay()) > 0L,
+			"the assignment-specific remainder stays on the assignment");
+		assertTaskMatchesAssignments(target);
+
+		plan.revert();
+		assertArrayEquals(before, dates(target), "undo restores the task dates");
+		new ResourceLevelingService().preview(fixture.project, List.of(fixture.resource, second),
+			ResourceLevelingService.Options.defaults()).apply();
+		assertTaskMatchesAssignments(target);
+		new ResourceLevelingService().clear(fixture.project);
+		assertArrayEquals(before, dates(target), "clear restores the task dates");
+	}
+
+	private static void assertTaskMatchesAssignments(NormalTask task) {
+		long start = Long.MAX_VALUE;
+		long end = Long.MIN_VALUE;
+		for (Object value : task.getAssignments()) {
+			Assignment assignment = (Assignment) value;
+			start = Math.min(start, assignment.getStart());
+			end = Math.max(end, assignment.getEnd());
+		}
+		assertEquals(start, task.getStart(), task.getName() + " starts with its earliest assignment");
+		assertEquals(end, task.getEnd(), task.getName() + " finishes with its latest assignment");
+		assertEquals(task.getEffectiveWorkCalendar().compare(task.getEnd(), task.getStart(), false),
+			com.microproject.datatype.Duration.millis(task.getDuration()),
+			task.getName() + " duration is the working time from start to finish");
+	}
+
+	private static long[] dates(NormalTask... tasks) {
+		long[] result = new long[tasks.length * 3];
+		for (int index = 0; index < tasks.length; index++) {
+			result[index * 3] = tasks[index].getStart();
+			result[index * 3 + 1] = tasks[index].getEnd();
+			result[index * 3 + 2] = com.microproject.datatype.Duration.millis(tasks[index].getDuration());
+		}
+		return result;
 	}
 
 	@Test
@@ -1093,7 +1190,8 @@ class ResourceLevelingServiceTest {
 			fixture.project, List.of(fixture.resource, secondResource), new ResourceLevelingService.Options(
 				ResourceLevelingService.Order.PRIORITY_STANDARD, false, false, Long.MIN_VALUE, Long.MAX_VALUE,
 				false, ResourceLevelingService.Sensitivity.DAY, true, false));
-		assertEquals(2, plan.assignmentChanges().size());
+		// Issue #2352: each one-assignment task carries its shared delay on the task.
+		assertEquals(2, plan.changes().size());
 		var undo = fixture.project.getUndoController();
 		undo.clear();
 		long revision = fixture.project.getMutationState().revision();
@@ -1103,6 +1201,8 @@ class ResourceLevelingServiceTest {
 
 		assertEquals(0L, com.microproject.datatype.Duration.millis(firstAssignment.getLevelingDelay()));
 		assertEquals(0L, com.microproject.datatype.Duration.millis(secondAssignment.getLevelingDelay()));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(first.getLevelingDelay()));
+		assertEquals(0L, com.microproject.datatype.Duration.millis(second.getLevelingDelay()));
 		assertEquals(revision, fixture.project.getMutationState().revision(), "a failed apply must not publish a revision");
 		assertFalse(undo.canUndo(), "a rolled-back multi-assignment apply must not leave an Undo edit");
 	}

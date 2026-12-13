@@ -132,6 +132,8 @@ public final class ResourceLevelingService {
 	public record Split(Task task, long from, long to, String limitingResource) { }
 	public record AssignmentSplit(Assignment assignment, long from, long to, String limitingResource) { }
 	public record AssignmentChange(Assignment assignment, long oldDelay, long newDelay) { }
+	/** A user-entered assignment delay that clear keeps at the same absolute start. */
+	private record ManualDelayChange(Assignment assignment, long oldDelay, long newDelay) { }
 
 	public static final class Plan {
 		private final List<Change> changes;
@@ -146,6 +148,7 @@ public final class ResourceLevelingService {
 		private record ManualDates(long oldStart, long oldFinish, long newStart, long newFinish,
 			Task.LevelingManualDateState oldState, Task.LevelingManualDateState newState, boolean changeDates) { }
 		private final Map<Assignment, Object> assignmentDetailBackups;
+		private final List<ManualDelayChange> manualDelayChanges = new ArrayList<>();
 		private final PlanSourceState sourceState;
 
 		private Plan(List<Change> changes, List<Conflict> unresolved, List<Split> splits) {
@@ -433,6 +436,12 @@ public final class ResourceLevelingService {
 				task.setDirty(true);
 				projects.add(task.getOwningProject());
 			}
+			for (ManualDelayChange change : manualDelayChanges) {
+				change.assignment().setDelay(forward ? change.newDelay() : change.oldDelay());
+				Task task = change.assignment().getTask();
+				task.setDirty(true);
+				projects.add(task.getOwningProject());
+			}
 			for (Project project : projects) {
 				project.recalculate();
 				project.setGroupDirty(true);
@@ -440,7 +449,7 @@ public final class ResourceLevelingService {
 		}
 
 		private boolean hasMutations() {
-			return !changes.isEmpty() || !assignmentChanges.isEmpty() || !splits.isEmpty()
+			return !changes.isEmpty() || !assignmentChanges.isEmpty() || !manualDelayChanges.isEmpty() || !splits.isEmpty()
 				|| !assignmentSplits.isEmpty() || !clearGeneratedSplits.isEmpty()
 				|| !clearGeneratedAssignmentSplits.isEmpty();
 		}
@@ -755,11 +764,64 @@ public final class ResourceLevelingService {
 			assignmentChanges.add(new AssignmentChange(assignment, assignment.getLevelingDelay(),
 				Duration.millis(assignment.getLevelingDelay()) + entry.getValue()));
 		}
+		assignmentChanges = shareCommonAssignmentDelay(assignmentChanges, result, limitingResource);
 		sourceState.assertUnchanged();
 		List<AssignmentSplit> assignmentSplitChanges = new ArrayList<>();
 		for (List<AssignmentSplit> values : assignmentSplits.values()) assignmentSplitChanges.addAll(values);
 		return new Plan(new ArrayList<>(result.values()), deduplicate(unresolved), new ArrayList<>(splits.values()),
 			assignmentSplitChanges, assignmentChanges, List.of(), List.of(), sourceState);
+	}
+
+	/**
+	 * Assignment starts are derived from the task start plus the assignment delays, and the task start is
+	 * the scheduled base start. When every assignment of a task carries a leveling delay, the task would
+	 * otherwise start before all of its work (issue #2352). Move the leveling delay that all assignments
+	 * share to the task so the task start equals the earliest assignment start; each assignment keeps only
+	 * its own remainder. The planner measures assignment delays on the task calendar, so the sum is kept.
+	 */
+	private static List<AssignmentChange> shareCommonAssignmentDelay(List<AssignmentChange> assignmentChanges,
+		Map<Task, Change> taskChanges, Map<Task, String> limitingResource) {
+		if (assignmentChanges.isEmpty()) return assignmentChanges;
+		Map<Assignment, Long> planned = new IdentityHashMap<>();
+		Map<Task, List<Assignment>> byTask = new LinkedHashMap<>();
+		for (AssignmentChange change : assignmentChanges) {
+			planned.put(change.assignment(), Duration.millis(change.newDelay()));
+			byTask.computeIfAbsent(change.assignment().getTask(), _ -> new ArrayList<>()).add(change.assignment());
+		}
+		Map<Assignment, AssignmentChange> adjusted = new IdentityHashMap<>();
+		List<AssignmentChange> added = new ArrayList<>();
+		for (Map.Entry<Task, List<Assignment>> entry : byTask.entrySet()) {
+			if (!(entry.getKey() instanceof NormalTask task) || task.getActualStart() != 0L) continue;
+			List<Assignment> assignments = new ArrayList<>();
+			for (Object value : task.getAssignments()) assignments.add((Assignment) value);
+			if (assignments.isEmpty()) continue;
+			long shared = Long.MAX_VALUE;
+			for (Assignment assignment : assignments)
+				shared = Math.min(shared, planned.getOrDefault(assignment, Duration.millis(assignment.getLevelingDelay())));
+			if (shared <= 0L) continue;
+			for (Assignment assignment : assignments) {
+				long remainder = planned.getOrDefault(assignment, Duration.millis(assignment.getLevelingDelay())) - shared;
+				AssignmentChange change = new AssignmentChange(assignment, assignment.getLevelingDelay(), remainder);
+				boolean noOp = remainder == Duration.millis(assignment.getLevelingDelay());
+				if (planned.containsKey(assignment)) adjusted.put(assignment, noOp ? null : change);
+				else if (!noOp) added.add(change);
+			}
+			Change existing = taskChanges.get(task);
+			long oldDelay = existing == null ? task.getLevelingDelay() : existing.oldDelay();
+			long newDelay = Duration.millis(existing == null ? oldDelay : existing.newDelay()) + shared;
+			long projectedStart = task.getEffectiveWorkCalendar().add(task.getStart(),
+				newDelay - Duration.millis(oldDelay), false);
+			taskChanges.put(task, new Change(task, oldDelay, newDelay, task.getStart(), projectedStart,
+				existing == null ? limitingResource.get(task) : existing.limitingResource()));
+		}
+		if (adjusted.isEmpty()) return assignmentChanges;
+		List<AssignmentChange> result = new ArrayList<>(assignmentChanges.size() + added.size());
+		for (AssignmentChange change : assignmentChanges) {
+			if (!adjusted.containsKey(change.assignment())) result.add(change);
+			else if (adjusted.get(change.assignment()) != null) result.add(adjusted.get(change.assignment()));
+		}
+		result.addAll(added);
+		return result;
 	}
 
 	public void clear(Project project) {
@@ -813,9 +875,19 @@ public final class ResourceLevelingService {
 		List<AssignmentChange> assignmentChanges = new ArrayList<>();
 		List<NormalTask> generatedSplits = new ArrayList<>();
 		List<Assignment> generatedAssignmentSplits = new ArrayList<>();
+		List<ManualDelayChange> manualDelayChanges = new ArrayList<>();
 		for (Task task : affected) {
 			if (Duration.millis(task.getLevelingDelay()) != 0L || task.getLevelingManualDateState() != null) {
 				changes.add(new Change(task, task.getLevelingDelay(), 0L, task.getStart(), task.getStart(), ""));
+			}
+			long taskDelay = Duration.millis(task.getLevelingDelay());
+			// An assignment delay entered by the user is relative to the leveled task start. Keep that
+			// assignment where the user put it when the task's leveling delay is removed.
+			if (taskDelay > 0L && task instanceof NormalTask normalTask) for (Object value : normalTask.getAssignments()) {
+				Assignment assignment = (Assignment) value;
+				long manualDelay = Duration.millis(assignment.getDelay());
+				if (manualDelay > 0L)
+					manualDelayChanges.add(new ManualDelayChange(assignment, assignment.getDelay(), manualDelay + taskDelay));
 			}
 			if (task instanceof NormalTask normalTask && !normalTask.getLevelingTaskSplitIntervals().isEmpty()) {
 				generatedSplits.add(normalTask);
@@ -829,6 +901,7 @@ public final class ResourceLevelingService {
 		}
 		Plan clearPlan = new Plan(changes, List.of(), List.of(), List.of(), assignmentChanges,
 			generatedSplits, generatedAssignmentSplits, null);
+		clearPlan.manualDelayChanges.addAll(manualDelayChanges);
 		clearPlan.applyAtomically(editSupport, affected, () -> {
 			for (Task task : affected)
 				if (task.getOwningProject() != project || task.isReadOnly())

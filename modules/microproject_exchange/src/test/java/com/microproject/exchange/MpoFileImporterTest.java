@@ -3776,6 +3776,54 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void assignmentLevelingTaskDatesSurviveMpoReloadAndClear() throws Exception {
+		// Issue #2352: after assignment leveling, task start/finish/duration match the assignments and
+		// stay the same after MPO save and reload; clear after reload restores the pre-leveling dates.
+		Project project = projectForRoundTrip();
+		project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		NormalTask design = (NormalTask) firstTask(project);
+		NormalTask build = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		NormalTask testing = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		design.setName("Design");
+		build.setName("Build");
+		testing.setName("Testing");
+		design.setDuration(5L * day);
+		build.setDuration(4L * day);
+		testing.setDuration(3L * day);
+		DependencyService.getInstance().newDependency(design, build, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(design, testing, DependencyType.FS, 0L, this);
+		Resource dev = project.getResourcePool().newResourceInstance();
+		dev.setName("Dev");
+		AssignmentService.getInstance().newAssignment(build, dev, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(testing, dev, 1D, 0L, this);
+		project.recalculate();
+		assignPositiveUniqueIds(project);
+		long testingId = testing.getUniqueId();
+		long[] beforeLeveling = {testing.getStart(), testing.getEnd(), testing.getDuration()};
+		new ResourceLevelingService().preview(project, List.of(dev), ResourceLevelingService.Options.defaults()).apply();
+		Assignment leveled = (Assignment) testing.getAssignments().iterator().next();
+		assertEquals(leveled.getStart(), testing.getStart(), "leveled task starts with its assignment");
+		assertEquals(leveled.getEnd(), testing.getEnd(), "leveled task finishes with its assignment");
+		assertEquals(3L * day, com.microproject.datatype.Duration.millis(testing.getDuration()));
+		long[] leveledDates = {testing.getStart(), testing.getEnd(), testing.getDuration()};
+		assertNotEquals(beforeLeveling[0], leveledDates[0], "leveling must move Testing");
+
+		Project reopened = loadFromBytes(saveProjectBytes(project));
+		reopened.recalculate();
+		NormalTask restored = (NormalTask) reopened.findByUniqueId(testingId);
+		assertNotNull(restored);
+		assertArrayEquals(leveledDates, new long[] {restored.getStart(), restored.getEnd(), restored.getDuration()},
+			"MPO reload must keep the leveled task dates");
+		Assignment restoredAssignment = (Assignment) restored.getAssignments().iterator().next();
+		assertEquals(restoredAssignment.getStart(), restored.getStart());
+
+		new ResourceLevelingService().clear(reopened);
+		assertArrayEquals(beforeLeveling, new long[] {restored.getStart(), restored.getEnd(), restored.getDuration()},
+			"clear after MPO reload restores the pre-leveling dates");
+	}
+
+	@Test
 	void mpoPreservesManualAndLevelingSplitProvenanceForClearLeveling() throws Exception {
 		Project original = projectForRoundTrip();
 		NormalTask task = (NormalTask) firstTask(original);

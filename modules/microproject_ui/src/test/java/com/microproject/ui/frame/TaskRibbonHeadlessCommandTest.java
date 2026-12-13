@@ -578,14 +578,15 @@ class TaskRibbonHeadlessCommandTest {
 			assertEquals(RibbonCommandResult.Status.CHANGED, result.status(), "Level Selection result: " + result);
 			assertEquals(List.of(selected.getUniqueId()), result.affectedTaskIds(),
 				"Level Selection affected task IDs");
-			assertTrue(selectedAssignment.getLevelingDelay() > 0L,
-				"Level Selection must delay the selected task's assignment");
+			// Issue #2352: the delay shared by the task's only assignment is stored on the task, so the task
+			// starts with its assignment.
+			assertTrue(selected.getLevelingDelay() > 0L,
+				"Level Selection must delay the selected task with its only assignment");
+			assertEquals(0L, selectedAssignment.getLevelingDelay(), "no assignment-specific delay remains");
 			assertTrue(selectedAssignment.getStart() > originalAssignmentStart,
 				"the selected assignment's scheduled start must reflect the leveling change");
-			assertEquals(originalStart, selected.getStart(),
-				"assignment-level leveling must preserve the selected task start");
-			assertEquals(0L, selected.getLevelingDelay(),
-				"assignment-level leveling must preserve the task-wide leveling delay");
+			assertEquals(selectedAssignment.getStart(), selected.getStart(),
+				"assignment-level leveling must move the selected task start with its assignment");
 			assertEquals(0L, fixed.getLevelingDelay(), "the unselected task must remain a fixed leveling anchor");
 			assertEquals(List.of(selected.getUniqueId()), result.selectedTaskIds(),
 					"Level Selection must report the preserved task selection");
@@ -594,22 +595,23 @@ class TaskRibbonHeadlessCommandTest {
 			Project reloaded = saveAndReload(project);
 			NormalTask reloadedSelected = taskNamed(reloaded, "Selected leveling target");
 			Assignment reloadedAssignment = (Assignment) reloadedSelected.getAssignments().iterator().next();
-			assertTrue(reloadedAssignment.getLevelingDelay() > 0L, "MPO reload lost the assignment leveling delay");
-			assertEquals(0L, reloadedSelected.getLevelingDelay(),
-				"MPO reload must preserve the task-wide leveling delay");
+			assertEquals(selected.getLevelingDelay(), reloadedSelected.getLevelingDelay(),
+				"MPO reload must preserve the task leveling delay");
+			assertEquals(reloadedAssignment.getStart(), reloadedSelected.getStart(),
+				"MPO reload must keep the task start with its assignment");
 
+			long leveledTaskDelay = selected.getLevelingDelay();
 			fx.undo();
 			assertEquals(0L, selectedAssignment.getLevelingDelay(), "one Undo must clear the assignment delay");
 			assertEquals(originalAssignmentStart, selectedAssignment.getStart(),
 				"one Undo must restore the assignment start");
-			assertEquals(originalStart, selected.getStart(), "Undo must preserve the selected task start");
-			assertEquals(0L, selected.getLevelingDelay(), "Undo must preserve the task-wide leveling delay");
+			assertEquals(originalStart, selected.getStart(), "Undo must restore the selected task start");
+			assertEquals(0L, selected.getLevelingDelay(), "Undo must clear the task leveling delay");
 			assertEquals(0L, fixed.getLevelingDelay(), "Undo must not mutate the unselected anchor");
 			fx.redo();
-			assertTrue(selectedAssignment.getLevelingDelay() > 0L, "one Redo must restore the assignment delay");
+			assertEquals(leveledTaskDelay, selected.getLevelingDelay(), "one Redo must restore the task delay");
 			assertTrue(selectedAssignment.getStart() > originalAssignmentStart, "one Redo must restore the assignment start");
-			assertEquals(originalStart, selected.getStart(), "Redo must preserve the selected task start");
-			assertEquals(0L, selected.getLevelingDelay(), "Redo must preserve the task-wide leveling delay");
+			assertEquals(selectedAssignment.getStart(), selected.getStart(), "Redo must keep the task start with its assignment");
 		}
 	}
 
@@ -649,18 +651,21 @@ class TaskRibbonHeadlessCommandTest {
 			fx.select(anchorOne);
 			RibbonCommandResult result = fx.run(CommandId.RESOURCE_LEVEL_ALL);
 			assertEquals(RibbonCommandResult.Status.CHANGED, result.status(), "Level All result: " + result);
-			assertTrue(targetOneAssignment.getLevelingDelay() > 0L,
-				"Level All must level an eligible assignment on the first project resource");
-			assertTrue(targetTwoAssignment.getLevelingDelay() > 0L,
-				"Level All must level an eligible assignment on the second project resource");
+			// Issue #2352: a one-assignment task carries the shared delay itself and starts with its assignment.
+			assertTrue(targetOne.getLevelingDelay() > 0L,
+				"Level All must level the eligible task on the first project resource");
+			assertTrue(targetTwo.getLevelingDelay() > 0L,
+				"Level All must level the eligible task on the second project resource");
 			assertTrue(targetOneAssignment.getStart() > targetOneAssignmentStart,
 				"Level All must move the first eligible assignment start");
 			assertTrue(targetTwoAssignment.getStart() > targetTwoAssignmentStart,
 				"Level All must move the second eligible assignment start");
-			assertEquals(targetOneStart, targetOne.getStart(), "Level All must preserve the first target task start");
-			assertEquals(targetTwoStart, targetTwo.getStart(), "Level All must preserve the second target task start");
-			assertEquals(0L, targetOne.getLevelingDelay(), "Level All must preserve the first task-wide delay");
-			assertEquals(0L, targetTwo.getLevelingDelay(), "Level All must preserve the second task-wide delay");
+			assertEquals(targetOneAssignment.getStart(), targetOne.getStart(),
+				"the first target task must start with its assignment");
+			assertEquals(targetTwoAssignment.getStart(), targetTwo.getStart(),
+				"the second target task must start with its assignment");
+			assertEquals(0L, targetOneAssignment.getLevelingDelay(), "no first assignment-specific delay remains");
+			assertEquals(0L, targetTwoAssignment.getLevelingDelay(), "no second assignment-specific delay remains");
 			assertEquals(0L, anchorOne.getLevelingDelay(), "Level All must retain the first resource's anchor");
 			assertEquals(0L, anchorTwo.getLevelingDelay(), "Level All must retain the second resource's anchor");
 			assertEquals(List.of(anchorOne.getUniqueId()), result.selectedTaskIds(),
@@ -669,12 +674,12 @@ class TaskRibbonHeadlessCommandTest {
 			Project reloaded = saveAndReload(project);
 			NormalTask reloadedTargetOne = taskNamed(reloaded, "Level All resource one target");
 			NormalTask reloadedTargetTwo = taskNamed(reloaded, "Level All resource two target");
-			assertTrue(((Assignment) reloadedTargetOne.getAssignments().iterator().next()).getLevelingDelay() > 0L,
-				"MPO reload lost Level All's first assignment delay");
-			assertTrue(((Assignment) reloadedTargetTwo.getAssignments().iterator().next()).getLevelingDelay() > 0L,
-				"MPO reload lost Level All's second assignment delay");
-			assertEquals(0L, reloadedTargetOne.getLevelingDelay(), "MPO reload must preserve the first task-wide delay");
-			assertEquals(0L, reloadedTargetTwo.getLevelingDelay(), "MPO reload must preserve the second task-wide delay");
+			assertEquals(targetOne.getLevelingDelay(), reloadedTargetOne.getLevelingDelay(),
+				"MPO reload lost Level All's first task delay");
+			assertEquals(targetTwo.getLevelingDelay(), reloadedTargetTwo.getLevelingDelay(),
+				"MPO reload lost Level All's second task delay");
+			assertEquals(targetOne.getStart(), reloadedTargetOne.getStart(), "MPO reload must keep the first task start");
+			assertEquals(targetTwo.getStart(), reloadedTargetTwo.getStart(), "MPO reload must keep the second task start");
 
 			fx.undo();
 			assertEquals(0L, targetOneAssignment.getLevelingDelay(), "one Undo must clear the first assignment delay");
@@ -683,11 +688,13 @@ class TaskRibbonHeadlessCommandTest {
 				"one Undo must restore the first assignment start");
 			assertEquals(targetTwoAssignmentStart, targetTwoAssignment.getStart(),
 				"one Undo must restore the second assignment start");
-			assertEquals(targetOneStart, targetOne.getStart(), "Undo must preserve the first target task start");
-			assertEquals(targetTwoStart, targetTwo.getStart(), "Undo must preserve the second target task start");
+			assertEquals(targetOneStart, targetOne.getStart(), "Undo must restore the first target task start");
+			assertEquals(targetTwoStart, targetTwo.getStart(), "Undo must restore the second target task start");
+			assertEquals(0L, targetOne.getLevelingDelay(), "one Undo must clear the first task delay");
+			assertEquals(0L, targetTwo.getLevelingDelay(), "one Undo must clear the second task delay");
 			fx.redo();
-			assertTrue(targetOneAssignment.getLevelingDelay() > 0L, "one Redo must restore the first assignment delay");
-			assertTrue(targetTwoAssignment.getLevelingDelay() > 0L, "one Redo must restore the second assignment delay");
+			assertTrue(targetOne.getLevelingDelay() > 0L, "one Redo must restore the first task delay");
+			assertTrue(targetTwo.getLevelingDelay() > 0L, "one Redo must restore the second task delay");
 			assertTrue(targetOneAssignment.getStart() > targetOneAssignmentStart, "one Redo must restore the first start");
 			assertTrue(targetTwoAssignment.getStart() > targetTwoAssignmentStart, "one Redo must restore the second start");
 		}

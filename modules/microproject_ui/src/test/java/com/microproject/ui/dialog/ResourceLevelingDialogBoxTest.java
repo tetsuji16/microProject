@@ -61,7 +61,9 @@ class ResourceLevelingDialogBoxTest {
 			for (boolean assignments : new boolean[] { true, false }) {
 				settings.setLevelAssignments(assignments);
 				var plan = service.preview(project, null, settings).levelingPlan();
-				assertEquals(1, assignments ? plan.assignmentChanges().size() : plan.changes().size());
+				// Issue #2352: the only assignment's delay is stored on its task in both modes.
+				assertEquals(1, plan.changes().size());
+				assertEquals(0, plan.assignmentChanges().size());
 				model.setPlan(plan);
 				assertEquals(1, model.getRowCount());
 				assertEquals("2026-12-21 08:00", model.getValueAt(0, 1));
