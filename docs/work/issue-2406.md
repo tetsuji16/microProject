@@ -3,14 +3,14 @@
 - Issue: https://github.com/tetsuji16/microProject/issues/2406
 - Branch: `issue/2406-shaped-actual-reload`
 - Contract baseline: `e7cefcfea753cd292100261dd210e3ea25d1a194`
-- Current state: implementation and MPO persistence regressions complete; the two unrelated local gate failures reproduce on the unmodified starting SHA.
+- Current state: implementation, issue-specific verification, and exact-candidate PR checks complete; PR #2440 is ready for merge after the final checklist run.
 
 ## Acceptance
 
 | Criterion | State | Evidence |
 |---|---|---|
-| Fractional allocation and standard contour retain Work/Duration over repeated MPO reloads; unsupported values are not silently rewritten | pass | `AssignmentWorkPrecisionRoundTripTest`, full `:microproject_exchange:test`; legacy missing-Stop fixture and two-generation reload checks |
-| Build and Windows GUI acceptance pass | blocked locally | Full `build` fails unrelated `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite`; GUI smoke and focused rerun fail unrelated `TwoDocumentShortcutIsolationGuiAcceptanceTest.physicalCtrlDeleteAndUndoStayWithEachActiveDocument` |
+| Fractional allocation and standard contour retain Work/Duration over repeated MPO reloads; unsupported values are not silently rewritten | pass | Code SHA `4f4fb0c51`; full `:microproject_exchange:test`, plus legacy missing-Stop and two-generation reload checks; this code is unchanged at integrated SHA `0dd4c70a4` |
+| Build and Windows GUI acceptance pass | pass | Integrated SHA `0dd4c70a4`: [Build](https://github.com/tetsuji16/microProject/actions/runs/49129225959) passed on ubuntu/windows/macOS; [Windows GUI acceptance](https://github.com/tetsuji16/microProject/actions/runs/49129225953) passed |
 
 ## Implementation
 
@@ -23,10 +23,9 @@
 
 - `.\gradlew.bat :microproject_exchange:test --console=plain`: passed, 1,069 tests, 0 failures/errors, 7 skipped.
 - `.\gradlew.bat :microproject_exchange:test --tests "*AssignmentWorkPrecisionRoundTripTest" --console=plain`: passed, 52 tests.
-- `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json`: passed, exit 0.
+- `py -3 scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json`: passed, exit 0 on SHA `4f4fb0c51`.
 - `git diff --check`: passed.
-- `.\gradlew.bat build --console=plain`: failed at `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite`; the focused test failed on both candidate and unmodified `e7cefcfea`.
-- `.\.github\scripts\run-gui-acceptance.ps1 -Suite smoke`: failed at `TwoDocumentShortcutIsolationGuiAcceptanceTest.physicalCtrlDeleteAndUndoStayWithEachActiveDocument`; the focused test failed on both candidate and unmodified `e7cefcfea`, with no foreign foreground overlap. The diff does not touch GUI or core sources.
+- Local `build` and GUI smoke failed at `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite` and `TwoDocumentShortcutIsolationGuiAcceptanceTest.physicalCtrlDeleteAndUndoStayWithEachActiveDocument`; each exact failure reproduced on unmodified starting SHA `e7cefcfea`. Remote checks for integrated SHA `0dd4c70a4` passed.
 - Baseline GUI screenshot: `C:\tmp\microproject-2406-baseline\modules\microproject_ui\build\reports\guiTest-artifacts\TwoDocumentShortcutIsolationGuiAcceptanceTest-physicalCtrlDeleteAndUndoStayWithEachActiveDocument__.failure.png`.
 
-**Next slice:** commit the implementation and open a `Refs #2406` PR with the unmet broad-gate criterion documented; then collect exact-candidate required checks and review. Do not merge or close until every original criterion has passing evidence.
+**Next slice:** confirm the final PR checklist, then merge PR #2440; required Build, Windows GUI acceptance, and issue-specific evidence are complete.
