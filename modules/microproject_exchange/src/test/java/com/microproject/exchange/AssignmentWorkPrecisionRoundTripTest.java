@@ -229,6 +229,49 @@ class AssignmentWorkPrecisionRoundTripTest {
 		assertDistribution(xml, contour, expected, days);
 	}
 
+	// #2406: a fractional rate with a standard contour must not lose work on every native open.
+	@ParameterizedTest
+	@CsvSource({ "33,BACK_LOADED,0", "50,BACK_LOADED,8", "37,BACK_LOADED,0", "33,BELL,0", "50,BACK_LOADED,0",
+		"100,BACK_LOADED,0", "33,FLAT,0", "33,FLAT,8" })
+	void fractionalRateWithAStandardContourKeepsWorkAcrossNativeOpens(int percent, ContourTypes.Kind contour, int actualHours,
+			@TempDir Path directory) throws Exception {
+		long hour = 3_600_000L;
+		Project project = newFixedWorkProject(80 * hour);
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		writeResourceName(task, RESOURCE);
+		project.recalculate();
+		writeResourceName(task, RESOURCE + "[" + percent + "%]");
+		project.recalculate();
+		Configuration.getFieldFromId("Field.workContour").setValue(assignment(project), this, contour.code(),
+			new FieldContext());
+		project.recalculate();
+		if (actualHours > 0) {
+			assignment(project).setActualWork(actualHours * hour, null);
+			project.recalculate();
+		}
+		AssignmentValues expected = values(project);
+		// A shaped or fractional allocation records the actual it can place, not always the typed hours.
+		assertEquals(actualHours > 0, expected.actual() > 0L);
+		long duration = assignment(project).getDurationMillis();
+		Path path = directory.resolve("fraction.mpo");
+		for (int generation = 1; generation <= 2; generation++) {
+			saveMpo(project, path);
+			byte[] saved = Files.readAllBytes(path);
+			project = openMpo(path);
+			assertArrayEquals(saved, Files.readAllBytes(path));
+			project.recalculate();
+			AssignmentValues actual = values(project);
+			assertEquals(contour, assignment(project).getWorkContourTypeKind());
+			assertEquals(expected.units(), actual.units());
+			assertEquals(expected.start(), actual.start());
+			assertEquals(expected.actual(), actual.actual());
+			assertTrue(Math.abs(expected.work() - actual.work()) < 1_000L, "work generation " + generation
+				+ ": " + expected.work() + " -> " + actual.work());
+			assertTrue(Math.abs(duration - assignment(project).getDurationMillis()) < 1_000L * 100 / percent,
+				"duration generation " + generation);
+		}
+	}
+
 	private static long[] dailyWork(Assignment row) {
 		long[] result = new long[10];
 		long from = row.getStart();
