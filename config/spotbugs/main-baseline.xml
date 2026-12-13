@@ -1368,7 +1368,7 @@
   <BugPattern type="THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION" abbrev="THROWS" category="BAD_PRACTICE" cweid="397">
     <ShortDescription>Method lists Exception in its throws clause, but it could be more specific.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         Method lists Exception in its throws clause.&lt;br&gt;
 
@@ -1463,7 +1463,7 @@
   <BugPattern type="SING_SINGLETON_IMPLEMENTS_SERIALIZABLE" abbrev="SING" category="CORRECTNESS" cweid="543">
     <ShortDescription>Class using singleton design pattern directly or indirectly implements Serializable interface.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         This class (using singleton design pattern) directly or indirectly implements the Serializable interface, which allows the class to be serialized.&lt;br&gt;
         Deserialization makes multiple instantiation of a singleton class possible, and therefore should be avoided.&lt;br&gt;&lt;br&gt;
@@ -1488,7 +1488,7 @@
   <BugPattern type="SING_SINGLETON_GETTER_NOT_SYNCHRONIZED" abbrev="SING" category="CORRECTNESS" cweid="543">
     <ShortDescription>Instance-getter method of class using singleton design pattern is not synchronized.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         Instance-getter method of class using singleton design pattern is not synchronized. When this method is invoked by two or more threads simultaneously,
         multiple instantiation of a singleton class becomes possible.&lt;br&gt;&lt;br&gt;
@@ -1555,7 +1555,7 @@
   <BugPattern type="AT_STALE_THREAD_WRITE_OF_PRIMITIVE" abbrev="AT" category="MT_CORRECTNESS" cweid="413">
     <ShortDescription>This write of this shared primitive variable may not be visible to other threads</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
           &lt;a href="https://wiki.sei.cmu.edu/confluence/display/java/VNA00-J.+Ensure+visibility+when+accessing+shared+primitive+variables"&gt;SEI CERT rule VNA00-J&lt;/a&gt;
           describes that reading a shared primitive variable in one thread may not yield the value of the most recent write to the variable from another thread.
@@ -1571,13 +1571,13 @@
         &lt;a href="https://cwe.mitre.org/data/definitions/567.html"&gt;CWE-567: Unsynchronized Access to Shared Data in a Multithreaded Context&lt;/a&gt;, and
         &lt;a href="https://cwe.mitre.org/data/definitions/667.html"&gt;CWE-667: Improper Locking&lt;/a&gt;.
         &lt;/p&gt;
-     
+
     </Details>
   </BugPattern>
   <BugPattern type="AT_NONATOMIC_64BIT_PRIMITIVE" abbrev="AT" category="MT_CORRECTNESS" cweid="667">
     <ShortDescription>This write of this 64-bit primitive variable may not be atomic</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
           The long and the double are 64-bit primitive types, and depending on the Java Virtual Machine implementation assigning a value to them can be treated as two separate 32-bit writes, and as such it's not atomic.
           See &lt;a href="https://docs.oracle.com/javase/specs/jls/se8/html/jls-17.html#jls-17.7"&gt;JSL 17.7. Non-Atomic Treatment of double and long&lt;/a&gt;.
@@ -1590,7 +1590,7 @@
           To fix it, declare the variable volatile, change the type of the field to the corresponding atomic type from &lt;code&gt;java.lang.concurrent.atomic&lt;/code&gt; or correctly synchronize the code.
           Declaring the variable volatile may not be enough in some cases: e.g. when the variable is assigned a value which depends on the current value or on the result of nonatomic compound operations.
         &lt;/p&gt;
-     
+
     </Details>
   </BugPattern>
   <BugPattern type="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR" abbrev="MC" category="MALICIOUS_CODE">
@@ -1828,7 +1828,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
   <BugPattern type="AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE" abbrev="AT" category="MT_CORRECTNESS" cweid="413">
     <ShortDescription>Operation on shared variable is not atomic</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
           This write of a variable shared between functions depends on the current value of the variable (either because it's a compound operation - e.g. +=, ++ - or it simply depends on the current value), as such it consists of more than one discrete operation.
           These operations are not atomic in themselves and need further synchronization.
@@ -1844,7 +1844,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
           To solve this issue, synchronize compound operations and other write operations depending on the previous value,
           use read-write locks, or declare the shared variable with an atomic type.
         &lt;/p&gt;
-     
+
     </Details>
   </BugPattern>
   <BugPattern type="NP_NULL_ON_SOME_PATH_MIGHT_BE_INFEASIBLE" abbrev="NP" category="STYLE">
@@ -1863,7 +1863,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
   <BugPattern type="SING_SINGLETON_HAS_NONPRIVATE_CONSTRUCTOR" abbrev="SING" category="CORRECTNESS" cweid="543">
     <ShortDescription>Class using singleton design pattern has non-private constructor.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         This class is using singleton design pattern and has non-private constructor (please note that a default constructor might exist which is not private). Given that, it is possible to create a copy of the object, thus violating the singleton pattern.&lt;br&gt;
         The easier solution would be making the constructor private.&lt;br&gt;&lt;br&gt;
@@ -1979,7 +1979,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
   <BugPattern type="PA_PUBLIC_PRIMITIVE_ATTRIBUTE" abbrev="PA" category="BAD_PRACTICE" cweid="766">
     <ShortDescription>Primitive field is public</ShortDescription>
     <Details>
-      
+
     &lt;p&gt;
     &lt;a href="https://wiki.sei.cmu.edu/confluence/display/java/OBJ01-J.+Limit+accessibility+of+fields"&gt;SEI CERT rule OBJ01-J&lt;/a&gt; requires that accessibility to fields must be limited.
     Otherwise, the values of the fields may be manipulated from outside the class, which may be unexpected or
@@ -1995,7 +1995,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
     exceptions, if only they write the field inside the class, the field is not considered as
     written by the class itself.&lt;/p&gt;
     &lt;p&gt;See &lt;a href="https://cwe.mitre.org/data/definitions/766.html"&gt;CWE-766: Critical Data Element Declared Public&lt;/a&gt;.&lt;/p&gt;
-    
+
     </Details>
   </BugPattern>
   <BugPattern type="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD" abbrev="UrF" category="STYLE" cweid="563">
@@ -2013,7 +2013,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
   <BugPattern type="HSM_HIDING_METHOD" abbrev="HSM" category="CORRECTNESS">
     <ShortDescription>Method hiding should be avoided.</ShortDescription>
     <Details>
-      
+
         Hiding happens when a subclass defines a static method
         with same header (signature plus return type) as in any of the super classes.
         In the event of method hiding the invoked method is determined based on the specific qualified name or
@@ -2025,7 +2025,7 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
         &lt;p&gt;
         See SEI CERT rule &lt;a href="https://wiki.sei.cmu.edu/confluence/display/java/MET07-J.+Never+declare+a+class+method+that+hides+a+method+declared+in+a+superclass+or+superinterface"&gt;MET07-J. Never declare a class method that hides a method declared in a superclass or superinterface&lt;/a&gt;.
         &lt;/p&gt;
-        
+
     </Details>
   </BugPattern>
   <BugPattern type="NP_NULL_ON_SOME_PATH" abbrev="NP" category="CORRECTNESS">
@@ -2060,13 +2060,13 @@ J2SE 5.0では， &lt;code&gt;PriorityQueue.remove()&lt;/code&gt; は &lt;code&g
 スーパークラスがインタフェースを実装するので，これは冗長です。デフォルトですべてのサブクラスもこのインタフェースを実装します。
 このクラスが作成されてから継承階層が変わったことを指摘するかもしれません。インタフェースの実装の所有権を考慮すべきです。
 &lt;/p&gt;
-    
+
     </Details>
   </BugPattern>
   <BugPattern type="THROWS_METHOD_THROWS_RUNTIMEEXCEPTION" abbrev="THROWS" category="BAD_PRACTICE" cweid="397">
     <ShortDescription>Method intentionally throws RuntimeException.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         Method intentionally throws RuntimeException.&lt;br&gt;
 
@@ -2148,7 +2148,7 @@ get メソッドは同期化すべきです。
   <BugPattern type="CT_CONSTRUCTOR_THROW" abbrev="CT" category="BAD_PRACTICE">
     <ShortDescription>Be wary of letting constructors throw exceptions.</ShortDescription>
     <Details>
-      
+
             &lt;p&gt;Classes that throw exceptions in their constructors are vulnerable to Finalizer attacks&lt;/p&gt;
 
             &lt;p&gt;A finalizer attack can be prevented, by declaring the class final, using an empty finalizer declared as final, or by a clever use of a private constructor.&lt;/p&gt;
@@ -2156,7 +2156,7 @@ get メソッドは同期化すべきです。
             &lt;p&gt;See &lt;a href="https://wiki.sei.cmu.edu/confluence/display/java/OBJ11-J.+Be+wary+of+letting+constructors+throw+exceptions"&gt;&lt;code&gt;SEI CERT Rule OBJ-11&lt;/code&gt;&lt;/a&gt;
             for more information.
             &lt;/p&gt;
-            
+
     </Details>
   </BugPattern>
   <BugPattern type="RpC_REPEATED_CONDITIONAL_TEST" abbrev="RpC" category="CORRECTNESS">
@@ -2261,7 +2261,7 @@ public void foo() {
   <BugPattern type="SING_SINGLETON_INDIRECTLY_IMPLEMENTS_CLONEABLE" abbrev="SING" category="CORRECTNESS" cweid="543">
     <ShortDescription>Class using singleton design pattern indirectly implements Cloneable interface.</ShortDescription>
     <Details>
-      
+
         &lt;p&gt;
         If a class using singleton design pattern indirectly implements the Cloneable interface, it is possible to create a copy of the object, thus violating the singleton pattern.&lt;br&gt;
         Therefore, implementing the Cloneable interface should be avoided. If that's not possible because of an extended super-class, the solution would be overriding the clone method to unconditionally throw CloneNotSupportedException.&lt;br&gt;&lt;br&gt;

@@ -351,8 +351,9 @@ subprojects {
     // SpotBugs configuration for microproject_core, microproject_exchange, microproject_application
     // Other modules (microproject_ui, microproject_contrib, microproject_reports, microproject_ribbon) are disabled
     val spotbugsModules = setOf("microproject_core", "microproject_exchange", "microproject_application")
+    // Apply the plugin to every module so the excluded modules report SKIPPED instead of having no task.
+    apply(plugin = "com.github.spotbugs")
     if (name in spotbugsModules) {
-        apply(plugin = "com.github.spotbugs")
         extensions.configure<com.github.spotbugs.snom.SpotBugsExtension> {
             effort = com.github.spotbugs.snom.Effort.MAX
             reportLevel = com.github.spotbugs.snom.Confidence.HIGH
