@@ -50,7 +50,8 @@ class AssignmentWorkPrecisionRoundTripTest {
 	final OpenedProjectContext opened = new OpenedProjectContext();
 
 	@ParameterizedTest
-	@CsvSource({ "50,NEW,0", "50,EDIT,0", "100,NEW,0", "200,EDIT,0", "50,OPEN,0", "50,EDIT,8", "200,EDIT,8" })
+	@CsvSource({ "50,NEW,0", "50,EDIT,0", "100,NEW,0", "200,EDIT,0", "50,OPEN,0", "50,EDIT,8", "200,EDIT,8",
+		"50,STARTED,53", "50,STARTED,54", "50,STARTED,72" })
 	void fixedWorkUsesSavedUnitsOnlyOnceAcrossTwoNativeOpens(int percent, String route, int actualHours,
 			@TempDir Path directory) throws Exception {
 		long work = 80L * 3_600_000;
@@ -73,9 +74,20 @@ class AssignmentWorkPrecisionRoundTripTest {
 		task.setWork(work);
 		project.recalculate();
 		// Editing an existing 100% allocation isolates import from first assignment.
-		if ("EDIT".equals(route)) {
+		boolean started = "STARTED".equals(route);
+		long recordedStop = 0L;
+		if ("EDIT".equals(route) || started) {
 			task.setResourceNames(RESOURCE);
 			project.recalculate();
+			if (started) {
+				// Only the remaining work uses the new rate. A provisional flat
+				// profile must not stretch the recorded 100% prefix on import.
+				long actual = actualHours * 3_600_000L;
+				assignment(project).setActualWork(actual, null);
+				project.recalculate();
+				recordedStop = assignment(project).getStop();
+				duration = actual + (work - actual) * 100 / percent;
+			}
 		} else if ("OPEN".equals(route)) {
 			Path blank = directory.resolve("unassigned.mpo");
 			saveMpo(project, blank);
@@ -97,7 +109,9 @@ class AssignmentWorkPrecisionRoundTripTest {
 			project.getUndoController().redo();
 			project.recalculate();
 		}
-		if (actualHours > 0) {
+		if (started) {
+			assertEquals(recordedStop, assignment(project).getStop());
+		} else if (actualHours > 0) {
 			assignment(project).setActualWork(actualHours * 3_600_000L, null);
 			project.recalculate();
 		}
@@ -122,6 +136,9 @@ class AssignmentWorkPrecisionRoundTripTest {
 				var assignment = (Element) document.getElementsByTagNameNS(
 					"http://schemas.microsoft.com/project", "Assignment").item(0);
 				assertEquals(work, xmlWork(assignment, "Work"));
+				assertEquals(expected.actual(), xmlWork(assignment, "ActualWork"));
+				if (started)
+					assertEquals("8", MspdiProjectBoundary.childText(assignment, "WorkContour", assignment.getNamespaceURI()));
 				assertEquals(expected.remaining(), xmlWork(assignment, "RemainingWork"));
 				assertEquals(expected.units(), Double.parseDouble(assignment.getElementsByTagNameNS(
 					"http://schemas.microsoft.com/project", "Units").item(0).getTextContent()));
