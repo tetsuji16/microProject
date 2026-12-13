@@ -10,6 +10,7 @@ import java.io.FileOutputStream;
 import java.util.function.DoubleConsumer;
 import org.openpdf.text.Document;
 import org.openpdf.text.Rectangle;
+import org.openpdf.text.pdf.PdfContentByte;
 import org.openpdf.text.pdf.PdfWriter;
 import org.openpdf.text.pdf.DefaultFontMapper;
 import com.microproject.reports.text.ReportFontProvider;
@@ -26,23 +27,27 @@ final class PageablePdfWriter {
 		if (report != null) {
 			java.awt.print.PageFormat pageFormat = pageable.getPageFormat(0);
 			writePages(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-				(page, graphics) -> report.print(graphics, pageFormat, page), true);
+				(page, graphics) -> report.print(graphics, pageFormat, page), PdfContentByte::createGraphics);
 			return;
 		}
 		ViewPrintable printable = pageable.getSafePrintable();
 		ExtendedPageFormat pageFormat = pageable.getSafePageFormat();
 		writePages(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-			(page, graphics) -> printable.print(graphics, page), false);
+			(page, graphics) -> printable.print(graphics, page), GraphPdfGraphics::new);
 	}
 
 	@FunctionalInterface private interface PagePainter {
 		void paint(int page, Graphics2D graphics) throws Exception;
 	}
 
+	@FunctionalInterface private interface PageGraphics {
+		Graphics2D create(PdfContentByte content, float width, float height, DefaultFontMapper mapper);
+	}
+
 	private void writePages(File file, DoubleConsumer progress, int pageCount, double pageWidth,
-			double pageHeight, PagePainter painter, boolean embedJapaneseFont) throws Exception {
+			double pageHeight, PagePainter painter, PageGraphics pageGraphics) throws Exception {
 		Document document = new Document();
-		DefaultFontMapper fontMapper = embedJapaneseFont ? embeddedJapaneseFontMapper() : null;
+		DefaultFontMapper fontMapper = embeddedJapaneseFontMapper();
 		try (FileOutputStream output = new FileOutputStream(file)) {
 			PdfWriter writer = PdfWriter.getInstance(document, output);
 			try {
@@ -53,9 +58,7 @@ final class PageablePdfWriter {
 					progress.accept(0.1f + page * increment);
 					document.setPageSize(new Rectangle(width, height));
 					if (page == 0) document.open(); else document.newPage();
-					Graphics2D graphics = fontMapper == null
-						? writer.getDirectContent().createGraphics(width, height)
-						: writer.getDirectContent().createGraphics(width, height, fontMapper);
+					Graphics2D graphics = pageGraphics.create(writer.getDirectContent(), width, height, fontMapper);
 					try { painter.paint(page, graphics); } finally { graphics.dispose(); }
 				}
 			} finally {
@@ -67,8 +70,8 @@ final class PageablePdfWriter {
 	static DefaultFontMapper embeddedJapaneseFontMapper() {
 		DefaultFontMapper mapper = new DefaultFontMapper();
 		String[] styles = { "plain", "bold", "italic", "bolditalic" };
-		byte[][] faces = { ReportFontProvider.regularBytes(), ReportFontProvider.boldBytes(),
-			ReportFontProvider.regularBytes(), ReportFontProvider.boldBytes() };
+		byte[] regular = PdfFaces.REGULAR, bold = PdfFaces.BOLD;
+		byte[][] faces = { regular, bold, regular, bold };
 		for (String family : new String[] { "Dialog", "SansSerif", "Serif", "Monospaced" }) {
 			for (int index = 0; index < styles.length; index++)
 				mapper.putName(family + "." + styles[index], fontParameters(faces[index], index == 1 || index == 3));
@@ -76,6 +79,12 @@ final class PageablePdfWriter {
 		mapper.putName("Noto Sans JP", fontParameters(faces[0], false));
 		mapper.putName("Noto Sans JP Bold", fontParameters(faces[1], true));
 		return mapper;
+	}
+
+	/** Prepare once from private copies; the original report fonts, UI metrics and other export formats are unchanged. */
+	private static final class PdfFaces {
+		static final byte[] REGULAR = PdfCffIdentity.prepare(ReportFontProvider.regularBytes());
+		static final byte[] BOLD = PdfCffIdentity.prepare(ReportFontProvider.boldBytes());
 	}
 
 	private static DefaultFontMapper.BaseFontParameters fontParameters(byte[] fontBytes, boolean bold) {
