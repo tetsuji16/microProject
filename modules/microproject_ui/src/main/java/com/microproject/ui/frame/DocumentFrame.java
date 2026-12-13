@@ -1411,7 +1411,10 @@ public class DocumentFrame extends NamedFrame implements
 		case NO_CHANGE -> RibbonCommandResult.Status.NO_CHANGE;
 		default -> RibbonCommandResult.Status.REJECTED;
 		};
-		publishTaskCommandResult(command, status, reason, taskNodes);
+		if (status == RibbonCommandResult.Status.NO_CHANGE)
+			publishTaskCommandResultWithSelectedIds(command, status, reason, taskIds(taskNodes));
+		else
+			publishTaskCommandResult(command, status, reason, taskNodes);
 	}
 
 	public void doUndoRedo(boolean isUndo) {
