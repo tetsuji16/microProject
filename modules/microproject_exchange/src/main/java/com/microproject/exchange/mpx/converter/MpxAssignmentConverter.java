@@ -139,6 +139,10 @@ public class MpxAssignmentConverter {
 					assignment.setEnd(assignmentFinish.longValue());
 				importCustomTimephasedWork(customWorkPlan, assignment, sourceWork, sourceActualWork,
 					sourceRemainingWork, state);
+				// The provisional flat pass rescales a fixed-duration rate to fit the work. The installed
+				// intervals carry the work themselves, so the explicit source rate stands as written.
+				if (mpxAssignment.getUnits() != null)
+					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
 		if (mpxAssignment.getUniqueID() != null)
