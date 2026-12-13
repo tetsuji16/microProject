@@ -91,6 +91,9 @@ com/microproject/command/UpdateProjectCommand.java	javax.swing.undo.AbstractUndo
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotRedoException
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotUndoException
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.AbstractUndoableEdit
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.CannotRedoException
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/node/model/DefaultNodeModel.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.CannotRedoException
