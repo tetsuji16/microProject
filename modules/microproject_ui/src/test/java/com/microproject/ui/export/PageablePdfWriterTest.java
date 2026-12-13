@@ -188,6 +188,35 @@ class PageablePdfWriterTest {
 		}
 	}
 
+	@Test
+	void graphEmbedsBothPhysicalFacesWithoutDependingOnPlatformLogicalFontNames() throws Exception {
+		// macOS may report the logical full name "Dialog", not "Dialog.plain".
+		// Supply only our two physical font entries; a logical re-lookup would silently emit WinAnsi.
+		DefaultFontMapper embedded = PageablePdfWriter.embeddedJapaneseFontMapper();
+		DefaultFontMapper physical = new DefaultFontMapper();
+		for (String face : List.of("Noto Sans JP", "Noto Sans JP Bold"))
+			physical.putName(face, java.util.Objects.requireNonNull(embedded.getBaseFontParameters(face)));
+		var output = new java.io.ByteArrayOutputStream();
+		var document = new org.openpdf.text.Document();
+		var writer = org.openpdf.text.pdf.PdfWriter.getInstance(document, output);
+		document.open();
+		try {
+			var g = new GraphPdfGraphics(writer.getDirectContent(), 400, 200, physical);
+			try {
+				g.setFont(new Font(Font.DIALOG, Font.PLAIN, 12));
+				g.drawString("A日本語", 20, 40);
+				g.setFont(new Font(Font.DIALOG, Font.BOLD, 12));
+				g.drawString("BПривет", 20, 80);
+			} finally { g.dispose(); }
+		} finally { document.close(); }
+		try (PdfReader reader = new PdfReader(output.toByteArray())) {
+			String text = new PdfTextExtractor(reader).getTextFromPage(1);
+			assertTrue(text.contains("A日本語") && text.contains("BПривет"), "Physical faces not selected: " + text);
+			assertPaintableJapaneseGlyphs(reader);
+			assertTrue(embeddedFace(reader, "NotoSansJP-Bold") != null, "Missing bold fallback");
+		}
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = { "en", "ja" })
 	void ganttPdfKeepsMixedScriptTaskNamesSelectable(String language) throws Exception {

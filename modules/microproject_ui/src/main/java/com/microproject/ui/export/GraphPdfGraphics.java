@@ -12,9 +12,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
-import org.openpdf.text.pdf.BaseFont;
 import org.openpdf.text.pdf.DefaultFontMapper;
 import org.openpdf.text.pdf.PdfContentByte;
 import org.openpdf.text.pdf.PdfGraphics2D;
@@ -145,13 +145,17 @@ final class GraphPdfGraphics extends PdfGraphics2D {
 		return body.substring(0, ends.get(lo)) + suffix;
 	}
 
+	// PdfGraphics2D caches faces by AWT full name. Keep the two private keys distinct from
+	// any actual AWT face, including a user's Noto face used for ordinary WinAnsi text.
+	private static final String REGULAR_RUN = "microProject PDF Unicode:regular";
+	private static final String BOLD_RUN = "microProject PDF Unicode:bold";
+
 	private static final class GraphFontMapper extends DefaultFontMapper {
-		private final DefaultFontMapper bundled;
-		GraphFontMapper(DefaultFontMapper bundled) { this.bundled = bundled; }
-		@Override public BaseFont awtToPdf(Font font) {
-			if (font instanceof UnicodeRunFont)
-				return bundled.awtToPdf(new Font(Font.DIALOG, font.getStyle(), font.getSize()));
-			return super.awtToPdf(font);
+		GraphFontMapper(DefaultFontMapper bundled) {
+			// Already chose our embedded face. A second lookup via new Font("Dialog", ...)
+			// depends on the host's logical full name and can silently return WinAnsi.
+			putName(REGULAR_RUN, Objects.requireNonNull(bundled.getBaseFontParameters(PageablePdfWriter.REGULAR_FACE)));
+			putName(BOLD_RUN, Objects.requireNonNull(bundled.getBaseFontParameters(PageablePdfWriter.BOLD_FACE)));
 		}
 	}
 
@@ -159,6 +163,6 @@ final class GraphPdfGraphics extends PdfGraphics2D {
 	private static final class UnicodeRunFont extends Font {
 		private static final long serialVersionUID = 1L;
 		UnicodeRunFont(Font source) { super(source); }
-		@Override public String getFontName() { return "microProject PDF Unicode:" + super.getFontName() + ":" + getStyle(); }
+		@Override public String getFontName() { return isBold() ? BOLD_RUN : REGULAR_RUN; }
 	}
 }

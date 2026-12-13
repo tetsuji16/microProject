@@ -19,6 +19,7 @@ import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.ViewPrintable;
 
 final class PageablePdfWriter {
+	static final String REGULAR_FACE = "Noto Sans JP", BOLD_FACE = "Noto Sans JP Bold";
 	void write(GraphPageable pageable, File file, DoubleConsumer progress) throws Exception {
 		pageable.update();
 		int pageCount = pageable.getNumberOfPages();
@@ -76,8 +77,8 @@ final class PageablePdfWriter {
 			for (int index = 0; index < styles.length; index++)
 				mapper.putName(family + "." + styles[index], fontParameters(faces[index], index == 1 || index == 3));
 		}
-		mapper.putName("Noto Sans JP", fontParameters(faces[0], false));
-		mapper.putName("Noto Sans JP Bold", fontParameters(faces[1], true));
+		mapper.putName(REGULAR_FACE, fontParameters(faces[0], false));
+		mapper.putName(BOLD_FACE, fontParameters(faces[1], true));
 		return mapper;
 	}
 
