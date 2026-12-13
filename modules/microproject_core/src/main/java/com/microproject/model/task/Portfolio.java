@@ -107,7 +107,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		Job job=null;
 		if (creating)
 			return;
-		Node oldNode=nodeModel.search(project,comparator);
+		Node oldNode=nodeModel.search(project,sameDocument);
 		if (oldNode!=null){
 			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))){
 				//TODO be sure all references are removed
@@ -148,7 +148,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	/** Registers only a newly imported ordinary native MPO requested by the File/Open chooser. */
 	boolean addVerifiedChooserMpo(Project candidate, Job load, BooleanSupplier stillAvailable) {
 		if (!com.microproject.util.UiDispatch.isDispatchThread() || creating || load.isCanceled()) return false;
-		Node previous = nodeModel.search(candidate, comparator);
+		Node previous = nodeModel.search(candidate, sameDocument);
 		Project oldOwner = previous != null && previous.getImpl() instanceof Project owner ? owner : null;
 		Job acceptedClose = null;
 		if (previous != null) {
@@ -161,7 +161,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		Job close = acceptedClose;
 		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
 			if (load.isCanceled() || creating || (previous == null
-					? nodeModel.search(candidate, comparator) != null
+					? nodeModel.search(candidate, sameDocument) != null
 					: !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) || !stillAvailable.getAsBoolean()) return false;
 			Node node = NodeFactory.getInstance().createNode(candidate);
 			nodeModel.add(node, NodeModel.SILENT);
@@ -188,7 +188,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	}
 
 	private boolean isCurrentTopLevelReplacement(Node previous, Project oldOwner, Project candidate) {
-		return !creating && isExactTopLevelNode(previous, oldOwner) && nodeModel.search(candidate, comparator) == previous;
+		return !creating && isExactTopLevelNode(previous, oldOwner) && nodeModel.search(candidate, sameDocument) == previous;
 	}
 
 	static boolean shouldReplaceExistingProject(int confirmation) {
@@ -351,6 +351,33 @@ public class Portfolio implements Document, NodeModelDataFactory {
 
 
 	public static final Comparator<Object> comparator = new ImplComparator();
+	/**
+	 * Projects compare by name, and two files with the same file name stay one document
+	 * slot as in Microsoft Project. Two open documents bound to verified files with
+	 * different file names are separate documents even when their project names match,
+	 * such as an original reopened next to its Save As copy (issue #2226).
+	 */
+	private static final Comparator<Object> sameDocument = (node, impl) -> {
+		int byName = comparator.compare(node, impl);
+		if (byName != 0 || node == null)
+			return byName;
+		if (((Node) node).getImpl() instanceof Project existing && impl instanceof Project candidate
+				&& existing != candidate) {
+			var existingFile = existing.getOpenedFileIdentity();
+			var candidateFile = candidate.getOpenedFileIdentity();
+			if (existingFile != null && candidateFile != null && !existingFile.equals(candidateFile)
+					&& !sameFileName(existingFile, candidateFile))
+				return 1;
+		}
+		return 0;
+	};
+
+	private static boolean sameFileName(com.microproject.util.OpenProjectFileIdentity a,
+			com.microproject.util.OpenProjectFileIdentity b) {
+		var left = a.path().getFileName();
+		var right = b.path().getFileName();
+		return left != null && right != null && left.toString().equalsIgnoreCase(right.toString());
+	}
 	public static class ImplComparator implements Comparator<Object> {
 		ImplComparator() {}
 		@Override
