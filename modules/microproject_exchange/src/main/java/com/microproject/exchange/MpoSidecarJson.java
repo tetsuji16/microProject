@@ -49,7 +49,7 @@ import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.view.network.PertManualPositions;
 
 /**
-	* Reads and writes the JSON sidecar entries of an MPOF v1.0 container: layout,
+	* Reads and writes JSON sidecar entries of MPOF 1.x/2.x containers: layout,
 	* visibility, task splits, leveling options, text styles, native task schedules,
 	* baselines and the validation of their records.
 	*/

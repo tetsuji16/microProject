@@ -730,6 +730,100 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void mpoRoundTripPreservesSubSecondDependencyLagAndRecalculatedStart(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project project = projectForRoundTrip();
+		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
+		project.setStartDate(mondayEight);
+		NormalTask predecessor = (NormalTask) firstTask(project);
+		NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		predecessor.setName("Subsecond lag predecessor");
+		successor.setName("Subsecond lag successor");
+		long oneDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		predecessor.setDuration(oneDay);
+		successor.setDuration(oneDay);
+		long exactLag = 3_600_420L;
+		Dependency dependency = DependencyService.getInstance().newDependency(
+			predecessor, successor, DependencyType.FS, exactLag, this);
+		assertEquals(exactLag, dependency.getLag());
+		project.recalculate();
+		assignPositiveUniqueIds(project);
+		long predecessorId = predecessor.getUniqueId();
+		long successorId = successor.getUniqueId();
+		long expectedSuccessorStart = successor.getStart();
+
+		Path original = dir.resolve("dependency-lag.mpo");
+		saveToPath(project, original);
+		Project reopened = load(original.toFile());
+		reopened.recalculate();
+		assertExactLagAndSuccessorStart(reopened, predecessorId, successorId, exactLag, expectedSuccessorStart);
+
+		long overwrittenLag = 3_605_580L;
+		changeDependencyLag(reopened, predecessorId, successorId, overwrittenLag);
+		reopened.recalculate();
+		long overwrittenStart = ((Task) reopened.findByUniqueId(successorId)).getStart();
+		saveToPath(reopened, original);
+		Project overwritten = load(original.toFile());
+		overwritten.recalculate();
+		assertExactLagAndSuccessorStart(overwritten, predecessorId, successorId, overwrittenLag, overwrittenStart);
+
+		Path saveAs = dir.resolve("dependency-lag-save-as.mpo");
+		saveToPath(overwritten, saveAs);
+		Project copied = load(saveAs.toFile());
+		copied.recalculate();
+		assertExactLagAndSuccessorStart(copied, predecessorId, successorId, overwrittenLag, overwrittenStart);
+	}
+
+	private static void saveToPath(Project project, Path path) throws Exception {
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(path.toString());
+		writer.setProject(project);
+		writer.exportFile();
+	}
+
+	private static void assertExactLagAndSuccessorStart(Project project, long predecessorId, long successorId,
+			long expectedLag, long expectedSuccessorStart) {
+		NormalTask predecessor = (NormalTask) project.findByUniqueId(predecessorId);
+		NormalTask successor = (NormalTask) project.findByUniqueId(successorId);
+		assertNotNull(predecessor);
+		assertNotNull(successor);
+		Dependency dependency = (Dependency) predecessor.getSuccessorList().iterator().next();
+		assertEquals(expectedLag, dependency.getLag());
+		assertEquals(expectedSuccessorStart, successor.getStart());
+	}
+
+	@Test
+	void mpoRoundTripPreservesNegativeAndElapsedSubsecondDependencyLags(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long[] lags = {-3_600_420L, com.microproject.datatype.Duration.setAsElapsed(3_600_420L)};
+		for (int index = 0; index < lags.length; index++) {
+			Project project = projectForRoundTrip();
+			project.setStartDate(mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8));
+			NormalTask predecessor = (NormalTask) firstTask(project);
+			NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(duration);
+			successor.setDuration(duration);
+			Dependency dependency = DependencyService.getInstance().newDependency(
+				predecessor, successor, DependencyType.FS, lags[index], this);
+			project.recalculate();
+			assignPositiveUniqueIds(project);
+			long predecessorId = predecessor.getUniqueId();
+			long successorId = successor.getUniqueId();
+			long expectedStart = successor.getStart();
+			Path file = dir.resolve("lag-case-" + index + ".mpo");
+			saveToPath(project, file);
+			Project reopened = load(file.toFile());
+			try {
+				reopened.recalculate();
+				assertExactLagAndSuccessorStart(reopened, predecessorId, successorId, lags[index], expectedStart);
+			} finally {
+				project.dispose();
+				reopened.dispose();
+			}
+		}
+	}
+
+	@Test
 	void taskSheetDurationEditSurvivesMpoSaveReloadAndRecalculate() throws Exception {
 		Project project = projectForRoundTrip();
 		project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
@@ -3214,7 +3308,7 @@ class MpoFileImporterTest {
 	void mpoSidecarAndManifestBytesStayIdenticalToTheJackson2Writer() throws Exception {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
 		assertEquals("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-			+ "<manifest format=\"mpof\" formatVersion=\"1.0\" projectEntry=\"content.xml\""
+			+ "<manifest format=\"mpof\" formatVersion=\"2.0\" projectEntry=\"content.xml\""
 			+ " projectSha256=\"4fd24be83f7dd636f6e2e8f456dfa559f1ca9c7346e1d10a5358db346b1300b9\"/>\n",
 			MpoManifest.manifestFor(projectXml));
 
@@ -5227,24 +5321,24 @@ class MpoFileImporterTest {
 	@Test
 	void manifestRejectsUnsupportedVersion() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String unsupported = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"2.0\"");
+		String unsupported = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"3.0\"");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(unsupported, projectXml));
 	}
 
 	@Test
 	void manifestReportsAnUnsupportedMajorVersionExplicitly() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String newerMajor = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"2.3\"");
+		String newerMajor = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"3.0\"");
 		IOException failure = assertThrows(IOException.class, () -> MpoManifest.validateManifest(newerMajor, projectXml));
-		org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("Unsupported MPOF format version 2.3"), failure.getMessage());
+		org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("Unsupported MPOF format version 3.0"), failure.getMessage());
 	}
 
 	@Test
 	void manifestRejectsMissingOrMalformedFormatVersion() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String missing = MpoManifest.manifestFor(projectXml).replace(" formatVersion=\"1.0\"", "");
+		String missing = MpoManifest.manifestFor(projectXml).replace(" formatVersion=\"2.0\"", "");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(missing, projectXml));
-		String malformed = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"1\"");
+		String malformed = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"1\"");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(malformed, projectXml));
 	}
 
@@ -5257,8 +5351,8 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(project, generated);
 		Map<String, byte[]> entries = readEntries(generated.toByteArray());
 		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8);
-		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"1.0\""), manifest);
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.replace("formatVersion=\"1.0\"", "formatVersion=\"1.7\"").getBytes(StandardCharsets.UTF_8));
+		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"2.0\""), manifest);
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.replace("formatVersion=\"2.0\"", "formatVersion=\"2.7\"").getBytes(StandardCharsets.UTF_8));
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
@@ -5268,8 +5362,8 @@ class MpoFileImporterTest {
 		ByteArrayOutputStream resaved = new ByteArrayOutputStream();
 		new MpoFileImporter().saveProject(reopened, resaved);
 		String upgraded = new String(readEntries(resaved.toByteArray()).get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8);
-		org.junit.jupiter.api.Assertions.assertTrue(upgraded.contains("formatVersion=\"1.0\""), upgraded);
-		org.junit.jupiter.api.Assertions.assertFalse(upgraded.contains("formatVersion=\"1.7\""), upgraded);
+		org.junit.jupiter.api.Assertions.assertTrue(upgraded.contains("formatVersion=\"2.0\""), upgraded);
+		org.junit.jupiter.api.Assertions.assertFalse(upgraded.contains("formatVersion=\"2.7\""), upgraded);
 	}
 
 	@Test
@@ -5279,14 +5373,14 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(project, generated);
 		Map<String, byte[]> entries = readEntries(generated.toByteArray());
 		String meta = new String(entries.get("meta.xml"), StandardCharsets.UTF_8);
-		byte[] minorMeta = meta.replace("formatVersion=\"1.0\"", "formatVersion=\"1.4\"").getBytes(StandardCharsets.UTF_8);
+		byte[] minorMeta = meta.replace("formatVersion=\"2.0\"", "formatVersion=\"2.4\"").getBytes(StandardCharsets.UTF_8);
 		entries.put("meta.xml", minorMeta);
 		updateManifestChecksum(entries, "meta.xml", minorMeta);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		org.junit.jupiter.api.Assertions.assertNotNull(load(reader, new ByteArrayInputStream(zip(entries).toByteArray())));
 
-		byte[] majorMeta = meta.replace("formatVersion=\"1.0\"", "formatVersion=\"9.0\"").getBytes(StandardCharsets.UTF_8);
+		byte[] majorMeta = meta.replace("formatVersion=\"2.0\"", "formatVersion=\"9.0\"").getBytes(StandardCharsets.UTF_8);
 		entries.put("meta.xml", majorMeta);
 		updateManifestChecksum(entries, "meta.xml", majorMeta);
 		MpoFileImporter rejecting = new MpoFileImporter();
@@ -5306,7 +5400,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(currentXml.contains("<LevelingDelay>"), currentXml);
 		String legacyXml = currentXml.replaceFirst("<LevelingDelay>\\d+</LevelingDelay>", "<LevelingDelay>10800000</LevelingDelay>");
 		entries.put(MpoFileImporter.PROJECT_ENTRY, legacyXml.getBytes(StandardCharsets.UTF_8));
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).replace("formatVersion=\"2.0\"", "formatVersion=\"1.0\"").getBytes(StandardCharsets.UTF_8));
 		String legacyMeta = new String(entries.get(MpoFileImporter.META_ENTRY), StandardCharsets.UTF_8)
 				.replace(" levelingDelayUnit=\"minutes\"", "");
 		entries.put(MpoFileImporter.META_ENTRY, legacyMeta.getBytes(StandardCharsets.UTF_8));
@@ -5340,7 +5434,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(currentXml.contains("<LevelingDelay>1200</LevelingDelay>"), currentXml);
 		String legacyXml = currentXml.replace("<LevelingDelay>1200</LevelingDelay>", "<LevelingDelay>7200000</LevelingDelay>");
 		entries.put(MpoFileImporter.PROJECT_ENTRY, legacyXml.getBytes(StandardCharsets.UTF_8));
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).replace("formatVersion=\"2.0\"", "formatVersion=\"1.0\"").getBytes(StandardCharsets.UTF_8));
 		String legacyMeta = new String(entries.get(MpoFileImporter.META_ENTRY), StandardCharsets.UTF_8)
 			.replace(" levelingDelayUnit=\"minutes\"", "");
 		entries.put(MpoFileImporter.META_ENTRY, legacyMeta.getBytes(StandardCharsets.UTF_8));
@@ -6274,7 +6368,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(new String(entries.get("meta.xml"), StandardCharsets.UTF_8).contains("<meta "));
 		String manifest = new String(entries.get("META-INF/manifest.xml"), StandardCharsets.UTF_8);
 		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("format=\"mpof\""));
-		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"1.0\""));
+		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"2.0\""));
 	}
 
 	@Test

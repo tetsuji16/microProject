@@ -70,7 +70,7 @@ class MpoXmlGenerationTest {
 	@Test
 	void metaIsASingleSelfClosedElementWithUnitAttributes() throws Exception {
 		String meta = MpoManifest.metaXml();
-		assertTrue(meta.startsWith(DECLARATION + "<meta formatVersion=\"1.0\" generator=\"microProject\" "), meta);
+		assertTrue(meta.startsWith(DECLARATION + "<meta formatVersion=\"2.0\" generator=\"microProject\" "), meta);
 		assertTrue(meta.endsWith("/>\n"), meta);
 		Element root = parse(meta).getDocumentElement();
 		assertEquals("meta", root.getTagName());

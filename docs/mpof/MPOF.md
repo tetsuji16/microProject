@@ -2,15 +2,16 @@
 
 MPOF is the open, ODF-style project container for microProject.
 
-## Container layout (draft, currently version 1.0)
+## Container layout (version 2.0)
 
 - `mimetype` — first entry, stored uncompressed; content `application/vnd.microproject.openproject`
 - `content.xml` — MSPDI project snapshot
+- `microproject/dependency-lags.json` — required in MPOF 2.x; exact dependency lag values keyed by serialized predecessor UID, successor UID, and type. The standard MSPDI projection remains unchanged.
 - `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `microproject/project-fields-v1.json` — optional Project Information values that MSPDI has no project-level element for: `priority`, `status`, `type`, `expenseType`, `division`, `group`, `netPresentValue`, `benefit`, `risk` (with `version` 1). No entry means the defaults; once written, the entry is kept so that returning a value to its default is saved. An unreadable entry is ignored on open and kept unchanged while the values stay at their defaults.
 - `microproject/task-exact-values.json` — optional per-task values that MSPDI rounds or omits: the task's own `expenseType` (absent means inherited) and full-precision custom `numbers` and `durations` keyed by field index. A custom value replaces the `content.xml` value only while that value is still its rounded form (two decimals for numbers, whole seconds for durations).
 - `meta.xml` — XML author, generator, and application version metadata
-- `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="1.0"`,
+- `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="2.0"`,
   the `content.xml` entry, and its SHA-256 checksum
 - `operations/log.jsonl` + `changes/task-identities.json` — collaboration operation log, one validated JSON object per line
 - `settings.xml` — optional CCPM settings/baseline, progress lines, and an explicitly chosen
@@ -40,17 +41,20 @@ MPOF is the open, ODF-style project container for microProject.
 - A format change may update `formatVersion` and all checked-in samples/fixtures together.
 - Missing or malformed `formatVersion`, an unsupported major version, or malformed
   present CCPM history is rejected.
+- MPOF 2.x requires a checksummed exact dependency-lag sidecar whose link identities
+  must match `content.xml`.
 
 ## Evolving the format
 
 The supported-version policy is centralized in `MpoFormatVersion`. The reader accepts
-all minor revisions in the supported major version, including files from earlier
-microProject releases. When this format changes, update the schema, checked-in samples,
-fixtures, and documentation together without dropping reads for supported earlier MPO
-files. A future incompatible major version needs an explicit reader or migration path.
+MPOF 1.x and 2.x, including files from earlier microProject releases, and additive minor
+revisions within each supported major. When this format changes, update the schema,
+checked-in samples, fixtures, and documentation together without dropping reads for
+supported earlier MPO files. Older 1.x readers reject 2.x rather than opening and
+re-saving exact values they do not understand.
 
 Saving always rewrites the whole container at the version this build writes
-(`formatVersion="1.0"`), so opening an older file and saving it upgrades it to the
+(`formatVersion="2.0"`), so opening an older file and saving it upgrades it to the
 current layout. One canonical check
 (`MpoFileImporter.requireReadableFormatVersion`) is applied by both the current XML
 manifest reader and the legacy JSON draft manifest reader.
@@ -64,7 +68,7 @@ The implementation lives in `com.microproject.exchange.MpoFileImporter`
 
 ## Observed application and payload generations
 
-The `formatVersion="1.0"` container generation is distinct from
+The `formatVersion="1.0"` and `formatVersion="2.0"` container generations are distinct from
 `meta.xml`'s `applicationVersion`. MPOF first appears in the checked-in
 previous-release cohort at application `0.0.23` (source commit
 `b1141909de51d1a4841aa651ad4769d6dde63450`). The fixed-schedule archive and

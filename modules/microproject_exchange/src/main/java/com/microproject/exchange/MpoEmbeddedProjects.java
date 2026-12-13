@@ -133,6 +133,10 @@ final class MpoEmbeddedProjects {
 		if (mimetype != null && !MpoFormatIdentifiers.WRITE_AND_READ_MIME_TYPE.equals(new String(mimetype, StandardCharsets.UTF_8).trim()))
 			throw new IOException("Embedded MPOF has an invalid mimetype");
 		ManifestData embeddedManifest = MpoManifest.readManifest(manifest, projectXml);
+		if (MpoDependencyLags.isRequired(embeddedManifest.formatVersion())
+				&& (!extensions.entries.containsKey(MpoDependencyLags.ENTRY)
+					|| !embeddedManifest.checksums().containsKey(MpoDependencyLags.ENTRY)))
+			throw new IOException("Embedded MPOF 2.x is missing its exact dependency lag entry");
 		if (meta != null) MpoManifest.validateMeta(meta);
 		MpoManifest.validateArchiveChecksums(embeddedManifest, mimetype, meta, settings, history, layout, visibility, draftCcpm,
 				operations, draftOperations, taskIdentities, projectXml, extensions.entries);

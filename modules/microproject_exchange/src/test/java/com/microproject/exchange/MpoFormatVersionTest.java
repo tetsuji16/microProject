@@ -14,10 +14,13 @@ import org.junit.jupiter.api.Test;
 
 class MpoFormatVersionTest {
 	@Test
-	void currentReaderAcceptsAdditiveMinorVersionsAndRejectsOtherMajors() throws Exception {
+	void currentReaderAcceptsLegacyAndCurrentAdditiveMinorVersions() throws Exception {
 		assertTrue(MpoFormatVersion.parse("1.0").isReadableBy(MpoFormatVersion.CURRENT));
 		assertTrue(MpoFormatVersion.parse("1.99").isReadableBy(MpoFormatVersion.CURRENT));
-		assertFalse(MpoFormatVersion.parse("2.0").isReadableBy(MpoFormatVersion.CURRENT));
+		assertTrue(MpoFormatVersion.parse("2.0").isReadableBy(MpoFormatVersion.CURRENT));
+		assertTrue(MpoFormatVersion.parse("2.99").isReadableBy(MpoFormatVersion.CURRENT));
+		assertFalse(MpoFormatVersion.parse("3.0").isReadableBy(MpoFormatVersion.CURRENT));
+		assertFalse(MpoFormatVersion.parse("2.0").isReadableBy(MpoFormatVersion.parse("1.0")));
 	}
 
 	@Test

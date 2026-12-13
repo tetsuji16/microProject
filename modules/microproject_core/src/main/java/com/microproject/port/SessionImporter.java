@@ -23,6 +23,8 @@ public interface SessionImporter {
 	Job getExportFileJob();
 	void importFile() throws Exception;
 	void exportFile() throws Exception;
+	/** Validates an existing output target before a grouped save starts writing any member. */
+	default void preflightSaveCandidate() throws Exception { }
 	/** Allows an explicit Save As to replace an existing file holding another document. */
 	default void setReplaceDifferentDocument(boolean replaceDifferentDocument) { }
 	/** Whether the open project still equals what the completed export wrote. */
