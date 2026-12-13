@@ -4,6 +4,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.calendar;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,19 +28,28 @@ import com.microproject.ui.util.AlternativeCalendarDisplay;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
+@ResourceLock(Resources.LOCALE)
 class CalendarViewRenderingTest {
 	private Locale previousLocale;
+	private Locale previousDisplay;
+	private Locale previousFormat;
 
 	@BeforeEach
 	void pinLocale() {
 		previousLocale = Locale.getDefault();
+		previousDisplay = Locale.getDefault(Locale.Category.DISPLAY);
+		previousFormat = Locale.getDefault(Locale.Category.FORMAT);
 		Locale.setDefault(Locale.US);
 	}
 
 	@AfterEach
 	void restoreLocale() {
 		Locale.setDefault(previousLocale);
+		Locale.setDefault(Locale.Category.DISPLAY, previousDisplay);
+		Locale.setDefault(Locale.Category.FORMAT, previousFormat);
 	}
 
 	@Test
@@ -61,6 +71,31 @@ class CalendarViewRenderingTest {
 		assertTrue(lastVisible.get(Calendar.YEAR) == 2026
 				&& lastVisible.get(Calendar.MONTH) == Calendar.SEPTEMBER,
 			"a large dialog must not shrink calendar text by packing extra months");
+	}
+
+	@Test
+	void workingTimeCalendarUsesDistinctWeekdaysForChineseFormatLocales() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			long june = Instant.parse("2030-06-01T00:00:00Z").toEpochMilli();
+			String[] weekdays = { "日", "一", "二", "三", "四", "五", "六" };
+			for (String tag : new String[] { "zh-Hant-TW", "zh-TW", "zh-HK", "zh-CN", "zh-Hans-CN" }) {
+				Locale.setDefault(Locale.forLanguageTag(tag));
+				CalendarView calendar = new CalendarView();
+				calendar.setFirstDisplayedDate(june);
+				calendar.setSize(665, 420);
+				calendar.doLayout();
+				renderOffscreen(calendar);
+				assertArrayEquals(weekdays, calendar.getDaysOfTheWeek(), tag);
+
+				// The process can use different locales for display and date formatting.
+				Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+				calendar.updateUI();
+				renderOffscreen(calendar);
+				assertArrayEquals(new String[] { "S", "M", "T", "W", "T", "F", "S" },
+					calendar.getDaysOfTheWeek(), tag + " with English dates");
+				assertEquals(june, calendar.getFirstDisplayedDate(), tag);
+			}
+		});
 	}
 
 	@Test
