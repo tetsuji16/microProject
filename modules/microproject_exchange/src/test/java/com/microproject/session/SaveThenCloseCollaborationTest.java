@@ -7,6 +7,7 @@ package com.microproject.session;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -540,7 +541,10 @@ class SaveThenCloseCollaborationTest {
 
 	@ParameterizedTest
 	@CsvSource({"projectName,true","projectName,false","projectStart,true","taskName,true","taskNumber,true","taskNumber,false",
-		"taskText,true","taskText,false","unchanged,true","afterCompletion,true"})
+		"taskText,true","taskText,false","unchanged,true","afterCompletion,true",
+		"taskDate,true","taskDate,false","taskStart,true","taskStart,false","taskFinish,true","taskFinish,false",
+		"taskDateExport,true","taskDateExport,false","taskStartExport,true","taskStartExport,false",
+		"taskFinishExport,true","taskFinishExport,false"})
 	void localEditAcrossMpoSaveAcknowledgmentSurvivesClose(String edit, boolean saveAs) throws Exception {
 		ProjectFactory factory = ProjectFactory.createInstance();
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -555,6 +559,13 @@ class SaveThenCloseCollaborationTest {
 		boolean editText = edit.equals("taskText");
 		var history = new AtomicReference<List<String>>();
 		if (editText) task.setCustomText(0, "first entry");
+		// Issue #2407: custom Date1, Start1 and Finish1 edited after the file was written or after the first acknowledgment.
+		String dateKind = edit.startsWith("taskDate") ? "Date" : edit.startsWith("taskStart") ? "Start"
+			: edit.startsWith("taskFinish") ? "Finish" : null;
+		boolean dateAtExport = dateKind != null && edit.endsWith("Export");
+		long firstDate = monday + 3_600_000L;
+		var lateDate = new java.util.concurrent.atomic.AtomicLong();
+		if (dateKind != null) setCustomDate(task, dateKind, firstDate);
 		p.recalculate();
 		Path a = folder.resolve("A.mpo"), target = saveAs ? folder.resolve("B.mpo") : a;
 		save(p, a); factory.addProject(p, false, false);
@@ -568,7 +579,11 @@ class SaveThenCloseCollaborationTest {
 		try (var registry = LocalSessionSaveTest.replaceMpoImporter(() -> new com.microproject.exchange.MpoFileImporter() {
 			@Override public void exportFile() throws Exception {
 				super.exportFile();
-				if (raced && !editText) EventQueue.invokeAndWait(() -> {
+				if (dateAtExport) EventQueue.invokeAndWait(() -> {
+					lateDate.set(editCustomDateInTaskSheet(p, task, dateKind, firstDate + 2L * 86_400_000L));
+					history.set(undo.getUndoNames(30));
+				});
+				if (raced && !editText && dateKind == null) EventQueue.invokeAndWait(() -> {
 					switch (edit) {
 						case "projectName" -> p.setName("Later project");
 						case "projectStart" -> p.setStartDate(tuesday);
@@ -606,6 +621,11 @@ class SaveThenCloseCollaborationTest {
 					}
 					history.set(undo.getUndoNames(30));
 				}
+				if (confirmed && dateKind != null && !dateAtExport) {
+					assertTrue(EventQueue.isDispatchThread());
+					lateDate.set(editCustomDateInTaskSheet(p, task, dateKind, firstDate + 2L * 86_400_000L));
+					history.set(undo.getUndoNames(30));
+				}
 				return confirmed;
 			}
 		})) {
@@ -640,7 +660,14 @@ class SaveThenCloseCollaborationTest {
 			assertFalse(history.get().isEmpty());
 			assertEquals(history.get(), undo.getUndoNames(30));
 		}
-		if ((edit.equals("projectName") || edit.equals("taskNumber") || editText) && saveAs) {
+		if (dateKind != null) {
+			assertNotEquals(firstDate, lateDate.get());
+			assertEquals(lateDate.get(), customDate(task, dateKind));
+			assertEquals(firstDate, customDate(physical.getProject().findByUniqueId(744001), dateKind));
+			assertFalse(history.get().isEmpty());
+			assertEquals(history.get(), undo.getUndoNames(30));
+		}
+		if ((edit.equals("projectName") || edit.equals("taskNumber") || editText || dateKind != null) && saveAs) {
 			byte[] beforeCancel = Files.readAllBytes(current);
 			Alert.setPresenter(new AnsweringYes(prompts) {
 				@Override public int confirm(Object message) { prompts.incrementAndGet(); return Alert.CANCEL_OPTION; }
@@ -661,7 +688,40 @@ class SaveThenCloseCollaborationTest {
 		assertEquals(edit.equals("projectStart") ? tuesday : monday, r.getProject().getStartDate());
 		if (edit.equals("taskNumber")) assertEquals(0.12, r.getProject().findByUniqueId(744001).getCustomNumber(0));
 		if (editText) assertEquals("late entry", r.getProject().findByUniqueId(744001).getCustomText(0));
+		if (dateKind != null) assertEquals(lateDate.get(), customDate(r.getProject().findByUniqueId(744001), dateKind));
 		if (task != null) assertEquals(edit.equals("taskName") ? "Later task" : "Original task",r.getProject().findByUniqueId(744001L).getName());
+	}
+
+	private static void setCustomDate(com.microproject.model.task.Task task, String kind, long value) {
+		switch (kind) {
+			case "Date" -> task.setCustomDate(0, value);
+			case "Start" -> task.setCustomStart(0, value);
+			default -> task.setCustomFinish(0, value);
+		}
+	}
+
+	private static long customDate(com.microproject.model.task.Task task, String kind) {
+		return switch (kind) {
+			case "Date" -> task.getCustomDate(0);
+			case "Start" -> task.getCustomStart(0);
+			default -> task.getCustomFinish(0);
+		};
+	}
+
+	/** A real, undoable task-sheet edit of Date1, Start1 or Finish1; returns the stored value. */
+	private static long editCustomDateInTaskSheet(Project project, com.microproject.model.task.Task task, String kind,
+			long value) {
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var field = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.custom" + kind + "1");
+		var model = project.getTaskModel();
+		try {
+			model.setFieldValue(field, model.search(task), project, new java.util.Date(value), context,
+				com.microproject.node.model.NodeModel.NORMAL);
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+		return customDate(task, kind);
 	}
 
 	private static void save(Project project, Path destination) throws Exception {

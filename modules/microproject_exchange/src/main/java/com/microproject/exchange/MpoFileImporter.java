@@ -118,6 +118,8 @@ public class MpoFileImporter extends FileImporter {
 	private long committedAuthoredProgressRevision;
 	private MpoCapture.ProjectHeader committedHeader;
 	private MpoTaskValues committedTaskValues;
+	/** The document-owned task-table layout written to the archive (issue #2405). */
+	private byte[] committedLayout;
 	// A replacement attempt supersedes old receipts, even for an A -> B -> A edit.
 	private static final class LastReplacement { Object ticket; }
 	private Object ticket;
@@ -143,12 +145,14 @@ public class MpoFileImporter extends FileImporter {
 	static final String TASK_TEXT_STYLES_ENTRY = "microproject/task-text-styles.json";
 	/** Marked task values are stored here because MSPDI snapshots are recomputed on load. */
 	static final String TASK_MARKED_ENTRY = "microproject/task-marked.json";
+	/** Task expense types and full-precision custom numbers/durations; MSPDI rounds or omits them. */
+	static final String TASK_EXACT_VALUES_ENTRY = "microproject/task-exact-values.json";
 	/** Per-category sheet text styles (Text Styles dialog); not represented by MSPDI. */
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
-		MpoProjectNotes.ENTRY, MpoDependencyLags.ENTRY);
+		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	static final String TASK_SCHEDULES_ENTRY = "microproject/task-schedules.json";
 	/** Detached saved-baseline assignment profiles not representable in MSPDI assignments. */
@@ -542,6 +546,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			String taskIdentities, MicrosoftImporter delegate) throws IOException {
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
+		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
@@ -552,6 +558,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreTaskTextStyles(project, entries.get(TASK_TEXT_STYLES_ENTRY));
 		if (entries.containsKey(TASK_MARKED_ENTRY))
 			MpoSidecarJson.restoreTaskMarked(project, entries.get(TASK_MARKED_ENTRY));
+		if (entries.containsKey(TASK_EXACT_VALUES_ENTRY))
+			MpoSidecarJson.restoreTaskExactValues(project, entries.get(TASK_EXACT_VALUES_ENTRY));
 		if (entries.containsKey(SHEET_TEXT_STYLES_ENTRY))
 			MpoSidecarJson.restoreSheetTextStyles(project, entries.get(SHEET_TEXT_STYLES_ENTRY));
 		else
@@ -797,13 +805,24 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 * from now on, even if the move later throws with an uncertain result.
 	 */
 	private void reserveReplacement(MpoCapture captured) throws IOException {
-		boolean ready = ProjectMutationState.coordinated(() -> {
-			if (!captured.header().matches(project) || !captured.taskValues().matches(project, false)) return false;
-			ticket = new Object();
-			project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
-			return true;
-		});
-		if (!ready) throw new IOException("Project header or task values changed while staging the MPO file");
+		boolean ready;
+		try {
+			ready = ProjectMutationState.coordinated(() -> {
+				boolean sameLayout;
+				try {
+					sameLayout = layoutMatches(captured.entries().get(LAYOUT_ENTRY));
+				} catch (IOException failure) {
+					throw new UncheckedIOException(failure);
+				}
+				if (!captured.header().matches(project) || !captured.taskValues().matches(project, false) || !sameLayout) return false;
+				ticket = new Object();
+				project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
+				return true;
+			});
+		} catch (UncheckedIOException failure) {
+			throw failure.getCause();
+		}
+		if (!ready) throw new IOException("Project values changed while staging the MPO file");
 	}
 
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
@@ -829,7 +848,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// The capture belongs to the original live document, not the detached merged
 		// output. Progress actuals may change without producing a different journal scalar.
 		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project)
-				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false))
+				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false)
+				|| !layoutMatches(captured.entries().get(LAYOUT_ENTRY)))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 		if (merge != null) {
@@ -847,6 +867,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		}
 		try {
 			committedTaskValues = captured.taskValues().afterReplay(replay);
+			committedLayout = captured.entries().get(LAYOUT_ENTRY);
 		} catch (IOException | RuntimeException failure) {
 			throw new MpoPartialApplyException(target.toPath(), failure);
 		}
@@ -873,6 +894,11 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	}
 
 	/** Compares the model with the journal baseline; cheap enough for the EDT. */
+	/** A column layout changed after the archive was written is not acknowledged as saved. */
+	private boolean layoutMatches(byte[] written) throws IOException {
+		return java.util.Arrays.equals(written, MpoSidecarJson.layoutJson(project));
+	}
+
 	private static boolean hasUnjournaledChanges(Project project) throws IOException {
 		MpoOperationState probe = MpoExternalMerge.workingOperationStateFor(project);
 		int before = probe.operations.size();
@@ -1030,7 +1056,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				|| last.ticket != ticket || authoredProgressChanged(committedAuthoredProgressRevision)
 				|| !committedHeader.matches(project)) return false;
 		try {
-			return !hasUnjournaledChanges(project) && committedTaskValues.matches(project, false);
+			return !hasUnjournaledChanges(project) && committedTaskValues.matches(project, false)
+				&& layoutMatches(committedLayout);
 		} catch (RuntimeException | IOException exception) {
 			return false;
 		}
@@ -1171,6 +1198,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		entries.put(TASK_TEXT_STYLES_ENTRY, MpoSidecarJson.taskTextStylesJson(project, taskIdentities));
 		byte[] markedTasks = MpoSidecarJson.taskMarkedJson(project, taskIdentities);
 		if (markedTasks != null) entries.put(TASK_MARKED_ENTRY, markedTasks);
+		byte[] exactTaskValues = MpoSidecarJson.taskExactValuesJson(project, taskIdentities);
+		if (exactTaskValues != null) entries.put(TASK_EXACT_VALUES_ENTRY, exactTaskValues);
 		byte[] sheetTextStyles = MpoSidecarJson.sheetTextStylesJson(project);
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
 		byte[] sheetColumnWraps = MpoSidecarJson.sheetColumnWrapsJson(project);
@@ -1199,15 +1228,22 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] reportPresets = MpoReportPresets.capture(project,
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
+		byte[] projectFields = MpoProjectFields.capture(project,
+			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
+		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
+		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
+		if (externalDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, externalDates);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
-			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoAggregateAssignments.ENTRY.equals(extension.getKey())
+			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
+					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		// Write the live note after all passive bytes so a prior value cannot revive a clear.
@@ -1538,6 +1574,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				// The destination retains its own report presets. The conflict
 				// copy must describe the captured local project, not revive the remote slot.
 				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+					|| MpoProjectFields.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 			}
