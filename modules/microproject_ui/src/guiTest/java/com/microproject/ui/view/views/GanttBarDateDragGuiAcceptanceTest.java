@@ -1026,11 +1026,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 		for (int step = 1; step <= 10; step++)
 			robot.mouseMove(startX + (endX - startX) * step / 10, startY + (endY - startY) * step / 10);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-		GuiAcceptanceSupport.await(() -> !fixture.successor.getPredecessorList().isEmpty(),
-			"Gantt bar-to-bar drag did not create a dependency");
-		GuiAcceptanceSupport.await(() -> fixture.cache.getEdgesSize() == 1,
-			"Gantt projection did not publish the newly created dependency edge");
-		var outcome = projectManager.getLastRibbonCommandResult();
+		// The command publishes its outcome at the end of the EDT action that creates the edge.
+		var published = new AtomicReference<com.microproject.ribbon.RibbonCommandResult>();
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> {
+			if (fixture.successor.getPredecessorList().isEmpty() || fixture.cache.getEdgesSize() != 1)
+				return false;
+			published.set(projectManager.getLastRibbonCommandResult());
+			return published.get() != null;
+		}), "Gantt drag did not publish its dependency, projected edge, and command outcome");
+		var outcome = published.get();
 		assertEquals("gantt.dependency.create", outcome.commandId());
 		assertEquals(com.microproject.ribbon.RibbonCommandResult.Status.CHANGED, outcome.status());
 		assertEquals(List.of(fixture.predecessor.getUniqueId(), fixture.successor.getUniqueId()),
