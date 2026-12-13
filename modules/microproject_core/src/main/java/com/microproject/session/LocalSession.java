@@ -619,6 +619,8 @@ public class LocalSession extends AbstractSession{
 						// An edit made after the export committed stays unsaved.
 						boolean nativeSave = FileHelper.isMpoFile(fileName);
 						boolean bindsFile = explicitSaveAs || !fileName.equals(project.getFileName());
+						// Refresh view state (e.g. column widths) before final confirmation.
+						if (opt.getPreConfirmation() != null) opt.getPreConfirmation().run();
 						boolean saved = importer.confirmSavedState();
 						// Resolve the committed destination before the atomic dirty-state acknowledgment.
 						// A change made during path I/O must still be seen by that final model check.

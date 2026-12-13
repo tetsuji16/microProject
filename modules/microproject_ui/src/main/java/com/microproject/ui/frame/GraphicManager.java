@@ -5102,6 +5102,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		}
 		opt.setPreSaving(getSavingClosure());
+		// Ensure column widths from the view are captured at confirmation time.
+		opt.setPreConfirmation(() -> {
+			DocumentFrame currentFrame = getCurrentFrame();
+			if (currentFrame != null && currentFrame.getProject() == project) {
+				project.setFieldArray(getCurrentFieldArray());
+			}
+		});
 		projectFactory.saveProject(project,opt);
 		//showWaitCursor(false);
 	}

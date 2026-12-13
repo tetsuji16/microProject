@@ -40,6 +40,8 @@ public class SaveOptions implements Cloneable{
 	protected boolean saveAs;
 	protected Consumer<Object> postSaving;
 	protected Consumer<Object> preSaving;
+	/** Runs on the EDT just before the save is confirmed; allows the view to refresh persisted state (e.g. column widths). */
+	protected Runnable preConfirmation;
 	protected boolean sync;
 	protected boolean collaborationEnabled;
 	protected String collaborationUserKey;
@@ -174,6 +176,12 @@ public class SaveOptions implements Cloneable{
 	}
 	public void setPreSaving(Consumer<Object> preSaving) {
 		this.preSaving = preSaving;
+	}
+	public Runnable getPreConfirmation() {
+		return preConfirmation;
+	}
+	public void setPreConfirmation(Runnable preConfirmation) {
+		this.preConfirmation = preConfirmation;
 	}
 	public boolean isCollaborationEnabled() {
 		return collaborationEnabled;

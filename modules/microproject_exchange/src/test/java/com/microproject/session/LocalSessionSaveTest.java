@@ -15,10 +15,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -1070,5 +1072,74 @@ class LocalSessionSaveTest {
 		assertTrue(completed.await(15, TimeUnit.SECONDS), "save completion callback did not run");
 		assertTrue(callbackOnEdt.get(), "save completion must run on the event dispatch thread");
 		assertTrue(fileVisibleToCallback.get(), "saved file must exist before completion is reported");
+	}
+
+	/**
+	 * Issue #2411: column width changes during Save As confirmation must be detected
+	 * and prevent the save from being acknowledged.
+	 */
+	@Test
+	void columnWidthChangeDuringSaveAsRemainsUnsaved(@TempDir Path dir) throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		ResourcePool resourcePool = ResourcePool.createRourcePool("colwidth-test", undoController);
+		Project project = Project.createProject(resourcePool, undoController);
+		LocalSession session = new LocalSession();
+		session.setJobQueue(new JobQueue("colwidth-test", false));
+
+		// Initial save with width 310
+		var dictionary = com.microproject.configuration.FieldDictionary.getInstance();
+		var layout310 = new com.microproject.view.configuration.SpreadSheetFieldArray();
+		layout310.add(dictionary.getFieldFromId("Field.name"));
+		layout310.add(dictionary.getFieldFromId("Field.duration"));
+		layout310.setWidths(new java.util.ArrayList<>(List.of(310, 88)));
+		layout310.setManualWidths(new java.util.ArrayList<>(List.of(true, false)));
+		project.setFieldArray(layout310);
+
+		Path file = dir.resolve("colwidth.mpo");
+		saveAndAwait(session, project, file, false);
+		assertFalse(project.needsSaving(), "project should be clean after initial save");
+
+		// Simulate user dragging column width to 378 during Save As confirmation
+		var layout378 = new com.microproject.view.configuration.SpreadSheetFieldArray();
+		layout378.add(dictionary.getFieldFromId("Field.name"));
+		layout378.add(dictionary.getFieldFromId("Field.duration"));
+		layout378.setWidths(new java.util.ArrayList<>(List.of(378, 88)));
+		layout378.setManualWidths(new java.util.ArrayList<>(List.of(true, false)));
+
+		// Mark project dirty to simulate user edit
+		project.setDirty(true);
+
+		// Set preConfirmation callback to update field array with "current view" width (378)
+		// This simulates GraphicManager's preConfirmation behavior
+		Path copy = dir.resolve("colwidth-copy.mpo");
+		CountDownLatch completed = new CountDownLatch(1);
+		AtomicBoolean unconfirmedCalled = new AtomicBoolean();
+
+		SaveOptions options = new SaveOptions();
+		options.setLocal(true);
+		options.setSaveAs(true);
+		options.setFileName(copy.toString());
+		options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		options.setPreConfirmation(() -> project.setFieldArray(layout378));
+		options.setUnconfirmedSave(p -> {
+			unconfirmedCalled.set(true);
+			completed.countDown();
+		});
+
+		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
+		job.execute();
+
+		assertTrue(completed.await(15, TimeUnit.SECONDS), "unconfirmed save callback did not run");
+		assertTrue(unconfirmedCalled.get(), "unconfirmedSave callback should be called");
+
+		// The save should NOT be acknowledged because layout changed
+		// Verify project is still dirty
+		assertTrue(project.needsSaving(), "project should remain dirty after layout change during save");
+
+		// Verify the file was not overwritten with the new width
+		// (The original file should still have width 310)
+		byte[] savedBytes = Files.readAllBytes(copy);
+		Project readProject = new MpoFileImporter().loadProject(new ByteArrayInputStream(savedBytes));
+		assertEquals(310, readProject.getFieldArray().getWidth(0), "saved file should have original width 310");
 	}
 }
