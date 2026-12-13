@@ -1533,6 +1533,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 					&& resizingColumn.getIdentifier() instanceof Field field
 					&& getColumnModel() instanceof SpreadSheetColumnModel columns) {
 				columns.markWidthManuallyAdjusted(field.getId());
+				publishColumnWidthsToDocument();
 			}
 			resizingColumn = null;
 			resizingColumnInitialWidth = -1;
@@ -1887,6 +1888,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int viewColumn = columns.getColumnIndex(column.getIdentifier());
 		if (!columns.bestFitColumn(this, viewColumn))
 			return false;
+		publishColumnWidthsToDocument();
 		header.revalidate();
 		header.repaint();
 		revalidate();
@@ -2441,6 +2443,25 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (column >= 0 && getColumnCount() > 0) {
 			selectColumnAndAllRows(column);
 		}
+	}
+
+	/**
+	 * A finished width gesture (a header drag, or the double-click fit) changes the
+	 * document-owned task-table layout once, so a save that is already waiting for its
+	 * confirmation sees it (issue #2411).  Widths applied by the program, such as
+	 * opening a view, are not user edits and are left to the save-time snapshot.
+	 */
+	private void publishColumnWidthsToDocument() {
+		Project project = getLayoutProject();
+		if (project == null || !(getFieldArray() instanceof SpreadSheetFieldArray current)) return;
+		SpreadSheetFieldArray before = project.getFieldArray();
+		SpreadSheetFieldArray after = getFieldArrayWithWidths(current).clone();
+		if (before != null && new java.util.ArrayList<>(before).equals(new java.util.ArrayList<>(after))
+				&& java.util.Objects.equals(before.getWidths(), after.getWidths())
+				&& java.util.Objects.equals(before.getManualWidths(), after.getManualWidths()))
+			return;
+		project.setFieldArray(after);
+		if (before != null) project.setDirty(true);
 	}
 
 	private Project getLayoutProject() {
