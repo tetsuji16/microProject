@@ -47,7 +47,11 @@ final class MpoProjectFields {
 	}
 
 	static byte[] capture(Project project, byte[] existing) throws IOException {
-		Values values = Values.of(project);
+		return capture(Values.of(project), existing);
+	}
+
+	/** Encodes values read once, so the save receipt can hold exactly what was written. */
+	static byte[] capture(Values values, byte[] existing) throws IOException {
 		if (existing == null && values.isDefault()) return null;
 		if (existing != null && decode(existing) == null && values.isDefault()) return existing.clone();
 		return encode(values);
