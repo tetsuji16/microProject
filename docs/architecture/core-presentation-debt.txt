@@ -165,6 +165,7 @@ com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotRedoExcepti
 com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoManager
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoableEdit
+com/microproject/undo/UndoEditTargets.java	javax.swing.undo.UndoableEdit
 
 # reason: javax.swing.tree and TreeModelListener are headless JDK contracts, not UI components: Node extends DefaultMutableTreeNode and MutableNodeHierarchy implements TreeModel, which the Swing trees consume directly. A core tree API needs a JTree adapter; kept until that migration lands (#737).
 com/microproject/node/Node.java	javax.swing.tree.DefaultMutableTreeNode

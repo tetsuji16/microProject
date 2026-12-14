@@ -873,7 +873,7 @@ public class DefaultNodeModel implements NodeModel {
 			var beforeStates = ProjectTaskSnapshot.captureCalculationStates(project);
 			field.setValue(node, this, eventSource, value, context);
 			ScheduleEdit.postExactProjectSnapshotEdit(project, before, beforeStates,
-				ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
+				ProjectTaskSnapshot.captureCalculationStates(project), eventSource, java.util.List.of(task));
 			return;
 		}
 		if (node != null && node.getImpl() instanceof NormalTask task && COMPLETE_FIELD_ID.equals(field.getId())
@@ -908,7 +908,7 @@ public class DefaultNodeModel implements NodeModel {
 			field.setValue(node, this, eventSource, value, context);
 			var after = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
 			ScheduleEdit.postAuthoredProgressEdit(project,
-				com.microproject.model.task.TaskProgressHistory.change(before, after));
+				com.microproject.model.task.TaskProgressHistory.change(before, after), tasks);
 			return;
 		}
 		Object oldValue=field.getValue(node,this,context);

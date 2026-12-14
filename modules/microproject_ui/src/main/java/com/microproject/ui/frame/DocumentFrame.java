@@ -1426,6 +1426,10 @@ public class DocumentFrame extends NamedFrame implements
 			undoRedoSelection = new ArrayList<>(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
+		if (undoController!=null && !CollaborationHelper.tryLockHistoryStep(project, undoController, isUndo, this)) {
+			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " refused: task held by another editor");
+			return;
+		}
 		if (undoController!=null){
 			if (isUndo)
 				undoController.undo();
