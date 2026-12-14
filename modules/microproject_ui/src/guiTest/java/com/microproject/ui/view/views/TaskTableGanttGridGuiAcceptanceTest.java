@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 45236)
-Total output lines: 3347
-
 /*******************************************************************************
  * MIT License
  *
@@ -1453,7 +1450,355 @@ class TaskTableGanttGridGuiAcceptanceTest {
 					return true;
 				}
 			}
-…5236 tokens truncated….keyRelease(KeyEvent.VK_Y);
+			return false;
+		}, "physical header right-click did not open the column popup for AutoFilter");
+
+		// AutoFilter is the final command for both localized and English menus.
+		Component lastMenuComponent = popup[0].getComponent(popup[0].getComponentCount() - 1);
+		assertTrue(lastMenuComponent instanceof JMenuItem, "column popup must expose its final AutoFilter command");
+		JMenuItem autoFilter = (JMenuItem) lastMenuComponent;
+		clickComponent(robot, autoFilter);
+		Window dialog = awaitWindowWith(JCheckBox.class, "AutoFilter dialog did not open from the physical column popup");
+		DialogLayoutAssertions.assertFixedSizeForm(dialog, dialog, "AutoFilter dialog (#724)");
+		DialogScreenshotArtifacts.capture((java.awt.Dialog) dialog, "issue-724-autofilter");
+		JCheckBox value = findCheckBox(dialog, "Sequential 1");
+		assertTrue(value != null && value.isSelected(), "AutoFilter dialog must expose the selected Sequential 1 task value");
+		clickComponent(robot, value);
+		JButton apply = findButton(dialog, "Apply", "適用");
+		assertTrue(apply != null && apply.isShowing() && apply.isEnabled(), "AutoFilter dialog must expose an enabled Apply button");
+		clickComponent(robot, apply);
+
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getRowCount() == beforeRows - 1,
+			"applying a physical AutoFilter selection did not remove exactly one visible task row");
+		assertEquals(beforeRows - 1, fixture.gantt.getModel().getCache().getSize(),
+			"AutoFilter must apply through the shared task-table/Gantt visible cache");
+	}
+
+	@Test
+	void physicalCustomColumnRenameUsesTheHeaderPopupDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(3);
+		Field customField = fixture.sheet.getAvailableFields().stream().filter(Field::isCustom).findFirst().orElseThrow(
+			() -> new AssertionError("task field catalog must expose a custom field for Rename"));
+		String originalAlias = customField.getAlias();
+		SwingUtilities.invokeAndWait(() -> fixture.sheet.setFieldArray(
+			((SpreadSheetFieldArray) fixture.sheet.getFieldArray()).insertField(fixture.sheet.getFieldArray().size(), customField)));
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.sheet.getColumnCount() > 1,
+			"task table was not ready for a physical custom-column Rename operation");
+
+		int fieldIndex = fixture.sheet.getFieldArray().indexOf(customField);
+		assertTrue(fieldIndex > 0, "custom field must be visible after the hidden ID field");
+		StringBuilder layout = new StringBuilder("fieldArray=");
+		SwingUtilities.invokeAndWait(() -> {
+			for (Object field : fixture.sheet.getFieldArray())
+				layout.append(((Field) field).getId().replace("Field.", "")).append(' ');
+			layout.append("columns=");
+			for (int index = 0; index < fixture.sheet.getColumnModel().getColumnCount(); index++)
+				layout.append(fixture.sheet.getColumnModel().getColumn(index).getIdentifier() instanceof Field field
+					? field.getId().replace("Field.", "") : "?").append(' ');
+		});
+		assertTrue(fieldIndex - 1 < fixture.sheet.getColumnCount(),
+			"the field array and the visible columns disagree: " + layout);
+		int customColumn = fieldIndex - 1;
+		SwingUtilities.invokeAndWait(() -> fixture.sheet.scrollRectToVisible(fixture.sheet.getCellRect(0, customColumn, true)));
+		Point headerPoint = screenCenter(fixture.sheet.getTableHeader(), fixture.sheet.getTableHeader().getHeaderRect(customColumn));
+		robot.mouseMove(headerPoint.x, headerPoint.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+
+		final SpreadSheetColumnMenu[] popup = new SpreadSheetColumnMenu[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+				if (element instanceof SpreadSheetColumnMenu menu) {
+					popup[0] = menu;
+					return true;
+				}
+			}
+			return false;
+		}, "physical header right-click did not open the custom-column popup");
+
+		JMenuItem rename = menuItemWithText(popup[0], com.microproject.i18n.Messages.getString("RenameDialog.Rename"));
+		clickComponent(robot, rename);
+		Window dialog = awaitWindowWith(JTextField.class, "Rename dialog did not open from the physical custom-column popup");
+		DialogLayoutAssertions.assertFixedSizeForm(dialog, dialog, "Custom column Rename dialog (#724)");
+		JTextField input = findComponent(dialog, JTextField.class);
+		assertTrue(input != null && input.isShowing(), "Rename dialog must expose its visible alias input");
+		clickComponent(robot, input);
+		DialogScreenshotArtifacts.capture((java.awt.Dialog) dialog, "issue-724-field-alias");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (char character : "gui alias".toCharArray()) {
+			int keyCode = KeyEvent.getExtendedKeyCodeForChar(character);
+			robot.keyPress(keyCode);
+			robot.keyRelease(keyCode);
+		}
+		JButton ok = findButton(dialog, "OK", "確認");
+		assertTrue(ok != null && ok.isShowing() && ok.isEnabled(), "Rename dialog must expose an enabled OK button");
+		clickComponent(robot, ok);
+		GuiAcceptanceSupport.await(() -> "gui alias".equals(customField.getName()),
+			"physical Rename did not update the custom column alias");
+		StringBuilder after = new StringBuilder("fieldArray=");
+		SwingUtilities.invokeAndWait(() -> {
+			for (Object field : fixture.sheet.getFieldArray())
+				after.append(((Field) field).getId().replace("Field.", "")).append(' ');
+			after.append("columns=");
+			for (int index = 0; index < fixture.sheet.getColumnModel().getColumnCount(); index++)
+				after.append(fixture.sheet.getColumnModel().getColumn(index).getIdentifier() instanceof Field field
+					? field.getId().replace("Field.", "") : "?").append(' ');
+			after.append("undo=").append(fixture.project.getUndoController().getEditNames());
+		});
+		assertTrue(customColumn < fixture.sheet.getColumnCount(), "the custom column vanished after Rename. before: "
+			+ layout + " after: " + after);
+		assertEquals("gui alias", fixture.sheet.getColumnName(customColumn),
+			"spreadsheet header did not redraw the alias entered through Rename");
+		// Fields are dictionary singletons. Restore the fixture-independent alias
+		// so this physical route does not leak state into the remaining GUI suite.
+		SwingUtilities.invokeAndWait(() -> customField.setAlias(originalAlias));
+	}
+
+	@Test
+	void physicalCornerPresetChangesTaskColumnsAndRoundTripsTheProjectLayout() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(3);
+		showFixture(fixture);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.sheet.getRowCount() >= 3,
+			"task table was not ready for a physical column preset operation");
+
+		JScrollPane tableScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, fixture.sheet);
+		assertTrue(tableScroll != null, "task table must be hosted by a scroll pane");
+		Component corner = tableScroll.getCorner(JScrollPane.UPPER_LEFT_CORNER);
+		assertTrue(corner != null && corner.isShowing(), "task table corner must expose the column preset route");
+		String beforeName = fixture.sheet.getFieldArray().toString();
+		Point cornerPoint = screenCenter((JComponent) corner, new Rectangle(0, 0, corner.getWidth(), corner.getHeight()));
+		robot.mouseMove(cornerPoint.x, cornerPoint.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+
+		final SpreadSheetColumnsPopupMenu[] popup = new SpreadSheetColumnsPopupMenu[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+				if (element instanceof SpreadSheetColumnsPopupMenu menu) {
+					popup[0] = menu;
+					return true;
+				}
+			}
+			return false;
+		}, "physical corner right-click did not open the column preset popup");
+
+		JRadioButtonMenuItem preset = null;
+		for (int index = 0; index < popup[0].getComponentCount(); index++) {
+			Component component = popup[0].getComponent(index);
+			if (component instanceof JRadioButtonMenuItem item && !item.isSelected()) {
+				preset = item;
+				break;
+			}
+		}
+		assertTrue(preset != null, "column preset popup must expose an alternative preset");
+		String selectedPreset = preset.getText();
+		clickComponent(robot, preset);
+		GuiAcceptanceSupport.await(() -> !beforeName.equals(fixture.sheet.getFieldArray().toString()),
+			"physical column preset selection did not change the task field layout");
+		assertTrue(fixture.sheet.getFieldArray().size() > 1, "selected column preset must retain visible task fields");
+
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(fixture.project, saved),
+			"MPO save rejected the physical column preset layout");
+		Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		assertEquals(fixture.sheet.getFieldArray().size(), reloaded.getFieldArray().size(),
+			"MPO reload changed the field count selected by the physical preset");
+		List<String> selectedIds = fixture.sheet.getFieldArray().stream().map(Field::getId).toList();
+		List<String> reloadedIds = reloaded.getFieldArray().stream().map(Field::getId).toList();
+		assertEquals(selectedIds, reloadedIds, "MPO reload lost the field layout selected by preset " + selectedPreset);
+	}
+
+	/** Issue #724: the column-list popup's current-column item opens RenameDialog, a fixed-size form. */
+	@Test
+	void physicalCornerCurrentColumnItemOpensTheFixedSizeRenameDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		// RenameDialog resolves its owner through the application GraphicManager, so this route needs the real window.
+		com.microproject.undo.DataFactoryUndoController undo = new com.microproject.undo.DataFactoryUndoController();
+		com.microproject.model.resource.ResourcePool pool = com.microproject.model.resource.ResourcePoolFactory.getInstance().createResourcePool("Untitled 1", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		undo.setDataFactory(project);
+		project.setName("Untitled 1");
+		project.setMaster(true);
+		project.setInitialized(true);
+		((com.microproject.node.model.DefaultNodeModel) project.getTaskOutline()).setDataFactory(project);
+		project.createScriptedTask().setName("Rename route task");
+		try (com.microproject.ui.testsupport.GuiProjectWindow appWindow = com.microproject.ui.testsupport.GuiProjectWindow.open(project)) {
+			renameRouteInAppWindow(appWindow);
+		}
+	}
+
+	private void renameRouteInAppWindow(com.microproject.ui.testsupport.GuiProjectWindow appWindow) throws Exception {
+		Robot robot = appWindow.robot();
+		appWindow.activate();
+		com.microproject.ui.view.spreadsheet.SpreadSheet sheet = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+			() -> appWindow.manager().getCurrentFrame().getActiveSpreadSheet());
+		// The popup marks the current item only when the sheet holds the shared dictionary list itself, which is
+		// what restoring a saved workspace does; apply the same list here, then use the physical popup route.
+		com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			sheet.setFieldArray((java.util.ArrayList) com.microproject.configuration.Dictionary
+				.getAll(com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory)[0]);
+			return null;
+		});
+		GuiAcceptanceSupport.await(() -> sheet.isShowing() && sheet.getWidth() > 0, "task table was not ready for the column-list popup");
+
+		JScrollPane tableScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, sheet);
+		assertTrue(tableScroll != null, "task table must be hosted by a scroll pane");
+		Component corner = tableScroll.getCorner(JScrollPane.UPPER_LEFT_CORNER);
+		assertTrue(corner != null && corner.isShowing(), "task table corner must expose the column-list popup");
+		String beforeName = sheet.getFieldArray().toString();
+		Point cornerPoint = screenCenter((JComponent) corner, new Rectangle(0, 0, corner.getWidth(), corner.getHeight()));
+		robot.mouseMove(cornerPoint.x, cornerPoint.y);
+		robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+
+		final SpreadSheetColumnsPopupMenu[] popup = new SpreadSheetColumnsPopupMenu[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+				if (element instanceof SpreadSheetColumnsPopupMenu menu) {
+					popup[0] = menu;
+					return true;
+				}
+			}
+			return false;
+		}, "physical corner right-click did not open the column-list popup");
+
+		JRadioButtonMenuItem current = null;
+		for (int index = 0; index < popup[0].getComponentCount(); index++) {
+			if (popup[0].getComponent(index) instanceof JRadioButtonMenuItem item && item.isSelected()) {
+				current = item;
+				break;
+			}
+		}
+		assertTrue(current != null, "column-list popup must mark the current column list");
+		clickComponent(robot, current);
+		final Window[] opened = new Window[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate.isShowing() && candidate instanceof com.microproject.ui.dialog.RenameDialog) {
+					opened[0] = candidate;
+					return true;
+				}
+			}
+			return false;
+		}, "Rename dialog did not open from the column-list current item");
+		Window dialog = opened[0];
+		DialogLayoutAssertions.assertFixedSizeForm(dialog, dialog, "Column-list Rename dialog (#724)");
+		JTextField input = findComponent(dialog, JTextField.class);
+		assertTrue(input != null && input.isShowing(), "Rename dialog must expose its visible name input");
+		DialogScreenshotArtifacts.capture((java.awt.Dialog) dialog, "issue-724-rename");
+		JButton cancel = findButton(dialog, com.microproject.i18n.Messages.getString("ButtonText.Cancel"));
+		assertTrue(cancel != null && cancel.isShowing() && cancel.isEnabled(), "Rename dialog must expose an enabled Cancel button");
+		clickComponent(robot, cancel);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Cancel did not close the Rename dialog");
+		assertEquals(beforeName, sheet.getFieldArray().toString(), "Cancel must not change the column list");
+	}
+
+	/**
+	 * Issue #899 (with #894): the Task Mode column has no check boxes. A task row shows the icon and the Auto
+	 * Scheduled / Manually Scheduled text, a void row shows nothing, a click on the active cell opens the list,
+	 * choosing an item (mouse, or Alt+Down plus arrow and Enter) commits through the one field-edit Undo path.
+	 * Rendered pixels come from the screen.
+	 */
+	@Test
+	void physicalTaskModeColumnShowsTextAndIsChosenFromAList() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		final String fieldId = "Field.manuallyScheduled";
+		final String manualLabel = com.microproject.i18n.Messages.getString("TaskMode.manual");
+		final String autoLabel = com.microproject.i18n.Messages.getString("TaskMode.auto");
+		Fixture fixture = createFixture(3);
+		showFixture(fixture, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.toFront();
+			frame.requestFocus();
+			boolean present = fixture.sheet.getFieldArray().stream().anyMatch(field -> fieldId.equals(field.getId()));
+			if (!present) {
+				Field manual = fixture.sheet.getAvailableFields().stream().filter(field -> fieldId.equals(field.getId()))
+					.findFirst().orElseThrow(() -> new AssertionError("task field catalog lacks " + fieldId));
+				fixture.sheet.setFieldArray(((SpreadSheetFieldArray) fixture.sheet.getFieldArray())
+					.insertField(fixture.sheet.getFieldArray().size(), manual));
+			}
+		});
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.sheet.getColumnCount() > 1,
+			"task table was not ready for the Task Mode column check");
+		int column = findColumn(fixture.sheet, fieldId);
+		assertEquals(com.microproject.i18n.Messages.getString("Field.manuallyScheduled"), fixture.sheet.getColumnName(column),
+			"the column header is the localized Task Mode");
+		GraphicNode node = (GraphicNode) fixture.gantt.getModel().getCache().getElementAt(0);
+		NormalTask task = (NormalTask) node.getNode().getImpl();
+		long taskUid = task.getUniqueId();
+		int taskRow = fixture.sheet.getCache().getRowAt(node);
+		int emptyRow = fixture.taskCount + 1;
+		int[] rowCount = new int[1];
+		SwingUtilities.invokeAndWait(() -> rowCount[0] = fixture.sheet.getRowCount());
+		assertTrue(rowCount[0] > emptyRow, "the sheet must expose void rows below the last task, rows=" + rowCount[0]);
+		assertFalse(task.isManuallyScheduled(), "fixture task must start auto-scheduled");
+
+		// Rendering: label text and icon on a task row, nothing on a void row, never a check box.
+		assertEquals(autoLabel, renderedText(fixture.sheet, taskRow, column), "a task row shows Auto Scheduled");
+		assertTrue(renderedHasIcon(fixture.sheet, taskRow, column), "a task row shows the Task Mode icon");
+		assertEquals("", renderedText(fixture.sheet, emptyRow, column), "a void row shows no text");
+		assertFalse(renderedHasIcon(fixture.sheet, emptyRow, column), "a void row shows no icon");
+		BufferedImage emptyBefore = captureCellInterior(robot, fixture.sheet, emptyRow, column);
+		BufferedImage taskBefore = captureCellInterior(robot, fixture.sheet, taskRow, column);
+		assertEquals(0, countDifferentPixels(emptyBefore), "an empty row must paint nothing in " + fieldId);
+		assertTrue(countDifferentPixels(taskBefore) > 0, "a real task row must paint its icon and label in " + fieldId);
+		captureVisibleLayout(robot, "task-table-task-mode.png");
+
+		// A first click only selects the row; a second click on the active cell opens the list.
+		UndoSnapshot undoBefore = UndoSnapshot.capture(fixture.project);
+		clickCell(robot, fixture.sheet, taskRow, column);
+		GuiAcceptanceSupport.await(() -> fixture.sheet.getSelectedRow() == taskRow, "clicking the cell did not select its row");
+		assertFalse(fixture.sheet.isEditing(), "a click on a cell that is not active only selects it");
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot); // so the next click is a new single click
+		clickCell(robot, fixture.sheet, taskRow, column);
+		JComboBox<?> list = awaitTaskModeList(fixture.sheet);
+		GuiAcceptanceSupport.await(list::isPopupVisible, "a click on the active Task Mode cell did not open the list");
+		assertEquals(List.of(manualLabel, autoLabel), comboItems(list), "the list offers Manually Scheduled then Auto Scheduled");
+		captureVisibleLayout(robot, "task-table-task-mode-popup.png");
+		assertFalse(task.isManuallyScheduled(), "opening the list must not change the task");
+		clickListItem(robot, list, 0);
+		GuiAcceptanceSupport.await(() -> task.isManuallyScheduled(), "choosing Manually Scheduled did not set manual scheduling");
+		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing(), "the list editor stayed active after choosing");
+		assertEquals(manualLabel, renderedText(fixture.sheet, taskRow, column), "the cell shows Manually Scheduled");
+		assertTrue(renderedHasIcon(fixture.sheet, taskRow, column), "the manual cell keeps its icon");
+		BufferedImage taskManual = captureCellInterior(robot, fixture.sheet, taskRow, column);
+		assertTrue(countDifferent(taskBefore, taskManual) > 0, "the task cell must repaint for the new mode");
+		assertEquals(0, countDifferentPixels(captureCellInterior(robot, fixture.sheet, emptyRow, column)),
+			"empty rows must still paint nothing after a task row changed");
+		assertTrue(!undoBefore.equals(UndoSnapshot.capture(fixture.project)), "choosing must add an Undo edit");
+
+		// Undo / Redo through the physical shortcuts.
+		SwingUtilities.invokeAndWait(() -> fixture.sheet.requestFocusInWindow());
+		GuiAcceptanceSupport.await(fixture.sheet::isFocusOwner, "task table did not regain focus before physical Undo");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> !task.isManuallyScheduled(), "physical Ctrl+Z did not restore auto scheduling");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_Y);
 		robot.keyRelease(KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> task.isManuallyScheduled(), "physical Ctrl+Y did not reapply manual scheduling");
 		robot.keyPress(KeyEvent.VK_CONTROL);
