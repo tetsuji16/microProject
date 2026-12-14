@@ -327,7 +327,22 @@ public final class TaskSchedule implements Cloneable {
 		final long needsCalculation =Dependency.NEEDS_CALCULATION;
 		boolean unopenedSubproject = task.isSubproject() && !((SubProj)task).isValidAndOpen();
 		boolean external = task.isExternal();
-		if (!external && !unopenedSubproject) {
+		if (context.otherDocument) {
+			// #2443: a task owned by another open document keeps the dates that
+			// document calculated. This pass only passes them to its links.
+			TaskSchedule currentSchedule = task.getCurrentSchedule();
+			if (context.forward) {
+				newBegin = currentSchedule.getBegin();
+				newEnd = currentSchedule.getEnd();
+			} else if (getBegin() != 0L && getEnd() != 0L) {
+				newBegin = getBegin();
+				newEnd = getEnd();
+			} else {
+				newBegin = -currentSchedule.getEnd();
+				newEnd = -currentSchedule.getBegin();
+			}
+			oldBegin = 0;
+		} else if (!external && !unopenedSubproject) {
 			if (context.taskReferenceKind == PredecessorTaskList.TaskReference.Kind.PARENT_END) {
 				assignDatesFromChildren(context);
 			} else {
@@ -563,6 +578,13 @@ public final class TaskSchedule implements Cloneable {
 	 * @param early
 	 * @return
 	 */
+	private static boolean hasCrossProjectLink(AssociationList links) {
+		for (Object link : links)
+			if (link instanceof Dependency dependency && dependency.isCrossProject())
+				return true;
+		return false;
+	}
+
 	private void calcStartAndFinish(CalculationContext context) {
 		if (!task.isWbsParent() && (task.isManuallyScheduled() || task.isInactiveTask())) {
 			long manualStart = task.getManualStart();
@@ -589,6 +611,12 @@ public final class TaskSchedule implements Cloneable {
 			// Signed dates: the tighter of the successor LF and project LF.
 			begin = begin == 0 ? context.boundary : Math.max(begin, context.boundary);
 		}
+		// #2454: a link from another document does not lead back to this project's start (finish)
+		// sentinel, so its date alone must not place the task before this project's boundary.  A
+		// later external date still wins.
+		if (begin != 0 && task != context.sentinel && !task.isExternal() && !task.isInSubproject()
+				&& hasCrossProjectLink(task.getDependencyList(context.forward)))
+			begin = Math.max(begin, context.boundary);
 		Task parent = task.getWbsParentTask();
 		
 		//boolean useSooner = (forward != task.hasDuration()); // shortcut: if forward and is milestone, use sooner, otherwise later.  And conversely, if reverse and isn't milestone, use sooner, othewise later
@@ -692,6 +720,15 @@ public final class TaskSchedule implements Cloneable {
 		}
 		setBegin(begin); 		
 		long end = (task).calcOffsetFrom(begin,remainingBegin,true, true, true);
+		if (!context.forward && task instanceof NormalTask normal && !normal.isWbsParent()
+				&& normal.hasRealAssignments() && normal.getActualStart() > 0L
+				&& end < 0L && -end < normal.getActualStart()) {
+			// A latest-start projection must not move work ahead of its recorded actual start.
+			long actual = normal.getActualStart();
+			long requiredFinish = normal.calcOffsetFrom(actual, actual, true, true, true);
+			setBegin(Math.min(begin, -requiredFinish));
+			end = -actual;
+		}
 		setEnd(end);
 		
 	}
@@ -785,6 +822,7 @@ public final class TaskSchedule implements Cloneable {
 		boolean assign;
 		Kind scheduleType;
 		int pass;
+		boolean otherDocument;
 		
 		public String toString() {
 			return ToStringBuilder.reflectionToString(this);
