@@ -176,8 +176,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
-		GanttView view = (GanttView) document.getActiveTopView();
-		GanttInteractor interactor = view.getGantt().getInteractor();
+		// The document re-activates its Gantt view from a queued EDT task after it is shown; read the view
+		// on the EDT once that has run instead of racing the switch from the test thread.
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> document.getActiveTopView() instanceof GanttView),
+			"the shown document did not keep the Gantt view active");
+		GanttView[] activeView = new GanttView[1];
+		GanttInteractor[] activeInteractor = new GanttInteractor[1];
+		SwingUtilities.invokeAndWait(() -> {
+			activeView[0] = (GanttView) document.getActiveTopView();
+			activeInteractor[0] = activeView[0].getGantt().getInteractor();
+		});
+		GanttView view = activeView[0];
+		GanttInteractor interactor = activeInteractor[0];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		projectWindow.toFront();
@@ -260,6 +270,17 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
 			"the Task Split command did not start Split mode");
+		// At this window width the Split command sits in a collapsed ribbon group, whose menu stays open
+		// after the command. The first Escape closes that menu, as in any open menu, and keeps Split mode.
+		if (onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length != 0)) {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(
+				() -> onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape did not close the collapsed ribbon group");
+			assertTrue(onEdtValue(interactor::isSplitMode), "closing the collapsed ribbon group must keep Split mode");
+		}
 	}
 
 	private void assertSplitCursor(GanttInteractor interactor, boolean expectedSplit, String when) throws Exception {
@@ -843,7 +864,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(dependencyType, true, false,
 			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
-		// createFixture already attached a Gantt listener; recalculation updates its Swing cache synchronously.
+		// Gantt views from earlier tests repaint on the EDT while they listen to schedule events, so the
+		// fixture is rescheduled there too.
 		SwingUtilities.invokeAndWait(() -> {
 			fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
 			fixture.project.recalculate();

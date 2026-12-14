@@ -79,10 +79,14 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> tableRowCountUnchecked(dialog) > 0,
 			"the default assignment-level preview must show the contested assignment");
 		click(robot, apply);
-		GuiAcceptanceSupport.await(() -> com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L,
+		// Issue #2352: the delay of a task's only assignment is stored on the task, so the task starts with its
+		// assignment; the assignment keeps no remainder of its own.
+		GuiAcceptanceSupport.await(() -> com.microproject.datatype.Duration.millis(target.getLevelingDelay()) > 0L,
 			"physical Apply must move the assignment under the default setting");
-		assertEquals(0L, target.getLevelingDelay(), "assignment-level leveling leaves the task-wide delay untouched");
-		assertTrue(com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L);
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()),
+			"the only assignment keeps no leveling delay of its own");
+		runOnEdt(() -> assertEquals(target.getStart(), assignment.getStart(),
+			"the leveled task must start with its only assignment"));
 		capture(robot, dialog);
 	}
 
