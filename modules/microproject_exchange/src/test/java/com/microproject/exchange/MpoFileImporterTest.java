@@ -4905,6 +4905,57 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void openingAMasterKeepsAChildPathTypedInsideTaskTextOfTheEmbeddedChild() throws Exception {
+		File childFile = File.createTempFile("mpo-text-child-", ".mpo");
+		childFile.deleteOnExit();
+		String childPath = childFile.getAbsolutePath();
+		String name = "Verify archive " + childPath + " (release note)";
+		String notes = "See " + childPath.replace('\\', '/') + " before release";
+		String text1 = "[" + new File(childPath).toURI() + "]";
+		Project child = projectForRoundTrip();
+		child.setFileName(childPath);
+		com.microproject.model.task.Task childTask = firstTask(child);
+		childTask.setName(name);
+		childTask.setNotes(notes);
+		childTask.setCustomText(0, text1);
+		try (java.io.FileOutputStream output = new java.io.FileOutputStream(childFile)) {
+			new MpoFileImporter().saveProject(child, output);
+		}
+		byte[] childBytes = java.nio.file.Files.readAllBytes(childFile.toPath());
+
+		Project master = projectForRoundTrip();
+		master.setMaster(true);
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setReferenceId("00000000-0000-0000-0000-000000002448");
+		reference.setName("Embedded child");
+		reference.setSubprojectFile(childPath);
+		master.connectTask(reference);
+		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
+		ByteArrayOutputStream archive = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(master, archive);
+		byte[] masterBytes = archive.toByteArray();
+
+		Project reopened = loadFromBytes(masterBytes);
+		DefaultSubProj restored = null;
+		for (java.util.Iterator<?> tasks = reopened.getTaskOutlineIterator(); tasks.hasNext();) {
+			Object task = tasks.next();
+			if (task instanceof DefaultSubProj value) { restored = value; break; }
+		}
+		org.junit.jupiter.api.Assertions.assertNotNull(restored);
+		File extracted = new File(restored.getSubprojectFile());
+		assertTrue(extracted.isFile());
+		org.junit.jupiter.api.Assertions.assertNotEquals(childFile.getCanonicalPath(), extracted.getCanonicalPath(),
+				"the reference itself still resolves to the extracted archive member");
+		Project extractedChild = load(extracted);
+		com.microproject.model.task.Task restoredTask = firstTask(extractedChild);
+		assertEquals(name, restoredTask.getName());
+		assertEquals(notes, restoredTask.getNotes());
+		assertEquals(text1, restoredTask.getCustomText(0));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(childBytes, java.nio.file.Files.readAllBytes(childFile.toPath()));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(masterBytes, archive.toByteArray());
+	}
+
+	@Test
 	void masterMpoPersistsLinkedChildReplacementFromUpdatedChildFile() throws Exception {
 		File childFile = File.createTempFile("mpo-replaced-child-", ".mpo");
 		childFile.deleteOnExit();
