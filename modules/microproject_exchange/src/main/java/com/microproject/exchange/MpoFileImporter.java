@@ -1228,7 +1228,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] reportPresets = MpoReportPresets.capture(project,
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
-		byte[] projectFields = MpoProjectFields.capture(project,
+		MpoProjectFields.Values writtenFields = MpoProjectFields.Values.of(project);
+		byte[] projectFields = MpoProjectFields.capture(writtenFields,
 			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
 		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
 		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
@@ -1254,7 +1255,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
 				MpoEmbeddedProjects.embeddedSourcesFor(project), progress);
 		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata, modelSettings),
-			null, -1L, annotation, MpoCapture.ProjectHeader.of(project), null);
+			null, -1L, annotation, MpoCapture.ProjectHeader.of(project, writtenFields), null);
 	}
 
 	/** The journal and the independently acknowledged Gantt annotation are not scheduling edits. */

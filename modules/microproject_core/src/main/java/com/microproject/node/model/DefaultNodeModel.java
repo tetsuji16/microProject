@@ -847,6 +847,8 @@ public class DefaultNodeModel implements NodeModel {
 		hierarchy.valueForPathChanged(arg0, arg1);
 	}
 
+	private static final String COMPLETE_FIELD_ID = "Field.complete";
+
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
 		if (isEvent(actionType) && node != null && node.getImpl() instanceof ResourceImpl resource) {
 			ResourceFieldMutationService.getInstance().execute(resource, getUndoableEditSupport(),
@@ -874,6 +876,27 @@ public class DefaultNodeModel implements NodeModel {
 				ProjectTaskSnapshot.captureCalculationStates(project), eventSource, java.util.List.of(task));
 			return;
 		}
+		if (node != null && node.getImpl() instanceof NormalTask task && COMPLETE_FIELD_ID.equals(field.getId())
+				&& value instanceof Boolean complete && !FieldContext.isParseOnly(context)) {
+			// #2439: Complete is a shortcut for 100% complete. Choosing the state the task already has
+			// changes nothing and records no history. Clearing it would have to discard recorded actuals,
+			// so it is refused with the way to change progress explicitly.
+			if (complete.booleanValue() == task.isComplete())
+				return;
+			if (!complete.booleanValue())
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.clearCompleteNeedsProgress"));
+			Project project = task.getProject();
+			if (isUndo(actionType) && getUndoableEditSupport() != null && project != null
+					&& project.getTasks().contains(task)) {
+				// Undo restores the planned and actual values of every task and assignment the change touched.
+				ProjectTaskSnapshot before = ProjectTaskSnapshot.capture(project);
+				var beforeStates = ProjectTaskSnapshot.captureCalculationStates(project);
+				field.setValue(node, this, eventSource, value, context);
+				ScheduleEdit.postExactProjectSnapshotEdit(project, before, beforeStates,
+					ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
+				return;
+			}
+		}
 		if (isUndo(actionType) && getUndoableEditSupport() != null
 				&& node != null && node.getImpl() instanceof NormalTask task
 				&& TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID.equals(field.getId())
@@ -895,7 +918,11 @@ public class DefaultNodeModel implements NodeModel {
 //			context.setUserObject(FieldContext.getNoUpdateInstance());
 
 
-		field.setValue(node, this,eventSource, value, context);
+		if (value == null && !isUndo(actionType))
+			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
+			field.restoreValue(node.getImpl(), eventSource, null, context);
+		else
+			field.setValue(node, this,eventSource, value, context);
 
 //		No longer sending update event
 //		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});

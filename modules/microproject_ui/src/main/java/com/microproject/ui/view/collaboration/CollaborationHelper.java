@@ -88,6 +88,19 @@ public final class CollaborationHelper {
 		return tryAcquireTasks(project.getCollaborationSession(), tasks, parent, undo ? "undo" : "redo");
 	}
 
+	/**
+	 * Applies the task sheet's edit rule to a dialog field before it commits: the edited task (or every task of a
+	 * multiple selection) must be editable in the shared session. A refusal warns once and changes nothing (#2455).
+	 */
+	public static boolean tryLockFieldTarget(com.microproject.field.ObjectRef objectRef, Component parent, String actionLabel) {
+		if (objectRef == null)
+			return true;
+		if (objectRef.getCollection() != null)
+			return tryLockNodes(null, new ArrayList<>(objectRef.getCollection()), parent, actionLabel);
+		Object target = objectRef.getNode() != null ? objectRef.getNode() : objectRef.getObject();
+		return tryLockObject(null, target, parent, actionLabel);
+	}
+
 	public static Project getProject(Object value) {
 		Task task = toTask(value);
 		return task == null ? null : task.getProject();

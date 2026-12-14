@@ -1369,6 +1369,78 @@ class ResourceLevelingServiceTest {
 			"disabling assignment-level leveling applies one whole-task delay");
 	}
 
+	@ParameterizedTest
+	@CsvSource({"0,FIXED_UNITS", "0.333,FIXED_UNITS", "1,FIXED_UNITS",
+		"0.333,FIXED_WORK", "0.333,FIXED_DURATION"})
+	void fractionalAssignmentFinishRemainsInsideLeafAndSummary(double completion,
+			com.microproject.schedule.SchedulingType.Kind schedulingType) {
+		Fixture fixture = fixture();
+		long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		fixture.project.setStart(monday);
+		fixture.project.setStartConstraint(monday);
+		NormalTask leaf = task(fixture.project, "Assigned task", 1L);
+		NormalTask summary = task(fixture.project, "Summary", 0L);
+		leaf.setWbsParent(summary);
+		summary.setWbsChildrenNodes(List.of(NodeFactory.getInstance().createNode(leaf)));
+		leaf.setSchedulingType(schedulingType);
+		Assignment assignment = AssignmentService.getInstance().newAssignment(leaf, fixture.resource, 1D, 0L, this);
+		long duration = CalendarOption.getInstance().getMillisPerDay() + 888L;
+		assignment.setDuration(duration);
+		assignment.setPercentComplete(completion);
+		long planned = assignment.getWork(null);
+		long actual = assignment.getActualWork(null);
+		long remaining = assignment.getRemainingWork(null);
+		fixture.project.recalculate();
+
+		assertEquals(duration, assignment.getDurationMillis());
+		assertEquals(completion, assignment.getPercentComplete());
+		assertEquals(planned, assignment.getWork(null));
+		assertEquals(actual, assignment.getActualWork(null));
+		assertEquals(remaining, assignment.getRemainingWork(null));
+		long exactFinish = assignment.getEffectiveWorkCalendar().add(assignment.getStart(), duration, true);
+		assertEquals(exactFinish, assignment.getEnd());
+		assertEquals(exactFinish, leaf.getEnd());
+		assertEquals(exactFinish, summary.getEnd());
+		fixture.project.recalculate();
+		assertEquals(exactFinish, leaf.getEnd());
+		assertEquals(exactFinish, summary.getEnd());
+	}
+
+	@Test
+	void backwardProjectKeepsRecordedWorkAndActualStartWhileCoveringFractionalAssignment() {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		Project.activateCalendarOption(project);
+		long first = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long deadline = java.time.Instant.parse("2030-06-14T17:00:00Z").toEpochMilli();
+		project.setStart(first);
+		project.setStartConstraint(first);
+		project.setForward(false);
+		project.setFinishDate(deadline);
+		NormalTask summary = project.createScriptedTask();
+		NormalTask leaf = project.createScriptedTask();
+		project.getTaskModel().indent(List.of(project.getTaskModel().search(leaf)), 1,
+			com.microproject.node.model.NodeModel.NORMAL);
+		long fullDay = CalendarOption.getInstance().getMillisPerDay();
+		Assignment assignment = AssignmentService.getInstance().newAssignment(leaf, fixture.resource, 1D, 0L, this);
+		assignment.setDuration(fullDay + 888L);
+		assignment.setPercentComplete(1D);
+		long recordedStart = leaf.getActualStart();
+		assertTrue(recordedStart > 0L);
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertEquals(fullDay + 888L, assignment.getWork(null));
+			assertEquals(fullDay, assignment.getActualWork(null));
+			assertEquals(888L, assignment.getRemainingWork(null));
+			assertEquals(recordedStart, leaf.getActualStart());
+			assertEquals(recordedStart, leaf.getStart());
+			long ending = assignment.getEffectiveWorkCalendar().add(recordedStart, fullDay + 888L, true);
+			assertEquals(ending, assignment.getEnd());
+			assertEquals(ending, leaf.getEnd());
+			assertEquals(ending, summary.getEnd());
+		}
+	}
+
 	@Test
 	void assignmentLevelingSplitCanBeClearedAndUndoneWithoutChangingTaskOrOtherAssignments() throws Exception {
 		Fixture fixture = fixture();
