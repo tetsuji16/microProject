@@ -2596,7 +2596,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 						javax.swing.SwingUtilities.invokeLater(() -> popup.setVisible(false));
 					}
 				});
-			} else if (specification.getControlKind().invokesOnClick()) {
+			} else if (specification.getControlKind() == com.microproject.ribbon.RibbonControlKind.BUTTON) {
+				// Do not dismiss toggles such as Format Painter: a second click enters continuous mode.
 				// These are plain buttons, not JMenuItems: Swing does not dismiss
 				// their owner on activation. Close just this responsive popup before
 				// the existing command runs (it may focus a chart or open a dialog).
