@@ -19,7 +19,6 @@ import java.awt.event.KeyEvent;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Robot;
-import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -153,55 +152,24 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 		assertEquals(mtime, Files.getLastModifiedTime(input));
 	}
 
-	/** A real click may dismiss only the Split command's originally captured responsive popup. */
+	/** Assert the real Split command has released its popup; do not dismiss it for the product. */
 	private static String focusTaskTabWithoutSplitPopup(GuiProjectWindow ui, DocumentFrame document, Gantt chart,
 			AbstractButton tab, JPopupMenu splitPopup) throws Exception {
-		JRootPane root = SwingUiDispatcher.callAndWait(ui.window()::getRootPane);
-		var before = SwingUiDispatcher.callAndWait(() -> splitPopupState(ui, document, chart, tab, root, splitPopup));
-		assertTrue(before.sameDocument() && before.sameTab() && before.splitArmed() && before.visibleModals().isEmpty(),
-			"Task tab and armed chart must belong to the active document, with no modal: " + before);
-		boolean dismiss = before.popupShowing();
-		if (dismiss) {
-			assertTrue(before.popupInvokerOwned() && before.menuOnlyInsideSplitPopup() && before.focusInOwnerOrPopup(),
-				"Do not dismiss any other window's popup or selected menu: " + before);
-			// The plain responsive command may leave its own popup open. Clicking the
-			// already-selected tab is ordinary Ribbon navigation, not an extra Escape.
-			WindowAcceptanceAssertions.clickComponent(ui.robot(), tab);
-			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> !splitPopup.isShowing()),
-				"the physical Task tab click must dismiss its Split overflow; " + before);
-		} else {
-			assertEquals(0, before.menuDepth(), "An unrelated selected menu is not the document fallback: " + before);
-			assertTrue(before.focusInOwnerOrPopup(), "The exact document window must still own focus: " + before);
-			SwingUiDispatcher.runAndWait(tab::requestFocusInWindow);
-		}
-		var after = SwingUiDispatcher.callAndWait(() -> splitPopupState(ui, document, chart, tab, root, splitPopup));
-		assertTrue(after.sameDocument() && after.sameTab() && after.splitArmed() && after.visibleModals().isEmpty()
-			&& after.menuDepth() == 0 && !after.popupShowing(), "Tab navigation must leave the same Split armed and no popup: " + after);
-		return "Split popup setup: physicalTabDismissal=" + dismiss + " before=" + before + " after=" + after;
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+			(splitPopup == null || !splitPopup.isShowing())
+				&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+			"Split must close its responsive command popup without a second click or Escape");
+		SwingUiDispatcher.runAndWait(() -> {
+			JRootPane root = ui.window().getRootPane();
+			assertTrue(ui.manager().getCurrentFrame() == document && SwingUtilities.getRootPane(document) == root
+				&& SwingUtilities.getRootPane(chart) == root && chart.getInteractor().isSplitMode()
+				&& tab.isShowing() && tab.isSelected() && SwingUtilities.getRootPane(tab) == root
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() == ui.window()
+				&& visibleModalLayers(root).isEmpty(), "The same unobscured document must keep its Split armed");
+			tab.requestFocusInWindow();
+		});
+		return "Split command popup captured=" + (splitPopup != null) + "; no popup before document Escape";
 	}
-
-	private static SplitPopupState splitPopupState(GuiProjectWindow ui, DocumentFrame document, Gantt chart,
-			AbstractButton tab, JRootPane root, JPopupMenu popup) {
-		var path = MenuSelectionManager.defaultManager().getSelectedPath();
-		boolean popupShowing = popup != null && popup.isShowing();
-		Component invoker = popup == null ? null : popup.getInvoker();
-		boolean ownedInvoker = invoker != null && SwingUtilities.getRootPane(invoker) == root;
-		boolean pathOnlyInPopup = path.length == 0 || popupShowing && Arrays.stream(path).allMatch(element ->
-			element.getComponent() == popup || SwingUtilities.isDescendingFrom(element.getComponent(), popup));
-		Window focusedWindow = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow();
-		Window popupWindow = popupShowing ? SwingUtilities.getWindowAncestor(popup) : null;
-		boolean focusInOwnerOrPopup = focusedWindow == ui.window()
-			|| focusedWindow != null && focusedWindow == popupWindow && ownedInvoker && popupWindow.getOwner() == ui.window();
-		return new SplitPopupState(popup != null, popupShowing, ownedInvoker, path.length, pathOnlyInPopup,
-			focusInOwnerOrPopup, ui.manager().getCurrentFrame() == document && SwingUtilities.getRootPane(document) == root
-				&& SwingUtilities.getRootPane(chart) == root,
-			tab.isShowing() && tab.isSelected() && SwingUtilities.getRootPane(tab) == root,
-			chart.isShowing() && chart.getInteractor().isSplitMode(), visibleModalLayers(root));
-	}
-
-	private record SplitPopupState(boolean popupCaptured, boolean popupShowing, boolean popupInvokerOwned,
-			int menuDepth, boolean menuOnlyInsideSplitPopup, boolean focusInOwnerOrPopup, boolean sameDocument,
-			boolean sameTab, boolean splitArmed, List<String> visibleModals) { }
 
 	private static List<String> visibleModalLayers(JRootPane root) {
 		return Arrays.stream(root.getLayeredPane().getComponentsInLayer(JLayeredPane.MODAL_LAYER.intValue()))

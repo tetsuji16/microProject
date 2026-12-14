@@ -2583,19 +2583,25 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	 * must share the registered command Action without becoming another entry in
 	 * the toolbar button registry.
 	 */
-	private void addTransientCommandButtons(Container popup, List<SwingRibbonModel.RibbonButton> specifications,
+	private void addTransientCommandButtons(JPopupMenu popup, List<SwingRibbonModel.RibbonButton> specifications,
 		boolean constrainWidth) {
 		for (SwingRibbonModel.RibbonButton specification : specifications) {
 			AbstractButton command = createButton(specification, false);
-			if (popup instanceof JPopupMenu responsivePopup
-					&& command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {
+			if (command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {
 				// A selected gallery item closes its own popup, but Swing keeps the
 				// containing responsive group open. Dismiss that group only after a
 				// gallery item commits, not when the user first opens the gallery.
 				commandPopup.addPropertyChangeListener(RibbonControlPopups.GALLERY_SELECTION_PROPERTY, event -> {
 					if (event.getNewValue() != null) {
-						javax.swing.SwingUtilities.invokeLater(() -> responsivePopup.setVisible(false));
+						javax.swing.SwingUtilities.invokeLater(() -> popup.setVisible(false));
 					}
+				});
+			} else if (specification.getControlKind().invokesOnClick()) {
+				// These are plain buttons, not JMenuItems: Swing does not dismiss
+				// their owner on activation. Close just this responsive popup before
+				// the existing command runs (it may focus a chart or open a dialog).
+				command.addActionListener(event -> {
+					if (command.getParent() == popup && popup.isVisible()) popup.setVisible(false);
 				});
 			}
 			buttonStyler.styleActionButton(command, "small");

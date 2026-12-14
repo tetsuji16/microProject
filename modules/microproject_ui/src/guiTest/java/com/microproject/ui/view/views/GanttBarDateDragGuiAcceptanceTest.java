@@ -176,7 +176,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
-		GanttView view = (GanttView) document.getActiveTopView();
+		// Activating a view temporarily clears the active reference inside a single EDT turn.
+		GanttView view = com.microproject.ui.util.SwingUiDispatcher.callAndWait(() -> (GanttView) document.getActiveTopView());
 		GanttInteractor interactor = view.getGantt().getInteractor();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
