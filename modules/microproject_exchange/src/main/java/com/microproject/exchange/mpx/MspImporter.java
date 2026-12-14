@@ -586,29 +586,34 @@ public class MspImporter {
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs with baseline cost");
 			if (assignmentBaselines.put(Long.valueOf(assignmentUid), Map.copyOf(scalarBaselineSlots)) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs with baseline scalars");
-			if (!"8".equals(xmlChildText(assignment, "WorkContour", namespace))) continue;
+			String rawWorkContour = xmlChildText(assignment, "WorkContour", namespace);
+			boolean customContour = "8".equals(rawWorkContour);
+			if (!customContour && !state.isNativeMpoSnapshot()) continue;
 			long uid = assignmentUid;
 			Long assignmentStart = parseNullableMspdiWallTime(xmlChildText(assignment, "Start", namespace));
 			Long assignmentFinish = parseNullableMspdiWallTime(xmlChildText(assignment, "Finish", namespace));
+			Long assignmentStop = parseNullableMspdiWallTime(xmlChildText(assignment, "Stop", namespace));
 			Long work = parseMspdiDuration(xmlChildText(assignment, "Work", namespace));
 			Long actual = parseMspdiDuration(xmlChildText(assignment, "ActualWork", namespace));
 			Long remaining = parseMspdiDuration(xmlChildText(assignment, "RemainingWork", namespace));
 			List<MpxImportState.RawMspdiWorkInterval> intervals = new ArrayList<>();
-			for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
-				String rawType = xmlChildText(row, "Type", namespace);
-				if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
-				if (!"2".equals(xmlChildText(row, "Unit", namespace)))
-					throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
-				long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
-				long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
-				Long rowWork = parseMspdiDuration(xmlChildText(row, "Value", namespace));
-				if (finish <= start || rowWork == null || rowWork.longValue() < 0L)
-					throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
-				intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
-					start, finish, rowWork.longValue()));
+			if (customContour) {
+				for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
+					String rawType = xmlChildText(row, "Type", namespace);
+					if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
+					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
+						throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
+					long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
+					long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+					Long rowWork = parseMspdiDuration(xmlChildText(row, "Value", namespace));
+					if (finish <= start || rowWork == null || rowWork.longValue() < 0L)
+						throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
+					intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
+						start, finish, rowWork.longValue()));
+				}
 			}
 			if (result.put(Long.valueOf(uid), new MpxImportState.RawMspdiAssignmentWork(
-				assignmentStart, assignmentFinish, work, actual, remaining, intervals)) != null)
+				assignmentStart, assignmentFinish, assignmentStop, work, actual, remaining, intervals)) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs");
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
@@ -1428,6 +1433,48 @@ public class MspImporter {
 			imported.target().restoreImportedFixedMaterialBounds(
 				material.start(), material.finish(), material.actualStart(), material.actualFinish(), material.stop());
 		}
+	}
+
+	/** Restores started standard-contour rows after the native task and calendar schedules are final. */
+	public void restoreNativeStandardAssignmentActuals() {
+		if (!state.isNativeMpoSnapshot() || mpxProjectFile == null) return;
+		for (org.mpxj.Task sourceTask : mpxProjectFile.getTasks()) {
+			if (!(state.getTask(sourceTask) instanceof NormalTask target)
+					|| target.getSchedulingType() != com.microproject.schedule.SchedulingType.Kind.FIXED_WORK.code())
+				continue;
+			for (ResourceAssignment source : sourceTask.getResourceAssignments()) {
+				if (com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(source)) continue;
+				int contour = com.microproject.exchange.mpxj.MpxjApi.workContourId(source);
+				if (contour == com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
+						|| contour == com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED.code()) continue;
+				var sourceUid = source.getUniqueID() == null ? null
+					: Long.valueOf(source.getUniqueID().longValue());
+				var raw = state.getRawMspdiAssignmentWork(sourceUid);
+				if (raw == null || raw.work() == null || raw.actualWork() == null || raw.remainingWork() == null
+						|| raw.actualWork().longValue() <= 0L || raw.actualWork().longValue() >= raw.work().longValue())
+					continue;
+				Assignment assignment = null;
+				for (Object candidate : target.getAssignments()) {
+					if (candidate instanceof Assignment row && sourceUid != null
+							&& row.getUniqueId() == sourceUid.longValue()) {
+						assignment = row;
+						break;
+					}
+				}
+				if (assignment == null) continue;
+				if (raw.stop() != null) assignment.setStop(raw.stop().longValue());
+				else assignment.setActualWork(raw.actualWork().longValue(), null);
+				if (!withinOneSecond(raw.work().longValue(), assignment.getWork(null))
+						|| !withinOneSecond(raw.actualWork().longValue(), assignment.getActualWork(null))
+						|| !withinOneSecond(raw.remainingWork().longValue(), assignment.getRemainingWork()))
+					throw new IllegalArgumentException("Native MPO assignment Work, ActualWork, and RemainingWork "
+						+ "cannot be represented by its standard contour and Stop");
+			}
+		}
+	}
+
+	private static boolean withinOneSecond(long first, long second) {
+		return first >= second ? first - second <= 1_000L : second - first <= 1_000L;
 	}
 
 	/**
