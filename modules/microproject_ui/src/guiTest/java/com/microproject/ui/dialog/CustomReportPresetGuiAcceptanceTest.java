@@ -157,6 +157,83 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertArrayEquals(original, Files.readAllBytes(archive), "reopening and loading a preset must not rewrite the MPO");
 	}
 
+	/** #2451: a preset keeps its "Name contains" condition and applies it whatever the dialog showed. */
+	@Test
+	void robotSavedNameConditionSelectsTheSameRowsAfterAnotherConditionWasTyped() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Robot robot = new GuiRobot();
+		Project project = fixture();
+		project.getCustomReportPresets().put(PRESET, legacyPreset("Late", "Status"));
+		open(project);
+		selectPreset(robot, PRESET);
+		click(robot, dialog, "report.load");
+		assertOverdueGroups();
+		typeNameCondition("Alpha");
+		click(robot, dialog, "report.generate");
+		GuiAcceptanceSupport.await(() -> rowNamesNow().size() == 1, "the typed condition did not filter the preview");
+		List<String> savedRows = onEdt(this::rowNames);
+		assertEquals(List.of("Alpha due"), savedRows);
+
+		click(robot, dialog, "report.saveAs");
+		GuiAcceptanceSupport.await(() -> isShowingDialog("report.savePreset"), "the preset name dialog did not open");
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> getSavedPreset(project) != null, "Save as did not store the named preset");
+		assertEquals("Alpha", CustomReportDialogBox.decodePreset(getSavedPreset(project)).get(CustomReportDialogBox.NAME_CONTAINS));
+
+		for (String typed : new String[] { "Beta", "", "Done" }) {
+			typeNameCondition(typed);
+			selectPreset(robot, "a");
+			click(robot, dialog, "report.load");
+			GuiAcceptanceSupport.await(() -> "Alpha".equals(nameConditionText()), "loading did not restore the condition");
+			assertEquals(savedRows, onEdt(this::rowNames), "rows after typing \"" + typed + "\" and loading");
+		}
+
+		// A preset saved before the condition was stored has none: loading it clears the typed text.
+		typeNameCondition("Beta");
+		selectPreset(robot, PRESET);
+		click(robot, dialog, "report.load");
+		GuiAcceptanceSupport.await(() -> nameConditionText().isEmpty(), "loading a legacy preset kept the typed condition");
+		assertOverdueGroups();
+	}
+
+	private void typeNameCondition(String text) throws Exception {
+		SwingUtilities.invokeAndWait(() -> nameConditionField().setText(text));
+		SwingUtilities.invokeAndWait(() -> { });
+	}
+
+	private String nameConditionText() {
+		try {
+			return onEdt(() -> nameConditionField().getText());
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private javax.swing.JTextField nameConditionField() {
+		try {
+			var field = CustomReportDialogBox.class.getDeclaredField("contains");
+			field.setAccessible(true);
+			return (javax.swing.JTextField) field.get(dialog);
+		} catch (ReflectiveOperationException error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private List<String> rowNamesNow() {
+		try {
+			return onEdt(this::rowNames);
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private List<String> rowNames() throws ReflectiveOperationException {
+		return report().rows().stream().map(row -> String.valueOf(row.getLast())).toList();
+	}
+
 	private static String getSavedPreset(Project project) {
 		try {
 			return onEdt(() -> project.getCustomReportPresets().get("a"));
