@@ -270,6 +270,17 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
 			"the Task Split command did not start Split mode");
+		// At this window width the Split command sits in a collapsed ribbon group, whose menu stays open
+		// after the command. The first Escape closes that menu, as in any open menu, and keeps Split mode.
+		if (onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length != 0)) {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(
+				() -> onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape did not close the collapsed ribbon group");
+			assertTrue(onEdtValue(interactor::isSplitMode), "closing the collapsed ribbon group must keep Split mode");
+		}
 	}
 
 	private void assertSplitCursor(GanttInteractor interactor, boolean expectedSplit, String when) throws Exception {
