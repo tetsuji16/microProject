@@ -38,8 +38,10 @@ public final class ReportPrintable implements Printable, Pageable {
 		PageFormat format = new PageFormat();
 		format.setOrientation(model.portrait() ? PageFormat.PORTRAIT : PageFormat.LANDSCAPE);
 		java.awt.print.Paper paper = new java.awt.print.Paper();
-		paper.setSize(layout.pageWidth(model), layout.pageHeight(model));
-		paper.setImageableArea(20, 20, layout.pageWidth(model) - 40, layout.pageHeight(model) - 40);
+		// #2445: Paper holds the physical sheet, which is portrait; LANDSCAPE turns it. Giving Paper the landscape
+		// size as well turned the page twice and produced a portrait page.
+		paper.setSize(ReportLayout.PORTRAIT_WIDTH, ReportLayout.PORTRAIT_HEIGHT);
+		paper.setImageableArea(20, 20, ReportLayout.PORTRAIT_WIDTH - 40, ReportLayout.PORTRAIT_HEIGHT - 40);
 		format.setPaper(paper);
 		pageFormat = format;
 	}
@@ -142,7 +144,7 @@ public final class ReportPrintable implements Printable, Pageable {
 					&& (rowIndex == page.firstRow() || !java.util.Objects.equals(model.groupValue(rowIndex - 1), groupKey))) {
 				y += 3;
 				g.setColor(new Color(0x99, 0x99, 0x99));
-				g.fillRect(20, y, (int) ReportLayout.CONTENT_WIDTH, 18);
+				g.fillRect(20, y, (int) ReportLayout.contentWidth(model), 18);
 				g.setColor(Color.WHITE);
 				g.setFont(HEADER);
 				g.drawString(String.valueOf(groupKey), 23, y + 13);
@@ -154,7 +156,7 @@ public final class ReportPrintable implements Printable, Pageable {
 			if (summary) {
 				y += 2;
 				g.setColor(new Color(0x66, 0x66, 0x66));
-				g.drawLine(20, y, 20 + (int)ReportLayout.CONTENT_WIDTH, y);
+				g.drawLine(20, y, 20 + (int) ReportLayout.contentWidth(model), y);
 				g.setFont(HEADER);
 				g.setColor(Color.BLACK);
 			}
@@ -173,7 +175,7 @@ public final class ReportPrintable implements Printable, Pageable {
 		}
 		if (model.totalRow() && page.endRow() == model.rows().size()) {
 			y += 3;
-			g.drawLine(20, y, 20 + (int) ReportLayout.CONTENT_WIDTH, y);
+			g.drawLine(20, y, 20 + (int) ReportLayout.contentWidth(model), y);
 			g.setFont(HEADER);
 			g.drawString(Locale.getDefault().getLanguage().equals("ja") ? "合計" : "Total", 23, y + 16);
 		}
