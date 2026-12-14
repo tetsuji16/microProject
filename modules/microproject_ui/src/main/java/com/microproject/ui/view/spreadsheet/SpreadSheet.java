@@ -1678,7 +1678,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		boolean wasWrapped = isColumnCellWrap(fieldId);
 		boolean changeBody = body != null && canWrapColumn(fieldId) && wasWrapped != body;
 		if (!changeAlignment && !changeHeader && !changeBody) return;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = before.clone();
 		if (changeAlignment) after = after.withAlignment(index, alignment);
 		if (changeHeader) after = after.withHeaderWrap(index, header);
@@ -1715,7 +1715,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!isCanModifyColumns() || !(getFieldArray() instanceof SpreadSheetFieldArray fields)
 				|| fieldIndex < 1 || fieldIndex >= fields.size() || fields.isHeaderWrap(fieldIndex) == wrap)
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = (before.clone()).withHeaderWrap(fieldIndex, wrap);
 		applyColumnLayoutChange(before, after, fieldIndex - 1, Messages.getString("SpreadSheetColumnMenu.HeaderWrap"));
 		return true;
@@ -1761,7 +1761,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!isCanModifyColumns() || !(getFieldArray() instanceof SpreadSheetFieldArray fields)
 				|| fieldIndex < 1 || fieldIndex >= fields.size() || fields.getAlignment(fieldIndex) == alignment)
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = (before.clone()).withAlignment(fieldIndex, alignment);
 		applyColumnLayoutChange(before, after, fieldIndex - 1, Messages.getString("SpreadSheetColumnMenu.Alignment"));
 		return true;
@@ -2322,8 +2322,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return false;
 		}
 
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
-		SpreadSheetFieldArray after = fields.removeField(fieldIndex);
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
+		SpreadSheetFieldArray after = before.clone().removeField(fieldIndex);
 		applyColumnLayoutChange(before, after, viewColumn, Messages.getString("SpreadSheetColumnMenu.HideColumn"));
 		return true;
 	}
@@ -2388,8 +2388,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 		}
 		int insertionIndex = Math.max(1, Math.min(fieldIndex, fields.size()));
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
-		SpreadSheetFieldArray after = fields.insertField(insertionIndex, field);
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
+		SpreadSheetFieldArray after = before.clone().insertField(insertionIndex, field);
 		applyColumnLayoutChange(before, after, insertionIndex - 1,
 				Messages.getString("SpreadSheetColumnMenu.InsertColumn"));
 		return true;
@@ -2403,7 +2403,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public boolean applyColumnLayoutPreset(SpreadSheetFieldArray fields, String presentationName) {
 		if (!isCanModifyColumns() || fields == null || !(getFieldArray() instanceof SpreadSheetFieldArray current))
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(current).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(current);
 		SpreadSheetFieldArray after = fields.clone();
 		applyColumnLayoutChange(before, after, 0, presentationName);
 		return true;
@@ -2455,7 +2455,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		Project project = getLayoutProject();
 		if (project == null || !(getFieldArray() instanceof SpreadSheetFieldArray current)) return;
 		SpreadSheetFieldArray before = project.getFieldArray();
-		SpreadSheetFieldArray after = getFieldArrayWithWidths(current).clone();
+		SpreadSheetFieldArray after = getFieldArrayWithWidths(current);
 		if (before != null && new java.util.ArrayList<>(before).equals(new java.util.ArrayList<>(after))
 				&& java.util.Objects.equals(before.getWidths(), after.getWidths())
 				&& java.util.Objects.equals(before.getManualWidths(), after.getManualWidths()))

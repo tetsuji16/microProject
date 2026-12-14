@@ -46,6 +46,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.node.transform.ViewTransformer;
@@ -273,7 +274,10 @@ class SpreadSheetMouseInteractionTest {
 			var tableColumn = sheet.getColumnModel().getColumn(column);
 			tableColumn.setPreferredWidth(310);
 			tableColumn.setWidth(310);
-			project.setFieldArray(sheet.getFieldArrayWithWidths(null).clone());
+			// This sheet uses the same field list that a new task table will receive.
+			SpreadSheetFieldArray preset = (SpreadSheetFieldArray) sheet.getFieldArray();
+			SpreadSheetFieldArray original = preset.clone();
+			project.setFieldArray(sheet.getFieldArrayWithWidths(null));
 			project.setDirty(false);
 			project.setGroupDirty(false);
 			var saved = project.getFieldArray();
@@ -290,6 +294,14 @@ class SpreadSheetMouseInteractionTest {
 			assertEquals(343, project.getFieldArray().getWidth(column + 1));
 			assertTrue(project.needsSaving());
 			var published = project.getFieldArray();
+			assertTrue(published.isManualWidth(column + 1));
+			assertEquals(original.getWidths(), preset.getWidths(), "a document's drag must not rewrite the shared preset");
+			assertEquals(original.getManualWidths(), preset.getManualWidths());
+			assertEquals(310, saved.getWidth(column + 1), "a previously captured layout must remain unchanged");
+			assertFalse(saved.isManualWidth(column + 1));
+			Fixture fresh = createFixture();
+			assertFalse(((SpreadSheetColumnModel) fresh.sheet().getColumnModel()).isWidthManuallyAdjusted("Field.name"),
+				"a new task table must not inherit the first document's manual width");
 			// A click that does not change a width publishes nothing.
 			project.setDirty(false);
 			project.setGroupDirty(false);
