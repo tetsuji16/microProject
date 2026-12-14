@@ -97,6 +97,7 @@ import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.util.CalendarDisplayPreference;
 
 
 /**
@@ -775,6 +776,8 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		JPanel calendarPanel = new JPanel(new BorderLayout(0, 6));
 		JTextArea calendarDateExplanation = new JTextArea(
 			AlternativeCalendarDisplay.calendarLegend(Locale.getDefault(Locale.Category.FORMAT)), 5, 40);
+		CalendarDisplayPreference.refreshWhileShowing(calendarDateExplanation, () -> calendarDateExplanation.setText(
+			AlternativeCalendarDisplay.calendarLegend(Locale.getDefault(Locale.Category.FORMAT))));
 		calendarDateExplanation.setLineWrap(true);
 		calendarDateExplanation.setWrapStyleWord(true);
 		calendarDateExplanation.setEditable(false);
