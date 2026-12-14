@@ -113,20 +113,33 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	/** Posts one project-wide task-state edit through the normal compound/suppression path. */
 	public static void postProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
 			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source) {
-		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, false);
+		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, false, null);
 	}
 
 	/** Posts a project snapshot edit whose undo/redo must restore exact calculated states. */
 	public static void postExactProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
 			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source) {
-		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true);
+		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true, null);
+	}
+
+	/** As above, for an edit of the given tasks: Undo and Redo take their shared-edit locks (#2450). */
+	public static void postExactProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
+			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
+			java.util.Collection<?> targets) {
+		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true, targets);
 	}
 
 	/** Posts one exact authored progress edit instead of replaying an old fraction. */
 	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change) {
+		postAuthoredProgressEdit(project, change, null);
+	}
+
+	/** As above, for a progress edit of the given tasks: Undo and Redo take their shared-edit locks (#2450). */
+	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change,
+			java.util.Collection<?> targets) {
 		DataFactoryUndoController controller = project.getUndoController();
 		if (!change.hasChanged() || controller == null || controller.getEditSupport() == null) return;
-		controller.getEditSupport().postEdit(new AbstractUndoableEdit() {
+		controller.getEditSupport().postEdit(new TargetedEdit(targets) {
 			@Override public void undo() throws CannotUndoException {
 				super.undo();
 				change.undo();
@@ -140,16 +153,31 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 
 	private static void postProjectSnapshotEdit(Project project, ProjectTaskSnapshot before,
 			Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
-			boolean exactRestore) {
+			boolean exactRestore, java.util.Collection<?> targets) {
 		DataFactoryUndoController undoController = project.getUndoController();
 		EditSupport editSupport = undoController == null ? null : undoController.getEditSupport();
 		if (editSupport != null) {
 			editSupport.postEdit(new ProjectTaskSnapshotEdit(project, before,
-				beforeCalculationStates, afterCalculationStates, source, exactRestore));
+				beforeCalculationStates, afterCalculationStates, source, exactRestore, targets));
 		}
 	}
 
-	private static final class ProjectTaskSnapshotEdit extends AbstractUndoableEdit {
+	/** An edit that names the tasks it writes, or none (unknown) when built without them. */
+	private abstract static class TargetedEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
+		private static final long serialVersionUID = 1L;
+		private final transient java.util.Collection<?> targets;
+
+		TargetedEdit(java.util.Collection<?> targets) {
+			this.targets = targets == null ? null : java.util.List.copyOf(targets);
+		}
+
+		@Override
+		public java.util.Collection<?> editTargets() {
+			return targets;
+		}
+	}
+
+	private static final class ProjectTaskSnapshotEdit extends TargetedEdit {
 		private static final long serialVersionUID = -421733110395251983L;
 
 		private final Project project;
@@ -162,7 +190,8 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 
 		private ProjectTaskSnapshotEdit(Project project, ProjectTaskSnapshot before,
 				Map<Task, Integer> beforeCalculationStates, Map<Task, Integer> afterCalculationStates, Object source,
-				boolean exactRestore) {
+				boolean exactRestore, java.util.Collection<?> targets) {
+			super(targets);
 			this.project = project;
 			this.before = before;
 			this.beforeCalculationStates = beforeCalculationStates;

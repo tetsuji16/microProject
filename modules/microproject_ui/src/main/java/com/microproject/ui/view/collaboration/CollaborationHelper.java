@@ -73,6 +73,21 @@ public final class CollaborationHelper {
 		return tryAcquireTasks(project.getCollaborationSession(), Collections.singletonList(task), parent, actionLabel);
 	}
 
+	/**
+	 * Undo and Redo write the tasks of their history step, so they need the same shared-edit locks as the
+	 * edit itself. A refusal warns once and leaves the model and the history cursor alone (#2450).
+	 * A step that does not name its tasks is not checked here.
+	 */
+	public static boolean tryLockHistoryStep(Project project, com.microproject.undo.UndoController controller, boolean undo,
+			Component parent) {
+		if (project == null || controller == null || project.getCollaborationSession() == null)
+			return true;
+		java.util.Set<Task> tasks = com.microproject.undo.UndoEditTargets.tasksOf(controller.nextEdit(undo));
+		if (tasks == null || tasks.isEmpty())
+			return true;
+		return tryAcquireTasks(project.getCollaborationSession(), tasks, parent, undo ? "undo" : "redo");
+	}
+
 	public static Project getProject(Object value) {
 		Task task = toTask(value);
 		return task == null ? null : task.getProject();
