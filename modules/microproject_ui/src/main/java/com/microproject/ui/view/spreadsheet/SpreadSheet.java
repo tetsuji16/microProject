@@ -2461,7 +2461,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				&& java.util.Objects.equals(before.getManualWidths(), after.getManualWidths()))
 			return;
 		project.setFieldArray(after);
-		if (before != null) project.setDirty(true);
+		project.setDirty(true);
 	}
 
 	private Project getLayoutProject() {

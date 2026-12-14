@@ -155,6 +155,12 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture();
 		showFixture(fixture);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(fixture.project.getFieldArray() == null, "this fixture must start without a saved layout");
+			fixture.project.setDirty(false);
+			fixture.project.setGroupDirty(false);
+			assertFalse(fixture.project.needsSaving(), "fixture starts clean");
+		});
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -200,6 +206,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			int nameField = nameColumn + 1; // field lists include the hidden ID
 			assertTrue(fixture.project.getFieldArray().isManualWidth(nameField),
 				"the document that was fitted owns the manual width");
+			assertTrue(fixture.project.needsSaving(), "the first deliberate width-only edit must mark the document dirty");
 			assertFalse(SpreadsheetViewSupport.resolveTaskFields(null).isManualWidth(nameField),
 				"a new document must not inherit another document's fitted width");
 		});
