@@ -327,7 +327,22 @@ public final class TaskSchedule implements Cloneable {
 		final long needsCalculation =Dependency.NEEDS_CALCULATION;
 		boolean unopenedSubproject = task.isSubproject() && !((SubProj)task).isValidAndOpen();
 		boolean external = task.isExternal();
-		if (!external && !unopenedSubproject) {
+		if (context.otherDocument) {
+			// #2443: a task owned by another open document keeps the dates that
+			// document calculated. This pass only passes them to its links.
+			TaskSchedule currentSchedule = task.getCurrentSchedule();
+			if (context.forward) {
+				newBegin = currentSchedule.getBegin();
+				newEnd = currentSchedule.getEnd();
+			} else if (getBegin() != 0L && getEnd() != 0L) {
+				newBegin = getBegin();
+				newEnd = getEnd();
+			} else {
+				newBegin = -currentSchedule.getEnd();
+				newEnd = -currentSchedule.getBegin();
+			}
+			oldBegin = 0;
+		} else if (!external && !unopenedSubproject) {
 			if (context.taskReferenceKind == PredecessorTaskList.TaskReference.Kind.PARENT_END) {
 				assignDatesFromChildren(context);
 			} else {
@@ -794,6 +809,7 @@ public final class TaskSchedule implements Cloneable {
 		boolean assign;
 		Kind scheduleType;
 		int pass;
+		boolean otherDocument;
 		
 		public String toString() {
 			return ToStringBuilder.reflectionToString(this);

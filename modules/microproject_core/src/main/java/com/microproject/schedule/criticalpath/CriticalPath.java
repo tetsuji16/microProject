@@ -495,18 +495,20 @@ public class CriticalPath implements SchedulingAlgorithm {
 		while (forward ? i.hasNext() : i.hasPrevious()) {
 			taskReference = forward ? i.next() : i.previous();
 			traceTask = task = taskReference.getTask();
+			// #2443: a task of another document is read like an external task.
+			context.otherDocument = ownedByAnotherDocument(task);
 			context.taskReferenceKind = taskReference.getKind();
 			schedule = task.getSchedule(context.scheduleType);
 			if (!forward)
 				context.taskReferenceKind = context.taskReferenceKind.opposite();
 				
-			if (task.isReverseScheduled()) {//  reverse scheduled must always be calculated
+			if (task.isReverseScheduled() && !context.otherDocument) {//  reverse scheduled must always be calculated
 				schedule.invalidate();
 				task.setCalculationStateCount(context.stateCount);
 			}
-			if (task.getCalculationStateCount() >= context.stateCount) {
+			if (context.otherDocument || task.getCalculationStateCount() >= context.stateCount) {
 				schedule.calcDates(context);
-				if (context.assign && (projectForward || !task.isWbsParent())) { // in reverse scheduling, I see some parents have 0 or 1 as their dates. This is a workaround.
+				if (context.assign && !context.otherDocument && (projectForward || !task.isWbsParent())) { // in reverse scheduling, I see some parents have 0 or 1 as their dates. This is a workaround.
 					if (schedule.getBegin() != 0L && !isSentinel(task))
 						earliestStart = Math.min(earliestStart, schedule.getStart());
 					if (schedule.getEnd() != 0 && !isSentinel(task))
@@ -637,8 +639,8 @@ public class CriticalPath implements SchedulingAlgorithm {
 			task = (Task)dependency.getPredecessor();
 			Task successor = (Task) dependency.getSuccessor(); // the successor needs to be scheduled
 			if (suspendUpdates) {
-				task.invalidateSchedules();
-				successor.invalidateSchedules();
+				invalidateOwnSchedules(task);
+				invalidateOwnSchedules(successor);
 				deferredDependencyInvalidationSeeds.add(task);
 				deferredDependencyInvalidationSeeds.add(successor);
 				if (successor.isSubproject()) {
@@ -649,13 +651,13 @@ public class CriticalPath implements SchedulingAlgorithm {
 			}
 
 			// Invalidate the changed link and only the dependency/WBS closure it can affect.
-			task.invalidateSchedules();
+			invalidateOwnSchedules(task);
 			if (successor.isSubproject()) { // special case for subprojects - need to reset all
 				SubProj sub = (SubProj)successor;
 				if (sub.isSubprojectOpen())
 					sub.getSubproject().markAllTasksAsNeedingRecalculation(true);
 			} 
-			successor.invalidateSchedules();
+			invalidateOwnSchedules(successor);
 			Task.markDependentClosureAsNeedingRecalculation(List.of(task, successor));
 			calculate(true,null); // Run both passes, since the CP might be modified and it's hard to tell if so
 		} else if (changedObject == project) { // if whole project changed, such
@@ -895,6 +897,21 @@ public class CriticalPath implements SchedulingAlgorithm {
 	public final long getLatestFinish() {
 		return latestFinish;
 	}
+	/**
+	 * A task of another open document reached through a cross-document link.
+	 * Its own document schedules it; this pass only reads its dates.
+	 * Tasks of an inserted subproject are part of this document's pass.
+	 */
+	private boolean ownedByAnotherDocument(Task task) {
+		return task.getProject() != project && task.getOwningProject() != project && !isSentinel(task)
+			&& !task.isExternal() && !task.isInSubproject() && !task.liesInSubproject();
+	}
+
+	private void invalidateOwnSchedules(Task task) {
+		if (!ownedByAnotherDocument(task))
+			task.invalidateSchedules();
+	}
+
 	private boolean isSentinel(Task task) {
 		return task == startSentinel || task == finishSentinel;
 	}
