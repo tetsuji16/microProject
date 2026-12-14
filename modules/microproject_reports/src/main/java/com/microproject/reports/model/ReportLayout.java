@@ -19,7 +19,6 @@ public final class ReportLayout {
 	public static final double RIGHT_MARGIN = 20;
 	public static final double TOP_MARGIN = 30;
 	public static final double BOTTOM_MARGIN = 30;
-	public static final double CONTENT_WIDTH = LANDSCAPE_WIDTH - LEFT_MARGIN - RIGHT_MARGIN;
 	private static final double TABLE_ROW_HEIGHT = 15;
 	private static final double TABLE_GROUP_HEIGHT = 21;
 
@@ -41,7 +40,7 @@ public final class ReportLayout {
 	public ReportLayout(ReportModel model) {
 		segments = model.labelValueSheet() ? List.of(new Segment(0, model.columns().size(),
 			java.util.Arrays.stream(model.columnWidths()).mapToDouble(width -> Math.max(1, width)).toArray()))
-			: splitColumns(model.columnWidths());
+			: splitColumns(model.columnWidths(), contentWidth(model));
 		ArrayList<Page> calculated = new ArrayList<>();
 		double pageHeight = model.portrait() ? PORTRAIT_HEIGHT : LANDSCAPE_HEIGHT;
 		double bottom = pageHeight - BOTTOM_MARGIN - 38;
@@ -122,20 +121,21 @@ public final class ReportLayout {
 		return Math.max(1, (int)Math.floor((bottom - y - (labelValueSheet ? 8 : 3) - sectionHeader) / 12d));
 	}
 
-	private static List<Segment> splitColumns(int[] widths) {
+	/** #2445: columns are fitted to the width of the page they are printed on, so a portrait page keeps its last column. */
+	private static List<Segment> splitColumns(int[] widths, double contentWidth) {
 		ArrayList<Segment> result = new ArrayList<>();
 		int start = 0;
 		while (start < widths.length) {
 			int end = start;
 			int sum = 0;
-			while (end < widths.length && (sum + Math.max(1, widths[end]) <= CONTENT_WIDTH || end == start)) {
+			while (end < widths.length && (sum + Math.max(1, widths[end]) <= contentWidth || end == start)) {
 				sum += Math.max(1, widths[end++]);
 			}
 			if (end == start) end++;
 			int[] raw = java.util.Arrays.copyOfRange(widths, start, end);
 			double total = java.util.Arrays.stream(raw).map(value -> Math.max(1, value)).sum();
 			double[] scaled = new double[raw.length];
-			for (int i = 0; i < raw.length; i++) scaled[i] = Math.max(1, raw[i]) * CONTENT_WIDTH / total;
+			for (int i = 0; i < raw.length; i++) scaled[i] = Math.max(1, raw[i]) * contentWidth / total;
 			result.add(new Segment(start, end, scaled));
 			start = end;
 		}
@@ -150,4 +150,7 @@ public final class ReportLayout {
 	public List<Page> pages() { return pages; }
 	public double pageWidth(ReportModel model) { return model.portrait() ? PORTRAIT_WIDTH : LANDSCAPE_WIDTH; }
 	public double pageHeight(ReportModel model) { return model.portrait() ? PORTRAIT_HEIGHT : LANDSCAPE_HEIGHT; }
+	public static double contentWidth(ReportModel model) {
+		return (model.portrait() ? PORTRAIT_WIDTH : LANDSCAPE_WIDTH) - LEFT_MARGIN - RIGHT_MARGIN;
+	}
 }
