@@ -23,17 +23,23 @@
  *******************************************************************************/
 package com.microproject.schedule.criticalpath;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
+import com.microproject.association.Association;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyGraph;
 import com.microproject.configuration.CircularDependencyException;
 
@@ -106,6 +112,7 @@ public class PredecessorTaskList {
 		// add child tasks
 		for (Task task : ((SubProj)subproject).getSubproject().getTaskList())
 			arrangeSingleTask(task);
+		list = repairOrder(list);
 		
 		// put back sentinels
 		list.addFirst(startSentinel);
@@ -191,6 +198,7 @@ public class PredecessorTaskList {
 	    	if (task.isReverseScheduled())
 				numberOfReverseScheduledTasks++;
 		}
+		list = repairOrder(list);
 		return true;
 	}
 	
@@ -202,14 +210,104 @@ public class PredecessorTaskList {
 		list = new LinkedList<>();
 			
 		toggleMarkerStatus();
+		// The marker is stored on the task. A linked document's list may have set it
+		// to the same value, which would drop this document's own task (#2443).
+		for (TaskReference taskReference : oldList)
+			taskReference.getTask().setMarkerStatus(!markerStatus);
 		for (TaskReference taskReference : oldList) {
 			Task task = taskReference.getTask();
 			arrangeSingleTask(task);
 		}
+		list = repairOrder(list);
 		list.addFirst(startSentinel);
 		list.addLast(endSentinel);
  	}
 	
+	/**
+	 * Returns the references in an order where every predecessor's finish comes before its
+	 * successor's start and every summary's begin and end enclose its children (#2437).
+	 * The recursive arrangement can place a successor too early when a link chain leaves a
+	 * summary and comes back into it. Keeps the given order wherever it is already valid,
+	 * and keeps it unchanged when the links form a cycle.
+	 */
+	static LinkedList<TaskReference> repairOrder(LinkedList<TaskReference> arranged) {
+		int size = arranged.size();
+		if (size < 2)
+			return arranged;
+		Map<Task, TaskReference> begins = new IdentityHashMap<>(), ends = new IdentityHashMap<>(), children = new IdentityHashMap<>();
+		// The recursive arrangement can list a task twice; one reference of each kind is enough.
+		List<TaskReference> references = new ArrayList<>(size);
+		Map<TaskReference, Integer> index = new IdentityHashMap<>();
+		for (TaskReference reference : arranged) {
+			Map<Task, TaskReference> byKind = switch (reference.getKind()) {
+				case PARENT_BEGIN -> begins;
+				case PARENT_END -> ends;
+				case CHILD -> children;
+			};
+			if (byKind.putIfAbsent(reference.getTask(), reference) != null)
+				continue;
+			index.put(reference, references.size());
+			references.add(reference);
+		}
+		size = references.size();
+		List<List<Integer>> successors = new ArrayList<>(size);
+		for (int i = 0; i < size; i++)
+			successors.add(new ArrayList<>(2));
+		int[] incoming = new int[size];
+		for (TaskReference reference : references) {
+			if (reference.getKind() == TaskReference.Kind.PARENT_END)
+				continue;
+			Task task = reference.getTask();
+			TaskReference start = start(task, begins, children);
+			Task parent = task.getWbsParentTask();
+			if (parent != null && begins.containsKey(parent) && ends.containsKey(parent)) {
+				edge(begins.get(parent), start, index, successors, incoming);
+				edge(finish(task, ends, children), ends.get(parent), index, successors, incoming);
+			}
+			if (reference.getKind() == TaskReference.Kind.PARENT_BEGIN && ends.containsKey(task))
+				edge(reference, ends.get(task), index, successors, incoming);
+			for (Association association : task.getPredecessorList()) {
+				if (!(association instanceof Dependency dependency) || dependency.isDisabled()
+						|| !(dependency.getPredecessor() instanceof Task predecessor))
+					continue;
+				TaskReference predecessorFinish = finish(predecessor, ends, children);
+				if (predecessorFinish != null && predecessorFinish != start)
+					edge(predecessorFinish, start, index, successors, incoming);
+			}
+		}
+		PriorityQueue<Integer> ready = new PriorityQueue<>();
+		for (int i = 0; i < size; i++)
+			if (incoming[i] == 0)
+				ready.add(i);
+		LinkedList<TaskReference> ordered = new LinkedList<>();
+		while (!ready.isEmpty()) {
+			int next = ready.poll();
+			ordered.add(references.get(next));
+			for (int successor : successors.get(next))
+				if (--incoming[successor] == 0)
+					ready.add(successor);
+		}
+		return ordered.size() == size ? ordered : arranged;
+	}
+
+	private static TaskReference start(Task task, Map<Task, TaskReference> begins, Map<Task, TaskReference> children) {
+		TaskReference begin = begins.get(task);
+		return begin != null ? begin : children.get(task);
+	}
+
+	private static TaskReference finish(Task task, Map<Task, TaskReference> ends, Map<Task, TaskReference> children) {
+		TaskReference end = ends.get(task);
+		return end != null ? end : children.get(task);
+	}
+
+	private static void edge(TaskReference from, TaskReference to, Map<TaskReference, Integer> index,
+			List<List<Integer>> successors, int[] incoming) {
+		if (from == null || to == null || from == to)
+			return;
+		successors.get(index.get(from)).add(index.get(to));
+		incoming[index.get(to)]++;
+	}
+
 	boolean hasReverseScheduledTasks() {
 		return (numberOfReverseScheduledTasks > 0);
 	}
