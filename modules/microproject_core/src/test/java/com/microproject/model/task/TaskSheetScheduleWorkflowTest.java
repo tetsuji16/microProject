@@ -34,6 +34,31 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class TaskSheetScheduleWorkflowTest {
 	@Test
+	void finishEditKeepsEnteredWorkingDayWhenAnExactLinkStartsAtFractionalSecond() throws Exception {
+		for (long lagMillis : new long[]{0L, 600L}) {
+			long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			long tuesdayFinish = java.time.Instant.parse("2030-06-04T17:00:00Z").toEpochMilli();
+			Project project = createProject();
+			project.setStartDate(monday);
+			var milestone = project.createScriptedTask();
+			milestone.setDuration(0L);
+			var task = project.createScriptedTask();
+			task.setDuration(day());
+			project.recalculate();
+			DependencyService.getInstance().newDependency(milestone, task, DependencyType.Kind.FS, lagMillis, this);
+			project.recalculate();
+			long start = monday + lagMillis;
+			assertEquals(start, task.getStart());
+			var model = project.getTaskModel();
+			model.setFieldValue(Configuration.getFieldFromId("Field.finish"), model.search(task), this,
+				new Date(tuesdayFinish), taskSheetContext(), com.microproject.node.model.NodeModel.NORMAL);
+			assertEquals(start, task.getStart(), "editing Finish should leave the dependency start alone");
+			assertEquals(tuesdayFinish, task.getEnd(), "the entered Tuesday is not Monday");
+			assertEquals(2 * day() - lagMillis, Duration.millis(task.getDuration()));
+		}
+	}
+
+	@Test
 	void durationEditSucceedsWithoutUndoController() {
 		Project project = Project.createProject(ResourcePool.createRourcePool("task sheet test", null), null);
 		project.initialize(false, false);

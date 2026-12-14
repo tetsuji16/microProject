@@ -692,6 +692,109 @@ class SaveThenCloseCollaborationTest {
 		if (task != null) assertEquals(edit.equals("taskName") ? "Later task" : "Original task",r.getProject().findByUniqueId(744001L).getName());
 	}
 
+	/** Issue #2447: a Project Information field edited after the archive was written is not acknowledged as saved. */
+	@ParameterizedTest
+	@CsvSource({"Field.priority,confirm,false","Field.priority,export,true","Field.projectStatus,confirm,true",
+		"Field.projectType,confirm,false","Field.expenseType,export,false","Field.projectDivision,confirm,true",
+		"Field.projectGroup,export,true","Field.netPresentValue,confirm,false","Field.benefit,export,false",
+		"Field.risk,confirm,true","Field.priority,same,false","Field.projectGroup,revert,true","Field.risk,revert,false"})
+	void projectInformationEditAcrossMpoSaveAcknowledgmentStaysUnsaved(String fieldId, String when, boolean saveAs)
+			throws Exception {
+		ProjectFactory factory = ProjectFactory.createInstance();
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project p = Project.createProject(ResourcePool.createRourcePool("Save fields", undo), undo);
+		p.setLocal(true); p.setMaster(true); p.setName("Fields project");
+		p.setStartDate(java.time.Instant.parse("2026-12-14T08:00:00Z").toEpochMilli());
+		p.createScriptedTask().setName("Task");
+		p.recalculate();
+		var field = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId(fieldId);
+		assertNotNull(field, fieldId);
+		if (field.getValue(p, null) == null) setProjectField(p, field, "Original text");
+		Object original = field.getValue(p, null);
+		Object later = laterProjectValue(fieldId);
+		boolean same = when.equals("same"), revert = when.equals("revert");
+		Object written = original;
+		Path a = folder.resolve("A.mpo"), target = saveAs ? folder.resolve("B.mpo") : a;
+		save(p, a); factory.addProject(p, false, false);
+		byte[] before = Files.readAllBytes(a);
+		Alert.setPresenter(new AnsweringYes(new AtomicInteger())); Environment.setClientSide(true); Environment.setBatchMode(false);
+		Object edited = same || revert ? original : later;
+		boolean raced = !same && !revert;
+		var refused = new java.util.concurrent.atomic.AtomicBoolean();
+		var accepted = new java.util.concurrent.atomic.AtomicBoolean();
+		var session = new LocalSession(); session.setJobQueue(new JobQueue("save-fields", false));
+		try (var registry = LocalSessionSaveTest.replaceMpoImporter(() -> new com.microproject.exchange.MpoFileImporter() {
+			@Override public void exportFile() throws Exception {
+				super.exportFile();
+				if (revert) EventQueue.invokeAndWait(() -> setProjectField(p, field, later));
+				if (when.equals("export") || same || revert) EventQueue.invokeAndWait(() -> setProjectField(p, field, edited));
+			}
+
+			@Override public boolean confirmSavedState() {
+				boolean confirmed = super.confirmSavedState();
+				if (confirmed && when.equals("confirm")) {
+					assertTrue(EventQueue.isDispatchThread());
+					setProjectField(p, field, edited);
+				}
+				return confirmed;
+			}
+		})) {
+			var options = new SaveOptions(); options.setLocal(true); options.setSaveAs(saveAs); options.setFileName(target.toString());
+			var notified = new CountDownLatch(1);
+			options.setPostSaving(ignored -> { accepted.set(true); notified.countDown(); });
+			options.setUnconfirmedSave(ignored -> { refused.set(true); notified.countDown(); });
+			var job = session.getSaveProjectJob(List.of(p), options);
+			var ended = new CountDownLatch(1); job.addCompletionRunnable(ended::countDown); job.execute();
+			assertTrue(notified.await(15, TimeUnit.SECONDS), "wait for the real EDT save result");
+			assertTrue(ended.await(15, TimeUnit.SECONDS)); assertNull(job.getFailureException());
+		}
+		assertEquals(raced, refused.get(), "a late edit must not be acknowledged");
+		assertEquals(!raced, accepted.get());
+		assertEquals(raced, p.needsSaving());
+		assertEquals((raced ? a : target).toString(), p.getFileName());
+		if (saveAs) assertArrayEquals(before, Files.readAllBytes(a));
+		assertEquals(comparable(edited), comparable(field.getValue(p, null)));
+		assertEquals(comparable(written), comparable(field.getValue(reload(factory, target), null)),
+			"the file holds the value that was written");
+		if (!raced) return;
+		save(p, Path.of(p.getFileName()));
+		assertEquals(comparable(edited), comparable(field.getValue(reload(factory, Path.of(p.getFileName())), null)),
+			"saving again writes the new value");
+	}
+
+	private static Object comparable(Object value) {
+		return value instanceof Number number && !(value instanceof Integer) ? Double.valueOf(number.doubleValue()) : value;
+	}
+
+	private static Object laterProjectValue(String fieldId) {
+		return switch (fieldId) {
+			case "Field.priority" -> Integer.valueOf(900);
+			case "Field.projectStatus", "Field.projectType", "Field.expenseType" -> Integer.valueOf(2);
+			case "Field.projectDivision" -> "Later division";
+			case "Field.projectGroup" -> "Later group";
+			case "Field.netPresentValue" -> Double.valueOf(1234.5);
+			case "Field.benefit" -> Integer.valueOf(7);
+			case "Field.risk" -> Double.valueOf(0.25);
+			default -> throw new AssertionError(fieldId);
+		};
+	}
+
+	/** The Project Information dialog commits through the same field. */
+	private static void setProjectField(Project project, com.microproject.field.Field field, Object value) {
+		try {
+			field.setValue(project, project, value, null);
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+		project.setDirty(true);
+	}
+
+	private static Project reload(ProjectFactory factory, Path file) throws Exception {
+		var reader = new com.microproject.exchange.MpoFileImporter();
+		reader.setProjectFactory(factory); reader.setFileName(file.toString()); reader.importFile();
+		return reader.getProject();
+	}
+
 	private static void setCustomDate(com.microproject.model.task.Task task, String kind, long value) {
 		switch (kind) {
 			case "Date" -> task.setCustomDate(0, value);

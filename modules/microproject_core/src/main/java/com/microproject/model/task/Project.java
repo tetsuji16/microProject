@@ -2755,8 +2755,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return getSchedulingAlgorithm() == null || !getSchedulingAlgorithm().isForward();
 	}
 
+	/** Editable backward planning boundary, or the calculated finish of a forward project. */
 	public final long getFinishDate() {
-		return getEnd();
+		return !isForward() && schedulingAlgorithm != null ? schedulingAlgorithm.getEndConstraint() : getEnd();
 	}
 	public void setFinishDate(long finish) {
 		finish = getEffectiveWorkCalendar().adjustInsideCalendar(finish,true);
@@ -2863,7 +2864,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		long stop = getStop();
 		if (stop == 0)
 			stop = getStartDate();
-		return getEffectiveWorkCalendar().compare(getFinishDate(),stop,false);
+		return getEffectiveWorkCalendar().compare(getEnd(),stop,false);
 	}
 
 	public void setRemainingDuration(long remainingDuration) {
@@ -3360,7 +3361,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 		private final Long nativeScheduleInput;
 
-		private ProjectBackup(long start, long end, Long nativeScheduleInput) {
+		private final long endConstraint;
+
+		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput) {
+			this.endConstraint = endConstraint;
 			this.nativeScheduleInput = nativeScheduleInput;
 			this.start = start;
 			this.end = end;
@@ -4095,7 +4099,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		Object backupDetail() {
-			return new ProjectBackup(start, end, nativeScheduleInput);
+			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput);
 		}
 
 		void restoreDetail(Object source, Object detail, boolean isChild) {
@@ -4105,7 +4109,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			setEnd(backup.end);
 			if (getSchedulingAlgorithm() != null) {
 				getSchedulingAlgorithm().setStartConstraint(backup.start);
-				getSchedulingAlgorithm().setEndConstraint(backup.end);
+				getSchedulingAlgorithm().setEndConstraint(backup.endConstraint);
 			}
 		}
 
