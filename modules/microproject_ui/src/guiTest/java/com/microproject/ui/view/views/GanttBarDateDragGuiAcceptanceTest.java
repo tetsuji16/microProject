@@ -843,8 +843,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(dependencyType, true, false,
 			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
-		fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
-		fixture.project.recalculate();
+		// createFixture already attached a Gantt listener; recalculation updates its Swing cache synchronously.
+		SwingUtilities.invokeAndWait(() -> {
+			fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+			fixture.project.recalculate();
+		});
 		long originalStart = fixture.successor.getStart();
 		long originalEnd = fixture.successor.getEnd();
 		long duration = fixture.successor.getDuration();
@@ -1334,12 +1337,26 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long originalDuration = fixture.predecessor.getDurationMillis();
 		List<com.microproject.model.task.TaskSplitInterval> originalSplits = fixture.predecessor.getTaskSplitIntervals();
 		List<String> originalTaskIntervals = taskIntervals(fixture.predecessor);
+		// The persisted anchor is Wednesday midnight. Three standard workdays
+		// finish Friday at 17:00, with Thursday's 08:00–17:00 shift in between.
+		assertEquals(taskStart, originalStart, "the requested Wednesday start must be retained");
+		assertEquals(java.time.Instant.parse("2026-06-12T17:00:00Z").toEpochMilli(), originalEnd);
+		assertTrue(originalSplits.isEmpty(), "the three-day task must start unsplit");
 		long splitAt = originalStart + (originalEnd - originalStart) / 3L;
 		long resumeAt = fixture.predecessor.getEffectiveWorkCalendar().add(splitAt,
 			com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), false);
+		long gapStart = java.time.Instant.parse("2026-06-11T08:00:00Z").toEpochMilli();
+		long gapEnd = java.time.Instant.parse("2026-06-12T08:00:00Z").toEpochMilli();
+		long expectedSplitFinish = java.time.Instant.parse("2026-06-15T17:00:00Z").toEpochMilli();
 		assertTrue(splitAt > originalStart && resumeAt < originalEnd,
 			"split gesture must fit inside the original task: " + originalStart + ".." + originalEnd
 				+ " split=" + splitAt + " resume=" + resumeAt);
+		// Use the document splitter to reserve room for a physical drag. At 100% in
+		// English, the default table can leave less than the two auto-scroll margins.
+		SwingUtilities.invokeAndWait(() -> {
+			((GanttView) document.getActiveTopView()).setDividerLocation(0.5d);
+			projectWindow.validate();
+		});
 		showTaskBarInViewport(fixture, splitAt, resumeAt);
 		Point splitPoint = screenPointForTaskDate(fixture, splitAt);
 		Point resumePoint = screenPointForTaskDate(fixture, resumeAt);
@@ -1401,14 +1418,16 @@ class GanttBarDateDragGuiAcceptanceTest {
 				+ " taskIntervals=" + taskIntervals(fixture.predecessor), failure);
 		}
 		List<String> splitTaskIntervals = taskIntervals(fixture.predecessor);
-		long splitGapIncrease = totalSplitMillis(fixture.predecessor.getTaskSplitIntervals())
-			- totalSplitMillis(originalSplits);
-		long expectedSplitFinish = originalEnd + splitGapIncrease;
+		// Thu's eight working hours are interrupted; the displaced work ends on
+		// Monday, not Saturday (the result of adding the 24 elapsed gap hours).
+		assertEquals(List.of(new com.microproject.model.task.TaskSplitInterval(
+			gapStart - originalStart, gapEnd - originalStart)), fixture.predecessor.getTaskSplitIntervals(),
+			"the physical gesture must interrupt exactly the requested working day");
 		assertEquals(originalStart, fixture.predecessor.getStart(), "splitting must preserve the task start");
 		assertEquals(originalDuration, fixture.predecessor.getDurationMillis(),
 			"splitting must preserve active task duration");
 		assertEquals(expectedSplitFinish, fixture.predecessor.getEnd(),
-			"the task finish must extend by the added nonworking split gap");
+			"one working day displaced past Friday must finish on Monday at 17:00");
 		assertTrue(barBounds(fixture).width > 0, "the split task must remain rendered");
 		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
 		assertEquals(originalSplits, fixture.predecessor.getTaskSplitIntervals(), "Undo must remove the task split");
@@ -1981,10 +2000,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 				throw new AssertionError("Could not inspect Gantt resize hit state", failure);
 			}
 		});
-	}
-
-	private long totalSplitMillis(List<com.microproject.model.task.TaskSplitInterval> intervals) {
-		return intervals.stream().mapToLong(interval -> interval.endOffset() - interval.startOffset()).sum();
 	}
 
 	private boolean gapStartsAtPixel(Fixture fixture, List<String> intervals, int screenX) throws Exception {

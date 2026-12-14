@@ -786,9 +786,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		robot.setAutoDelay(40);
 		Component fileTab = findNamedComponent(window.getRootPane(), "microProjectRibbonTab-FileRibbonTask");
 		click(robot, fileTab);
-		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageHomeRecentList") != null,
-				"File > Home did not show its recent projects list");
-		JList<?> homeRecentList = findVisibleListForPath(recentSelection);
+		JList<?> homeRecentList = awaitRecentListWithRow("officeBackstageHomeRecentList", recentSelection);
 		if (recentSelection.equals(alias)) {
 			// The Home list has already captured the other project under this alias.
 			Files.delete(alias);
@@ -823,8 +821,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null
 				&& findNamedComponent(window.getRootPane(), "officeBackstageOpenRecentList") != null,
 				"Recent Projects location opened another dialog instead of focusing the Open list");
-		JList<?> openRecentList = findVisibleListForPath(secondFile);
-		GuiAcceptanceSupport.await(openRecentList::isFocusOwner, "Recent Projects did not focus the Open list");
+		JList<?> openRecentList = awaitRecentListWithRow("officeBackstageOpenRecentList", secondFile);
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(openRecentList::isFocusOwner),
+				"Recent Projects did not focus the Open list");
 		clickRecentRow(robot, openRecentList, secondFile);
 		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
 				"Open recent row did not select the existing project");
@@ -835,16 +834,21 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		capture(robot, "msp-recent-project-keeps-existing-document.png");
 	}
 
-	private static JList<?> findVisibleListForPath(Path path) {
-		for (Window window : Window.getWindows()) {
-			if (!window.isShowing()) continue;
-			JList<?> list = findList(window);
-			if (list != null) for (int i = 0; i < list.getModel().getSize(); i++) {
+	private JList<?> awaitRecentListWithRow(String listName, Path path) throws Exception {
+		var selected = new AtomicReference<JList<?>>();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			Component candidate = findNamedComponent(window.getRootPane(), listName);
+			if (!(candidate instanceof JList<?> list) || !list.isShowing()) return false;
+			for (int i = 0; i < list.getModel().getSize(); i++) {
 				Object value = list.getModel().getElementAt(i);
-				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) return list;
+				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) {
+					selected.set(list);
+					return true;
+				}
 			}
-		}
-		return null;
+			return false;
+		}), listName + " did not display the required recent row " + path);
+		return selected.get();
 	}
 
 	private static Component findNamedComponent(java.awt.Container container, String name) {
@@ -881,17 +885,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-	}
-
-	private static JList<?> findList(java.awt.Container container) {
-		for (Component component : container.getComponents()) {
-			if (component instanceof JList<?> list) return list;
-			if (component instanceof java.awt.Container child) {
-				JList<?> list = findList(child);
-				if (list != null) return list;
-			}
-		}
-		return null;
 	}
 
 	/** GUI-MSP-OPEN-03: desktop file drops use the same independent-document registration route. */
