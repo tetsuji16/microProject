@@ -303,12 +303,15 @@ class LocalSessionSaveTest {
 		Project project = namedProject("Original before latest edit");
 		project.createScriptedTask().setName("Earlier task revision");
 		Path original = tempDirectory.resolve("before.mpo");
-		saveAndAwait(session, project, original, false);
+		var initialJobDone = new CountDownLatch(1);
+		saveAndAwait(session, project, original, false, initialJobDone);
+		assertTrue(initialJobDone.await(15, TimeUnit.SECONDS), "the initial writer must release its reservation");
 		var identity = project.getOpenedFileIdentity();
 		assertNotNull(identity);
 		var confirmed = new AtomicReference<Boolean>();
 		var success = new AtomicBoolean();
 		var rejection = new AtomicBoolean();
+		var rejectionDelivered = new CountDownLatch(1);
 		Path alternate = tempDirectory.resolve("different.mpo");
 		try (AutoCloseable writer = replaceMpoImporter(() -> new MpoFileImporter() {
 			@Override
@@ -333,12 +336,15 @@ class LocalSessionSaveTest {
 			options.setSaveAs(true);
 			options.setFileName(alternate.toString());
 			options.setPostSaving(ignored -> success.set(true));
-			options.setUnconfirmedSave(value -> rejection.set(value == project && SwingUtilities.isEventDispatchThread()));
+			options.setUnconfirmedSave(value -> {
+				rejection.set(value == project && SwingUtilities.isEventDispatchThread());
+				rejectionDelivered.countDown();
+			});
 			Job save = session.getSaveProjectJob(Collections.singletonList(project), options);
 			save.addCompletionRunnable(jobDone::countDown);
 			save.execute();
 			assertTrue(jobDone.await(15, TimeUnit.SECONDS), "the save job must complete even when binding is not confirmed");
-			SwingUtilities.invokeAndWait(() -> { }); // Job completion may precede its queued EDT result.
+			assertTrue(rejectionDelivered.await(15, TimeUnit.SECONDS), "the unconfirmed-save callback must actually run");
 		}
 		assertFalse(success.get(), "an unconfirmed file binding must not run post-save success actions");
 		assertTrue(rejection.get(), "the exact project receives terminal binding rejection on EDT");
@@ -1149,6 +1155,11 @@ class LocalSessionSaveTest {
 
 	private static void saveAndAwait(LocalSession session, Project project, Path destination, boolean saveAs)
 			throws Exception {
+		saveAndAwait(session, project, destination, saveAs, null);
+	}
+
+	private static void saveAndAwait(LocalSession session, Project project, Path destination, boolean saveAs,
+			CountDownLatch terminal) throws Exception {
 		CountDownLatch completed = new CountDownLatch(1);
 		AtomicBoolean callbackOnEdt = new AtomicBoolean();
 		AtomicBoolean fileVisibleToCallback = new AtomicBoolean();
@@ -1165,6 +1176,8 @@ class LocalSessionSaveTest {
 		});
 
 		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
+		// Register before execute: the job releases its path lease in an earlier completion action.
+		if (terminal != null) job.addCompletionRunnable(terminal::countDown);
 		job.execute();
 
 		assertTrue(completed.await(15, TimeUnit.SECONDS), "save completion callback did not run");

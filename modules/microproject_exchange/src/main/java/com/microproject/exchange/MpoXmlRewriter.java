@@ -64,26 +64,31 @@ final class MpoXmlRewriter {
 	}
 
 	/**
-	 * Replaces every occurrence of a linked project's original path, in the spellings Windows/JDK combinations
+	 * Replaces each reference to a linked project's original path, in the spellings Windows/JDK combinations
 	 * produce, by the portable entry path. Returns whether any value changed.
+	 * <p>
+	 * Only a value that is the reference as a whole is rewritten: an attribute or text whose complete value is
+	 * the path, and a {@code CrossProjectName} that is the path followed by the external task's
+	 * {@code \<id>}. A path that appears inside other text, such as a task name, note or custom text that a user
+	 * typed, is not a reference and stays as written (#2448).
 	 */
 	static boolean rewritePaths(Document document, Map<String, String> extractedBySource) {
 		java.util.List<Pattern> patterns = new java.util.ArrayList<>();
 		java.util.List<String> targets = new java.util.ArrayList<>();
 		for (Map.Entry<String, String> entry : extractedBySource.entrySet())
 			for (String variant : pathVariants(entry.getKey())) {
-				patterns.add(Pattern.compile(Pattern.quote(variant), Pattern.CASE_INSENSITIVE));
-				targets.add(Matcher.quoteReplacement(entry.getValue()));
+				patterns.add(Pattern.compile(Pattern.quote(variant) + "(\\\\[0-9]+)?", Pattern.CASE_INSENSITIVE));
+				targets.add(entry.getValue());
 			}
 		if (patterns.isEmpty()) return false;
-		return rewriteNode(document.getDocumentElement(), patterns, targets);
+		return rewriteNode(document.getDocumentElement(), patterns, targets, false);
 	}
 
-	private static boolean rewriteNode(Node node, List<Pattern> patterns, List<String> targets) {
+	private static boolean rewriteNode(Node node, List<Pattern> patterns, List<String> targets, boolean crossProjectName) {
 		boolean changed = false;
 		if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
 			String text = node.getNodeValue();
-			String rewritten = rewrite(text, patterns, targets);
+			String rewritten = rewrite(text, patterns, targets, crossProjectName);
 			if (!rewritten.equals(text)) {
 				node.setNodeValue(rewritten);
 				changed = true;
@@ -93,21 +98,37 @@ final class MpoXmlRewriter {
 		NamedNodeMap attributes = node.getAttributes();
 		if (attributes != null) for (int i = 0; i < attributes.getLength(); i++) {
 			Node attribute = attributes.item(i);
-			String rewritten = rewrite(attribute.getNodeValue(), patterns, targets);
+			String rewritten = rewrite(attribute.getNodeValue(), patterns, targets, false);
 			if (!rewritten.equals(attribute.getNodeValue())) {
 				attribute.setNodeValue(rewritten);
 				changed = true;
 			}
 		}
+		boolean childrenAreCrossProjectName = node.getNodeType() == Node.ELEMENT_NODE
+			&& "CrossProjectName".equals(localName(node));
 		for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling())
-			changed |= rewriteNode(child, patterns, targets);
+			changed |= rewriteNode(child, patterns, targets, childrenAreCrossProjectName);
 		return changed;
 	}
 
-	private static String rewrite(String value, List<Pattern> patterns, List<String> targets) {
-		String result = value;
-		for (int i = 0; i < patterns.size(); i++) result = patterns.get(i).matcher(result).replaceAll(targets.get(i));
-		return result;
+	private static String localName(Node node) {
+		return node.getLocalName() != null ? node.getLocalName() : node.getNodeName();
+	}
+
+	/**
+	 * Returns the portable path when the whole value is one spelling of a linked project's path. Only a
+	 * {@code CrossProjectName} may also carry the external task's {@code \<id>} suffix, which is kept.
+	 */
+	private static String rewrite(String value, List<Pattern> patterns, List<String> targets, boolean crossProjectName) {
+		if (value == null) return value;
+		for (int i = 0; i < patterns.size(); i++) {
+			Matcher matcher = patterns.get(i).matcher(value);
+			if (!matcher.matches()) continue;
+			String taskSuffix = matcher.group(1);
+			if (taskSuffix != null && !crossProjectName) continue;
+			return targets.get(i) + (taskSuffix == null ? "" : taskSuffix);
+		}
+		return value;
 	}
 
 	/**
