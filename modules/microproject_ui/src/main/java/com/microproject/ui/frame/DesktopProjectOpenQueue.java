@@ -11,16 +11,25 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+import javax.swing.SwingUtilities;
 
 /** EDT-owned queue shared by launcher arguments, operating-system events and Open. */
 final class DesktopProjectOpenQueue {
 	@FunctionalInterface
 	interface OpenRequest {
-		/** True only when completion will run later, on the EDT. */
-		boolean start(String path, boolean offerLegacyRepair, Runnable completion);
+		OpenPlan prepare(String path, boolean offerLegacyRepair);
 	}
 
-	private record Request(String path, String queueKey, boolean offerLegacyRepair) { }
+	/** Capture the selected file once. Only a close publication for that file parks the request. */
+	record OpenPlan(Supplier<CompletionStage<Void>> pendingPublication, Predicate<Runnable> start) { }
+
+	private record Request(String path, String queueKey, boolean offerLegacyRepair, OpenPlan plan) {
+		Request withPlan(OpenPlan value) { return new Request(path, queueKey, offerLegacyRepair, value); }
+	}
 
 	private final OpenRequest open;
 	private final Deque<Request> pending = new ArrayDeque<>();
@@ -41,7 +50,7 @@ final class DesktopProjectOpenQueue {
 			received = true;
 			String key = queueKey(path);
 			if (pendingOrOpening.add(key))
-				pending.addLast(new Request(path, key, offerLegacyRepair));
+				pending.addLast(new Request(path, key, offerLegacyRepair, null));
 		}
 		drain();
 	}
@@ -65,11 +74,28 @@ final class DesktopProjectOpenQueue {
 	private void drain() {
 		if (!ready || closed || opening != null) return;
 		while (!pending.isEmpty()) {
-			Request request = pending.removeFirst();
+			Request next = pending.removeFirst();
+			Request request;
+			try {
+				request = next.plan() == null ? next.withPlan(open.prepare(next.path(), next.offerLegacyRepair())) : next;
+				CompletionStage<Void> publication = request.plan().pendingPublication().get();
+				if (publication != null) {
+					// Keep its duplicate key reserved, but do not occupy the single import slot.
+					publication.whenComplete((ignored, failure) -> SwingUtilities.invokeLater(() -> {
+						if (closed) return;
+						pending.addLast(request);
+						drain(); // A newer publication for the same path may already exist.
+					}));
+					continue;
+				}
+			} catch (RuntimeException | Error failure) {
+				pendingOrOpening.remove(next.queueKey());
+				throw failure;
+			}
 			opening = request;
 			boolean awaitsCompletion = false;
 			try {
-				awaitsCompletion = open.start(request.path(), request.offerLegacyRepair(), () -> complete(request));
+				awaitsCompletion = request.plan().start().test(() -> complete(request));
 			} finally {
 				if (!awaitsCompletion) clearOpening(request);
 			}
