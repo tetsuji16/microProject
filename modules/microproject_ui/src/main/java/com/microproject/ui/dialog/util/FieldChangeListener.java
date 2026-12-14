@@ -59,6 +59,18 @@ public class FieldChangeListener implements ItemListener {
 	public void itemStateChanged(ItemEvent evt) {
 		Object source = evt.getSource();
 		Boolean value = (evt.getStateChange() == ItemEvent.SELECTED) ? Boolean.TRUE : Boolean.FALSE;
+		if (source instanceof javax.swing.JCheckBox box && !com.microproject.ui.view.collaboration.CollaborationHelper
+				.tryLockFieldTarget(objectRef, box, "edit")) {
+			// #2455: another editor holds the task. Put the box back without a second event.
+			ItemListener[] listeners = box.getItemListeners();
+			for (ItemListener listener : listeners) box.removeItemListener(listener);
+			try {
+				box.setSelected(!value.booleanValue());
+			} finally {
+				for (ItemListener listener : listeners) box.addItemListener(listener);
+			}
+			return;
+		}
 		try {
 			field.setValue(objectRef,source,value,context);
 		} catch (FieldParseException e) {
