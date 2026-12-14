@@ -27,9 +27,7 @@ final class DesktopProjectOpenQueue {
 	/** Capture the selected file once. Only a close publication for that file parks the request. */
 	record OpenPlan(Supplier<CompletionStage<Void>> pendingPublication, Predicate<Runnable> start) { }
 
-	private record Request(String path, String queueKey, boolean offerLegacyRepair, OpenPlan plan) {
-		Request withPlan(OpenPlan value) { return new Request(path, queueKey, offerLegacyRepair, value); }
-	}
+	private record Request(String path, String queueKey, boolean offerLegacyRepair, OpenPlan plan) { }
 
 	private final OpenRequest open;
 	private final Deque<Request> pending = new ArrayDeque<>();
@@ -49,8 +47,15 @@ final class DesktopProjectOpenQueue {
 			if (path == null || path.isBlank()) continue;
 			received = true;
 			String key = queueKey(path);
-			if (pendingOrOpening.add(key))
-				pending.addLast(new Request(path, key, offerLegacyRepair, null));
+			if (!pendingOrOpening.add(key)) continue;
+			try {
+				// Fix the selected file when the request is accepted (#2477). A link retargeted
+				// while this request waits is then refused by the load's identity check.
+				pending.addLast(new Request(path, key, offerLegacyRepair, open.prepare(path, offerLegacyRepair)));
+			} catch (RuntimeException | Error failure) {
+				pendingOrOpening.remove(key);
+				throw failure;
+			}
 		}
 		drain();
 	}
@@ -74,10 +79,8 @@ final class DesktopProjectOpenQueue {
 	private void drain() {
 		if (!ready || closed || opening != null) return;
 		while (!pending.isEmpty()) {
-			Request next = pending.removeFirst();
-			Request request;
+			Request request = pending.removeFirst();
 			try {
-				request = next.plan() == null ? next.withPlan(open.prepare(next.path(), next.offerLegacyRepair())) : next;
 				CompletionStage<Void> publication = request.plan().pendingPublication().get();
 				if (publication != null) {
 					// Keep its duplicate key reserved, but do not occupy the single import slot.
@@ -89,7 +92,7 @@ final class DesktopProjectOpenQueue {
 					continue;
 				}
 			} catch (RuntimeException | Error failure) {
-				pendingOrOpening.remove(next.queueKey());
+				pendingOrOpening.remove(request.queueKey());
 				throw failure;
 			}
 			opening = request;
