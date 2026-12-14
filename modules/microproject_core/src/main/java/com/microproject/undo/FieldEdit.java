@@ -79,7 +79,7 @@ public class FieldEdit extends AbstractUndoableEdit{
 		super.undo();
 		try {
 			if (object instanceof ObjectRef objectRef) field.setValue(objectRef,source,oldValue,context);
-			else field.setValue(object,source,oldValue,context);
+			else field.restoreValue(object,source,oldValue,context); // #2442: an unset value is restored as unset
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to undo field edit", e);
 			CannotUndoException failure = new CannotUndoException();

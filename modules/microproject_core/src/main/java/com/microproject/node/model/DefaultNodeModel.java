@@ -895,7 +895,11 @@ public class DefaultNodeModel implements NodeModel {
 //			context.setUserObject(FieldContext.getNoUpdateInstance());
 
 
-		field.setValue(node, this,eventSource, value, context);
+		if (value == null && !isUndo(actionType))
+			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
+			field.restoreValue(node.getImpl(), eventSource, null, context);
+		else
+			field.setValue(node, this,eventSource, value, context);
 
 //		No longer sending update event
 //		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});
