@@ -778,6 +778,7 @@ public final class ResourceLevelingService {
 	 * otherwise start before all of its work (issue #2352). Move the leveling delay that all assignments
 	 * share to the task so the task start equals the earliest assignment start; each assignment keeps only
 	 * its own remainder. The planner measures assignment delays on the task calendar, so the sum is kept.
+	 * A manually scheduled task keeps its user-entered dates, so its assignments keep their own delays.
 	 */
 	private static List<AssignmentChange> shareCommonAssignmentDelay(List<AssignmentChange> assignmentChanges,
 		Map<Task, Change> taskChanges, Map<Task, String> limitingResource) {
@@ -791,7 +792,8 @@ public final class ResourceLevelingService {
 		Map<Assignment, AssignmentChange> adjusted = new IdentityHashMap<>();
 		List<AssignmentChange> added = new ArrayList<>();
 		for (Map.Entry<Task, List<Assignment>> entry : byTask.entrySet()) {
-			if (!(entry.getKey() instanceof NormalTask task) || task.getActualStart() != 0L) continue;
+			if (!(entry.getKey() instanceof NormalTask task) || task.getActualStart() != 0L
+				|| task.isManuallyScheduled()) continue;
 			List<Assignment> assignments = new ArrayList<>();
 			for (Object value : task.getAssignments()) assignments.add((Assignment) value);
 			if (assignments.isEmpty()) continue;
