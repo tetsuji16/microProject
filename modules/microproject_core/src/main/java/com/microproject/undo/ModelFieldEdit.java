@@ -38,7 +38,7 @@ import com.microproject.node.model.NodeModel;
 /**
  *
  */
-public class ModelFieldEdit extends AbstractUndoableEdit{
+public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
 	private static final long serialVersionUID = -2232501896415606557L;
 
 	private static final Logger logger = Logger.getLogger(ModelFieldEdit.class.getName());
@@ -48,6 +48,11 @@ public class ModelFieldEdit extends AbstractUndoableEdit{
 	protected Object value,oldValue;
 	protected FieldContext context;
 	protected Object source;
+
+	@Override
+	public java.util.Collection<?> editTargets() {
+		return UndoEditTargets.of(node);
+	}
 	
 	/**
 	 * @param model

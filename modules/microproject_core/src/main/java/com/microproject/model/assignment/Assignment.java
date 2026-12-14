@@ -754,8 +754,19 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		// remaining work. Use the assignment's stored span once, as getEnd() does.
 		// The two progress-reporting durations are rounded independently to seconds;
 		// adding them can make the containing task finish before its own assignment.
-		if (ahead && remainingOnly)
-			return getEffectiveWorkCalendar().add(start, detail.getDuration(), useSooner);
+		if (ahead && remainingOnly) {
+			WorkCalendar calendar = getEffectiveWorkCalendar();
+			long finish = calendar.add(start, detail.getDuration(), useSooner);
+			double complete = getPercentComplete();
+			if (complete > 0D && complete < 1D && dependencyDate > 0L) {
+				// #2457: a predecessor of a started task delays its remaining work, from where
+				// the actual work stopped, as the assignment's own finish does.
+				long stop = calendar.add(start, getActualDuration(), true);
+				if (dependencyDate > stop)
+					finish = calendar.add(finish, calendar.compare(dependencyDate, stop, false), true);
+			}
+			return finish;
+		}
 		if (getPercentComplete() > 0)
 			start=getEffectiveWorkCalendar().add(start,getActualDuration(),useSooner);
 
