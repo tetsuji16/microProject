@@ -109,7 +109,7 @@ public class FieldVerifier extends InputVerifier {
 
 	
 	public boolean verify(JComponent component) {
-		com.microproject.undo.UndoController.enterDialogEditScope(); // only edits made here belong to a dialog session
+		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
 			return verifyInScope(component);
 		} finally {
@@ -172,6 +172,16 @@ public class FieldVerifier extends InputVerifier {
 		if (newValue != null && value != null && newValue.toString().equals(value.toString()))
 			return true;
 		
+		if (parentFieldDialog instanceof com.microproject.ui.dialog.ResourceInformationDialog resource
+				&& newValue instanceof String text) {
+			try {
+				if (resource.stageText(field,objectRef.getObject(),context,value,text)) { setValue(text); return true; }
+			} catch (FieldParseException invalid) {
+				exception=invalid;
+				component.setForeground(FlatUiSupport.errorForeground());
+				resource.setDirtyComponent(c); return false;
+			}
+		}
 		if (!com.microproject.ui.view.collaboration.CollaborationHelper.tryLockFieldTarget(objectRef, c, "edit")) {
 			// #2455: another editor holds the task. Show the model value again and change nothing.
 			ComponentFactory.updateValueOfComponent(c, field, objectRef);
