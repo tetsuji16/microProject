@@ -33,6 +33,7 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.model.task.RecurringTaskGenerator;
 import com.microproject.model.task.RecurringTaskSpec;
 
@@ -53,17 +54,15 @@ final class RecurringTaskInsertionService {
 			editSupport.beginUpdate();
 		try {
 			Node summaryNode = createSummaryNode(project, spec);
-			if (!selectionAnchor.hasParent())
-				nodeModel.add(summaryNode, NodeModel.NORMAL);
-			else
-				nodeModel.add(selectionAnchor.getParent(), summaryNode, selectionAnchor.getPosition(), NodeModel.NORMAL);
-
 			List<RecurringTaskGenerator.Occurrence> occurrences =
 				RecurringTaskGenerator.generateOccurrences(spec, project.getEffectiveWorkCalendar());
-			for (RecurringTaskGenerator.Occurrence occurrence : occurrences) {
-				Node childNode = createOccurrenceNode(project, spec, occurrence);
-				nodeModel.add(summaryNode, childNode, NodeModel.NORMAL);
-			}
+			for (RecurringTaskGenerator.Occurrence occurrence : occurrences)
+				summaryNode.add(createOccurrenceNode(project, spec, occurrence));
+			// #2446: insert the summary and its occurrences as one tree through the model's paste path, which
+			// registers every task with the document and the scheduler and records one undoable edit.
+			Node parent = selectionAnchor.hasParent() ? selectionAnchor.getParent() : null;
+			int position = selectionAnchor.hasParent() ? selectionAnchor.getPosition() : -1;
+			nodeModel.paste(parent, List.of(summaryNode), position, NodeModel.NORMAL);
 			project.recalculate();
 			return summaryNode;
 		} finally {
@@ -78,7 +77,7 @@ final class RecurringTaskInsertionService {
 
 	private Node createOccurrenceNode(Project project, RecurringTaskSpec spec, RecurringTaskGenerator.Occurrence occurrence) {
 		Node childNode = createTaskNode(project, spec.getName());
-		configureOccurrence((NormalTask) childNode.getImpl(), spec, occurrence);
+		configureOccurrence(project, (NormalTask) childNode.getImpl(), spec, occurrence);
 		return childNode;
 	}
 
@@ -88,7 +87,16 @@ final class RecurringTaskInsertionService {
 		return NodeFactory.getInstance().createNode(task);
 	}
 
-	private void configureOccurrence(NormalTask childTask, RecurringTaskSpec spec, RecurringTaskGenerator.Occurrence occurrence) {
+	/**
+	 * Each occurrence keeps its date as a scheduling input that every recalculation and a reload honour, instead of
+	 * a computed start the next pass replaces (#2446). The kind follows the rule for a typed Start (Microsoft
+	 * Project, "Start fields"): Start No Earlier Than in a forward project, Start No Later Than in a backward one.
+	 * https://support.microsoft.com/en-us/project/start-fields
+	 */
+	private void configureOccurrence(Project project, NormalTask childTask, RecurringTaskSpec spec,
+			RecurringTaskGenerator.Occurrence occurrence) {
+		childTask.setScheduleConstraint(project.isForward() ? ConstraintType.Kind.SNET : ConstraintType.Kind.SNLT,
+			occurrence.getStart());
 		childTask.getCurrentSchedule().setStart(occurrence.getStart());
 		childTask.setDuration(spec.getDuration());
 	}
