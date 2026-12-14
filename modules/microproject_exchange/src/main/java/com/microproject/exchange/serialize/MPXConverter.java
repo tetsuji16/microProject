@@ -202,8 +202,14 @@ public class MPXConverter {
 		// a header cannot establish a native declaration, and could become inverted.
 		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
 			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
-		projectHeader.setFinishDate(nativeForward
-			? MpxDates.fromModelWallTime(project.getFinishDate()) : toMpxDate(project.getFinishDate()));
+		// Standard MSPDI retains its existing calculated header. Native backward files
+		// must reopen with the stable scheduler input, not a roll-up of constrained tasks.
+		if (nativeMpoSnapshot && !project.isForward()) {
+			long finishInput = project.getFinishDate();
+			projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+		} else {
+			projectHeader.setFinishDate(nativeForward ? MpxDates.fromModelWallTime(project.getEnd()) : toMpxDate(project.getEnd()));
+		}
 		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
 		// using the current date.
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
