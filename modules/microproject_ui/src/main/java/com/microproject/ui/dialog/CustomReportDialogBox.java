@@ -401,13 +401,13 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	}
 
 	private List<Task> filteredTasks() {
-		List<Task> result = new ArrayList<>(); String text = contains.getText().trim().toLowerCase(Locale.ROOT);
+		List<Task> result = new ArrayList<>(); String text = contains.getText();
 		long lower = ((Date) from.getValue()).getTime(), upper = ((Date) to.getValue()).getTime();
 		Filter selected = (Filter) filter.getSelectedItem();
 		long statusDate = effectiveStatusDate();
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
 			if (!includeSummary.isSelected() && task.isSummary()) continue;
-			if (!text.isEmpty() && (task.getName() == null || !task.getName().toLowerCase(Locale.ROOT).contains(text))) continue;
+			if (!matchesName(task, text)) continue;
 			if (useDateRange.isSelected() && (task.getStart() < lower || task.getStart() > upper)) continue;
 			boolean accepted = switch (selected) {
 			case ALL -> true;
@@ -466,7 +466,25 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			.writeTo(values);
 		Field sortField = (Field) sort.getSelectedItem(); values.put("sort", sortField == null ? "" : sortField.getId());
 		values.put("summary", Boolean.toString(includeSummary.isSelected()));
+		values.put(NAME_CONTAINS, contains.getText());
 		return values;
+	}
+
+	/** Preset key of the "Name contains" condition, saved with the other report choices (#2451). */
+	static final String NAME_CONTAINS = "nameContains";
+
+	/**
+	 * The name condition a preset applies. A preset saved before the condition was stored has none, so loading it
+	 * clears the condition rather than keeping whatever text happens to be in the dialog.
+	 */
+	static String presetNameCondition(Map<String, String> values) {
+		return values == null ? "" : values.getOrDefault(NAME_CONTAINS, "");
+	}
+
+	/** Case-insensitive "Name contains" test used by preview, print and CSV alike. */
+	static boolean matchesName(Task task, String condition) {
+		String text = condition == null ? "" : condition.trim().toLowerCase(Locale.ROOT);
+		return text.isEmpty() || task.getName() != null && task.getName().toLowerCase(Locale.ROOT).contains(text);
 	}
 
 	private void applyTemplate(ReportTemplate template) {
@@ -491,6 +509,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size()).filter(i -> ids.contains(fields.get(i).getId())).toArray());
 		filter.setSelectedItem(choices.filter()); group.setSelectedItem(choices.group());
 		includeSummary.setSelected(Boolean.parseBoolean(values.getOrDefault("summary", "false")));
+		contains.setText(presetNameCondition(values));
 		String sortId = values.getOrDefault("sort", ""); fields.stream().filter(field -> field.getId().equals(sortId)).findFirst().ifPresent(sort::setSelectedItem); generate();
 	}
 	private void deletePreset() { String name = (String) presets.getSelectedItem(); if (name != null) { project.getCustomReportPresets().remove(name); refreshPresetNames(); } }
