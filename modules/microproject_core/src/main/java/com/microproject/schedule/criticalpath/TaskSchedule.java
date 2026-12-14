@@ -692,6 +692,15 @@ public final class TaskSchedule implements Cloneable {
 		}
 		setBegin(begin); 		
 		long end = (task).calcOffsetFrom(begin,remainingBegin,true, true, true);
+		if (!context.forward && task instanceof NormalTask normal && !normal.isWbsParent()
+				&& normal.hasRealAssignments() && normal.getActualStart() > 0L
+				&& end < 0L && -end < normal.getActualStart()) {
+			// A latest-start projection must not move work ahead of its recorded actual start.
+			long actual = normal.getActualStart();
+			long requiredFinish = normal.calcOffsetFrom(actual, actual, true, true, true);
+			setBegin(Math.min(begin, -requiredFinish));
+			end = -actual;
+		}
 		setEnd(end);
 		
 	}
