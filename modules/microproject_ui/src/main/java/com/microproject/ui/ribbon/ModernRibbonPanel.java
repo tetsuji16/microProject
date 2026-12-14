@@ -2604,6 +2604,14 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			}
 			JMenu nestedMenu = RibbonControlPopups.createNestedMenu(command);
 			JMenu nestedSplitMenu = nestedMenu == null ? RibbonControlPopups.createNestedSplitMenu(command) : null;
+			if (popup instanceof JPopupMenu && nestedMenu == null && nestedSplitMenu == null
+					&& !(command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu)) {
+				// A plain command closes the collapsed group it was chosen from, as a split primary
+				// and a gallery item already do. Otherwise the open group keeps the menu selection,
+				// and the next Escape closes the group instead of reaching the document.
+				command.addActionListener(event -> SwingUtilities.invokeLater(
+					javax.swing.MenuSelectionManager.defaultManager()::clearSelectedPath));
+			}
 			popup.add(nestedMenu != null ? nestedMenu : nestedSplitMenu != null ? nestedSplitMenu : command);
 		}
 	}
