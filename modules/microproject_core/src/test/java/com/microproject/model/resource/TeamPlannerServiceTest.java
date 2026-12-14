@@ -1047,6 +1047,10 @@ class TeamPlannerServiceTest {
 
 		assertFalse(TeamPlannerService.isOverallocated(fixture.first),
 			"work in an assignment split gap must not be added to the other assignment's units");
+		long gapWork = gapTask.findAssignment(fixture.first).work(gapStart, gapEnd);
+		assertTrue(gapWork > 0L);
+		assertEquals(gapWork, new ResourcePeriodUtilization(fixture.first).period(gapStart, gapEnd).workMillis(),
+			"period work must not count a split assignment during its gap");
 		assertFalse(new TeamPlannerService().isOverallocated(splitTask),
 			"a candidate must not be reported overallocated when the overlap exists only in its split gap");
 	}

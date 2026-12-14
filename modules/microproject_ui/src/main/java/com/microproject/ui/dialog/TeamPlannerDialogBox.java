@@ -39,7 +39,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -72,6 +71,7 @@ import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.TeamPlannerService;
 import com.microproject.model.task.Task;
@@ -82,6 +82,7 @@ import com.microproject.model.task.TaskMoveService;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.MarkupEscape;
+import com.microproject.ui.util.ScheduleDateDisplay;
 
 /** Resource-row timeline supporting drag rescheduling and reassignment. */
 public final class TeamPlannerDialogBox extends FlatLafDialog {
@@ -120,7 +121,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		JButton today = new JButton(UsabilityStrings.text("team.today"));
 		today.setDefaultCapable(false);
 		JSplitPane schedule = createSchedulePane();
-		today.addActionListener(event -> canvas.scrollDateToVisible(System.currentTimeMillis()));
+		today.addActionListener(event -> canvas.scrollDateToVisible(ScheduleDateDisplay.midnight(LocalDate.now())));
 		toolbar.add(today);
 		JButton level = new JButton(UsabilityStrings.text("team.resolve"));
 		level.setDefaultCapable(false);
@@ -290,9 +291,19 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private int[] rowTops = new int[0];
 		private int[] rowHeights = new int[0];
 		private final Map<TeamPlannerService.Slot, Integer> laneOf = new IdentityHashMap<>();
+		private final java.util.concurrent.atomic.AtomicBoolean reloadPending = new java.util.concurrent.atomic.AtomicBoolean();
+		private final com.microproject.document.ObjectEvent.Listener modelChanged = event -> scheduleReload();
+		private final com.microproject.schedule.ScheduleEventListener scheduleChanged = event -> scheduleReload();
+		// The resource belongs to the pool; the assignments and schedule events belong to its member projects.
+		private final Set<Project> observedProjects = Collections.newSetFromMap(new IdentityHashMap<>());
+		private ResourcePool observedPool;
+		private boolean heatFocusVisited;
+		private final TeamPlannerHeatmap heatmap = new TeamPlannerHeatmap();
+		private int heatRow = 1;
+		private long heatPeriod;
 		private final TeamPlannerService service = new TeamPlannerService();
 		private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("MMM d")
-			.withZone(ZoneId.systemDefault());
+			.withZone(ZoneOffset.UTC);
 		private final Map<Rectangle, TeamPlannerService.Slot> hitAreas = new LinkedHashMap<>();
 		private List<Resource> rows = List.of();
 		private List<TeamPlannerService.Slot> slots = List.of();
@@ -342,6 +353,14 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					reload();
 				}
 			};
+			setFocusable(true);
+			getAccessibleContext().setAccessibleName(UsabilityStrings.text("team.util.title"));
+			installHeatKey("LEFT", -1, 0); installHeatKey("RIGHT", 1, 0);
+			installHeatKey("UP", 0, -1); installHeatKey("DOWN", 0, 1);
+			addFocusListener(new java.awt.event.FocusAdapter() {
+				public void focusGained(java.awt.event.FocusEvent e) { moveHeatFocus(0, 0); }
+				public void focusLost(java.awt.event.FocusEvent e) { repaint(); }
+			});
 			addMouseListener(mouse);
 			addMouseMotionListener(mouse);
 			reload();
@@ -392,6 +411,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		}
 
 		private void applyTimescale() {
+			heatPeriod = timescaleStart(heatPeriod, getTimescale());
+			updateHeatDescription();
 			updatePreferredSize();
 			geometryListener.run();
 			revalidate();
@@ -404,6 +425,9 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		}
 
 		void reload() {
+			if (isDisplayable()) observeProjectPool();
+			Resource previousRow = heatRow > 0 && heatRow < rows.size() ? rows.get(heatRow) : null;
+			heatmap.clear();
 			int level = settings.getOutlineLevel();
 			slots = service.slots(project).stream()
 				.filter(slot -> level == 0 || slot.task().getOutlineLevel() <= level).toList();
@@ -417,9 +441,17 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			rows = List.copyOf(resources);
 			long minimum = slots.stream().mapToLong(TeamPlannerService.Slot::start).min().orElse(project.getStart());
 			long maximum = slots.stream().mapToLong(TeamPlannerService.Slot::end).max().orElse(project.getEnd());
-			timelineStart = startOfDay(minimum - 7L * DAY);
+			timelineStart = ScheduleDateDisplay.midnight(ScheduleDateDisplay.day(minimum).minusDays(7));
 			timelineEnd = Math.max(timelineStart + 30L * DAY, maximum + 7L * DAY);
+			if (previousRow != null) {
+				for (int i = 1; i < rows.size(); i++) {
+					if (rows.get(i) == previousRow) { heatRow = i; break; }
+				}
+			}
+			heatRow = Math.min(Math.max(1, heatRow), rows.size()-1);
+			heatPeriod = timescaleStart(heatPeriod >= timelineStart && heatPeriod <= timelineEnd ? heatPeriod : minimum, getTimescale());
 			layoutRows();
+			updateHeatDescription();
 			updatePreferredSize();
 			geometryListener.run();
 			revalidate();
@@ -456,7 +488,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 				int lanes = Math.max(1, laneEnds.size());
 				rowTops[row] = top;
-				rowHeights[row] = Math.max(ROW_HEIGHT, lanes * (barHeight() + 6) + 20);
+				rowHeights[row] = Math.max(ROW_HEIGHT, lanes * (barHeight() + 6) + 20) + (row == 0 ? 0 : heatHeight());
 				top += rowHeights[row];
 			}
 		}
@@ -514,6 +546,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 				g2.setFont(FlatUiSupport.uiFont());
 				paintGrid(g2);
+				paintHeatmap(g2);
 				paintSlots(g2);
 				paintDragGhost(g2);
 			} finally {
@@ -547,6 +580,117 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			g2.fillRect(0, y, width, rowHeights[row]);
 			g2.setColor(FlatUiSupport.spreadsheetGridColor());
 			g2.fillRect(0, y + rowHeights[row] - 1, width, 1);
+		}
+
+		private int heatHeight() { return getFontMetrics(FlatUiSupport.uiFont()).getHeight() + 3; }
+
+		private int heatY(int row) { return rowTops[row] + rowHeights[row] - heatHeight() - 1; }
+
+		private long atX(int x) { return timelineStart + Math.round(x * ((double) DAY / getPixelsPerDay())); }
+
+		@Override public void addNotify() {
+			super.addNotify();
+			observeProjectPool();
+			scheduleReload();
+		}
+
+		@Override public void removeNotify() {
+			for (Project old : observedProjects) stopObserving(old);
+			observedProjects.clear();
+			if (observedPool != null) observedPool.removeObjectListener(modelChanged);
+			observedPool = null;
+			super.removeNotify();
+		}
+
+		/** Reconcile the actual event producers. A sharer can join or change pools while this panel is open. */
+		private void observeProjectPool() {
+			var pool = project.getResourcePool();
+			if (pool != observedPool) {
+				if (observedPool != null) observedPool.removeObjectListener(modelChanged);
+				observedPool = pool;
+				if (pool != null) pool.addObjectListener(modelChanged);
+			}
+			Set<Project> members = Collections.newSetFromMap(new IdentityHashMap<>());
+			members.add(project);
+			if (pool != null) members.addAll(pool.getProjects());
+			for (var it = observedProjects.iterator(); it.hasNext();) {
+				Project old = it.next();
+				if (!members.contains(old)) { stopObserving(old); it.remove(); }
+			}
+			for (Project member : members) {
+				if (observedProjects.add(member)) {
+					member.addObjectListener(modelChanged);
+					member.addScheduleListener(scheduleChanged);
+				}
+			}
+		}
+
+		private void stopObserving(Project old) {
+			old.removeObjectListener(modelChanged);
+			old.removeScheduleListener(scheduleChanged);
+		}
+
+		private void scheduleReload() {
+			if (reloadPending.compareAndSet(false, true)) javax.swing.SwingUtilities.invokeLater(() -> {
+				reloadPending.set(false);
+				if (isDisplayable() && dragged == null) reload();
+			});
+		}
+
+		private void installHeatKey(String key, int dx, int dy) {
+			getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(key), key);
+			getActionMap().put(key, new javax.swing.AbstractAction() {
+				public void actionPerformed(java.awt.event.ActionEvent e) { moveHeatFocus(dx, dy); }
+			});
+		}
+
+		private void moveHeatFocus(int dx, int dy) {
+			heatFocusVisited = true;
+			if (rows.size() <= 1) { updateHeatDescription(); return; }
+			var scale = getTimescale();
+			heatRow = Math.max(1, Math.min(rows.size()-1, heatRow + dy));
+			long next = dx > 0 ? nextTimescaleStart(heatPeriod,scale) : dx < 0 ? timescaleStart(heatPeriod-1,scale) : heatPeriod;
+			if (next <= timelineEnd && nextTimescaleStart(next,scale) > timelineStart) heatPeriod = next;
+			long end = nextTimescaleStart(heatPeriod,scale);
+			updateHeatDescription();
+			int x = Math.max(0,dateToX(heatPeriod));
+			scrollRectToVisible(new Rectangle(x,heatY(heatRow),Math.min(72,Math.max(1,dateToX(end)-x)),heatHeight()));
+			repaint();
+		}
+
+		/** A stationary keyboard cursor must describe the same current cell as its tooltip and paint. */
+		private void updateHeatDescription() {
+			if (!heatFocusVisited) return;
+			String description = null;
+			if (heatRow > 0 && heatRow < rows.size()) {
+				var resource = rows.get(heatRow);
+				long end = nextTimescaleStart(heatPeriod, getTimescale());
+				description = TeamPlannerHeatmap.describe(resource, heatPeriod, end, heatmap.cell(resource, heatPeriod, end));
+			}
+			getAccessibleContext().setAccessibleDescription(description);
+		}
+
+		private void paintHeatmap(Graphics2D g) {
+			Rectangle clip = g.getClipBounds();
+			if (clip == null) clip = new Rectangle(0, 0, getWidth(), getHeight());
+			var scale = getTimescale();
+			for (int row = 1; row < rows.size(); row++) {
+				int y = heatY(row);
+				if (y >= clip.getMaxY()) break;
+				if (y + heatHeight() <= clip.y) continue;
+				Resource r = rows.get(row);
+				long start = timescaleStart(atX(Math.max(0, clip.x - 1)),scale);
+				for (int count = 0; start <= timelineEnd && count < MAX_TIMESCALE_PERIODS; count++) {
+					long end = nextTimescaleStart(start,scale);
+					int x = dateToX(start), right = dateToX(end);
+					if (x >= clip.getMaxX()) break;
+					TeamPlannerHeatmap.paint(g,heatmap.cell(r,start,end),x,y,Math.max(1,right-x-1),heatHeight());
+					if (hasFocus() && row == heatRow && start == heatPeriod) {
+						g.setColor(Color.BLACK); g.drawRect(x,y,Math.max(1,right-x-2),heatHeight()-1);
+					}
+					start = end;
+				}
+			}
 		}
 
 		private void paintSlots(Graphics2D g2) {
@@ -646,7 +790,12 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		public String getToolTipText(MouseEvent event) {
 			TeamPlannerService.Slot slot = slotAt(event.getPoint());
 			if (slot == null) {
-				return null;
+				int row = targetRow(event.getY());
+				if (row <= 0 || event.getY() < heatY(row) || event.getX() < 0 || atX(event.getX()) > timelineEnd) return null;
+				long start = timescaleStart(atX(event.getX()),getTimescale());
+				long end = nextTimescaleStart(start,getTimescale());
+				var r = rows.get(row);
+				return TeamPlannerHeatmap.describe(r,start,end,heatmap.cell(r,start,end));
 			}
 			Project sourceProject = slot.task().getOwningProject();
 			String source = sourceProject == null ? null : sourceProject.getName();
@@ -681,33 +830,33 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		/** The start of the unit period that contains the date. */
 		static long timescaleStart(long date, TeamPlannerViewSettings.Timescale unit) {
-			ZonedDateTime time = Instant.ofEpochMilli(date).atZone(ZoneId.systemDefault());
+			ZonedDateTime time = Instant.ofEpochMilli(date).atZone(ZoneOffset.UTC);
 			LocalDate day = time.toLocalDate();
 			return switch (unit) {
 				case HOURS -> time.truncatedTo(ChronoUnit.HOURS).toInstant().toEpochMilli();
-				case DAYS -> startOfDay(day);
-				case WEEKS -> startOfDay(day.with(TemporalAdjusters.previousOrSame(
+				case DAYS -> ScheduleDateDisplay.midnight(day);
+				case WEEKS -> ScheduleDateDisplay.midnight(day.with(TemporalAdjusters.previousOrSame(
 					WeekFields.of(Locale.getDefault()).getFirstDayOfWeek())));
-				case MONTHS -> startOfDay(day.withDayOfMonth(1));
-				case QUARTERS -> startOfDay(LocalDate.of(day.getYear(), (day.getMonthValue() - 1) / 3 * 3 + 1, 1));
-				case YEARS -> startOfDay(LocalDate.of(day.getYear(), 1, 1));
+				case MONTHS -> ScheduleDateDisplay.midnight(day.withDayOfMonth(1));
+				case QUARTERS -> ScheduleDateDisplay.midnight(LocalDate.of(day.getYear(), (day.getMonthValue() - 1) / 3 * 3 + 1, 1));
+				case YEARS -> ScheduleDateDisplay.midnight(LocalDate.of(day.getYear(), 1, 1));
 			};
 		}
 
 		/** The start of the unit period after the one beginning at {@code start}. */
 		static long nextTimescaleStart(long start, TeamPlannerViewSettings.Timescale unit) {
-			ZonedDateTime time = Instant.ofEpochMilli(start).atZone(ZoneId.systemDefault());
+			ZonedDateTime time = Instant.ofEpochMilli(start).atZone(ZoneOffset.UTC);
 			return switch (unit) {
 				case HOURS -> time.plusHours(1).toInstant().toEpochMilli();
-				case DAYS -> startOfDay(time.toLocalDate().plusDays(1));
-				case WEEKS -> startOfDay(time.toLocalDate().plusWeeks(1));
-				case MONTHS -> startOfDay(time.toLocalDate().plusMonths(1));
-				case QUARTERS -> startOfDay(time.toLocalDate().plusMonths(3));
-				case YEARS -> startOfDay(time.toLocalDate().plusYears(1));
+				case DAYS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusDays(1));
+				case WEEKS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusWeeks(1));
+				case MONTHS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusMonths(1));
+				case QUARTERS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusMonths(3));
+				case YEARS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusYears(1));
 			};
 		}
 
-		/** Uses the same configured label as Gantt, keeping the planner's local calendar date. */
+		/** Uses the same configured label and floating project clock as Gantt (ADR-0003). */
 		static String timescaleLabel(long start, TeamPlannerViewSettings.Timescale unit) {
 			return timescaleLabel(start, nextTimescaleStart(start, unit), unit, false, ganttLabelScale(unit, false));
 		}
@@ -715,17 +864,10 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private static String timescaleLabel(long start, long end, TeamPlannerViewSettings.Timescale unit,
 				boolean upper, TimeScale scale) {
 			if (scale == null)
-				return DateTimeFormatter.ofPattern("yyyy").withZone(ZoneId.systemDefault())
+				return DateTimeFormatter.ofPattern("yyyy").withZone(ZoneOffset.UTC)
 					.format(Instant.ofEpochMilli(start));
-			long gmtStart = localFieldsAsUtc(start);
-			long gmtEnd = localFieldsAsUtc(end);
 			return TimeScaleComponent.formatCalendarLabel(
-				upper ? scale.getText2(gmtStart) : scale.getText1(gmtStart), gmtStart, gmtEnd, upper);
-		}
-
-		private static long localFieldsAsUtc(long date) {
-			return Instant.ofEpochMilli(date).atZone(ZoneId.systemDefault()).toLocalDateTime()
-				.toInstant(ZoneOffset.UTC).toEpochMilli();
+				upper ? scale.getText2(start) : scale.getText1(start), start, end, upper);
 		}
 
 		private static TimeScale ganttLabelScale(TeamPlannerViewSettings.Timescale unit, boolean upper) {
@@ -746,14 +888,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		/** Keeps a period's label visible when its start is before the left edge of the viewport. */
 		static int visibleLabelStartX(int periodStartX) {
 			return Math.max(0, periodStartX) + 3;
-		}
-
-		private static long startOfDay(long value) {
-			return startOfDay(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()).toLocalDate());
-		}
-
-		private static long startOfDay(LocalDate day) {
-			return day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
 		}
 
 		private static String ellipsize(String value, FontMetrics metrics, int width) {
