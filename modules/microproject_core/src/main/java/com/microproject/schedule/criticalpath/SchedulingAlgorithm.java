@@ -41,6 +41,8 @@ public interface SchedulingAlgorithm extends ObjectEvent.Listener, HasSentinels,
 	default com.microproject.schedule.ConstraintType.Kind getDefaultTaskConstraintKind() {
 		return com.microproject.schedule.ConstraintType.Kind.fromCode(getDefaultTaskConstraintType());
 	}
+	/** Finish constraint used to schedule backwards; independent of the task roll-up. */
+	long getEndConstraint();
 	public void calculate(boolean update);
 	/**
 	 * @param project
