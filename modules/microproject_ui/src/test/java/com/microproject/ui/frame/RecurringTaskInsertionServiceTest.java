@@ -133,6 +133,95 @@ class RecurringTaskInsertionServiceTest {
 		assertEquals(1, nodeModel.getChildren(summaryNode).size());
 	}
 
+	/** #2446: occurrences are registered with the document and keep their dates through recalculation, Undo/Redo and MPO reload. */
+	@Test
+	void weeklyOccurrencesStayRegisteredAndKeepTheirDatesThroughRecalculationUndoAndMpoReload() throws Exception {
+		for (long hours : new long[] { 0L, 2L, 8L }) {
+			Project project = createProject();
+			project.setStartDate(start(2026, Calendar.JUNE, 3));
+			NodeModel nodeModel = project.getTaskModel();
+			RecurringTaskSpec spec = new RecurringTaskSpec("Weekly review " + hours, start(2026, Calendar.JUNE, 15),
+				hours * 3_600_000L, RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
+				0L, 3, Set.of(Integer.valueOf(Calendar.MONDAY)));
+			int before = project.getTaskList().size();
+
+			Node summaryNode = new RecurringTaskInsertionService().insertRecurringTasks(project, nodeModel, null,
+				project.getUndoController().getEditSupport(), spec);
+
+			NormalTask summary = (NormalTask) summaryNode.getImpl();
+			List<NormalTask> occurrences = new java.util.ArrayList<>();
+			for (Object child : nodeModel.getChildren(summaryNode)) occurrences.add((NormalTask) ((Node) child).getImpl());
+			assertEquals(3, occurrences.size());
+			assertEquals(before + 4, project.getTaskList().size(), "summary and occurrences are document tasks");
+			assertTrue(project.getTaskList().contains(summary));
+			long[] expected = { start(2026, Calendar.JUNE, 15), start(2026, Calendar.JUNE, 22), start(2026, Calendar.JUNE, 29) };
+			for (int i = 0; i < 3; i++) {
+				assertTrue(project.getTaskList().contains(occurrences.get(i)));
+				assertSame(summary, occurrences.get(i).getWbsParentTask());
+			}
+			assertStarts(expected, occurrences, "after insertion, " + hours + "h");
+			project.recalculate();
+			project.recalculate();
+			assertStarts(expected, occurrences, "after recalculation, " + hours + "h");
+
+			project.getUndoController().undo();
+			assertEquals(before, project.getTaskList().size(), "Undo removes the summary and every occurrence");
+			for (NormalTask occurrence : occurrences) assertTrue(!project.getTaskList().contains(occurrence));
+			project.getUndoController().redo();
+			assertEquals(before + 4, project.getTaskList().size(), "Redo restores them once");
+			project.recalculate();
+			assertStarts(expected, occurrences, "after Undo/Redo, " + hours + "h");
+
+			java.io.File file = java.io.File.createTempFile("recurring-2446-", ".mpo");
+			file.deleteOnExit();
+			try (var output = new java.io.FileOutputStream(file)) {
+				new com.microproject.exchange.MpoFileImporter().saveProject(project, output);
+			}
+			var reader = new com.microproject.exchange.MpoFileImporter();
+			reader.setProjectFactory(com.microproject.model.task.ProjectFactory.getInstance());
+			Project reopened;
+			try (var input = new java.io.FileInputStream(file)) {
+				reopened = reader.loadProject(input);
+			}
+			reopened.recalculate();
+			List<NormalTask> reloaded = new java.util.ArrayList<>();
+			for (NormalTask occurrence : occurrences)
+				reloaded.add((NormalTask) reopened.findByUniqueId(occurrence.getUniqueId()));
+			assertStarts(expected, reloaded, "after MPO reload and recalculation, " + hours + "h");
+		}
+	}
+
+	/** #2446: in a project scheduled from its finish each occurrence starts on its own date (Start No Later Than). */
+	@Test
+	void occurrencesOfABackwardScheduledProjectDoNotCollapseOntoOneDate() {
+		Project project = createProject();
+		project.setForward(false);
+		project.setFinishDate(start(2026, Calendar.JULY, 31));
+		NodeModel nodeModel = project.getTaskModel();
+		RecurringTaskSpec spec = new RecurringTaskSpec("Backward review", start(2026, Calendar.JUNE, 15), 2L * 3_600_000L,
+			RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 3,
+			Set.of(Integer.valueOf(Calendar.MONDAY)));
+		Node summaryNode = new RecurringTaskInsertionService().insertRecurringTasks(project, nodeModel, null,
+			project.getUndoController().getEditSupport(), spec);
+		project.recalculate();
+		long[] earliest = { start(2026, Calendar.JUNE, 15), start(2026, Calendar.JUNE, 22), start(2026, Calendar.JUNE, 29) };
+		List<?> children = nodeModel.getChildren(summaryNode);
+		assertEquals(3, children.size());
+		long previous = Long.MIN_VALUE;
+		for (int i = 0; i < 3; i++) {
+			NormalTask occurrence = (NormalTask) ((Node) children.get(i)).getImpl();
+			assertTrue(project.getTaskList().contains(occurrence));
+			assertEquals(new java.util.Date(earliest[i]), new java.util.Date(occurrence.getStart()), "occurrence " + (i + 1));
+			assertTrue(occurrence.getStart() > previous, "occurrences keep their order");
+			previous = occurrence.getStart();
+		}
+	}
+
+	private static void assertStarts(long[] expected, List<NormalTask> tasks, String when) {
+		for (int i = 0; i < expected.length; i++)
+			assertEquals(new java.util.Date(expected[i]), new java.util.Date(tasks.get(i).getStart()), when + ", occurrence " + (i + 1));
+	}
+
 	private Project createProject() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("recurring-test", undoController);

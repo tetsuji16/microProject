@@ -210,6 +210,10 @@ public class PredecessorTaskList {
 		list = new LinkedList<>();
 			
 		toggleMarkerStatus();
+		// The marker is stored on the task. A linked document's list may have set it
+		// to the same value, which would drop this document's own task (#2443).
+		for (TaskReference taskReference : oldList)
+			taskReference.getTask().setMarkerStatus(!markerStatus);
 		for (TaskReference taskReference : oldList) {
 			Task task = taskReference.getTask();
 			arrangeSingleTask(task);

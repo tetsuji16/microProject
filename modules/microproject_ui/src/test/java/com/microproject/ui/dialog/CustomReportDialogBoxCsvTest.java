@@ -199,6 +199,33 @@ class CustomReportDialogBoxCsvTest {
 		assertEquals(10D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
 	}
 
+	/** #2451: the "Name contains" condition is saved with a preset; a preset without one clears it. */
+	@Test
+	void presetNameConditionIsSavedAndALegacyPresetHasNone() throws Exception {
+		Project project = newProject();
+		NormalTask alpha = task(project, "Alpha design");
+		NormalTask beta = task(project, "Beta review");
+		Map<String, String> saved = new LinkedHashMap<>();
+		saved.put("columns", "Field.name");
+		saved.put("summary", "false");
+		saved.put(CustomReportDialogBox.NAME_CONTAINS, "Alpha");
+		Map<String, String> loaded = CustomReportDialogBox.decodePreset(CustomReportDialogBox.encodePreset(saved));
+		assertEquals("Alpha", CustomReportDialogBox.presetNameCondition(loaded));
+		String applied = CustomReportDialogBox.presetNameCondition(loaded);
+		List<String> rows = List.of(alpha, beta).stream()
+			.filter(task -> CustomReportDialogBox.matchesName(task, applied)).map(Task::getName).toList();
+		assertEquals(List.of("Alpha design"), rows);
+		Map<String, String> legacy = new LinkedHashMap<>(saved);
+		legacy.remove(CustomReportDialogBox.NAME_CONTAINS);
+		String legacyCondition = CustomReportDialogBox.presetNameCondition(
+			CustomReportDialogBox.decodePreset(CustomReportDialogBox.encodePreset(legacy)));
+		assertEquals("", legacyCondition, "a preset without a condition does not add one");
+		assertTrue(CustomReportDialogBox.matchesName(alpha, legacyCondition));
+		assertTrue(CustomReportDialogBox.matchesName(beta, legacyCondition));
+		assertTrue(CustomReportDialogBox.matchesName(alpha, "  ALPHA "), "trimmed and case-insensitive as before");
+		assertFalse(CustomReportDialogBox.matchesName(beta, "Alpha"));
+	}
+
 	private Project newProject() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("report-test", undo), undo);
