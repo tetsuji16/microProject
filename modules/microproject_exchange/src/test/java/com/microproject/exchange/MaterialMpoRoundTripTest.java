@@ -271,7 +271,7 @@ class MaterialMpoRoundTripTest {
 		State expected = state(source);
 		assertEquals(2.123456789D, expected.material().units());
 		assertEquals(744L, Math.floorMod(expected.material().end(), 1000L));
-		assertEquals(23.103000192619124D, expected.material().cost(), 1e-12);
+		assertEquals(23.103209864320004D, expected.material().cost(), 1e-12);
 		Path first = dir.resolve("quantity-edit.mpo");
 		save(source, first);
 		Project reopened = open(first);

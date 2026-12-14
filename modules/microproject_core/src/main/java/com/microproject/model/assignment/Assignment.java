@@ -750,11 +750,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			start = computeStart(startDate,dependencyDate);
 		else
 			start = startDate;
+		// A forward remaining-pass finish includes the actual prefix as well as the
+		// remaining work. Use the assignment's stored span once, as getEnd() does.
+		// The two progress-reporting durations are rounded independently to seconds;
+		// adding them can make the containing task finish before its own assignment.
+		if (ahead && remainingOnly)
+			return getEffectiveWorkCalendar().add(start, detail.getDuration(), useSooner);
 		if (getPercentComplete() > 0)
 			start=getEffectiveWorkCalendar().add(start,getActualDuration(),useSooner);
 
-
-		long duration = remainingOnly ? detail.getRemainingDuration() : detail.getDuration();// + this.detail.getSplitDuration();
+		long duration = remainingOnly ? detail.getRemainingDuration() : detail.getDuration();
 		long amount = (ahead ? duration : -duration);
 		return  getEffectiveWorkCalendar().add(start,amount, useSooner);
 	}
