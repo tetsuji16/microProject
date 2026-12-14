@@ -578,6 +578,13 @@ public final class TaskSchedule implements Cloneable {
 	 * @param early
 	 * @return
 	 */
+	private static boolean hasCrossProjectLink(AssociationList links) {
+		for (Object link : links)
+			if (link instanceof Dependency dependency && dependency.isCrossProject())
+				return true;
+		return false;
+	}
+
 	private void calcStartAndFinish(CalculationContext context) {
 		if (!task.isWbsParent() && (task.isManuallyScheduled() || task.isInactiveTask())) {
 			long manualStart = task.getManualStart();
@@ -604,6 +611,12 @@ public final class TaskSchedule implements Cloneable {
 			// Signed dates: the tighter of the successor LF and project LF.
 			begin = begin == 0 ? context.boundary : Math.max(begin, context.boundary);
 		}
+		// #2454: a link from another document does not lead back to this project's start (finish)
+		// sentinel, so its date alone must not place the task before this project's boundary.  A
+		// later external date still wins.
+		if (begin != 0 && task != context.sentinel && !task.isExternal() && !task.isInSubproject()
+				&& hasCrossProjectLink(task.getDependencyList(context.forward)))
+			begin = Math.max(begin, context.boundary);
 		Task parent = task.getWbsParentTask();
 		
 		//boolean useSooner = (forward != task.hasDuration()); // shortcut: if forward and is milestone, use sooner, otherwise later.  And conversely, if reverse and isn't milestone, use sooner, othewise later
