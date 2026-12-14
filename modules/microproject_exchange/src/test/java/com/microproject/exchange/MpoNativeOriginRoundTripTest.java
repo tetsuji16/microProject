@@ -294,8 +294,10 @@ class MpoNativeOriginRoundTripTest {
       else before.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.MSO,earlier);
       p.recalculate(); var file=dir.resolve(external?"proxy.mpo":"constraint.mpo"); write(p,file);
       try(var zip=new java.util.zip.ZipFile(file.toFile())) {assertNull(zip.getEntry(MpoNativeOrigin.ENTRY));}
-      var restored=open(file); assertNull(restored.getNativeScheduleInput()); assertEquals(earlier,restored.getStart());
-      assertEquals(earlier,restored.findByUniqueId(940003).getStart());
+      // #2454: a link from another document cannot move its successor before this project's start.
+      long expected=external?T:earlier;
+      var restored=open(file); assertNull(restored.getNativeScheduleInput()); assertEquals(expected,restored.getStart());
+      assertEquals(expected,restored.findByUniqueId(940003).getStart());
       if(!external) assertEquals(com.microproject.schedule.ConstraintType.MSO,restored.findByUniqueId(940003).getConstraintType());
     }
   }

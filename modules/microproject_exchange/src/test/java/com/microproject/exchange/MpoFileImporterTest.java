@@ -214,6 +214,97 @@ class MpoFileImporterTest {
 		}
 	}
 
+	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(longs = { 0L, 3_600_000L, -3_600_000L })
+	void externalPredecessorBeforeTheProjectStartKeepsTheSuccessorAtTheStartThroughReload(long lag,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long foreignProjectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long projectStart = java.time.Instant.parse("2030-07-01T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(foreignProjectStart);
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(2 * day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(3 * day);
+		a.recalculate();
+		b.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, lag, this);
+		b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertTrue(foreignFinish < projectStart, "the predecessor finishes before the successor's project starts");
+		assertEquals(projectStart, targetStart, "the project start bounds the successor before saving");
+		Path file = dir.resolve("B.mpo");
+		for (int pass = 0; pass < 2; pass++) {
+			saveExternalModel(b, file);
+			b = load(file.toFile());
+			b.setMaster(true);
+			Task reloaded = findByName(b, "Target");
+			Task placeholder = b.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+			assertEquals(projectStart, b.getStartDate(), "pass " + pass);
+			for (int recalculation = 1; recalculation <= 2; recalculation++) {
+				b.recalculate();
+				String evidence = "pass " + pass + ", recalculation " + recalculation + ": target "
+					+ java.time.Instant.ofEpochMilli(reloaded.getStart()) + ".." + java.time.Instant.ofEpochMilli(reloaded.getEnd());
+				assertEquals(foreignStart, placeholder.getStart(), evidence);
+				assertEquals(foreignFinish, placeholder.getEnd(), evidence);
+				assertEquals(targetStart, reloaded.getStart(), "the successor may not move before the project start; " + evidence);
+				assertEquals(targetFinish, reloaded.getEnd(), evidence);
+				assertEquals(1, reloaded.getPredecessorList().size(), "the external link is kept; " + evidence);
+				Dependency link = (Dependency) reloaded.getPredecessorList().iterator().next();
+				assertEquals(DependencyType.Kind.FS, link.getDependencyKind(), evidence);
+				assertEquals(lag, link.getLag(), evidence);
+			}
+		}
+	}
+
+	/** Issue #2454 control: an external predecessor finishing after the project start still moves the successor later. */
+	@Test
+	void externalPredecessorAfterTheProjectStartStillDelaysTheSuccessorThroughReload(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long projectStart = java.time.Instant.parse("2030-07-01T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(java.time.Instant.parse("2030-07-08T08:00:00Z").toEpochMilli());
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		b.recalculate();
+		long targetStart = target.getStart();
+		assertTrue(targetStart >= foreign.getEnd(), "the successor waits for the later predecessor");
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(b, file);
+		b = load(file.toFile());
+		b.recalculate();
+		b.recalculate();
+		assertEquals(targetStart, findByName(b, "Target").getStart());
+	}
+
 	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
 		var dir = file.getParent();
 		byte[] before = Files.readAllBytes(file);
