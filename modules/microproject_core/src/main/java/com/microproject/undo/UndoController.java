@@ -89,6 +89,10 @@ public class UndoController extends UndoManager implements EditListener{
 			}
 		}
 	}
+	/** The step that the next Undo (or Redo) applies, without applying it; null when there is none. */
+	public synchronized UndoableEdit nextEdit(boolean undo) {
+		return undo ? editToBeUndone() : editToBeRedone();
+	}
 	public boolean canUndo() {
 		return !editSupport.hasPendingHistory() && super.canUndo();
 	}

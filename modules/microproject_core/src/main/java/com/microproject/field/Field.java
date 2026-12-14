@@ -1081,6 +1081,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 
 		if (methodSet == null)
 			return false;
+		writeInternal(object, value, context);
+		return true;
+	}
+
+	/** Writes an already converted internal value through the field's setter. */
+	private void writeInternal(Object object, Object value, FieldContext context) throws FieldParseException {
 		try {
 			if (isMap()) {
 				Map map = (Map)getPropertyValue(object,context);
@@ -1111,7 +1117,50 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 				throw new FieldParseException(cause.getMessage());
 			}
 		}
-		return true;
+	}
+
+	/**
+	 * Puts back a value read from this field before an edit, for Undo and Redo. A value that was
+	 * not set (null) is restored as not set, which an ordinary entry cannot do (#2442).
+	 */
+	public void restoreValue(Object object, Object source, Object value, FieldContext context) throws FieldParseException {
+		if (value != null) {
+			setValue(object, source, value, context);
+			return;
+		}
+		if (context == null)
+			context = specialFieldContext;
+		if (getValue(object, context) == null)
+			return;
+		if (methodSet == null || !FieldContext.isForceValue(context) && isReadOnly(object, context))
+			throw new FieldParseException(errorMessage(null, object));
+		writeInternal(object, unsetInternalValue(), context);
+		if (getValue(object, context) != null)
+			throw new FieldParseException(errorMessage(null, object));
+		if (context == null || !context.isNoUpdate())
+			fireEvent(object, source, context);
+	}
+
+	/** True when {@link #restoreValue} can put the value back. */
+	public boolean canRestoreValue(Object object, Object value, FieldContext context) {
+		if (value != null) {
+			try {
+				validateValue(value, context);
+				return true;
+			} catch (FieldParseException e) {
+				return false;
+			}
+		}
+		return methodSet != null;
+	}
+
+	/** The stored form of "not set": zero for a date or number kept as a primitive, otherwise null. */
+	private Object unsetInternalValue() {
+		if (internalType == long.class) return Long.valueOf(0L);
+		if (internalType == int.class) return Integer.valueOf(0);
+		if (internalType == double.class) return Double.valueOf(0D);
+		if (internalType == boolean.class) return Boolean.FALSE;
+		return null;
 	}
 
 	private Long toTaskSheetScheduleValue(Object value) {

@@ -172,6 +172,12 @@ public class FieldVerifier extends InputVerifier {
 		if (newValue != null && value != null && newValue.toString().equals(value.toString()))
 			return true;
 		
+		if (!com.microproject.ui.view.collaboration.CollaborationHelper.tryLockFieldTarget(objectRef, c, "edit")) {
+			// #2455: another editor holds the task. Show the model value again and change nothing.
+			ComponentFactory.updateValueOfComponent(c, field, objectRef);
+			setValue(ComponentFactory.getValueFromComponent(component, field));
+			return true;
+		}
 		exception = null;
 		List<FieldState> priorStates = captureFieldStates();
 		try {
