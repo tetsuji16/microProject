@@ -118,14 +118,12 @@ font, and compute row heights from their wrapped lines rather than shrinking
 text to force the old page count. Renderer tests assert non-empty image ink and
 PDF text extraction, not only absence of exceptions.
 
-The generic Gantt PDF route is separately compared with a test-only recreation
-of the pre-change `PageablePdfWriter` path from the baseline commit. On this
-Windows host, both old and current GraphPageable output extract the Japanese
-suffix of the task name as `?` with OpenPDF's default font mapper. The report
-PDF path embeds a CJK face and extracts Japanese correctly. The replacement
-therefore scopes the new font mapper to ReportPrintable pages and preserves the
-legacy default mapper for ordinary graph PDFs; fixing the pre-existing Gantt
-text limitation is outside this report-renderer change.
+At the time of the report migration, ordinary Gantt PDFs retained their
+default WinAnsi font path and did not preserve Japanese task labels. The Gantt
+PDF regression now checks selectable Japanese and Cyrillic task names, plus
+WinAnsi letters in the same label as Japanese. This is PDF-specific; it does
+not introduce a new application font, change PNG/preview, or imply coverage
+for scripts absent from the bundled faces.
 
 Workspace persistence remains on the established per-user collaboration
 sidecar. `Project.collaborationWorkspace` is transient, and the MPOF project

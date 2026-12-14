@@ -47,6 +47,59 @@ import com.microproject.util.DateTime;
 
 class CalendarDefinitionTest {
 	@Test
+	void fractionalWorkingDayBoundariesAreNotDifferentCalendarDays() {
+		CalendarDefinition calendar = standardWeekCalendar();
+		long monday = timestamp(2030, Calendar.JUNE, 3, 8);
+		long tuesdayFinish = timestamp(2030, Calendar.JUNE, 4, 17);
+		long fridayFinish = timestamp(2030, Calendar.MAY, 31, 17);
+		long workDay = eightHours();
+		for (long fraction : new long[]{0L, 1L, 420L, 600L, 999L}) {
+			long start = monday + fraction;
+			long expected = 2 * workDay - fraction;
+			assertEquals(fraction, calendar.compare(start, monday, false));
+			assertEquals(expected, calendar.compare(tuesdayFinish, start, false));
+			assertEquals(-expected, calendar.compare(start, tuesdayFinish, false));
+			assertEquals(tuesdayFinish, calendar.add(start, expected, true));
+			assertEquals(start, calendar.add(tuesdayFinish, -expected, false));
+			assertEquals(fraction, calendar.compare(start, fridayFinish, false));
+		}
+	}
+
+	@Test
+	void subsecondSchedulingRespectsCalendarExceptionsInBothDirections() {
+		CalendarDefinition calendar = standardWeekCalendar();
+		calendar.addOrReplaceException(nonWorkingDay(timestamp(2030, Calendar.JUNE, 4, 0)));
+		long start = timestamp(2030, Calendar.JUNE, 3, 8) + 600L;
+		long finish = timestamp(2030, Calendar.JUNE, 5, 17);
+		long work = 2 * eightHours() - 600L;
+		assertEquals(work, calendar.compare(finish, start, false));
+		assertEquals(-work, calendar.compare(start, finish, false));
+		assertEquals(finish, calendar.add(start, work, true));
+		assertEquals(start, calendar.add(finish, -work, false));
+		assertEquals(-work, calendar.compare(-finish, -start, false));
+		assertEquals(-finish, calendar.add(-start, -work, false));
+		assertEquals(finish - start, calendar.compare(finish, start, true));
+	}
+
+	@Test
+	void hostClockTransitionsDoNotChangeProjectWorkingIntervalsAtFractionalSeconds() {
+		CalendarDefinition calendar = standardWeekCalendar();
+		// Project dates are floating wall times on the model's GMT clock, not host-zone instants.
+		// These weekends cross the spring and autumn transitions in America/Los_Angeles.
+		long[] starts = {timestamp(2026, Calendar.MARCH, 6, 8), timestamp(2026, Calendar.OCTOBER, 30, 8)};
+		long[] finishes = {timestamp(2026, Calendar.MARCH, 9, 17), timestamp(2026, Calendar.NOVEMBER, 2, 17)};
+		for (int i = 0; i < starts.length; i++) {
+			long start = starts[i] + 600L;
+			long finish = finishes[i];
+			long working = 2 * eightHours() - 600L;
+			assertEquals(working, calendar.compare(finish, start, false));
+			assertEquals(-working, calendar.compare(start, finish, false));
+			assertEquals(finish, calendar.add(start, working, true));
+			assertEquals(start, calendar.add(finish, -working, false));
+		}
+	}
+
+	@Test
 	void schedulingCacheScopesAreIsolatedEvenWhenCalendarInstancesAreShared() {
 		CalendarDefinition sharedCalendar = standardWeekCalendar();
 		long date = timestamp(2024, Calendar.JUNE, 3, 9);
