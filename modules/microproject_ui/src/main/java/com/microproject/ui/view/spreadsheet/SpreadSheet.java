@@ -3091,10 +3091,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 
 		public void execute(Object object) {
-			if (object instanceof List<?> selectedNodes) {
+			if (object instanceof List<?> selectedNodes && selectedNodes.stream().allMatch(Node.class::isInstance)) {
+				@SuppressWarnings("unchecked")
+				List<Node> nodes = (List<Node>) selectedNodes;
 				finishCurrentOperations();
 				executeFirst();
-				getCache().copyNodes(selectedNodes);
+				getCache().copyNodes(nodes);
 			}
 		}
 	};

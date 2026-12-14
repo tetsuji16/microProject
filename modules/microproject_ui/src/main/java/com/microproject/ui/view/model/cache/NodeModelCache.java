@@ -85,20 +85,22 @@ public interface NodeModelCache extends TreeModel{
 	/** Inserts and returns a new empty node immediately before the stable task node. */
 	public Node newNodeBefore(Node node);
 	public List<Node> newNodesAfter(Node node, int count);
-	public void newNode(List nodes);
-	
-	public void deleteNodes(List nodes);
-	public void indentNodes(List nodes);
-	public void outdentNodes(List nodes);
-	public void cutNodes(List gnodes);
-	public void copyNodes(List gnodes);
-	public boolean pasteNodes(Node parent,List nodes,int position);
-	public void addNodes(Node sibling,List nodes);
+	public void newNode(List<?> nodes);
+
+	public void deleteNodes(List<Node> nodes);
+	public void indentNodes(List<GraphicNode> nodes);
+	public void outdentNodes(List<GraphicNode> nodes);
+	/** Replaces the caller's node list with the cut copies; the list identity is the clipboard contract. */
+	public void cutNodes(List<Node> gnodes);
+	/** Replaces the caller's node list with the copied nodes; the list identity is the clipboard contract. */
+	public void copyNodes(List<Node> gnodes);
+	public boolean pasteNodes(Node parent,List<Node> nodes,int position);
+	public void addNodes(Node sibling,List<Node> nodes);
 	public boolean isTaskOrderEditable();
-	public boolean canMoveNodes(List nodes,int direction);
-	public boolean moveNodes(List nodes,int direction);
-	public boolean canRelocateNodes(List nodes,Node anchor,boolean after);
-	public boolean relocateNodes(List nodes,Node anchor,boolean after);
+	public boolean canMoveNodes(List<GraphicNode> nodes,int direction);
+	public boolean moveNodes(List<GraphicNode> nodes,int direction);
+	public boolean canRelocateNodes(List<GraphicNode> nodes,Node anchor,boolean after);
+	public boolean relocateNodes(List<GraphicNode> nodes,Node anchor,boolean after);
 
 	
 	public void createDependency(GraphicNode startNode,GraphicNode endNode) throws InvalidAssociationException;
