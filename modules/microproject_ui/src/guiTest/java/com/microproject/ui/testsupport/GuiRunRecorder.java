@@ -283,7 +283,10 @@ public final class GuiRunRecorder implements BeforeEachCallback, AfterEachCallba
 					// recording must never disturb the test
 				}
 				if (previousHandler != null) previousHandler.uncaughtException(thread, error);
-				else System.err.println("Exception in thread \"" + thread.getName() + "\" " + error);
+				else {
+					System.err.print("Exception in thread \"" + thread.getName() + "\" ");
+					error.printStackTrace();
+				}
 			};
 			Thread.setDefaultUncaughtExceptionHandler(installedHandler);
 			logHandler = new LogHandler();
