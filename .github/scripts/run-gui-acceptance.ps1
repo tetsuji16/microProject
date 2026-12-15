@@ -62,10 +62,12 @@ function Initialize-JapaneseIme {
   $argumentLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
   Write-Host "Initializing Japanese IME for hosted runner..."
   $imeProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
-  if (-not $imeProcess.WaitForExit(900000)) {
+  # Installing the Japanese typing capability downloads it from Windows Update. On hosted runners
+  # that took 526 s and 695 s and sometimes ran past 15 minutes (#2534), so allow 30 minutes.
+  if (-not $imeProcess.WaitForExit(1800000)) {
     Stop-Process -Id $imeProcess.Id -Force -ErrorAction SilentlyContinue
     Write-JapaneseImeSetupLog $imeLog
-    throw 'Japanese IME setup exceeded its 15-minute timeout.'
+    throw 'Japanese IME setup exceeded its 30-minute timeout.'
   }
   $imeExitCode = $imeProcess.ExitCode
 
@@ -92,6 +94,8 @@ function Initialize-JapaneseIme {
 
   # Log the IME initialization status
   Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
+  # Keep the setup log in the job log on success too, so how long the capability install took can be compared across runs.
+  Write-JapaneseImeSetupLog $imeLog
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
     $imeSummary = "- Japanese IME initialized: InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $imeSummary
