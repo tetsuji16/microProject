@@ -155,12 +155,14 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		GanttView.Workspace ganttWorkspace = (GanttView.Workspace) workspace.getViews().get(viewName);
 		assertNotNull(ganttWorkspace);
 		ganttWorkspace.setDividerLocation(10000);
-		long initialProjectId = project.getUniqueId();
+		Project closingProject = project;
+		long initialProjectId = closingProject.getUniqueId();
 		SwingUtilities.invokeAndWait(() -> manager.closeDocumentWindow(initial));
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.findFrameForProjectFile(mpo.toString()) == null),
 			"the first document did not close");
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().findFromId(initialProjectId) == null),
-			"the first project did not leave the shared portfolio before the MPO reopen");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().findFromId(initialProjectId) == null
+			&& !ProjectFactory.getInstance().hasPendingClose(closingProject)),
+			"the first project and its closing workspace publisher did not finish before the peer edit");
 		project = null;
 		peerSession = new CollaborationSession(null, mpo.toString(), CollaborationUserIdentity.currentUserKey());
 		peerSession.loadWorkspace();

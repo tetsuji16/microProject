@@ -655,8 +655,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProject", robot));
 		GuiAcceptanceSupport.await(() -> !project.needsSaving(), "ordinary Save did not finish over the existing MPO");
 		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
-		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(savedMpo.toString()) == null,
-			"the saved project did not close");
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+			manager.findFrameForProjectFile(savedMpo.toString()) == null && !ProjectFactory.getInstance().hasPendingClose(project)),
+			"the saved project did not finish closing its workspace");
 		try (java.util.stream.Stream<Path> files = Files.list(savedMpo.getParent())) {
 			assertEquals(List.of(), files.map(file -> file.getFileName().toString())
 				.filter(name -> name.endsWith(".lock") || name.contains("-sync.")).toList(),
@@ -802,7 +803,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 		openLegacySampleAndWaitForDecision(robot, original);
 		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
-		legacyChooserEntry(robot, original, true);
+		enterChooserPath(robot, original, true);
 		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "overwrite confirmation did not appear");
 		clickLegacyOption(robot, visibleOptionDialog(), "dialog.yes");
 		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(legacySampleMessage("destinationRequired")) != null,
@@ -814,7 +815,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 		openLegacySampleAndWaitForDecision(robot, original);
 		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
-		legacyChooserEntry(robot, repaired, true);
+		enterChooserPath(robot, repaired, true);
 		String success = java.text.MessageFormat.format(legacySampleMessage("saved"), directory.toRealPath().resolve(repaired.getFileName()).toString());
 		GuiAcceptanceSupport.await(() -> Files.isRegularFile(repaired) && legacyOptionWithMessage(success) != null,
 			"the new native copy must be saved and the exact path shown");
@@ -826,7 +827,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 		activateWindowForRobot(robot, false);
 		clickBackstageOpenTile(robot);
-		legacyChooserEntry(robot, repaired, false);
+		enterChooserPath(robot, repaired, false);
 		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(repaired.toString()) != null,
 			"explicit normal File/Open must read the newly saved native copy");
 		Project fixed = manager.findFrameForProjectFile(repaired.toString()).getProject();
@@ -876,7 +877,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"independently retained legacy companion");
 		openLegacySampleAndWaitForDecision(robot, anotherDownload);
 		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
-		legacyChooserEntry(robot, savedButNotOpened, true);
+		enterChooserPath(robot, savedButNotOpened, true);
 		String success = java.text.MessageFormat.format(legacySampleMessage("saved"),
 			directory.toRealPath().resolve(savedButNotOpened.getFileName()).toString());
 		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(success) != null,
@@ -907,7 +908,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			var modified = Files.getLastModifiedTime(original);
 			activateWindowForRobot(robot, false);
 			clickBackstageOpenTile(robot);
-			legacyChooserEntry(robot, original, false);
+			enterChooserPath(robot, original, false);
 			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "aggregate warning text missing");
 			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 			String midnightWarning = java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings")
@@ -922,7 +923,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			assertRenderedAggregateCellsAndEditing(robot, manager.findFrameForProjectFile(original.toString()), language);
 			assertNotNull(manager.findFrameForProjectFile(original.toString()).getTopSpreadSheet());
 			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProjectAs", robot));
-			legacyChooserEntry(robot, copy, true);
+			enterChooserPath(robot, copy, true);
 			GuiAcceptanceSupport.await(() -> Files.isRegularFile(copy) && copy.toString().equals(project.getFileName()),
 				"Save As did not complete and bind the copy");
 			assertArrayEquals(before, Files.readAllBytes(original));
@@ -932,7 +933,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) == null, "saved copy did not close");
 			activateWindowForRobot(robot, false);
 			clickBackstageOpenTile(robot);
-			legacyChooserEntry(robot, copy, false);
+			enterChooserPath(robot, copy, false);
 			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "reopen warning text missing");
 			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) != null, "copy did not reopen");
@@ -1043,11 +1044,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private void openLegacySampleAndWaitForDecision(Robot robot, Path source) throws Exception {
 		activateWindowForRobot(robot, false);
 		clickBackstageOpenTile(robot);
-		legacyChooserEntry(robot, source, false);
+		enterChooserPath(robot, source, false);
 		GuiAcceptanceSupport.await(() -> visibleLegacyDialog() != null, "explicit File/Open did not offer the known sample repair");
 	}
 
-	private void legacyChooserEntry(Robot robot, Path path, boolean save) throws Exception {
+	private void enterChooserPath(Robot robot, Path path, boolean save) throws Exception {
 		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "actual Swing file chooser missing");
 		Window chooser = visibleFileChooserDialog();
 		JTextField field = findFileChooserNameField(chooser);
@@ -1124,18 +1125,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 		activateWindowForRobot(robot, false);
 		clickBackstageOpenTile(robot);
-		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "File/Open did not expose the real Swing chooser");
-		Window chooser = visibleFileChooserDialog();
-		JTextField name = findFileChooserNameField(chooser);
-		click(robot, name);
-		GuiAcceptanceSupport.await(() -> isFocusOwnerOnEdt(name), "the real chooser filename box did not acquire focus");
-		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
-		robot.keyPress(java.awt.event.KeyEvent.VK_A);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-		type(robot, openedPath.toString());
-		assertEquals(openedPath.toString(), textOnEdt(name), "Robot must type the real path into the chooser");
-		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		enterChooserPath(robot, openedPath, false);
 		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(openedPath.toString()) != null,
 			"File/Open did not register the history sample");
 		Project loaded = manager.findFrameForProjectFile(openedPath.toString()).getProject();
@@ -2077,6 +2067,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	private void createWindow(String title) throws Exception {
+		installFixtureSwingDispatcher();
 		Init.initialize();
 		assertNotNull(CellStyles.getInstance(), "application cell styles must be initialized before creating the window");
 		previousJobQueue = SessionFactory.getInstance().getJobQueue();
