@@ -94,6 +94,8 @@ function Initialize-JapaneseIme {
 
   # Log the IME initialization status
   Write-Host "Japanese IME initialization: Success=$($imeStatus.Success), InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
+  # Keep the setup log in the job log on success too, so how long the capability install took can be compared across runs.
+  Write-JapaneseImeSetupLog $imeLog
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
     $imeSummary = "- Japanese IME initialized: InputProfile=$($imeStatus.InputProfile), DefaultInputProfile=$($imeStatus.DefaultInputProfile), DurationMs=$($imeStatus.DurationMs)"
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $imeSummary
