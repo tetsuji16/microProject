@@ -271,18 +271,18 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return model == null ? new ArrayList<>() : model.getFieldArray();
 	}
 
+	/** Captures the live column layout without modifying a preset or an existing document snapshot. */
 	public final SpreadSheetFieldArray getFieldArrayWithWidths(ArrayList<Field> fieldArray) {
 		if (fieldArray == null) {
 			fieldArray = getFieldArray();
 		}
 		SpreadSheetFieldArray result;
 		if (fieldArray instanceof SpreadSheetFieldArray spreadSheetFieldArray) {
-			result = spreadSheetFieldArray;
+			result = spreadSheetFieldArray.clone();
 		} else {
 			result = new SpreadSheetFieldArray();
 			result.addAll(fieldArray);
 		}
-		// the widths don't work now anyway, and someone had a crash due to code below
 		var cols = getColumnModel();
 		var colWidths = new ArrayList<Integer>(cols.getColumnCount());
 		var manualWidths = new ArrayList<Boolean>(cols.getColumnCount() + 1);

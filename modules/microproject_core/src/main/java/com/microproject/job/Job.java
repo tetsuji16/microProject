@@ -588,6 +588,9 @@ public class Job extends Thread {
 			runnables.add(runnable);
 			weight+=runnable.getRunnable().getWeight();
 		}
+		// The child is not executed separately. Its terminal actions (including
+		// output-path lease release) must follow the actual executing job.
+		addCompletionRunnable(job::runCompletionRunnables);
 	}
 
 	private class InternalRunnable implements Runnable{
