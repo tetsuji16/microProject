@@ -275,6 +275,9 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 			manager.addProjectFrame(pool);
 			manager.addProjectFrame(sharer);
 		});
+		// The pool can open in its own window. The fixture window is no longer pinned on top,
+		// so raise it again before the next ribbon click.
+		activateWindow();
 	}
 
 	void saveCurrentProject() throws Exception {
