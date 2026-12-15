@@ -191,6 +191,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		});
 		GuiAcceptanceSupport.await(window::isActive,
 			"original primary window did not become active before its physical close route");
+		String preClick = titleButtonDiagnostics(window);
 		WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
 		try {
 			GuiAcceptanceSupport.await(() -> desktopWindowManager.getIndependentWindowCount() == 1
@@ -237,7 +238,8 @@ class DefaultFrameManagerGuiAcceptanceTest {
 					+ ", secondaryMapping:" + (secondary != null)
 					+ ", promotedParent:" + (frames[1].getParent() == window.getContentPane()) + "}";
 			});
-			throw new AssertionError(failure.getMessage() + "\n" + diagnostics[0], failure);
+			throw new AssertionError(failure.getMessage() + "\n" + diagnostics[0]
+				+ "\nbefore click: " + preClick + "\nafter click: " + titleButtonDiagnostics(window), failure);
 		}
 		JFrame remainingSecondary = desktopWindowManager.getIndependentWindow(frames[2]);
 		clickWindowCenter(robot, remainingSecondary);
@@ -258,6 +260,45 @@ class DefaultFrameManagerGuiAcceptanceTest {
 			assertTrue(frames[1].isActive());
 			assertFalse(frames[2].isActive());
 		});
+	}
+
+	/** Which component receives a click at the centre of the native Close button, and the button's own state. */
+	private static String titleButtonDiagnostics(JFrame frame) throws Exception {
+		javax.swing.AbstractButton close = WindowAcceptanceAssertions.findFlatLafTitleButton(frame, "Close");
+		String[] result = new String[1];
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.JRootPane root = frame.getRootPane();
+			Rectangle bounds = SwingUtilities.convertRectangle(close.getParent(), close.getBounds(), root);
+			Point centre = new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+			java.awt.Component deepest = SwingUtilities.getDeepestComponentAt(root, centre.x, centre.y);
+			Point pointer = java.awt.MouseInfo.getPointerInfo() == null ? null
+				: java.awt.MouseInfo.getPointerInfo().getLocation();
+			if (pointer != null) SwingUtilities.convertPointFromScreen(pointer, root);
+			javax.swing.ButtonModel model = close.getModel();
+			result[0] = "close bounds in root=" + bounds + ", pointer in root=" + pointer
+				+ ", deepest at centre=" + describe(deepest) + ", deepest at pointer="
+				+ (pointer == null ? "n/a" : describe(SwingUtilities.getDeepestComponentAt(root, pointer.x, pointer.y)))
+				+ ", model{armed=" + model.isArmed() + ", pressed=" + model.isPressed() + ", rollover=" + model.isRollover()
+				+ ", enabled=" + model.isEnabled() + "}, frame{active=" + frame.isActive() + ", focused=" + frame.isFocused()
+				+ ", bounds=" + frame.getBounds() + ", state=" + frame.getExtendedState() + "}, title pane="
+				+ describe(close.getParent()) + ", layer=" + titlePaneLayer(root, close)
+				+ ", fullWindowContent=" + root.getClientProperty("FlatLaf.fullWindowContent")
+				+ ", buttonsBounds=" + root.getClientProperty("FlatLaf.fullWindowContent.buttonsBounds");
+		});
+		return result[0];
+	}
+
+	private static String titlePaneLayer(javax.swing.JRootPane root, java.awt.Component button) {
+		java.awt.Component child = button;
+		while (child != null && child.getParent() != root.getLayeredPane()) child = child.getParent();
+		return child instanceof javax.swing.JComponent layered
+			? javax.swing.JLayeredPane.getLayer(layered) + " (" + layered.getClass().getName() + ")" : "outside layered pane";
+	}
+
+	private static String describe(java.awt.Component component) {
+		if (component == null) return "null";
+		return component.getClass().getName() + "[name=" + component.getName() + ", bounds=" + component.getBounds()
+			+ ", parent=" + (component.getParent() == null ? "null" : component.getParent().getClass().getName()) + "]";
 	}
 
 	private static void clickWindowCenter(Robot robot, JFrame target) {
