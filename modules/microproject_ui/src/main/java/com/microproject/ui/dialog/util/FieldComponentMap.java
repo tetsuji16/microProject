@@ -83,6 +83,9 @@ public class FieldComponentMap implements ObjectRef {
 			dataFactory=(NodeModelDataFactory)documentObject.getDocument();
 	}
 	
+	/** Does not allocate a control when a pending edit is repainted across existing tabs. */
+	public JComponent existingComponent(String fieldId) { return map.get(fieldId); }
+
 	public JComponent getComponent(String fieldId, int flag) {
 		JComponent component = map.get(fieldId);
 		if (component == null) {
