@@ -12,4 +12,14 @@
     <Match>
         <Bug pattern="MS_SHOULD_BE_FINAL"/>
     </Match>
+    <!-- ProjectMutationState.begin() hands the held lock to the returned Scope, and coordinated() releases it
+         through releaseCoordinator() in its finally block; SpotBugs 4.10 cannot follow either release. -->
+    <Match>
+        <Class name="com.microproject.transaction.ProjectMutationState"/>
+        <Or>
+            <Method name="begin"/>
+            <Method name="coordinated"/>
+        </Or>
+        <Bug pattern="UL_UNRELEASED_LOCK"/>
+    </Match>
 </FindBugsFilter>
