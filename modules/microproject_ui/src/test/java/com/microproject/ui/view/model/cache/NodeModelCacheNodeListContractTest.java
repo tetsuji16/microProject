@@ -28,8 +28,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,8 +46,17 @@ import com.microproject.undo.DataFactoryUndoController;
 
 /** Fixes the typed node-list contract of the view cache operations. */
 class NodeModelCacheNodeListContractTest {
+	/**
+	 * The caches refresh on the EDT and run a refresh inline only when the change comes from the EDT.
+	 * The application edits them there, so each case does too; driven from the test thread, a queued
+	 * refresh could run on the EDT while the case was still editing or closing the cache.
+	 */
 	@Test
-	void graphicNodeSelectionDrivesMoveNodes() {
+	void graphicNodeSelectionDrivesMoveNodes() throws Exception {
+		onEdt(this::graphicNodeSelectionDrivesMoveNodesOnEdt);
+	}
+
+	private void graphicNodeSelectionDrivesMoveNodesOnEdt() {
 		Dictionary.getInstance();
 		Project project = createProject();
 		NormalTask first = createTask(project, "First");
@@ -70,7 +82,11 @@ class NodeModelCacheNodeListContractTest {
 	}
 
 	@Test
-	void baseNodeListsDriveDeleteAndCut() {
+	void baseNodeListsDriveDeleteAndCut() throws Exception {
+		onEdt(this::baseNodeListsDriveDeleteAndCutOnEdt);
+	}
+
+	private void baseNodeListsDriveDeleteAndCutOnEdt() {
 		Dictionary.getInstance();
 		Project project = createProject();
 		NormalTask first = createTask(project, "First");
@@ -101,7 +117,11 @@ class NodeModelCacheNodeListContractTest {
 	}
 
 	@Test
-	void newNodeAcceptsAHeterogeneousSelection() {
+	void newNodeAcceptsAHeterogeneousSelection() throws Exception {
+		onEdt(this::newNodeAcceptsAHeterogeneousSelectionOnEdt);
+	}
+
+	private void newNodeAcceptsAHeterogeneousSelectionOnEdt() {
 		Dictionary.getInstance();
 		Project project = createProject();
 		NormalTask first = createTask(project, "First");
@@ -110,7 +130,7 @@ class NodeModelCacheNodeListContractTest {
 		ViewNodeModelCache view = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
 				.createFilteredCache(reference, "node-list-contract-new", null);
 		reference.update();
-				try {
+		try {
 			Node firstNode = (Node) project.getTaskModel().search(first);
 			int childrenBefore = firstNode.getParent().getChildCount();
 			List<Object> selection = new ArrayList<>();
@@ -122,6 +142,16 @@ class NodeModelCacheNodeListContractTest {
 		} finally {
 			view.close();
 			reference.close();
+		}
+	}
+
+	private static void onEdt(Runnable body) throws InterruptedException {
+		try {
+			SwingUtilities.invokeAndWait(body);
+		} catch (InvocationTargetException failure) {
+			if (failure.getCause() instanceof RuntimeException runtime) throw runtime;
+			if (failure.getCause() instanceof Error error) throw error;
+			throw new IllegalStateException(failure.getCause());
 		}
 	}
 
