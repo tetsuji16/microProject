@@ -53,6 +53,95 @@ import com.microproject.undo.DataFactoryUndoController;
  * header, so the canvas must place its bars from its own left edge and keep the drag day arithmetic unchanged.
  */
 class TeamPlannerCanvasTest {
+	private static final long HOUR = 3_600_000L;
+
+	@Test
+	void utilizationIntegratesDatedCapacityAndWorkingTimeWithoutEditingTheProject() throws Exception {
+		Fixture f = fixture();
+		f.project.recalculate();
+		var a = (com.microproject.model.assignment.Assignment) f.task.getAssignments().iterator().next();
+		var r = (ResourceImpl) a.getResource();
+		long day = com.microproject.util.DateTime.dayFloor(a.getStart());
+		long nextDay = day + 24 * HOUR;
+		long start = a.getStart(), finish = a.getEnd(), total = a.getWork(null);
+		r.setMaximumUnits(1D);
+		var closed = (com.microproject.model.availability.Availability) r.getAvailabilityTable().newValueObject(day + 13 * HOUR);
+		closed.setMaximumUnits(0D);
+		var restore = (com.microproject.model.availability.Availability) r.getAvailabilityTable().newValueObject(nextDay);
+		restore.setMaximumUnits(1D);
+		f.project.getUndoController().clear();
+		f.project.setDirty(false); f.project.setGroupDirty(false);
+		var row = new com.microproject.model.resource.ResourcePeriodUtilization(r);
+		var exact = row.period(day + 8 * HOUR, day + 12 * HOUR);
+		assertEquals(4 * HOUR, exact.workMillis());
+		assertEquals(4 * HOUR, exact.capacityMillis());
+		assertEquals("AT", exact.state().name());
+		var closedBooked = row.period(day + 13 * HOUR, day + 17 * HOUR);
+		assertEquals(4 * HOUR, closedBooked.workMillis());
+		assertEquals(0L, closedBooked.capacityMillis());
+		assertEquals("BOOKED_CLOSED", closedBooked.state().name());
+		assertEquals("!", TeamPlannerHeatmap.value(closedBooked));
+		var wholeDay = row.period(day, nextDay);
+		assertEquals(8 * HOUR, wholeDay.workMillis());
+		assertEquals(4 * HOUR, wholeDay.capacityMillis());
+		assertEquals("OVER", wholeDay.state().name());
+		var week = row.period(day, day + 7 * 24 * HOUR);
+		assertEquals(36 * HOUR, week.capacityMillis(), "exclude weekends and integrate half a closed day");
+		assertEquals(8 * HOUR, week.workMillis());
+		assertEquals("UNDER", week.state().name());
+		assertEquals("IDLE", row.period(nextDay, nextDay + 24 * HOUR).state().name());
+		assertEquals("CLOSED", row.period(day + 12 * HOUR, day + 13 * HOUR).state().name());
+		assertFalse(f.project.needsSaving());
+		assertFalse(f.project.getUndoController().canUndo());
+		assertEquals(start, a.getStart()); assertEquals(finish, a.getEnd()); assertEquals(total, a.getWork(null));
+	}
+
+	@Test
+	void undistributedAndInactiveHoursAreNotInventedAsUtilization() {
+		Fixture f = fixture();
+		f.project.recalculate();
+		var a = (com.microproject.model.assignment.Assignment) f.task.getAssignments().iterator().next();
+		var r = a.getResource();
+		long day = com.microproject.util.DateTime.dayFloor(a.getStart());
+		a.restoreImportedAggregateWork(new com.microproject.model.assignment.Assignment.ImportedAggregateWork(8*HOUR, 0L, 8*HOUR, 8));
+		assertEquals("UNKNOWN", new com.microproject.model.resource.ResourcePeriodUtilization(r).period(day, day + 24*HOUR).state().name());
+		f.task.setInactiveTask(true);
+		assertEquals("IDLE", new com.microproject.model.resource.ResourcePeriodUtilization(r).period(day, day + 24*HOUR).state().name());
+	}
+
+	@Test
+	void visibleHeatCellAndKeyboardShareTheReadoutWithoutSelectingOrMovingTheBar() throws Exception {
+		Fixture f = fixture();
+		f.project.recalculate();
+		TeamPlannerDialogBox.TeamPlannerCanvas view = canvas(f);
+		long start = f.task.getStart(), finish = f.task.getEnd();
+		SwingUtilities.invokeAndWait(() -> {
+			view.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
+			view.setSize(view.getPreferredSize());
+			paint(view);
+			int x = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
+			String cell = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(x, view.getHeight()-8)));
+			assertNotNull(cell);
+			assertTrue(cell.contains("100%") && cell.contains(UsabilityStrings.text("team.util.at")), cell);
+			view.getActionMap().get("DOWN").actionPerformed(null);
+			// A week starts on the locale's first weekday, not necessarily the task's start day.
+			for (int i = 0; i < 7 && !cell.equals(view.getAccessibleContext().getAccessibleDescription()); i++)
+				view.getActionMap().get("RIGHT").actionPerformed(null);
+			assertEquals(cell, view.getAccessibleContext().getAccessibleDescription());
+			assertTrue(view.selectedTasks().isEmpty());
+			view.select(java.util.List.of(f.task));
+			view.setTimescale(TeamPlannerViewSettings.Timescale.WEEKS);
+			int weekX = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
+			String week = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(weekX, view.getHeight()-8)));
+			assertNotNull(week);
+			assertFalse(cell.equals(week), "week now denotes a different interval from the focused day");
+			assertEquals(week, view.getAccessibleContext().getAccessibleDescription(), "no extra key press required");
+			assertEquals(java.util.List.of(f.task), view.selectedTasks());
+		});
+		assertNotNull(findBar(view, "Planned work"));
+		assertEquals(start, f.task.getStart()); assertEquals(finish, f.task.getEnd());
+	}
+
 
 	@Test
 	void theTimelineStartsAtTheCanvasLeftEdge() throws Exception {
@@ -166,7 +255,7 @@ class TeamPlannerCanvasTest {
 
 	@Test
 	void weeklyTickUsesTheGanttDayOfMonthLabel() {
-		long start = java.time.LocalDate.of(2000, 1, 3).atStartOfDay(java.time.ZoneId.systemDefault())
+		long start = java.time.LocalDate.of(2000, 1, 3).atStartOfDay(java.time.ZoneOffset.UTC)
 			.toInstant().toEpochMilli();
 		assertEquals("03", TeamPlannerDialogBox.TeamPlannerCanvas.timescaleLabel(start,
 			TeamPlannerViewSettings.Timescale.WEEKS));
@@ -261,11 +350,11 @@ class TeamPlannerCanvasTest {
 	}
 
 	@Test
-	void nextDayBoundaryResolvesMidnightGapsIndependently() {
+	void projectClockPeriodsRemainAtPlanMidnightAcrossTheHostsMidnightGap() {
 		java.util.TimeZone previous = java.util.TimeZone.getDefault();
 		try {
 			java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Sao_Paulo"));
-			java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+			java.time.ZoneId zone = java.time.ZoneOffset.UTC;
 			long skippedMidnightDay = java.time.LocalDate.of(2018, 11, 4)
 				.atStartOfDay(zone).toInstant().toEpochMilli();
 			long nextDayStart = java.time.LocalDate.of(2018, 11, 5)
