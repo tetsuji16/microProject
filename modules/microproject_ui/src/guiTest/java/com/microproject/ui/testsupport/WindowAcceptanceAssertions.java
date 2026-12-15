@@ -322,7 +322,92 @@ public final class WindowAcceptanceAssertions {
 	 * was just moved can still be settling when the first snapshot is taken.
 	 */
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
-		clickComponent(robot, findFlatLafTitleButton(frame, accessibleName), true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		AbstractButton button = findFlatLafTitleButton(frame, accessibleName);
+		awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
+		clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+	}
+
+	/**
+	 * Windows asks FlatLaf which part of the title bar is under the pointer, and FlatLaf answers from
+	 * the button bounds it stored the last time it updated them. It updates them later on the EDT after
+	 * the window is resized, activated or laid out again. A press that arrives before that update is
+	 * tested against the old layout, so a click on Close can land on the caption instead (#2507).
+	 * Wait until the stored bounds hold the button's centre, and fail with both rectangles if they never do.
+	 */
+	private static void awaitNativeTitleHitSpot(Robot robot, JFrame frame, AbstractButton button, String accessibleName)
+		throws Exception {
+		String fieldName = nativeHitSpotField(accessibleName);
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		NativeHitSpot spot = nativeHitSpot(frame, button, fieldName);
+		NativeHitSpot initial = spot;
+		long started = System.nanoTime();
+		while (spot.available() && !spot.matches() && System.nanoTime() < deadline) {
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> { });
+			Thread.sleep(25);
+			spot = nativeHitSpot(frame, button, fieldName);
+		}
+		System.out.println("[GUI_NATIVE_HIT_SPOT] test=" + currentTestCaller() + " button=" + accessibleName + " " + spot
+			+ " initial={" + initial + "} waitedMillis="
+			+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+		if (spot.available() && !spot.matches())
+			throw new AssertionError("FlatLaf did not update the native title-bar hit area for " + accessibleName
+				+ " within 5 s, so Windows would test the click against an old layout; " + spot);
+	}
+
+	private static String nativeHitSpotField(String accessibleName) {
+		String name = accessibleName.toLowerCase(java.util.Locale.ROOT);
+		if (name.contains("close")) return "closeButtonBounds";
+		if (name.contains("minimi") || name.contains("iconify")) return "minimizeButtonBounds";
+		return "maximizeButtonBounds";
+	}
+
+	/** What FlatLaf's Windows window procedure would use for this button, or unavailable off Windows. */
+	private record NativeHitSpot(boolean available, Rectangle stored, Point buttonCentre, int titleBarHeight,
+		String reason) {
+		boolean matches() {
+			return stored != null && buttonCentre != null && stored.contains(buttonCentre);
+		}
+
+		@Override
+		public String toString() {
+			return available ? "nativeSpot=" + stored + " buttonCentreInWindow=" + buttonCentre + " titleBarHeight="
+				+ titleBarHeight + " matches=" + matches() : "nativeSpot=unavailable(" + reason + ")";
+		}
+	}
+
+	private static NativeHitSpot nativeHitSpot(JFrame frame, AbstractButton button, String fieldName) throws Exception {
+		AtomicReference<NativeHitSpot> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				Class<?> borderClass = Class.forName("com.formdev.flatlaf.ui.FlatWindowsNativeWindowBorder");
+				java.lang.reflect.Field instanceField = borderClass.getDeclaredField("instance");
+				instanceField.setAccessible(true);
+				Object border = instanceField.get(null);
+				if (border == null) {
+					result.set(new NativeHitSpot(false, null, null, 0, "no native window border"));
+					return;
+				}
+				java.lang.reflect.Field mapField = borderClass.getDeclaredField("windowsMap");
+				mapField.setAccessible(true);
+				Object wndProc = ((java.util.Map<?, ?>) mapField.get(border)).get(frame);
+				if (wndProc == null) {
+					result.set(new NativeHitSpot(false, null, null, 0, "window has no native decoration"));
+					return;
+				}
+				java.lang.reflect.Field boundsField = wndProc.getClass().getDeclaredField(fieldName);
+				boundsField.setAccessible(true);
+				java.lang.reflect.Field heightField = wndProc.getClass().getDeclaredField("titleBarHeight");
+				heightField.setAccessible(true);
+				Rectangle stored = (Rectangle) boundsField.get(wndProc);
+				Point centre = SwingUtilities.convertPoint(button, button.getWidth() / 2, button.getHeight() / 2, frame);
+				result.set(new NativeHitSpot(true, stored == null ? null : new Rectangle(stored), centre,
+					heightField.getInt(wndProc), null));
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+				result.set(new NativeHitSpot(false, null, null, 0, unavailable.toString()));
+			}
+		});
+		return result.get();
 	}
 
 	/**

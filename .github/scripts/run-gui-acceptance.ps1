@@ -282,6 +282,27 @@ function Write-GuiFailureDetails([string]$label, [System.IO.FileInfo[]]$resultFi
   }
 }
 
+# Writes how often a title-bar click had to wait for FlatLaf to update the native hit area (#2507),
+# from passing and failing runs alike, so the job log shows whether that wait is doing its work.
+# Never throws, so it cannot hide the gate's own result.
+function Write-NativeHitSpotSummary([string]$label, [System.IO.FileInfo[]]$resultFiles) {
+  try {
+    $spotLines = @()
+    foreach ($resultFile in @($resultFiles)) {
+      [xml]$spotXml = Get-Content -LiteralPath $resultFile.FullName -Raw
+      foreach ($outNode in @($spotXml.SelectNodes('//testsuite/system-out'))) {
+        $spotLines += @(([string]$outNode.InnerText) -split "`r?`n" | Where-Object { $_ -match '^\[GUI_NATIVE_HIT_SPOT\]' })
+      }
+    }
+    if ($spotLines.Count -eq 0) { return }
+    $staleAtFirst = @($spotLines | Where-Object { $_ -match 'initial=\{[^}]*matches=false' })
+    Write-Host "Native title-bar clicks: $label clicks=$($spotLines.Count) staleAtFirst=$($staleAtFirst.Count)"
+    foreach ($line in @($staleAtFirst | Select-Object -First 10)) { Write-Host $line }
+  } catch {
+    Write-Warning "Could not summarize native title-bar clicks: $_"
+  }
+}
+
 function Minimize-HostedRunnerConsole {
   if (-not ('MicroProject.GuiTestDesktop' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -457,6 +478,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     }
   }
   Write-Host "GUI gate results: $label tests=$testCount failures=$failureCount errors=$errorCount skipped=$skipCount"
+  Write-NativeHitSpotSummary $label $resultFiles
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| `$label` | $testCount | $failureCount | $errorCount | $skipCount |"
   }
