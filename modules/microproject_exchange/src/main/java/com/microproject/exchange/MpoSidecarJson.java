@@ -1541,73 +1541,76 @@ final class MpoSidecarJson {
 		}
 
 		/** Serializes Network Diagram (PERT) manual box positions to JSON. */
-			static byte[] pertManualPositionsJson(Project project, String taskIdentities) throws IOException {
-				try {
-					PertManualPositions pmp = project.findTransientDocumentState(PertManualPositions.class);
-					if (pmp == null || pmp.isEmpty()) {
-						return null; // No manual positions to save
-					}
-					JsonNode identities = MpoFileImporter.readTree(taskIdentities);
-					if (!identities.isObject()) throw new IOException("Invalid mpo task identity map");
-					ObjectNode root = JSON.createObjectNode();
-					root.put("version", 1);
-					tools.jackson.databind.node.ArrayNode positions = root.putArray("positions");
+		static byte[] pertManualPositionsJson(Project project, String taskIdentities) throws IOException {
+			try {
+				PertManualPositions pmp = project.findTransientDocumentState(PertManualPositions.class);
+				if (pmp == null || (pmp.isEmpty() && !pmp.isManualLayoutEnabled())) {
+					return null; // No manual positions or manual layout mode to save
+				}
+				JsonNode identities = MpoFileImporter.readTree(taskIdentities);
+				if (!identities.isObject()) throw new IOException("Invalid mpo task identity map");
+				ObjectNode root = JSON.createObjectNode();
+				root.put("version", 1);
+				root.put("manualLayoutEnabled", pmp.isManualLayoutEnabled());
+				tools.jackson.databind.node.ArrayNode positions = root.putArray("positions");
 
-					for (Map.Entry<Long, PertManualPositions.Position> entry : pmp.getPositions().entrySet()) {
-						Long taskUid = entry.getKey();
-						PertManualPositions.Position pos = entry.getValue();
-						// Find the serialized UID for this task
-						JsonNode serializedUid = identities.path(String.valueOf(taskUid));
-						if (!serializedUid.canConvertToLong()) {
-							continue; // Skip tasks not in the identity map
-						}
-						ObjectNode posNode = positions.addObject();
-						posNode.put("taskUid", serializedUid.longValue());
-						posNode.put("x", pos.x());
-						posNode.put("y", pos.y());
+				for (Map.Entry<Long, PertManualPositions.Position> entry : pmp.getPositions().entrySet()) {
+					Long taskUid = entry.getKey();
+					PertManualPositions.Position pos = entry.getValue();
+					// Find the serialized UID for this task
+					JsonNode serializedUid = identities.path(String.valueOf(taskUid));
+					if (!serializedUid.canConvertToLong()) {
+						continue; // Skip tasks not in the identity map
 					}
+					ObjectNode posNode = positions.addObject();
+					posNode.put("taskUid", serializedUid.longValue());
+					posNode.put("x", pos.x());
+					posNode.put("y", pos.y());
+				}
 
-					if (positions.isEmpty()) {
-						return null; // No valid positions to save
-					}
+				if (positions.isEmpty() && !pmp.isManualLayoutEnabled()) {
+					return null; // No valid positions or manual layout mode to save
+				}
 
-					return MpoFileImporter.jsonBytes(root);
-				} catch (IOException exception) {
-					throw exception;
-				} catch (Exception exception) {
-					throw new IOException("Unable to serialize mpo pert manual positions", exception);
+				return MpoFileImporter.jsonBytes(root);
+			} catch (IOException exception) {
+				throw exception;
+			} catch (Exception exception) {
+				throw new IOException("Unable to serialize mpo pert manual positions", exception);
+			}
+		}
+
+		/** Restores Network Diagram (PERT) manual box positions from JSON. */
+		static void restorePertManualPositions(Project project, byte[] bytes, String taskIdentities) throws IOException {
+			JsonNode root = MpoFileImporter.readTree(bytes);
+			if (requiredInt(root, "version") != 1) throw new IOException("Invalid mpo pert manual positions version");
+			boolean manualLayoutEnabled = root.path("manualLayoutEnabled").asBoolean(false);
+			JsonNode positions = root.path("positions");
+			if (!positions.isArray()) throw new IOException("Invalid mpo pert manual positions array");
+
+			JsonNode identities = taskIdentities == null ? null : MpoFileImporter.readTree(taskIdentities);
+			if (identities != null && !identities.isObject()) throw new IOException("Invalid mpo task identity map");
+			java.util.Set<Long> serializedTaskIds = new java.util.HashSet<>();
+			if (identities != null) {
+				for (JsonNode value : identities.values()) {
+					if (value.canConvertToLong()) serializedTaskIds.add(value.longValue());
 				}
 			}
+			PertManualPositions pmp = project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
+			pmp.clear();
+			pmp.setManualLayoutEnabled(manualLayoutEnabled);
 
-			/** Restores Network Diagram (PERT) manual box positions from JSON. */
-				static void restorePertManualPositions(Project project, byte[] bytes, String taskIdentities) throws IOException {
-					JsonNode root = MpoFileImporter.readTree(bytes);
-					if (requiredInt(root, "version") != 1) throw new IOException("Invalid mpo pert manual positions version");
-					JsonNode positions = root.path("positions");
-					if (!positions.isArray()) throw new IOException("Invalid mpo pert manual positions array");
-
-					JsonNode identities = taskIdentities == null ? null : MpoFileImporter.readTree(taskIdentities);
-					if (identities != null && !identities.isObject()) throw new IOException("Invalid mpo task identity map");
-					java.util.Set<Long> serializedTaskIds = new java.util.HashSet<>();
-					if (identities != null) {
-						for (JsonNode value : identities.values()) {
-							if (value.canConvertToLong()) serializedTaskIds.add(value.longValue());
-						}
-					}
-					PertManualPositions pmp = project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
-					pmp.clear();
-
-					for (JsonNode posNode : positions) {
-						JsonNode taskUidNode = posNode.path("taskUid");
-						JsonNode xNode = posNode.path("x");
-						JsonNode yNode = posNode.path("y");
-						if (!taskUidNode.canConvertToLong() || !xNode.isNumber() || !yNode.isNumber()) {
-							continue;
-						}
-						long serializedUid = taskUidNode.longValue();
-						if (serializedTaskIds.contains(serializedUid)) {
-							pmp.putPosition(serializedUid, new PertManualPositions.Position(xNode.asDouble(), yNode.asDouble()));
-						}
-					}
+			for (JsonNode posNode : positions) {
+				JsonNode taskUidNode = posNode.path("taskUid");
+				JsonNode xNode = posNode.path("x");
+				JsonNode yNode = posNode.path("y");
+				if (!taskUidNode.canConvertToLong() || !xNode.isNumber() || !yNode.isNumber()) {
+					continue;
 				}
-			}
+				long serializedUid = taskUidNode.longValue();
+				if (serializedTaskIds.contains(serializedUid)) {
+					pmp.putPosition(serializedUid, new PertManualPositions.Position(xNode.asDouble(), yNode.asDouble()));
+					}
+		}
+	}
+}

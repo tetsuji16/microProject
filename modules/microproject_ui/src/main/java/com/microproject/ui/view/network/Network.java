@@ -88,6 +88,7 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 			bindNavigation(KeyEvent.VK_RIGHT, NetworkBoxSelection.Direction.RIGHT);
 			bindNavigation(KeyEvent.VK_UP, NetworkBoxSelection.Direction.UP);
 			bindNavigation(KeyEvent.VK_DOWN, NetworkBoxSelection.Direction.DOWN);
+			bindManualMoveNavigation();
 		}
 	}
 
@@ -157,6 +158,93 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 				}
 			}
 		});
+	}
+
+	/** Binds Ctrl+arrow keys to move selected boxes in manual layout mode. */
+	private void bindManualMoveNavigation() {
+		int ctrlMask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		bindManualMoveNavigation(KeyEvent.VK_LEFT, NetworkBoxSelection.Direction.LEFT, ctrlMask);
+		bindManualMoveNavigation(KeyEvent.VK_RIGHT, NetworkBoxSelection.Direction.RIGHT, ctrlMask);
+		bindManualMoveNavigation(KeyEvent.VK_UP, NetworkBoxSelection.Direction.UP, ctrlMask);
+		bindManualMoveNavigation(KeyEvent.VK_DOWN, NetworkBoxSelection.Direction.DOWN, ctrlMask);
+	}
+
+	private void bindManualMoveNavigation(int key, NetworkBoxSelection.Direction direction, int modifiers) {
+		String action = "network.move." + direction;
+		getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, modifiers), action);
+		getActionMap().put(action, new AbstractAction() {
+			@Override public void actionPerformed(ActionEvent event) {
+				if (!isEnabled()) return;
+				if (!supportsBoxSelection()) return;
+				if (!isManualLayoutEnabled()) return;
+				Set<Long> selected = selectedBoxIds();
+				if (selected.isEmpty()) return;
+				if (getProject().isReadOnly() || getModel().isReadOnly()) return;
+
+				// Check if any selected task is read-only
+				for (Long id : selected) {
+					GraphicNode node = visibleBoxes().get(id);
+					if (node != null && node.getNode().getImpl() instanceof Task task && task.isReadOnly()) return;
+				}
+
+				moveSelectedBoxes(direction);
+			}
+		});
+	}
+
+	/** Returns whether manual layout mode is enabled. */
+	private boolean isManualLayoutEnabled() {
+		PertManualPositions pmp = getProject().findTransientDocumentState(PertManualPositions.class);
+		return pmp != null && pmp.isManualLayoutEnabled();
+	}
+
+	/** Moves all selected boxes by one grid cell in the given direction. */
+	private void moveSelectedBoxes(NetworkBoxSelection.Direction direction) {
+		GraphicConfiguration config = GraphicConfiguration.getInstance();
+		double cellWidth = config.getPertCellWidth();
+		double cellHeight = config.getPertCellHeight();
+		double dx = 0, dy = 0;
+		switch (direction) {
+			case LEFT -> dx = -cellWidth;
+			case RIGHT -> dx = cellWidth;
+			case UP -> dy = -cellHeight;
+			case DOWN -> dy = cellHeight;
+		}
+		if (dx == 0 && dy == 0) return;
+
+		PertManualPositions pmp = getProject().getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
+		Map<Long, PertManualPositions.Position> previous = new LinkedHashMap<>();
+		Map<Long, PertManualPositions.Position> next = new LinkedHashMap<>();
+
+		for (Long id : selectedBoxIds()) {
+			PertManualPositions.Position currentPos = pmp.getPosition(id);
+			if (currentPos == null) {
+				// No manual position yet - use the current layout position as base
+				GraphicNode node = visibleBoxes().get(id);
+				if (node != null && node.getPertCenter() != null) {
+					Point2D layoutCenter = node.getPertCenter();
+					// Auto layout uses stored Y as shape top, unlike manual override
+					GraphicConfiguration gc = GraphicConfiguration.getInstance();
+					double halfBoxHeight = gc.getPertCellHeight() / 2.0;
+					currentPos = new PertManualPositions.Position(layoutCenter.getX(), layoutCenter.getY() + halfBoxHeight);
+				} else {
+					continue;
+				}
+			}
+			previous.put(id, currentPos);
+			next.put(id, new PertManualPositions.Position(currentPos.x() + dx, currentPos.y() + dy));
+		}
+
+		if (next.isEmpty()) return;
+
+		UndoController undoController = getProject().getUndoController();
+		if (undoController != null && undoController.getEditSupport() != null) {
+			undoController.getEditSupport().postEdit(new NetworkBoxMoveMultiEdit(this, previous, next, this));
+		}
+		pmp.setPositions(next);
+		getProject().setDirty(true);
+		relayout();
+		selectionChanged();
 	}
 
 	private Map<Long, GraphicNode> visibleBoxes() {

@@ -36,6 +36,7 @@ public class PertManualPositions {
 	public record Position(double x, double y) { }
 
 	private final Map<Long, Position> positions = new HashMap<>();
+	private boolean manualLayoutEnabled = false;
 
 	public Map<Long, Position> getPositions() {
 		return positions;
@@ -70,5 +71,19 @@ public class PertManualPositions {
 
 	public boolean isEmpty() {
 		return positions.isEmpty();
+	}
+
+	/**
+	 * Returns whether manual layout mode is enabled. When enabled, manual box
+	 * positions are used; when disabled, automatic layout positions are used
+	 * (but manual positions are preserved for when manual layout is re-enabled).
+	 */
+	public boolean isManualLayoutEnabled() {
+		return manualLayoutEnabled;
+	}
+
+	/** Enables or disables manual layout mode. */
+	public void setManualLayoutEnabled(boolean enabled) {
+		this.manualLayoutEnabled = enabled;
 	}
 }

@@ -2181,6 +2181,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (getActiveNetworkView() != null) getActiveNetworkView().layoutNow();
 			}
 		});
+		actionsMap.addHandler(ACTION_NETWORK_MANUAL_LAYOUT, new MenuActionsMap.DocumentMenuAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (!beforeToggleRoute(ACTION_NETWORK_MANUAL_LAYOUT)) return;
+				PertView view = getActiveNetworkView();
+				if (view != null) view.toggleManualLayout();
+			}
+		});
 		actionsMap.addHandler(ACTION_NETWORK_ALIGN_LEFT, networkToggle(ACTION_NETWORK_ALIGN_LEFT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.LEFT)));
 		actionsMap.addHandler(ACTION_NETWORK_ALIGN_MIDDLE, networkToggle(ACTION_NETWORK_ALIGN_MIDDLE, view -> view.alignSelectedBoxes(NetworkBoxAlignment.MIDDLE)));
 		actionsMap.addHandler(ACTION_NETWORK_ALIGN_RIGHT, networkToggle(ACTION_NETWORK_ALIGN_RIGHT, view -> view.alignSelectedBoxes(NetworkBoxAlignment.RIGHT)));
@@ -6631,8 +6640,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_GRIDLINES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_SHEET_GRIDLINES, sheetActive || getActiveCalendarDialog() != null);
 		getMenuManager().setActionEnabled(ACTION_NETWORK_LAYOUT_NOW, getActiveNetworkView() != null);
-		syncNetworkAlignmentRibbonState();
 		PertView networkView = getActiveNetworkView();
+		getMenuManager().setActionEnabled(ACTION_NETWORK_MANUAL_LAYOUT, networkView != null);
+		getMenuManager().setActionSelected(ACTION_NETWORK_MANUAL_LAYOUT, networkView != null && networkView.isManualLayoutEnabled());
+		syncNetworkAlignmentRibbonState();
 		com.microproject.ui.dialog.CalendarViewDialogBox calendarView = getActiveCalendarDialog();
 		for (String action : new String[] { ACTION_NETWORK_BOX_COLLAPSED, ACTION_NETWORK_BOX_FORMAT, ACTION_NETWORK_BOX_STYLES,
 				ACTION_NETWORK_LAYOUT_OPTIONS, ACTION_NETWORK_LINK_LABELS, ACTION_NETWORK_STRAIGHT_LINKS, ACTION_NETWORK_PROGRESS_MARKS })

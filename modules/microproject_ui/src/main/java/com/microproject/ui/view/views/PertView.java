@@ -217,6 +217,22 @@ public class PertView extends JScrollPane implements BaseView {
 		}
 		pert.relayout();
 	}
+
+	/** Toggles manual layout mode for the Network Diagram. */
+	public void toggleManualLayout() {
+		PertManualPositions pmp = project.getOrCreateTransientDocumentState(PertManualPositions.class, PertManualPositions::new);
+		boolean newState = !pmp.isManualLayoutEnabled();
+		pmp.setManualLayoutEnabled(newState);
+		project.setDirty(true);
+		pert.relayout();
+	}
+
+	/** Returns whether manual layout mode is currently enabled. */
+	public boolean isManualLayoutEnabled() {
+		PertManualPositions pmp = project.findTransientDocumentState(PertManualPositions.class);
+		return pmp != null && pmp.isManualLayoutEnabled();
+	}
+
 	public boolean canScrollToTask() {
 		return false;
 	}
