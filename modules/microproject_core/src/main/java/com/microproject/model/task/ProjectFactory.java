@@ -609,6 +609,12 @@ public class ProjectFactory {
 		return key != null && opt.getFileInputStream() != null ? key + ":stream" : key;
 	}
 
+	/** A desktop may open other files while this exact first-save workspace is being published. */
+	public java.util.concurrent.CompletionStage<Void> pendingFirstCloseWorkspace(OpenProjectFileIdentity file) {
+		return file == null ? null : LocalProjectClose.pendingFirstNativeWorkspace(
+			LocalSession.capturedProjectLoadAdmissionKey(file));
+	}
+
 	@FunctionalInterface
 	interface OpenProjectRegistration {
 		void register(Project project) throws Exception;
