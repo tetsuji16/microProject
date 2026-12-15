@@ -134,6 +134,35 @@ public class ComponentFactory {
 		return generation instanceof Integer ? ((Integer) generation).intValue() : 0;
 	}
 
+	/** Refreshes the view of a dialog's private text draft, without posting a focus edit. */
+	public static void restoreDraftText(JComponent component,String text) {
+		var field=getFieldComponent(component);
+		if (!(field instanceof javax.swing.text.JTextComponent input)) return;
+		var verifier=input.getInputVerifier() instanceof FieldVerifier v ? v : null;
+		if(verifier!=null) verifier.setUpdating(true);
+		try {
+			if (!java.util.Objects.equals(input.getText(),text)) setValueOfComponent(component,text,false);
+			if(verifier!=null) verifier.setValue(text);
+		} finally { if(verifier!=null) verifier.setUpdating(false); }
+	}
+	/** Captures text being typed over a value, to put both back after the dialog is refreshed (#2492).
+	 *  Null when the component is not a text field or holds no typing. */
+	public static Runnable keepTypedText(JComponent component) {
+		var field=getFieldComponent(component);
+		if (!(field instanceof javax.swing.text.JTextComponent input) || !(input.getInputVerifier() instanceof FieldVerifier verifier))
+			return null;
+		String typed=input.getText();
+		Object typedOver=verifier.value;
+		if (java.util.Objects.equals(java.util.Objects.toString(typedOver,""),typed)) return null;
+		return () -> {
+			verifier.setUpdating(true);
+			try {
+				if (!typed.equals(input.getText())) input.setText(typed);
+				// Keep the value it was typed over, so a change of the same field elsewhere is still a conflict.
+				verifier.setValue(typedOver);
+			} finally { verifier.setUpdating(false); }
+		};
+	}
 	public static void setValueOfComponent(JComponent component, Object value, boolean readOnly) {
 		boolean isMultipleValues = ClassUtils.isMultipleValue(value);
 		component = getFieldComponent(component);
