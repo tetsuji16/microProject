@@ -72,6 +72,8 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
+import javax.swing.MenuElement;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -7149,6 +7151,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				|| getFrameForProject(document.getProject()) != document || frameManager != workspace
 				|| SwingUtilities.getRootPane(document) != root)
 			return;
+		// A menu that keeps no focus of its own, such as a collapsed ribbon group that stays open
+		// after its command runs, cannot take Escape itself. Escape closes that menu first, as in
+		// any menu, and leaves chart tools such as Split mode running.
+		MenuElement[] menuPath = MenuSelectionManager.defaultManager().getSelectedPath();
+		if (menuPath.length != 0 && menuPath[0] instanceof JPopupMenu popup && popup.getInvoker() != null
+				&& SwingUtilities.getRootPane(popup.getInvoker()) == root) {
+			MenuSelectionManager.defaultManager().clearSelectedPath();
+			return;
+		}
 		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
 		if (!GraphicsEnvironment.isHeadless()) {
 			Window owner = SwingUtilities.getWindowAncestor(root);
