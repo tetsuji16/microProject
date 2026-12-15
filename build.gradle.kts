@@ -259,7 +259,7 @@ fun legacyNameReference(path: String, line: String, properties: Boolean): String
 
 plugins {
     base
-    id("com.github.spotbugs") version "6.4.8" apply false
+    id("com.github.spotbugs") version "6.5.15" apply false
 }
 
 group = "com.microproject"

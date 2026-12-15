@@ -257,6 +257,9 @@ public class GanttInteractor extends GraphInteractor{
     	}
     	getGraph().requestFocusInWindow();
 		if (SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()) {
+			// The context menu ends Split mode. Where the menu opens on press, it takes
+			// the release, so the mode cannot wait for mouseReleased.
+			cancelSplitMode();
 			select(e.getX(), e.getY());
 			notifyBarSelection(e);
 			super.mousePressed(e);
@@ -1052,11 +1055,13 @@ public class GanttInteractor extends GraphInteractor{
 	 * focus: the task table or another view. The chart itself and command
 	 * buttons keep the mode, because the ribbon button that started it can take
 	 * focus back after its action runs. Temporary owners (menus, tooltips) never
-	 * become the permanent focus owner.
+	 * become the permanent focus owner. A collapsed ribbon group that closes after
+	 * its command runs can leave the focus on this document's root pane, which is
+	 * not another view either; another window's root pane is.
 	 */
 	void splitModeFocusOwnerChanged(Object newOwner) {
 		if (state == SPLIT && newOwner instanceof Component owner && owner != getGraph()
-			&& !(owner instanceof AbstractButton))
+			&& !(owner instanceof AbstractButton) && owner != SwingUtilities.getRootPane(getGraph()))
 			cancelSplitMode();
 	}
 

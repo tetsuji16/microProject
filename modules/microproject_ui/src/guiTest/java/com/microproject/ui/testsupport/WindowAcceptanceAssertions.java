@@ -73,12 +73,42 @@ public final class WindowAcceptanceAssertions {
 		clickComponent(robot, component, true);
 	}
 
+	/**
+	 * A collapsed ribbon group closes after one of its commands runs (#2133), as in Office. A test that
+	 * clicks a second command of that group reopens the group with its own button first, as a user does.
+	 */
+	private static void reopenClosedRibbonGroup(Robot robot, Component component) throws Exception {
+		Component[] invoker = new Component[1];
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			if (component.isShowing()) return;
+			for (Component parent = component.getParent(); parent != null; parent = parent.getParent()) {
+				if (parent instanceof JPopupMenu popup) {
+					if (!popup.isVisible() && popup.getInvoker() != null && popup.getInvoker().isShowing())
+						invoker[0] = popup.getInvoker();
+					return;
+				}
+			}
+		});
+		if (invoker[0] == null) return;
+		clickComponent(robot, invoker[0], true);
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		while (System.nanoTime() < deadline && !onEdtShowing(component))
+			Thread.sleep(25);
+	}
+
+	private static boolean onEdtShowing(Component component) throws Exception {
+		boolean[] showing = new boolean[1];
+		javax.swing.SwingUtilities.invokeAndWait(() -> showing[0] = component.isShowing());
+		return showing[0];
+	}
+
 	/** Physically verifies that a disabled component remains inert when clicked. */
 	public static void clickDisabledComponent(Robot robot, Component component) throws Exception {
 		clickComponent(robot, component, false);
 	}
 
 	private static void clickComponent(Robot robot, Component component, boolean expectedEnabled) throws Exception {
+		reopenClosedRibbonGroup(robot, component);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
 		List<JPopupMenu> popupAncestors = popupAncestors(component);
 		Point lastRobotTarget = null;

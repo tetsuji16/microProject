@@ -72,6 +72,8 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
+import javax.swing.MenuElement;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -247,7 +249,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
 	private final DocumentGeneration documentGeneration = new DocumentGeneration();
-	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::startQueuedProjectOpen);
+	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::prepareQueuedProjectOpen);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -5181,9 +5183,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return desktopProjectOpens.hasReceivedPaths();
 	}
 
-	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair, Runnable completed) {
+	private DesktopProjectOpenQueue.OpenPlan prepareQueuedProjectOpen(String fileName, boolean offerLegacyRepair) {
+		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(fileName);
+		return new DesktopProjectOpenQueue.OpenPlan(
+			() -> FileHelper.isMpoFile(fileName) ? projectFactory.pendingFirstCloseWorkspace(identity) : null,
+			completed -> startQueuedProjectOpen(fileName, offerLegacyRepair, identity, completed));
+	}
+
+	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair,
+			OpenProjectFileIdentity requestedIdentity, Runnable completed) {
 		if (cleanedUp) return false;
-		OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
 		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
 		if (existing != null) {
 			setCurrentFrame(existing);
@@ -7142,6 +7151,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				|| getFrameForProject(document.getProject()) != document || frameManager != workspace
 				|| SwingUtilities.getRootPane(document) != root)
 			return;
+		// A menu that keeps no focus of its own, such as a collapsed ribbon group that stays open
+		// after its command runs, cannot take Escape itself. Escape closes that menu first, as in
+		// any menu, and leaves chart tools such as Split mode running.
+		MenuElement[] menuPath = MenuSelectionManager.defaultManager().getSelectedPath();
+		if (menuPath.length != 0 && menuPath[0] instanceof JPopupMenu popup && popup.getInvoker() != null
+				&& SwingUtilities.getRootPane(popup.getInvoker()) == root) {
+			MenuSelectionManager.defaultManager().clearSelectedPath();
+			return;
+		}
 		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
 		if (!GraphicsEnvironment.isHeadless()) {
 			Window owner = SwingUtilities.getWindowAncestor(root);
