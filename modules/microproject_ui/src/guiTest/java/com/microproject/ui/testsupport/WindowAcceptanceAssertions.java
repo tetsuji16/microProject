@@ -108,6 +108,11 @@ public final class WindowAcceptanceAssertions {
 	}
 
 	private static void clickComponent(Robot robot, Component component, boolean expectedEnabled) throws Exception {
+		clickComponent(robot, component, expectedEnabled, 0);
+	}
+
+	private static void clickComponent(Robot robot, Component component, boolean expectedEnabled, int holdMillis)
+		throws Exception {
 		reopenClosedRibbonGroup(robot, component);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
 		List<JPopupMenu> popupAncestors = popupAncestors(component);
@@ -155,6 +160,7 @@ public final class WindowAcceptanceAssertions {
 			+ " bounds=" + last.bounds() + " localHover=" + last.localMouse());
 		try {
 			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			if (holdMillis > 0) robot.delay(holdMillis);
 		} finally {
 			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		}
@@ -316,8 +322,17 @@ public final class WindowAcceptanceAssertions {
 	 * was just moved can still be settling when the first snapshot is taken.
 	 */
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
-		clickComponent(robot, findFlatLafTitleButton(frame, accessibleName));
+		clickComponent(robot, findFlatLafTitleButton(frame, accessibleName), true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
 	}
+
+	/**
+	 * How long a physical press on the native title bar is held before it is released. FlatLaf
+	 * answers Windows' hit test for the title buttons and the caption on the AWT toolkit thread,
+	 * so Windows handles the press only after that thread gets to it. Releasing about 40 ms after
+	 * the press, as an instant robot click does, can leave Windows a release with no press it has
+	 * handled yet; a person's click lasts longer than that.
+	 */
+	public static final int NATIVE_TITLE_PRESS_HOLD_MILLIS = 150;
 
 	public static Point robotPointFor(Rectangle bounds) {
 		double dpiScale = Toolkit.getDefaultToolkit().getScreenResolution() / 96.0d;
