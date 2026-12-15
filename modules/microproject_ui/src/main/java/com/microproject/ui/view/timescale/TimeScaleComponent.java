@@ -50,6 +50,7 @@ import com.microproject.timescale.TimeIterator;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.util.CalendarDisplayPreference;
 
 
 /**
@@ -64,6 +65,7 @@ public class TimeScaleComponent extends JPanel {
 	public TimeScaleComponent(CoordinatesConverter coord) {
 		super();
 		this.coord=coord;
+		CalendarDisplayPreference.refreshWhileShowing(this, this::repaint);
 
 
 		int h=GraphicConfiguration.getInstance().getColumnHeaderHeight();

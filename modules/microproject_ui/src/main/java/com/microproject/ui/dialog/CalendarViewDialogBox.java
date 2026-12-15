@@ -68,6 +68,7 @@ import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.util.CalendarDisplayPreference;
 import com.microproject.ui.view.TaskBarScreenTip;
 
 /** Month calendar with task cards and drag-to-reschedule support. */
@@ -90,6 +91,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setLayout(new BorderLayout(6, 6));
 		canvas = new CalendarCanvas(project);
+		CalendarDisplayPreference.refreshWhileShowing(monthLabel, () -> setMonth(month));
 		JPanel navigation = new JPanel();
 		JButton previous = new JButton(UsabilityStrings.text("common.previous"));
 		JButton today = new JButton(UsabilityStrings.text("common.today"));
@@ -285,7 +287,13 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		}
 
 		private boolean companionShown() {
-			return !AlternativeCalendarDisplay.companionDay(month.atDay(1), Locale.getDefault(Locale.Category.FORMAT)).isEmpty();
+			Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+			if (!AlternativeCalendarDisplay.hasAlternateCalendar(locale)) return false;
+			// Best fit must also reserve the companion line when the supported range starts mid-grid.
+			LocalDate first = gridStart();
+			for (int i = 0; i < 42; i++)
+				if (!AlternativeCalendarDisplay.companionDay(first.plusDays(i), locale).isEmpty()) return true;
+			return false;
 		}
 
 		int bestFitHeight() {

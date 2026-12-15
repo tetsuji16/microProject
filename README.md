@@ -11,7 +11,7 @@ dependencies, resources, and progress on the same timeline.
 オープンソースのデスクトップ計画アプリです（[日本語の説明](#日本語)）。
 
 [Download the latest release](https://github.com/tetsuji16/microProject/releases/latest) ·
-[Website and user guide](https://o-server.main.jp/micro-project/index-en.html) ·
+[Website and user guide](https://o-server.main.jp/micro-project/index-en.html) · [Secondary calendar display](docs/audit/issue-413-alternative-calendar.md) ·
 [Compatibility roadmap](docs/msp-compatibility-roadmap.md) ·
 [Sponsor on GitHub](https://github.com/sponsors/tetsuji16)
 
@@ -268,7 +268,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
 - **ダウンロード**: [最新リリース](https://github.com/tetsuji16/microProject/releases/latest)
   （Windows MSI / ポータブル ZIP。Linux x64・macOS Apple Silicon は大きな更新時に提供）。
   どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
-- **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/)
+- **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/) · [和暦・イスラム暦などの併記設定](docs/audit/issue-413-alternative-calendar.md)
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
   Microsoft Project の `.mpp` と MPX は開くのみ対応です（MPP での保存は対象外）。
   Project XML と XLSX は開いて保存できます。`.pod` は開いて保存できますが、
