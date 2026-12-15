@@ -48,4 +48,24 @@ class ResourceInformationTextDraftsTest {
 			assertFalse(local.tryAcquireTaskLock(task));assertTrue(peer.tryAcquireTaskLock(task));assertEquals("peer owned",task.getName());
 		}finally{p.setCollaborationSession(null);peer.stop();local.stop();}
 	}
+	@Test void aNameTypedOverBlankInitialsIsOneUndoWithTheInitialsItFills() throws Exception {
+		// #2492: the name setter fills blank initials. Staged initials must not be refused because of it,
+		// and one Undo must restore the blank initials with the name.
+		var p=project();var a=p.getResourcePool().createScriptedResource();a.setName("Old");a.setInitials("");
+		p.setGroupDirty(false);p.getUndoController().discardAllEdits();
+		var name=Configuration.getFieldFromId("Field.name");var initials=Configuration.getFieldFromId("Field.initials");
+		var both=new ResourceInformationTextDrafts();
+		assertTrue(both.stage(a,name,null,"Old","Next"));assertTrue(both.stage(a,initials,null,"","NX"));
+		assertTrue(both.accept(a,this,()->true),"staged name and initials are applied together");
+		assertEquals("Next",a.getName());assertEquals("NX",a.getInitials());
+		p.getUndoController().undo();assertEquals("Old",a.getName());assertEquals("",a.getInitials());
+		assertFalse(p.getUndoController().canUndo(),"both fields are one Undo step");
+		p.getUndoController().redo();assertEquals("Next",a.getName());assertEquals("NX",a.getInitials());
+		p.getUndoController().undo();
+		var nameOnly=new ResourceInformationTextDrafts();
+		assertTrue(nameOnly.stage(a,name,null,"Old","Zeta"));
+		assertTrue(nameOnly.accept(a,this,()->true));assertEquals("Zeta",a.getName());assertEquals("Z",a.getInitials());
+		p.getUndoController().undo();assertEquals("Old",a.getName());assertEquals("",a.getInitials(),"Undo restores the blank initials");
+		p.getUndoController().redo();assertEquals("Zeta",a.getName());assertEquals("Z",a.getInitials());
+	}
 }

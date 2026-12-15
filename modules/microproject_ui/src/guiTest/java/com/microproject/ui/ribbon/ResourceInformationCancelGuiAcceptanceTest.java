@@ -57,6 +57,48 @@ class ResourceInformationCancelGuiAcceptanceTest {
 			checkInIndependentJvm(dir,saved,resource.getName(),"prior notes","accepted");
 		}
 	}
+	@Test @GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void typingSurvivesAnotherWindowsEditAndClosingTheWindowDiscardsTheDraft() throws Exception {
+		// #2492: an edit of the same resource elsewhere must not wipe the memo being typed, and closing the
+		// window (Alt+F4, the title bar) discards a staged memo just like Cancel.
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		try(var fixture=RibbonCommandGuiFixture.open(2)) {
+			var project=fixture.manager.getCurrentFrame().getProject();
+			Resource resource=project.getResourcePool().getResourceList().stream().filter(r -> r.getName().equals("Ribbon acceptance resource 1")).findFirst().orElseThrow();
+			resource.setNotes("prior notes");
+			SwingUtilities.invokeAndWait(() -> { project.setGroupDirty(false); project.getUndoController().discardAllEdits(); });
+			var resources=fixture.showCommand("RibbonResources");
+			if(!fixture.isSelected(resources)) RibbonGuiSupport.clickSplitPrimary(fixture.robot,resources);
+			GuiAcceptanceSupport.await(() -> fixture.manager.getCurrentFrame().getActiveTopView() instanceof ResourceView,"resource sheet did not activate");
+			fixture.clickRow(0);
+			var dialog=open(fixture); var tabs=find(dialog,JTabbedPane.class,null);
+			select(fixture.robot,tabs,tabs.indexOfTab(Messages.getString("ResourceInformationDialog.Notes")));
+			var area=find(tabs.getSelectedComponent(),JTextArea.class,null); assertEquals("prior notes",area.getText());
+			replace(fixture,area,"typed draft");
+			// The resource sheet edits the same resource while the memo is still being typed.
+			SwingUtilities.invokeAndWait(() -> {
+				var outline=project.getResourcePool().getResourceOutline();
+				try { outline.setFieldValue(com.microproject.configuration.Configuration.getFieldFromId("Field.group"),outline.search(resource),
+					this,"elsewhere",null,com.microproject.node.model.NodeModel.NORMAL); }
+				catch (com.microproject.field.FieldParseException e) { throw new AssertionError(e); }
+			});
+			fixture.robot.waitForIdle();
+			assertEquals("elsewhere",resource.getGroup());
+			assertEquals("typed draft",area.getText(),"an edit elsewhere wiped the memo being typed");
+			select(fixture.robot,tabs,tabs.indexOfTab(Messages.getString("ResourceInformationDialog.General")));
+			assertEquals("prior notes",resource.getNotes(),"a staged memo escaped before OK");
+			SwingUtilities.invokeAndWait(() -> dialog.dispatchEvent(new WindowEvent(dialog,WindowEvent.WINDOW_CLOSING)));
+			GuiAcceptanceSupport.await(() -> !dialog.isShowing(),"closing the window did not hide Resource Information");
+			assertEquals("prior notes",resource.getNotes(),"closing the window applied the memo");
+			var reopened=open(fixture); var tabs2=find(reopened,JTabbedPane.class,null);
+			select(fixture.robot,tabs2,tabs2.indexOfTab(Messages.getString("ResourceInformationDialog.Notes")));
+			assertEquals("prior notes",find(tabs2.getSelectedComponent(),JTextArea.class,null).getText(),"the discarded memo came back");
+			fixture.click(GuiAcceptanceSupport.findShowingButtonByText(reopened,Messages.getString("ButtonText.OK")));
+			GuiAcceptanceSupport.await(() -> !reopened.isShowing(),"OK did not close");
+			assertEquals("prior notes",resource.getNotes(),"OK after reopening applied the discarded memo");
+			assertEquals("elsewhere",resource.getGroup());
+		}
+	}
 	private static AbstractButton findNamedButton(Component root,String name) {
 		if(root instanceof AbstractButton b && name.equals(b.getName()) && b.isShowing()) return b;
 		if(root instanceof Container c) for(Component ch:c.getComponents()){var b=findNamedButton(ch,name); if(b!=null)return b;}

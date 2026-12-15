@@ -123,6 +123,26 @@ public class ResourceInformationDialog extends InformationDialog {
 		pendingText.clear(); clearStamp();
 		super.onCancel();
 	}
+	@Override public void setVisible(boolean visible) {
+		// Closing the window any other way than OK (Alt+F4, the title bar) discards the drafts too (#2492).
+		if (!visible) { pendingText.clear(); clearStamp(); }
+		super.setVisible(visible);
+	}
+	/** Text being typed when another window changes this resource; it is not verified yet. */
+	private Runnable typedTextToKeep() {
+		if (!isVisible()) return null;
+		var focus=getMostRecentFocusOwner();
+		if (focus==null) return null;
+		for (var map : maps) {
+			if (map.getObject()!=getObject() || getObject()==null) continue;
+			for (String id : ResourceInformationTextDrafts.fieldIds()) {
+				var component=map.existingComponent(id);
+				if (component!=null && (component==focus || javax.swing.SwingUtilities.isDescendingFrom(focus,component)))
+					return com.microproject.ui.dialog.util.ComponentFactory.keepTypedText(component);
+			}
+		}
+		return null;
+	}
 	private JTabbedPane resourceTabbedPane;
 	private int notesTabIndex;
 	private JLabel availabilityLabel;
@@ -473,9 +493,11 @@ public class ResourceInformationDialog extends InformationDialog {
 			availabilityPane.setVisible(isLaborResource);
 	}
 	public void updateAll() {
+		Runnable typing = typedTextToKeep();
 		activateListeners();
 		super.updateAll();
 		pendingText.restore(maps);
+		if (typing != null) typing.run();
 		updateAssignmentSpreadsheet();
 		updateCostTableSpreadsheets();
 		updateAvailabilitySpreadsheet();
