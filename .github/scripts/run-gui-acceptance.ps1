@@ -62,10 +62,12 @@ function Initialize-JapaneseIme {
   $argumentLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -LogFile "{1}"' -f $imeScript, $imeLog
   Write-Host "Initializing Japanese IME for hosted runner..."
   $imeProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
-  if (-not $imeProcess.WaitForExit(900000)) {
+  # Installing the Japanese typing capability downloads it from Windows Update. On hosted runners
+  # that took 526 s and 695 s and sometimes ran past 15 minutes (#2534), so allow 30 minutes.
+  if (-not $imeProcess.WaitForExit(1800000)) {
     Stop-Process -Id $imeProcess.Id -Force -ErrorAction SilentlyContinue
     Write-JapaneseImeSetupLog $imeLog
-    throw 'Japanese IME setup exceeded its 15-minute timeout.'
+    throw 'Japanese IME setup exceeded its 30-minute timeout.'
   }
   $imeExitCode = $imeProcess.ExitCode
 
