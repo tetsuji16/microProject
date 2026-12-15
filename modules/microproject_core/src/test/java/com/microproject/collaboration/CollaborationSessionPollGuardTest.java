@@ -218,6 +218,30 @@ class CollaborationSessionPollGuardTest {
 	}
 
 	@Test
+	void stoppedSessionIsListedAsHoldingFilesOnlyUntilItsCloseWorkEnds(@TempDir Path directory) throws Exception {
+		Path alpha = Files.writeString(directory.resolve("alpha.mpo"), "alpha");
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("closing sidecar", undo), undo);
+		project.setOpenedFileIdentity(OpenProjectFileIdentity.capture(alpha.toString()));
+		CollaborationSession session = new CollaborationSession(project, alpha.toString(), "local");
+		String sidecar = session.getSidecarFileName();
+		session.start();
+		try {
+			assertFalse(CollaborationSession.stoppedSessionsStillHoldingFiles().contains(sidecar),
+				"an open project's session is not waited for");
+			try (var inFlight = session.beginExternalProjectRefresh()) {
+				assertFalse(session.stopAndAwaitClose(0L));
+				assertTrue(CollaborationSession.stoppedSessionsStillHoldingFiles().contains(sidecar),
+					"a closed project whose operation is still running may hold its files");
+			}
+			assertFalse(CollaborationSession.stoppedSessionsStillHoldingFiles().contains(sidecar),
+				"the files are released once the operation leaves");
+		} finally {
+			session.stop();
+		}
+	}
+
+	@Test
 	void finishedCloseCannotReleaseSidecarWhileAnOldHeartbeatStillWritesIt(@TempDir Path directory) throws Exception {
 		Path alpha = Files.writeString(directory.resolve("alpha.mpo"), "alpha");
 		Path beta = Files.writeString(directory.resolve("beta.mpo"), "the distinct beta document");
