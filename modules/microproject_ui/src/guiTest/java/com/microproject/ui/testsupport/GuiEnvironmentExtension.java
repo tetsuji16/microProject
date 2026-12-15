@@ -409,6 +409,17 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 
 	private static void cleanupDesktop(String description) throws Exception {
 		GuiAcceptanceSupport.runOnEdtWithTimeout(() -> {
+			// Disposing a popup's window does not clear Swing's menu selection. A selection left by one
+			// test keeps the popup's mouse grabber listening, and it can take the next test's first press
+			// (#2530). Record it so the run shows which test left it, then clear it.
+			javax.swing.MenuElement[] leftoverMenuPath = javax.swing.MenuSelectionManager.defaultManager().getSelectedPath();
+			if (leftoverMenuPath.length > 0) {
+				StringBuilder elements = new StringBuilder();
+				for (javax.swing.MenuElement element : leftoverMenuPath)
+					elements.append(elements.isEmpty() ? "" : ":").append(element.getComponent().getClass().getName());
+				System.out.println("[GUI_LEFTOVER_MENU_PATH] cleanup=" + description + " elements=" + elements);
+				javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath();
+			}
 			for (Window window : Window.getWindows()) {
 				if (window.isDisplayable()) window.dispose();
 			}

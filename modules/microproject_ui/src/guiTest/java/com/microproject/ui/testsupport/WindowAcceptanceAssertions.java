@@ -324,7 +324,63 @@ public final class WindowAcceptanceAssertions {
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
 		AbstractButton button = findFlatLafTitleButton(frame, accessibleName);
 		awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
+		logNativeInputState("before " + accessibleName, button);
 		clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		logNativeInputState("after " + accessibleName, button);
+	}
+
+	/**
+	 * Records what could take a physical press on the native title bar away from its target (#2530):
+	 * a menu selection left by an earlier popup, other showing windows such as popups or tool tips,
+	 * which window is active and focused, and the button model. The gate prints these lines for a
+	 * failed test, so a lost press can be told apart from one that reached the button.
+	 */
+	public static void logNativeInputState(String moment, Component target) throws Exception {
+		System.out.println("[GUI_INPUT_STATE] test=" + currentTestCaller() + " moment=" + moment + " "
+			+ nativeInputState(target));
+	}
+
+	private static String nativeInputState(Component target) throws Exception {
+		AtomicReference<String> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			StringBuilder state = new StringBuilder();
+			javax.swing.MenuElement[] path = javax.swing.MenuSelectionManager.defaultManager().getSelectedPath();
+			state.append("menuPath=").append(path.length);
+			for (javax.swing.MenuElement element : path)
+				state.append(':').append(element.getComponent().getClass().getName());
+			java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			state.append(" active=").append(windowName(focus.getActiveWindow()))
+				.append(" focusOwner=").append(focus.getFocusOwner() == null ? null
+					: focus.getFocusOwner().getClass().getName());
+			if (target instanceof AbstractButton button) {
+				javax.swing.ButtonModel model = button.getModel();
+				state.append(" button={armed=").append(model.isArmed()).append(",pressed=").append(model.isPressed())
+					.append(",rollover=").append(model.isRollover()).append(",showing=").append(button.isShowing())
+					.append('}');
+			}
+			try {
+				if (MouseInfo.getPointerInfo() != null)
+					state.append(" pointer=").append(MouseInfo.getPointerInfo().getLocation());
+			} catch (java.awt.HeadlessException ignored) { }
+			state.append(" windows=[");
+			boolean first = true;
+			for (java.awt.Window window : java.awt.Window.getWindows()) {
+				if (!window.isShowing()) continue;
+				if (!first) state.append(", ");
+				first = false;
+				state.append(windowName(window)).append("{type=").append(window.getType()).append(",bounds=")
+					.append(window.getBounds()).append(",onTop=").append(window.isAlwaysOnTop()).append(",active=")
+					.append(window.isActive()).append('}');
+			}
+			result.set(state.append(']').toString());
+		});
+		return result.get();
+	}
+
+	private static String windowName(java.awt.Window window) {
+		if (window == null) return "null";
+		String name = window.getName();
+		return window.getClass().getName() + (name == null ? "" : "#" + name);
 	}
 
 	/**
