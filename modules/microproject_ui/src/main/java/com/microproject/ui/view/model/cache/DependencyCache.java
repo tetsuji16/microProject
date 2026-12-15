@@ -131,24 +131,4 @@ public class DependencyCache extends CellCache<GraphicDependency, VisibleDepende
 	public Object getBase(Object base) {
 		return ((GraphicDependency)base).getDependency();
 	}
-	
-	
-	
-	/*protected void fireEdgesCreated(Object source, Object[] edges) {
-	    for (Iterator i=visibleElements.iterator();i.hasNext();)
-	        ((VisibleDependencies)i.next()).fireEdgesCreated(source,edges);
-	}
-
-	protected void fireEdgesRemoved(Object source, Object[] edges) {
-	    for (Iterator i=visibleElements.iterator();i.hasNext();)
-	        ((VisibleDependencies)i.next()).fireEdgesRemoved(source,edges);
-	}
-
-	protected void fireEdgesUpdated(Object source, Object[] edges) {
-	    for (Iterator i=visibleElements.iterator();i.hasNext();)
-	        ((VisibleDependencies)i.next()).fireEdgesUpdated(source,edges);
-	}*/
-
-	
-	
 }
