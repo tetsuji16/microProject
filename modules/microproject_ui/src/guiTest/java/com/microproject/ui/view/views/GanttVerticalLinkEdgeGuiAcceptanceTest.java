@@ -190,6 +190,9 @@ class GanttVerticalLinkEdgeGuiAcceptanceTest {
 				int x = end.x + (jitter && step < 10 ? step % 2 : 0);
 				int y = start.y + (end.y - start.y) * step / 10;
 				robot.mouseMove(x, y);
+				// Windows coalesces queued mouse moves while the chart repaints the link preview.
+				// Let each step be delivered before the next, as a slow hand drag would be.
+				robot.waitForIdle();
 			}
 			await(() -> MouseInfo.getPointerInfo().getLocation().equals(end), "Robot missed destination row");
 		} finally {

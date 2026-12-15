@@ -138,6 +138,9 @@ public final class GuiProjectWindow implements AutoCloseable {
 		GuiAcceptanceSupport.await(() -> frame[0].isShowing() && manager[0].getCurrentFrame() != null
 			&& manager[0].getCurrentFrame().getActiveSpreadSheet() != null, "the main window did not show its project");
 		opened.activate();
+		// Pin only while activating the fixture. A pinned primary otherwise covers a normal
+		// secondary project window and receives clicks meant for that window's ribbon.
+		SwingUtilities.invokeAndWait(() -> frame[0].setAlwaysOnTop(false));
 		return opened;
 	}
 

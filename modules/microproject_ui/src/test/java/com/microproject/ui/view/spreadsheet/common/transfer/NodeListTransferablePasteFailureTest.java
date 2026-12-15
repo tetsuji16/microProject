@@ -694,7 +694,7 @@ class NodeListTransferablePasteFailureTest {
 		int targetTaskCount = targetProject.getTasks().size();
 		ArrayList<Node> nodes = new ArrayList<>();
 		nodes.add((Node) sourceProject.getTaskModel().search(sourceTask));
-		List copiedNodes = sourceProject.getTaskModel().copy(nodes, NodeModel.SILENT);
+		List<Node> copiedNodes = sourceProject.getTaskModel().copy(nodes, NodeModel.SILENT);
 
 		NodeModelCache targetCache = NodeModelCacheFactory.getInstance().createFilteredCache(
 			NodeModelCacheFactory.createTaskNodeModelCache(targetProject, targetProject.getTaskModel()),

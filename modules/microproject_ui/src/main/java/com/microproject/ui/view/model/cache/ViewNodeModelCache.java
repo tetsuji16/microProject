@@ -340,7 +340,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return getModel().newNodes(parent, parent.getIndex(node) + 1, count, NodeModel.NORMAL);
 	}
 
-	public void newNode(List nodes) {
+	public void newNode(List<?> nodes) {
 		if (nodes == null || nodes.isEmpty()) {
 			return;
 		}
@@ -372,29 +372,29 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 
 
-	public void deleteNodes(List nodes){
+	public void deleteNodes(List<Node> nodes){
 		if (!isAllowedAction(nodes,false)) return;
 		getModel().remove(nodes,NodeModel.NORMAL);
 	}
-	public void cutNodes(List nodes){
+	public void cutNodes(List<Node> nodes){
 		if (!isAllowedAction(nodes,false)) return;
-		List newNodes=getModel().cut(nodes,NodeModel.NORMAL);
+		List<Node> newNodes=getModel().cut(nodes,NodeModel.NORMAL);
 		nodes.clear();
 		nodes.addAll(newNodes);
 	}
-	public void copyNodes(List nodes){
-		List newNodes=getModel().copy(nodes,NodeModel.NORMAL);
+	public void copyNodes(List<Node> nodes){
+		List<Node> newNodes=getModel().copy(nodes,NodeModel.NORMAL);
 		nodes.clear();
 		nodes.addAll(newNodes);
 	}
-	public boolean pasteNodes(Node parent,List nodes,int position){
+	public boolean pasteNodes(Node parent,List<Node> nodes,int position){
 		if (getModel().getDataFactory() instanceof Project project && project.isReadOnly()) return false;
 		if (!isAllowedAction(parent,true)) return false;
 		getModel().paste(parent,nodes,position,NodeModel.NORMAL);
 		return true;
 	}
 
-	public void addNodes(Node sibling,List nodes){
+	public void addNodes(Node sibling,List<Node> nodes){
 		getModel().addBefore(sibling,nodes,NodeModel.NORMAL);
 	}
 
@@ -404,50 +404,50 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return transformer.isNoneFilter()&&transformer.isNoneSorter()&&transformer.isNoneGrouper();
 	}
 
-	public boolean canMoveNodes(List nodes,int direction){
+	public boolean canMoveNodes(List<GraphicNode> nodes,int direction){
 		if (!isTaskOrderEditable()||nodes==null||nodes.isEmpty()||!isAllowedActionQuietly(nodes,false)) return false;
-		List validNodes=validBaseNodes(nodes);
+		List<Node> validNodes=validBaseNodes(nodes);
 		return !validNodes.isEmpty()&&getModel().canMoveSelectedNodes(validNodes,direction);
 	}
 
-	public boolean moveNodes(List nodes,int direction){
+	public boolean moveNodes(List<GraphicNode> nodes,int direction){
 		if (!canMoveNodes(nodes,direction)||!isAllowedAction(nodes,false)) return false;
 		return getModel().moveSelectedNodes(validBaseNodes(nodes),direction,NodeModel.NORMAL);
 	}
 
-	public boolean canRelocateNodes(List nodes,Node anchor,boolean after){
+	public boolean canRelocateNodes(List<GraphicNode> nodes,Node anchor,boolean after){
 		return resolveRelocationTarget(nodes,anchor,after,false)!=null;
 	}
 
-	public boolean relocateNodes(List nodes,Node anchor,boolean after){
+	public boolean relocateNodes(List<GraphicNode> nodes,Node anchor,boolean after){
 		RelocationTarget target=resolveRelocationTarget(nodes,anchor,after,true);
 		return target!=null&&getModel().relocate(target.nodes,target.parent,target.position,NodeModel.NORMAL);
 	}
 
-	private RelocationTarget resolveRelocationTarget(List nodes,Node anchor,boolean after,boolean showReadOnlyAlert){
+	private RelocationTarget resolveRelocationTarget(List<GraphicNode> nodes,Node anchor,boolean after,boolean showReadOnlyAlert){
 		if (!isTaskOrderEditable()||nodes==null||nodes.isEmpty()||anchor==null||anchor.getParent()==null) return null;
 		if (!(showReadOnlyAlert?isAllowedAction(nodes,false):isAllowedActionQuietly(nodes,false))) return null;
 		Node destination=(Node)anchor.getParent();
 		if (!(showReadOnlyAlert?isAllowedAction(destination,true):isAllowedActionQuietly(destination,true))) return null;
-		List validNodes=validBaseNodes(nodes);
+		List<Node> validNodes=validBaseNodes(nodes);
 		if (validNodes.isEmpty()) return null;
-		ArrayList roots=new ArrayList(validNodes.size());
+		List<Node> roots=new ArrayList<>(validNodes.size());
 		HierarchyUtils.extractParents(validNodes,roots);
-		Node sourceParent=(Node)((Node)roots.get(0)).getParent();
+		Node sourceParent=(Node)roots.get(0).getParent();
 		if (sourceParent==null||getModel().getHierarchy().getLevel(sourceParent)!=getModel().getHierarchy().getLevel(destination))
 			return null;
 		int position=destination.getIndex(anchor)+(after?1:0);
-		for (Object value:roots){
-			Node node=(Node)value;
+		for (Node node:roots){
 			if (node.getParent()==destination&&destination.getIndex(node)<position) position--;
 		}
 		return getModel().canRelocate(validNodes,destination,position)
 			?new RelocationTarget(validNodes,destination,position):null;
 	}
 
-	private List validBaseNodes(List nodes){
-		ArrayList baseNodes=new ArrayList(nodes);
-		convertToBase(baseNodes);
+	/** Returns the caller's graphic nodes as base nodes in the same order, without mutating the caller's list. */
+	private List<Node> validBaseNodes(List<GraphicNode> nodes){
+		List<Node> baseNodes=new ArrayList<>(nodes.size());
+		for (GraphicNode node:nodes) baseNodes.add(node.getNode());
 		return TransformList.getNotVoidFilter().filterList(baseNodes);
 	}
 
@@ -470,10 +470,10 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 
 	private static final class RelocationTarget{
-		private final List nodes;
+		private final List<Node> nodes;
 		private final Node parent;
 		private final int position;
-		private RelocationTarget(List nodes,Node parent,int position){
+		private RelocationTarget(List<Node> nodes,Node parent,int position){
 			this.nodes=nodes;
 			this.parent=parent;
 			this.position=position;
@@ -493,27 +493,19 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		}
 	}
 
-	public void indentNodes(List nodes){
+	public void indentNodes(List<GraphicNode> nodes){
 		if (nodes==null) return;
 		if (!isAllowedAction(nodes,false)) return;
-		List validNodes=TransformList.getNotVoidFilter().filterList(convertToBase(nodes));
+		List<Node> validNodes=validBaseNodes(nodes);
 		if (validNodes.size()>0) getModel().indent(validNodes,1,NodeModel.NORMAL);
 	}
 
-	public void outdentNodes(List nodes){
+	public void outdentNodes(List<GraphicNode> nodes){
 		if (nodes==null) return;
 		if (!isAllowedAction(nodes,false)) return;
-		List validNodes=TransformList.getNotVoidFilter().filterList(convertToBase(nodes));
+		List<Node> validNodes=validBaseNodes(nodes);
 		if (validNodes.size()>0) getModel().indent(validNodes,-1,NodeModel.NORMAL);
 	}
-
-	//returns same list with converted elements
-    private List convertToBase(List gnodes){
-        if (gnodes==null) return null;
-        for (ListIterator i=gnodes.listIterator();i.hasNext();)
-            i.set(((GraphicNode)i.next()).getNode());
-        return gnodes;
-    }
 
 	private int getLastNormalRow(){
         for (int i=visibleNodes.getSize()-1;i>=0;i--){
@@ -662,10 +654,10 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return rootChildren;
 	}
 	/** Advances {@code i} past {@code target} and returns it (the root is returned without advancing), or {@code null}. */
-	private GraphicNode findNode(ListIterator i, Object target) {
+	private GraphicNode findNode(ListIterator<GraphicNode> i, Object target) {
 		if (target==getRoot()) return (GraphicNode)getRoot();
 		while (i.hasNext()){
-			GraphicNode node=(GraphicNode)i.next();
+			GraphicNode node=i.next();
 			if (node==target) return node;
 		}
 		return null;
@@ -675,13 +667,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 			List<GraphicNode> children = rootChildren();
 			return index >= 0 && index < children.size() ? children.get(index) : null;
 		}
-		ListIterator i=getIterator();
+		ListIterator<GraphicNode> i=getIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		if (ref==null) return null;
 		int count=0;
 		while (i.hasNext()){
-			node=(GraphicNode)i.next();
+			node=i.next();
 			if (treeLevel(node)<=treeLevel(ref)) break;
 			else if (treeLevel(node)==treeLevel(ref)+1){
 				if (count==index) return node;
@@ -692,13 +684,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 	public int getChildCount(Object obj) {
 		if (obj == getRoot()) return rootChildren().size();
-		ListIterator i=getIterator();
+		ListIterator<GraphicNode> i=getIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		int count=0;
 		if (ref!=null)
 		while (i.hasNext()){
-			node=(GraphicNode)i.next();
+			node=i.next();
 			if (treeLevel(node)<=treeLevel(ref)) break;
 			else if (treeLevel(node)==treeLevel(ref)+1) count++;
 		}
@@ -706,13 +698,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 	public int getIndexOfChild(Object parent, Object child) {
 		if (parent == getRoot()) return rootChildren().indexOf(child);
-		ListIterator i=getIterator();
+		ListIterator<GraphicNode> i=getIterator();
 		GraphicNode ref=findNode(i,parent);
 		GraphicNode node;
 		if (ref==null) return -1;
 		int count=0;
 		while (i.hasNext()){
-			node=(GraphicNode)i.next();
+			node=i.next();
 			if (treeLevel(node)<=treeLevel(ref)) break;
 			else if (treeLevel(node)==treeLevel(ref)+1){
 				if (node==child) return count;
@@ -725,12 +717,12 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return reference.getRoot();
 	}
 	public boolean isLeaf(Object obj) {
-		ListIterator i=getIterator();
+		ListIterator<GraphicNode> i=getIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		if (ref==null) return true;
 		if (i.hasNext()){
-			node=(GraphicNode)i.next();
+			node=i.next();
 			if (treeLevel(node)>treeLevel(ref)) return false;
 			else return true;
 		}

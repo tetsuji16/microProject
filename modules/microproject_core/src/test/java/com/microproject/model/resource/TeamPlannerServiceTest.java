@@ -451,7 +451,9 @@ class TeamPlannerServiceTest {
 		NormalTask task = task(fixture.project, "Different assignment spans");
 		long hour = WorkCalendar.MILLIS_IN_HOUR;
 		task.setDuration(24L * hour);
-		task.setSchedulingType(schedulingType);
+		// Shape the spans under fixed units: a fixed-duration work edit changes the units and keeps
+		// the span (#2487), so it cannot give the two assignments different spans.
+		task.setSchedulingType(SchedulingType.Kind.FIXED_UNITS);
 		task.setEffortDriven(false);
 		ResourceImpl coworker = fixture.project.getResourcePool().newResourceInstance();
 		AssignmentService assignments = AssignmentService.getInstance();
@@ -459,6 +461,7 @@ class TeamPlannerServiceTest {
 		Assignment peer = assignments.newAssignment(task, coworker, 1D, 0L, this);
 		source.setWork(6L * hour, null);
 		peer.setWork(24L * hour, null);
+		task.setSchedulingType(schedulingType);
 		fixture.project.recalculate();
 		long sourceSpan = source.getRemainingDuration();
 		assertTrue(sourceSpan < peer.getRemainingDuration(), "fixture must have different assignment spans");
