@@ -660,6 +660,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
 			manager.findFrameForProjectFile(savedMpo.toString()) == null && !ProjectFactory.getInstance().hasPendingClose(project)),
 			"the saved project did not finish closing its workspace");
+		// The collaboration session removes its sync files when its close work ends on another thread.
+		com.microproject.ui.testsupport.GuiEnvironmentExtension.awaitClosedProjectFilesReleased();
 		try (java.util.stream.Stream<Path> files = Files.list(savedMpo.getParent())) {
 			assertEquals(List.of(), files.map(file -> file.getFileName().toString())
 				.filter(name -> name.endsWith(".lock") || name.contains("-sync.")).toList(),
