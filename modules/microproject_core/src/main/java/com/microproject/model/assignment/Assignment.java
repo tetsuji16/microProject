@@ -107,6 +107,7 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.schedule.BarClosure;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.schedule.Delayable;
+import com.microproject.schedule.FixedDuration;
 import com.microproject.schedule.Schedule;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleUtil;
@@ -2971,7 +2972,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 					if (SchedulingType.Kind.fromCode(getTaskSchedulingType()) == SchedulingType.Kind.FIXED_UNITS)
 						adjustRemainingDuration(detail.calcRemainingDurationForTotalWork(work), false);
 					else if (SchedulingType.Kind.fromCode(getTaskSchedulingType()) == SchedulingType.Kind.FIXED_DURATION && currentRemainingWork > 0)
-						adjustRemainingWork(((double) remainingWork) / currentRemainingWork, true);
+						// A fixed-duration task keeps its dates: revised work changes the units (#2487).
+						// adjustRemainingWork would scale the duration and the units inversely and keep the work.
+						FixedDuration.getInstance().adjustRemainingWork(Assignment.this, remainingWork, currentRemainingWork, false);
 					else
 						newDetail().adjustRemainingDuration(remainingWork);
 				}

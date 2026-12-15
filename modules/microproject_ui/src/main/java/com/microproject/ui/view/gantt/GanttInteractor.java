@@ -257,8 +257,8 @@ public class GanttInteractor extends GraphInteractor{
     	}
     	getGraph().requestFocusInWindow();
 		if (SwingUtilities.isRightMouseButton(e) || e.isPopupTrigger()) {
-			// A context menu opened on press can receive the release itself.
-			// Leave Split before handing pointer ownership to that menu.
+			// The context menu ends Split mode. Where the menu opens on press, it takes
+			// the release, so the mode cannot wait for mouseReleased.
 			cancelSplitMode();
 			select(e.getX(), e.getY());
 			notifyBarSelection(e);
@@ -365,7 +365,6 @@ public class GanttInteractor extends GraphInteractor{
 
     public void mouseReleased(MouseEvent e) {
 		if (e.isPopupTrigger() || wasPopupTriggeredOnPress()) {
-			cancelSplitMode(); // also handle platforms that identify the popup only on release
 			if (calendarRangeSelecting) {
 				calendarRangeSelecting = false;
 				lastCalendarRangeNode = null;
@@ -1053,13 +1052,16 @@ public class GanttInteractor extends GraphInteractor{
 
 	/**
 	 * Ends Split mode when another component takes the window's permanent
-	 * focus: the task table or another view. Closing a responsive ribbon popup
-	 * can briefly restore permanent focus to the owning document root or the
-	 * activating button before the chart receives it. Neither leaves the document.
+	 * focus: the task table or another view. The chart itself and command
+	 * buttons keep the mode, because the ribbon button that started it can take
+	 * focus back after its action runs. Temporary owners (menus, tooltips) never
+	 * become the permanent focus owner. A collapsed ribbon group that closes after
+	 * its command runs can leave the focus on the window's root pane, which is not
+	 * another view either.
 	 */
 	void splitModeFocusOwnerChanged(Object newOwner) {
 		if (state == SPLIT && newOwner instanceof Component owner && owner != getGraph()
-			&& !(owner instanceof AbstractButton) && owner != SwingUtilities.getRootPane(getGraph()))
+			&& !(owner instanceof AbstractButton) && !(owner instanceof javax.swing.JRootPane))
 			cancelSplitMode();
 	}
 

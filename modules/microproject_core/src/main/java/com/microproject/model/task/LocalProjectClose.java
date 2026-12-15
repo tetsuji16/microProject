@@ -147,6 +147,12 @@ final class LocalProjectClose {
 		}
 	}
 
+	/** Null means this path is free. Observers cannot complete or cancel the publication. */
+	static java.util.concurrent.CompletionStage<Void> pendingFirstNativeWorkspace(String openKey) {
+		var publication = FIRST_NATIVE_WORKSPACES.get(openKey);
+		return publication == null || publication.isDone() ? null : publication.minimalCompletionStage();
+	}
+
 	static void awaitFirstNativeWorkspace(String openKey) {
 		if (openKey == null) return;
 		CompletableFuture<Void> publication = FIRST_NATIVE_WORKSPACES.get(openKey);

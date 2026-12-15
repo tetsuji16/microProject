@@ -176,9 +176,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
-		// Activating a view temporarily clears the active reference inside a single EDT turn.
-		GanttView view = com.microproject.ui.util.SwingUiDispatcher.callAndWait(() -> (GanttView) document.getActiveTopView());
-		GanttInteractor interactor = view.getGantt().getInteractor();
+		// The document re-activates its Gantt view from a queued EDT task after it is shown; read the view
+		// on the EDT once that has run instead of racing the switch from the test thread.
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> document.getActiveTopView() instanceof GanttView),
+			"the shown document did not keep the Gantt view active");
+		GanttView[] activeView = new GanttView[1];
+		GanttInteractor[] activeInteractor = new GanttInteractor[1];
+		SwingUtilities.invokeAndWait(() -> {
+			activeView[0] = (GanttView) document.getActiveTopView();
+			activeInteractor[0] = activeView[0].getGantt().getInteractor();
+		});
+		GanttView view = activeView[0];
+		GanttInteractor interactor = activeInteractor[0];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		projectWindow.toFront();
@@ -261,6 +270,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
 			"the Task Split command did not start Split mode");
+		// #2133: at this window width the Split command sits in a collapsed ribbon group. The group closes
+		// after its command runs, so the first Escape belongs to Split mode.
+		GuiAcceptanceSupport.await(
+			() -> onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+			"the collapsed ribbon group stayed open after its command");
+		assertTrue(onEdtValue(interactor::isSplitMode), "closing the collapsed ribbon group must keep Split mode");
 	}
 
 	private void assertSplitCursor(GanttInteractor interactor, boolean expectedSplit, String when) throws Exception {
@@ -844,8 +859,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(dependencyType, true, false,
 			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
-		fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
-		fixture.project.recalculate();
+		// Gantt views from earlier tests repaint on the EDT while they listen to schedule events, so the
+		// fixture is rescheduled there too.
+		SwingUtilities.invokeAndWait(() -> {
+			fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+			fixture.project.recalculate();
+		});
 		long originalStart = fixture.successor.getStart();
 		long originalEnd = fixture.successor.getEnd();
 		long duration = fixture.successor.getDuration();
@@ -1402,9 +1421,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 				+ " taskIntervals=" + taskIntervals(fixture.predecessor), failure);
 		}
 		List<String> splitTaskIntervals = taskIntervals(fixture.predecessor);
-		long splitGapIncrease = totalSplitMillis(fixture.predecessor.getTaskSplitIntervals())
-			- totalSplitMillis(originalSplits);
-		long expectedSplitFinish = originalEnd + splitGapIncrease;
+		// Issue #2172: the finish moves by the working time of the added gap, so a gap whose shift crosses a
+		// weekend does not leave the finish on a nonworking day.
+		long splitGapIncrease = workingSplitMillis(fixture.predecessor, fixture.predecessor.getTaskSplitIntervals(), originalStart)
+			- workingSplitMillis(fixture.predecessor, originalSplits, originalStart);
+		long expectedSplitFinish = fixture.predecessor.getEffectiveWorkCalendar().add(originalEnd, splitGapIncrease, true);
 		assertEquals(originalStart, fixture.predecessor.getStart(), "splitting must preserve the task start");
 		assertEquals(originalDuration, fixture.predecessor.getDurationMillis(),
 			"splitting must preserve active task duration");
@@ -1984,8 +2005,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		});
 	}
 
-	private long totalSplitMillis(List<com.microproject.model.task.TaskSplitInterval> intervals) {
-		return intervals.stream().mapToLong(interval -> interval.endOffset() - interval.startOffset()).sum();
+	private long workingSplitMillis(NormalTask task, List<com.microproject.model.task.TaskSplitInterval> intervals,
+		long taskStart) {
+		com.microproject.model.calendar.WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		return intervals.stream().mapToLong(interval -> calendar.compare(taskStart + interval.endOffset(),
+			taskStart + interval.startOffset(), false)).sum();
 	}
 
 	private boolean gapStartsAtPixel(Fixture fixture, List<String> intervals, int screenX) throws Exception {

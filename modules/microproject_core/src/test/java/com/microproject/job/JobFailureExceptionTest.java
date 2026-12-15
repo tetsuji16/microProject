@@ -58,6 +58,34 @@ class JobFailureExceptionTest {
 		assertSame(expected, observed.get());
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"success", "failure", "cancel"})
+	void nestedCompositionReleasesChildReservationExactlyOnce(String outcome) throws Exception {
+		JobQueue queue = new JobQueue("nested-completion-test", false);
+		Job child = new Job(queue, "save", "Save", false);
+		Job middle = new Job(queue, "close", "Close", false);
+		Job parent = new Job(queue, "quit", "Quit", false);
+		var held = new java.util.concurrent.atomic.AtomicBoolean();
+		var releases = new java.util.concurrent.atomic.AtomicInteger();
+		child.addCompletionRunnable(() -> { held.set(false); releases.incrementAndGet(); });
+		child.addRunnable(new JobRunnable("acquire") {
+			@Override public Object run() throws Exception {
+				held.set(true);
+				if (outcome.equals("failure")) throw new IOException("simulated save failure");
+				if (outcome.equals("cancel")) getJob().cancel();
+				return null;
+			}
+		});
+		middle.addJob(child);
+		parent.addJob(middle);
+		var finished = new CountDownLatch(1);
+		parent.addCompletionRunnable(finished::countDown);
+		parent.execute();
+		assertTrue(finished.await(5, TimeUnit.SECONDS));
+		assertFalse(held.get(), "the file may be saved again after a rejected Quit");
+		org.junit.jupiter.api.Assertions.assertEquals(1, releases.get());
+	}
+
 	private static boolean awaitHandler(CountDownLatch handled) {
 		try {
 			return handled.await(5, TimeUnit.SECONDS);
