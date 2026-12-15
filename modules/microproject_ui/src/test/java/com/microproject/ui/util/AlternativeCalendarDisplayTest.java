@@ -143,4 +143,62 @@ class AlternativeCalendarDisplayTest {
 			assertEquals(expectedMonth, AlternativeCalendarDisplay.companionMonth(YearMonth.from(isoDate), locale));
 		}
 	}
+
+	@Test
+	void explicitDisplayChoiceOverridesSystemAndNeverConvertsTheInputOrUsesTheHostTimeZone() throws Exception {
+		var previous = CalendarDisplayPreference.current();
+		var formatLocale = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			var locale = Locale.forLanguageTag("en-US-u-ca-japanese");
+			Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
+			assertEquals("", AlternativeCalendarDisplay.companionDate(LocalDate.of(2019, 5, 1), locale));
+			CalendarDisplayPreference.select(CalendarDisplayPreference.JAPANESE);
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(LocalDate.of(2019, 4, 30), Locale.JAPAN).contains("平成"));
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(LocalDate.of(2019, 5, 1), Locale.JAPAN).contains("令和"));
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(LocalDate.of(1800, 1, 1), Locale.JAPAN).contains("範囲外"));
+			CalendarDisplayPreference.select(CalendarDisplayPreference.UMM_AL_QURA);
+			assertEquals("1", AlternativeCalendarDisplay.companionDay(LocalDate.of(2024, 3, 11), locale));
+			assertTrue(AlternativeCalendarDisplay.calendarLegend(Locale.US).contains("display preferences"));
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(LocalDate.of(2200, 5, 1), Locale.US).contains("outside"));
+			var millis = java.time.Instant.parse("2024-03-11T00:00:00Z").toEpochMilli();
+			assertEquals("11 (1)", com.microproject.ui.view.timescale.TimeScaleComponent.formatCalendarLabel(
+				"11", millis, millis + 86_400_000L, false));
+			javax.swing.SwingUtilities.invokeAndWait(() -> {
+				var table = new javax.swing.JTable(1, 1);
+				var date = new java.util.Date(millis);
+				table.setValueAt(date, 0, 0);
+				var renderer = new com.microproject.ui.view.spreadsheet.renderer.DateRenderer();
+				var cell = (javax.swing.JLabel)renderer.getTableCellRendererComponent(table, date, false, false, 0, 0);
+				String primary = com.microproject.options.EditOption.getInstance().getDateFormat().format(date);
+				assertEquals(primary + " (" + AlternativeCalendarDisplay.companionDate(LocalDate.of(2024, 3, 11), Locale.US) + ")", cell.getText());
+				assertTrue(cell.getToolTipText().contains("1445"));
+				assertEquals(millis, ((java.util.Date)table.getValueAt(0, 0)).getTime());
+				renderer.getTableCellRendererComponent(table, null, false, false, 0, 0);
+				assertNull(cell.getToolTipText(), "a blank cell must not inherit another date");
+			});
+			CalendarDisplayPreference.select(CalendarDisplayPreference.SYSTEM);
+			assertEquals("", AlternativeCalendarDisplay.companionDate(LocalDate.of(2024, 3, 11),
+				Locale.forLanguageTag("en-u-ca-hebrew")));
+		} finally {
+			CalendarDisplayPreference.select(previous);
+			Locale.setDefault(Locale.Category.FORMAT, formatLocale);
+		}
+	}
+
+	@Test
+	void calendarModeRoundTripsAsAUserPreferenceAndBadValuesUseSystem() throws Exception {
+		var previous = CalendarDisplayPreference.current();
+		var store = java.util.prefs.Preferences.userNodeForPackage(CalendarDisplayPreference.class);
+		var scratch = store.node("test-" + java.util.UUID.randomUUID());
+		try {
+			CalendarDisplayPreference.select(CalendarDisplayPreference.MINGUO);
+			assertEquals(CalendarDisplayPreference.MINGUO, CalendarDisplayPreference.read(store));
+			scratch.put("secondaryCalendar", "unknown-calendar");
+			assertEquals(CalendarDisplayPreference.SYSTEM, CalendarDisplayPreference.read(scratch));
+		} finally {
+			scratch.removeNode();
+			CalendarDisplayPreference.select(previous);
+		}
+	}
 }

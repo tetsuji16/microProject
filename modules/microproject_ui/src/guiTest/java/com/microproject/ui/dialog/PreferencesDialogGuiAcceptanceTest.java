@@ -46,6 +46,7 @@ import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.shell.AutoSaveControl;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.CalendarDisplayPreference;
 
 /** Visible coverage for the user preference controls added to the desktop dialog. */
 class PreferencesDialogGuiAcceptanceTest {
@@ -672,6 +673,83 @@ class PreferencesDialogGuiAcceptanceTest {
 	void invalidCustomCurrencyCodeIsRejectedAndTheDialogRecovers() throws Exception {
 		assertRejectedThenAccepted("preferencesCurrencyCodeCustom", "preferencesCurrencyCode", "NOT-A-CURRENCY", "JPY");
 		assertEquals("JPY", testPreferences.getCurrencyCode());
+	}
+
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.EnumSource(value = CalendarDisplayPreference.class, names = {"JAPANESE", "CHINESE_LUNISOLAR"})
+	void secondaryCalendarCanBeSelectedWithoutChangingTheOpenedMpo(CalendarDisplayPreference preferred, @org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		prepareFormats();
+		var previous = CalendarDisplayPreference.current();
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var seed = com.microproject.model.task.Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("calendar-probe", undo), undo);
+		seed.initialize(false, false);
+		seed.setName("Calendar probe");
+		seed.setStart(java.time.Instant.parse("2024-03-11T08:00:00Z").toEpochMilli());
+		seed.createScriptedTask().setName("Monday after DST");
+		seed.recalculate();
+		Path fixture = directory.resolve("calendar-probe.mpo");
+		var exporter = new com.microproject.exchange.MpoFileImporter();
+		exporter.setProject(seed);
+		exporter.setFileName(fixture.toString());
+		exporter.exportFile();
+		byte[] bytes = Files.readAllBytes(fixture);
+		var importer = new com.microproject.exchange.MpoFileImporter();
+		importer.setFileName(fixture.toString());
+		importer.importFile();
+		var project = importer.getProject();
+		var before = project.getTaskList().stream().map(t -> java.util.List.of(t.getUniqueId(), t.getStart(), t.getEnd())).toList();
+		assertTrue(!before.isEmpty());
+		boolean dirty = project.needsSaving();
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		try {
+			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
+			for (boolean apply : new boolean[] {false, true}) {
+				PreferencesDialogBox dialog = openCalendarDisplayPage();
+				JComboBox<?> combo = findNamedComponent(dialog, JComboBox.class, "preferencesSecondaryCalendar");
+				assertEquals(UsabilityStrings.text("preferences.secondaryCalendar.GREGORIAN"), selectedItem(combo).toString());
+				SwingUtilities.invokeAndWait(() -> combo.scrollRectToVisible(new Rectangle(0,0,combo.getWidth(),combo.getHeight())));
+				openPopup(robot, combo);
+				robot.keyPress(KeyEvent.VK_HOME); robot.keyRelease(KeyEvent.VK_HOME);
+				for (int step = 0; step < preferred.ordinal(); step++) {
+					robot.keyPress(KeyEvent.VK_DOWN); robot.keyRelease(KeyEvent.VK_DOWN);
+				}
+				robot.keyPress(KeyEvent.VK_ENTER); robot.keyRelease(KeyEvent.VK_ENTER);
+				GuiAcceptanceSupport.await(() -> UsabilityStrings.text("preferences.secondaryCalendar." + preferred.name()).equals(selectedItem(combo).toString()),
+					"the physical selection did not reach the requested calendar");
+				click(robot, findButton(dialog, UsabilityStrings.text(apply ? "preferences.apply" : "preferences.cancel")));
+				GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences did not close");
+				assertEquals(apply ? preferred : CalendarDisplayPreference.GREGORIAN, CalendarDisplayPreference.current());
+			}
+			PreferencesDialogBox reopenedDialog = openCalendarDisplayPage();
+			assertEquals(UsabilityStrings.text("preferences.secondaryCalendar." + preferred.name()),
+				selectedItem(findNamedComponent(reopenedDialog, JComboBox.class, "preferencesSecondaryCalendar")).toString());
+			click(robot, findButton(reopenedDialog, UsabilityStrings.text("preferences.cancel")));
+			assertEquals(before, project.getTaskList().stream().map(t -> java.util.List.of(t.getUniqueId(), t.getStart(), t.getEnd())).toList());
+			assertEquals(dirty, project.needsSaving());
+			Path copy = directory.resolve("calendar-copy.mpo");
+			var saveAs = new com.microproject.exchange.MpoFileImporter();
+			saveAs.setProject(project);
+			saveAs.setFileName(copy.toString());
+			saveAs.exportFile();
+			var reopener = new com.microproject.exchange.MpoFileImporter();
+			reopener.setFileName(copy.toString());
+			reopener.importFile();
+			var reopened = reopener.getProject();
+			assertEquals(before, reopened.getTaskList().stream().map(t -> java.util.List.of(t.getUniqueId(), t.getStart(), t.getEnd())).toList());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, Files.readAllBytes(fixture));
+		} finally {
+			CalendarDisplayPreference.select(previous);
+		}
+	}
+
+	private PreferencesDialogBox openCalendarDisplayPage() throws Exception {
+		SwingUtilities.invokeLater(() -> PreferencesDialogBox.showDialog(null, testPreferences, null, null,
+			PreferencesDialogBox.CATEGORY_DISPLAY));
+		GuiAcceptanceSupport.await(() -> findDialog() != null && findDialog().isActive(), "Display preferences did not become active");
+		return findDialog();
 	}
 
 	private void prepareFormats() {
