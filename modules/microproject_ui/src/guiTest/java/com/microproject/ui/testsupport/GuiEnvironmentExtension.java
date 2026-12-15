@@ -215,8 +215,10 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	 * A project closed by the test can still finish its collaboration close work, or a last
 	 * metadata poll, on another thread. On Windows a file it holds keeps the test's temporary
 	 * folder from being deleted, so wait for that work before JUnit removes the folder.
+	 * A fixture that deletes its own saved-project folder calls this first, because its
+	 * {@code @AfterEach} or {@code close()} runs before this extension's {@code afterEach}.
 	 */
-	private static void awaitClosedProjectFilesReleased() throws InterruptedException {
+	public static void awaitClosedProjectFilesReleased() throws InterruptedException {
 		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(COLLABORATION_CLOSE_WAIT_MILLIS);
 		java.util.List<String> pending;
 		while (!(pending = heldSidecarsNotYetReported()).isEmpty() && System.nanoTime() < deadline)
