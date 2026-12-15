@@ -41,6 +41,10 @@ import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheet;
+import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheetModel;
+import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
@@ -98,7 +102,9 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 		}
 				
 		
-		if (value!=null){
+		if (isZeroUsageWork(table, value, row, column)) {
+			component.setText("");
+		} else if (value!=null){
 			String projectText = compact ? null : projectDurationText(table, row, column, value);
 			if (projectText != null) component.setText(projectText);
 			else if (compact) component.setText(FieldConverter.toString(value, value.getClass(), FieldConverter.COMPACT_CONVERTER_CONTEXT));
@@ -120,6 +126,22 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 
 	
 	
+	// Usage shows exact zero Work as empty; leave the numeric model, editors, other sheets and detail fields alone.
+	private static boolean isZeroUsageWork(JTable table, Object value, int row, int column) {
+		if (!(value instanceof Duration duration) || Duration.millis(duration.getEncodedMillis()) != 0) return false;
+		Field field;
+		if (table instanceof TimeSpreadSheet && table.getModel() instanceof TimeSpreadSheetModel grid) {
+			field = grid.getFieldInRow(table.convertRowIndexToModel(row));
+		} else if (table instanceof SpreadSheet sheet && table.getModel() instanceof SpreadSheetModel model
+				&& (SpreadSheetCategories.taskAssignmentSpreadsheetCategory.equals(sheet.getSpreadSheetCategory())
+				|| SpreadSheetCategories.resourceAssignmentSpreadsheetCategory.equals(sheet.getSpreadSheetCategory()))) {
+			field = model.getFieldInViewColumn(column);
+		} else {
+			return false;
+		}
+		return field != null && "Field.work".equals(field.getId());
+	}
+
 	/** Diagnostic underline currently set for the last rendered cell. */
 	public Diagnostic getDiagnostic() {
 		return diagnostic;
