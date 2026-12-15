@@ -339,13 +339,17 @@ public final class WindowAcceptanceAssertions {
 		String fieldName = nativeHitSpotField(accessibleName);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
 		NativeHitSpot spot = nativeHitSpot(frame, button, fieldName);
+		NativeHitSpot initial = spot;
+		long started = System.nanoTime();
 		while (spot.available() && !spot.matches() && System.nanoTime() < deadline) {
 			robot.waitForIdle();
 			SwingUtilities.invokeAndWait(() -> { });
 			Thread.sleep(25);
 			spot = nativeHitSpot(frame, button, fieldName);
 		}
-		System.out.println("[GUI_NATIVE_HIT_SPOT] test=" + currentTestCaller() + " button=" + accessibleName + " " + spot);
+		System.out.println("[GUI_NATIVE_HIT_SPOT] test=" + currentTestCaller() + " button=" + accessibleName + " " + spot
+			+ " initial={" + initial + "} waitedMillis="
+			+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
 		if (spot.available() && !spot.matches())
 			throw new AssertionError("FlatLaf did not update the native title-bar hit area for " + accessibleName
 				+ " within 5 s, so Windows would test the click against an old layout; " + spot);
