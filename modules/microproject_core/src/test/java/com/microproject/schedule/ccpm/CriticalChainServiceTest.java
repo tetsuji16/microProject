@@ -511,7 +511,10 @@ class CriticalChainServiceTest {
 		assertEquals(1000, analysis.criticalTaskIds().size());
 		assertTrue(analysis.resourcePredecessors().values().stream().mapToInt(List::size).sum() <= 1000,
 			"resource constraint edges must remain linear for fully overlapping assignments");
-		assertTrue(elapsedMillis < 10_000L, "large shared-resource preview took " + elapsedMillis + " ms");
+		// The edge count above is what proves the expiry scan stays linear. Leveling the 1000 tasks takes most of the time
+		// (about 2.5 s on a 4-core Linux machine) and ran past 10 s on a busy hosted macOS runner (#2538), so this limit only
+		// catches a runaway preview.
+		assertTrue(elapsedMillis < 30_000L, "large shared-resource preview took " + elapsedMillis + " ms");
 	}
 
 	@Test
