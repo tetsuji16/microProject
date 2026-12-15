@@ -841,7 +841,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			if (!(candidate instanceof JList<?> list) || !list.isShowing()) return false;
 			for (int i = 0; i < list.getModel().getSize(); i++) {
 				Object value = list.getModel().getElementAt(i);
-				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) {
+				if (value instanceof RecentProjectStore.Entry entry && sameRecentFile(entry.path(), path)) {
 					selected.set(list);
 					return true;
 				}
@@ -862,13 +862,23 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		return null;
 	}
 
+	/** Windows temp paths can use 8.3 short names (RUNNER~1) while an opened project records its long real path. */
+	private static boolean sameRecentFile(Path recorded, Path expected) {
+		if (recorded.equals(expected.toAbsolutePath())) return true;
+		try {
+			return Files.exists(recorded) && Files.exists(expected) && recorded.toRealPath().equals(expected.toRealPath());
+		} catch (java.io.IOException unavailable) {
+			return false;
+		}
+	}
+
 	private static void clickRecentRow(Robot robot, JList<?> list, Path path) throws Exception {
 		java.awt.Point[] point = new java.awt.Point[1];
 		SwingUtilities.invokeAndWait(() -> {
 			int index = -1;
 			for (int candidate = 0; candidate < list.getModel().getSize(); candidate++) {
 				Object value = list.getModel().getElementAt(candidate);
-				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) {
+				if (value instanceof RecentProjectStore.Entry entry && sameRecentFile(entry.path(), path)) {
 					index = candidate;
 					break;
 				}
