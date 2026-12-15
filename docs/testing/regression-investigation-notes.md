@@ -122,6 +122,12 @@ $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot'; $env:
 | A green PR smoke run did not cover a release-only environment prerequisite. | [Release run 46862915039](https://github.com/tetsuji16/microProject/actions/runs/46862915039) reached the unexplained Japanese IME skip after the 47-minute functional GUI leg. The same skipped test was reproducible in about two minutes with the [focused job](https://github.com/tetsuji16/microProject/actions/runs/46924238919/job/143614310184). Issue [#1781](https://github.com/tetsuji16/microProject/issues/1781) tracks obtaining a physical IME pass on the hosted desktop. |
 | Unix packages previously delayed the Windows build and GUI start. | [Successful release run 46561993965](https://github.com/tetsuji16/microProject/actions/runs/46561993965) took 71m16s. Windows started about five minutes after Linux and macOS. Separately, the failed run's functional JUnit files recorded 2,532 seconds across 389 tests. The 12-minute responsiveness soak accounted for 730 seconds. Independent runners can overlap these jobs while publication still requires all evidence for the same candidate. |
 
+MPXJ's CPM scheduler is a useful comparison for simple forward scheduling.
+Use Microsoft Project documentation and independent fixture expectations as
+the contract. The MPXJ implementation documents limits for finish-date
+scheduling, split and recurring tasks, constrained summary tasks, and resource
+leveling. [MPXJ CPM scheduler documentation](https://www.mpxj.org/howto-use-cpm/)
+
 ## Stable 0.1.0 release audit (2026-12-15)
 
 | Finding | Evidence and response |
@@ -132,9 +138,3 @@ $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot'; $env:
 | A unit test that edits a view cache off the EDT can race the cache's own refresh. | `ReferenceNodeModelCache` refreshes inline on the EDT and through `invokeLater` elsewhere. `NodeModelCacheNodeListContractTest` edited from the test thread and then closed the cache while a refresh could run. Drive such tests on the EDT ([#2521](https://github.com/tetsuji16/microProject/issues/2521)). The NPE was seen once in CI and was not reproduced locally. |
 | The gate's own error did not say which test failed or what it printed. | PowerShell shortens the thrown message, and test output lived only in the JUnit XML inside artifacts. The gate now writes failed cases and their tagged output to the job log ([#2515](https://github.com/tetsuji16/microProject/issues/2515)), and the IME setup writes its log there when it fails ([#2523](https://github.com/tetsuji16/microProject/issues/2523)). Read the job log first; artifacts may not be downloadable. |
 | The Japanese IME setup can stall on a hosted runner. | One Windows attempt in run 49534540994 timed out after 15 minutes before any test ran; rerunning the failed job passed. Rerun the failed job once before changing code, and read the IME log in the job output. |
-
-MPXJ's CPM scheduler is a useful comparison for simple forward scheduling.
-Use Microsoft Project documentation and independent fixture expectations as
-the contract. The MPXJ implementation documents limits for finish-date
-scheduling, split and recurring tasks, constrained summary tasks, and resource
-leveling. [MPXJ CPM scheduler documentation](https://www.mpxj.org/howto-use-cpm/)
