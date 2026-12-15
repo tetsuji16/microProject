@@ -862,11 +862,21 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		return null;
 	}
 
-	/** Windows temp paths can use 8.3 short names (RUNNER~1) while an opened project records its long real path. */
+	/**
+	 * Windows temp paths can use 8.3 short names (RUNNER~1) while an opened project records its long real path.
+	 * Resolve only the parent directory: following the row's own file would let a retargeted alias match the
+	 * row of the document it now points to.
+	 */
 	private static boolean sameRecentFile(Path recorded, Path expected) {
 		if (recorded.equals(expected.toAbsolutePath())) return true;
+		Path recordedName = recorded.getFileName();
+		Path expectedName = expected.toAbsolutePath().getFileName();
+		Path recordedParent = recorded.toAbsolutePath().getParent();
+		Path expectedParent = expected.toAbsolutePath().getParent();
+		if (recordedName == null || expectedName == null || recordedParent == null || expectedParent == null) return false;
+		if (!recordedName.toString().equalsIgnoreCase(expectedName.toString())) return false;
 		try {
-			return Files.exists(recorded) && Files.exists(expected) && recorded.toRealPath().equals(expected.toRealPath());
+			return recordedParent.toRealPath().equals(expectedParent.toRealPath());
 		} catch (java.io.IOException unavailable) {
 			return false;
 		}
