@@ -325,8 +325,48 @@ public final class WindowAcceptanceAssertions {
 		AbstractButton button = findFlatLafTitleButton(frame, accessibleName);
 		awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
 		logNativeInputState("before " + accessibleName, button);
-		clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
-		logNativeInputState("after " + accessibleName, button);
+		List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+		long started = System.nanoTime();
+		java.awt.event.AWTEventListener recorder = event -> {
+			Object source = event.getSource();
+			Component component = source instanceof Component c ? c : null;
+			if (component == null || SwingUtilities.getWindowAncestor(component) != frame && component != frame) return;
+			if (events.size() >= 40) return;
+			StringBuilder line = new StringBuilder("+")
+				.append(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).append("ms ");
+			if (event instanceof java.awt.event.MouseEvent mouse) {
+				line.append(java.awt.event.MouseEvent.class.getSimpleName()).append(':').append(mouseEventName(mouse.getID()))
+					.append('@').append(component.getClass().getSimpleName()).append(component == button ? "(target)" : "")
+					.append(' ').append(mouse.getX()).append(',').append(mouse.getY());
+				if (mouse.isConsumed()) line.append(" consumed");
+			} else if (event instanceof java.awt.event.WindowEvent window) {
+				line.append("WindowEvent:").append(window.getID());
+			} else {
+				line.append(event.getClass().getSimpleName()).append(':').append(event.getID());
+			}
+			events.add(line.toString());
+		};
+		long mask = java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.WINDOW_EVENT_MASK;
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(recorder, mask);
+		try {
+			clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		} finally {
+			// clickComponent waits for the EDT after the release, so the events it caused are already recorded.
+			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(recorder);
+		}
+		logNativeInputState("after " + accessibleName + " events=" + (events.isEmpty() ? "none" : String.join(" | ", events)),
+			button);
+	}
+
+	private static String mouseEventName(int id) {
+		return switch (id) {
+			case java.awt.event.MouseEvent.MOUSE_PRESSED -> "pressed";
+			case java.awt.event.MouseEvent.MOUSE_RELEASED -> "released";
+			case java.awt.event.MouseEvent.MOUSE_CLICKED -> "clicked";
+			case java.awt.event.MouseEvent.MOUSE_ENTERED -> "entered";
+			case java.awt.event.MouseEvent.MOUSE_EXITED -> "exited";
+			default -> String.valueOf(id);
+		};
 	}
 
 	/**
