@@ -33,6 +33,7 @@ final class ResourceInformationTextDrafts {
 		}
 	}
 	private final LinkedHashMap<String,Pending> edits=new LinkedHashMap<>();
+	static Set<String> fieldIds() { return TEXT; }
 	boolean supports(Field field,Object target) { return target instanceof Resource r && poolOf(r) != null && TEXT.contains(field.getId()); }
 	boolean changed() { return !edits.isEmpty(); }
 	void clear() { edits.clear(); }
@@ -58,12 +59,27 @@ final class ResourceInformationTextDrafts {
 			ComponentFactory.restoreDraftText(component,pending.next);
 		}
 	}
+	private static final String NAME="Field.name";
+	private static final String INITIALS="Field.initials";
+	/** The name setter fills blank initials without an edit of its own. Fill them first as an edit of
+	 *  this session, so one Undo restores the blank initials and the name, in that order (#2492). */
+	private static boolean fillBlankInitials(Resource owner,com.microproject.node.model.NodeModel outline,
+			com.microproject.node.Node node,Object source,FieldContext context,String name) throws FieldParseException {
+		String current=owner.getInitials();
+		if ((current!=null && !current.isEmpty()) || name==null || name.isEmpty()) return true;
+		Field initials=com.microproject.configuration.Configuration.getFieldFromId(INITIALS);
+		if (initials==null) return false;
+		String filled=name.substring(0,1);
+		outline.setFieldValue(initials,node,source,filled,context,com.microproject.node.model.NodeModel.NORMAL);
+		return Objects.equals(owner.getInitials(),filled);
+	}
 	boolean accept(Resource owner, Object source, java.util.function.BooleanSupplier stillAdmitted) {
 		if (edits.isEmpty()) return true;
 		var pool=poolOf(owner);
 		if (pool==null || pool.getUndoController()==null) return false;
 		var history=pool.getUndoController();
-		var batch=List.copyOf(edits.values());
+		// Name last: a name typed over blank initials fills them, so staged initials go first (#2492).
+		var batch=edits.values().stream().sorted(java.util.Comparator.comparing(p -> NAME.equals(p.field.getId()))).toList();
 		Object token=new Object();
 		var session=history.beginSession(token);
 		UndoController.enterDialogEditScope(token);
@@ -76,6 +92,8 @@ final class ResourceInformationTextDrafts {
 				try {
 					for (var pending:batch) {
 						if (!stillAdmitted.getAsBoolean() || !pending.current(owner)) return false;
+						if (NAME.equals(pending.field.getId()) && !edits.containsKey(INITIALS)
+								&& !fillBlankInitials(owner,outline,node,source,pending.context,pending.next)) return false;
 						// The same pool-owned node-model operation used by the resource sheet. It owns
 						// revision, notifications, Undo and all projects sharing this pool.
 						outline.setFieldValue(pending.field,node,source,pending.next,pending.context,
