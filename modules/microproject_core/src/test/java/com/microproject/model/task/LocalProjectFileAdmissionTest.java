@@ -184,6 +184,35 @@ class LocalProjectFileAdmissionTest {
 		}
 	}
 
+	@Test
+	void repeatedProjectionOfOneOwnerLeavesBothSaveAdmissionPathsUsable() throws Exception {
+		Path target = Files.writeString(folder.resolve("linked.mpo"), "original");
+		var factory = ProjectFactory.createInstance();
+		var owner = project("linked");
+		owner.setFileName(target.toString());
+		var other = project("separate document");
+		other.setUniqueId(owner.getUniqueId()); // a document ID is not its live write owner
+		factory.addProject(owner, false, false);
+		factory.addProject(owner, false, false);
+		var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+		try {
+			worker.submit(() -> {
+				assertNull(factory.findOtherOpenDocumentAt(owner, target.toString()));
+				var own = factory.tryReserveSaveTargets(List.of(new LocalProjectFileAdmission.SaveTarget(owner, target.toString())));
+				assertTrue(own.acquired());
+				own.lease().close();
+				org.junit.jupiter.api.Assertions.assertSame(owner, factory.findOtherOpenDocumentAt(other, target.toString()));
+				var denied = factory.tryReserveSaveTargets(List.of(new LocalProjectFileAdmission.SaveTarget(other, target.toString())));
+				assertFalse(denied.acquired());
+				org.junit.jupiter.api.Assertions.assertSame(owner, denied.blockingOwner());
+			}).get(5, TimeUnit.SECONDS);
+		} finally {
+			// Release a failing old implementation from its snapshot retry loop as well.
+			com.microproject.transaction.ProjectMutationState.coordinated(() -> { factory.portfolio = new Portfolio(factory); });
+			worker.shutdownNow();
+		}
+	}
+
 	private static void await(CountDownLatch latch) {
 		try {
 			latch.await();

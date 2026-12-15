@@ -249,7 +249,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
 	private final DocumentGeneration documentGeneration = new DocumentGeneration();
-	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::startQueuedProjectOpen);
+	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::prepareQueuedProjectOpen);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -5183,9 +5183,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return desktopProjectOpens.hasReceivedPaths();
 	}
 
-	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair, Runnable completed) {
+	private DesktopProjectOpenQueue.OpenPlan prepareQueuedProjectOpen(String fileName, boolean offerLegacyRepair) {
+		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(fileName);
+		return new DesktopProjectOpenQueue.OpenPlan(
+			() -> FileHelper.isMpoFile(fileName) ? projectFactory.pendingFirstCloseWorkspace(identity) : null,
+			completed -> startQueuedProjectOpen(fileName, offerLegacyRepair, identity, completed));
+	}
+
+	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair,
+			OpenProjectFileIdentity requestedIdentity, Runnable completed) {
 		if (cleanedUp) return false;
-		OpenProjectFileIdentity requestedIdentity = OpenProjectFileIdentity.capture(fileName);
 		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
 		if (existing != null) {
 			setCurrentFrame(existing);
