@@ -178,10 +178,48 @@ public final class GuiProjectWindow implements AutoCloseable {
 		Rectangle[] bounds = new Rectangle[1];
 		SwingUtilities.invokeAndWait(() -> bounds[0] = window.isShowing()
 			? new Rectangle(window.getLocationOnScreen(), window.getSize()) : null);
-		robot.mouseMove(bounds[0].x + Math.min(40, bounds[0].width / 2), bounds[0].y + 12);
+		java.awt.Point target = new java.awt.Point(bounds[0].x + Math.min(40, bounds[0].width / 2), bounds[0].y + 12);
+		if (coveredByAnotherWindow(target)) {
+			// A second project's window can cascade over this title-bar point; the click
+			// would then land on that window and leave this one behind it.
+			SwingUtilities.invokeAndWait(window::toFront);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> !coveredByAnotherWindowUnchecked(target),
+				"another window still covers " + target + " after bringing this project window to the front");
+		}
+		robot.mouseMove(target.x, target.y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+	}
+
+	private boolean coveredByAnotherWindowUnchecked(java.awt.Point point) {
+		try {
+			return coveredByAnotherWindow(point);
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(interrupted);
+		} catch (Exception failure) {
+			throw new IllegalStateException(failure);
+		}
+	}
+
+	/** Whether a showing window above this one in z-order contains the screen point. */
+	private boolean coveredByAnotherWindow(java.awt.Point point) throws Exception {
+		boolean[] covered = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> {
+			if (window.isActive()) return;
+			for (Window candidate : Window.getWindows()) {
+				if (candidate == window || !candidate.isShowing() || !(candidate instanceof Frame || candidate instanceof Dialog))
+					continue;
+				if (new Rectangle(candidate.getLocationOnScreen(), candidate.getSize()).contains(point)
+						&& (candidate.isActive() || candidate.isFocused())) {
+					covered[0] = true;
+					return;
+				}
+			}
+		});
+		return covered[0];
 	}
 
 	@Override
