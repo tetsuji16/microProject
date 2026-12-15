@@ -151,6 +151,9 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	public void beforeEach(ExtensionContext context) throws Exception {
 		GuiDesktopSessionCoordinator.failIfEnvironmentContended();
 		cleanupDesktop("GUI fixture pre-test cleanup");
+		// The application installs this dispatcher once at startup. Some fixtures put the default back when
+		// they close, so install it for every test: UI callbacks then run on the EDT as in the product.
+		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.ui.util.SwingUiDispatcher());
 		DesktopSession session = context.getParent().map(parent -> parent.getStore(SESSION_NAMESPACE)
 			.get(SESSION_LEASE, DesktopSession.class)).orElse(null);
 		if (session != null && session.monitor() != null) {
