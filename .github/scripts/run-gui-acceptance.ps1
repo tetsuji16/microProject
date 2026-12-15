@@ -27,6 +27,22 @@ if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
   Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "`n- Observed primary display bounds: `$($primaryDisplay.Width)x$($primaryDisplay.Height)`` (unchanged).`n`n| Gate leg | Tests | Failures | Errors | Skips |`n|---|---:|---:|---:|---:|"
 }
 
+function Write-JapaneseImeSetupLog([string]$imeLog) {
+  # The setup runs in a hidden Windows PowerShell process, so its progress reaches only its log file.
+  # Copy that log into the job log so a stalled or failed step can be read without the artifacts.
+  try {
+    Write-Host '::group::Japanese IME setup log'
+    if (Test-Path -LiteralPath $imeLog -PathType Leaf) {
+      Get-Content -LiteralPath $imeLog -Tail 200 | ForEach-Object { Write-Host $_ }
+    } else {
+      Write-Host "No IME setup log was written at $imeLog."
+    }
+    Write-Host '::endgroup::'
+  } catch {
+    Write-Warning "Could not show the IME setup log: $_"
+  }
+}
+
 function Initialize-JapaneseIme {
   if (-not $script:isGitHubActions) { return }
   if ($script:imeInitialized) { return }
@@ -48,11 +64,13 @@ function Initialize-JapaneseIme {
   $imeProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $argumentLine -WorkingDirectory $PWD.Path -PassThru -WindowStyle Hidden
   if (-not $imeProcess.WaitForExit(900000)) {
     Stop-Process -Id $imeProcess.Id -Force -ErrorAction SilentlyContinue
+    Write-JapaneseImeSetupLog $imeLog
     throw 'Japanese IME setup exceeded its 15-minute timeout.'
   }
   $imeExitCode = $imeProcess.ExitCode
 
   if ($imeProcess.ExitCode -ne 0) {
+    Write-JapaneseImeSetupLog $imeLog
     throw "Japanese IME setup failed with exit code $imeExitCode. See $imeLog."
   }
 
@@ -68,6 +86,7 @@ function Initialize-JapaneseIme {
   }
   if ($null -eq $imeStatus -or -not $imeStatus.Success) {
     $errorMessage = if ($imeStatus) { $imeStatus.ErrorMessage } else { 'Status file is missing or invalid.' }
+    Write-JapaneseImeSetupLog $imeLog
     throw "Japanese IME setup did not verify the input profile. $errorMessage See $imeLog."
   }
 
