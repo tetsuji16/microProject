@@ -4057,6 +4057,41 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void fixedDurationAssignmentWorkEditSurvivesMpoReload() throws Exception {
+		// Issue #2487: revised work on a fixed-duration assignment without actuals changes its units,
+		// keeps the task dates, and stays after MPO save and reload.
+		Project project = projectForRoundTrip();
+		long hour = 60L * 60L * 1000L;
+		NormalTask task = (NormalTask) firstTask(project);
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.FIXED_DURATION.code());
+		task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		Resource resource = project.getResourcePool().newResourceInstance();
+		resource.setName("Dev");
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		project.recalculate();
+		assertEquals(8L * hour, assignment.getWork(null));
+		long start = task.getStart();
+		long end = task.getEnd();
+
+		assignment.setWork(3L * hour, null);
+		project.recalculate();
+		assertEquals(3L * hour, assignment.getWork(null), "the edit must change the assignment work");
+		assertEquals(start, task.getStart());
+		assertEquals(end, task.getEnd());
+		assignPositiveUniqueIds(project);
+		long taskId = task.getUniqueId();
+
+		Project reopened = loadFromBytes(saveProjectBytes(project));
+		reopened.recalculate();
+		NormalTask restored = (NormalTask) reopened.findByUniqueId(taskId);
+		assertNotNull(restored);
+		Assignment restoredAssignment = (Assignment) restored.getAssignments().iterator().next();
+		assertEquals(3L * hour, restoredAssignment.getWork(null), "MPO reload must keep the revised work");
+		assertEquals(start, restored.getStart());
+		assertEquals(end, restored.getEnd());
+	}
+
+	@Test
 	void mpoPreservesManualAndLevelingSplitProvenanceForClearLeveling() throws Exception {
 		Project original = projectForRoundTrip();
 		NormalTask task = (NormalTask) firstTask(original);
