@@ -15,6 +15,8 @@ import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.awt.geom.AffineTransform;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +40,9 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	private static final String SESSION_LEASE = "desktop-session-lease";
 	private static final String OVERLAP_MARK = "foreground-overlap-mark";
 	private static final String TEST_FAILURE = "original-test-failure";
+	private static final long COLLABORATION_CLOSE_WAIT_MILLIS = 10_000L;
+	/** Sidecars already reported as still held; later tests do not wait on them again. */
+	private static final Set<String> REPORTED_HELD_SIDECARS = ConcurrentHashMap.newKeySet();
 
 	private record DesktopSession(GuiDesktopSessionCoordinator.Lease lease,
 		GuiDesktopSessionCoordinator.ForegroundMonitor monitor) {
@@ -203,6 +208,28 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 			throw contention;
 		}
 		cleanupDesktop("GUI fixture desktop cleanup");
+		awaitClosedProjectFilesReleased();
+	}
+
+	/**
+	 * A project closed by the test can still finish its collaboration close work, or a last
+	 * metadata poll, on another thread. On Windows a file it holds keeps the test's temporary
+	 * folder from being deleted, so wait for that work before JUnit removes the folder.
+	 */
+	private static void awaitClosedProjectFilesReleased() throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(COLLABORATION_CLOSE_WAIT_MILLIS);
+		java.util.List<String> pending;
+		while (!(pending = heldSidecarsNotYetReported()).isEmpty() && System.nanoTime() < deadline)
+			Thread.sleep(20L);
+		if (pending.isEmpty()) return;
+		REPORTED_HELD_SIDECARS.addAll(pending);
+		System.out.println("[GUI_COLLABORATION_CLOSE_PENDING] closed projects still hold files after "
+			+ COLLABORATION_CLOSE_WAIT_MILLIS + " ms: " + pending);
+	}
+
+	private static java.util.List<String> heldSidecarsNotYetReported() {
+		return com.microproject.collaboration.CollaborationSession.stoppedSessionsStillHoldingFiles().stream()
+			.filter(sidecar -> !REPORTED_HELD_SIDECARS.contains(sidecar)).toList();
 	}
 
 	@Override
