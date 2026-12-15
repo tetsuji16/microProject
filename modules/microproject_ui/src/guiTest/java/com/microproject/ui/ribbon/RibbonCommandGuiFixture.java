@@ -105,6 +105,8 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 	public void close() throws Exception {
 		host.close();
 		if (savedFixtureDirectory != null) {
+			// The project saved here may still be finishing its close work on another thread.
+			com.microproject.ui.testsupport.GuiEnvironmentExtension.awaitClosedProjectFilesReleased();
 			try (var paths = Files.walk(savedFixtureDirectory)) {
 				for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
 			}

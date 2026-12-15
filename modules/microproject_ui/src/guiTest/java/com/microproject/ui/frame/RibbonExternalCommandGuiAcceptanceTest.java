@@ -182,6 +182,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		if (previousJobQueue != null || manager != null)
 			SessionFactory.getInstance().setJobQueue(previousJobQueue);
 		if (mppSaveDirectory != null && Files.exists(mppSaveDirectory)) {
+			// The projects saved here may still be finishing their close work on another thread.
+			com.microproject.ui.testsupport.GuiEnvironmentExtension.awaitClosedProjectFilesReleased();
 			List<Path> cleanupPaths;
 			// This directory belongs only to this fixture; do not follow symlinks.
 			try (var paths = Files.walk(mppSaveDirectory)) {
