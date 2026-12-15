@@ -233,6 +233,36 @@ function Save-GuiFailureScreenshot([string]$label) {
   }
 }
 
+# Writes what a failed GUI gate needs for diagnosis into the job log itself: the test's own
+# diagnostic lines and stderr live only in the JUnit XML, which is otherwise readable only by
+# downloading the evidence artifact. Never throws, so it cannot hide the gate's own error.
+function Write-GuiFailureDetails([string]$label, [System.IO.FileInfo[]]$resultFiles) {
+  try {
+    foreach ($resultFile in @($resultFiles)) {
+      [xml]$detailXml = Get-Content -LiteralPath $resultFile.FullName -Raw
+      foreach ($suiteNode in @($detailXml.SelectNodes('//testsuite'))) {
+        $failedCases = @($suiteNode.SelectNodes('testcase[failure or error]'))
+        if ($failedCases.Count -eq 0) { continue }
+        Write-Host "::group::GUI failure details: $label $($suiteNode.name)"
+        foreach ($case in $failedCases) { Write-Host "failed: $($case.name)" }
+        $outNode = $suiteNode.SelectSingleNode('system-out')
+        $outText = if ($outNode) { [string]$outNode.InnerText } else { '' }
+        $markers = @($outText -split "`r?`n" | Where-Object { $_ -match '^\[[A-Z][A-Z0-9_]+\]' } |
+          Select-Object -Last 60 | ForEach-Object {
+            if ($_.Length -gt 2000) { $_.Substring(0, 2000) + ' … (truncated)' } else { $_ } })
+        foreach ($line in $markers) { Write-Host $line }
+        $errNode = $suiteNode.SelectSingleNode('system-err')
+        $errText = if ($errNode) { ([string]$errNode.InnerText).Trim() } else { '' }
+        if ($errText.Length -gt 4000) { $errText = $errText.Substring(0, 4000) + ' … (truncated)' }
+        if ($errText.Length -gt 0) { Write-Host "system-err:`n$errText" }
+        Write-Host '::endgroup::'
+      }
+    }
+  } catch {
+    Write-Warning "Could not write GUI failure details: $_"
+  }
+}
+
 function Minimize-HostedRunnerConsole {
   if (-not ('MicroProject.GuiTestDesktop' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -416,6 +446,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   $unexpectedError = '(?im)Exception in thread|(?:^|\s)(?:java\.)?lang\.NullPointerException(?:$|\s)|(?:^|\s)(?:java\.)?lang\.ClassCastException(?:$|\s)|(?:^|\s)(?:java\.)?lang\.ArrayIndexOutOfBoundsException(?:$|\s)'
   if (($stdoutText + "`n" + $stderrText) -match $unexpectedError) {
     Save-GuiFailureScreenshot $label
+    Write-GuiFailureDetails $label $resultFiles
     throw "GUI gate emitted an unexpected exception/error diagnostic: $label"
   }
   $contentionEvidence = @(Get-ChildItem -LiteralPath $guiArtifacts -Filter '*.foreground-overlap.txt' -File -ErrorAction SilentlyContinue |
@@ -437,6 +468,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   }
   if ($gradleExitCode -ne 0) {
     Save-GuiFailureScreenshot $label
+    Write-GuiFailureDetails $label $resultFiles
     throw "GUI gate failed: $label exit=$gradleExitCode"
   }
   if ($testCount -lt 1) {
@@ -465,6 +497,10 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($deferredExceptions.Count -gt 0) {
     Save-GuiFailureScreenshot $label
     $details = ($deferredExceptions | Select-Object -Unique) -join [Environment]::NewLine
+    # The thrown message is shortened by PowerShell's error view; keep the whole text in the log.
+    Write-Host "::group::Deferred GUI exception details: $label"
+    Write-Host $details
+    Write-Host '::endgroup::'
     throw "GUI gate found an unexpected deferred GUI exception in test XML: $label`n$details"
   }
   $allowedSkipReasons = @(
