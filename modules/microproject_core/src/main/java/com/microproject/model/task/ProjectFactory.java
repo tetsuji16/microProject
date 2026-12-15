@@ -1246,7 +1246,12 @@ public class ProjectFactory {
 	private List<OpenProjectPath> openProjectPathSnapshot() {
 		return ProjectMutationState.coordinated(() -> {
 			List<OpenProjectPath> snapshot = new ArrayList<>();
-			portfolio.forProjects(open -> snapshot.add(new OpenProjectPath(open, open.getFileName())));
+			// Several portfolio nodes can project the same live document. Admission and
+			// revalidation must count document owners by identity, not count tree nodes.
+			Set<Project> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			portfolio.forProjects(open -> {
+				if (seen.add(open)) snapshot.add(new OpenProjectPath(open, open.getFileName()));
+			});
 			return snapshot;
 		});
 	}
