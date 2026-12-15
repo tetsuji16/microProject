@@ -227,6 +227,37 @@ class StartupFactoryCommandStateTest {
 		});
 	}
 
+	@Test
+	void aQueuedOpenFixesItsFileWhenAcceptedNotWhenItsTurnComes() throws Exception {
+		// #2477: a link retargeted while a request waits behind another open must not
+		// change the file that request opens; the load then refuses the changed target.
+		var target = new java.util.concurrent.atomic.AtomicReference<>("A");
+		var captured = new java.util.ArrayList<String>();
+		var opened = new java.util.ArrayList<String>();
+		var finish = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+		var queue = new DesktopProjectOpenQueue((path, chooser) -> {
+			String selected = path.equals("link.mpo") ? target.get() : path;
+			captured.add(selected);
+			return new DesktopProjectOpenQueue.OpenPlan(() -> null, done -> {
+				opened.add(selected);
+				finish.set(done);
+				return true;
+			});
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			queue.ready();
+			queue.submit(List.of("first.mpo"), false);
+			queue.submit(List.of("link.mpo"), false);
+			assertEquals(List.of("first.mpo", "A"), captured, "the waiting request is fixed on acceptance");
+			target.set("B");
+			finish.get().run();
+			assertEquals(List.of("first.mpo", "A"), opened);
+			assertEquals(List.of("first.mpo", "A"), captured, "its turn must not recapture the retargeted link");
+			finish.get().run();
+			queue.close();
+		});
+	}
+
 	private static void createFileCommands(MenuManager menuManager) {
 		try {
 			javax.swing.SwingUtilities.invokeAndWait(() -> {

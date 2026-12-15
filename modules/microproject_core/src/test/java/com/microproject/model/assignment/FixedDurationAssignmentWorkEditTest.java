@@ -80,6 +80,40 @@ class FixedDurationAssignmentWorkEditTest {
 	}
 
 	@Test
+	void workFieldEditOfOneFixedDurationAssignmentLeavesItsPeerAlone() throws Exception {
+		// Both Usage views edit an assignment row's Work through the Work field.
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("test", undoController);
+		Project project = Project.createProject(pool, undoController);
+		project.initialize(false, false);
+		NormalTask task = project.createScriptedTask();
+		project.connectTask(task);
+		task.setSchedulingType(SchedulingType.Kind.FIXED_DURATION.code());
+		Assignment edited = AssignmentService.getInstance().newAssignment(task, pool.newResourceInstance(), 1.0d, 0L, this);
+		Assignment peer = AssignmentService.getInstance().newAssignment(task, pool.newResourceInstance(), 1.0d, 0L, this);
+		task.setStart(project.getStartDate());
+		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		project.recalculate();
+		long start = task.getStart();
+		long end = task.getEnd();
+		long peerWork = peer.getWork(null);
+		long peerStart = peer.getStart();
+		long peerEnd = peer.getEnd();
+		double peerUnits = peer.getUnits();
+
+		com.microproject.configuration.Configuration.getFieldFromId("Field.work").setValue(edited, this, "3h", null);
+		project.recalculate();
+
+		assertEquals(3L * HOUR, edited.getWork(null), "edited work");
+		assertEquals(start, task.getStart(), "task start");
+		assertEquals(end, task.getEnd(), "task finish");
+		assertEquals(peerWork, peer.getWork(null), "peer work");
+		assertEquals(peerStart, peer.getStart(), "peer start");
+		assertEquals(peerEnd, peer.getEnd(), "peer finish");
+		assertEquals(peerUnits, peer.getUnits(), 1e-9, "peer units");
+	}
+
+	@Test
 	void unchangedWorkOnFixedDurationAssignmentIsANoOp() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("test", undoController);
