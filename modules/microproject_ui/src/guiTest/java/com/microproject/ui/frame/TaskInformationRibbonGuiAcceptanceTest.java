@@ -9445,16 +9445,32 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, source), 0));
 		GuiAcceptanceSupport.await(() -> sheetHasOnlySelectedTask(sheet, source),
 			"a physical source-row click did not collapse the painted multi-row selection");
+		// An actual double-click in a collapsed group must reach the same button twice.
+		// Looking it up again between clicks can silently reopen a wrongly dismissed popup.
+		SwingUtilities.invokeAndWait(() -> window.setSize(550, 700));
+		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		GuiAcceptanceSupport.await(painter::isEnabled, "Format Painter must enable for the single source task");
-		click(robot, painter);
-		GuiAcceptanceSupport.await(this::formatPainterActionSelected, "Format Painter did not arm before continuous mode");
-		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		assertTrue(painter.isSelected(), "the current Format Painter control must show its armed state");
-		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		click(robot, painter);
+		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, painter) instanceof JPopupMenu menu
+			&& menu.isShowing(), "exercise the collapsed Clipboard group");
+		Rectangle painterBounds = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds(painter);
+		robot.mouseMove(painterBounds.x + painterBounds.width / 2, painterBounds.y + painterBounds.height / 2);
+		int savedDelay = robot.getAutoDelay();
+		try {
+			robot.setAutoDelay(12);
+			for (int i = 0; i < 2; i++) {
+				robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			}
+		} finally {
+			robot.setAutoDelay(savedDelay);
+		}
+		robot.waitForIdle();
 		GuiAcceptanceSupport.await(this::formatPainterActionSelected,
-			"second Format Painter activation must promote to continuous mode");
+			"the physical double-click must arm continuous mode without reopening the group");
+		dismissTaskRibbonOverflow(robot, painter, this::formatPainterActionSelected,
+			"continuous Format Painter must remain armed after dismissing its overflow");
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(painter.isSelected(), "the current Format Painter control must remain armed in continuous mode");
 		dismissTaskRibbonOverflow(robot, painter, this::formatPainterActionSelected,

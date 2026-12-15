@@ -1056,12 +1056,12 @@ public class GanttInteractor extends GraphInteractor{
 	 * buttons keep the mode, because the ribbon button that started it can take
 	 * focus back after its action runs. Temporary owners (menus, tooltips) never
 	 * become the permanent focus owner. A collapsed ribbon group that closes after
-	 * its command runs can leave the focus on the window's root pane, which is not
-	 * another view either.
+	 * its command runs can leave the focus on this document's root pane, which is
+	 * not another view either; another window's root pane is.
 	 */
 	void splitModeFocusOwnerChanged(Object newOwner) {
 		if (state == SPLIT && newOwner instanceof Component owner && owner != getGraph()
-			&& !(owner instanceof AbstractButton) && !(owner instanceof javax.swing.JRootPane))
+			&& !(owner instanceof AbstractButton) && owner != SwingUtilities.getRootPane(getGraph()))
 			cancelSplitMode();
 	}
 
