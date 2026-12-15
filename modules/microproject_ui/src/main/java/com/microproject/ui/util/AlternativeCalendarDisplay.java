@@ -25,7 +25,9 @@ import com.microproject.util.Environment;
 public final class AlternativeCalendarDisplay {
 	private static final Pattern WINDOWS_CALENDAR_VALUE = Pattern.compile(
 		"(?im)^\\s*iCalendarType\\s+REG_\\w+\\s+(\\d+)\\s*$");
-	private static final Chronology WINDOWS_CALENDAR = readWindowsCalendar();
+	private static final class Windows {
+		private static final Chronology CALENDAR = readWindowsCalendar();
+	}
 
 	private AlternativeCalendarDisplay() {
 	}
@@ -38,30 +40,23 @@ public final class AlternativeCalendarDisplay {
 
 	/** Returns the selected chronology's month label, or an empty string for ISO-only locales. */
 	public static String companionMonth(YearMonth month, Locale locale) {
-		Chronology chronology = chronology(locale);
-		if (IsoChronology.INSTANCE.equals(chronology)) return "";
-		try {
-			return DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-				.withLocale(locale).withChronology(chronology).format(month.atDay(1));
-		} catch (DateTimeException exception) {
-			return "";
-		}
+		return companionDate(month.atDay(1), locale);
 	}
 
-	/** Returns the selected chronology's day number, or an empty string for ISO-only locales. */
+	/** Date column and month-header companion; a limited chronology must never break an ISO cell. */
+	public static String companionDate(LocalDate date, Locale locale) {
+		CalendarLabels labels = selection(locale);
+		return labels == null ? "" : labels.date(date, locale, FormatStyle.MEDIUM);
+	}
+
+	/** The grid's companion day number, never its selection or scheduling value. */
 	public static String companionDay(LocalDate isoDate, Locale locale) {
-		Chronology chronology = chronology(locale);
-		if (IsoChronology.INSTANCE.equals(chronology))
-			return "";
-		try {
-			return Integer.toString(chronology.date(isoDate).get(ChronoField.DAY_OF_MONTH));
-		} catch (DateTimeException exception) {
-			return "";
-		}
+		CalendarLabels labels = selection(locale);
+		return labels == null ? "" : labels.day(isoDate);
 	}
 
 	public static boolean hasAlternateCalendar(Locale locale) {
-		return !IsoChronology.INSTANCE.equals(chronology(locale));
+		return selection(locale) != null;
 	}
 
 	public static String calendarLegend(Locale locale) {
@@ -72,7 +67,9 @@ public final class AlternativeCalendarDisplay {
 			return "Gregorian calendar only. Weekdays, selection, and working-time edits use Gregorian dates.";
 		}
 		String calendarName = calendarName(locale);
-		String source = localeChronology(locale) != null
+		String source = CalendarDisplayPreference.current() != CalendarDisplayPreference.SYSTEM
+			? (isJapanese(locale) ? "表示設定" : "display preferences")
+			: localeChronology(locale) != null || "chinese".equals(locale.getUnicodeLocaleType("ca"))
 			? (isJapanese(locale) ? "言語/地域設定" : "locale settings")
 			: (isJapanese(locale) ? "Windows の地域設定" : "Windows regional settings");
 		if (isJapanese(locale))
@@ -83,17 +80,19 @@ public final class AlternativeCalendarDisplay {
 	}
 
 	public static String calendarName(Locale locale) {
-		Chronology selected = chronology(locale);
-		return selected.getId() + " (" + selected.getDisplayName(TextStyle.FULL, locale) + ")";
+		CalendarLabels labels = selection(locale);
+		return labels == null ? "ISO (" + IsoChronology.INSTANCE.getDisplayName(TextStyle.FULL, locale) + ")" : labels.name(locale);
 	}
 
 	public static String dayTooltip(LocalDate date, Locale locale) {
 		String gregorian = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date);
-		if (!hasAlternateCalendar(locale))
+		CalendarLabels labels = selection(locale);
+		if (labels == null)
 			return isJapanese(locale) ? "グレゴリオ暦: " + gregorian : "Gregorian date: " + gregorian;
-		Chronology selected = chronology(locale);
-		String alternate = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
-			.withChronology(selected).format(date);
+		String alternate = labels.date(date, locale, FormatStyle.FULL);
+		if (alternate.isEmpty())
+			return isJapanese(locale) ? "グレゴリオ暦: " + gregorian + "（選択中の暦の対応範囲外）"
+				: "Gregorian date: " + gregorian + " (outside the selected calendar’s supported range)";
 		return isJapanese(locale) ? "グレゴリオ暦: " + gregorian + " / 選択中の別暦: " + alternate
 			: "Gregorian date: " + gregorian + " / Selected calendar: " + alternate;
 	}
@@ -102,10 +101,54 @@ public final class AlternativeCalendarDisplay {
 		return locale != null && "ja".equals(locale.getLanguage());
 	}
 
-	private static Chronology chronology(Locale locale) {
-		Chronology selected = localeChronology(locale);
-		if (selected != null) return selected;
-		return WINDOWS_CALENDAR == null ? IsoChronology.INSTANCE : WINDOWS_CALENDAR;
+	/** Rendering only. No conversion back into the project's Gregorian date or edit format. */
+	private interface CalendarLabels {
+		String date(LocalDate iso, Locale locale, FormatStyle style);
+		String day(LocalDate iso);
+		String name(Locale locale);
+	}
+
+	private record JavaCalendar(Chronology chronology) implements CalendarLabels {
+		public String date(LocalDate iso, Locale locale, FormatStyle style) {
+			try {
+				return DateTimeFormatter.ofLocalizedDate(style).withLocale(locale).withChronology(chronology).format(iso);
+			} catch (DateTimeException outsideCalendarRange) { return ""; }
+		}
+		public String day(LocalDate iso) {
+			try { return Integer.toString(chronology.date(iso).get(ChronoField.DAY_OF_MONTH)); }
+			catch (DateTimeException outsideCalendarRange) { return ""; }
+		}
+		public String name(Locale locale) {
+			return chronology.getId() + " (" + chronology.getDisplayName(TextStyle.FULL, locale) + ")";
+		}
+	}
+
+	private enum ChineseCalendar implements CalendarLabels {
+		INSTANCE;
+		public String date(LocalDate iso, Locale locale, FormatStyle style) {
+			var value = ChineseLunisolarDisplay.date(iso);
+			if (value == null) return "";
+			return (style == FormatStyle.FULL ? name(locale) + ": " : "") + value.label(locale);
+		}
+		public String day(LocalDate iso) {
+			var value = ChineseLunisolarDisplay.date(iso);
+			return value == null ? "" : Integer.toString(value.day());
+		}
+		public String name(Locale locale) { return isJapanese(locale) ? "中国農暦（太陰太陽暦）" : "Chinese lunisolar calendar"; }
+	}
+
+	private static CalendarLabels selection(Locale locale) {
+		CalendarDisplayPreference preference = CalendarDisplayPreference.current();
+		String calendarType = locale.getUnicodeLocaleType("ca");
+		if (preference == CalendarDisplayPreference.CHINESE_LUNISOLAR ||
+				(preference == CalendarDisplayPreference.SYSTEM && "chinese".equals(calendarType)))
+			return ChineseCalendar.INSTANCE;
+		Chronology chosen = preference.chronology;
+		if (preference == CalendarDisplayPreference.SYSTEM) {
+			chosen = localeChronology(locale);
+			if (chosen == null && calendarType == null) chosen = Windows.CALENDAR;
+		}
+		return chosen == null || IsoChronology.INSTANCE.equals(chosen) ? null : new JavaCalendar(chosen);
 	}
 
 	private record LocaleChronology(Locale locale, Chronology chronology) {

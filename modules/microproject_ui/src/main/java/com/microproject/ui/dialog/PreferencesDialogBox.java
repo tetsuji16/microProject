@@ -35,6 +35,7 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.view.gantt.MilestoneShapeChoice;
 import com.microproject.ui.shell.AutoSaveControl;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.CalendarDisplayPreference;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.PopupDialogSupport;
@@ -100,6 +101,17 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		JComboBox<String> theme = new JComboBox<>(new String[] { lightTheme, darkTheme });
 		theme.setName("preferencesTheme");
 		theme.setSelectedItem(preferences.isDarkTheme() ? darkTheme : lightTheme);
+		record CalendarChoice(CalendarDisplayPreference mode, String label) {
+			@Override public String toString() { return label; }
+		}
+		JComboBox<CalendarChoice> secondaryCalendar = new JComboBox<>();
+		secondaryCalendar.setName("preferencesSecondaryCalendar");
+		for (CalendarDisplayPreference mode : CalendarDisplayPreference.values()) {
+			CalendarChoice choice = new CalendarChoice(mode, UsabilityStrings.text("preferences.secondaryCalendar." + mode.name()));
+			secondaryCalendar.addItem(choice);
+			if (mode == CalendarDisplayPreference.current()) secondaryCalendar.setSelectedItem(choice);
+		}
+		secondaryCalendar.setToolTipText(UsabilityStrings.text("preferences.secondaryCalendarHelp"));
 		FormatChoice datePattern = new FormatChoice("preferencesDatePattern", UsabilityStrings.text("preferences.datePattern"),
 			16, preferences.getDatePattern(), UsabilityStrings.text("preferences.datePatternHelp"),
 			() -> osDatePattern(false), GlobalPreferences::isValidDatePattern);
@@ -158,6 +170,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		addRow(display, UsabilityStrings.text("preferences.milestoneShape"), milestoneShape);
 		addRow(display, UsabilityStrings.text("preferences.ganttBarColor"), barColor.controls());
 		addRow(display, UsabilityStrings.text("preferences.gridColor"), gridColor.controls());
+		addRow(display, UsabilityStrings.text("preferences.secondaryCalendar"), secondaryCalendar);
 		addRow(display, UsabilityStrings.text("preferences.datePattern"), datePattern.controls());
 		addRow(display, UsabilityStrings.text("preferences.dateTimePattern"), dateTimePattern.controls());
 		addRow(display, UsabilityStrings.text("preferences.currencyCode"), currencyCode.controls());
@@ -263,6 +276,9 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			boolean formatsChanged = !preferences.getDatePattern().equals(datePattern.value())
 					|| !preferences.getDateTimePattern().equals(dateTimePattern.value())
 					|| !preferences.getCurrencyCode().equals(currencyCode.value().toUpperCase(java.util.Locale.ROOT));
+			CalendarDisplayPreference nextCalendar = ((CalendarChoice)secondaryCalendar.getSelectedItem()).mode();
+			boolean calendarChanged = nextCalendar != CalendarDisplayPreference.current();
+			CalendarDisplayPreference.select(nextCalendar);
 			preferences.setDatePattern(datePattern.value());
 			preferences.setDateTimePattern(dateTimePattern.value());
 			preferences.setCurrencyCode(currencyCode.value());
@@ -274,6 +290,8 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			boolean ribbonChanged = ribbonPage.saveIfChanged();
 			boolean quickAccessChanged = quickAccessPage.saveIfChanged();
 			dispose();
+			if (calendarChanged)
+				for (java.awt.Window window : java.awt.Window.getWindows()) if (window.isShowing()) window.repaint();
 			// Ribbon and Quick Access edits take effect in every open window once they are stored.
 			if (ribbonChanged || quickAccessChanged)
 				com.microproject.ui.shell.MicroProjectShell.rebuildOpenRibbons();

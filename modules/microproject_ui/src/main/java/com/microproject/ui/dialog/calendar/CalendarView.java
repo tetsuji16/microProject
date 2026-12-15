@@ -44,6 +44,7 @@ import com.microproject.contrib.calendar.ContribIntervals;
 import com.microproject.contrib.calendar.JXXMonthView;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.util.CalendarDisplayPreference;
 
 
 /**
@@ -87,6 +88,10 @@ public class CalendarView extends JXXMonthView {
 		String legend = AlternativeCalendarDisplay.calendarLegend(Locale.getDefault(Locale.Category.FORMAT));
 		getAccessibleContext().setAccessibleName("Working-time calendar");
 		getAccessibleContext().setAccessibleDescription(legend);
+		CalendarDisplayPreference.refreshWhileShowing(this, () -> {
+			getAccessibleContext().setAccessibleDescription(AlternativeCalendarDisplay.calendarLegend(Locale.getDefault(Locale.Category.FORMAT)));
+			repaint();
+		});
 		addComponentListener(new ComponentAdapter() {
 			@Override
 			public void componentResized(ComponentEvent event) {
