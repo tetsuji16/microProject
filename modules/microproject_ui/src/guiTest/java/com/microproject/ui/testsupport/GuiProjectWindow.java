@@ -184,13 +184,24 @@ public final class GuiProjectWindow implements AutoCloseable {
 			// would then land on that window and leave this one behind it.
 			SwingUtilities.invokeAndWait(window::toFront);
 			robot.waitForIdle();
-			GuiAcceptanceSupport.await(() -> !coveredByAnotherWindow(target),
+			GuiAcceptanceSupport.await(() -> !coveredByAnotherWindowUnchecked(target),
 				"another window still covers " + target + " after bringing this project window to the front");
 		}
 		robot.mouseMove(target.x, target.y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+	}
+
+	private boolean coveredByAnotherWindowUnchecked(java.awt.Point point) {
+		try {
+			return coveredByAnotherWindow(point);
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(interrupted);
+		} catch (Exception failure) {
+			throw new IllegalStateException(failure);
+		}
 	}
 
 	/** Whether a showing window above this one in z-order contains the screen point. */
