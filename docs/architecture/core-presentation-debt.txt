@@ -21,7 +21,6 @@ com/microproject/persistence/ClassRelocations.java	com.microproject.view.configu
 com/microproject/preference/GlobalPreferences.java	com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat
 com/microproject/script/ConverterContext.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/script/FieldArrayUtil.java	com.microproject.view.configuration.SpreadSheetFieldArray
-com/microproject/view/configuration/ActionList.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionListFactory.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionLists.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionLists.java	com.microproject.view.configuration.ActionListFactory
