@@ -1,0 +1,182 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.ui.frame;
+
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.click;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Robot;
+import java.awt.Window;
+import java.util.List;
+import java.util.ResourceBundle;
+
+import javax.swing.AbstractButton;
+import javax.swing.JDialog;
+import javax.swing.JList;
+import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.ribbon.RibbonController;
+import com.microproject.ui.ribbon.RibbonDisplayMode;
+import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Environment;
+
+/** Exercise the visible Charts and Histogram routes in the real ribbon window. */
+class ReportChartRibbonGuiAcceptanceTest {
+	private MainRibbonFrame window;
+	private GraphicManager manager;
+	private boolean previousRibbonUi;
+	private boolean previousNewLook;
+	private RibbonDisplayMode previousRibbonDisplayMode;
+
+	@AfterEach
+	void closeWindow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (Window owned : Window.getWindows())
+				if (owned instanceof JDialog dialog && dialog.isShowing()) dialog.dispose();
+			if (manager != null) manager.cleanUp();
+			if (window != null) window.dispose();
+		});
+		Environment.setRibbonUI(previousRibbonUi);
+		Environment.setNewLook(previousNewLook);
+		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
+	}
+
+	@Test
+	void chartLegendAndHistogramUseDifferentVisibleData() throws Exception {
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("report chart", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		var worker = (com.microproject.model.resource.ResourceImpl) pool.createScriptedResource();
+		worker.setName("Chart worker");
+		var task = project.createScriptedTask();
+		task.setName("Chart task");
+		task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		project.recalculate();
+		showProject(project);
+		var robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+				"project window did not become visible");
+		var reportTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportRibbonTask.title"));
+		click(robot, screenBounds(reportTab));
+		GuiAcceptanceSupport.await(() -> onEdt(reportTab::isSelected), "Report ribbon did not open");
+		clickCommand(robot, "RibbonCharts");
+		var frame = onEdt(manager::getCurrentFrame);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getChartView()
+				&& frame.getChartView().isShowing()), "Report Chart did not open");
+		var chart = onEdt(frame::getChartView);
+		onEdt(() -> chart.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
+				List.of(task), List.of(worker))));
+		var legend = onEdt(() -> showing(chart, JList.class));
+		var chartPanel = onEdt(() -> showing(chart, com.microproject.ui.view.chart.TimeChartPanel.class));
+		var work = com.microproject.model.assignment.HasTimeDistributedData.workTypes;
+		assertEquals(List.of(work[0], work[1], work[2]), onEdt(legend::getSelectedValuesList));
+		assertEquals(3, onEdt(() -> chartPanel.getChart().getXYPlot().getDataset().getSeriesCount()));
+		var target = onEdt(() -> {
+			var cell = legend.getCellBounds(1, 1);
+			var origin = legend.getLocationOnScreen();
+			cell.translate(origin.x, origin.y);
+			return cell;
+		});
+		click(robot, target);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			var data = chartPanel.getChart().getXYPlot().getDataset();
+			return data.getSeriesCount() == 1 && work[1].toString().equals(data.getSeriesKey(0));
+		}), "clicking Actual Work did not change the visible plot");
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonHistogram");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getHistogramView()
+				&& frame.getHistogramView().isShowing()), "Histogram did not open");
+		var histogram = onEdt(frame::getHistogramView);
+		onEdt(() -> histogram.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
+				List.of(task), List.of(worker))));
+		var histogramPanel = onEdt(() -> showing(histogram, com.microproject.ui.view.chart.TimeChartPanel.class));
+		assertFalse(onEdt(() -> showing(histogram, JList.class).isEnabled()));
+		assertEquals("ALLOCATED_FILTERED", onEdt(() -> {
+			var plot = histogramPanel.getChart().getXYPlot();
+			for (int i = 0; i < plot.getDatasetCount(); i++) {
+				var data = plot.getDataset(i);
+				if (data != null && data.getSeriesCount() != 0 && "ALLOCATED_FILTERED".equals(data.getSeriesKey(0)))
+					return data.getSeriesKey(0);
+			}
+			return null;
+		}));
+	}
+
+	private static <T extends Component> T showing(Container parent, Class<T> kind) {
+		for (Component child : parent.getComponents()) {
+			if (child.isShowing() && kind.isInstance(child)) return kind.cast(child);
+			if (child instanceof Container container) {
+				T found = showing(container, kind);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private void showProject(Project project) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject - report chart acceptance", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			RibbonController ribbon = findRibbonController(window);
+			if (ribbon == null) throw new AssertionError("application ribbon controller was not installed");
+			ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+			manager.addProjectFrame(project);
+			window.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+			window.setSize(1600, 700);
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(false);
+			window.setVisible(true);
+			window.toFront();
+			window.requestFocus();
+		});
+	}
+
+	private void clickCommand(Robot robot, String commandId) throws Exception {
+		AbstractButton button = RibbonGuiSupport.findVisibleOrExpand(robot, window, commandId);
+		click(robot, screenBounds(button));
+	}
+
+	private static RibbonController findRibbonController(Container container) {
+		for (Component component : container.getComponents()) {
+			if (component instanceof RibbonController ribbon) return ribbon;
+			if (component instanceof Container child) {
+				RibbonController found = findRibbonController(child);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+}
