@@ -2218,13 +2218,17 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				var node = model.getNode(row);
 				if (node != null && isOnIcon(e)) {
 					if (model.getCellProperties(node).isCompositeIcon()) {
-						finishCurrentOperations();
-						selection.getRowSelection().clearSelection();
-						boolean change = true;
-						if (!node.isFetched()) // for subprojects
-							change = node.fetch();
-						if (change)
-							model.changeCollapsedState(row);
+						// The first press already handled disclosure. Consume later presses
+						// without toggling it again or opening Task Information.
+						if (e.getClickCount() == 1) {
+							finishCurrentOperations();
+							selection.getRowSelection().clearSelection();
+							boolean change = true;
+							if (!node.isFetched()) // for subprojects
+								change = node.fetch();
+							if (change)
+								model.changeCollapsedState(row);
+						}
 						e.consume(); // prevent dbl click treatment below
 
 						// because editor may have already been
