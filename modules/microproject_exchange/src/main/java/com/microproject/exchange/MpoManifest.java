@@ -284,14 +284,25 @@ final class MpoManifest {
 	}
 	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline, Project project) {
 		return settingsXml(settings, baseline, project == null ? null : project.getProgressLineSettings(),
-			project == null ? null : project.getGanttAnnotationState().current());
+			project == null ? null : project.getGanttAnnotationState().current(), project != null && project.isNewTasksManual());
 	}
 
 	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline,
 			com.microproject.model.task.ProgressLineSettings progress, Project.GanttAnnotation annotation) {
+		return settingsXml(settings, baseline, progress, annotation, false);
+	}
+
+	static String settingsXml(CriticalChainService.Settings settings, CriticalChainService.Baseline baseline,
+			com.microproject.model.task.ProgressLineSettings progress, Project.GanttAnnotation annotation,
+			boolean newTasksManual) {
 		return MpoXml.document(writer -> {
 			writer.writeStartElement("settings");
 			writer.writeAttribute("schemaVersion", "1");
+			if (newTasksManual) {
+				// Absent means automatic, so files written before #1841 keep their behavior.
+				writer.writeEmptyElement("newTasks");
+				MpoXml.attribute(writer, "manual", true);
+			}
 			if (annotation != null) {
 				writer.writeEmptyElement("ganttAnnotation");
 				MpoXml.attribute(writer, "value", annotation);
@@ -411,10 +422,18 @@ final class MpoManifest {
 				? ProgressLineSettings.ResumeMode.valueOf(progress.getAttribute("resumeMode")) : null);
 	}
 
+	private static boolean newTasksManual(org.w3c.dom.Element root) throws IOException {
+		var nodes = root.getElementsByTagName("newTasks");
+		if (nodes.getLength() > 1) throw new IOException("Duplicate newTasks setting");
+		if (nodes.getLength() == 0) return false;
+		return Boolean.parseBoolean(MpoFileImporter.requiredAttribute((org.w3c.dom.Element) nodes.item(0), "manual"));
+	}
+
 	static void restoreSettings(Project project, byte[] xmlBytes) throws IOException {
 		try {
 			org.w3c.dom.Element root = settingsRoot(xmlBytes);
 			project.restoreGanttAnnotation(ganttAnnotation(root));
+			project.restoreNewTasksManual(newTasksManual(root));
 			var progress = progressLines(root);
 			if (progress != null) project.setProgressLineSettings(progress);
 			org.w3c.dom.NodeList nodes = root.getElementsByTagName("ccpm");

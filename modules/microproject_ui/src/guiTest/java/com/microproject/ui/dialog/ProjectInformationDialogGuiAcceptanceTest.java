@@ -123,6 +123,15 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		assertTrue(findButton(dialog, "OK") != null
 				&& (findButton(dialog, "Cancel") != null || findButton(dialog, "取り消し") != null),
 			"Project information must expose visible OK and Cancel buttons");
+		// #1841: the "New tasks created" option is a physical checkbox that sets the project's mode.
+		AbstractButton newTasksManual = findButton(dialog, "New tasks are manually scheduled");
+		if (newTasksManual == null) newTasksManual = findButton(dialog, "\u65b0\u3057\u3044\u30bf\u30b9\u30af\u3092\u624b\u52d5\u30b9\u30b1\u30b8\u30e5\u30fc\u30eb\u3067\u4f5c\u6210");
+		assertTrue(newTasksManual instanceof javax.swing.JCheckBox && !newTasksManual.isSelected() && !project.isNewTasksManual(),
+			"Project Information must show the New tasks created option, automatic by default");
+		click(robot, newTasksManual);
+		GuiAcceptanceSupport.await(project::isNewTasksManual, "the checkbox did not make new tasks manual");
+		click(robot, newTasksManual);
+		GuiAcceptanceSupport.await(() -> !project.isNewTasksManual(), "clearing the checkbox did not restore automatic");
 		AbstractButton move = findButton(dialog, "Move Project...");
 		if (move == null) move = findButton(dialog, "プロジェクトの移動...");
 		assertTrue(move != null, "Project information must expose the MSP Move Project route");

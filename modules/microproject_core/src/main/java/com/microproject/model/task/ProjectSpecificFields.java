@@ -38,6 +38,8 @@ public interface ProjectSpecificFields {
 	ResourcePool getResourcePool();
 	boolean isForward();
 	void setForward(boolean forward);
+	boolean isNewTasksManual();
+	void setNewTasksManual(boolean newTasksManual);
 	
 	long getStartDate();
 	void setStartDate(long start);

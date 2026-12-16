@@ -61,6 +61,8 @@ public class MpxProjectConverter {
 		// finish-scheduled MSP project into a start-scheduled project on import.
 		boolean scheduleFromStart = mpxProjectHeader.getScheduleFrom() != ScheduleFrom.FINISH;
 		project.setForward(scheduleFromStart);
+		// Absent NewTasksAreManual reads as false, so files without the option keep automatic scheduling.
+		project.restoreNewTasksManual(mpxProjectHeader.getNewTasksAreManual());
 		if (scheduleFromStart)
 			project.setImportedStartDate(toLong(mpxProjectHeader.getStartDate()));
 		else
