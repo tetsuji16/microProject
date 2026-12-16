@@ -1,0 +1,32 @@
+name: Dispatch exact first-task and calendar GUI checks
+on:
+  push:
+    branches: ['qa/dispatch-2630-2649-1e26a95b-08cd9cd6']
+    paths: ['.github/workflows/qa-dispatch-2630-2649.yml']
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: qa/dispatch-2630-2649-1e26a95b-08cd9cd6
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/dispatch-2630-2649-1e26a95b-08cd9cd6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact refs and dispatch only requested targeted tests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: tetsuji16/microProject
+        run: |
+          set -euo pipefail
+          verify_ref() {
+            actual="$(gh api "repos/$GH_REPO/git/ref/heads/$1" --jq '.object.sha')"
+            test "$actual" = "$2"
+          }
+          verify_ref 'ui/2625-empty-project-guide' '1e26a95b5888b812a3da7acbb54ce0f639a8747c'
+          verify_ref 'ui/413-gregorian-primary-date' '08cd9cd65259661358a9678884ab6d87e27bf030'
+          gh workflow run gui-acceptance.yml --repo "$GH_REPO" --ref 'ui/2625-empty-project-guide' -f gui_suite=full -f gui_test_filter='com.microproject.ui.view.views.TaskTableGanttGridGuiAcceptanceTest.emptyProjectGuideFitsNarrowWindowAndYieldsToFirstTask' -f gui_test_locale=ja -f gui_test_scale=1.0
+          gh workflow run gui-acceptance.yml --repo "$GH_REPO" --ref 'ui/413-gregorian-primary-date' -f gui_suite=full -f gui_test_filter='*SecondaryCalendarTaskSheetGuiAcceptanceTest.taskDateFitsBothLinesAndGanttRowsStayAlignedAfterToggle' -f gui_test_locale=ja -f gui_test_scale=1.0
