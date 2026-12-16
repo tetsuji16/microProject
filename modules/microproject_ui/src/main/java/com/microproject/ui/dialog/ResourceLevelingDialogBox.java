@@ -30,6 +30,7 @@ import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.text.MessageFormat;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -241,6 +242,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		// instead of letting it push the action buttons off the dialog edge.
 		JPanel statusArea = new JPanel(new BorderLayout());
 		status.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+		status.addPropertyChangeListener("text", event -> status.setToolTipText(status.getText()));
 		statusArea.add(status, BorderLayout.CENTER);
 		south.add(statusArea, BorderLayout.CENTER);
 		south.add(buttons, BorderLayout.EAST);
@@ -281,14 +283,19 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		// conflict-free project can never produce the baseline used by the
 		// buffer graph/status view.
 		apply.setEnabled(ccpm.isSelected() || currentPlan.hasChanges());
-		status.setText(java.text.MessageFormat.format(UsabilityStrings.text("leveling.status"),
+		status.setText(MessageFormat.format(UsabilityStrings.text("leveling.status"),
 			currentPlan.changes().size() + currentPlan.assignmentChanges().size(),
 			currentPlan.splits().size() + currentPlan.assignmentSplits().size(), currentPlan.unresolved().size())
-			+ (ccpm.isSelected() ? " " + java.text.MessageFormat.format(UsabilityStrings.text("ccpm.status"),
-				analysis.criticalTaskIds().size(), ChangeTableModel.humanDuration(analysis.projectBufferMillis()))
-				+ " " + java.text.MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"),
-					ChangeTableModel.humanDuration(analysis.projectBuffer().remainingMillis()),
-					ChangeTableModel.humanDuration(analysis.projectBuffer().plannedMillis()), analysis.projectBuffer().status()) : ""));
+			+ (ccpm.isSelected() ? " " + ccpmPreviewText(analysis) : ""));
+	}
+
+	static String ccpmPreviewText(CriticalChainService.Analysis analysis) {
+		var buffer = analysis.projectBuffer();
+		return MessageFormat.format(UsabilityStrings.text("ccpm.status"),
+			analysis.criticalTaskIds().size(), UsabilityStrings.ccpmDuration(analysis.projectBufferMillis()))
+			+ " " + MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"),
+				UsabilityStrings.ccpmDuration(buffer.remainingMillis()), UsabilityStrings.ccpmDuration(buffer.plannedMillis()),
+				buffer.status());
 	}
 
 	/**
