@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-summary-timeline
+  group: qa-windows-gantt-final-color
   cancel-in-progress: false
 jobs:
   focused:
@@ -42,6 +42,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          .\gradlew.bat :microproject_exchange:test --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Exchange suite failed: $LASTEXITCODE" }
           .\gradlew.bat :microproject_ui:test --tests '*GanttRendererProgressTest.individualMiddleColorPaintsAtEveryProgressWithoutChangingAutomaticTrack' --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Focused renderer test failed: $LASTEXITCODE" }
           pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
@@ -51,6 +53,7 @@ jobs:
         with:
           name: windows-${{ matrix.name }}
           path: |
+            modules/microproject_exchange/build/test-results/test/
             modules/microproject_ui/build/test-results/guiTest/
             modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
