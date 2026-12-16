@@ -1,0 +1,74 @@
+name: QA scheduler baseline and candidate on one Windows runner
+on:
+  push:
+    branches: ['qa/scheduler-forward-profile-windows']
+    paths: ['.github/workflows/qa-scheduler-forward-profile-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qa-scheduler-forward-profile-windows
+  cancel-in-progress: false
+jobs:
+  same-runner-ab:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/scheduler-forward-profile-windows'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '953f02425afc8fcb0876c7fdb5e202a5e4177934'
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '2443c5d1572225d9f0e21036cb70489452626635'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Run scheduler baseline and candidate in alternating order
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C base rev-parse HEAD).Trim() -ne '953f02425afc8fcb0876c7fdb5e202a5e4177934') { throw 'Wrong baseline checkout' }
+          if ((git -C candidate rev-parse HEAD).Trim() -ne '2443c5d1572225d9f0e21036cb70489452626635') { throw 'Wrong candidate checkout' }
+          $report = Join-Path (Get-Location) scheduler-ab
+          New-Item -ItemType Directory -Path $report | Out-Null
+          java -version 2>&1 | Set-Content (Join-Path $report environment.txt)
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Out-String | Add-Content (Join-Path $report environment.txt)
+          foreach ($work in @('base','candidate')) {
+            Push-Location $work
+            try {
+              .\gradlew.bat --no-daemon :microproject_core:test --tests '*PredecessorTaskListTraversalTest' --console=plain *> (Join-Path $report "$work-tests.log")
+              if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $report "$work-tests.log") -Tail 70; throw "Scheduler tests failed in $work" }
+              Copy-Item modules/microproject_core/build/test-results/test (Join-Path $report "$work-unit-results") -Recurse
+            } finally { Pop-Location }
+          }
+          foreach ($iteration in 1..5) {
+            $order = if ($iteration % 2 -eq 1) { @('base','candidate') } else { @('candidate','base') }
+            foreach ($work in $order) {
+              Push-Location $work
+              try {
+                $log = Join-Path $report "$work-profile-$iteration.log"
+                .\gradlew.bat --no-daemon :microproject_core:test --rerun --tests '*LargeProjectSchedulingProfile*' '-Dmicroproject.profile=true' '-Dmicroproject.profile.mode=sequential' '-Dmicroproject.profile.scales=1000,2000' --console=plain -i *> $log
+                $code = $LASTEXITCODE
+                if ($code -ne 0) { Get-Content $log -Tail 70; throw "Profile failed: $work $iteration" }
+                $lines = @(Select-String -Path $log -Pattern '^\s*PROFILE sequential,')
+                if ($lines.Count -ne 2 -or @($lines | Where-Object { $_.Line -notmatch 'last finish moved: true, restored: true' }).Count -ne 0) {
+                  throw "Missing rows or failed schedule/Undo oracle: $work $iteration"
+                }
+                foreach ($line in $lines) { Write-Host "$work pair $iteration $($line.Line.Trim())" }
+              } finally { Pop-Location }
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-scheduler-ab
+          path: scheduler-ab/
+          retention-days: 7
