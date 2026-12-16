@@ -1,4 +1,4 @@
-name: QA Windows cross-document clipboard calendar ownership
+name: QA Windows task table F8 extend selection
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-calendar-region-scope
+  group: qa-windows-f8-mode-recovery
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: clipboard-calendar-ja-100
-            revision: '562d5550135ec79dc31f3f53d6137ff915df0f0f'
-            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
-            scale: '1.0'
-            unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
+          - name: f8-mode-recovery-en-125
+            revision: '683141b1d1fb3dcca1c9f9e8b1d8160a790bd1b2'
+            filter: 'com.microproject.ui.view.views.TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
+            scale: '1.25'
+            unit_filter: '*SpreadSheetKeyboardNavigationTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -44,9 +44,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
+          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --tests '*DocumentStatusBarTest' --tests '*AutoRecoveryQueueAdmissionTest.crossDocumentAddHistoryRequiresTheSameLiveOwners' --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale en -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
