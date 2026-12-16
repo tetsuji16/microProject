@@ -95,7 +95,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getChartView()
 				&& frame.getChartView().isShowing()), "Report Chart did not open");
 		var chart = onEdt(frame::getChartView);
-		onEdt(() -> chart.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
+		SwingUtilities.invokeAndWait(() -> chart.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
 				List.of(task), List.of(worker))));
 		var legend = onEdt(() -> showing(chart, JList.class));
 		var chartPanel = onEdt(() -> showing(chart, com.microproject.ui.view.chart.TimeChartPanel.class));
@@ -118,7 +118,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getHistogramView()
 				&& frame.getHistogramView().isShowing()), "Histogram did not open");
 		var histogram = onEdt(frame::getHistogramView);
-		onEdt(() -> histogram.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
+		SwingUtilities.invokeAndWait(() -> histogram.restoreSelection(new com.microproject.ui.view.views.ChartView.SelectionState(
 				List.of(task), List.of(worker))));
 		var histogramPanel = onEdt(() -> showing(histogram, com.microproject.ui.view.chart.TimeChartPanel.class));
 		assertFalse(onEdt(() -> showing(histogram, JList.class).isEnabled()));
