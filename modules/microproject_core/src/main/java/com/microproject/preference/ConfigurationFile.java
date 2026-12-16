@@ -171,15 +171,6 @@ public class ConfigurationFile {
 		File directory=new File(externalDirectory,"import");
 		return directory.isDirectory()?directory:null;
 
-		//		File directory=null;
-//		Preferences pref=Preferences.userNodeForPackage(ConfigurationFile.class);
-//		if (pref.getBoolean("useExternalLocales",false)) {
-//			String dir=pref.get("externalLocalesDirectory","");
-//			directory=new File(dir,"generated");
-//			if (!directory.isDirectory())
-//				return null;
-//		}		
-//		return directory;
 	}
 	
 	public static File getExportDirectory(String externalDirectory) {
@@ -198,8 +189,6 @@ public class ConfigurationFile {
 			if (!directory.isDirectory())
 				return null;
 		}
-//		if (directory==null)
-//			directory=getConfDir();
 		if (directory == null)
 			return null;
 		try {
@@ -211,7 +200,6 @@ public class ConfigurationFile {
 			logger.log(Level.WARNING, "Failed to load bundle from directory", e1);
 		}
 		
-//			Locale locale=Locale.getDefault();
 		return null;
 	}
 

@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.node;
 
-import java.util.Collection;
 
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;

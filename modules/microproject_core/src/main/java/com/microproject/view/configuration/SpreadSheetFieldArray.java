@@ -39,7 +39,6 @@ import com.microproject.configuration.NamedItem;
 import com.microproject.field.Field;
 import com.microproject.model.assignment.TimeDistributedHelper;
 import com.microproject.i18n.Messages;
-import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 
 /**
@@ -223,9 +222,6 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		metadata.add(newPosition, value);
 	}
 
-//	public void setWidth(int column, int width) {
-//		widths.set(column,width);
-//	}
 	/**
 	 * Equality is based on name, not on contents
 	 */
@@ -363,7 +359,6 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 			}
 
 			add(field);
-			//widths.add(field.getColumnWidth());
 		} else {
 		}
 	}
@@ -374,7 +369,6 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 			Field field=get(i);
 			if (fieldId.equals(field.getId())) {
 				remove(i);
-				//widths.remove(i);
 			}
 
 		}

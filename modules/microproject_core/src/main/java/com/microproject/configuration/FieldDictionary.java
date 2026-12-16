@@ -28,7 +28,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -132,7 +131,6 @@ public class FieldDictionary {
 	private LinkedList<Field> resourceAndAssignmentFields = new LinkedList<>();	
 	
 	void setDonePopulating() { 
-// in case we use a FastHashMap do this:		map.setFast(true);
 		taskFields = new LinkedList<>();
 		resourceFields = new LinkedList<>();
 		assignmentFields = new LinkedList<>();

@@ -578,7 +578,6 @@ public class TaskSnapshot implements DataSnapshot, HasAssignments, Cloneable {
 	
 	public void serialize(ObjectOutputStream s) throws IOException {
 		currentSchedule.serialize(s);
-		//s.writeObject(hasAssignments);
 		s.writeDouble(fixedCost);
 		s.writeInt(fixedCostAccrual);
 		s.writeBoolean(ignoreResourceCalendar);

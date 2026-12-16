@@ -66,7 +66,6 @@ public class SplitEdit extends AbstractUndoableEdit{
 	public void redo() throws CannotRedoException {
 		super.redo();
 		ScheduleService.getInstance().split(this, schedule, from, to, null);
-		//schedule.moveInterval(this,interval.getStart(),interval.getEnd(),oldInterval,isChild);
 	}
 	public void undo() throws CannotUndoException {
 		super.undo();

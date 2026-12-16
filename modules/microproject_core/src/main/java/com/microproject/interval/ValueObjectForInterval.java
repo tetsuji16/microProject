@@ -102,7 +102,6 @@ public class ValueObjectForInterval implements MutableHasStartAndEnd, Comparable
 	public Object clone(){ 
 		try {
 			ValueObjectForInterval v=(ValueObjectForInterval)super.clone();
-			//v.table=(ValueObjectForIntervalTable)v.clone();
 			return v;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();
