@@ -1,0 +1,22 @@
+name: Verify protected MPO calendar window on Windows
+on:
+  push:
+    branches: [qa/historical-flat-2609-v2]
+    paths: ['.github/workflows/qa-historical-flat-2609-v2.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          ref='issue/2348-preserve-historical-flat-schedules'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '6dd6b308d3f77f953ba1df5fa34d82ad9f6c5bba'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.frame.CalendarGridlinesWorkspaceGuiAcceptanceTest
