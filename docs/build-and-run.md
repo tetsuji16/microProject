@@ -148,6 +148,8 @@ When you are asked to "build and run" or to validate a UI fix, use the installed
 
 既存の `qa/windows-candidate-*` PRのビルドは従来どおり `RebuiltCandidate` であり、コミットやUI JARが一致しても配布予定MSIと同じバイト列の証明ではありません。配布判断には次の `Distribution` モードを使います。使い捨ての **GitHub-hosted Windows x64** ジョブ専用です。手元のWindowsやself-hosted環境では実行せず、環境変数でホスト判定を上書きしないでください。
 
+安定版の Release ワークフローは、Windowsのパッケージ作成直後にソースSHAとMSI・ZIPのSHA-256を記録し、配布名にしたそのファイルを `Distribution` モードで検証してからアップロードします。公開ジョブでもダウンロード後の最終配布ファイルをその記録と照合します。結果はワークフローの `windows-distribution-evidence-<run-id>` から確認できます。下記の手順は配布候補を単独で調べる場合に使用します。
+
 1. 信頼できる候補作成記録から **候補コミットとMSIの期待SHA-256** を取得します。候補コミットをチェックアウトし、JDK 25（`java`、`javac`、`jar`）を用意します。
 2. 同じ候補のMSI・ポータブルZIP・期待UI JARをランナーのローカルファイルとして用意します。受け取ったMSIをその場でハッシュして期待値にしたり、同じコミットを再ビルドしたMSIを代用したりしないでください。以下の環境変数は信頼済みのジョブで値を設定します。このスクリプトはダウンロード、配布、Release・Pagesの更新を行いません。
 
