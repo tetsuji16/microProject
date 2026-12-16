@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -54,6 +55,7 @@ public class CollaborationMetadataStore {
 	private static final long EDT_LOCK_TIMEOUT_MILLIS = 300L;
 	private static final long CLOSE_TIMEOUT_MILLIS = 3000L;
 	private static final long CLOSE_RETRY_MILLIS = 50L;
+	private static final int MAX_CLOSE_REPLACE_ATTEMPTS = 8;
 	static final long SESSION_TTL_MS = 120000L;
 	private static final String SESSION_ENTRY_PREFIX = "__microproject_session_v1__";
 	public static final int SCHEMA_VERSION = 1;
@@ -610,10 +612,31 @@ public class CollaborationMetadataStore {
 		Path temporary = Files.createTempFile(parent, sidecarFile.getName() + ".", ".tmp");
 		try {
 			writeTempFile(temporary, bytes);
-			SafeFileReplace.replaceDurably(temporary, sidecarFile.toPath(), true);
+			SafeFileReplace.forceToDisk(temporary);
+			replaceMetadataWhileLocked(temporary);
 		} finally {
 			Files.deleteIfExists(temporary);
 		}
+	}
+
+	private void replaceMetadataWhileLocked(Path temporary) throws IOException {
+		for (int attempt = 1; ; attempt++) {
+			try {
+				moveMetadataFile(temporary, sidecarFile.toPath());
+				return;
+			} catch (AccessDeniedException busy) {
+				// A short-lived Windows reader can deny the rename even when we
+				// own the collaboration lock. Keep the staged bytes and retry only
+				// that move; releasing the lock would let a peer write a newer
+				// sidecar that these staged bytes must not overwrite.
+				if (closingDeadline == 0L || attempt >= MAX_CLOSE_REPLACE_ATTEMPTS || !pauseWhileClosing()) throw busy;
+			}
+		}
+	}
+
+	/** Fault-injection seam for the move, after the temporary file has been forced. */
+	void moveMetadataFile(Path temporary, Path target) throws IOException {
+		SafeFileReplace.moveAtomically(temporary, target, true);
 	}
 
 	/** Hook for fault-injection tests; the sidecar is not touched until this succeeds. */
