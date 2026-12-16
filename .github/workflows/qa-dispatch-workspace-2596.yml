@@ -10,11 +10,13 @@ jobs:
   dispatch:
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    env:
-      GH_TOKEN: ${{ github.token }}
-    run: |
-      set -euo pipefail
-      test "$(gh api repos/tetsuji16/microProject/git/ref/heads/test/2595-await-gantt-workspace-close --jq .object.sha)" = "00de975e5c90fcdd5f9f7286fcbbe60b63e89337"
-      gh workflow run gui-acceptance.yml --repo tetsuji16/microProject --ref test/2595-await-gantt-workspace-close \
-        -f gui_suite=smoke -f gui_test_filter=com.microproject.ui.frame.WorkspaceConflictSaveGuiAcceptanceTest \
-        -f gui_test_locale=ja -f gui_test_scale=1.0
+    steps:
+      - name: Dispatch focused acceptance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/tetsuji16/microProject/git/ref/heads/test/2595-await-gantt-workspace-close --jq .object.sha)" = "00de975e5c90fcdd5f9f7286fcbbe60b63e89337"
+          gh workflow run gui-acceptance.yml --repo tetsuji16/microProject --ref test/2595-await-gantt-workspace-close \
+            -f gui_suite=smoke -f gui_test_filter=com.microproject.ui.frame.WorkspaceConflictSaveGuiAcceptanceTest \
+            -f gui_test_locale=ja -f gui_test_scale=1.0
