@@ -1,0 +1,31 @@
+name: Windows quit recovery proof
+on:
+  push:
+    branches: ['qa/quit-next-process-2136']
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - shell: pwsh
+        env:
+          JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
+        run: |
+          .\gradlew.bat :microproject_ui:guiTest --tests '*AutoRecoveryGuiAcceptanceTest.quitDecisionsControlTheNextProcessRecoveryOffer' --console=plain
+          $status = $LASTEXITCODE
+          Get-ChildItem modules/microproject_ui/build/test-results/guiTest/*.xml | ForEach-Object {
+            [xml]$result = Get-Content -Raw $_
+            $result.testsuite | Format-List name,tests,skipped,failures,errors
+            $result.testsuite.testcase | ForEach-Object { $_.name; $_.failure.InnerText }
+          }
+          exit $status
