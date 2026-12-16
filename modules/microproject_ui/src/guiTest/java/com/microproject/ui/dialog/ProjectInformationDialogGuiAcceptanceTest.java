@@ -119,6 +119,7 @@ class ProjectInformationDialogGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(tabIndex));
 		}
 		SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(0));
+		DialogLayoutAssertions.assertWindowSizeContract(dialog, dialog.getContentPane(), "Project Information (#2593)");
 		DialogScreenshotArtifacts.capture(dialog, "issue-460-project-information");
 		assertTrue(findButton(dialog, "OK") != null
 				&& (findButton(dialog, "Cancel") != null || findButton(dialog, "取り消し") != null),

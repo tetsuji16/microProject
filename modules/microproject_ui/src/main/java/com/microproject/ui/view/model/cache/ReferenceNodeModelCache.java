@@ -196,8 +196,9 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 
 		edgeCache.updateVisibleElements(edgeChange);
 
-		nodeCache.fireEvents(this);
+		// Both projections are installed. Fence synchronous listener re-entry before notifying.
 		lastInstalledRevision = Math.max(lastInstalledRevision, revision);
+		nodeCache.fireEvents(this);
 
 	}
 	protected void updateVisibleElements(VisibleNodes nodes){
@@ -467,9 +468,10 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 					change = null;
 					refreshSchedule = true;
 				}
+				// An unrelated object fact does not install a projection. A later fact in
+				// the same batch may still be the first one relevant to this cache.
 				if (change == null) update(refreshSchedule);
 				else if (applyObjectChange(change)) update(refreshSchedule);
-				lastInstalledRevision = Math.max(lastInstalledRevision, revision);
 			}
 		} else if (objectChange == null) {
 			update(reschedule);

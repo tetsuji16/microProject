@@ -154,7 +154,8 @@ public class ProjectInformationDialog extends InformationDialog {
 		builder.nextColumn(2);
 		map.append(builder,"Field.baseCalendar"); //$NON-NLS-1$
 		builder.nextLine(2);
-		map.append(builder,"Field.newTasksManual"); //$NON-NLS-1$
+		// This checkbox owns its row. Its translated caption must not widen the label column for every row.
+		map.append(builder,"Field.newTasksManual", 7); //$NON-NLS-1$
 		builder.nextLine(2);
 		map.append(builder,"Field.priority"); //$NON-NLS-1$
 		map.append(builder,"Field.projectStatus"); //$NON-NLS-1$

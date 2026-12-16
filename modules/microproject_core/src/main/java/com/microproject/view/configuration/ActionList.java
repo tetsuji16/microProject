@@ -23,10 +23,15 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
+import java.util.function.Function;
 
-/**
- *
- */
-public interface ActionList {
-	public String getList(Object nodeModel);
+/** Compatibility bridge for the configured Groovy formulas. */
+@FunctionalInterface
+public interface ActionList extends Function<Object, String> {
+    String getList(Object nodeModel);
+
+    @Override
+    default String apply(Object nodeModel) {
+        return getList(nodeModel);
+    }
 }
