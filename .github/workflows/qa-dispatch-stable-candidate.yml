@@ -1,0 +1,37 @@
+name: Dispatch verified stable candidate
+on:
+  push:
+    branches: [qa/dispatch-stable-290c47335]
+    paths: ['.github/workflows/qa-dispatch-stable-candidate.yml']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: qa/dispatch-stable-290c47335
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: ${{ github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/dispatch-stable-290c47335' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pin the checked master and dispatch the normal Release gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MASTER: '290c4733575148dc84ad8a47f326754a82f83525'
+          EXPECTED_PREVIOUS_STABLE: '806d997bd343b83e6dd0ca03f6df5ca3c4ea68a2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          ref="release/stable-0.1.0"
+          master=$(gh api "repos/$repo/git/ref/heads/master" --jq .object.sha)
+          stable=$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha)
+          test "$master" = "$EXPECTED_MASTER"
+          test "$stable" = "$EXPECTED_PREVIOUS_STABLE"
+          gh api --method PATCH "repos/$repo/git/refs/heads/$ref" -f sha="$EXPECTED_MASTER" -F force=false --jq .object.sha | grep -Fx "$EXPECTED_MASTER"
+          test "$(gh api "repos/$repo/git/ref/heads/master" --jq .object.sha)" = "$EXPECTED_MASTER"
+          test "$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha)" = "$EXPECTED_MASTER"
+          gh workflow run release-and-pages.yml --repo "$repo" --ref "$ref" \
+            -f release_channel=stable -f gui_suite=full -f build_unix_packages=true \
+            -f 'waive_open_work_reason=Repository owner approved the count exception for this release only, for known #2348/#2114 and unrelated open PRs #2540/#2567/#2587. All required CI and installed Windows MSI/ZIP validation gates remain mandatory.'
