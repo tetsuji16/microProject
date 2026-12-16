@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: clipboard-calendar-ja-100
-            revision: '6ae497d54e939cb130f7a841de7a7a218328aa44'
+            revision: '562d5550135ec79dc31f3f53d6137ff915df0f0f'
             filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
             scale: '1.0'
             unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
