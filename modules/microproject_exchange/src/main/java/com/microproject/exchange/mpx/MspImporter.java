@@ -1470,6 +1470,65 @@ public class MspImporter {
 		}
 	}
 
+	/** Called only for a verified native historical flat schedule, never for ordinary MSPDI imports. */
+	public void restoreHistoricalFlatRows(java.util.Set<Long> historicalTaskIds) {
+		if (!state.isNativeMpoSnapshot() || mpxProjectFile == null || !legacyRows.isEmpty())
+			throw new IllegalStateException("Expected a native flat schedule");
+		var pending = new java.util.HashSet<>(historicalTaskIds);
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (source.getUniqueID() == null || !historicalTaskIds.contains(source.getUniqueID().longValue())) continue;
+			if (!pending.remove(source.getUniqueID().longValue()) || !(state.getTask(source) instanceof NormalTask task)
+					|| task.getUniqueId() != source.getUniqueID().longValue() || !task.hasRealAssignments()
+					|| task.getAssignments().size() != 1 || source.getResourceAssignments().size() != 1
+					|| !task.getTaskSplitIntervals().isEmpty())
+				throw new IllegalArgumentException("Unexpected historical task assignments");
+			ResourceAssignment row = source.getResourceAssignments().getFirst();
+			if (!(task.getAssignments().iterator().next() instanceof Assignment target)
+					|| row.getUniqueID() == null || row.getUniqueID().longValue() != target.getUniqueId()
+					// This is an exact round-trip invariant, not a tolerance on calculated work.
+					|| row.getUnits() == null || !Double.isFinite(target.getUnits()) || target.getUnits() <= 0D
+					|| Double.compare(row.getUnits().doubleValue() / 100D, target.getUnits()) != 0
+					|| !org.mpxj.WorkContour.FLAT.equals(row.getCachedValue(AssignmentField.WORK_CONTOUR))
+					|| hasExplicitCurrentWorkRows(row) || hasPositiveWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))
+					|| !(row.getCachedValue(AssignmentField.START) instanceof java.time.LocalDateTime start)
+					|| !(row.getCachedValue(AssignmentField.FINISH) instanceof java.time.LocalDateTime finish))
+				throw new IllegalArgumentException("Unexpected historical flat assignment: " + row.getUniqueID());
+
+			var raw = state.getRawMspdiAssignmentWork(target.getUniqueId());
+			if (raw == null || !raw.intervals().isEmpty())
+				throw new IllegalArgumentException("Missing historical assignment fields: " + row.getUniqueID());
+			// Native XML omits zero values. Do not allocate the scalar totals to calendar buckets.
+			var totals = new Assignment.ImportedAggregateWork(raw.work() == null ? 0L : raw.work(),
+				raw.actualWork() == null ? 0L : raw.actualWork(), raw.remainingWork() == null ? 0L : raw.remainingWork(),
+				com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code(),
+				MpxDates.toModelWallTime((java.time.LocalDateTime) row.getCachedValue(AssignmentField.ACTUAL_START)),
+				MpxDates.toModelWallTime((java.time.LocalDateTime) row.getCachedValue(AssignmentField.ACTUAL_FINISH)));
+			if (source.getStart() == null || source.getFinish() == null || source.getFinish().isBefore(source.getStart()))
+				throw new IllegalArgumentException("Invalid historical task dates: " + source.getUniqueID());
+			long encodedDuration = task.getRawDuration();
+			// The schedule importer normally snaps date constraints to working hours.
+			// Such a projection is not authoritative for this historical calendar.
+			long constraintDate = source.getConstraintDate() == null ? 0L : MpxDates.toModelWallTime(source.getConstraintDate());
+			task.restoreMpoScheduleSnapshot(task.getConstraintType(), constraintDate,
+				MpxDates.toModelWallTime(source.getStart()), MpxDates.toModelWallTime(source.getFinish()),
+				source.getActualStart() == null ? 0L : MpxDates.toModelWallTime(source.getActualStart()));
+			long duration = explicitWorkMillis(source.getCachedValue(TaskField.DURATION), defaults);
+			long actual = explicitWorkMillis(source.getCachedValue(TaskField.ACTUAL_DURATION), defaults);
+			if (duration < 0L || actual > duration || source.getPercentageComplete() == null)
+				throw new IllegalArgumentException("Invalid historical task progress: " + source.getUniqueID());
+			// Restoring the magnitude must not discard the stored unit or estimate bit.
+			long withUnit = com.microproject.datatype.Duration.useTimeUnitOfInNone(duration, encodedDuration);
+			task.setRawDuration(com.microproject.datatype.Duration.setAsEstimated(withUnit,
+				com.microproject.datatype.Duration.isEstimated(encodedDuration)));
+			double fraction = actual >= 0L && duration > 0L
+				? (double) actual / duration : source.getPercentageComplete().doubleValue() / 100D;
+			task.restoreImportedPercentCompleteOverride(fraction);
+			target.restoreHistoricalFlatWork(MpxDates.toModelWallTime(start), MpxDates.toModelWallTime(finish), totals);
+		}
+		if (!pending.isEmpty()) throw new IllegalArgumentException("Missing historical tasks " + pending);
+	}
+
 	private static boolean withinOneSecond(long first, long second) {
 		return first >= second ? first - second <= 1_000L : second - first <= 1_000L;
 	}

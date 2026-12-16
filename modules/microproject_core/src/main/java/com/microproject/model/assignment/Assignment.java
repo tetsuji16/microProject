@@ -204,7 +204,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public boolean isReadOnly() {
-		return getImportedAggregateWork() != null || getTask().isReadOnly();
+		return recordedTotals() != null || getTask().isReadOnly();
 	}
 
 	/** Assignment-specific notes; copied with the assignment detail for undo. */
@@ -242,6 +242,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public void setStart(long start) {
+		requireEditableSchedule();
 		detail.setStart(start);
 		clearImportedBaselineValuesForBaselineMutation();
 	}
@@ -387,6 +388,35 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return detail.importedAggregateWork;
 	}
 
+	// These native flat assignments have recorded dates and totals but no
+	// reproducible calendar allocation. They retain the flat XML representation;
+	// the custom contour archive contract and document-wide lock do not apply.
+	record HistoricalFlatWork(long start, long finish, ImportedAggregateWork totals) { }
+
+	public boolean hasHistoricalFlatWork() {
+		return detail.historicalFlatWork != null;
+	}
+
+	private ImportedAggregateWork recordedTotals() {
+		return hasHistoricalFlatWork() ? detail.historicalFlatWork.totals() : getImportedAggregateWork();
+	}
+
+	public void restoreHistoricalFlatWork(long start, long finish, ImportedAggregateWork totals) {
+		if (start >= finish || !isLabor() || isBaselineAssignment() || totals == null
+				|| totals.sourceContourCode() != ContourTypes.Kind.FLAT.code()
+				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || recordedTotals() != null
+				|| hasImportedTimephasedWork() || getLevelingSplitState() != null)
+			throw new IllegalArgumentException("Invalid historical flat assignment");
+		AssignmentDetail restored = cloneDetail();
+		restored.historicalFlatWork = new HistoricalFlatWork(start, finish, totals);
+		detail = restored;
+	}
+
+	private void requireEditableSchedule() {
+		if (hasHistoricalFlatWork())
+			throw new IllegalStateException(Messages.getString("HistoricalFlat.protectedSchedule"));
+	}
+
 	/** Restores saved totals after the assignment's dates and allocation have been loaded. */
 	public void restoreImportedAggregateWork(ImportedAggregateWork aggregateWork) {
 		if (!isLabor() || isBaselineAssignment() || hasImportedTimephasedWork())
@@ -404,7 +434,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * MPO persistence writes them through the existing MSPDI timephased rows.
 	 */
 	public void setImportedTimephasedWork(AbstractContour actual, AbstractContour remaining) {
-		if (getImportedAggregateWork() != null)
+		if (recordedTotals() != null)
 			throw new IllegalStateException("Aggregate-only work has no timephased profiles");
 		detail.setImportedTimephasedWork(actual, remaining);
 	}
@@ -544,6 +574,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @param units The units to set.
 	 */
 	public void adjustRemainingUnits(double newRemainingUnits, double oldRemainingUnits, boolean doChildren, boolean conserveTotalUnits) {
+		requireEditableSchedule();
 		AssignmentDetail importedProfiles = detail.hasImportedTimephasedWork() ? cloneDetail() : null;
 		long importedActualWork = importedProfiles == null ? 0L : getActualWork(null);
 		withImportedProfilesPreserved(() -> timeFacade.adjustRemainingUnits(newRemainingUnits, oldRemainingUnits,
@@ -552,6 +583,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private void requireKnownWorkDistribution() {
+		requireEditableSchedule();
 		if (getImportedAggregateWork() != null)
 			throw new IllegalStateException("Cannot edit work with an unknown time distribution");
 	}
@@ -711,11 +743,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long getStart() {
-		return detail.getStart();
+		return hasHistoricalFlatWork() ? detail.historicalFlatWork.start() : detail.getStart();
 	}
 
 	public long getFinish() {
-		return detail.getFinish();
+		return hasHistoricalFlatWork() ? detail.historicalFlatWork.finish() : detail.getFinish();
 	}
 
 /**
@@ -1411,7 +1443,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			long work, long actualWork, double units) {
 		if (!(getTask() instanceof NormalTask task) || getResource() != ResourceImpl.getUnassignedInstance()
 				|| !isLabor() || getWorkContourTypeKind() != ContourTypes.Kind.FLAT
-				|| getImportedAggregateWork() != null || hasImportedTimephasedWork() || getLevelingSplitState() != null
+				|| recordedTotals() != null || hasImportedTimephasedWork() || getLevelingSplitState() != null
 				|| getDelay() != 0L || getLevelingDelay() != 0L || detail.getOvertimeWork() != 0L
 				|| getPercentComplete() != 0D || getActualWork(null) != 0L
 				|| start <= 0L || start != getStart() || finish != getEnd()
@@ -1443,7 +1475,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 */
 	public boolean restoreMpoFullRateDefaultWork(long work) {
 		if (!isDefault() || !isLabor() || work <= 0L || getDurationMillis() != work
-				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || getImportedAggregateWork() != null
+				|| getWorkContourTypeKind() != ContourTypes.Kind.FLAT || recordedTotals() != null
 				|| hasImportedTimephasedWork()
 				|| getLevelingSplitState() != null || getDelay() != 0L || getLevelingDelay() != 0L
 				|| getPercentComplete() != 0D || getStop() != 0L
@@ -1489,7 +1521,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		|| getResource() == ResourceImpl.getUnassignedInstance();
 	}
 	public boolean isReadOnlyUnits(FieldContext fieldContext) {
-		return false;
+		return hasHistoricalFlatWork();
 	}
 
 
@@ -1572,7 +1604,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long work(long start, long end) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		if (aggregate != null)
 			return FieldContext.isScalar(start, end) ? aggregate.workMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
@@ -1598,7 +1630,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long actualWork(long start, long end) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		if (aggregate != null)
 			return FieldContext.isScalar(start, end) ? aggregate.actualWorkMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
@@ -1616,7 +1648,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long remainingWork(long start, long end) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		if (aggregate != null)
 			return FieldContext.isScalar(start, end) ? aggregate.remainingWorkMillis() : NO_VALUE_LONG;
 		if (!isInRange(start,end))
@@ -1684,7 +1716,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		return isFieldHidden(fieldContext) || aggregate != null && (FieldContext.hasInterval(fieldContext)
 			|| aggregate.work() == null && (aggregate.actualWork() == null || aggregate.remainingWork() == null));
 	}
@@ -1692,12 +1724,12 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return isFieldHidden(fieldContext);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		return isFieldHidden(fieldContext) || aggregate != null && (FieldContext.hasInterval(fieldContext)
 			|| aggregate.actualWork() == null && (aggregate.work() == null || aggregate.remainingWork() == null));
 	}
 	public boolean fieldHideRemainingWork(FieldContext fieldContext) {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate != null && (isFieldHidden(fieldContext) || FieldContext.hasInterval(fieldContext)
 			|| aggregate.remainingWork() == null && (aggregate.work() == null || aggregate.actualWork() == null));
 	}
@@ -1966,6 +1998,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
  * Clone the detail and set it
  * @return cloned assignment detail
  */	private AssignmentDetail newDetail() {
+			requireEditableSchedule();
 			detail = cloneDetail();
 			if (!preserveImportedProfilesDuringMutation)
 				detail.clearImportedTimephasedWork();
@@ -1987,6 +2020,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return detail.getDuration();
 	}
 	public double getPercentComplete() {
+		if (hasHistoricalFlatWork()) {
+			ImportedAggregateWork totals = recordedTotals();
+			return totals.workMillis() > 0L ? (double) totals.actualWorkMillis() / totals.workMillis() : 0D;
+		}
 		return detail.getPercentComplete();
 	}
 	public void setPercentComplete(double percentComplete) {
@@ -1994,14 +2031,15 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		newDetail().setPercentComplete(percentComplete);
 	}
 	public long getEnd() {
-		return detail.getEnd();
+		return hasHistoricalFlatWork() ? detail.historicalFlatWork.finish() : detail.getEnd();
 	}
 	public void setEnd(long end) {
+		requireEditableSchedule();
 		detail.setEnd(end);
 		clearImportedBaselineValuesForBaselineMutation();
 	}
 	public long getActualStart() {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate == null ? detail.getActualStart() : aggregate.actualStart() == null ? 0L : aggregate.actualStart();
 	}
 	public void setActualStart(long actualStart) {
@@ -2012,7 +2050,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		newDetail().setRemainingDuration(remainingDuration);
 	}
 	public long getActualFinish() {
-		ImportedAggregateWork aggregate = getImportedAggregateWork();
+		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate == null ? detail.getActualFinish() : aggregate.actualFinish() == null ? 0L : aggregate.actualFinish();
 	}
 	public void setActualFinish(long actualFinish) {
@@ -2040,6 +2078,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return detail.getStop();
 	}
 	public void setStop(long stop) {
+		requireEditableSchedule();
 		if (stop < getStart()) // make sure in assignment's range
 			stop = getStart();
 		else if (stop > getEnd())
@@ -2397,7 +2436,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		}
 	}
 	public boolean isReadOnlyWork(FieldContext fieldContext) {
-		if (getImportedAggregateWork() != null) return true;
+		if (recordedTotals() != null) return true;
 		if (fieldContext == null) {
 			return isMaterial(); //// material resource assignments cannot have their total work modified
 		}
@@ -2410,7 +2449,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
-		return getImportedAggregateWork() != null;
+		return recordedTotals() != null;
 	}
 	public boolean isReadOnlyRemainingWork(FieldContext fieldContext) {
 		return isReadOnlyWork(fieldContext);

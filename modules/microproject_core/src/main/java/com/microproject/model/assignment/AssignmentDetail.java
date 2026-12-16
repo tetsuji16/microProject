@@ -81,6 +81,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	private transient AbstractContour importedActualWorkContour;
 	private transient AbstractContour importedRemainingWorkContour;
 	transient Assignment.ImportedAggregateWork importedAggregateWork;
+	transient Assignment.HistoricalFlatWork historicalFlatWork;
 	private static final AbstractContourBucket[] NO_WORK_BUCKETS = new AbstractContourBucket[0];
 
 	private WorkingCalendar actualExceptionsCalendar = null; // for when user enters actual work during non-work time of calendar
@@ -493,7 +494,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}
 	
 	AbstractContourBucket[] getContour(Object type) {
-		if (importedAggregateWork != null && (type == HasTimeDistributedData.WORK
+		if ((importedAggregateWork != null || historicalFlatWork != null) && (type == HasTimeDistributedData.WORK
 				|| type == HasTimeDistributedData.ACTUAL_WORK || type == HasTimeDistributedData.REMAINING_WORK))
 			return NO_WORK_BUCKETS;
 		if (type == HasTimeDistributedData.ACTUAL_WORK && importedActualWorkContour != null)
@@ -1165,6 +1166,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		target.importedRemainingWorkContour = importedRemainingWorkContour == null ? null
 			: (AbstractContour) importedRemainingWorkContour.clone();
 		target.importedAggregateWork = importedAggregateWork;
+		target.historicalFlatWork = historicalFlatWork;
 		target.actualExceptionsCalendar = actualExceptionsCalendar;
 		target.intersectionCalendar = intersectionCalendar;
 		target.taskSchedule = taskSchedule;
