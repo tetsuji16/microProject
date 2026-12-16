@@ -65,7 +65,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		new InkIconKey("ribbon.underline", BRAND_NAVY_INK),
 		new InkIconKey("ribbon.alignLeft", BRAND_GREEN_INK),
 		new InkIconKey("ribbon.alignCenter", BRAND_GREEN_INK),
-		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK));
+		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK),
+		new InkIconKey("ribbon.ccpmSettings", BRAND_NAVY_INK),
+		new InkIconKey("ribbon.ccpmClear", BRAND_NAVY_INK),
+		new InkIconKey("ribbon.ccpmBuffer", BRAND_NAVY_INK),
+		new InkIconKey("ribbon.ccpmNetwork", BRAND_NAVY_INK),
+		new InkIconKey("ribbon.ccpmVisibility", BRAND_NAVY_INK));
 
 	@Test
 	void fixedInkRibbonIconsStayLegibleInBothThemes() throws Exception {
