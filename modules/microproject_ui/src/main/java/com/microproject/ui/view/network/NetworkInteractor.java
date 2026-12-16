@@ -61,7 +61,6 @@ public class NetworkInteractor extends GraphInteractor{
 	*/
 	public NetworkInteractor(GraphUI ui) {
 		super(ui);
-		//popup=new NetworkPopupMenu(this);
 	}
 
 
@@ -77,7 +76,6 @@ public class NetworkInteractor extends GraphInteractor{
 
 
 	protected Shape getBarShadowBounds(double x,double y){
-		//if (state!=BAR_MOVE) return null;
 		GraphicNode node=(GraphicNode)selected;
 	GeneralPath shape=getShape(node);
 	return shape.createTransformedShape(AffineTransform.getTranslateInstance(x-x0,y-y0));
@@ -164,18 +162,6 @@ public class NetworkInteractor extends GraphInteractor{
 			((Network) ui.getGraph()).selectBox(boxAt(e), true);
 		}
 	}
-
-//    public Cursor selectCursor(){
-//    	Cursor cursor=null;
-//    	switch (state) {
-//		case BAR_SELECTION:
-//			cursor=getLinkCursor();
-//			break;
-//		}
-//    	if (cursor==null) super.selectCursor();
-//    	else getGraph().setCursor(cursor);
-//    	return cursor;
-//    }
 
 	protected void select(int x,int y){
 	if (selection){

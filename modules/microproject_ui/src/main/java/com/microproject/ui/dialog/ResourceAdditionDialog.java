@@ -83,7 +83,6 @@ public final class ResourceAdditionDialog extends AbstractDialog {
 			return false;
 		if (get) {
 		} else {
-			//associationTable.finishCurrentOperations();
 		}
 		return true;
 	}

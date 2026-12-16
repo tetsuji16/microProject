@@ -52,7 +52,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.RootPaneContainer;
-import javax.swing.border.LineBorder;
 
 import javax.swing.ListCellRenderer;
 
@@ -65,13 +64,11 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.session.LoadOptions;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.shell.MicroProjectShell;
-import com.microproject.util.Environment;
 import com.microproject.workspace.WorkspaceSetting;
 
 public class DefaultFrameManager implements FrameManager {
 	private static final long serialVersionUID = -1835326043838730651L;
 	public static final int SPLIT_EAST_WEST_SOUTH_NORTH = 0;
-	//RootPaneContainer root;
 	Container container;
 	Container emptyPanel;
 
@@ -95,7 +92,6 @@ public class DefaultFrameManager implements FrameManager {
 		this.graphicManager = graphicManager;
 		projectComboPanel = new JPanel();
 		projectComboPanel.setVisible(false);
-	//	projectComboPanel.add(new JLabel(Messages.getString("DefaultFrameManager.Project"))); //$NON-NLS-1$ //$NON-NLS-2$
 		GraphicManager.getInstance().getLafManager().setColorScheme(projectComboPanel);
 	}
 	@Override
@@ -682,10 +678,6 @@ public class DefaultFrameManager implements FrameManager {
 	final Container getEmptyPanel() {
 		return emptyPanel;
 	}
-
-//	final RootPaneContainer getRoot() {
-//		return root;
-//	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		FrameWorkspace ws = (FrameWorkspace) w;

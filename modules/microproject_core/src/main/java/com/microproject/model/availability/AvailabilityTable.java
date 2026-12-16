@@ -38,11 +38,9 @@ public class AvailabilityTable extends ValueObjectForIntervalTable implements Ha
 	static final long serialVersionUID = 56638382299384L;
 	public AvailabilityTable(String name) {
 		super(name);
-//		initUndo();
 	}
 	public AvailabilityTable() {
 		super();
-//		initUndo();
 	}
 	
 	public String getCategory() {

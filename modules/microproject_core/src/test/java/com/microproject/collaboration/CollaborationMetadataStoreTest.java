@@ -22,6 +22,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -55,6 +56,80 @@ class CollaborationMetadataStoreTest {
 		assertFalse(CollaborationMetadataStore.isMpoCollaborationCandidate("plan.pod"));
 		assertFalse(CollaborationMetadataStore.isMpoCollaborationCandidate("plan.xml"));
 		assertFalse(CollaborationMetadataStore.isMpoCollaborationCandidate("plan.xlsx"));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void deniedRenamePreservesOriginalBytesDuringAndAfterFailedTransaction(boolean closing,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path project = Files.createFile(dir.resolve("denied-close.mpo"));
+		var seed = new CollaborationMetadataStore(project.toFile());
+		seed.mutate(metadata -> metadata.setProjectFingerprint("original"));
+		byte[] original = Files.readAllBytes(seed.getSidecarFile().toPath());
+		var attempts = new java.util.concurrent.atomic.AtomicInteger();
+		var staging = new java.util.concurrent.atomic.AtomicReference<Path>();
+		var store = new CollaborationMetadataStore(project.toFile()) {
+			@Override void moveMetadataFile(Path temporary, Path target) throws IOException {
+				int attempt = attempts.incrementAndGet();
+				if (attempt == 1) staging.set(temporary);
+				else assertEquals(staging.get(), temporary, "the same staged file is reused under the lock");
+				assertArrayEquals(original, Files.readAllBytes(target));
+				throw new AccessDeniedException(temporary.toString(), target.toString(), "injected sharing conflict");
+			}
+		};
+		if (closing) store.beginClosing();
+		var failure = assertThrows(RuntimeException.class,
+			() -> store.mutate(metadata -> metadata.setProjectFingerprint("must-not-commit")));
+		assertInstanceOf(AccessDeniedException.class, failure.getCause());
+		if (closing) assertTrue(attempts.get() > 1 && attempts.get() <= 8, "closing retries but is bounded");
+		else assertEquals(1, attempts.get(), "active-document saves do not retry a denied move");
+		assertArrayEquals(original, Files.readAllBytes(seed.getSidecarFile().toPath()));
+		assertTrue(Files.isRegularFile(CollaborationMetadataStore.buildLockFile(seed.getSidecarFile()).toPath()));
+		assertFalse(Files.exists(staging.get()), "the failed staged file is cleaned up");
+		assertEquals("original", seed.load().getProjectFingerprint(), "the marker can be reacquired after failure");
+	}
+
+	@Test
+	void closingRetryCommitsOnlyTheOriginalMutationAndPreservesPeerMetadata(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path project = Files.createFile(dir.resolve("transient-denial.mpo"));
+		var seed = new CollaborationMetadataStore(project.toFile());
+		long now = System.currentTimeMillis();
+		seed.mutate(metadata -> {
+			CollaborationMetadataStore.upsertSession(metadata, "alice", "Alice", "alice-1", now);
+			CollaborationMetadataStore.upsertSession(metadata, "bob", "Bob", "bob-1", now);
+			CollaborationMetadataStore.LockRecord lock = new CollaborationMetadataStore.LockRecord();
+			lock.setOwnerKey("bob#bob-1");
+			lock.setUserKey("bob");
+			lock.setClientInstanceId("bob-1");
+			lock.setTaskId(7L);
+			lock.setLeaseUntil(now + CollaborationMetadataStore.SESSION_TTL_MS);
+			metadata.getLocks().put("7", lock);
+			UserWorkspaceState layout = new UserWorkspaceState();
+			layout.setWorkspacePayload("bGF5b3V0");
+			metadata.getPerUserWorkspace().put("bob", layout);
+		});
+		var attempts = new java.util.concurrent.atomic.AtomicInteger();
+		var callbacks = new java.util.concurrent.atomic.AtomicInteger();
+		var store = new CollaborationMetadataStore(project.toFile()) {
+			@Override void moveMetadataFile(Path temporary, Path target) throws IOException {
+				if (attempts.incrementAndGet() == 1)
+					throw new AccessDeniedException(temporary.toString(), target.toString(), "injected sharing conflict");
+				super.moveMetadataFile(temporary, target);
+			}
+		};
+		store.beginClosing();
+		store.mutate(metadata -> {
+			callbacks.incrementAndGet();
+			CollaborationMetadataStore.removeSession(metadata, "alice", "alice-1", now);
+		});
+		assertEquals(2, attempts.get());
+		assertEquals(1, callbacks.get(), "only replacement is retried");
+		var remaining = seed.load();
+		assertTrue(remaining.getUsers().values().stream().noneMatch(user -> "alice-1".equals(user.getClientInstanceId())));
+		assertEquals("bob-1", remaining.getUsers().get("bob").getClientInstanceId());
+		assertEquals("bob#bob-1", remaining.getLocks().get("7").getOwnerKey());
+		assertEquals("bGF5b3V0", remaining.getPerUserWorkspace().get("bob").getWorkspacePayload());
 	}
 
 	@Test

@@ -99,8 +99,6 @@ public interface ProjectSpecificFields {
 	default void setAccessControlPolicy(AccessControlPolicy.Kind accessControlPolicy) {
 		setAccessControlPolicy(java.util.Objects.requireNonNull(accessControlPolicy, "accessControlPolicy").code());
 	}
-//	boolean isShowProjectResourcesOnly();
-//	void setShowProjectResourcesOnly(boolean showProjectResourcesOnly);
 	public int getBenefit();
 	public void setBenefit(int benefit);
 	public double getNetPresentValue();

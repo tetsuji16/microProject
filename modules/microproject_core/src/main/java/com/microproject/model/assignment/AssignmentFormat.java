@@ -157,15 +157,6 @@ public class AssignmentFormat extends AssociationFormat {
 			RateFormat format = resource.getRateFormat();
 			rate = (Rate) format.parseObject(matcher.group(2));
 			percent = rate.getValue();
-//			Number percentNumber;
-//			if (resource.isLabor())
-//				percentNumber = percentFormat.parse(matcher.group(2)+ Settings.PERCENT); // force a percent sign at the end for labor.  If there are two, it is ignored
-//			else //TODO allow parsing values like 3/d for material resources
-//				percentNumber = NumberFormat.getInstance().parse(matcher.group(2));
-//			
-//			if (percentNumber == null)
-//				throw new ParseException(getErrorMessage(string), pos.getIndex());
-//			percent = percentNumber.doubleValue();
 		} else if (resource.isMaterial() || resource.isCost()) {
 			rate = new Rate(1,TimeUnit.NON_TEMPORAL);
 		}

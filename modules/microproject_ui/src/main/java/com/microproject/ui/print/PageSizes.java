@@ -24,7 +24,6 @@
 package com.microproject.ui.print;
 
 import java.awt.Dimension;
-import java.awt.print.PageFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
@@ -59,13 +58,6 @@ public class PageSizes extends MediaSizeName{
 			this.value=null;
 			this.type=type;
 		}
-//		public Format(String name, MediaSizeName value) {
-//			this.name=name;
-//			this.value=value;
-//			dimension=new Dimension();
-//			MediaSize size=MediaSize.getMediaSizeForName(value);
-//			dimension.setSize(size.getX(MediaSize.MM),size.getX(MediaSize.MM));
-//		}
 		public Format(String name, MediaSize size) {
 			this.name=name;
 			this.value=size.getMediaSizeName();
@@ -244,40 +236,4 @@ public class PageSizes extends MediaSizeName{
 
 
 
-//		new Format("A4",210,297),
-//		new Format("A5",148,210),
-//		new Format("A6",105,148),
-//		new Format("A7",74,105),
-//		new Format("A8",52,74),
-//		new Format("A9",37,52),
-//		new Format("A10",26,37),
-//		new Format("B0",1000,1414),
-//		new Format("B1",707,1000),
-//		new Format("B2",500,707),
-//		new Format("B3",353,500),
-//		new Format("B4",250,353),
-//		new Format("B5",176,250),
-//		new Format("B6",125,176),
-//		new Format("B7",88,125),
-//		new Format("B8",62,88),
-//		new Format("B9",44,62),
-//		new Format("B10",31,44),
-//		new Format("Letter",8.5,11,INCH),
-//		new Format("Legal",8.5,14,INCH),
-//		new Format("Ledger",17,11,INCH),
-//		new Format("Tabloid",11,17,INCH),
-//		new Format("Executive",7.5,10.5,INCH),
-//		new Format("Super-B",13,19,INCH),
-//		new Format("Half Letter",5.5,8.5,INCH),
-//		new Format("Architectural-A",9,12,INCH),
-//		new Format("Architectural-B",12,18,INCH),
-//		new Format("Architectural-C",18,24,INCH),
-//		new Format("Architectural-D",22.5,36,INCH),
-//		new Format("Architectural-E",36,48,INCH),
-//		new Format("ANSI-A",8.5,11,INCH),
-//		new Format("ANSI-B",11,17,INCH),
-//		new Format("ANSI-C",17,22,INCH),
-//		new Format("ANSI-D",22,34,INCH),
-//		new Format("ANSI-E",34,44,INCH)
-//	};
 }

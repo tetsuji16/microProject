@@ -28,7 +28,6 @@ import java.util.Objects;
 
 import com.microproject.exchange.converter.type.DateUTCConverter;
 import com.microproject.datatype.DurationDefaults;
-import com.microproject.datatype.TimeUnit;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.task.Project;
 

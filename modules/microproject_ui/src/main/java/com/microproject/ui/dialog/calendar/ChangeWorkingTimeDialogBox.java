@@ -76,7 +76,6 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.contrib.calendar.ContribIntervals;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.ButtonPanel;
-import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Settings;
@@ -190,7 +189,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		this.project=project;
 		this.restrict = restrict;
 		this.undoController = undoController;
-//		ProjectFactory projectFactory = ((MainFrame)owner).getProjectFactory();
 		ProjectFactory projectFactory = GraphicManager.getInstance(this).getProjectFactory();
 		ArrayList<WorkingCalendar> projCals = projectFactory.getPortfolio().extractCalendars();
 		projectCalendars = new ArrayList<>();
@@ -540,7 +538,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	private String formatTime(long time) {
 		GregorianCalendar cal = DateTime.calendarInstance();;
 		cal.setTimeInMillis(time);
-	//	cal.roll(GregorianCalendar.HOUR_OF_DAY,false);
 		return hourFormat.format(cal.getTime());
 	}
 	private long parseTime(String s) throws ParseException {
@@ -578,7 +575,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	static long parseTime(String s, DateFormat hourFormat) throws ParseException {
 		GregorianCalendar cal = DateTime.calendarInstance();;
 		cal.setTime(hourFormat.parse(s));
-	//	cal.roll(GregorianCalendar.HOUR_OF_DAY,true);
 		return cal.getTimeInMillis();
 	}
 	private void setWorkingHours(WorkingHours hours){
@@ -596,12 +592,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 	    if (hours!=null){
             HasStartAndEnd interval;
-        //    int j=0;
             int intervals = hours.getIntervals().size();
             for (int j = 0; j < Settings.CALENDAR_INTERVALS; j++) {
-//            for (Iterator i=hours.getIntervals().iterator();i.hasNext();j++){
                 interval=(HasStartAndEnd)hours.getInterval(j);
-//				i.next();
                 if (interval!=null){
                     String startS=formatTime(interval.getStart());
                     timeStart[j].setText(startS);
@@ -670,12 +663,10 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	    }
 	    sdCalendar.setColorWeekDates(colorWeekDates);
 	    sdCalendar.setFlaggedWeekDates(flaggedWeekDates);
-	   // updateWorkingHours();
 	}
 
 	//stupid jdnc calendar use long[]
 	public long[] toLongArray(ArrayList<Long> list){
-	    //if (list.size()==0) return null;
 	    long[] array=new long[list.size()];
 	    int j=0;
 	    for (Iterator<Long> i=list.iterator();i.hasNext();j++) array[j]=i.next().longValue();
@@ -764,12 +755,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 
 
-//	    JSplitPane settingsPanel=new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-//	    settingsPanel.setTopComponent(createSettingsPanel());
-//	    settingsPanel.setBottomComponent(new JPanel());
-//	    settingsPanel.setDividerSize(0);
 	    JSplitPane panel=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-//		panel.setLeftComponent(settingsPanel);
 		panel.setLeftComponent(createSettingsPanel());
 
 		calendarTabs = new JTabbedPane();
@@ -841,9 +827,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		builder.append(buttonPanel);
 		builder.nextLine();
 		builder.append(panel);
-
-//		builder.append(newCalendar);
-
 
 		return builder.getPanel();
 	}

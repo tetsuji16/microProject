@@ -82,7 +82,6 @@ public class TreeView extends JScrollPane implements BaseView {
 		setViewport(viewport);
 		cache.update(); //this is not required by certain views 
 		HelpUtil.addDocHelp(this,viewName == MenuActionConstants.ACTION_RBS ? "RBS_Chart" : "WBS_Chart");
-	//tree.insertCacheData();
 	}
 	public void cleanUp() {
 		tree.cleanUp();

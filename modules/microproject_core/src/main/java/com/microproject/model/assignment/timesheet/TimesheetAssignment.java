@@ -395,7 +395,6 @@ public class TimesheetAssignment implements Schedule, AssignmentSpecificFields, 
 		if (d == null)
 			return 0;
 		return DateTime.gmt(d);
-	//	return d.getTime();
 	}
 	
 	public long getReadOnlyDuration() {

@@ -28,9 +28,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-import com.microproject.options.CalendarOption;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.util.DateTime;
 

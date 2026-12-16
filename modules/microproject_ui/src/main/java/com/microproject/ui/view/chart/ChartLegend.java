@@ -79,7 +79,6 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.Project;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.ColorLuminance;
-import com.microproject.util.Environment;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 
@@ -91,7 +90,6 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	private static final long serialVersionUID = 5098599798868391983L;
 
 	JTree tree;
-//	JList traces;
 
 	JCheckBox selectedOnTop;
 	JCheckBox cumulative;
@@ -152,11 +150,9 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 
 	void rebuildTree() {
 		initTree();
-//		((AbstractMutableNodeHierarchy)chartInfo.getCache().getReference().getModel().getHierarchy()).dump();
 	}
 	
 	private void initTree() {
-//		tree = new JTree(chartInfo.getNodeModel());
 		tree = new JTree(chartInfo.getCache());
 		tree.setExpandsSelectedPaths(true);
 		tree.getSelectionModel().setSelectionMode(simple
@@ -240,18 +236,6 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		tracesScrollPane = new JScrollPane(workTraces);
 		workTraces.setVisibleRowCount(HasTimeDistributedData.tracesCount);
 
-//		final ViewTransformer transformer=ViewConfiguration.getView(MenuActionConstants.ACTION_CHARTS).getTransform();
-//		final ResourceInTeamFilter hiddenFilter=(ResourceInTeamFilter)transformer.getHiddenFilter();		
-//		teamResources= new JCheckBox(Messages.getString("Text.ShowTeamResourcesOnly"));
-//		teamResources.addItemListener(new ItemListener() {
-//			public void itemStateChanged(ItemEvent e) {
-//				hiddenFilter.setFilterTeam(e.getStateChange() == ItemEvent.SELECTED);
-//				transformer.update();
-//			}
-//		});
-//		teamResources.setSelected(hiddenFilter.isFilterTeam());
-		
-		
 		if (simple) {
 			chartInfo.setTraces(fields);
 			tree.getSelectionModel().setSelectionMode(DefaultTreeSelectionModel.SINGLE_TREE_SELECTION); // allow only 1 for histogram
@@ -453,7 +437,6 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		final List<Object> resultList = new ArrayList<>((int) taskCount);
 		for (Object item : implList) {
 			((Project)item).forTasks(resultList::add);
-			//resultList.addAll( ((Project)i.next()).getTasks());
 		}
 		return resultList;
 	}

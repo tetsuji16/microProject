@@ -73,7 +73,6 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 			break;
 		}
 		transformList=TransformList.getInstance(stype);
-		//selected=(CommonTransformFactory)getElementAt(0);
 	}
 	
 	
