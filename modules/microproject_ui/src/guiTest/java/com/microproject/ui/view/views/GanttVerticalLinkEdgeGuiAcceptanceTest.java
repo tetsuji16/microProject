@@ -316,7 +316,7 @@ class GanttVerticalLinkEdgeGuiAcceptanceTest {
 					node.getNode().getImpl() == task) {
 				int row = gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
 				int barY = (int) Math.ceil(((GanttUI) gantt.getUI()).getBarY(row)
-					+ node.getGanttShapeOffset()) + 1;
+					+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset()) + 1;
 				var hit = gantt.getUI().getNodeAt(x, barY);
 				if (hit == null || hit.getObject() != node ||
 						hit.getZoneId() == GanttUI.PROGRESS_BAR_ZONE_ID) continue;

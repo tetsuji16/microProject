@@ -775,8 +775,8 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 				if (node.getNode().getImpl() != task) continue;
 				double startX = chart.getCoord().toX(task.getStart());
 				double endX = chart.getCoord().toX(task.getEnd());
-				double y = ((GanttUI) chart.getUI()).getBarY(row) + node.getGanttShapeOffset()
-					+ node.getGanttShapeHeight() / 2.0d;
+				double y = ((GanttUI) chart.getUI()).getBarY(row) + ((GanttUI) chart.getUI()).getGanttRenderer().barShapeFor(node).offset()
+					+ ((GanttUI) chart.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d;
 				Point origin = chart.getLocationOnScreen();
 				int centerX = (int) Math.round((startX + endX) / 2.0d);
 				int centerY = (int) Math.round(y);
@@ -806,7 +806,7 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 					GraphicNode node = projection.nodeAt(row);
 					if (node.getNode().getImpl() != task) continue;
 					int y = (int) Math.round(((GanttUI) chart.getUI()).getBarY(row)
-						+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+						+ ((GanttUI) chart.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) chart.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 					for (int x = 0; x < chart.getWidth() && !rendered[0]; x++) {
 						GraphZone zone = chart.getUI().getNodeAt(x, y);
 						rendered[0] = zone != null && zone.getObject() instanceof GraphicNode hit

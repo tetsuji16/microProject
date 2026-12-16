@@ -554,6 +554,62 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 
 
+	/** Height and offset of one main bar, in this view's local geometry. */
+	public record BarShape(double offset, double height, boolean rendered) {}
+
+	private transient java.util.IdentityHashMap<GraphicNode, BarShape> barShapes;
+	private transient RevisionedProjectionIndex barsProjection;
+	private transient BarStyles barsStyles;
+	private transient CoordinatesConverter barsCoord;
+	private transient double barsScale;
+	private transient long barsOrigin;
+
+	private void prepareBarShapes() {
+		GanttParams params = (GanttParams) graphInfo;
+		CoordinatesConverter coord = params.getCoord();
+		var projection = currentProjection();
+		var style = params.getBarStyles();
+		double scale = coord == null ? 0 : coord.toDuration(100);
+		long origin = coord == null ? 0 : coord.getOrigin();
+		if (barShapes == null) barShapes = new java.util.IdentityHashMap<>();
+		if (barsProjection != projection || barsStyles != style || barsCoord != coord
+				|| barsScale != scale || barsOrigin != origin) {
+			barShapes.clear();
+			barsProjection = projection;
+			barsStyles = style;
+			barsCoord = coord;
+			barsScale = scale;
+			barsOrigin = origin;
+		}
+	}
+
+	public BarShape barShapeFor(GraphicNode node) {
+		prepareBarShapes();
+		BarShape cached = barShapes.get(node);
+		if (cached != null) return cached;
+		int row = barsProjection.rowForNode(node);
+		if (row >= 0) {
+			cached = computeBarShape(node,row);
+			barShapes.put(node,cached);
+		}
+		return cached == null ? defaultBarShape() : cached;
+	}
+
+		private transient BarShape defaultBarShape;
+	private BarShape defaultBarShape() {
+		if (defaultBarShape == null) defaultBarShape = new BarShape(0, config.getGanttBarHeight(), false);
+		return defaultBarShape;
+	}
+
+	boolean isBarProjectionCurrent() {
+		var cache = graphInfo.getCache();
+		if (cache == null) return false;
+		var factory = cache.getModel().getDataFactory();
+		var projection = cache.getVisibleNodes().getProjectionIndex();
+		return !(factory instanceof Project project) || projection.modelRevision() < 0
+			|| projection.modelRevision() == project.getMutationState().revision();
+	}
+
 	private class NodeRenderer implements Consumer<Object>, IntervalConsumer, Serializable {
 		private static final long serialVersionUID = -1348039741030744803L;
 		GraphicNode node;
@@ -565,10 +621,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		protected int maxLayer=Integer.MAX_VALUE;
 		protected int minLayer=0;
 		protected double intervalProgressRatio;
+		private transient BarShape calculatedBarShape;
 
 		public void initialize(Graphics2D g2, GraphicNode node, int row) {
 			this.g2 = g2;
 			this.node = node;
+			calculatedBarShape = g2 == null ? defaultBarShape() : null;
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 			yrow = rowHeights.contentYOf(row);
 			setLayers(BarFormat.MIN_FOREGROUND_LAYER,BarFormat.MAX_FOREGROUND_LAYER);
@@ -690,11 +748,9 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 				if (g2==null&&format.isMain()){
 					if (format != null && "Bar.summary".equals(format.getId())) {
-						node.setGanttShapeOffset(summaryBounds.getY()-y+height/2);
-						node.setGanttShapeHeight(Math.max(height, summaryBounds.getHeight()));
+						calculatedBarShape = new BarShape(summaryBounds.getY()-y+height/2, Math.max(height, summaryBounds.getHeight()), true);
 					} else if (GanttBarSupport.shouldUseModernCapsuleBar(format)) {
-						node.setGanttShapeOffset(0.0d);
-						node.setGanttShapeHeight(barBounds.getHeight());
+						calculatedBarShape = new BarShape(0.0d, barBounds.getHeight(), true);
 					} else {
 						Shape shape=format.getMiddle().toGeneralPath(
 								width,
@@ -703,8 +759,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 								y,
 								null);
 						Rectangle2D bounds=shape.getBounds2D();
-						node.setGanttShapeOffset(bounds.getY()-y+height/2);
-						node.setGanttShapeHeight(bounds.getHeight());
+						calculatedBarShape = new BarShape(bounds.getY()-y+height/2, bounds.getHeight(), true);
 					}
 				}else if (g2 != null){
 					double progressRatio = intervalProgressRatio;
@@ -909,10 +964,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				// A milestone has zero scheduled width but is painted as a diamond.
 				// Route links from/to that painted edge, rather than its centre, so the
 				// subsequent bar paint cannot hide the first segment of the connector.
-				double fx0=GanttSelectionGeometrySupport.getSelectionStartForNode(from,coord,config);
-				double fx1=GanttSelectionGeometrySupport.getSelectionEndForNode(from,coord,config);
-				double tx0=GanttSelectionGeometrySupport.getSelectionStartForNode(to,coord,config);
-				double tx1=GanttSelectionGeometrySupport.getSelectionEndForNode(to,coord,config);
+				double fromHeight = GanttSelectionGeometrySupport.isMilestoneNode(from) ? barShapeFor(from).height() : 0;
+				double toHeight = barShapeFor(to).height();
+				double fx0=GanttSelectionGeometrySupport.getSelectionStartForNode(from,coord,config,fromHeight);
+				double fx1=GanttSelectionGeometrySupport.getSelectionEndForNode(from,coord,config,fromHeight);
+				double tx0=GanttSelectionGeometrySupport.getSelectionStartForNode(to,coord,config,toHeight);
+				double tx1=GanttSelectionGeometrySupport.getSelectionEndForNode(to,coord,config,toHeight);
 				double x0=fromSign<0?fx0:fx1;
 				double x1=toSign<0?tx0:tx1;
 				RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
@@ -924,7 +981,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				y1+=yOffset;
 
 				GeneralPath path=dependency.getPath();
-				(routing).routePath(path,x0,y0,x1,y1,y2,y1+to.getGanttShapeHeight()/2,y1-to.getGanttShapeHeight()/2,type);
+				(routing).routePath(path,x0,y0,x1,y1,y2,y1+toHeight/2,y1-toHeight/2,type);
 
 
 
@@ -1026,11 +1083,17 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	private void updateShape(GraphicNode node, int row){
 		if (row < 0) return;
-    	if (((GanttParams)graphInfo).getCoord()==null) return; //not initialized
-    	BarStyles barStyles = graphInfo.getBarStyles();
-		if (barStyles == null) return;
+		prepareBarShapes();
+		barShapes.put(node, computeBarShape(node, row));
+	}
+
+	private BarShape computeBarShape(GraphicNode node, int row) {
+		if (((GanttParams)graphInfo).getCoord()==null) return defaultBarShape();
+		BarStyles barStyles = graphInfo.getBarStyles();
+		if (barStyles == null) return defaultBarShape();
 		nodeRenderer.initialize(null,node,row);
 		barStyles.apply(node.getNode().getImpl(),nodeRenderer);
+		return nodeRenderer.calculatedBarShape;
 
 	}
 

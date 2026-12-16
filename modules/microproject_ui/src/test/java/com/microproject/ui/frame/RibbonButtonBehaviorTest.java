@@ -1296,7 +1296,7 @@ class RibbonButtonBehaviorTest {
 				assertEquals(harness.project.getStart(), intervals.get(0).getStart());
 				assertEquals(harness.project.getEnd(), intervals.get(intervals.size() - 1).getEnd());
 				harness.frame.ganttView.getGantt().getUI().updateShape(summary);
-				assertTrue(summary.getGanttShapeHeight() > 0.0d, "summary style must produce rendered bar geometry");
+				assertTrue(((com.microproject.ui.view.gantt.GanttUI) harness.frame.ganttView.getGantt().getUI()).getGanttRenderer().barShapeFor(summary).rendered(), "summary style must produce rendered bar geometry");
 			} catch (Throwable throwable) {
 				failure.set(throwable);
 			}

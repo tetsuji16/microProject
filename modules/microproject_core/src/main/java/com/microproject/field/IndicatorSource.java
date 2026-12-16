@@ -21,16 +21,13 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.view.configuration;
+package com.microproject.field;
 
-import com.microproject.model.calendar.WorkCalendar;
-
-public interface HasTaskIndicators extends HasIndicators{
-	WorkCalendar getWorkCalendar();
-	int getConstraintType();
-	long getConstraintDate();
-	boolean isInvalidIntersectionCalendar();
-	String getNotes();
-	boolean isComplete();
-	boolean isParentWithAssignments();
+/**
+ * Read-only identity property for Field.indicators. The field dictionary needs
+ * the original model object for contextual field lookups, not a widget or a
+ * snapshot of presentation state. Rendering belongs to the UI.
+ */
+public interface IndicatorSource {
+    IndicatorSource getIndicators();
 }

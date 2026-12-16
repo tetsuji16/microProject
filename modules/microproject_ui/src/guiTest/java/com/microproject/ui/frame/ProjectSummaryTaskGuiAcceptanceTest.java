@@ -121,9 +121,9 @@ class ProjectSummaryTaskGuiAcceptanceTest {
 		assertEquals(project, summary.getNode().getImpl());
 		assertEquals(project.getStart(), summary.getStart());
 		assertEquals(project.getEnd(), summary.getEnd());
-		assertTrue(summary.getGanttShapeHeight() > 0.0d, "the Gantt renderer must create visible summary-bar geometry");
 		AtomicReference<GraphZone> hit = new AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(((com.microproject.ui.view.gantt.GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(summary).rendered(), "the Gantt renderer must create visible summary-bar geometry");
 			long interior = project.getStart() + (project.getEnd() - project.getStart()) / 2;
 			double x = gantt.getCoord().toX(interior);
 			double y = gantt.getRowHeight() / 2.0d;

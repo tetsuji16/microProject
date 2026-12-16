@@ -211,8 +211,13 @@ public class AssignmentNodeModel extends DefaultNodeModel implements ObjectEvent
 
 
 	public void paste(Node parent,List<Node> nodes,int position,int actionType){
+		paste(parent, nodes, position, actionType, () -> { });
+	}
+
+	@Override
+	public void paste(Node parent,List<Node> nodes,int position,int actionType,Runnable committed){
 		ProjectMutationState.coordinated(() -> {
-			super.paste(parent, nodes, position, actionType);
+			super.paste(parent, nodes, position, actionType, committed);
 			List<Node> roots = new ArrayList<>(nodes.size());
 			HierarchyUtils.extractParents(nodes, roots);
 			List<Node> freeAssignments = new ArrayList<>();
