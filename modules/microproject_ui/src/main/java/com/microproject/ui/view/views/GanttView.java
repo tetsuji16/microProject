@@ -490,6 +490,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public void scheduleChanged(ScheduleEvent evt) {
 		var eventType = evt.getType();
 		if (eventType == ScheduleEvent.SCHEDULE) {
+			if (gantt != null) gantt.durationFeedback().clear();
 			//gantt.updateSize(); //done throught cache
 			refreshTaskPath();
 			return;
@@ -1118,11 +1119,13 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private void installTaskSelectionController() {
 		if (taskSelectionController == null && spreadSheet != null && gantt != null) {
 			taskSelectionController = new TaskSelectionController(gantt, spreadSheet);
+			gantt.durationFeedback().bind(spreadSheet);
 		}
 	}
 
 	private void removeTaskSelectionController() {
 		if (taskSelectionController != null) {
+			gantt.durationFeedback().unbind(spreadSheet);
 			taskSelectionController.close();
 			taskSelectionController = null;
 		}
