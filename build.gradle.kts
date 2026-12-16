@@ -276,7 +276,7 @@ plugins {
 }
 
 group = "com.microproject"
-version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0")
+version = providers.gradleProperty("releaseVersion").getOrElse("0.2.0")
 val minimumJavaRelease = 25
 // javac -Xlint categories that still report warnings; tracked in #1087.
 val lintDebtCategories = listOf(
