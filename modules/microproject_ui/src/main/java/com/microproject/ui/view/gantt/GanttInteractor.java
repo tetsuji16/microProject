@@ -32,7 +32,6 @@ import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
-import java.awt.event.ActionEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
 import java.util.List;
@@ -180,8 +179,6 @@ public class GanttInteractor extends GraphInteractor{
     		completedInterval=null;
 			selectedIntervalIdentity=null;
 			selectedIntervalIsFirst=true;
-//    		GraphicNode node=(GraphicNode)selected;
-//    		long completedT=node.getCompleted();
     		coord=getCoord();
     		completedDeltaT0=coord.toDuration(config.getSelectionProgress0());
     		completedDeltaT1=coord.toDuration(config.getSelectionProgress1());

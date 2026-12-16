@@ -29,7 +29,6 @@ import java.io.Serializable;
 import com.microproject.ui.view.graph.GraphModel;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
-import com.microproject.ui.view.model.event.CompositeCacheEvent;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.model.task.Project;
@@ -120,18 +119,6 @@ public class GanttModel extends GraphModel implements TimeScaleListener, Seriali
     }
 
 
-//	public void splitBar(GanttBarCell cell,double x){
-//		long t=(long)coord.toTime(x);
-//		Schedule task=(Schedule)cell.getGanttCell().getNode().getNode().getImpl();
-//		ScheduleService.getInstance().split(this,task,t,t);
-//	}
-
-//progress
-//	public void updateProgress(GraphicNode node){
-//		long completed=(long)coord.toTime(node.getGanttCell().getProgress());
-//		Schedule schedule=(Schedule)node.getNode().getImpl();
-//		ScheduleService.getInstance().setCompleted(this,schedule,completed);
-//	}
 
 
 

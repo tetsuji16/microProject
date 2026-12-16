@@ -22,13 +22,9 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.configuration;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import com.microproject.configuration.ScriptConfiguration;
-import com.microproject.contrib.ClassResolverFilter;
 import com.microproject.field.FieldConverter;
-import com.microproject.util.Environment;
 /**
  * Class to perform static initializations
  * Window - Preferences - Java - Code Generation - Code and Comments
@@ -47,7 +43,6 @@ public class Init {
 	 *
 	 */
 	private void loadConfiguration() {
-		//Dictionary.getInstance(); //claur fix to avoid Digester3 failure
 		com.microproject.configuration.Configuration.getInstance();
 	}
 	/**

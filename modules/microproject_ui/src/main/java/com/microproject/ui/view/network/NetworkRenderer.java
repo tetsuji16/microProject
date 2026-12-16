@@ -120,11 +120,8 @@ public abstract class NetworkRenderer extends GraphRenderer{
 		public void accept(Object arg0) {
 			format = (BarFormat)arg0;
 			
-			//if (format.getMiddle()!=null){
 			    GraphicNode from=dependency.getPredecessor();
 			    GraphicNode to=dependency.getSuccessor();
-//			    Rectangle2D fromBounds=scale(getBounds(from));
-//			    Rectangle2D toBounds=scale(getBounds(to));
 			    double[] fromPoints=new double[4];
 			    double[] toPoints=new double[4];
 			    updateLinkConnections(from,fromPoints);
@@ -156,7 +153,6 @@ public abstract class NetworkRenderer extends GraphRenderer{
 				if (((NetworkParams)graphInfo).getDisplayOptions().isLinkLabels())
 					drawLinkLabel(g2, linkLabelText(dependency), routing);
 				
-			//}
 			if (format.getStart()==null&&format.getEnd()==null) return;
 			if (format.getStart()!=null){
 				double theta=routing.getFirstAngle();
@@ -430,7 +426,6 @@ public abstract class NetworkRenderer extends GraphRenderer{
 				JComponent c=renderer.getRendererComponent(node,((NetworkParams)graphInfo).getZoom());
 				if (c == null) return;
 				if (container==null){
-					//c=new JLabel("test");
 			    	c.setDoubleBuffered(false);
 			    	c.setOpaque(false);
 					c.setSize(bounds.width, bounds.height);

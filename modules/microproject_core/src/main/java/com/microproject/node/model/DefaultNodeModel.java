@@ -51,13 +51,11 @@ import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.Node;
-import com.microproject.node.NodeBridge;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.VoidNodeImpl;
 import com.microproject.node.hierarchy.HierarchyUtils;
 import com.microproject.node.hierarchy.MutableNodeHierarchy;
 import com.microproject.node.hierarchy.NodeHierarchy;
-import com.microproject.node.transform.sorting.NodeSorter;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.HasAssignments;
@@ -82,7 +80,6 @@ import com.microproject.undo.NodeImplChangeAndValueSetEdit;
 import com.microproject.undo.NodeImplChangeEdit;
 import com.microproject.undo.NodePasteEdit;
 import com.microproject.undo.NodeRelocationEdit;
-import com.microproject.undo.NodeUndoInfo;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Environment;
@@ -913,19 +910,12 @@ public class DefaultNodeModel implements NodeModel {
 		}
 		Object oldValue=field.getValue(node,this,context);
 
-//		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont
-//		if (context != null)
-//			context.setUserObject(FieldContext.getNoUpdateInstance());
-
-
 		if (value == null && !isUndo(actionType))
 			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
 			field.restoreValue(node.getImpl(), eventSource, null, context);
 		else
 			field.setValue(node, this,eventSource, value, context);
 
-//		No longer sending update event
-//		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});
 		// Field notifications are handled by the field implementation.
 
 		//Undo

@@ -28,7 +28,6 @@ import com.microproject.model.calendar.HasCalendar;
 import com.microproject.model.dependency.HasDependencies;
 
 public class TaskLinkReferenceImpl implements TaskLinkReference{
-	//static final long serialVersionUID = 18289183023830L;
 	protected long uniqueId;
 	protected Project project;
 	public TaskLinkReferenceImpl(long uniqueId,Project project) {

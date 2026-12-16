@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon.backstage;
 
-import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -35,7 +34,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Function;
 
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;

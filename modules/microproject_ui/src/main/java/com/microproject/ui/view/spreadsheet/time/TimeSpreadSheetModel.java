@@ -26,9 +26,6 @@ import java.util.ArrayList;
 import java.util.EventListener;
 
 import javax.swing.event.EventListenerList;
-import javax.swing.event.TreeModelListener;
-import javax.swing.tree.AbstractLayoutCache;
-import javax.swing.tree.TreePath;
 
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -46,10 +43,8 @@ import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.timescale.TimeScaleEvent;
 import com.microproject.timescale.TimeScaleListener;
 import com.microproject.util.Alert;
-import org.netbeans.swing.outline.DefaultOutlineModel;
 import org.netbeans.swing.outline.OutlineModel;
 import org.netbeans.swing.outline.RowModel;
-import org.netbeans.swing.outline.TreePathSupport;
 /**
  *  
  */
@@ -74,30 +69,10 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		selectedFieldArray=new ArrayList<>();
 		timeIntervals=new ArrayList<>();
 		resetSelectedFieldArray();
-		//initCellStyle();
 		setFieldContext(fieldContext);
 	}
 
 	
-	
-//    public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-//    	fireTableStructureChanged();
-////        for (Iterator i=compositeEvent.getNodeEvents().iterator();i.hasNext();){
-////            final CacheEvent e=(CacheEvent)i.next();
-////            e.forIntervals(new Consumer<Object>() {
-////                public void accept(Object obj) {
-////                    CacheInterval i = (CacheInterval) obj;
-////                     if (e.getType()==CacheEvent.NODES_CHANGED)
-////                        fireTableRowsUpdated(i.getStart(), i.getEnd());
-////                    else if (e.getType()==CacheEvent.NODES_INSERTED)
-////                        fireTableRowsInserted(i.getStart(), i.getEnd());
-////                    else if (e.getType()==CacheEvent.NODES_REMOVED)
-////                        fireTableRowsDeleted(i.getStart(), i.getEnd());
-////                }
-////            });
-////        }
-//    }
-
 	
 	public void resetSelectedFieldArray(){
 		int oldSize=selectedFieldArray.size();
@@ -160,7 +135,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	public Object getValueAt(int row, int col) {
 		if (col==0) return getFieldInRow(row).toString();
-//		Node node=getNodeInRow(row/getRowMultiple());
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return null;
 		getFieldContext().setInterval(timeIntervals.get(col-1));

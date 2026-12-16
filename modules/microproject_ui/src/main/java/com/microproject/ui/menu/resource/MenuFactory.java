@@ -417,7 +417,6 @@ public class MenuFactory extends ResourceManager {
 	try {
 	    String s = getString(name+ICON_SUFFIX);
 	    URL url  = classLoader.getResource(s);
-//	    URL url  = actions.getClass().getResource(s);
 	    if (url != null) {
 		item.setIcon(new ImageIcon(url));
 	    }

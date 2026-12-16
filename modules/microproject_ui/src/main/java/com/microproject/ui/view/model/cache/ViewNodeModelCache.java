@@ -157,25 +157,6 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 
 
-//	public void forEach(CacheClosure c){
-//	   Stack stack=new Stack();
-//	   GraphicNode node=null,nextNode=null,history;
-//	   if (getSize()==0) return;
-//	   ListIterator i=getIterator();
-//	   node=(GraphicNode)i.next();
-//	   while (i.hasNext()){
-//	   		nextNode=(GraphicNode)i.next();
-//	   		if (nextNode.getLevel()>node.getLevel()){
-//	   			stack.push(node);
-//	   		}else{
-//	   			c.execute(node,nextNode.getLevel()-node.getLevel());
-//	   			while (((GraphicNode)stack.peek()).getLevel()>=nextNode.getLevel())
-//					c.execute((GraphicNode)stack.pop(),nextNode.getLevel()-node.getLevel());
-//	   		}
-//	   		node=nextNode;
-//	   }
-//	   if (nextNode!=null) c.execute(nextNode,nextNode.getLevel()-node.getLevel());
-//	}
 	public int getMaxLevel(){
 		int level=0;
 		for (Iterator<GraphicNode> i = getIterator(); i.hasNext();){
@@ -515,94 +496,6 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	    }
         return -1;
 	}
-
-//    /**
-//	 * Returns the parent/previous,position identification of the position
-//	 * to insert a void node.
-//	 * The fist normal node preceding it.
-//	 * Same level if the node isn't composite and collapsed
-//	 * @param row
-//	 * @return
-//	 */
-//	private NodeHierarchyVoidLocation getVoidNodeCreationInfoObject(GraphicNode refNode){
-//	    int row=getRowAt(refNode);
-//		if (row==0){
-//		    int lastRow=getLastNormalRow();
-//		    if (row>lastRow) return new NodeHierarchyVoidLocation(NodeHierarchyLocation.END_LOCATION,row-lastRow);
-//		    return new NodeHierarchyVoidLocation(new NodeHierarchyLocation(null,null),1);
-//		}
-//    	GraphicNode node=(GraphicNode)visibleNodes.getElementAt(row-1);
-//    	if (node.isVoid()){
-//    		NodeHierarchyVoidLocation info=getVoidNodeInfoObject(row-1);
-//    		info.setPosition(info.getPosition()+1);
-//    		return info;
-//    	}else{
-//    	    Node parent;
-//    	    if (node.isSummary()&&!(node.isCollapsed())){
-//    	    	parent=node.getNode();
-//    	    }else{
-//    	    	parent=getModel().getHierarchy().getParent(node.getNode());
-//    	    }
-//    	    return new NodeHierarchyVoidLocation(new NodeHierarchyLocation(parent,node.getNode()),1);
-//    	}
-//	}
-//
-//	/**
-//	 * Returns the parent/previous,position identification of the void node at row
-//	 * Apply this to a void node row only
-//	 * @param row
-//	 * @return
-//	 */
-//	public NodeHierarchyVoidLocation getVoidNodeInfoObject(GraphicNode refNode){
-//	    int row=getRowAt(refNode);
-//	    return getVoidNodeInfoObject(row);
-//	}
-//	private NodeHierarchyVoidLocation getVoidNodeInfoObject(int row){
-//
-//	    int lastRow=getLastNormalRow();
-//	    if (row>lastRow){
-//		    GraphicNode gnode=(lastRow>=0)?(GraphicNode)visibleNodes.getElementAt(lastRow):null;
-//	    	return new NodeHierarchyVoidLocation(NodeHierarchyLocation.END_LOCATION,row-lastRow,(gnode==null)?1:gnode.getLevel());
-//	    }
-//
-//	    //Find the normal node just before the series of void nodes
-//	    //It must be a sibling or a parent
-//	    GraphicNode gnode=null;
-//	    GraphicNode node0=(GraphicNode)visibleNodes.getElementAt(row);
-//        for (int i=row-1;i>-1;i--){
-//        	GraphicNode current=(GraphicNode)visibleNodes.getElementAt(i);
-//	        if (!current.isVoid()&&getLevel(current)<=getLevel(node0)){
-//	        	gnode=current;
-//	        	break;
-//	        }
-//	    }
-//
-//	    //find the position of the void node in the series
-//        //1 is the first one
-//        int pos=1;
-//        int voidLevel=getLevel(node0);
-//        for (;pos<=row;pos++){
-//           	GraphicNode current=(GraphicNode)visibleNodes.getElementAt(row-pos);
-//           	if (!(current.isVoid()&&getLevel(current)==voidLevel))
-//           		break;
-//        }
-//
-//
-//
-//	    if (gnode==null) return new NodeHierarchyVoidLocation(new NodeHierarchyLocation(null,null),pos);
-//
-//	    //find the first non void node of level>level of void node
-//	    //It is gnode or the parent of gnode
-//	    Node parent;
-//	    if (getLevel(gnode)<getLevel(node0)){
-//	    	parent=gnode.getNode();
-//	    }else{
-//	    	parent=getModel().getHierarchy().getParent(gnode.getNode());
-//	    }
-//
-//	    return new NodeHierarchyVoidLocation(new NodeHierarchyLocation(parent,gnode.getNode()),pos);
-//	}
-
 
 	public int getLevel(GraphicNode node){
 		NodeCacheTransformer transformer=(NodeCacheTransformer)visibleNodes.getTransformer();

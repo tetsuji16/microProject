@@ -2,6 +2,8 @@
 
 Status: active migration for issue [#743](https://github.com/tetsuji16/ProjectLibre/issues/743). This records the current shape, completed extractions, and remaining safe extraction order; it does not authorize moving serialized task state out of its compatibility classes.
 
+`Assignment` and `Field` have their own map: [assignment-field-responsibility-map.md](assignment-field-responsibility-map.md).
+
 ## Current size and public surface
 
 As inspected on 2026-09-28, `Task.java` has 2,344 lines and 269 public method declarations. `NormalTask.java` now has 2,364 lines and 224 public method declarations. The larger concern is the number of contracts implemented by these two classes: `Task` implements identity, notes, calendar, dependencies, schedule/window, snapshots, time-distributed data, custom fields, document/hierarchy membership, leveling, timesheets, expense type, and task-link reference interfaces. `NormalTask` adds allocation, task-specific scheduling fields, assignments, earned-value values/fields, time-distributed fields, baseline scheduling fields, and indicators.
