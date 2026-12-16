@@ -1259,7 +1259,7 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 			byte[] ganttDrawings = MpoSidecarJson.ganttDrawingsJson(project, taskIdentities);
 			if (ganttDrawings != null) entries.put(GANTT_DRAWINGS_ENTRY, ganttDrawings);
 		var writtenBarFormats = project.getGanttBarFormatOverrides().snapshot();
-		byte[] ganttBarFormats = MpoGanttBarFormats.capture(writtenBarFormats, taskIdentities);
+		byte[] ganttBarFormats = MpoGanttBarFormats.capture(project, writtenBarFormats, taskIdentities);
 		if (ganttBarFormats != null) entries.put(MpoGanttBarFormats.ENTRY, ganttBarFormats);
 DurationDefaults durationDefaults = project.getDurationDefaults();
 			ObjectNode durationDefaultsNode = JSON.createObjectNode();

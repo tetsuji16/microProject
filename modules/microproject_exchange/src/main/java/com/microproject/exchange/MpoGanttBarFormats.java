@@ -26,14 +26,22 @@ final class MpoGanttBarFormats {
 
 	private MpoGanttBarFormats() {}
 
-	static byte[] capture(GanttBarFormatOverrides.Snapshot formats, String taskIdentities) throws IOException {
+	static byte[] capture(Project project, GanttBarFormatOverrides.Snapshot formats, String taskIdentities) throws IOException {
 		if (formats.isEmpty()) return null;
 		var identities = MpoSidecarJson.readTaskIdentities(taskIdentities.getBytes(StandardCharsets.UTF_8));
+		// Deleted tasks may retain their appearance for Undo. A visible task whose
+		// appearance was edited but has no wire identity must not be silently lost.
+		var liveTasks = MpoSidecarJson.tasksByUniqueId(project);
+		for (var task : project.getTaskList()) liveTasks.putIfAbsent(task.getUniqueId(), task);
+		for (long live : liveTasks.keySet()) {
+			if (!identities.containsKey(live) && hasFormat(formats, live))
+				throw new IOException("Cannot save a Gantt bar override without an MPO task identity");
+		}
 		// Use the .mpo snapshot's task identifiers, and write stable ordering for save receipts/merges.
 		var wireToLive = new TreeMap<Long, Long>();
 		for (Map.Entry<Long, Long> identity : identities.entrySet()) {
 			long live = identity.getKey();
-			if (VIEWS.stream().noneMatch(view -> !formats.get(view, live).isAutomatic())) continue;
+			if (!hasFormat(formats, live)) continue;
 			if (wireToLive.put(identity.getValue(), live) != null)
 				throw new IOException("Duplicate MPO task identity for Gantt bar formats");
 		}
@@ -67,6 +75,7 @@ final class MpoGanttBarFormats {
 		var serialized = new HashSet<>(MpoSidecarJson.readTaskIdentities(
 			taskIdentities.getBytes(StandardCharsets.UTF_8)).values());
 		var tasks = MpoSidecarJson.tasksByUniqueId(project);
+		for (var task : project.getTaskList()) tasks.putIfAbsent(task.getUniqueId(), task);
 		var processed = new HashSet<ViewTask>();
 		var restored = new GanttBarFormatOverrides();
 		for (JsonNode value : root.path("barFormats")) {
@@ -78,16 +87,22 @@ final class MpoGanttBarFormats {
 			if (!serialized.contains(wireId) || !VIEWS.contains(view) || !processed.add(new ViewTask(view, wireId)))
 				throw new IOException("Unknown or duplicate MPO Gantt bar format task/view");
 			var task = tasks.get(wireId);
-			if (task == null || task.isExternal())
+			// The document can style a native external-predecessor placeholder locally.
+			// This does not edit the referenced project or the schedule of the placeholder.
+			if (task == null)
 				throw new IOException("MPO Gantt bar format task is not in this project");
 			JsonNode shapeNode = value.get("milestoneShape");
-			String shape = shapeNode == null ? null : BarFormat.normalizeMilestoneShapeName(shapeNode.asText());
-			if (shapeNode != null && (!shapeNode.isTextual() || shape == null))
+			String shape = shapeNode == null || shapeNode.isNull() ? null : BarFormat.normalizeMilestoneShapeName(shapeNode.asText());
+			if (shapeNode != null && !shapeNode.isNull() && (!shapeNode.isTextual() || shape == null))
 				throw new IOException("Invalid MPO Gantt milestone shape");
 			restored.set(view, wireId, new BarFormat(readColor(value, "startRgb"), readColor(value, "middleRgb"),
 				readColor(value, "endRgb"), shape));
 		}
 		project.setGanttBarFormatOverrides(restored);
+	}
+
+	private static boolean hasFormat(GanttBarFormatOverrides.Snapshot formats, long taskUid) {
+		return VIEWS.stream().anyMatch(view -> !formats.get(view, taskUid).isAutomatic());
 	}
 
 	private static void putColor(ObjectNode node, String name, Integer rgb) {
@@ -96,7 +111,7 @@ final class MpoGanttBarFormats {
 
 	private static Integer readColor(JsonNode parent, String name) throws IOException {
 		JsonNode value = parent.get(name);
-		if (value == null) return null;
+		if (value == null || value.isNull()) return null;
 		if (!value.isIntegralNumber() || !value.canConvertToInt()
 				|| value.intValue() < 0 || value.intValue() > 0xFFFFFF)
 			throw new IOException("Invalid MPO Gantt bar color: " + name);
