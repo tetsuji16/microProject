@@ -1,0 +1,34 @@
+name: Dispatch exact CCPM Windows GUI checks
+
+on:
+  push:
+    branches:
+      - qa/dispatch-2622-2629-8452d610-53e0ffe7
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/dispatch-2622-2629-8452d610-53e0ffe7'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check both exact PR heads and dispatch targeted GUI tests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: tetsuji16/microProject
+        run: |
+          set -euo pipefail
+          verify_ref() {
+            ref="$1"
+            expected="$2"
+            actual="$(gh api "repos/$GH_REPO/git/ref/heads/$ref" --jq '.object.sha')"
+            test "$actual" = "$expected"
+          }
+          verify_ref 'issue/2620-ccpm-observation-selection' '8452d61004745363921ae471e185568ee5e7ce67'
+          verify_ref 'ux/2623-ccpm-impact' '53e0ffe7b50f9a0c478709d2cf63bf8103645ebb'
+          gh workflow run gui-acceptance.yml --repo "$GH_REPO" --ref 'issue/2620-ccpm-observation-selection' -f gui_suite=full -f gui_test_filter='com.microproject.ui.view.views.CcpmSampleProgressGuiAcceptanceTest.robotRetractsSelectedObservationAndRestoresItWithUndoRedo' -f gui_test_locale=ja -f gui_test_scale=1.0
+          gh workflow run gui-acceptance.yml --repo "$GH_REPO" --ref 'ux/2623-ccpm-impact' -f gui_suite=full -f gui_test_filter='com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.bufferImpactRevealsTheSelectedTaskInItsOwnDocument' -f gui_test_locale=ja -f gui_test_scale=1.0
