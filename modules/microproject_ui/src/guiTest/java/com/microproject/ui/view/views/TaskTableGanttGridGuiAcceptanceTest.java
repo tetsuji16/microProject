@@ -2832,28 +2832,42 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			"Empty project guide");
 		javax.swing.JLabel[] guide = new javax.swing.JLabel[1];
 		Point[] click = new Point[1];
+		int[] cell = { -1, -1 };
 		SwingUtilities.invokeAndWait(() -> {
 			guide[0] = findTaskGuide(frame.getContentPane());
 			assertNotNull(guide[0], "document status bar did not contain the task guide");
 			assertTrue(guide[0].isShowing(), "empty editable project must show the guide");
 			assertTrue(guide[0].getVisibleRect().contains(new Rectangle(guide[0].getPreferredSize())),
 				"guide is clipped in the narrow work area: " + guide[0].getVisibleRect());
-			Rectangle visibleNameCell = sheet.getCellRect(0, findColumn(sheet, "Field.name"), true)
-				.intersection(sheet.getVisibleRect());
-			assertFalse(visibleNameCell.isEmpty(), "first name cell must be visible");
+			int nameColumn = findColumn(sheet, "Field.name");
+			Rectangle visibleNameCell = null;
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				var node = sheet.getNodeAtViewRow(row);
+				if (node == null || !node.isVoid() || !sheet.isCellEditable(row, nameColumn)) continue;
+				var bounds = sheet.getCellRect(row, nameColumn, true).intersection(sheet.getVisibleRect());
+				if (bounds.isEmpty()) continue;
+				cell[0] = row;
+				cell[1] = nameColumn;
+				visibleNameCell = bounds;
+				break;
+			}
+			assertNotNull(visibleNameCell, "an editable placeholder Name cell must be visible");
 			Point origin = sheet.getLocationOnScreen();
 			click[0] = new Point(origin.x + (int) visibleNameCell.getCenterX(),
 				origin.y + (int) visibleNameCell.getCenterY());
 		});
 		robot.mouseMove(click[0].x, click[0].y);
-		for (int i = 0; i < 2; i++) {
-			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-		}
-		GuiAcceptanceSupport.await(() -> {
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		// The production task table reserves double-click for Task Information.
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		awaitGuideStateOnEdt(() -> {
 			Component editor = sheet.getEditorComponent();
 			Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-			return editor != null && focus != null && (focus == editor || SwingUtilities.isDescendingFrom(focus, editor))
+			return sheet.getEditingRow() == cell[0] && sheet.getEditingColumn() == cell[1]
+				&& editor != null && focus != null && (focus == editor || SwingUtilities.isDescendingFrom(focus, editor))
 				&& guide[0].isShowing();
 		}, "name editor must retain focus until the first task is committed");
 		robot.keyPress(KeyEvent.VK_CONTROL);
@@ -2864,9 +2878,24 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_T);
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> !sheet.isEditing() && project.getTaskList().size() == 1
+		awaitGuideStateOnEdt(() -> !sheet.isEditing() && project.getTaskList().size() == 1
 			&& "t".equalsIgnoreCase(project.getTaskList().getFirst().getName()) && !guide[0].isVisible(),
 			"committing the first task must store its name and dismiss the guide");
+	}
+
+	private static void awaitGuideStateOnEdt(java.util.function.BooleanSupplier condition, String message) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			boolean[] actual = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> actual[0] = condition.getAsBoolean());
+			} catch (InterruptedException error) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError(error);
+			} catch (java.lang.reflect.InvocationTargetException error) {
+				throw new AssertionError(error.getCause());
+			}
+			return actual[0];
+		}, message);
 	}
 
 	private static javax.swing.JLabel findTaskGuide(Component component) {
