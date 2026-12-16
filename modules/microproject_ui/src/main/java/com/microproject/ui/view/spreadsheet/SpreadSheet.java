@@ -327,9 +327,31 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				&& !model.getNode(convertRowIndexToModel(row)).isVoid();
 	}
 
+	public boolean supportsStackedCalendarDates() {
+		return wrapProject != null && SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory());
+	}
+
+	boolean measuresSecondaryCalendarDates() {
+		return supportsStackedCalendarDates() && com.microproject.ui.util.AlternativeCalendarDisplay
+			.hasAlternateCalendar(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT));
+	}
+
+	boolean isCalendarDateColumn(int viewColumn) {
+		return getModel() instanceof SpreadSheetModel model
+			&& model.getFieldInColumn(convertColumnIndexToModel(viewColumn)).isDate();
+	}
+
+	int measureSecondaryCalendarCell(int row, int column) {
+		if (!isRealWrapRow(row)) return 0;
+		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		return prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date
+			&& date.hasSecondaryLine() ? date.getPreferredSize().height + getRowMargin() : 0;
+	}
+
 	int measureWrappedCell(int row, int column) {
 		if (!isRealWrapRow(row)) return 0;
 		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		if (prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date && date.hasSecondaryLine()) return 0;
 		int height = com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel.height(
 				prepared, getCellRect(row, column, false).width, getLocale());
 		return height == 0 ? 0 : height + getRowMargin();
@@ -339,7 +361,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
 		Component prepared = super.prepareRenderer(renderer, row, column);
 		if (wrapProject == null || !(getColumnModel() instanceof SpreadSheetColumnModel columns)
-				|| !columns.isCellWrap(column) || !isRealWrapRow(row))
+				|| !columns.isCellWrap(column) || !isRealWrapRow(row)
+				|| prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date && date.hasSecondaryLine())
 			return prepared;
 		return wrappedCellRenderer.configure(prepared, true, getCellRect(row, column, false).width, getLocale());
 	}
@@ -1613,7 +1636,19 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		wrapProject = project;
 		wrapView = view;
 		wrapRows.attach();
+		bindSecondaryCalendarRows();
 		refreshCellWrap();
+	}
+
+	private boolean secondaryCalendarRowsBound;
+
+	private void bindSecondaryCalendarRows() {
+		if (secondaryCalendarRowsBound) return;
+		secondaryCalendarRowsBound = true;
+		com.microproject.ui.util.CalendarDisplayPreference.refreshWhileShowing(this, () -> {
+			wrapRows.invalidate();
+			repaint();
+		});
 	}
 
 	/** Re-measure after a project text-style edit that does not publish a table-model event. */
