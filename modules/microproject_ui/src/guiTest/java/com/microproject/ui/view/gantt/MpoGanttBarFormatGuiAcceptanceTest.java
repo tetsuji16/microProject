@@ -153,7 +153,15 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			assertPaints(robot, reopenedChart, same, chosen);
 			rightClick(robot, barArea(reopenedChart, same.getName()));
 			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "read-only context menu release");
-			assertNull(edt(() -> activeMenuItem(formatTitle)), "read-only bar must not offer the editing menu");
+			JMenuItem readOnlyFormat = edt(() -> activeMenuItem(formatTitle));
+			assertNotNull(readOnlyFormat, "the read-only Format Bar label remains discoverable");
+			assertFalse(edt(readOnlyFormat::isEnabled), "read-only bar must not enable the formatting action");
+			String fillColorTitle = Messages.getString("Gantt.FormatBar.fillColor");
+			JMenuItem readOnlyColor = edt(() -> activeMenuItem(fillColorTitle));
+			assertNotNull(readOnlyColor);
+			assertFalse(edt(readOnlyColor::isEnabled), "read-only bar must not enable the fill color action");
+			WindowAcceptanceAssertions.clickComponent(robot, readOnlyFormat);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "disabled Format Bar click");
 			assertNull(edt(() -> showingDialogWith(BarColorEditorPanel.class)));
 			assertEquals(Integer.valueOf(chosen), edt(() -> reopenedChart.getBarFormat(same).getMiddleRgb()));
 		} finally {
