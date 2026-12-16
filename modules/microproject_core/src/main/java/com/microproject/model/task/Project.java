@@ -1965,6 +1965,51 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (batch.coordinatedPublication()) return;
 		publishEventBatchNow(batch);
 	}
+	@FunctionalInterface
+	public interface ExternalTaskRefresh {
+		void finish(List<Node> changes, boolean restoreClean);
+	}
+
+	/** Capture the project-local fact range before applying an external row update. */
+	public ExternalTaskRefresh beginExternalTaskRefresh(TaskDurationBatchService durations) {
+		if (!getMutationState().hasActiveScopeForCurrentThread())
+			throw new IllegalStateException("External refresh requires an atomic model command");
+		int objects = objectEventManager.pendingEventCount();
+		int schedules = scheduleEventManager.pendingEventCount();
+		return (changes, restoreClean) -> {
+			if (!getMutationState().hasActiveScopeForCurrentThread())
+				throw new IllegalStateException("External refresh requires an active model command");
+			if (changes.isEmpty()) { durations.finish(); return; }
+			Node[] rows = changes.stream().filter(java.util.Objects::nonNull).toArray(Node[]::new);
+			if (rows.length > 0)
+				nodesChanged(new HierarchyEvent(getTaskOutline().getHierarchy(), HierarchyEvent.NODES_CHANGED, rows), false);
+			if (durations.finish() == 0) recalculate();
+			// The complete WBS/schedule has been reconciled. Only public observers remain.
+			objectEventManager.markReconciledAfter(objects, schedulingAlgorithm);
+			List<Long> ids = java.util.Arrays.stream(rows).map(row -> ((Task) row.getImpl()).getUniqueId()).toList();
+			scheduleEventManager.reconcileAfter(schedules, schedulingAlgorithm, this, ids);
+			if (restoreClean) clearGroupDirtyCoordinated();
+		};
+	}
+
+	private void publishExternalRows(List<Long> ids, long revision) {
+		if (ids.isEmpty() || getMutationState().revision() != revision) return;
+		var outline = getTaskOutline();
+		Node[] rows = ProjectMutationState.coordinated(() -> {
+			Map<Long, Task> local = new java.util.HashMap<>();
+			for (Task task : getTaskList())
+				if (task.getOwningProject() == this) local.put(task.getUniqueId(), task);
+			return ids.stream().map(local::get).filter(java.util.Objects::nonNull)
+				.map(outline::search).filter(java.util.Objects::nonNull).toArray(Node[]::new);
+		});
+		if (rows.length == 0 || getMutationState().revision() != revision) return;
+		var hierarchy = outline.getHierarchy();
+		var event = new HierarchyEvent(hierarchy, HierarchyEvent.NODES_CHANGED, rows);
+		event.consume();
+		for (HierarchyListener listener : hierarchy.getHierarchyListeners())
+			if (listener != this) listener.nodesChanged(event);
+	}
+
 	private void publishEventBatchNow(PendingEventBatch batch) {
 		if (batch == null) return;
 		com.microproject.undo.EditSupport support = batch.undoGroup() == null ? null : undoController.getEditSupport();
@@ -1975,7 +2020,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			int schedulingTransaction = 0;
 			boolean schedulingTransactionStarted = false;
 			try {
-				if (batch.objectEvents() != null && batch.objectEvents().hasEvents()) {
+				if (batch.objectEvents() != null && batch.objectEvents().needsScheduling(schedulingAlgorithm)) {
 					schedulingTransaction = fireMultipleTransaction(0, true);
 					schedulingTransactionStarted = true;
 				}
@@ -1992,7 +2037,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				}
 			}
 			try {
-				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision());
+				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision(),
+					ids -> publishExternalRows(ids, batch.revision()));
 			} catch (Throwable current) {
 				if (failure == null) failure = current;
 				else failure.addSuppressed(current);
@@ -2280,6 +2326,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 
 	public void nodesChanged(HierarchyEvent e) {
+		nodesChanged(e, true);
+	}
+
+	private void nodesChanged(HierarchyEvent e, boolean schedule) {
 		Node node, previousParentNode, newParentNode;
 		Task previousParentTask, newParentTask;
 		ArrayList<LeafScheduleTransition> transitionedToLeaf = new ArrayList<>();
@@ -2342,7 +2392,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			}
 			// Assignment-only (or other non-task) nodes leave the task structure unchanged;
 			// their own object events already request the recalculation they need.
-			if (taskNodeChanged)
+			if (taskNodeChanged && schedule)
 				updateScheduling(e.getSource(),this,ObjectEvent.CREATE); // calculate final leaf state before publishing schedule events
 		}
 	}
@@ -2989,15 +3039,18 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return ProjectMutationState.coordinated(() -> {
 			if (!isCurrent.getAsBoolean()) return false;
 			isDirty = false;
-			if (isGroupDirty) {
-				isGroupDirty = false;
-				long publication = dirtyPublicationRevision;
-				ProjectMutationState.publishAfterAllScopes(() -> {
-					if (publication == dirtyPublicationRevision && !isGroupDirty)
-						fireGroupDirtyChanged(this, true);
-				});
-			}
+			clearGroupDirtyCoordinated();
 			return true;
+		});
+	}
+
+	private void clearGroupDirtyCoordinated() {
+		if (!isGroupDirty) return;
+		isGroupDirty = false;
+		long publication = dirtyPublicationRevision;
+		ProjectMutationState.publishAfterAllScopes(() -> {
+			if (publication == dirtyPublicationRevision && !isGroupDirty)
+				fireGroupDirtyChanged(this, true);
 		});
 	}
 

@@ -487,8 +487,9 @@ public class ProjectMergeService {
 
 	private ApplyResult applyLoadedExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds,
 			OpenProjectFileIdentity boundMpoSource, BooleanSupplier mayApply, ApplyResult result) {
-		boolean wasDirty = target.needsSaving();
+		boolean wasDirty = target.isGroupDirty();
 		boolean wasImporting = Environment.isImporting();
+		boolean[] restored = { false };
 		List<Node> changedNodes = new ArrayList<Node>(external.getTaskList().size());
 		try {
 			Environment.setImporting(true);
@@ -508,6 +509,7 @@ public class ProjectMergeService {
 						return Boolean.FALSE;
 					}
 					TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
+					var refresh = target.beginExternalTaskRefresh(durationBatch);
 					var untouchedPredecessors = Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
 					AttachedLocalTasks local = updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
 						&& sameOpenedMpo(target, external, boundMpoSource)
@@ -531,7 +533,9 @@ public class ProjectMergeService {
 							}
 							afterExternalTaskUpdateApplied(i + 1);
 						}
-						durationBatch.finish();
+						refresh.finish(changedNodes, !wasDirty && !result.hasLoadFailure() && mayApply.getAsBoolean());
+						Environment.setImporting(wasImporting);
+						restored[0] = true;
 					} catch (RuntimeException | Error failure) {
 						Throwable rollbackFailure = null;
 						for (ExternalTaskMetadata values : valueSnapshots) {
@@ -552,11 +556,10 @@ public class ProjectMergeService {
 			}
 		} finally {
 			Environment.setImporting(wasImporting);
-			if (!wasDirty && !result.hasLoadFailure() && mayApply.getAsBoolean()) {
+			if (!restored[0] && !wasDirty && !result.hasLoadFailure() && mayApply.getAsBoolean()) {
 				target.setGroupDirty(false);
 			}
 		}
-		fireTaskUpdates(target, changedNodes);
 		return result;
 	}
 
@@ -796,20 +799,5 @@ public class ProjectMergeService {
 			}
 		}
 		localTask.markTaskAsNeedingRecalculation();
-	}
-
-	void fireTaskUpdates(Project target, List<Node> changedNodes) {
-		if (changedNodes == null || changedNodes.isEmpty()) {
-			return;
-		}
-		NodeModel model = target.getTaskOutline();
-		List<Node> visibleChangedNodes = new ArrayList<>(changedNodes.size());
-		for (Node node : changedNodes) {
-			if (node != null) visibleChangedNodes.add(node);
-		}
-		if (!visibleChangedNodes.isEmpty()) {
-			model.getHierarchy().fireUpdate(visibleChangedNodes.toArray(new Node[visibleChangedNodes.size()]));
-		}
-		target.fireScheduleChanged(this, null);
 	}
 }
