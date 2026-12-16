@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -34,8 +35,10 @@ import java.util.stream.Stream;
 import javax.swing.table.TableColumn;
 
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
+import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -44,6 +47,36 @@ import com.microproject.view.configuration.SpreadSheetFieldArray;
 class SpreadsheetCategoryAndColumnOrderTest {
 	private record CategoryCase(String name, String category, Supplier<List> expected) {}
 	private record ColumnCase(String name, int count, int from, int to) {}
+
+	@Test
+	void categoryIdsKeepTheirPersistedSpelling() {
+		assertEquals("projectSpreadsheet", SpreadSheetCategories.projectSpreadsheetCategory);
+		assertEquals("taskSpreadsheet", SpreadSheetCategories.taskSpreadsheetCategory);
+		assertEquals("resourceSpreadsheet", SpreadSheetCategories.resourceSpreadsheetCategory);
+		assertEquals("distributionSpreadsheet", SpreadSheetCategories.timeSpreadsheetCategory);
+		assertEquals("taskAssignmentSpreadsheet", SpreadSheetCategories.taskAssignmentSpreadsheetCategory);
+		assertEquals("resourceAssignmentSpreadsheet", SpreadSheetCategories.resourceAssignmentSpreadsheetCategory);
+		assertEquals("timesheetSpreadsheet", SpreadSheetCategories.timesheetSpreadsheetCategory);
+		assertEquals("dependencySpreadsheet", SpreadSheetCategories.dependencySpreadsheetCategory);
+	}
+
+	@Test
+	void restoredWorkspaceStillUsesTheTaskCategory() {
+		var source = new SpreadSheetFieldArray();
+		source.add(FieldDictionary.getInstance().getFieldFromId("Field.duration"));
+		source.add(FieldDictionary.getInstance().getFieldFromId("Field.name"));
+		source.setWidths(new ArrayList<>(List.of(88, 240)));
+		source.setManualWidths(new ArrayList<>(List.of(false, true)));
+		var restored = SpreadSheetFieldArray.restore(source.createWorkspace(0), "category-restore-test", 0);
+		try {
+			assertEquals("taskSpreadsheet", restored.getCategory());
+			assertEquals(List.of("Field.duration", "Field.name"), restored.stream().map(Field::getId).toList());
+			assertEquals(source.getWidths(), restored.getWidths());
+			assertEquals(source.getManualWidths(), restored.getManualWidths());
+		} finally {
+			Dictionary.remove(restored);
+		}
+	}
 
 	@TestFactory
 	Stream<DynamicTest> spreadsheetCategoryCases() {
