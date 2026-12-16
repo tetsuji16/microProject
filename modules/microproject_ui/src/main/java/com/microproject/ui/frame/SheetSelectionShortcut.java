@@ -12,6 +12,7 @@ import javax.swing.AbstractAction;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 
 final class SheetSelectionShortcut extends AbstractAction {
+	private static final long serialVersionUID = 5590846588189792096L;
 	private final boolean column;
 	private final transient Supplier<CommonSpreadSheet> sheetSupplier;
 
