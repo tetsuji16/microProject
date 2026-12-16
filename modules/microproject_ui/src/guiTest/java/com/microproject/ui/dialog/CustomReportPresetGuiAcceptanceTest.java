@@ -26,6 +26,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
+import javax.swing.AbstractButton;
+import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.report.ReportView;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.util.Environment;
 import java.util.concurrent.FutureTask;
 
 import javax.swing.JComboBox;
@@ -56,6 +64,9 @@ class CustomReportPresetGuiAcceptanceTest {
 
 	@TempDir Path projects;
 	private CustomReportDialogBox dialog;
+	private MainRibbonFrame ribbonWindow;
+	private GraphicManager ribbonManager;
+	private Boolean previousRibbon;
 
 	@AfterEach
 	void closeDialog() throws Exception {
@@ -64,9 +75,85 @@ class CustomReportPresetGuiAcceptanceTest {
 				if (window.getOwner() == dialog && window.isShowing())
 					window.dispose();
 			}
-			if (dialog != null)
-				dialog.dispose();
+			if (ribbonManager != null) ribbonManager.cleanUp();
+			if (ribbonWindow != null) ribbonWindow.dispose();
+			if (dialog != null) dialog.dispose();
 		});
+		if (previousRibbon != null) Environment.setRibbonUI(previousRibbon);
+	}
+
+	@Test
+	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void reportAndCustomReportHaveDifferentRoutesAndEarnedValueRendersTheFiveSelectedTasks() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = fixture();
+		task(project, "Fifth EVM task", 8L, 0D);
+		project.markSaved();
+		SwingUtilities.invokeAndWait(() -> {
+			previousRibbon = Environment.isRibbonUI();
+			Environment.setRibbonUI(true);
+			ribbonWindow = new MainRibbonFrame("Custom report route", null);
+			ribbonManager = new GraphicManager(ribbonWindow);
+			ribbonWindow.setGraphicManager(ribbonManager);
+			ribbonManager.initView();
+			ribbonManager.addProjectFrame(project);
+			ribbonWindow.setBounds(40, 40, 1250, 750);
+			ribbonWindow.setVisible(true);
+		});
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ribbonWindow, ribbonWindow, robot, true, "Report ribbon");
+		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(ribbonWindow,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportRibbonTask.title"));
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, tab);
+		GuiAcceptanceSupport.await(() -> tab.isSelected(), "Report ribbon tab did not activate");
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, ribbonWindow, "RibbonReport"));
+		GuiAcceptanceSupport.await(() -> ribbonManager.getCurrentFrame().getActiveTopView() instanceof ReportView,
+			"Report must open the built-in report dashboard");
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, ribbonWindow, "RibbonCustomReport"));
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(ribbonWindow.getOwnedWindows())
+			.anyMatch(window -> window instanceof CustomReportDialogBox && window.isShowing()),
+			"Custom Report must open the separate project-owned preset and template dialog");
+		dialog = onEdt(() -> java.util.Arrays.stream(ribbonWindow.getOwnedWindows()).filter(CustomReportDialogBox.class::isInstance)
+			.map(CustomReportDialogBox.class::cast).filter(Window::isShowing).findFirst().orElseThrow());
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog, robot, true, "Custom Report");
+		clickEarnedValue(robot);
+		assertEquals(List.of("Alpha due", "Beta due", "Done", "Fifth EVM task", "Future"), onEdt(this::earnedValueTaskNames));
+		assertTrue(onEdt(() -> displayedPreview(dialog)), "the Task Information preset must be painted as a page, not only reflected in the selection");
+		assertTrue(project.getCustomReportPresets().isEmpty(), "applying a starter never saves a definition implicitly");
+		assertFalse(project.needsSaving(), "preview must not dirty the project");
+
+		typeNameCondition("none of these tasks");
+		clickEarnedValue(robot);
+		assertEquals(List.of(), onEdt(this::earnedValueTaskNames), "the starter may not bypass the active filter");
+		SwingUtilities.invokeAndWait(ribbonManager::cleanUp);
+		ribbonManager = null;
+		assertFalse(onEdt(dialog::isDisplayable), "closing the document must dispose its report window");
+		SwingUtilities.invokeAndWait(ribbonWindow::dispose);
+		ribbonWindow = null;
+
+		var undo = new DataFactoryUndoController();
+		Project empty = Project.createProject(ResourcePool.createRourcePool("empty report", undo), undo);
+		empty.initialize(false, false);
+		open(empty);
+		clickEarnedValue(robot);
+		assertEquals(List.of(), onEdt(this::earnedValueTaskNames), "an empty document must not acquire synthetic task rows");
+	}
+
+	private void clickEarnedValue(Robot robot) throws Exception {
+		var button = GuiAcceptanceSupport.findShowingButtonByText(dialog,
+			com.microproject.i18n.Messages.getString("Spreadsheet.Task.earnedValueCostIndicators"));
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, button);
+		robot.waitForIdle();
+	}
+
+	private List<String> earnedValueTaskNames() throws Exception {
+		var model = report();
+		assertEquals(CustomReportDialogBox.earnedValueCostFields().stream().map(com.microproject.field.Field::getId).collect(java.util.stream.Collectors.toSet()),
+			model.columns().stream().map(com.microproject.field.Field::getId).collect(java.util.stream.Collectors.toSet()));
+		int column = java.util.stream.IntStream.range(0, model.columns().size())
+			.filter(i -> model.columns().get(i).getId().equals("Field.name")).findFirst().orElseThrow();
+		return model.rows().stream().map(row -> String.valueOf(row.get(column))).sorted().toList();
 	}
 
 	@Test
