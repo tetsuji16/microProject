@@ -5,9 +5,7 @@
  ******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;

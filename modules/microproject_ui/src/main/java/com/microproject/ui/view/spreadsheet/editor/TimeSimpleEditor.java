@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.editor;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.FocusEvent;
 import java.text.Format;
@@ -71,17 +70,11 @@ public class TimeSimpleEditor extends DefaultCellEditor {
 	 */
 	public Component getTableCellEditorComponent(JTable arg0, Object value,
 			boolean arg2, int arg3, int arg4) {
-		//component=(JTextField)super.getTableCellEditorComponent(arg0, value, arg2, arg3, arg4);
 		String stringValue;
 		if(value==null)
 			stringValue=null;
-//		else if (value instanceof Money) 
-//			//this should be handled with an ObjectConverter in the
-//			//editor specific context
-//			stringValue=value.toString();
 		else stringValue=FieldConverter.toString(value);
 		component.setText(stringValue);
-		//component.resetChange();
 		component.setBorder(FlatUiSupport.tableEditorBorder());
 		component.setBackground(FlatUiSupport.tableBackground());
 		component.setSelectedTextColor(FlatUiSupport.tableSelectionForeground());

@@ -34,7 +34,6 @@ public abstract class SearchContext {
 	boolean forward = true;
 	boolean caseSensitive = false;
 	
-//	public abstract boolean isDone();
 	public boolean matches(Object obj) {
 		String val = field.getText(obj, null);
 		if (val == null)

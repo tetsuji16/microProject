@@ -27,12 +27,9 @@ import java.awt.Cursor;
 import java.awt.Frame;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.Locale;
-import java.util.ResourceBundle;
 
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.SwingUtilities;
 
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
@@ -41,7 +38,6 @@ import com.microproject.ui.view.IconManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.BrowserControl;
 import com.microproject.ui.util.FlatUiSupport;
-import com.microproject.util.ClassLoaderUtils;
 import com.microproject.ui.util.UiLinkTargets;
 import com.microproject.util.VersionUtils;
 

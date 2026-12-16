@@ -36,11 +36,9 @@ import com.microproject.ui.view.network.NetworkRenderer;
 public class XbsRenderer extends NetworkRenderer {
 	public XbsRenderer(){
 		super();
-		//setVertical(true);
 	}
 	public XbsRenderer(GraphParams graphInfo){
 		super(graphInfo);
-		//setVertical(true);
 	}
 	protected GeneralPath getNonScaledShape(GraphicNode node){
 		return node.getXbsShape();

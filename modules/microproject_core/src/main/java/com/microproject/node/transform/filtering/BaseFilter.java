@@ -31,7 +31,6 @@ import com.microproject.model.task.Task;
  * For internal use only
  */
 public class BaseFilter extends NodeFilter {
-   // protected boolean _showAssignments=false;
 	public BaseFilter(String arg) {
 		super();
 		if (arg!=null&&arg.length()>0)

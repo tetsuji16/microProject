@@ -62,8 +62,6 @@ public class IndicatorsRenderer extends DefaultTableCellRenderer implements Offl
 		if (indicatorsComponent!=null&&indicatorsComponent.acceptValue(value)) {
 			JComponent label;
 			label = new IndicatorPanel();
-			//label=(JComponent)super.getTableCellRendererComponent(table,"",isSelected,hasFocus,row,column);
-			//indicatorsComponent.setLook(label,isSelected,hasFocus);
 			if (table!=null) {
 				label.setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
 			}

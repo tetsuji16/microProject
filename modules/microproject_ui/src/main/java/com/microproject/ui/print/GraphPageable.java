@@ -25,7 +25,6 @@ package com.microproject.ui.print;
 
 
 import java.awt.Graphics;
-import java.awt.Rectangle;
 import java.awt.print.PageFormat;
 import java.awt.print.Printable;
 import java.awt.print.PrinterException;
@@ -149,16 +148,12 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 			ViewPrintable vp=getSafePrintable();
 			vp.setPageFormat(getSafePageFormat());
 			vp.update();
-//			printerJob.setPageable(printable);
 			printerJob.setPrintable(vp, vp.getPageFormat());
 
 			ViewPrintable printable=getSafePrintable();
 			ExtendedPageFormat pageFormat=getSafePageFormat();
 			printerJob.setPrintable(printable, pageFormat);
-//			printable.setPageFormat(getSafePageFormat());
-//			printerJob.setPageable(printable);
 			if (printerJob.printDialog()) {
-				//update();
 
 
 				final JobQueue jobQueue=SessionFactory.getInstance().getJobQueue();
@@ -171,7 +166,6 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 							vp.setPrinterJob(printerJob);
 							vp.setPageFormat(getSafePageFormat());
 							vp.update();
-//							printerJob.setPageable(printable);
 							printerJob.setPrintable(vp, vp.getPageFormat());
 							vp.setJr(this);
 							vp.setPrinterJob(printerJob);

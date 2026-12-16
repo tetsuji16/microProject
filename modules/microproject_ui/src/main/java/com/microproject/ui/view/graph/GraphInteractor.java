@@ -40,7 +40,6 @@ import java.awt.geom.Rectangle2D;
 import java.io.Serializable;
 
 import javax.swing.JOptionPane;
-import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 
 import com.microproject.ui.dialog.DependencyDialog;
@@ -389,38 +388,6 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
     		drawBarShadow(e.getX(),e.getY(),true);
     	}
     }
-//    public void mouseDragged(MouseEvent e){
-//    	if (isReadOnly()) return;
-//    	if (!SwingUtilities.isLeftMouseButton(e)) return;
-//    	if (state!=LINK_CREATION&&selected instanceof GraphicNode){
-//    		GraphicNode node=(GraphicNode)selected;
-//    		if (switchOnLinkCreation(e.getX(),e.getY())){
-//    			drawBarShadow(lastShadowX,lastLinkShadowY,true);
-//    			state=LINK_CREATION;
-//    			selectCursor();
-//
-//    			sourceNode=(GraphicNode)selected;
-//    			drawLinkSelectionBarShadow(sourceNode);
-//
-//    			setLinkOrigin();
-//    		}
-//    	}
-//    	if (state==LINK_CREATION){
-//			GraphicNode newDestinationNode=ui.getNodeAt(e.getX(),e.getY());
-//			drawLinkSelectionBarShadow(destinationNode);
-//    		drawLinkShadow(lastLinkShadowX,lastLinkShadowY,true);
-//    		scrollToVisible(e.getX(),e.getY());
-//			drawLinkShadow(e.getX(),e.getY(),true);
-//			if (newDestinationNode!=null && newDestinationNode.isLinkable() && sourceNode != newDestinationNode){
-//				destinationNode=newDestinationNode;
-//				drawLinkSelectionBarShadow(destinationNode);
-//			}else destinationNode=null;
-//    	}else if (isMove()){
-//    		drawBarShadow(lastShadowX,lastShadowY,true);
-//    		scrollToVisible(e.getX(),e.getY());
-//    		drawBarShadow(e.getX(),e.getY(),true);
-//    	}
-//    }
 
     public void mouseMoved(MouseEvent e){
     	if (isReadOnly()) return;

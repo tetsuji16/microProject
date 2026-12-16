@@ -50,8 +50,6 @@ public class TimeSpreadSheetRowHeaderRenderer extends DefaultTableCellRenderer {
 		component.setBorder(FlatUiSupport.tableHeaderBorder());
 		component.setHorizontalAlignment (CENTER);
 		component.setText (value == null ? "" : value.toString ());
-		//component.setBorder (UIManager.getBorder ("TableHeader.cellBorder"));
-		//component.setBorder (BorderFactory.createEtchedBorder());
 		return component;
 	}
 	

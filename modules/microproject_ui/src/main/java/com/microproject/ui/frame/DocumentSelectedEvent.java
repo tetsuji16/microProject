@@ -65,8 +65,6 @@ public class DocumentSelectedEvent extends EventObject {
 		public void documentSelected(DocumentSelectedEvent evt);
 	}	
     public static void fire(Object source, DocumentFrame current) {
-//    	if (current == cachedPrevious)
-//    		return;
     	DocumentSelectedEvent evt = new DocumentSelectedEvent(source,current);
         Object[] listeners = listenerList.getListenerList();
         // Each listener occupies two elements - the first is the listener class

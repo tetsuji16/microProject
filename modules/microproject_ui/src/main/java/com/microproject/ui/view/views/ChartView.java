@@ -33,7 +33,6 @@ import java.util.List;
 import javax.swing.JScrollPane;
 
 
-import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.view.chart.ChartInfo;
 import com.microproject.ui.view.chart.ChartLegend;
@@ -43,7 +42,6 @@ import com.microproject.ui.view.chart.TimeChartPanel;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -86,7 +84,6 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 		chartInfo.setCache(getCache());
 		setDeltaDivider(GraphicConfiguration.getInstance().getRowChartHeaderWidth());
 		setNeedVoidBar(false);
-		//setScaled(true);
 	}
 
 	public void init(CoordinatesConverter coord) {

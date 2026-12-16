@@ -128,7 +128,6 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 		axis.setTickMarkPaint(border);
 	}
 
-	// protected JScrollPane scrollPane;
 	public void configureScrollPaneHeaders(JScrollPane scrollPane, JComponent rowHeader) {
 		viewport = scrollPane.getViewport();
 		if (viewport == null || viewport.getView() != this)
@@ -176,7 +175,6 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 				.getSecondDataset());
 		NumberFormat numberFormat = NumberFormat.getPercentInstance(); // default
 		Object[] traces = chartInfo.getTraces();
-		// chartInfo.getModel().dumpDataset(traces);
 		if (!chartInfo.isResourceGraph() && (traces.length > 0 && traces[0] instanceof Field field)) {
 			if (field.isMoney()){
 				numberFormat=new NumberFormat(){
@@ -254,7 +252,6 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 				ChartHelper.getColorForField(HasTimeDistributedData.OVERALLOCATED));
 			chart.getXYPlot().getRenderer(1).setSeriesStroke(1, PredefinedStroke.LARGE_FRAMED);
 		}
-		// chart.getXYPlot().addRangeMarker(new ValueMarker(1.0));
 
 		chart.getXYPlot().getDomainAxis().setLowerBound(chartInfo.getCoord().getOrigin());
 		chart.getXYPlot().getDomainAxis().setUpperBound(Math.max(chartInfo.getCoord().getEnd(), chartInfo.getCoord().toTime(viewport.getWidth())));

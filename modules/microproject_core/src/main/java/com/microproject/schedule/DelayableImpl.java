@@ -80,7 +80,6 @@ public class DelayableImpl implements Delayable, Cloneable {
 	}
 
 	public void setDelay(long delay) {
-//		delay = Duration.millis(delay);
 		this.delay = delay;
 	}
 

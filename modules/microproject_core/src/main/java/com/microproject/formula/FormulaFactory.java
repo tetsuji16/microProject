@@ -35,7 +35,6 @@ public class FormulaFactory {
 	public FormulaFactory() {
 		super();
 	}
-	//	public Formula(String category,String formulaName, String variableName, String text) throws InvalidFormulaException {
 
 	public static Formula addNormal(String className,String formulaName) {
 		return formulaMap.computeIfAbsent(className, key -> {
