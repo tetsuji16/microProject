@@ -25,6 +25,8 @@ package com.microproject.exchange;
 
 import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.persistence.FileImporter;
+import com.microproject.i18n.Messages;
+import com.microproject.port.SaveFailureFeedback;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -180,6 +182,14 @@ public class MicrosoftImporter extends FileImporter {
 				}
 			}
 
+			if ("xlsx".equals(getFileExtension(fileName))) {
+				try {
+					XlsxExportPreflight.validate(tmpFile.toPath());
+				} catch (Exception unreadable) {
+					throw new XlsxReopenCheckFailure(unreadable);
+				}
+			}
+
 			if (!SafeFileReplace.replace(tmpFile, file)) {
 				throw new IOException("Failed to replace " + file + " with temporary file " + tmpFile);
 			}
@@ -188,6 +198,19 @@ public class MicrosoftImporter extends FileImporter {
 			if (!replaced) {
 				TemporaryCleanupQueue.deleteOrEnqueue(tmpFile.toPath());
 			}
+		}
+	}
+
+	/** The staged XLSX failed preflight; no replacement has taken place. */
+	private static final class XlsxReopenCheckFailure extends IOException implements SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+
+		XlsxReopenCheckFailure(Throwable cause) {
+			super(Messages.getString("Message.xlsxExportReopenCheckFailed"), cause);
+		}
+
+		@Override public String userFacingMessage() {
+			return getMessage();
 		}
 	}
 
