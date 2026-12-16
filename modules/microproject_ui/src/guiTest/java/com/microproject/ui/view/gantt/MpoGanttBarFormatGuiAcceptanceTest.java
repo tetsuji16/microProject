@@ -17,6 +17,8 @@ import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.nio.file.Path;
+import java.util.zip.ZipFile;
+import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
@@ -68,9 +70,11 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			project.setLocal(true);
 			var target = project.createScriptedTask();
 			target.setName("Own format target");
+			target.setUniqueId(-91011L);
 			target.setDuration(5L * CalendarOption.getInstance().getMillisPerDay());
 			var other = project.createScriptedTask();
 			other.setName("Unedited neighbor");
+			other.setUniqueId(-91012L);
 			other.setDuration(5L * CalendarOption.getInstance().getMillisPerDay());
 			project.recalculate();
 			var dates = taskDates(project);
@@ -136,6 +140,9 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			writer.exportFile();
 			assertNotNull(writer.getCommittedNativeArchive());
 			assertTrue(writer.markSavedAfterConfirmation(project));
+			long storedUid = archivedTaskUid(file, uid);
+			long storedOtherUid = archivedTaskUid(file, otherUid);
+			assertNotEquals(storedUid, storedOtherUid);
 			closeWindow();
 
 			var reader = new MpoFileImporter();
@@ -144,8 +151,10 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			reader.importFile();
 			Project reopened = reader.getProject();
 			assertEquals(dates, taskDates(reopened));
-			Task same = reopened.getTaskList().stream().filter(t -> t.getUniqueId() == uid).findFirst().orElseThrow();
-			Task sameNeighbor = reopened.getTaskList().stream().filter(t -> t.getUniqueId() == otherUid).findFirst().orElseThrow();
+			Task same = reopened.getTaskList().stream().filter(t -> t.getUniqueId() == storedUid).findFirst().orElseThrow();
+			Task sameNeighbor = reopened.getTaskList().stream().filter(t -> t.getUniqueId() == storedOtherUid).findFirst().orElseThrow();
+			assertEquals(target.getName(), same.getName());
+			assertEquals(other.getName(), sameNeighbor.getName());
 			reopened.setReadOnly(true);
 			Gantt reopenedChart = show(reopened, robot);
 			assertEquals(otherBefore, edt(() -> reopenedChart.getBarFormat(sameNeighbor)));
@@ -160,7 +169,7 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			JMenuItem readOnlyColor = edt(() -> activeMenuItem(fillColorTitle));
 			assertNotNull(readOnlyColor);
 			assertFalse(edt(readOnlyColor::isEnabled), "read-only bar must not enable the fill color action");
-			WindowAcceptanceAssertions.clickComponent(robot, readOnlyFormat);
+			WindowAcceptanceAssertions.clickDisabledComponent(robot, readOnlyFormat);
 			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "disabled Format Bar click");
 			assertNull(edt(() -> showingDialogWith(BarColorEditorPanel.class)));
 			assertEquals(Integer.valueOf(chosen), edt(() -> reopenedChart.getBarFormat(same).getMiddleRgb()));
@@ -199,8 +208,21 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 		});
 	}
 
+	private static long archivedTaskUid(Path file, long sourceUid) throws Exception {
+		try (ZipFile archive = new ZipFile(file.toFile())) {
+			var entry = archive.getEntry("changes/task-identities.json");
+			assertNotNull(entry, "the saved MPO must contain the native task identity map");
+			try (var input = archive.getInputStream(entry)) {
+				var stored = new ObjectMapper().readTree(input.readAllBytes()).get(Long.toString(sourceUid));
+				assertNotNull(stored, "the task must have a canonical archive identity");
+				assertTrue(stored.isIntegralNumber() && stored.canConvertToLong() && stored.longValue() > 0);
+				return stored.longValue();
+			}
+		}
+	}
+
 	private static List<List<Long>> taskDates(Project project) {
-		return project.getTaskList().stream().map(t -> List.of(t.getUniqueId(), t.getStart(), t.getEnd())).toList();
+		return project.getTaskList().stream().map(t -> List.of(t.getStart(), t.getEnd())).toList();
 	}
 
 	private static Rectangle barArea(Gantt chart, String taskName) throws Exception {
