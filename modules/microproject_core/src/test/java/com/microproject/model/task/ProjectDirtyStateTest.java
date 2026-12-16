@@ -50,6 +50,27 @@ class ProjectDirtyStateTest {
 	}
 
 	@Test
+	void authoredReportPresetChangesNeedSavingButNoOpsDoNot() {
+		Project project = newProject();
+		project.markSaved();
+		project.putCustomReportPreset("Weekly", "template=table");
+		assertTrue(project.needsSaving(), "new preset");
+
+		project.markSaved();
+		project.putCustomReportPreset("Weekly", "template=table");
+		project.removeCustomReportPreset("Missing");
+		assertFalse(project.needsSaving(), "unchanged preset and missing removal");
+
+		project.putCustomReportPreset("Weekly", "template=chart");
+		assertTrue(project.needsSaving(), "replacement");
+
+		project.markSaved();
+		project.removeCustomReportPreset("Weekly");
+		assertTrue(project.needsSaving(), "deletion");
+		assertTrue(project.getCustomReportPresets().isEmpty());
+	}
+
+	@Test
 	void restoreReturnsBothFlagsToTheCapturedState() {
 		Project project = newProject();
 		project.markSaved();

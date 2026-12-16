@@ -5,6 +5,8 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
+import java.util.Map;
+
 import com.microproject.model.task.Project;
 
 record MpoCapture(SerializedProjectXml serialized, java.util.Map<String, byte[]> entries,
@@ -12,17 +14,17 @@ record MpoCapture(SerializedProjectXml serialized, java.util.Map<String, byte[]>
 		Project.GanttAnnotationState ganttAnnotation, ProjectHeader header, MpoTaskValues taskValues) {
 	/** Cheap, live header values not represented by the task operation journal.
 	 * Compare the active scheduling input, not the opposite endpoint derived from tasks.
-	 * The Project Information fields are the typed values that were written, so a later edit stays unsaved (#2447). */
+	 * Project Information and report preset witnesses are the exact values captured for the archive.  */
 	record ProjectHeader(String name, String manager, String notes, boolean forward, long activeDate, long statusDate, Long nativeStart,
-			MpoProjectFields.Values fields) {
+			MpoProjectFields.Values fields, Map<String, String> reportPresets) {
 		static ProjectHeader of(Project p) {
-			return of(p, MpoProjectFields.Values.of(p));
+			return of(p, MpoProjectFields.Values.of(p), p.snapshotCustomReportPresets());
 		}
-		static ProjectHeader of(Project p, MpoProjectFields.Values written) {
+		static ProjectHeader of(Project p, MpoProjectFields.Values written, Map<String, String> reportPresets) {
 			boolean forward = p.isForward();
 			return new ProjectHeader(p.getName(), p.getManager(), MpoProjectNotes.value(p), forward,
 				forward ? p.getStartDate() : p.getFinishDate(), p.isStatusDateSet() ? p.getStatusDate() : 0L,
-				MpoNativeOrigin.value(p), written);
+				MpoNativeOrigin.value(p), written, reportPresets);
 		}
 		boolean matches(Project p) { return equals(of(p)); }
 	}
