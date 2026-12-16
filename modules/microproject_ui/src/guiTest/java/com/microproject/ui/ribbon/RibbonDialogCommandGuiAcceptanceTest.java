@@ -5,6 +5,7 @@
  ******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.dialog.CustomReportDialogBox;
 import com.microproject.ui.dialog.ResourceInformationDialog;
 import com.microproject.ui.dialog.TaskInspectorPanel;
 import com.microproject.ui.view.views.ResourceView;
@@ -102,15 +104,15 @@ class RibbonDialogCommandGuiAcceptanceTest {
 		String viewBefore = fixture.manager.getTopViewId();
 		fixture.click(button);
 		AbstractButton clicked = button;
-		boolean viewSwitch = "RibbonDelegateTasks".equals(commandId) || "RibbonCustomReport".equals(commandId);
 		if ("RibbonDelegateTasks".equals(commandId)) {
 			GuiAcceptanceSupport.await(() -> "DelegateTasks".equals(fixture.manager.getTopViewId()),
 				"Delegate Tasks did not activate the Team Planner view");
 			assertFalse("DelegateTasks".equals(viewBefore), "the test must begin outside Team Planner");
 		} else if ("RibbonCustomReport".equals(commandId)) {
-			GuiAcceptanceSupport.await(() -> "Report".equals(fixture.manager.getTopViewId()),
-				"Custom Report did not activate the Report view");
-			assertFalse("Report".equals(viewBefore), "the test must begin outside Report");
+			Window builder = waitForWindow(fixture, before, "Custom Report did not open its builder");
+			assertTrue(builder instanceof CustomReportDialogBox, "expected the project report builder");
+			assertEquals(viewBefore, fixture.manager.getTopViewId(), "opening the builder must preserve the active view");
+			fixture.closeNewWindows(before);
 		} else if ("RibbonUseResourcePool".equals(commandId)) {
 			Window chooser = waitForWindow(fixture, before, "resource-pool project chooser did not open");
 			fixture.pressKey(java.awt.event.KeyEvent.VK_ENTER);
@@ -146,11 +148,8 @@ class RibbonDialogCommandGuiAcceptanceTest {
 			awaitWindow(fixture, before, "no dialog or window opened");
 			fixture.closeNewWindows(before);
 		}
-		if (viewSwitch) {
-			if ("RibbonDelegateTasks".equals(commandId))
-				assertTrue(fixture.isSelected(clicked), "Team Planner must remain selected for its active view");
-			else
-				assertFalse(fixture.isSelected(clicked), "the Custom Report action item must release after switching views");
+		if ("RibbonDelegateTasks".equals(commandId)) {
+			assertTrue(fixture.isSelected(clicked), "Team Planner must remain selected for its active view");
 		} else {
 			GuiAcceptanceSupport.await(() -> !pressed(fixture, clicked), "the button stays pressed after its dialog closed");
 		}
