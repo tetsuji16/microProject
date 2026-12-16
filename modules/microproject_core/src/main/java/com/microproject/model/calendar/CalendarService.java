@@ -38,6 +38,7 @@ import com.microproject.document.Document;
 import com.microproject.document.ObjectEventManager;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.i18n.Messages;
 import com.microproject.timescale.CalendarUtil;
@@ -349,6 +350,21 @@ public class CalendarService {
 
 	/** Commits staged calendars and reserves their Undo history in the same model order. */
 	public boolean commitCalendars(Map<WorkingCalendar, WorkingCalendar> stagedCalendars, EditSupport editSupport) {
+		return commitCalendars(stagedCalendars, editSupport, null);
+	}
+
+	/**
+	 * Commits private definitions reached from live, explicitly assigned tasks in a
+	 * single open document. Does not register the definitions or retain task usages.
+	 */
+	public boolean commitTaskCalendars(Project document, Map<WorkingCalendar, WorkingCalendar> stagedCalendars,
+		EditSupport editSupport) {
+		if (document == null) return false;
+		return commitCalendars(stagedCalendars, editSupport, document);
+	}
+
+	private boolean commitCalendars(Map<WorkingCalendar, WorkingCalendar> stagedCalendars,
+		EditSupport editSupport, Project taskDocument) {
 		if (stagedCalendars == null || stagedCalendars.isEmpty()) return false;
 		List<Map.Entry<WorkingCalendar, WorkingCalendar>> entries = new ArrayList<>();
 		for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : stagedCalendars.entrySet())
@@ -358,7 +374,7 @@ public class CalendarService {
 				throw new IllegalArgumentException("Both calendars are required");
 		AtomicBoolean applied = new AtomicBoolean();
 		try {
-			return ProjectMutationState.coordinated(() -> commitCalendarsCoordinated(entries, applied, editSupport));
+			return ProjectMutationState.coordinated(() -> commitCalendarsCoordinated(entries, applied, editSupport, taskDocument));
 		} catch (RuntimeException | Error failure) {
 			if (applied.get()) throw new CommittedMutationException(failure);
 			throw failure;
@@ -366,18 +382,26 @@ public class CalendarService {
 	}
 
 	private boolean commitCalendarsCoordinated(List<Map.Entry<WorkingCalendar, WorkingCalendar>> entries,
-		AtomicBoolean applied, EditSupport editSupport) {
+		AtomicBoolean applied, EditSupport editSupport, Project taskDocument) {
 		entries.removeIf(entry -> entry.getKey().hasSameDefinition(entry.getValue()));
 		if (entries.isEmpty()) return false;
 		List<WorkingCalendar> affectedCalendars = identityList();
 		List<HasCalendar> affectedObjects = identityList();
 		List<Project> projects = identityList();
 		List<ResourcePool> pools = identityList();
-		for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries) {
+		if (taskDocument != null) {
+			if (!isOpenForCalendarEdit(taskDocument))
+				return false;
+			for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries)
+				if (entry.getKey().getBaseCalendar() != entry.getValue().getBaseCalendar()
+					|| !collectPrivateTaskUsages(taskDocument, entry.getKey(), affectedCalendars, affectedObjects))
+					return false;
+			addIdentity(projects, taskDocument);
+		} else for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries) {
 			WorkingCalendar calendar = entry.getKey();
 			if (!affectedCalendars.contains(calendar)) collectDependentCalendars(calendar, affectedCalendars);
 		}
-		for (WorkingCalendar calendar : affectedCalendars) {
+		for (WorkingCalendar calendar : taskDocument == null ? affectedCalendars : List.<WorkingCalendar>of()) {
 			for (HasCalendar object : calendar.getObjectsUsing()) {
 				if (containsIdentity(affectedObjects, object)) continue;
 				affectedObjects.add(object);
@@ -405,7 +429,7 @@ public class CalendarService {
 		List<CalendarEdit> calendarEdits = new ArrayList<>();
 		if (editSupport != null)
 			for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries)
-				calendarEdits.add(new CalendarEdit(entry.getKey(), entry.getValue()));
+				calendarEdits.add(new CalendarEdit(entry.getKey(), entry.getValue(), taskDocument));
 		EditSupport.Activation undoActivation = editSupport == null ? null : editSupport.beginCommand();
 		EditSupport.Checkpoint undoCheckpoint = undoActivation == null ? null
 			: editSupport.checkpoint(undoActivation.group());
@@ -419,7 +443,7 @@ public class CalendarService {
 		try {
 			result = runCalendarProjectCommands(projects, additionalManagers, 0, projectAppliedCallbacks, () -> {
 				for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries) {
-					entry.getKey().assignFrom(entry.getValue());
+					entry.getKey().assignFrom(taskDocument == null ? entry.getValue() : entry.getValue().makeScratchCopy());
 					if (!applied.get()) {
 						applied.set(true);
 						for (Runnable markApplied : projectAppliedCallbacks) markApplied.run();
@@ -499,6 +523,54 @@ public class CalendarService {
 				appliedCallbacks, operation);
 			return changed;
 		}, Boolean.TRUE::equals, changed -> true, additionalManagers);
+	}
+
+	private static boolean isOpenForCalendarEdit(Project document) {
+		return document != null && !document.isReadOnly() && document.getResourcePool() != null
+			&& containsIdentity(document.getResourcePool().getProjects(), document);
+	}
+
+	public boolean canEditTaskCalendar(Project document, WorkingCalendar calendar) {
+		return ProjectMutationState.coordinated(() -> isOpenForCalendarEdit(document)
+			&& calendar != null && collectPrivateTaskUsages(document, calendar, identityList(), identityList()));
+	}
+
+	// Undo of a task field edit reattaches that task through reassignCalendar.
+	// It is a legitimate participant only while the exact task is still live here.
+	private static boolean hasOnlyLocalTaskUsers(Project document, WorkingCalendar calendar) {
+		for (HasCalendar user : calendar.getObjectsUsing()) {
+			if (!(user instanceof NormalTask task) || task.isExternal()
+				|| task.getProject() != document || task.getOwningProject() != document
+				|| task.getTaskCalendar() != calendar || document.getTaskModel().search(task) == null)
+				return false;
+		}
+		return true;
+	}
+
+	private boolean collectPrivateTaskUsages(Project document, WorkingCalendar edited,
+		List<WorkingCalendar> calendars, List<HasCalendar> tasks) {
+		if (!edited.isTaskCopyFor(document) || containsIdentity(baseCalendars, edited) || containsIdentity(derivedCalendars, edited)
+			|| !hasOnlyLocalTaskUsers(document, edited)) return false;
+		boolean found = false;
+		for (var task : document.getTaskList()) {
+			if (!(task instanceof NormalTask normal) || normal.isExternal()
+				|| normal.getOwningProject() != document || normal.getProject() != document
+				|| document.getTaskModel().search(normal) == null
+				|| !(normal.getTaskCalendar() instanceof WorkingCalendar leaf)
+				|| (leaf != edited && !leaf.dependsOn(edited))) continue;
+
+			WorkingCalendar current = leaf;
+			while (true) {
+				if (!current.isTaskCopyFor(document) || containsIdentity(baseCalendars, current) || containsIdentity(derivedCalendars, current)
+					|| !hasOnlyLocalTaskUsers(document, current)) return false;
+				addIdentity(calendars, current);
+				if (current == edited) break;
+				current = (WorkingCalendar) current.getBaseCalendar();
+			}
+			addIdentity(tasks, normal);
+			found = true;
+		}
+		return found;
 	}
 
 	private void collectDependentCalendars(WorkingCalendar base, List<WorkingCalendar> calendars) {
