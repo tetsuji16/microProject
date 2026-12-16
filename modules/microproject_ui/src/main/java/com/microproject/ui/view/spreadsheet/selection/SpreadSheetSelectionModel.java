@@ -47,7 +47,6 @@ public class SpreadSheetSelectionModel implements Serializable {
 	public SpreadSheetSelectionModel(JTable table){
 		this.table=table;
 	}
-	//private void writeObject(ObjectOutputStream s) throws IOException {
 
 	/**
 	 * @param rowSelection

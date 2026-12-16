@@ -58,7 +58,6 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 		updateVisibleElements(v, updates, -1L);
 	}
 	public void updateVisibleElements(VisibleNodes v, Set<?> updates, long modelRevision){
-//		long t0=System.currentTimeMillis();
 
 		ArrayList<GraphicNode> visibleElements =v.getElements();
 	    ArrayList<GraphicNode> oldList =new ArrayList<>(visibleElements);
@@ -73,14 +72,11 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 			visibleElements.add(node);
 			if (!flattenCollapsedTasks && node.isComposite()&&node.isCollapsed()) minLevel=node.getLevel();
 		}
-//		long t1=System.currentTimeMillis();
 
 		v.applyTransformer();
 		v.publishProjectionIndex(modelRevision);
-//		t0=System.currentTimeMillis();
 
 		applyUpdates(oldList, visibleElements, updates, v.getEvents(), this);
-//		t1=System.currentTimeMillis();
 
 	}
 
@@ -88,34 +84,24 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 	    ArrayList<T> o =new ArrayList<>(oldList);
 		ArrayList<T> n =new ArrayList<>(newList);
 		
-//		long t0=System.currentTimeMillis();
 		ArrayList<CacheInterval> removeList =null;
 		ArrayList<T> removeNodeList =null;
-		//if (removeFunctor!=null){
 			removeList=new ArrayList<>();
 			removeNodeList=new ArrayList<>();
 			createRemoveDiff(o,n,removeNodeList,removeList,updates);
 			if (removeList.size()>0){
-				//removeFunctor.execute(removeNodeList,removeList);
 			    events.add(new CacheEvent(source,CacheEvent.NODES_REMOVED,new ArrayList<>(removeNodeList),new ArrayList<>(removeList)));
 			}
-		//}
-//			long t1=System.currentTimeMillis();
 		
 		ArrayList<CacheInterval> insertList =null;
 		ArrayList<T> insertNodeList =null;
-		//if (insertFunctor!=null){
 			insertList=new ArrayList<>();
 			insertNodeList=new ArrayList<>();
 			createRemoveDiff(n,o,insertNodeList,insertList,updates);
 			if (insertList.size()>0){
 			    events.add(new CacheEvent(source,CacheEvent.NODES_INSERTED,new ArrayList<>(insertNodeList),new ArrayList<>(insertList)));
-				//insertFunctor.execute(insertNodeList,insertList);
 			}
-		//}
-//			t0=System.currentTimeMillis();
 		
-		//if (removeFunctor!=null&&insertFunctor!=null){
 			removeList.clear();
 			removeNodeList.clear();
 			insertList.clear();
@@ -123,25 +109,17 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 			createPermutationDiff(o,n,removeNodeList,insertNodeList,removeList,insertList,updates);
 			if (removeList.size()>0){
 			    events.add(new CacheEvent(source,CacheEvent.NODES_REMOVED,removeNodeList,removeList));
-				//removeFunctor.execute(removeNodeList,removeList);
 			}
 			if (insertList.size()>0){
 			    events.add(new CacheEvent(source,CacheEvent.NODES_INSERTED,new ArrayList<>(insertNodeList),new ArrayList<>(insertList)));
-				//insertFunctor.execute(insertNodeList,insertList);
 			}
-//			t1=System.currentTimeMillis();
-		//}
 		
-		//if (updateFunctor!=null){
 			insertList.clear();
 			insertNodeList.clear();
 			createUpdateDiff(newList,insertNodeList,insertList,updates);
 			if (insertList.size()>0){
 			    events.add(new CacheEvent(source,CacheEvent.NODES_CHANGED,insertNodeList,insertList));
-			    //updateFunctor.execute(insertNodeList,insertList);
 			}
-		//}
-//			t0=System.currentTimeMillis();
 		
 	}
 	

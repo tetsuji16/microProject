@@ -35,8 +35,6 @@ import javax.swing.event.HyperlinkListener;
 import javax.swing.plaf.ToolTipUI;
 
 import com.microproject.ui.help.HelpUtil;
-import com.microproject.configuration.Settings;
-import com.microproject.i18n.Messages;
 import com.microproject.util.BrowserControl;
  
 /**
@@ -96,16 +94,6 @@ public class HyperLinkToolTip extends JToolTip {
 		StringBuilder result = new StringBuilder();
 		result.append(htmlPrefix); 
 		result.append(text);
-//		if (Settings.SHOW_HELP_LINKS && helpLink != null) {
-//			result.append("<br><a href=\""); //$NON-NLS-1$
-//			result.append(helpLink);
-//			result.append(Messages.getString("HyperLinkToolTip.SeeOnlineHelp")); //$NON-NLS-1$
-//		}
-//		if (demoLink != null) {
-//			result.append("<br><a href=\""); //$NON-NLS-1$
-//			result.append(demoLink);
-//			result.append(Messages.getString("HyperLinkToolTip.SeeOnlineDemo")); //$NON-NLS-1$
-//		}
 		if (docLink != null)
 			result.append("<br>").append(HelpUtil.helpTipImg);
 		result.append("</font></html>"); //$NON-NLS-1$

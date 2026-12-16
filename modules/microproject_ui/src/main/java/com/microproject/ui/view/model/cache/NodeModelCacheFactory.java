@@ -56,24 +56,6 @@ public class NodeModelCacheFactory {
 	}
 
 	
-//	public ReferenceNodeModelCache createReferenceCache(Document document){
-//	return new ReferenceNodeModelCache(document);
-//}
-//	public NodeModelCache createDefaultCache(Document document,String viewName){
-//    return createFilteredCache(createReferenceCache(document),viewName);
-//}
-	
-	
-//	public ReferenceNodeModelCache createReferenceCache(NodeModel model){
-//	return new ReferenceNodeModelCache(model);
-//}
-//	public NodeModelCache createDefaultCache(NodeModel model,String viewName){
-//    return createFilteredCache(createReferenceCache(model),viewName);
-//}
-
-	
-	
-	
     //for DocumentFrame and svg export
 	public static ReferenceNodeModelCache createTaskNodeModelCache(Document document,NodeModel model) {
 		ReferenceNodeModelCache taskCache = NodeModelCacheFactory.getInstance()

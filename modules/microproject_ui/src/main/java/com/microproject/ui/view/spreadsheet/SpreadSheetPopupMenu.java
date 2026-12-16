@@ -62,7 +62,6 @@ public class SpreadSheetPopupMenu extends JPopupMenu {
 	        super();
 	        this.spreadSheet=spreadSheet;
 	        
-	        //setLabel("");
 	        final SpreadSheet sp=spreadSheet;
 			String[] actions=spreadSheet.getActionList();
 			final boolean taskSheet = SpreadSheetCategories.taskSpreadsheetCategory
@@ -157,7 +156,6 @@ public class SpreadSheetPopupMenu extends JPopupMenu {
 			}
 			
 			//Normal spreadsheet
-			//NodeListTransferHandler.registerWith(this);
 			boolean pasteInsertAdded = false;
 			if (actions!=null)
 			for (int i=0;i<actions.length;i++){

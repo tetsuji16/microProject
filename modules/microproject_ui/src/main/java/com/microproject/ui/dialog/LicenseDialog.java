@@ -26,7 +26,6 @@ package com.microproject.ui.dialog;
 import java.awt.Dimension;
 import java.awt.Dialog;
 import java.awt.Frame;
-import java.net.MalformedURLException;
 import java.net.URL;
 
 import javax.swing.JComponent;

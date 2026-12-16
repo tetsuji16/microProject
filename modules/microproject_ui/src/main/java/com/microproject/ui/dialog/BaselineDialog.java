@@ -37,7 +37,6 @@ import javax.swing.JRadioButton;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
-import com.microproject.configuration.Settings;
 import com.microproject.model.snapshot.SnapshottableImpl;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.FlatUiSupport;
