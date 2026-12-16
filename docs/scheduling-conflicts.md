@@ -2,8 +2,9 @@
 
 This document describes microProject's task-mode behavior for newly entered tasks and the deliberate difference from Microsoft Project desktop.
 
-- A newly entered task is automatically scheduled by default.
-- Microsoft Project desktop instead selects the mode per project under File > Options > Schedule > New tasks created, and new projects default to manual scheduling. microProject does not expose that option yet (tracked in #1841), so new tasks always start automatically scheduled.
+- Each project chooses the mode of newly created tasks with **New tasks are manually scheduled** in Project Information (#1841), the counterpart of Microsoft Project's File > Options > Schedule > New tasks created. It applies to tasks entered in a table, or inserted from the ribbon or the timeline; imported tasks and tasks replayed from a collaboration log keep the mode their source gives. Changing it does not change existing tasks.
+- New microProject projects keep automatic scheduling as their default, unlike Microsoft Project desktop, whose new projects default to manual. Existing users' files and tests assume automatic entry, and a project that wants Microsoft Project's behavior can turn the option on.
+- MPO stores the option in `settings.xml` as `<newTasks manual="true"/>`; an absent element means automatic, so MPO files written before #1841 open automatic even though their embedded MSPDI header carries MPXJ's default `NewTasksAreManual` value of 1. MSPDI and MPP imports read `NewTasksAreManual`, and MSPDI export writes the project's value.
 - Switching a task to manual scheduling preserves its current start and finish dates.
 - A manually scheduled task is not moved by later dependency recalculation. If its dates violate an enabled FS, SS, FF, or SF predecessor link (including lag), microProject keeps the entered dates and displays a warning indicator. The Task Information diagnostics tab explains the conflict and recommends corrective actions.
 - Switching a task to automatic scheduling immediately recalculates it from dependencies, duration, calendars, and constraints.

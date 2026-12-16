@@ -470,6 +470,10 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			project.setSharedResourcePoolFile(manifestData.sharedResourcePoolPath());
 		if (manifestData.sharedResourcePoolProjectId() != null && manifestData.sharedResourcePoolProjectId().longValue() != 0L)
 			project.setSharedResourcePoolProjectId(manifestData.sharedResourcePoolProjectId().longValue());
+		// The embedded MSPDI header's NewTasksAreManual is not authoritative for MPO: earlier writers stored
+		// MPXJ's default there although every task they created was automatic. The settings sidecar holds
+		// the value, and a file without it is automatic (#1841).
+		project.restoreNewTasksManual(false);
 		if (settings != null) {
 			MpoManifest.restoreSettings(project, settings);
 		} else if (draftCcpm != null) {
@@ -1160,9 +1164,10 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		var annotation = project.getGanttAnnotationState();
 		byte[] origin = MpoNativeOrigin.encode(project, projectXml);
 		if (origin != null) entries.put(MpoNativeOrigin.ENTRY, origin);
-		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null).getBytes(StandardCharsets.UTF_8);
+		boolean newTasksManual = project.isNewTasksManual();
+		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null, newTasksManual).getBytes(StandardCharsets.UTF_8);
 		entries.put(SETTINGS_ENTRY, annotation.current() == null ? modelSettings
-			: MpoManifest.settingsXml(settings, baseline, progress, annotation.current()).getBytes(StandardCharsets.UTF_8));
+			: MpoManifest.settingsXml(settings, baseline, progress, annotation.current(), newTasksManual).getBytes(StandardCharsets.UTF_8));
 		byte[] layout = MpoSidecarJson.layoutJson(project);
 		if (layout != null) entries.put(LAYOUT_ENTRY, layout);
 		// Filled from the operation plan when written; the journal is not model content.
