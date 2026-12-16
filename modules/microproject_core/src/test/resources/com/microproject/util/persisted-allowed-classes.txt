@@ -1,0 +1,10 @@
+# Test-only classes that test fixtures write to persisted streams; merged with the
+# production list of the same name by SafeObjectInput (#1881).
+com.microproject.collaboration.CollaborationSessionSameUserLifecycleTest$TestWorkspace
+com.microproject.persistence.ClassRelocationsTest
+com.microproject.persistence.relocationfixture.after.Moved
+com.microproject.persistence.relocationfixture.after.Moved$Part
+com.microproject.persistence.relocationfixture.before.Moved
+com.microproject.persistence.relocationfixture.before.Moved$Part
+com.microproject.print.PrintSettingsFixtureGenerator$ConcreteScalingSettings
+com.microproject.util.SafeObjectInputTest$AllowedPayload
