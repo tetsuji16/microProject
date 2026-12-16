@@ -31,6 +31,9 @@ class MpoGanttBarFormatsRoundTripTest {
 		Project project = newProject();
 		var task = project.getTaskList().getFirst();
 		var other = project.getTaskList().getLast();
+		task.setUniqueId(-91001L);
+		other.setUniqueId(-91002L);
+		other.setName(task.getName()); // Names cannot identify which row owns the format.
 		long uid = task.getUniqueId();
 		long otherUid = other.getUniqueId();
 		long start = task.getStart();
@@ -46,27 +49,36 @@ class MpoGanttBarFormatsRoundTripTest {
 		try (ZipFile archive = new ZipFile(file.toFile())) {
 			assertNotNull(archive.getEntry(MpoGanttBarFormats.ENTRY));
 		}
+		long storedUid = archivedTaskUid(file, uid);
+		long storedOtherUid = archivedTaskUid(file, otherUid);
+		assertNotEquals(storedUid, storedOtherUid);
 		Project reloaded = open(file);
-		assertEquals(uid, reloaded.getTaskList().getFirst().getUniqueId());
-		assertEquals(start, reloaded.getTaskList().getFirst().getStart());
-		assertEquals(finish, reloaded.getTaskList().getFirst().getEnd());
-		assertEquals(standard, formats(reloaded).get(GanttBarFormatOverrides.STANDARD_VIEW, uid));
-		assertEquals(tracking, formats(reloaded).get(GanttBarFormatOverrides.TRACKING_VIEW, uid));
-		assertEquals(BarFormat.automatic(), formats(reloaded).get(GanttBarFormatOverrides.STANDARD_VIEW, otherUid));
+		Task same = taskByUid(reloaded, storedUid);
+		Task sameNameNeighbor = taskByUid(reloaded, storedOtherUid);
+		assertEquals(task.getName(), same.getName());
+		assertEquals(same.getName(), sameNameNeighbor.getName());
+		assertEquals(start, same.getStart());
+		assertEquals(finish, same.getEnd());
+		assertEquals(standard, formats(reloaded).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid));
+		assertEquals(tracking, formats(reloaded).get(GanttBarFormatOverrides.TRACKING_VIEW, storedUid));
+		assertEquals(BarFormat.automatic(), formats(reloaded).get(GanttBarFormatOverrides.STANDARD_VIEW, storedOtherUid));
+		assertEquals(BarFormat.automatic(), formats(reloaded).get(GanttBarFormatOverrides.TRACKING_VIEW, storedOtherUid));
 		assertEquals(BarFormat.automatic(), formats(reloaded).get(GanttBarFormatOverrides.STANDARD_VIEW, Long.MAX_VALUE));
 
-		set(reloaded, GanttBarFormatOverrides.STANDARD_VIEW, uid, BarFormat.automatic());
-		set(reloaded, GanttBarFormatOverrides.TRACKING_VIEW, uid, BarFormat.automatic());
+		set(reloaded, GanttBarFormatOverrides.STANDARD_VIEW, storedUid, BarFormat.automatic());
+		set(reloaded, GanttBarFormatOverrides.TRACKING_VIEW, storedUid, BarFormat.automatic());
 		save(reloaded, file);
 		try (ZipFile archive = new ZipFile(file.toFile())) {
 			assertNull(archive.getEntry(MpoGanttBarFormats.ENTRY), "the retained old payload must not revive a clear");
 		}
 		assertTrue(formats(open(file)).isEmpty());
+		assertEquals(storedUid, archivedTaskUid(file, storedUid));
 	}
 
 	@Test
 	void lateLocalFormatEditIsNotAcknowledgedByAnOlderCommittedArchive() throws Exception {
 		Project project = newProject();
+		project.getTaskList().getFirst().setUniqueId(-91003L);
 		long uid = project.getTaskList().getFirst().getUniqueId();
 		var old = new BarFormat(null, 0x123456, null);
 		set(project, GanttBarFormatOverrides.STANDARD_VIEW, uid, old);
@@ -77,10 +89,14 @@ class MpoGanttBarFormatsRoundTripTest {
 		assertFalse(writer.confirmSavedState());
 		assertFalse(writer.markSavedAfterConfirmation(project));
 		assertTrue(project.isDirty());
-		assertEquals(old, formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, uid));
-		save(project, file);
 		assertEquals(Integer.valueOf(0xFEDCBA),
-			formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, uid).getMiddleRgb());
+			formats(project).get(GanttBarFormatOverrides.STANDARD_VIEW, uid).getMiddleRgb());
+		long storedUid = archivedTaskUid(file, uid);
+		assertEquals(old, formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid));
+		save(project, file);
+		assertEquals(storedUid, archivedTaskUid(file, uid));
+		assertEquals(Integer.valueOf(0xFEDCBA),
+			formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid).getMiddleRgb());
 	}
 
 	@Test
@@ -165,6 +181,24 @@ class MpoGanttBarFormatsRoundTripTest {
 		assertEquals(original, formats(project).get(GanttBarFormatOverrides.STANDARD_VIEW, uid));
 		MpoGanttBarFormats.restore(project, (format + "null}]}").getBytes(StandardCharsets.UTF_8), identities);
 		assertEquals(BarFormat.automatic(), formats(project).get(GanttBarFormatOverrides.STANDARD_VIEW, uid));
+	}
+
+	private static long archivedTaskUid(Path file, long sourceUid) throws Exception {
+		try (ZipFile archive = new ZipFile(file.toFile())) {
+			var entry = archive.getEntry(MpoFileImporter.TASK_IDENTITIES_ENTRY);
+			assertNotNull(entry);
+			try (var in = archive.getInputStream(entry)) {
+				Long stored = MpoSidecarJson.readTaskIdentities(in.readAllBytes()).get(sourceUid);
+				assertNotNull(stored, "the source UID must have a canonical archive identity");
+				assertTrue(stored > 0, "ordinary native task rows use positive MSPDI UIDs");
+				return stored;
+			}
+		}
+	}
+
+	private static Task taskByUid(Project project, long canonicalUid) {
+		return project.getTaskList().stream().filter(task -> task.getUniqueId() == canonicalUid)
+			.findFirst().orElseThrow();
 	}
 
 	private static Project newProject() throws Exception {
