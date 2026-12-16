@@ -12,6 +12,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		cls.build = (REPO_ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
 		cls.release = (REPO_ROOT / ".github" / "workflows" / "release-and-pages.yml").read_text(encoding="utf-8")
 		cls.gui_build = (REPO_ROOT / "modules" / "microproject_ui" / "build.gradle.kts").read_text(encoding="utf-8")
+		cls.gui_gate = (REPO_ROOT / ".github" / "workflows" / "windows-gui-gate.yml").read_text(encoding="utf-8")
 
 	def test_build_tests_every_release_os_and_keeps_test_reports(self):
 		self.assertRegex(self.build, r"(?ms)^  workflow_dispatch:\n    inputs:\n      runner_os:.*?default: ubuntu-latest\n        type: choice\n        options:\n          - ubuntu-latest\n          - windows-latest\n          - macos-latest")
@@ -50,6 +51,31 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }", self.release)
 		self.assertRegex(self.release, re.escape("if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }"))
 
+	def test_release_gui_gate_runs_every_full_suite_class_once_across_parallel_legs(self):
+		gate_job = re.search(r"(?ms)^  windows-gui-gate:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
+		self.assertIn("needs: gui-gate-plan", gate_job)
+		self.assertIn("uses: ./.github/workflows/windows-gui-gate.yml", gate_job)
+		self.assertIn("suite: ${{ needs.gui-gate-plan.outputs.suite }}", gate_job)
+		self.assertRegex(self.gui_gate, r"(?ms)^on:\n  workflow_call:\n.*?^  workflow_dispatch:")
+		self.assertIn("fail-fast: false", self.gui_gate)
+		self.assertIn("include: ${{ fromJSON(needs.plan.outputs.legs) }}", self.gui_gate)
+		self.assertIn("$shardCount = 4", self.gui_gate)
+		self.assertIn("part = 'functional'; shard = $_; shard_count = $shardCount", self.gui_gate)
+		self.assertIn("leg = 'visual'; part = 'visual'", self.gui_gate)
+		self.assertIn("ref: ${{ github.sha }}", self.gui_gate)
+		self.assertIn("gradlew.bat installDist", self.gui_gate)
+		self.assertIn("gui-acceptance-evidence-${{ github.run_id }}-${{ matrix.leg }}", self.gui_gate)
+		self.assertIn("modules/microproject_ui/build/test-results/guiTest", self.gui_gate)
+		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
+		self.assertIn("[ValidateSet('all', 'functional', 'visual')]", runner)
+		self.assertIn("if ($Part -ne 'visual') {", runner)
+		self.assertIn("-and $Part -ne 'functional'", runner)
+		self.assertIn('$functionalArgs += "-PguiTestShard=$Shard/$ShardCount"', runner)
+		self.assertIn("Write-GuiClassDurations $label", runner)
+		self.assertIn('providers.gradleProperty("guiTestShard")', self.gui_build)
+		self.assertIn('tasks.register("guiTestShardPlan")', self.gui_build)
+		self.assertIn("must cover every full-suite class exactly once", self.gui_build)
+
 	def test_unix_packages_run_on_manual_flag_or_stable_branch_push(self):
 		condition = re.search(r"(?m)^  unix-packages:\r?\n    if: \$\{\{(.*)\}\}\s*$", self.release).group(1).strip()
 		self.assertEqual(
@@ -66,8 +92,10 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		self.assertNotRegex(windows_job, r"(?m)^    needs:")
-		self.assertIn("needs: [windows-release, windows-responsiveness-soak, unix-packages]", publish_job)
+		self.assertIn("needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, unix-packages]", publish_job)
 		self.assertIn("needs.windows-release.result == 'success'", publish_job)
+		self.assertIn("needs.windows-gui-gate.result == 'success'", publish_job)
+		self.assertNotIn("run-gui-acceptance.ps1", windows_job)
 		self.assertIn("needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped'", publish_job)
 		self.assertIn("windows-release-assets-${{ github.run_id }}", windows_job)
 		self.assertIn("windows-release-assets-${{ github.run_id }}", publish_job)
@@ -97,9 +125,10 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 
 	def test_only_stable_release_full_suite_excludes_the_separately_required_soak_class(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
-		self.assertIn("if ($StableReleaseGate) {\n      $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'", runner)
+		self.assertIn("if ($StableReleaseGate) {\n        $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'", runner)
 		self.assertIn("if ($testCount -lt 1)", runner)
-		self.assertIn("-StableReleaseGate", self.release)
+		self.assertIn("-StableReleaseGate", self.gui_gate)
+		self.assertIn("stable_release_gate: ${{ needs.gui-gate-plan.outputs.stable == 'true' }}", self.release)
 		self.assertIn('providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false")', self.gui_build)
 		self.assertIn('excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")', self.gui_build)
 		self.assertIn("if (onlyClass == null && excludeResponsivenessSoak)", self.gui_build)

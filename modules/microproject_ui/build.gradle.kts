@@ -121,6 +121,48 @@ configurations.named(guiTestSourceSet.runtimeOnlyConfigurationName) {
     extendsFrom(configurations.testRuntimeOnly.get())
 }
 
+// The stable release splits the full GUI suite across several Windows desktops
+// (-PguiTestShard=k/N, #2561). A class is never split, because each class runs in
+// its own JVM (forkEvery = 1). The weight is the number of test methods plus one for
+// the JVM that the class starts; the split is deterministic for a given source tree.
+// Shards 1..N-1 include their classes; shard N excludes theirs and runs the rest.
+val guiTestMethodAnnotation = Regex("""@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b""")
+
+fun guiTestFullSuiteClassWeights(excludeResponsivenessSoak: Boolean): Map<String, Int> {
+	val root = file("src/guiTest/java")
+	val excluded = buildSet {
+		// Same exclusions as the full suite in configureGuiRun.
+		add("com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest")
+		if (providers.environmentVariable("MICROPROJECT_ISSUE967_WORKSPACE").orNull.isNullOrBlank())
+			add("com.microproject.ui.frame.FreshProcessMpoRestartGuiAcceptanceTest")
+		if (excludeResponsivenessSoak)
+			add("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")
+	}
+	return fileTree(root) { include("**/*.java") }.files
+		.associate { source ->
+			source.relativeTo(root).invariantSeparatorsPath.removeSuffix(".java").replace('/', '.') to
+				guiTestMethodAnnotation.findAll(source.readText()).count()
+		}
+		.filter { (name, methods) -> methods > 0 && name !in excluded }
+		.mapValues { (_, methods) -> methods + 1 }
+		.toSortedMap()
+}
+
+fun guiTestShardPlan(weights: Map<String, Int>, count: Int): List<List<String>> {
+	require(count >= 1) { "GUI test shard count must be at least 1: $count" }
+	val shards = List(count) { mutableListOf<String>() }
+	val totals = IntArray(count)
+	// Heaviest class first, each to the lightest shard so far; ties go to the lower shard.
+	weights.entries
+		.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+		.forEach { (name, weight) ->
+			val target = totals.indices.minBy { totals[it] }
+			shards[target] += name
+			totals[target] += weight
+		}
+	return shards.map { it.sorted() }
+}
+
 // Shared by guiTest and guiScenario so the two cannot drift apart.
 fun Test.configureGuiRun(onlyClass: String?) {
     enabled = true
@@ -177,6 +219,33 @@ fun Test.configureGuiRun(onlyClass: String?) {
 		filter {
 			excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")
 		}
+	}
+	val guiTestShard = providers.gradleProperty("guiTestShard").orNull
+	inputs.property("guiTestShard", guiTestShard ?: "all")
+	if (onlyClass == null && guiTestShard != null) {
+		require(guiTestSuite == "full") { "guiTestShard applies only to guiTestSuite=full" }
+		val shardMatch = Regex("""([1-9][0-9]*)/([1-9][0-9]*)""").matchEntire(guiTestShard)
+			?: error("guiTestShard must be k/N, for example 2/4: $guiTestShard")
+		val shardIndex = shardMatch.groupValues[1].toInt()
+		val shardCount = shardMatch.groupValues[2].toInt()
+		require(shardCount >= 2 && shardIndex <= shardCount) {
+			"guiTestShard must name one of at least two shards, for example 2/4: $guiTestShard"
+		}
+		val weights = guiTestFullSuiteClassWeights(excludeResponsivenessSoak)
+		val plan = guiTestShardPlan(weights, shardCount)
+		val shardClasses = plan[shardIndex - 1]
+		require(shardClasses.isNotEmpty()) { "GUI test shard $guiTestShard has no classes" }
+		if (shardIndex < shardCount) {
+			filter { shardClasses.forEach { includeTestsMatching(it) } }
+		} else {
+			// The last shard runs everything the other shards do not, so a test class
+			// that the source scan above misses still runs once instead of nowhere.
+			filter { plan.take(shardCount - 1).flatten().forEach { excludeTestsMatching(it) } }
+		}
+		val shardWeight = shardClasses.sumOf { weights.getValue(it) }
+		val summary = "GUI test shard $guiTestShard: ${shardClasses.size} of ${weights.size} classes, " +
+			"weight $shardWeight of ${weights.values.sum()}"
+		doFirst { logger.lifecycle(summary) }
 	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
 	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
@@ -257,6 +326,26 @@ tasks.register<Test>("guiTest") {
     group = "verification"
     description = "Runs non-headless Swing acceptance tests after regenerating installDist."
     configureGuiRun(null)
+}
+
+tasks.register("guiTestShardPlan") {
+	group = "verification"
+	description = "Prints how -PguiTestShard=k/N splits the full GUI suite (-PguiTestShardCount=N, default 4)."
+	val shardCount = providers.gradleProperty("guiTestShardCount").orElse("4").get().toInt()
+	val excludeSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
+	doLast {
+		val weights = guiTestFullSuiteClassWeights(excludeSoak)
+		val plan = guiTestShardPlan(weights, shardCount)
+		val assigned = plan.flatten()
+		require(assigned.size == assigned.toSet().size && assigned.toSet() == weights.keys) {
+			"GUI test shards must cover every full-suite class exactly once"
+		}
+		plan.forEachIndexed { index, classes ->
+			println("shard ${index + 1}/$shardCount: ${classes.size} classes, weight ${classes.sumOf { weights.getValue(it) }}")
+			classes.forEach { println("  $it ${weights.getValue(it)}") }
+		}
+		println("full suite: ${weights.size} classes, weight ${weights.values.sum()}")
+	}
 }
 
 tasks.register<Test>("guiScenario") {

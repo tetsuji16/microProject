@@ -142,9 +142,9 @@ jobs:
   windows-release:
     name: Build and verify Windows release
     runs-on: windows-latest
-    # Stable full GUI acceptance stays on the native desktop image used by PR smoke.
-    # Stable candidates run the full GUI locale/DPI matrix once, at publication.
-    timeout-minutes: 180
+    # Builds, packages and verifies the Windows release. The GUI acceptance gate runs
+    # in parallel on its own Windows runners (windows-gui-gate) and gates publication.
+    timeout-minutes: 60
     outputs:
       release_version: ${{ steps.version.outputs.release_version }}
       release_tag: ${{ steps.version.outputs.release_tag }}
@@ -232,55 +232,6 @@ jobs:
           .\gradlew.bat clean build packageWindowsAppImage packageWindowsMsi packageWindowsZip verifyPackagedFileImports "-PreleaseVersion=${{ steps.version.outputs.release_version }}" "-PreleaseChannel=${{ steps.version.outputs.prerelease == 'true' && 'beta' || 'stable' }}" --console=plain
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Windows GUI acceptance gate
-        shell: pwsh
-        timeout-minutes: 110
-        run: |
-          $isStableCandidate = $false
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.release_channel }}' -eq 'stable') { $isStableCandidate = $true }
-          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }
-          $requestedSuite = '${{ inputs.gui_suite }}'
-          if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
-            $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
-          }
-          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
-          if ($isStableCandidate) {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite -StableReleaseGate
-          } else {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite
-          }
-      - name: Capture GUI failure diagnostics
-        if: failure()
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $diagnostics = 'modules/microproject_ui/build/reports/guiTest-artifacts'
-          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
-          Get-Process java,javaw -ErrorAction SilentlyContinue |
-            Select-Object Id,ProcessName,CPU,StartTime,Path |
-            Out-File (Join-Path $diagnostics 'java-processes.txt')
-           $jcmd = Join-Path $env:JAVA_HOME 'bin/jcmd.exe'
-           if (-not (Test-Path -LiteralPath $jcmd)) { $jcmd = 'jcmd' }
-           Get-Process java,javaw -ErrorAction SilentlyContinue | ForEach-Object {
-             $dump = Join-Path $diagnostics ("thread-dump-$($_.Id).txt")
-             & $jcmd $_.Id Thread.print 2>&1 | Out-File $dump
-           }
-          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match 'java|microProject' } |
-            Select-Object ProcessId,ParentProcessId,Name,CommandLine |
-            Out-File (Join-Path $diagnostics 'java-command-lines.txt')
-
-      - name: Upload GUI acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-acceptance-evidence-${{ github.run_id }}
-          if-no-files-found: warn
-          path: |
-            modules/microproject_ui/build/reports/tests/guiTest
-            modules/microproject_ui/build/test-results/guiTest
-            modules/microproject_ui/build/reports/guiTest-artifacts
-
       - name: Verify packaged contents and launch path
         shell: pwsh
         run: |
@@ -357,6 +308,41 @@ jobs:
           path: windows-assets/*
           if-no-files-found: error
 
+  # Decides which GUI suite the release gate runs. The gate itself runs in the
+  # windows-gui-gate workflow, which splits the full suite over several Windows
+  # runners at once (#2561).
+  gui-gate-plan:
+    name: Plan Windows GUI acceptance gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      suite: ${{ steps.plan.outputs.suite }}
+      stable: ${{ steps.plan.outputs.stable }}
+    steps:
+      - name: Choose GUI suite
+        id: plan
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $isStableCandidate = $false
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.release_channel }}' -eq 'stable') { $isStableCandidate = $true }
+          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }
+          $requestedSuite = '${{ inputs.gui_suite }}'
+          if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
+            $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
+          }
+          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
+          Write-Host "GUI gate suite=$requestedSuite stable=$isStableCandidate"
+          "suite=$requestedSuite" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "stable=$($isStableCandidate.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  windows-gui-gate:
+    needs: gui-gate-plan
+    uses: ./.github/workflows/windows-gui-gate.yml
+    with:
+      suite: ${{ needs.gui-gate-plan.outputs.suite }}
+      stable_release_gate: ${{ needs.gui-gate-plan.outputs.stable == 'true' }}
+
   # The full soak stays required for stable publication, but runs on a separate
   # hosted Windows desktop so it cannot stall or contend with the functional leg.
   windows-responsiveness-soak:
@@ -405,8 +391,8 @@ jobs:
             modules/microproject_ui/build/reports/guiTest-artifacts
 
   release:
-    needs: [windows-release, windows-responsiveness-soak, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, unix-packages]
+    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
