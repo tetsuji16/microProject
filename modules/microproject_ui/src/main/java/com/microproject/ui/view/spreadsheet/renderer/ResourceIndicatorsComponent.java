@@ -28,7 +28,7 @@ import javax.swing.JLabel;
 import com.microproject.ui.view.IconManager;
 import com.microproject.user.ApplicationUser;
 import com.microproject.user.UserUtil;
-import com.microproject.view.configuration.HasResourceIndicators;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.i18n.Messages;
 /**
  *  
@@ -59,12 +59,17 @@ public class ResourceIndicatorsComponent extends IndicatorsComponent{
 		return acceptResource(value);
 	}
 	public static boolean acceptResource(Object value){
-		return value instanceof HasResourceIndicators;
+		return adapt(value) != null;
+	}
+
+	private static ResourceImpl adapt(Object value) {
+		return value instanceof ResourceImpl model ? model : null;
 	}
 	
 	
 	public void setIndicators(Object value,JComponent label,StringBuilder text,boolean isSelected, boolean hasFocus){
-		HasResourceIndicators indicators = (HasResourceIndicators)value;
+		ResourceImpl indicators = adapt(value);
+		if (indicators == null) return;
 		if (indicators.isInTeam()) {
 			label.add(team);
 			setLook(team,isSelected,hasFocus);
