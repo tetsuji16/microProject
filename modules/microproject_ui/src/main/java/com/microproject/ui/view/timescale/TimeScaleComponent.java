@@ -73,13 +73,6 @@ public class TimeScaleComponent extends JPanel {
 
 		refreshThemeColors();
 
-//		setBackground(UIManager.getColor("TableHeader.cellColor"));
-//		setBackground(UIManager.getColor("TableHeader.cellBackground"));
-
-		//setBackground(LafUtils.getUnselectedBackgroundColor());
-
-		//setMinimumSize(new Dimension(0,h));
-		//setMaximumSize(new Dimension(Integer.MAX_VALUE,h));
 		setPreferredSize(new Dimension(0,h));
 		FlatUiSupport.applyTableHeaderStyle(this);
 		setBorder(UIManager.getBorder ("TableHeader.cellBorder"));
@@ -130,11 +123,7 @@ public class TimeScaleComponent extends JPanel {
 
 
 		TimeIterator i=coord.getTimeIterator(x0,x0+w);
-		//g2.getRenderingHints().put(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-		//g2.setFont(new Font("Courrier", Font.PLAIN, 12));
 		g2.setFont(/*UIManager.getFont("TableHeader.cellFont")*/font);
-		//Font[]  fonts=GraphicsEnvironment.getLocalGraphicsEnvironment().getAllFonts();
-		//for (int k=0;k<fonts.length;k++)
 		FontRenderContext context = g2.getFontRenderContext();
 
 		long start=-1;

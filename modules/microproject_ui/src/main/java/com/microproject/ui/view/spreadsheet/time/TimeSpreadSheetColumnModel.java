@@ -70,7 +70,6 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 		TimeIterator iterator=coord.getProjectTimeIterator();
 		TimeInterval interval;
 		model.resetTimeIntervals();
-		//int totalW=0;
 		for (int i=1;iterator.hasNext();i++){
 			interval=iterator.next();
 			int w=(int)Math.round(coord.toW(interval.getEnd1()-interval.getStart1()));
@@ -81,11 +80,7 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 			model.incrementColumnCount();
 			
 			model.addTimeInterval(interval);
-			//totalW+=w;
 		}
-		//spreadSheet.setPreferredSize(new Dimension(totalW,spreadSheet.getPreferredSize().height));
-//		int totalWidth=getTotalColumnWidth();
-//		spreadSheet.setPreferredSize(new Dimension(totalWidth,spreadSheet.getPreferredSize().height));
 	}
 	
 	
@@ -107,8 +102,6 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 		
 		//dynamic time spreadsheets don't update themselves for a stange reason
 		//fix here
-//   		Dimension d=spreadSheet.getPreferredSize();
-//   		d.setSize(coord.toW(coord.getEnd()-coord.getOrigin()),spreadSheet.getPreferredSize().getHeight());
    		spreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd()-coord.getOrigin()),spreadSheet.getPreferredSize().height));
 		spreadSheet.revalidate();
 

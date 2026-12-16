@@ -59,7 +59,6 @@ import com.microproject.ui.dialog.TeamPlannerDialogBox;
 import com.microproject.ui.dialog.TimelineDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.dialog.CalendarViewDialogBox;
-import com.microproject.ui.dialog.CriticalChainStatusDialogBox;
 import com.microproject.ui.dialog.CustomFieldsDialogBox;
 import com.microproject.ui.dialog.CustomReportDialogBox;
 import com.microproject.ui.report.ReportView;
@@ -90,9 +89,7 @@ import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListene
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.view.views.ChartView;
-import com.microproject.ui.view.chart.ChartMode;
 import com.microproject.ui.view.views.DockableProjectToolView;
-import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.MainView;
 import com.microproject.ui.view.views.PertView;
@@ -130,7 +127,6 @@ import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.schedule.ScheduleEventListener;
-import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.BaselineRollupOptions;
 import com.microproject.model.task.ProjectEvent;
@@ -190,6 +186,8 @@ public class DocumentFrame extends NamedFrame implements
 	protected DockableProjectToolView teamPlannerView;
 	protected DockableProjectToolView criticalChainNetworkView;
 	protected ReportView reportView;
+	/** Creates the hosted views on first use; the fields above stay here (#1929). */
+	private final transient DocumentViewHost viewHost = new DocumentViewHost(this);
 	// Column selection belongs to this document frame.  Keeping it static leaks
 	// one document's tracking layout into every other open document.
 	private FindDialog findDialog = null;
@@ -203,7 +201,7 @@ public class DocumentFrame extends NamedFrame implements
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
 	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	private boolean bottomPaneActive;
+	boolean bottomPaneActive;
 	private java.awt.event.AWTEventListener bottomPaneListener;
 	private CalendarViewDialogBox calendarViewDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
@@ -1238,228 +1236,87 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public GanttView getGanttView() {
-		if (ganttView == null) {
-			ganttView = new GanttView(this, graphicManager.getMenuManager(),mainView.getSynchronizer());
-			ganttView.init(getTaskNodeModelCache(), getTaskModel(), coord);
-			ganttView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			Gantt gantt = ganttView.getGantt();
-			if (gantt != null)
-				gantt.getInteractor().setModeListener(statusBar::setMode);
-			if (restoreWorkspaceFor(ganttView) == null)
-				ganttView.fitProjectRangeOnInitialDisplay();
-		}
-		return ganttView;
+		return viewHost.ganttView();
 	}
 
 	public UsageDetailView getTaskUsageDetailView() {
-		if (taskUsageDetailView == null) {
-			taskUsageDetailView = new UsageDetailView(this, graphicManager
-					.getMenuManager(),mainView.getSynchronizer());
-			taskUsageDetailView.init(getTaskNodeModelCache(), true, coord,
-					false,  ACTION_TASK_USAGE_DETAIL,addTransformerInitializationClosure());
-			taskUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			restoreWorkspaceFor(taskUsageDetailView);
-		}
-		return taskUsageDetailView;
+		return viewHost.taskUsageDetailView();
 	}
 
 	public UsageDetailView getResourceUsageDetailView() {
-		if (resourceUsageDetailView == null) {
-			resourceUsageDetailView = new UsageDetailView(this, graphicManager
-					.getMenuManager(),mainView.getSynchronizer());
-			resourceUsageDetailView.init(getResourceNodeModelCache(), false,
-					coord, false, ACTION_RESOURCE_USAGE_DETAIL,addTransformerInitializationClosure());
-			resourceUsageDetailView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			restoreWorkspaceFor(resourceUsageDetailView);
-		}
-		return resourceUsageDetailView;
+		return viewHost.resourceUsageDetailView();
 	}
 
 	public PertView getPertView() {
-		if (pertView == null) {
-			pertView = new PertView(this, graphicManager.getMenuManager());
-			pertView.init(getTaskNodeModelCache(), getTaskModel());
-			restoreWorkspaceFor(pertView);
-		}
-		return pertView;
+		return viewHost.pertView();
 	}
 
 	public TreeView getWBSView() {
-		if (wbsView == null) {
-			wbsView = new TreeView(this, graphicManager.getMenuManager());
-			wbsView.init(getTaskNodeModelCache(), getTaskModel(), ACTION_WBS,addTransformerInitializationClosure());
-			restoreWorkspaceFor(wbsView);
-		}
-		return wbsView;
+		return viewHost.wbsView();
 	}
 
 	public TreeView getRBSView() {
-		if (rbsView == null) {
-			rbsView = new TreeView(this, graphicManager.getMenuManager());
-			rbsView.init(getResourceNodeModelCache(), getResourceModel(),
-							ACTION_RBS,addTransformerInitializationClosure());
-			restoreWorkspaceFor(rbsView);
-		}
-		return rbsView;
+		return viewHost.rbsView();
 	}
 
 	public BaseView getReportView() {
-		if (reportView == null) {
-			reportView = new ReportView(this);
-			reportView.init(coord);
-			restoreWorkspaceFor(reportView);
-		}
-		return reportView;
+		return viewHost.reportView();
 	}
 
 	public ChartView getChartView() {
-		if (chartView == null) {
-			chartView = new ChartView(this, ChartMode.REPORT_CHART, graphicManager.getMenuManager(),mainView.getSynchronizer(),addTransformerInitializationClosure());
-			chartView.init(coord);
-			restoreWorkspaceFor(chartView);
-		}
-		return chartView;
+		return viewHost.chartView();
 	}
 
 	public ChartView getHistogramView() {
-		if (histogramView == null) {
-			histogramView = new ChartView(this, ChartMode.RESOURCE_GRAPH, graphicManager
-					.getMenuManager(),mainView.getSynchronizer(),addTransformerInitializationClosure());
-			histogramView.init(coord);
-			histogramView.setResourceSelectionListener(() -> SwingUtilities.invokeLater(() -> {
-				if (bottomPaneActive && activeBottomView == histogramView)
-					getGraphicManager().syncGanttViewRibbonState();
-			}));
-			restoreWorkspaceFor(histogramView);
-		}
-		return histogramView;
+		return viewHost.histogramView();
 	}
 
 	public ResourceView getResourceView() {
-		if (resourceView == null) {
-			resourceView = new ResourceView(getResourceNodeModelCache(),
-					getResourceModel(), project.getResourcePool(),!true &&project.isReadOnly(),graphicManager.isEditingMasterProject());
-			resourceView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			restoreWorkspaceFor(resourceView);
-			resourceView.getSpreadSheet().bindCellWrap(project,
-					com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
-			SpreadSheet sheet = resourceView.getSpreadSheet();
-			sheet.setWrapCommandUpdate(() -> graphicManager.refreshColumnWrapRibbonState(sheet));
-		}
-		return resourceView;
+		return viewHost.resourceView();
 	}
 
 	public ProjectView getProjectView() {
-		if (projectView == null) {
-			Portfolio portfolio = getGraphicManager().getProjectFactory().getPortfolio();
-			projectView = new ProjectView(portfolio.getNodeModel(), portfolio);
-			restoreWorkspaceFor(projectView);
-		}
-		return projectView;
+		return viewHost.projectView();
 	}
 
 	public DockableProjectToolView getTimelineView() {
-		if (timelineView == null) {
-			timelineView = new DockableProjectToolView(project, ACTION_TIMELINE,
-				TimelineDialogBox.createEmbeddedPanel(getGraphicManager().getFrame(), project));
-			restoreWorkspaceFor(timelineView);
-			TimelineDialogBox timelineDialog = getEmbeddedTimelineDialog();
-			if (timelineDialog != null)
-				timelineDialog.setSelectionListener(() -> {
-					getGraphicManager().syncGanttViewRibbonState();
-					getGraphicManager().setButtonState(getSelectedImpl(), project);
-				});
-		}
-		return timelineView;
+		return viewHost.timelineView();
 	}
 
 	/** The embedded Timeline view's dialog when that view has been created (active or not), else null. */
 	public TimelineDialogBox getEmbeddedTimelineDialog() {
-		if (timelineView == null) return null;
-		for (java.awt.Component child : timelineView.getComponents())
-			if (child instanceof javax.swing.JComponent component
-					&& component.getClientProperty(TimelineDialogBox.DIALOG_PROPERTY) instanceof TimelineDialogBox dialog)
-				return dialog;
-		return null;
+		return DocumentViewHost.embedded(timelineView, TimelineDialogBox.DIALOG_PROPERTY, TimelineDialogBox.class);
 	}
 
 	/** The embedded Team Planner view's dialog when that view has been created (active or not), else null. */
 	public TeamPlannerDialogBox getEmbeddedTeamPlannerDialog() {
-		if (teamPlannerView == null) return null;
-		for (java.awt.Component child : teamPlannerView.getComponents())
-			if (child instanceof javax.swing.JComponent component
-					&& component.getClientProperty(TeamPlannerDialogBox.DIALOG_PROPERTY) instanceof TeamPlannerDialogBox dialog)
-				return dialog;
-		return null;
+		return DocumentViewHost.embedded(teamPlannerView, TeamPlannerDialogBox.DIALOG_PROPERTY, TeamPlannerDialogBox.class);
 	}
 
 	public DockableProjectToolView getCalendarView() {
-		if (calendarView == null) {
-			calendarView = new DockableProjectToolView(project, ACTION_CALENDAR_VIEW,
-				CalendarViewDialogBox.createEmbeddedPanel(getGraphicManager().getFrame(), project));
-			restoreWorkspaceFor(calendarView);
-		}
-		return calendarView;
+		return viewHost.calendarView();
 	}
 
 	/** The embedded Calendar view's dialog when that view has been created (active or not), else null. */
 	public CalendarViewDialogBox getEmbeddedCalendarDialog() {
-		if (calendarView == null) return null;
-		for (java.awt.Component child : calendarView.getComponents())
-			if (child instanceof javax.swing.JComponent component
-					&& component.getClientProperty(CalendarViewDialogBox.DIALOG_PROPERTY) instanceof CalendarViewDialogBox dialog)
-				return dialog;
-		return null;
+		return DocumentViewHost.embedded(calendarView, CalendarViewDialogBox.DIALOG_PROPERTY, CalendarViewDialogBox.class);
 	}
 
 	public DockableProjectToolView getTeamPlannerView() {
-		if (teamPlannerView == null) {
-			teamPlannerView = new DockableProjectToolView(project, ACTION_DELEGATE_TASKS,
-				TeamPlannerDialogBox.createEmbeddedPanel(getGraphicManager().getFrame(), project, this::activateGanttView));
-			restoreWorkspaceFor(teamPlannerView);
-			TeamPlannerDialogBox planner = getEmbeddedTeamPlannerDialog();
-			if (planner != null)
-				planner.setSelectionListener(() -> {
-					getGraphicManager().syncGanttViewRibbonState();
-					getGraphicManager().setButtonState(getSelectedImpl(), project);
-				});
-		}
-		return teamPlannerView;
+		return viewHost.teamPlannerView();
 	}
 
 	/** Network view and analysis lifecycle for the active document's Critical Chain command. */
 	public DockableProjectToolView getCriticalChainNetworkView() {
-		if (criticalChainNetworkView == null) {
-			javax.swing.JPanel panel = CriticalChainStatusDialogBox.createEmbeddedNetworkPanel(getGraphicManager().getFrame(), project);
-			criticalChainNetworkView = new DockableProjectToolView(project, ACTION_CCPM_NETWORK, panel);
-			CriticalChainStatusDialogBox dialog = CriticalChainStatusDialogBox.embeddedNetwork(panel);
-			if (dialog != null) dialog.setCloseAction(() -> activateGanttView());
-		}
-		return criticalChainNetworkView;
+		return viewHost.criticalChainNetworkView();
 	}
 
 	public UsageDetailView getTaskUsageView() {
-		if (taskUsageView == null) {
-			taskUsageView = new UsageDetailView(this, graphicManager
-					.getMenuManager(),mainView.getSynchronizer());
-			taskUsageView.init(getTaskNodeModelCache(), true, coord, true,
-					ACTION_TASK_USAGE,addTransformerInitializationClosure());
-			taskUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			restoreWorkspaceFor(taskUsageView);
-		}
-		return taskUsageView;
+		return viewHost.taskUsageView();
 	}
 
 	public UsageDetailView getResourceUsageView() {
-		if (resourceUsageView == null) {
-			resourceUsageView = new UsageDetailView(this, graphicManager
-					.getMenuManager(),mainView.getSynchronizer());
-			resourceUsageView.init(getResourceNodeModelCache(), false, coord,
-					true, ACTION_RESOURCE_USAGE,addTransformerInitializationClosure());
-			resourceUsageView.setSpreadsheetGridVisible(getGraphicManager().getPreferences().isShowRowLines());
-			restoreWorkspaceFor(resourceUsageView);
-		}
-		return resourceUsageView;
+		return viewHost.resourceUsageView();
 	}
 
 	public void toggleMinWidth() {
@@ -2546,7 +2403,7 @@ public class DocumentFrame extends NamedFrame implements
 		return viewName;
 	}
 
-	private WorkspaceSetting restoreWorkspaceFor(BaseView view) {
+	WorkspaceSetting restoreWorkspaceFor(BaseView view) {
 		WorkspaceSetting ws = getWorkspaceFor(view);
 		if (ws != null)
 			view.restoreWorkspace(ws, SavableToWorkspace.VIEW);

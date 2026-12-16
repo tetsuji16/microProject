@@ -25,7 +25,6 @@ package com.microproject.ui.print;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.util.prefs.Preferences;
 import java.util.logging.Level;

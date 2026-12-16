@@ -47,9 +47,6 @@ public abstract class NetworkUI extends GraphUI{
 
 
 
-//	public AffineTransform getTransform(){
-//		return ((Network)getGraph()).getTransform();
-//	}
 	public int getZoom() {
 		return ((Network)getGraph()).getZoom();
 	}

@@ -97,9 +97,6 @@ public abstract class VisibleElements<T>{
 	}
     
     
-	//public abstract void sendEvents();
-	
-	
     public List<CacheEvent> getEvents() {
         return events;
     }

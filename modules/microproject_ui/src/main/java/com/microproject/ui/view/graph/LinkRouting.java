@@ -106,10 +106,6 @@ public abstract class LinkRouting {
 		addLinkPoint(x1, y1);
 	}
 
-	//public abstract void routePath(GeneralPath path,double x0,double y0,double x1,double y1,double[] extraPoints, int type);
-	
-	
-	
 	public float getFirstX() {
 		return fx0;
 	}

@@ -23,8 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
 import java.util.ArrayList;
-import java.util.function.Consumer;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedList;
@@ -77,7 +75,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	 */
 	public CommonSpreadSheetModel(NodeModelCache cache,SpreadSheetColumnModel colModel, CellStyle cellStyle, ActionList actionList) {
 		super();
-//		this.fieldArray = fieldArray;
 		this.colModel = colModel;
 		this.cellStyle=cellStyle;
 		this.actionList=actionList;
@@ -138,9 +135,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
         }
     }
 	
-//	public CommonSpreadSheetModel(NodeModel model, ArrayList fieldArray,CellStyle cellStyle,String viewName) {
-//		this(NodeModelCacheFactory.getInstance().createDefaultCache(model,viewName),fieldArray,cellStyle);
-//	}
 	public ArrayList<Field> getFieldArray() {
 		return colModel.getFieldArray();
 	}
@@ -280,10 +274,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	
 	protected Node getNodeInRow(int row) {
 		return SpreadSheetUtils.getNodeInRow(row,getRowMultiple(),cache);
-//		GraphicNode gnode = getNodeFromCacheRow(row);
-//		if (gnode == null)
-//			return null;
-//		return gnode.getNode();
 		
 	}
 	public LinkedList<Node> getPreviousVisibleNodesFromRow(int row) {
@@ -312,7 +302,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 
 	private GraphicNode getNodeFromCacheRow(int row) {
 		return SpreadSheetUtils.getNodeFromCacheRow(row,getRowMultiple(),cache);
-		//return (GraphicNode) getCache().getElementAt(row/getRowMultiple());
 	}
 	
 
@@ -359,66 +348,13 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	 * @see javax.swing.table.TableModel#getColumnClass(int)
 	 */
 	public Class getColumnClass(int col) {
-		//if (col==0) return String.class;
 		return getFieldInColumn(col).getDisplayType(); 
 	}
 	
 	
 	public void fireUpdateAll(){
 		fireTableDataChanged();
-//		fireUpdate(NULL_ROW,NULL_COL);
 	}
-//	
-//	private static final int NULL_ROW = -1;
-//	private static final int NULL_COL = 0;
-//	
-//	/**
-//	 * Update a single cell, a column, a row, or everything
-//	 * @param row
-//	 * @param col
-//	 */
-//	private void fireUpdate(int row, int col) { //cache row
-//		if (row == NULL_ROW) {
-//			if (col == NULL_COL) {
-//				fireTableDataChanged(); // everything changed
-//			}
-//		}
-//	}
-//
-//
-//
-//	public void objectChanged(ObjectEvent objectEvent) {
-//		Object object= objectEvent.getObject();
-//		if (objectEvent.getSource() != this) { // if this was the source, then the event has alrady been fired for the cell
-//			if (object == null) {
-//				fireUpdate(NULL_ROW,NULL_COL) ;
-//				return;
-//			}
-//			int row = findObjectRow(objectEvent.getObject());
-//			fireUpdate(row,NULL_COL);
-//		}
-//		Node node = objectToNode(objectEvent.getObject()); // find the node if any
-//		nodeChanged(node,NULL_COL,getRowCount());// do node parents recursively
-//	}	
-//	
-//			
-///**
-// * Recursively update parent nodes
-// * @param node starting node
-// * @param col column to update
-// * @param searchEnd end row number to use when searching.  Because parents are always above children there is no need to search
-// * for a parent node past its child
-// */	private void nodeChanged(Node node, int col, int searchEnd) {
-// 		node = getCache().getWalkersModel().getParent(node); // initial child will have already been done. Note also using model and not cache.
-//		if (node == null)
-//			return;
-//		int row = findNodeRow(node,searchEnd);
-//		if (row != NULL_ROW) {
-//			fireUpdate(row,col);
-//			searchEnd = row;
-//		}
-//		nodeChanged(node,col,searchEnd);
-//	}
 	
 /**
  * Finds the node for this object

@@ -25,12 +25,10 @@ package com.microproject.ui.frame;
 import java.awt.*;
 import java.awt.desktop.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.InputEvent;
 import java.awt.event.ItemEvent;
-import java.awt.event.ItemListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowAdapter;
@@ -42,7 +40,6 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.ToIntFunction;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,10 +60,6 @@ import javax.swing.AbstractButton;
 import javax.swing.Action;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.ImageIcon;
 import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -78,7 +71,6 @@ import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
-import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -87,8 +79,6 @@ import javax.swing.JRadioButton;
 import javax.swing.ButtonGroup;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
-import javax.swing.JTabbedPane;
-import javax.swing.JToolBar;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.LookAndFeel;
@@ -112,7 +102,6 @@ import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDropDownSource;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
-import com.microproject.configuration.Settings;
 import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.application.ProjectFilePolicies;
@@ -126,7 +115,6 @@ import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.util.ClassLoaderUtils;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.AssignmentInformationDialog;
-import com.microproject.ui.dialog.LocaleDialog;
 import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.dialog.ResourceSortOrderPanel;
 import com.microproject.ui.dialog.TaskSortOptionsPanel;
@@ -143,14 +131,12 @@ import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.Node;
-import com.microproject.node.VoidNodeImpl;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.DefaultNodeModel;
 import com.microproject.node.transform.CommonTransformFactory;
 import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.ResourceInTeamFilter;
-import com.microproject.node.transform.sorting.NodeSorter;
 import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
@@ -160,7 +146,6 @@ import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.ProjectMenuActionMap;
-import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -229,7 +214,6 @@ import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.PopupDialogSupport;
-import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.util.UiLinkTargets;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
@@ -261,14 +245,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		return projects;
 	}
-//    private JFileChooser fileChooser = null;
 
 	private NamedFrame viewBarFrame;
 	private FrameManager frameManager;
 
 	private MenuManager menuManager;
 	MenuActionsMap actionsMap = null;
-	//private String[] projectUrl;
 
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
@@ -900,7 +882,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame == null) // in case of out memory error
 			return null;
 		getFrameManager().addFrame(frame);
-//		DocumentFrame newDocumentFrame = (DocumentFrame)getFrameManager().getFrame(tabId);
 
 		setTabNameAndTitle(frame,project);
 		frame.setShowTitleBar(false);
@@ -1394,17 +1375,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return environmentName == null ? "" : environmentName;
 	}
 	protected static int project_suffix_count=1;
-//	protected static ProjectDialog.Form lastNewProjectForm;
-//	public ProjectDialog.Form getLastNewProjectForm() {
-//		return lastNewProjectForm;
-//	}
 	public ProjectDialog.Form doNewProjectNoDialog1() {
 		logger.fine("doNewProjectNoDialog1 begin");
 		addHistory("doNewProjectNoDialog");
 		finishAnyOperations();
 		ProjectDialog.Form form=new ProjectDialog.Form();
 		form.setName("Project"+(project_suffix_count++));
-//		lastNewProjectForm=form;
 		logger.fine("doNewProjectNoDialog1 end");
 		return form;
 	}
@@ -1425,7 +1401,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		try {
 			//createProject above might make a new resource pool, so make sur it is used when copying properties
-			//projectDialog.getForm().setResourcePool(project.getResourcePool());
 
 			project.setManager(form.getManager());
 			project.setName(form.getName());
@@ -1582,7 +1557,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			UndoController undoContoller=project.getUndoController();
 			if (undoContoller.getEditSupport()!=null){
 				undoContoller.clear();
-				//undoContoller.getEditSupport().postEdit(new CreateSubprojectEdit(project,subprojectNode,subprojectUniqueId));
 			}
 		}
 
@@ -1612,10 +1586,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			super.undo();
 			project.getTaskOutline().remove(subprojectNode,NodeModel.EVENT);
 
-//			UndoController undoContoller=project.getUndoController();
-//			if (undoContoller.getEditSupport()!=null){
-//				undoContoller.clear();
-//			}
 		}
 	}
 
@@ -2116,7 +2086,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_CLOSE_PROJECT, new CloseProjectAction());
 		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
 		actionsMap.addHandler(ACTION_REDO, new RedoAction());
-//		actionsMap.addHandler(ACTION_ENTERPRISE_RESOURCES, new EnterpriseResourcesAction());
 		actionsMap.addHandler(ACTION_CHANGE_WORKING_TIME, new ChangeWorkingTimeAction());
 		actionsMap.addHandler(ACTION_LEVEL_RESOURCES, new LevelResourcesAction());
 		actionsMap.addHandler(ACTION_LEVEL_ALL, new LevelAllAction());
@@ -2480,9 +2449,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		public void actionPerformed(ActionEvent arg0) {
 			setMeAsLastGraphicManager();
 			GlobalPreferences preferences=getPreferences();
-			//Field field = Configuration.getFieldFromId("Field.showProjectResourcesOnly");
 			boolean teamOnly=!preferences.isShowProjectResourcesOnly();
-			//field.setValue(preferences,this,teamOnly);
 			preferences.setShowProjectResourcesOnly(teamOnly);
 			List<AbstractButton> buttons = getMenuManager().getToolBarFactory().getButtonsFromId("TeamFilter"); //$NON-NLS-1$
 			if (buttons!=null){
@@ -2840,7 +2807,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			Project project=getCurrentFrame().getProject();
 			if (project==null) return false;
 			return (project.isSavable());
-//			return true;//!project.isLocal()&&!project.isMaster();
 		}
 	}
 
@@ -2871,11 +2837,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public class PDFAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-//claur - PDF enabled
-//			if (true) {
-//				PODOnlyFeature.doDialog(getFrame());
-//				return;
-//			}
 			setMeAsLastGraphicManager();
 			executeExternalRibbonCommand("pdf", () -> {
 				if (isDocumentActive()) {
@@ -2941,13 +2902,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return DependencyHistoryFeedback.replay(undoController, isUndo, () -> frame.doUndoRedo(isUndo),
 			frame.statusBar.historyFeedbackLabel()) != DependencyHistoryFeedback.Result.REFUSED;
 	}
-
-//	public class EnterpriseResourcesAction extends MenuActionsMap.DocumentMenuAction {
-//		public void actionPerformed(ActionEvent arg0) {
-//			if (isDocumentActive())
-//				getCurrentFrame().doEnterpriseResourcesDialog();
-//		}
-//	}
 
 	public class ChangeWorkingTimeAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
@@ -4799,16 +4753,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	public void initProject(){
 		//projects loaded in doStartupAction
-//        if (projectUrl == null && !GeneralOption.getInstance().isStartWithBlankProject()) {
-//			//System.out.println("not opening anything");
-//		} else if (projectUrl == null   || projectUrl.length==0 || projectUrl[0].startsWith("http")) { //same as in Main //$NON-NLS-1$
-//			boolean ok = loadLocalDocument(projectUrl[0],true); //if null then it will create a new project. WebStart will send a file name
-//			if (!ok)
-//				return;
-//		}
-////		else {
-////			loadDownloadedDocument(); //not used anymore
-////		}
 		if (getCurrentFrame() != null)
 			getCurrentFrame().activateView(ACTION_GANTT);
 
@@ -4957,7 +4901,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		setMeAsLastGraphicManager();
 		final long loadGeneration = documentGeneration.current();
 	addHistory("loadLocalDocument",new Object[]{fileName,merge});
-		//showWaitCursor(true);
 		if (fileName != null && !merge) {
 			DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
 			if (existing != null) {
@@ -5030,7 +4973,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	protected void saveLocalDocument(String fileName,final boolean saveAs){
 		addHistory("saveLocalDocument",new Object[]{fileName,saveAs});
-		//showWaitCursor(true);
 		final DocumentFrame frame = getCurrentFrame();
 		if (frame == null) {
 			return;
@@ -5105,7 +5047,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		opt.setPreSaving(getSavingClosure());
 		projectFactory.saveProject(project,opt);
-		//showWaitCursor(false);
 	}
 
 	private Consumer<Object> getSavingClosure() {
@@ -5120,16 +5061,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private Consumer<Object> getLoadClosure() {
 		return null;
-//		return new Consumer<Object>() {
-//
-//			public void accept(Object arg0) {
-//				Project proj = (Project)arg0;
-//				SpreadSheetFieldArray fieldArray = (SpreadSheetFieldArray) proj.getDocumentWorkspace().getSetting("fieldArray");
-//				if (fieldArray != null)
-//					getCurrentFrame().getGanttView().getSpreadSheet().setFieldArray(fieldArray);
-//			}
-//
-//		};
 
 	}
 
@@ -6327,18 +6258,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void setTaskInformation(boolean taskType,boolean resourceType){
 		this.taskType=taskType;
 		this.resourceType=resourceType;
-//		JButton button = null;
-//		String infoText = "Task Information";
-//		String notesText = "Task Notes";
-//		String insertText = getMenuManager().getString(ACTION_INSERT_TASK + ButtonFactory.TOOLTIP_SUFFIX);
-//		if (resourceType&&!taskType){
-//			infoText = "Resource Information";
-//			notesText = "Resource Notes";
-//			insertText = "Insert Resource";
-//		}
-//		getMenuManager().setText(ACTION_INFORMATION,infoText);
-//		getMenuManager().setText(ACTION_NOTES,notesText);
-//		getMenuManager().setText(ACTION_INSERT_TASK,insertText);
 	}
 
 
@@ -6523,7 +6442,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		boolean insertProject = getCurrentFrame() != null && project != null && getCurrentFrame().isCurrentRowInMainProject();
 
 
-//			taskType && (!notVoid || currentImpl == null || ((Task)currentImpl).getOwningProject() == null || ((Task)currentImpl).getOwningProject() == project);
 		getMenuManager().setActionEnabled(ACTION_INSERT_PROJECT,!readOnly &&insertProject);
 		getMenuManager().setActionEnabled(ACTION_REFRESH_SUBPROJECTS, project != null
 				&& project.getTasks().stream().anyMatch(SubProj.class::isInstance));
@@ -6542,7 +6460,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		if (getCurrentFrame() != null) {
 			getCurrentFrame().refreshUndoButtons();
-			//refreshSaveStatus(false);
 		}
 		boolean printable = getCurrentFrame()!= null && getCurrentFrame().isPrintable();
 		getMenuManager().setActionEnabled(ACTION_PRINT,printable);
@@ -7361,12 +7278,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public class FullScreenAction extends MenuActionsMap.GlobalMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-//			setMeAsLastGraphicManager();
-//			encodeWorkspace(); // so new window takes this one's preferences
-//			// see http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5029025
-//			try {
-//				Class cl=Class.forName("netscape.javascript.JSObject");
-//				Object win=cl.getMethod("getWindow", new Class[]{Applet.class}).invoke(null, new Object[]{container});
 		}
 	}
 	public class RefreshAction extends MenuActionsMap.GlobalMenuAction {
@@ -7471,7 +7382,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		// Embedded hosts that build a view without the launcher gate are ready here.
 		if (!startupInitializationInProgress) onDesktopOpenThread(desktopProjectOpens::ready);
-//        container.invalidate();
  	}
 
 	void setRestartAction(Runnable restartAction) {
