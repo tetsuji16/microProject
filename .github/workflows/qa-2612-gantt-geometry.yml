@@ -1,0 +1,29 @@
+name: "QA #2612 Windows Gantt geometry"
+on:
+  push:
+    branches: ["qa/2612-gantt-dispatch-9e2b02b"]
+    paths: [".github/workflows/qa-2612-gantt-geometry.yml"]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/2612-gantt-dispatch-9e2b02b'
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch='fix/411-gantt-view-owned-bar-shape'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)" = '9e2b02bd7e1fc39d12b2f2e5802fb09ef5dc3088'
+          ref='qa/2612-date-9e2b02b'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '9e2b02bd7e1fc39d12b2f2e5802fb09ef5dc3088'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest.robotDragMovesBarAndRecalculatesFsSuccessor
+          ref='qa/2612-compact-9e2b02b'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '9e2b02bd7e1fc39d12b2f2e5802fb09ef5dc3088'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress
+          ref='qa/2612-tooltip-9e2b02b'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '9e2b02bd7e1fc39d12b2f2e5802fb09ef5dc3088'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.view.views.GanttBarTooltipGuiAcceptanceTest
