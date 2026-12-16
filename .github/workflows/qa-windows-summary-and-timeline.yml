@@ -1,4 +1,4 @@
-name: QA Windows summary visibility and Timeline Undo
+name: QA Windows Gantt Format Bar and secondary date geometry
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -17,12 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: summary-mpo
-            revision: '82a99adafa5a440c5a904bb198dfa29975068e8d'
-            filter: 'com.microproject.ui.frame.ProjectSummaryTaskRibbonGuiAcceptanceTest'
-          - name: timeline-undo
-            revision: '1649b1e1e00b91e03accfcf596ccd3e137e13449'
-            filter: 'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelineAndTeamPlannerFormatTabsActOnTheirViews'
+          - name: gantt-bar-mpo
+            revision: 'f16af64f93f8c049c0a8ff5ba4749f4369e63a13'
+            filter: 'com.microproject.ui.view.gantt.MpoGanttBarFormatGuiAcceptanceTest.physicalFormatBarColorUndoRedoAndReopenedMpoRenderTheSameTask'
+            scale: '1.0'
+          - name: secondary-date-125
+            revision: '4de1ef5e0a4b85ce9570060c370b912c0d2dcb11'
+            filter: 'com.microproject.ui.view.views.SecondaryCalendarTaskSheetGuiAcceptanceTest.taskDateFitsBothLinesAndGanttRowsStayAlignedAfterToggle'
+            scale: '1.25'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -40,10 +42,11 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
+          TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale 1.0
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
