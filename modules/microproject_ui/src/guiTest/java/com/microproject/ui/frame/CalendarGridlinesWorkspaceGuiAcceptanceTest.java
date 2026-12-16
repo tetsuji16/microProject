@@ -243,4 +243,103 @@ class CalendarGridlinesWorkspaceGuiAcceptanceTest {
 		ProjectFactory.getInstance().addProject(project, false, false);
 		return project;
 	}
+
+	@Test
+	void protectedScheduleTaskSheetEditAndSaveAs(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		Path root = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
+		Path source = root.resolve("modules/microproject_exchange/src/test/resources/com/microproject/exchange/legacy/"
+			+ "ccpm-sample-english-before-2090.mpo");
+		byte[] original = Files.readAllBytes(source);
+		Path archive = Files.copy(source, temp.resolve("legacy-input.mpo"));
+		Path copy = temp.resolve("historical-copy.mpo");
+		try (GuiProjectWindow app = GuiProjectWindow.open(newProject())) {
+			DocumentFrame old = open(app, archive, true);
+			var project = old.getProject();
+			var task = (com.microproject.model.task.NormalTask) onEdt(() -> project.findByUniqueId(21L));
+			var sheet = onEdt(old::getActiveSpreadSheet);
+			GuiAcceptanceSupport.await(() -> onEdt(sheet::isShowing), "the historical task sheet did not become visible");
+			int row = onEdt(() -> sheet.taskNodeToViewRow(project.getTaskModel().search(task)));
+			assertTrue(row >= 0, "task 21 was not shown");
+			int name = onEdt(() -> sheet.convertColumnIndexToView(
+				((com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel()).getModelColumnForField(
+					com.microproject.configuration.Configuration.getFieldFromId("Field.name"))));
+			int duration = onEdt(() -> sheet.convertColumnIndexToView(
+				((com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel()).getModelColumnForField(
+					com.microproject.configuration.Configuration.getFieldFromId("Field.duration"))));
+			assertTrue(name > 0 && duration > 0, "expected visible Name and Duration columns");
+			click(app.robot(), cellOnScreen(sheet, row, duration));
+			onEdt(() -> {
+				assertFalse(sheet.isCellEditable(row, duration), "recorded duration must be protected");
+				assertFalse(sheet.editCellAt(row, duration, null));
+				return null;
+			});
+			click(app.robot(), cellOnScreen(sheet, row, name));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedRow() == row && sheet.getSelectedColumn() == name),
+				"physical selection missed the Name column");
+			app.robot().keyPress(java.awt.event.KeyEvent.VK_F2);
+			app.robot().keyRelease(java.awt.event.KeyEvent.VK_F2);
+			GuiAcceptanceSupport.await(() -> onEdt(sheet::isEditing), "F2 did not open the name editor");
+			onEdt(() -> {
+				var nameEditor = (com.microproject.ui.view.spreadsheet.renderer.NameCellComponent) sheet.getEditorComponent();
+				((javax.swing.text.JTextComponent) nameEditor.getTextComponent()).setText("QA historical task");
+				assertTrue(sheet.getCellEditor().stopCellEditing(), "historical name edit was rejected");
+				assertEquals("QA historical task", task.getName());
+				task.setNotes("QA retained note");
+				var added = project.createScriptedTask();
+				added.setName("QA new task");
+				added.setDuration(7_200_000L);
+				project.recalculate();
+				return null;
+			});
+			verifyHistoricalEdit(project);
+			MainRibbonFrame window = onEdt(() -> (MainRibbonFrame) SwingUtilities.getWindowAncestor(old));
+			UiServices.setFileChooserProvider((save, selected, owner) -> save ? copy.toString() : null);
+			chooseTab(app.robot(), window, "FileRibbonTask.title");
+			for (String id : java.util.List.of("officeBackstageNav-saveAs", "officeBackstageCommand-RibbonSaveProjectAs")) {
+				java.util.function.Supplier<AbstractButton> button = () -> UiComponentWalker.flatten(window).stream()
+					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+					.filter(b -> b.isShowing() && b.isEnabled() && id.equals(b.getName())).findFirst().orElse(null);
+				GuiAcceptanceSupport.await(() -> onEdt(button::get) != null, "Save As command did not appear: " + id);
+				click(app.robot(), screenBounds(onEdt(button::get)));
+			}
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(copy) && onEdt(() ->
+				!project.isDirty() && !old.getGraphicManager().getJobQueue().hasExecutingJobs()), "Save As did not complete");
+			byte[] saved = Files.readAllBytes(copy);
+			close(app, project);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !ProjectFactory.getInstance().hasPendingClose(project)), "close did not complete");
+			DocumentFrame reopened = open(app, copy, true);
+			assertNotSame(project, reopened.getProject());
+			verifyHistoricalEdit(reopened.getProject());
+			close(app, reopened.getProject());
+			assertArrayEquals(saved, Files.readAllBytes(copy));
+		}
+		assertArrayEquals(original, Files.readAllBytes(archive));
+		assertArrayEquals(original, Files.readAllBytes(source));
+	}
+
+	private static Rectangle cellOnScreen(javax.swing.JTable table, int row, int col) throws Exception {
+		return onEdt(() -> {
+			var cell = table.getCellRect(row, col, true);
+			table.scrollRectToVisible(cell);
+			var origin = table.getLocationOnScreen();
+			cell.translate(origin.x, origin.y);
+			return cell;
+		});
+	}
+
+	private static void verifyHistoricalEdit(Project project) throws Exception {
+		onEdt(() -> {
+			var task = (com.microproject.model.task.NormalTask) project.findByUniqueId(21L);
+			assertEquals("QA historical task", task.getName());
+			assertEquals("QA retained note", task.getNotes());
+			assertEquals(24L * 3_600_000L, task.getDurationMillis());
+			var row = (com.microproject.model.assignment.Assignment) task.getAssignments().getFirst();
+			assertEquals(33L * 3_600_000L, row.getWork(null));
+			assertEquals(33L * 3_600_000L, row.getActualWork(null));
+			assertEquals(0L, row.getRemainingWork());
+			assertTrue(project.getTaskList().stream().anyMatch(t -> "QA new task".equals(t.getName()) && t.getDurationMillis() == 7_200_000L));
+			return null;
+		});
+	}
 }
