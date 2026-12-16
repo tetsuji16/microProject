@@ -1,4 +1,4 @@
-name: QA Windows Gantt viewport paint profile
+name: QA Windows same-runner Gantt row heights A-B
 on:
   push:
     branches: ['qa/windows-scheduler-profile-953f0242']
@@ -6,27 +6,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-gantt-ordinary-profile
+  group: qa-gantt-rows-ab
   cancel-in-progress: false
 jobs:
-  focused:
+  profile:
     if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/windows-scheduler-profile-953f0242'
     runs-on: windows-latest
-    timeout-minutes: 32
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: gantt-viewport-profile
-            revision: '8666d27d4b3ba4f2a1e713b9830cd1bdb837a623'
-            filter: 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint'
-            locale: ja
-            scale: '1.0'
+    timeout-minutes: 38
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ matrix.revision }}
-          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           java-version: '25'
@@ -34,30 +21,115 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Exact Windows physical focused check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '7034c18cf23eeca24a481a31a600a654c8567584'
+          persist-credentials: false
+      - name: Measure Gantt A1
         shell: pwsh
         env:
+          EXPECTED_HEAD: '7034c18cf23eeca24a481a31a600a654c8567584'
+          QA_PHASE: 'A1'
           MICROPROJECT_GANTT_PROFILE: 'true'
-          MICROPROJECT_GANTT_JFR: 'true'
-          EXPECTED_HEAD: ${{ matrix.revision }}
-          TEST_FILTER: ${{ matrix.filter }}
-          TEST_LOCALE: ${{ matrix.locale }}
-          TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale $env:TEST_LOCALE -Scale $env:TEST_SCALE
-          $status = $LASTEXITCODE
-          $results = "modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.xml"
-          if (Test-Path -LiteralPath $results) {
-            Select-String -LiteralPath $results -Pattern "GANTT_|p95|median" | ForEach-Object { Write-Output $_.Line }
+          $out = Join-Path $env:RUNNER_TEMP 'gantt-row-heights-ab'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($mode in @('default', 'mixed')) {
+            $env:MICROPROJECT_GANTT_CUSTOM_ROWS = if ($mode -eq 'mixed') { 'true' } else { 'false' }
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint' -Locale ja -Scale '1.0'
+            $status = $LASTEXITCODE
+            $result = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.xml'
+            if (Test-Path -LiteralPath $result) {
+              Copy-Item -LiteralPath $result -Destination (Join-Path $out "$($env:QA_PHASE)-$mode.xml")
+              Select-String -LiteralPath $result -Pattern 'GANTT_(PROFILE|FIXTURE)' | ForEach-Object { Write-Output "$env:QA_PHASE $mode $($_.Line)" }
+            }
+            if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
           }
-          if ($status -ne 0) { throw "Focused physical test failed: $status" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'b84156734d323e532c488919dd32e9cbc0c4208e'
+          persist-credentials: false
+      - name: Measure Gantt B1
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: 'b84156734d323e532c488919dd32e9cbc0c4208e'
+          QA_PHASE: 'B1'
+          MICROPROJECT_GANTT_PROFILE: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          $out = Join-Path $env:RUNNER_TEMP 'gantt-row-heights-ab'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          .\gradlew.bat :microproject_ui:test --tests '*RowHeightsTest' --tests '*GanttRendererVisibilityTest' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate row height or visibility tests failed' }
+          foreach ($mode in @('default', 'mixed')) {
+            $env:MICROPROJECT_GANTT_CUSTOM_ROWS = if ($mode -eq 'mixed') { 'true' } else { 'false' }
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint' -Locale ja -Scale '1.0'
+            $status = $LASTEXITCODE
+            $result = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.xml'
+            if (Test-Path -LiteralPath $result) {
+              Copy-Item -LiteralPath $result -Destination (Join-Path $out "$($env:QA_PHASE)-$mode.xml")
+              Select-String -LiteralPath $result -Pattern 'GANTT_(PROFILE|FIXTURE)' | ForEach-Object { Write-Output "$env:QA_PHASE $mode $($_.Line)" }
+            }
+            if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'b84156734d323e532c488919dd32e9cbc0c4208e'
+          persist-credentials: false
+      - name: Measure Gantt B2
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: 'b84156734d323e532c488919dd32e9cbc0c4208e'
+          QA_PHASE: 'B2'
+          MICROPROJECT_GANTT_PROFILE: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          $out = Join-Path $env:RUNNER_TEMP 'gantt-row-heights-ab'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($mode in @('default', 'mixed')) {
+            $env:MICROPROJECT_GANTT_CUSTOM_ROWS = if ($mode -eq 'mixed') { 'true' } else { 'false' }
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint' -Locale ja -Scale '1.0'
+            $status = $LASTEXITCODE
+            $result = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.xml'
+            if (Test-Path -LiteralPath $result) {
+              Copy-Item -LiteralPath $result -Destination (Join-Path $out "$($env:QA_PHASE)-$mode.xml")
+              Select-String -LiteralPath $result -Pattern 'GANTT_(PROFILE|FIXTURE)' | ForEach-Object { Write-Output "$env:QA_PHASE $mode $($_.Line)" }
+            }
+            if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '7034c18cf23eeca24a481a31a600a654c8567584'
+          persist-credentials: false
+      - name: Measure Gantt A2
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: '7034c18cf23eeca24a481a31a600a654c8567584'
+          QA_PHASE: 'A2'
+          MICROPROJECT_GANTT_PROFILE: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          $out = Join-Path $env:RUNNER_TEMP 'gantt-row-heights-ab'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($mode in @('default', 'mixed')) {
+            $env:MICROPROJECT_GANTT_CUSTOM_ROWS = if ($mode -eq 'mixed') { 'true' } else { 'false' }
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint' -Locale ja -Scale '1.0'
+            $status = $LASTEXITCODE
+            $result = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.xml'
+            if (Test-Path -LiteralPath $result) {
+              Copy-Item -LiteralPath $result -Destination (Join-Path $out "$($env:QA_PHASE)-$mode.xml")
+              Select-String -LiteralPath $result -Pattern 'GANTT_(PROFILE|FIXTURE)' | ForEach-Object { Write-Output "$env:QA_PHASE $mode $($_.Line)" }
+            }
+            if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-${{ matrix.name }}
-          path: |
-            modules/microproject_ui/build/test-results/guiTest/
-            modules/microproject_ui/build/reports/guiTest-artifacts/
+          name: gantt-row-heights-ab
+          path: ${{ runner.temp }}/gantt-row-heights-ab/
           retention-days: 7
