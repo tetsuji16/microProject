@@ -1,4 +1,4 @@
-name: QA Windows native Task Information calendar geometry baseline
+name: QA Windows cross-document clipboard calendar ownership
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-stock-task-calendar
+  group: qa-windows-calendar-region-scope
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: stock-task-calendar-ja
-            revision: '835bd0222266243e6aca3ce655b1c608890f842e'
-            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotStockTaskCalendarFitsOrScrollsInAdvancedTab'
-            locale: ja
+          - name: clipboard-calendar-ja-100
+            revision: '2214f79e98fa7c9f1ac61076c5497257c556d2e8'
+            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
             scale: '1.0'
+            unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,21 +39,21 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
-          TEST_LOCALE: ${{ matrix.locale }}
+          UNIT_FILTER: ${{ matrix.unit_filter }}
           TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale $env:TEST_LOCALE -Scale $env:TEST_SCALE
-          $status = $LASTEXITCODE
-          $result = "modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.xml"
-          if (Test-Path -LiteralPath $result) { Select-String -LiteralPath $result -Pattern "STOCK_CALENDAR" | ForEach-Object { Write-Output $_.Line } }
-          if ($status -ne 0) { throw "Focused physical test failed: $status" }
+          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
+          if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: windows-${{ matrix.name }}
           path: |
             modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
