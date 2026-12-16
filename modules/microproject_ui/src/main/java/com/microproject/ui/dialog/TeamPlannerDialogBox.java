@@ -304,7 +304,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private final TeamPlannerService service = new TeamPlannerService();
 		private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("MMM d")
 			.withZone(ZoneOffset.UTC);
-		private final Map<Rectangle, TeamPlannerService.Slot> hitAreas = new LinkedHashMap<>();
+		private final LinkedHashMap<Rectangle, TeamPlannerService.Slot> hitAreas = new LinkedHashMap<>();
 		private List<Resource> rows = List.of();
 		private List<TeamPlannerService.Slot> slots = List.of();
 		private long timelineStart;
@@ -710,7 +710,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				int lane = laneOf.getOrDefault(slot, 0);
 				int y = rowTops[row] + 10 + lane * (barHeight() + 6);
 				Rectangle rectangle = new Rectangle(x, y, width, barHeight());
-				hitAreas.put(rectangle, slot);
+				// Coincident bars must also move to the front when painted again.
+				hitAreas.putLast(rectangle, slot);
 				g2.setColor(fillOf(slot.task()));
 				g2.fillRoundRect(x, y, width, barHeight(), 8, 8);
 				Color border = borderOf(slot.task());
@@ -808,7 +809,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		}
 
 		private TeamPlannerService.Slot slotAt(Point point) {
-			return hitAreas.entrySet().stream().filter(value -> value.getKey().contains(point))
+			// Hit-test from the topmost painted bar, for both hover and drag.
+			return hitAreas.reversed().entrySet().stream().filter(value -> value.getKey().contains(point))
 				.map(Map.Entry::getValue).findFirst().orElse(null);
 		}
 
