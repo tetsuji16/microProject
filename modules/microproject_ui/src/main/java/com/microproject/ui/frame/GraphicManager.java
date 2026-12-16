@@ -3786,25 +3786,27 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
+	// The button model may already have changed when the action fires. Use the chart's actual choice.
+	private void toggleGanttLabel(String actionId, String fieldId) {
+		setMeAsLastGraphicManager();
+		if (!beforeToggleRoute(actionId)) return;
+		GanttView view = getActiveGanttView();
+		if (view != null)
+			view.setCurrentAnnotationFieldId(fieldId.equals(view.getCurrentAnnotationFieldId())
+				? Gantt.ANNOTATION_FIELD_HIDDEN : fieldId);
+	}
+
 	public class LabelResourceNamesAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_LABEL_RESOURCE_NAMES)) return;
-			if (!isActiveGanttView())
-				return;
-			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
+			toggleGanttLabel(ACTION_LABEL_RESOURCE_NAMES, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
 		}
 	}
 
 	public class LabelTaskNameAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_LABEL_TASK_NAME)) return;
-			if (!isActiveGanttView())
-				return;
-			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_TASK_NAME);
+			toggleGanttLabel(ACTION_LABEL_TASK_NAME, GanttView.ANNOTATION_FIELD_TASK_NAME);
 		}
 	}
 	

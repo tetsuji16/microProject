@@ -144,10 +144,22 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		assertTrue(differentPixels(resourcePaint, hiddenPaint) > 20, "the assigned resource must paint beside its task");
 		assertTrue(differentPixels(resourcePaint, taskPaint) > 20, "resource and task modes draw different label geometry");
 
+		clickRibbon(app, "RibbonLabelResourceNames");
+		awaitChoice(app, firstView, HIDDEN);
+		assertTrue(differentPixels(resourcePaint, onEdt(() -> paintRegion(chart, region))) > 20,
+			"repeating Resource Names must remove the label");
+		clickRibbon(app, "RibbonLabelResourceNames");
+		awaitChoice(app, firstView, RESOURCE);
 		confirmLabelDialog(app, "RibbonTextStyles", "RibbonLabelResourceNames.text", "RibbonLabelTaskName.text");
 		awaitChoice(app, firstView, TASK);
 		confirmLabelDialog(app, "RibbonLayout", "RibbonLabelTaskName.text", "Gantt.Popup.annotationHidden");
 		awaitChoice(app, firstView, HIDDEN);
+		clickRibbon(app, "RibbonLabelTaskName");
+		awaitChoice(app, firstView, TASK);
+		clickRibbon(app, "RibbonLabelTaskName");
+		awaitChoice(app, firstView, HIDDEN);
+		assertTrue(differentPixels(taskPaint, onEdt(() -> paintRegion(chart, region))) > 20,
+			"repeating Task Name must remove the label");
 		assertEquals(snapshot, onEdt(first::captureDirtyState), "annotation changes must not dirty the model");
 		assertEquals(undo, onEdt(() -> first.getUndoController().getUndoNames(100)), "annotation changes are not Undo edits");
 		assertEquals(start, onEdt(annotated::getStart));
