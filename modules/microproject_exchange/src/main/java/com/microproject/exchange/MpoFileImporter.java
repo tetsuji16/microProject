@@ -129,6 +129,7 @@ public class MpoFileImporter extends FileImporter {
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
+		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
 		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
@@ -615,6 +616,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreAssignmentLevelingSplits(project, entries.get(ASSIGNMENT_LEVELING_SPLITS_ENTRY));
 		if (entries.containsKey(PERT_MANUAL_POSITIONS_ENTRY))
 			MpoSidecarJson.restorePertManualPositions(project, entries.get(PERT_MANUAL_POSITIONS_ENTRY), taskIdentities);
+		MpoGanttBarFormats.restore(project, entries.get(MpoGanttBarFormats.ENTRY), taskIdentities);
 		if (entries.containsKey(GANTT_DRAWINGS_ENTRY))
 			MpoSidecarJson.restoreGanttDrawings(project, entries.get(GANTT_DRAWINGS_ENTRY), taskIdentities);
 
@@ -1256,6 +1258,9 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 			if (pertManualPositions != null) entries.put(PERT_MANUAL_POSITIONS_ENTRY, pertManualPositions);
 			byte[] ganttDrawings = MpoSidecarJson.ganttDrawingsJson(project, taskIdentities);
 			if (ganttDrawings != null) entries.put(GANTT_DRAWINGS_ENTRY, ganttDrawings);
+		var writtenBarFormats = project.getGanttBarFormatOverrides().snapshot();
+		byte[] ganttBarFormats = MpoGanttBarFormats.capture(writtenBarFormats, taskIdentities);
+		if (ganttBarFormats != null) entries.put(MpoGanttBarFormats.ENTRY, ganttBarFormats);
 DurationDefaults durationDefaults = project.getDurationDefaults();
 			ObjectNode durationDefaultsNode = JSON.createObjectNode();
 			durationDefaultsNode.put("version", 1);
@@ -1286,6 +1291,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
+			if (MpoGanttBarFormats.ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
@@ -1299,7 +1305,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
 				MpoEmbeddedProjects.embeddedSourcesFor(project), progress);
 		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata, modelSettings),
-			null, -1L, annotation, MpoCapture.ProjectHeader.of(project, writtenFields, writtenPresets), null);
+			null, -1L, annotation, MpoCapture.ProjectHeader.of(project, writtenFields, writtenPresets, writtenBarFormats), null);
 	}
 
 	/** The journal and the independently acknowledged Gantt annotation are not scheduling edits. */
