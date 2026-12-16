@@ -1,4 +1,4 @@
-name: QA Windows current save fixes
+name: QA Windows Gantt formats ownership and compatibility
 on:
   push:
     branches: ['qa/release-safe-save-checks-2655-2656']
@@ -17,14 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - issue: '2655'
-            revision: '72fbb3b837f3e502e40ebf74efa0c01101c37e7a'
-            filter: '*XlsxExportPreflightTest'
-            locale: 'ja'
-            country: 'JP'
-            timezone: 'Asia/Tokyo'
           - issue: '2656'
-            revision: '01ae176173e14f24d199957d4b63cc41d49a6435'
+            revision: 'c4055c4e29bdca71ce683c99e2f8105a602af5d0'
             filter: '*MpoGanttBarFormatsRoundTripTest'
             locale: 'ja'
             country: 'JP'
