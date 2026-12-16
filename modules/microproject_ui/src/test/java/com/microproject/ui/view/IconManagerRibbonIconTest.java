@@ -570,7 +570,7 @@ class IconManagerRibbonIconTest {
 	@Test
 	void multiColourRibbonIllustrationsKeepTheirPixelsOnADarkRibbon() throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
-		List<String> keys = List.of("ribbon.paste", "ribbon.ccpmSettings", "ribbon.bar");
+		List<String> keys = List.of("ribbon.paste", "ribbon.assignResources", "ribbon.bar");
 		try {
 			installTheme(false);
 			Map<String, BufferedImage> light = new LinkedHashMap<>();
