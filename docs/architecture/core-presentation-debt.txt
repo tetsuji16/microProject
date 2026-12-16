@@ -69,7 +69,6 @@ com/microproject/view/configuration/TexturedShape.java	com.microproject.view.con
 com/microproject/view/configuration/TexturedShape.java	com.microproject.view.configuration.shape.PredefinedStroke
 com/microproject/view/configuration/TexturedShape.java	java.awt.Color
 com/microproject/view/configuration/TexturedShape.java	java.awt.Paint
-com/microproject/view/configuration/TexturedShape.java	java.awt.Shape
 com/microproject/view/configuration/TexturedShape.java	java.awt.Stroke
 com/microproject/view/configuration/TexturedShape.java	java.awt.geom.AffineTransform
 com/microproject/view/configuration/TexturedShape.java	java.awt.geom.GeneralPath

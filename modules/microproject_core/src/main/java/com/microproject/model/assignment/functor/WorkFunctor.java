@@ -55,8 +55,6 @@ public class WorkFunctor extends AssignmentFieldOvertimeFunctor {
 			
 			//When we handle overhead, we need to have another interval generator which keeps overhead in sorted order
 			// The bucket duration should be multiplied by 1 - overhead.  Code also needs to exist in costFunctor.  maybe others too
-			// double overhead = overheadIntervalGenerator.current();
-			// bucketDuration *= (1.0 - overhead);
 			if (assignmentDuration != 0) {
 				bucketDuration /= assignmentDuration; // for unitless
 			}

@@ -134,11 +134,6 @@ public class Portfolio implements Document, NodeModelDataFactory {
     			return null;
     		}
     	});
-//    	job.addExceptionRunnable(new JobRunnable("Local: exception"){
-//    		public Object run() throws Exception{
-//    			return null;
-//    		}
-//    	});
 	   	if (job==null) job=addProjectJob;
 	   	else job.addJob(addProjectJob);
 		SessionFactory.getInstance().getLocalSession().schedule(job);
@@ -465,7 +460,6 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	public void validateObject(Object newlyCreated, NodeModel nodeModel, Object eventSource, Object hierarchyInfo,boolean isNew) {
 	}
 	public void remove(Object toRemove, NodeModel nodeModel,boolean deep,boolean undo,boolean removeDependencies){
-		//removeProject((Project) toRemove);
 	}
 
 	public NodeModel getNodeModel() {
