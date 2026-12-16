@@ -148,6 +148,34 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(target), onEdt(timeline::getSelectedTasks),
 			"refreshing the Timeline after Add to Timeline must keep its selection");
 
+		var history = project.getUndoController();
+		for (boolean previouslyVisible : new boolean[] { true, false }) {
+			String before = onEdt(() -> {
+				target.setDisplayOnTimeline(previouslyVisible);
+				timeline.getSettings().setCallout(target.getUniqueId(), false);
+				timeline.settingsChanged();
+				return timeline.getSettings().saveSettings();
+			});
+			clickCommand(robot, "RibbonTimelineCallout");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> target.isDisplayOnTimeline()
+				&& timeline.getSettings().isCallout(target.getUniqueId())), "selected task was not shown as a callout");
+			onEdt(() -> {
+				var step = history.getUndoNames(100);
+				String applied = timeline.getSettings().saveSettings();
+				timeline.setCallouts(java.util.List.of(target), true);
+				assertEquals(step, history.getUndoNames(100), "a repeated identical setting must not create a history entry");
+				assertEquals(applied, timeline.getSettings().saveSettings(), "a no-op must not alter serialized state");
+				return null;
+			});
+			onEdt(() -> { history.undo(); return null; });
+			assertEquals(previouslyVisible, onEdt(target::isDisplayOnTimeline));
+			assertEquals(before, onEdt(() -> timeline.getSettings().saveSettings()),
+				"Undo must restore the serialized Timeline settings, not only task visibility");
+			onEdt(() -> { history.redo(); return null; });
+			assertTrue(onEdt(() -> target.isDisplayOnTimeline() && timeline.getSettings().isCallout(target.getUniqueId())));
+			onEdt(() -> { history.undo(); return null; });
+		}
+
 		click(robot, screenBounds(viewTab));
 		// The View > Team Planner entry is a gallery; its command route is the Team Planner action.
 		onEdt(() -> { manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TEAM_PLANNER).actionPerformed(new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "TeamPlanner")); return null; });
