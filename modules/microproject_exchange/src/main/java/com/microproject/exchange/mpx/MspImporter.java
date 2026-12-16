@@ -46,9 +46,7 @@ import org.mpxj.ResourceAssignment;
 import org.mpxj.TaskField;
 import org.mpxj.mpp.MPPReader;
 import org.mpxj.mpx.MPXReader;
-import org.mpxj.mspdi.schema.TimephasedDataType;
 import org.mpxj.reader.AbstractProjectReader;
-import org.mpxj.reader.UniversalProjectReader;
 import org.mpxj.planner.PlannerReader;
 import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 
@@ -63,7 +61,6 @@ import com.microproject.exchange.mpx.converter.MpxResourceConverter;
 import com.microproject.exchange.mpx.converter.MpxTaskConverter;
 import com.microproject.exchange.mpx.converter.MpxUtils;
 import com.microproject.exchange.converter.type.DateUTCConverter;
-import com.microproject.exchange.converter.type.PercentNumberRatioDoubleConverter;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.MspdiProjectBoundary;
@@ -1613,8 +1610,6 @@ public class MspImporter {
 	protected void importDependencies(Project project) {
 		MpxDependencyConverter converter=new MpxDependencyConverter();
 		for (org.mpxj.Task mpxTask : mpxProjectFile.getTasks()){
-//			if (mpxTask.getNull() || mpxTask.getID()==null)
-//				continue;
 			if (mpxTask==mpxRootTask)
 				continue;
 			List<Relation> mpxRelations=mpxTask.getPredecessors();

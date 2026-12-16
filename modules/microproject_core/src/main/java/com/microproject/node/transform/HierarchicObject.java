@@ -26,7 +26,5 @@ package com.microproject.node.transform;
 import java.util.List;
 
 public interface HierarchicObject<T> {
-//	public int getLevel();
-//	public boolean isParent();
 	public List<T> getChildren();
 }

@@ -117,15 +117,9 @@ public class HasKeyImpl extends HasUniqueIdImpl implements HasKey{
 	//call init to complete initialization
 	public static HasKeyImpl deserialize(ObjectInputStream s,DataObject hasUniqueId) throws IOException, ClassNotFoundException  {
 		HasKeyImpl hasKey=new HasKeyImpl(hasUniqueId,s.readLong());
-	    //hasKey.setUniqueId(s.readLong());
 	    hasKey.setId(s.readLong());
-//	    hasKey.setNew(false);
 	    return hasKey;
 	}
-
-//	public boolean isNew() {
-//		return CommonDataObject.isLocal(getUniqueId());
-//	}
 
 	//because it implements DataObject, should implement a different interface
 	private transient boolean dirty;
