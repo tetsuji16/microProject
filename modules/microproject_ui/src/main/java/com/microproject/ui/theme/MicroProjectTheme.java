@@ -150,7 +150,7 @@ public final class MicroProjectTheme {
 		UIManager.put("MicroProject.ribbonIconDisabledColor", color(dark, 0xA19F9D, 0x858B93));
 		UIManager.put("MicroProject.ribbonCommandHoverBackground", color(dark, 0xE6F4F2, 0x263D3D));
 		UIManager.put("MicroProject.ribbonCommandPressedBackground", color(dark, 0xC5E5E1, 0x335453));
-		UIManager.put("MicroProject.ribbonCommandSelectedBackground", color(dark, 0xD7EEEA, 0x2D4847));
+		UIManager.put("MicroProject.ribbonCommandSelectedBackground", color(dark, 0xD4F4EF, 0x29534F));
 		UIManager.put("MicroProject.ribbonTabPressedBackground", color(dark, 0xDBEFEC, 0x335453));
 		UIManager.put("MicroProject.chromeButtonPressedBackground", color(dark, 0xE2E5E9, 0x3F444B));
 		UIManager.put("MicroProject.chromeButtonActiveBackground", color(dark, 0xE6F4F2, 0x263D3D));

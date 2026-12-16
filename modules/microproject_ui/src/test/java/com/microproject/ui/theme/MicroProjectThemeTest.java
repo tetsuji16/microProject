@@ -83,7 +83,7 @@ class MicroProjectThemeTest {
 
 		assertEquals(new Color(0xF2F2F2), tokens.spreadsheetHeaderBackground());
 		assertEquals(new Color(0xE6F4F2), tokens.spreadsheetHeaderSelectedBackground());
-		assertEquals(new Color(0xD7EEEA), tokens.spreadsheetRangeSelectionBackground());
+		assertEquals(new Color(0xD4F4EF), tokens.spreadsheetRangeSelectionBackground());
 		assertEquals(new Color(0x005A57), tokens.spreadsheetActiveCellBorder());
 		assertEquals(new Color(0xD9D9D9), tokens.spreadsheetGridColor());
 	}

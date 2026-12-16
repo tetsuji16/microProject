@@ -66,7 +66,7 @@ class FlatLafSupportTest {
 		if (!dark) titleBar = MicroProjectThemeTokens.light().ribbonChromeBackground();
 		assertEquals(titleBar, UIManager.getColor("TitlePane.background"));
 		assertEquals(titleBar, UIManager.getColor("TitlePane.inactiveBackground"));
-		assertEquals(new java.awt.Color(dark ? 0x72D5C8 : 0x005A57), UIManager.getColor("MicroProject.ribbonAccentColor"));
+		assertEquals(new java.awt.Color(dark ? 0x75DED0 : 0x005A57), UIManager.getColor("MicroProject.ribbonAccentColor"));
 		assertEquals(FlatUiTheme.ribbonChromeBackground(), UIManager.getColor("MenuBar.background"));
 		assertEquals(FlatUiTheme.ribbonChromeBackground(), UIManager.getColor("Menu.background"));
 		if (Environment.isWindows() && FlatLaf.supportsNativeWindowDecorations()) {
