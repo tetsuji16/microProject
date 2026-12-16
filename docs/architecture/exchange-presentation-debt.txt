@@ -1,0 +1,9 @@
+# Exact existing exchange references to Swing/AWT (#1875).
+# exchange is a format adapter and must not gain new Swing/AWT references.
+# A new entry needs a reason line; an entry whose code has moved out must be removed
+# (verifyArchitectureBoundaries).
+
+# reason: EDT dispatch. runOnEdt applies merged MPO operations to the live model on the Swing event thread, and acquireExportGuard waits in a SecondaryLoop so an EDT save does not freeze the UI. To be replaced by a dispatcher supplied by the caller (#2569).
+com/microproject/exchange/MpoFileImporter.java	java.awt.SecondaryLoop
+com/microproject/exchange/MpoFileImporter.java	java.awt.Toolkit.getDefaultToolkit
+com/microproject/exchange/MpoFileImporter.java	javax.swing.SwingUtilities
