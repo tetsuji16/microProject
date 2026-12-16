@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.microproject.datatype.Duration;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.task.NormalTask;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.model.task.Project;

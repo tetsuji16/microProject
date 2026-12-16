@@ -50,7 +50,6 @@ public class ImportedCalendarService {
 		if (cal.isBaseCalendar()) {
 			if (calendarService.findBaseCalendar(cal.getName(),true) != null)
 				return;
-// cal.setName(cal.getName() + PLACE_HOLDER_NAME);
 		}
 		calendarService.add(cal);
 	}

@@ -1096,16 +1096,36 @@ class CollaborationSessionSameUserLifecycleTest {
 		}
 	}
 
-	@Test
-	void stopDefersLockReleaseAndRetirementUntilActiveRefreshLeaseCloses() throws Exception {
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void stopDefersLockReleaseAndRetirementUntilActiveRefreshLeaseCloses(boolean denyFirstUnregisterMove) throws Exception {
 		Path projectFile = Files.createFile(tempDir.resolve("external-refresh-stop-deferred.mpo"));
 		Project project = project();
 		NormalTask task = project.createScriptedTask();
 		NormalTask rejectedAfterStop = project.createScriptedTask();
 		long taskId = task.getUniqueId();
 		Path sidecar = CollaborationMetadataStore.buildSidecarFile(projectFile.toFile()).toPath();
-		CollaborationMetadataStore store = new CollaborationMetadataStore(projectFile.toFile());
-		CollaborationSession session = new CollaborationSession(project, projectFile.toString(), "alice");
+		AtomicBoolean denied = new AtomicBoolean();
+		AtomicBoolean closing = new AtomicBoolean();
+		CollaborationMetadataStore store = new CollaborationMetadataStore(projectFile.toFile()) {
+			@Override public void beginClosing() {
+				super.beginClosing();
+				closing.set(true);
+			}
+
+			@Override void moveMetadataFile(Path temporary, Path target) throws java.io.IOException {
+				// The write releasing the task lock still contains Alice's session.
+				// Deny the later move which unregisters the sole client.
+				if (denyFirstUnregisterMove && closing.get() && !denied.get()
+						&& !Files.readString(temporary).contains("__microproject_session_v1__")
+						&& denied.compareAndSet(false, true)) {
+					throw new java.nio.file.AccessDeniedException(temporary.toString(), target.toString(),
+						"injected sharing conflict at unregister");
+				}
+				super.moveMetadataFile(temporary, target);
+			}
+		};
+		CollaborationSession session = new CollaborationSession(project, projectFile.toString(), "alice", store);
 		CollaborationSession.ExternalProjectRefreshLease refresh = null;
 		try {
 			session.start();
@@ -1122,6 +1142,7 @@ class CollaborationSessionSameUserLifecycleTest {
 			refresh = null;
 			awaitFileAbsent(sidecar, 5, TimeUnit.SECONDS);
 			assertFalse(Files.exists(sidecar), "closing the refresh lease completes deferred stop and cleanup");
+			assertEquals(denyFirstUnregisterMove, denied.get());
 		} finally {
 			if (refresh != null) refresh.close();
 			session.stop();

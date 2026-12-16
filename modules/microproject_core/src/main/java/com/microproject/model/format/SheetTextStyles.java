@@ -7,7 +7,6 @@ package com.microproject.model.format;
 
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import com.microproject.document.Document;

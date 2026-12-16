@@ -97,14 +97,12 @@ public class HasCommonKeyImpl extends HasUniqueIdImpl implements HasKey{
 
 	public void serialize(ObjectOutputStream s) throws IOException {
 	    s.writeLong(getUniqueId());
-	    //s.writeLong(getId());
 	}
 
 	//call init to complete initialization
 	public static HasCommonKeyImpl deserialize(ObjectInputStream s,DataObject hasUniqueId) throws IOException, ClassNotFoundException  {
 		long uniqueId=s.readLong();
 		HasCommonKeyImpl hasKey=new HasCommonKeyImpl(hasUniqueId,uniqueId);
-	    //hasKey.setUniqueId(uniqueId);
 	    return hasKey;
 	}
 

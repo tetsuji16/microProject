@@ -50,7 +50,6 @@ import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.undo.UndoableEdit;
 
-
 import com.microproject.ui.dialog.BaselineDialog;
 import com.microproject.ui.dialog.DelegateTaskDialog;
 import com.microproject.ui.dialog.DependencyDialog;
@@ -64,7 +63,6 @@ import com.microproject.ui.dialog.CustomFieldsDialogBox;
 import com.microproject.ui.dialog.CustomReportDialogBox;
 import com.microproject.ui.report.ReportView;
 import com.microproject.ui.dialog.MoveProjectDialog;
-import com.microproject.ui.dialog.StatusDateDialog;
 import com.microproject.ui.dialog.TaskInspectorPanel;
 import com.microproject.ui.dialog.UpdateProjectDialogBox;
 import com.microproject.ui.dialog.UpdateTaskDialog;
@@ -129,8 +127,6 @@ import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.schedule.ScheduleEventListener;
-import com.microproject.model.resource.TeamPlannerService;
-import com.microproject.model.task.TaskMoveService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.BaselineRollupOptions;
 import com.microproject.model.task.ProjectEvent;
@@ -209,8 +205,9 @@ public class DocumentFrame extends NamedFrame implements
 	private java.awt.event.AWTEventListener bottomPaneListener;
 	private CalendarViewDialogBox calendarViewDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
-	private RibbonCommandResult lastTaskCommandResult;
-	private final ResourceLevelingCommands resourceLeveling = new ResourceLevelingCommands(this);
+	RibbonCommandResult lastTaskCommandResult;
+	final ResourceLevelingCommands resourceLeveling = new ResourceLevelingCommands(this);
+	private final TaskCommandRouter taskCommands = new TaskCommandRouter(this);
 
 	/** Returns the semantic outcome most recently published by the task route. */
 	public RibbonCommandResult getLastTaskCommandResult() {
@@ -262,7 +259,6 @@ public class DocumentFrame extends NamedFrame implements
 		return resourceNodeModelCache;
 	}
 
-
 	public ReferenceNodeModelCache getReferenceCache(boolean task) {
 		ReferenceNodeModelCache cache = (task) ? getTaskNodeModelCache()
 				: getResourceNodeModelCache();
@@ -273,8 +269,6 @@ public class DocumentFrame extends NamedFrame implements
 		return NodeModelCacheFactory.getInstance().createFilteredCache(
 				getReferenceCache(task), viewName,null);
 	}
-
-
 
 	public DocumentFrame(GraphicManager parentFrame, final Project project,String id) {
 		super(id, IconManager.getHalfSizedIcon("view.gantt"));
@@ -332,7 +326,6 @@ public class DocumentFrame extends NamedFrame implements
 
 //		toolBarListener = new ToolBarListener();
 //		registerToolBarActions();
-
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
@@ -443,7 +436,6 @@ public class DocumentFrame extends NamedFrame implements
 		return true;
 	}
 
-
 	void doChangeWorkingTimeDialog(boolean restrict) {
 		finishAnyOperations();
 		Object rowObject = getSelectedImpl();
@@ -459,12 +451,10 @@ public class DocumentFrame extends NamedFrame implements
 			wc = (WorkingCalendar) getProject().getWorkCalendar();
 		CalendarService service = CalendarService.getInstance();
 
-
 		ChangeWorkingTimeDialogBox dlg = ChangeWorkingTimeDialogBox
 				.getInstance(getGraphicManager().getFrame(), project,wc, documentCalendars,restrict,this.getUndoController());
 		dlg.doModal();
 	}
-
 
 	/** The window containing this document, not whichever document subsequently gains focus. */
 	Frame dialogOwner() {
@@ -488,7 +478,6 @@ public class DocumentFrame extends NamedFrame implements
 		getGraphicManager().setButtonState(getSelectedImpl(), project);
 	}
 
-
 	void doDelegateTasksDialog() {
 		finishAnyOperations();
 		activateTopView(getTeamPlannerView(), ACTION_DELEGATE_TASKS);
@@ -508,7 +497,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	}
 
-	private RibbonCommandResult doUpdateProjectDialog(String commandId) {
+	RibbonCommandResult doUpdateProjectDialog(String commandId) {
 		finishAnyOperations();
 		boolean hasSelectedTasks = hasAtLeastOneTaskSelected();
 		UpdateProjectDialogBox.Form form = new UpdateProjectDialogBox.Form();
@@ -610,268 +599,11 @@ public class DocumentFrame extends NamedFrame implements
 	 * integrations; a subclass which overrides one of them is treated as a
 	 * dispatched legacy adapter when it does not publish a semantic result.
 	 */
-	public RibbonCommandResult routeTaskCommand(CommandId command) {
-		java.util.Objects.requireNonNull(command, "command");
-		lastTaskCommandResult = null;
-		switch (command) {
-		case INSERT -> lastTaskCommandResult = insertTaskRows(command);
-		case INSERT_MILESTONE -> lastTaskCommandResult = insertTaskKind(command, false);
-		case INSERT_SUMMARY -> lastTaskCommandResult = insertTaskKind(command, true);
-		case DELETE -> lastTaskCommandResult = executeTaskTableMutation(command, this::doDelete, true);
-		case CUT -> lastTaskCommandResult = executeSpreadsheetClipboardCommand(command, this::doCut);
-		case COPY -> lastTaskCommandResult = executeSpreadsheetClipboardCommand(command, this::doCopy);
-		case PASTE -> lastTaskCommandResult = executeTaskTableMutation(command, this::doPaste, true);
-		case PASTE_INSERT -> lastTaskCommandResult = executeTaskTableMutation(command, this::doPasteInsert, true);
-		case LINK -> doLinkTasks();
-		case UNLINK -> doUnlinkTasks();
-		case INDENT -> doIndent();
-		case OUTDENT -> doOutdent();
-		case EXPAND -> lastTaskCommandResult = executeTaskTableMutation(command, this::doExpand, true,
-			resolveTaskSelection(false, false));
-		case COLLAPSE -> lastTaskCommandResult = executeTaskTableMutation(command, this::doCollapse, true,
-			resolveTaskSelection(false, false));
-		case HIDE_SELECTED -> lastTaskCommandResult = applyTaskVisibility(command, true);
-		case SHOW_ALL -> lastTaskCommandResult = applyTaskVisibility(command, false);
-		case TASK_MODE_MANUAL -> lastTaskCommandResult = applyTaskMode(command, com.microproject.model.task.TaskModeService.Mode.MANUAL);
-		case TASK_MODE_AUTOMATIC -> lastTaskCommandResult = applyTaskMode(command, com.microproject.model.task.TaskModeService.Mode.AUTOMATIC);
-		case INACTIVATE_TASK -> lastTaskCommandResult = applyInactivateTask(command);
-		case RESPECT_LINKS -> lastTaskCommandResult = applyRespectLinks(command);
-		case TASK_MOVE_FORWARD_DAY -> lastTaskCommandResult = applyTaskMove(command, TaskMoveService.DAY);
-		case TASK_MOVE_FORWARD_WEEK -> lastTaskCommandResult = applyTaskMove(command, TaskMoveService.WEEK);
-		case TASK_MOVE_FORWARD_FOUR_WEEKS -> lastTaskCommandResult = applyTaskMove(command, TaskMoveService.FOUR_WEEKS);
-		case TASK_MOVE_BACK_DAY -> lastTaskCommandResult = applyTaskMove(command, -TaskMoveService.DAY);
-		case TASK_MOVE_BACK_WEEK -> lastTaskCommandResult = applyTaskMove(command, -TaskMoveService.WEEK);
-		case TASK_MOVE_BACK_FOUR_WEEKS -> lastTaskCommandResult = applyTaskMove(command, -TaskMoveService.FOUR_WEEKS);
-		case TASK_MOVE_FORWARD_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, 1);
-		case TASK_MOVE_BACK_CUSTOM -> lastTaskCommandResult = applyCustomTaskMove(command, -1);
-		case TASK_ADD_TO_TIMELINE -> lastTaskCommandResult = applyAddToTimeline(command);
-		case RESOURCE_LEVEL_ALL -> lastTaskCommandResult = resourceLeveling.applyResourceLevelAll(command);
-		case RESOURCE_LEVEL_RESOURCE -> lastTaskCommandResult = resourceLeveling.applyResourceLevelResources(command);
-		case RESOURCE_LEVEL_SELECTION -> lastTaskCommandResult = resourceLeveling.applyResourceLevelSelection(command);
-		case RESOURCE_CLEAR_LEVEL_ALL -> lastTaskCommandResult = resourceLeveling.clearResourceLeveling(command, false);
-		case RESOURCE_CLEAR_LEVEL_SELECTION -> lastTaskCommandResult = resourceLeveling.clearResourceLeveling(command, true);
-		case NEXT_OVERALLOCATION -> lastTaskCommandResult = selectNextOverallocatedTask(command);
-		case STATUS_DATE -> lastTaskCommandResult = applyStatusDate(command);
-		case MARK_ON_TRACK -> lastTaskCommandResult = applyMarkOnTrack(command);
-		case PERCENT_COMPLETE_0 -> lastTaskCommandResult = applyPercentComplete(command, 0D);
-		case PERCENT_COMPLETE_25 -> lastTaskCommandResult = applyPercentComplete(command, 0.25D);
-		case PERCENT_COMPLETE_50 -> lastTaskCommandResult = applyPercentComplete(command, 0.5D);
-		case PERCENT_COMPLETE_75 -> lastTaskCommandResult = applyPercentComplete(command, 0.75D);
-		case PERCENT_COMPLETE_100 -> lastTaskCommandResult = applyPercentComplete(command, 1D);
-		case UPDATE_PROJECT -> lastTaskCommandResult = openUpdateProject(command);
-		}
-		if (lastTaskCommandResult == null)
-			lastTaskCommandResult = RibbonCommandResult.dispatched(command.actionId());
-		lastTaskCommandResult = lastTaskCommandResult.withActiveView(getTopViewId());
-		syncTaskStateToggles();
-		return lastTaskCommandResult;
-	}
-
 	/** Single reason for every collaboration-lock rejection of a task command. */
-	private static final String LOCK_DENIED_REASON = "collaboration-lock-denied";
+	static final String LOCK_DENIED_REASON = "collaboration-lock-denied";
 
-	private RibbonCommandResult applyTaskVisibility(CommandId command, boolean hide) {
-		List<Long> selectedTaskIds = getSelectedTaskIds();
-		if (project == null)
-			return RibbonCommandResult.rejected(command.actionId(), "no-active-document")
-				.withSelectedTaskIds(selectedTaskIds).withActiveView(getTopViewId());
-		if (project.isReadOnly())
-			return RibbonCommandResult.rejected(command.actionId(), "document-read-only")
-				.withSelectedTaskIds(selectedTaskIds).withActiveView(getTopViewId());
-
-		List<Node> selectedNodes = hide ? getSelectedVisibilityTaskNodes() : List.of();
-		List<Task> affectedTasks = hide
-			? TaskVisibilityService.tasksToHide(selectedNodes)
-			: TaskVisibilityService.tasksToShow(project);
-		List<Long> affectedTaskIds = affectedTasks.stream().map(Task::getUniqueId)
-			.filter(id -> id != null).toList();
-		if (hide && affectedTasks.isEmpty())
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"no-selection", selectedTaskIds, List.of(), getTopViewId());
-		if (!CollaborationHelper.tryLockNodes(project, affectedTasks, this, hide ? "hide" : "show"))
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				LOCK_DENIED_REASON, selectedTaskIds, List.of(), getTopViewId());
-
-		int changed = hide
-			? TaskVisibilityService.hideTasks(project, affectedTasks, getUndoController())
-			: TaskVisibilityService.showTasks(project, affectedTasks, getUndoController());
-		getGraphicManager().setButtonState(getSelectedImpl(), project);
-		GraphicManager.traceUi((hide ? "hide-selected" : "show-all")
-			+ " result changedTasks=" + changed);
-		return new RibbonCommandResult(command.actionId(),
-			changed > 0 ? RibbonCommandResult.Status.CHANGED : RibbonCommandResult.Status.NO_CHANGE,
-			"", selectedTaskIds, affectedTaskIds, getTopViewId());
-	}
-
-	private RibbonCommandResult insertTaskRows(CommandId command) {
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (sheet == null)
-			return executeLegacyWithoutTable(command, () -> addNodeForImpl(null));
-		if (project == null || project.isReadOnly())
-			return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
-		if (sheet.isHeaderColumnSelectionActive())
-			return RibbonCommandResult.rejected(command.actionId(), "task-row-selection-required");
-		int[] selectedRows = sheet.getSelectedRows();
-		List<Node> selected = new ArrayList<>(sheet.getSelectedNodes());
-		// When no rows are selected, or all selected rows are void (blank), use the
-		// insertOneTaskRowAtCurrentRowOrBlank path which can fill an existing blank row
-		// or append to the end of the sheet.
-		boolean allVoid = !selected.isEmpty() && selected.stream().allMatch(Node::isVoid);
-		if (selectedRows.length == 0 || allVoid) {
-			if (allVoid) {
-				// Treat all-void selection as no selection for insertion purposes.
-				selected.clear();
-			}
-			var editSupport = project.getUndoController() == null ? null : project.getUndoController().getEditSupport();
-			if (editSupport != null)
-				editSupport.beginUpdate();
-			Node inserted;
-			try {
-				inserted = sheet.insertOneTaskRowAtCurrentRowOrBlank();
-				if (inserted == null)
-					return RibbonCommandResult.rejected(command.actionId(), "insertion-not-allowed");
-				// Insert creates a placeholder row; committing the name through the cell-edit
-				// route is what turns it into a real task, as when a user types into the row.
-				if (inserted.isVoid() && !sheet.commitTaskNameAtRow(inserted, UsabilityStrings.text("insert.task.name")))
-					throw new IllegalStateException("inserted row could not be turned into a task");
-			} catch (RuntimeException failure) {
-				return RibbonCommandResult.failed(command.actionId(), failure);
-			} finally {
-				if (editSupport != null)
-					editSupport.endUpdate();
-			}
-			sheet.restoreTaskRowSelection(List.of(inserted));
-			refreshUndoButtonsSafely();
-			Long newId = ((Task) inserted.getImpl()).getUniqueId();
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.CHANGED, "", List.of(), List.of(newId), getTopViewId());
-		}
-		String siblingRejection = selected.size() != selectedRows.length
-			? "invalid-task-row-selection" : siblingTaskRowsRejection(selected, false);
-		if (siblingRejection != null)
-			return RibbonCommandResult.rejected(command.actionId(), siblingRejection);
-		List<Node> inserted = sheet.insertTaskRowsAfter(selected.get(selected.size() - 1), selected.size());
-		if (inserted.size() != selected.size())
-			return RibbonCommandResult.rejected(command.actionId(), "insertion-not-allowed");
-		sheet.restoreTaskRowSelection(inserted);
-		refreshUndoButtonsSafely();
-		return RibbonCommandResult.changed(command.actionId(), taskIds(selected)).withActiveView("task");
-	}
-
-	/** Reject reason for a non-empty row selection that is not editable sibling tasks, else null. */
-	private static String siblingTaskRowsRejection(List<Node> selected, boolean rejectReadOnly) {
-		if (selected.stream().anyMatch(node -> !(node.getImpl() instanceof Task task)
-				|| (rejectReadOnly && task.isReadOnly())))
-			return "invalid-task-row-selection";
-		Node parent = (Node) selected.get(0).getParent();
-		if (parent == null || selected.stream().anyMatch(node -> node.getParent() != parent))
-			return "selection-spans-task-groups";
-		return null;
-	}
-
-	/**
-	 * Task &gt; Insert &gt; Milestone / Summary Task. Milestone inserts one zero-duration
-	 * task directly above the selected row; Summary inserts a task above the selected
-	 * contiguous sibling rows and indents those rows under it. Both use the canonical
-	 * Insert row path and the canonical Indent path, grouped as one Undo edit.
-	 */
-	private RibbonCommandResult insertTaskKind(CommandId command, boolean summary) {
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (sheet == null || project == null)
-			return RibbonCommandResult.rejected(command.actionId(), "no-task-view");
-		if (project.isReadOnly())
-			return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
-		finishAnyOperations();
-		if (sheet.isHeaderColumnSelectionActive())
-			return RibbonCommandResult.rejected(command.actionId(), "task-row-selection-required");
-		List<Node> selected = new ArrayList<>(sheet.getSelectedNodes());
-		// A milestone on blank rows fills the current blank row instead of being rejected.
-		if (!summary && !selected.isEmpty() && selected.stream().allMatch(Node::isVoid))
-			selected.clear();
-		if (summary && selected.isEmpty())
-			return RibbonCommandResult.rejected(command.actionId(), "no-selection");
-		if (!selected.isEmpty()) {
-			String siblingRejection = siblingTaskRowsRejection(selected, true);
-			if (siblingRejection != null)
-				return RibbonCommandResult.rejected(command.actionId(), siblingRejection);
-			if (summary) {
-				int[] rows = sheet.nodesToRows(selected);
-				if (rows.length != selected.size())
-					return RibbonCommandResult.rejected(command.actionId(), "selection-not-visible");
-				int[] sorted = rows.clone();
-				java.util.Arrays.sort(sorted);
-				for (int i = 1; i < sorted.length; i++)
-					if (sorted[i] != sorted[i - 1] + 1)
-						return RibbonCommandResult.rejected(command.actionId(), "selection-not-contiguous");
-			}
-		}
-		List<Long> selectedIds = taskIds(selected);
-		if (!selected.isEmpty() && !CollaborationHelper.tryLockNodes(project, selected, this,
-				summary ? "insert summary" : "insert milestone"))
-			return rejectedWithSelection(command, LOCK_DENIED_REASON, selectedIds);
-		var editSupport = project.getUndoController() == null ? null : project.getUndoController().getEditSupport();
-		if (editSupport != null)
-			editSupport.beginUpdate();
-		Node inserted;
-		try {
-			if (selected.isEmpty()) {
-				inserted = sheet.insertOneTaskRowAtCurrentRowOrBlank();
-				if (inserted == null)
-					return RibbonCommandResult.rejected(command.actionId(), "insertion-not-allowed");
-			} else {
-				inserted = sheet.insertTaskRowBefore(selected.get(0));
-				if (inserted == null)
-					return RibbonCommandResult.rejected(command.actionId(), "insertion-not-allowed")
-						.withSelectedTaskIds(selectedIds);
-			}
-			// Insert creates a placeholder row; committing the name through the cell-edit
-			// route is what turns it into a real task, as when a user types into the row.
-			if (inserted.isVoid() && !sheet.commitTaskNameAtRow(inserted, com.microproject.ui.dialog.UsabilityStrings.text(
-					summary ? "insert.summary.name" : "insert.milestone.name")))
-				throw new IllegalStateException("inserted row could not be turned into a task");
-			if (summary) {
-				sheet.restoreTaskRowSelection(selected);
-				int[] rows = sheet.nodesToRows(selected);
-				if (rows.length != selected.size())
-					throw new IllegalStateException("selection lost after insertion");
-				sheet.executeAction(MenuActionConstants.ACTION_INDENT, rows);
-			} else {
-				((Task) inserted.getImpl()).setDuration(0L);
-			}
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure).withSelectedTaskIds(selectedIds);
-		} finally {
-			if (editSupport != null)
-				editSupport.endUpdate();
-		}
-		sheet.restoreTaskRowSelection(List.of(inserted));
-		refreshUndoButtonsSafely();
-		Long newId = ((Task) inserted.getImpl()).getUniqueId();
-		return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.CHANGED, "", selectedIds,
-			List.of(newId), getTopViewId());
-	}
-
-	/**
-	 * One typed boundary for commands that mutate persisted state of the selected tasks.
-	 * Canonical rejection order: no-active-document, document-read-only, the selection
-	 * resolver's reason (no-selection, task-read-only, task-row-selection-required,
-	 * no-task-selection), then collaboration-lock-denied. Every rejection carries the
-	 * selected task ids and the active view.
-	 *
-	 * <p>Lock rationale (decided per command): Percent, Task Mode, Inactivate, Respect
-	 * Links and Mark on Track mutate persisted task fields, so they lock their target
-	 * tasks exactly like field edits in TaskCommandGateway ({@code lockLabel} non-null).
-	 * Link/Unlink lock inside TaskCommandGateway and must not lock again here; Level and
-	 * Clear Leveling lock the plan's affected tasks after preview because the mutated set
-	 * differs from the selection. Pass {@code null} to skip locking.
-	 */
-	private EditableTaskTargets resolveEditableTaskTargets(CommandId command, String lockLabel) {
-		ActiveTaskSelectionResolver.Selection selection = resolveTaskSelection(true, true);
-		List<Task> tasks = taskImpls(selection.nodes());
-		RibbonCommandResult rejection = editableTaskRejection(command, selection, 1);
-		if (rejection == null && lockLabel != null
-				&& !CollaborationHelper.tryLockNodes(project, tasks, this, lockLabel))
-			rejection = rejectedWithSelection(command, LOCK_DENIED_REASON, selection.stableTaskIds());
-		return new EditableTaskTargets(selection.nodes(), tasks, selection.stableTaskIds(), rejection);
+	public RibbonCommandResult routeTaskCommand(CommandId command) {
+		return taskCommands.route(command);
 	}
 
 	/**
@@ -895,68 +627,13 @@ public class DocumentFrame extends NamedFrame implements
 				.anyMatch(node -> node instanceof ProjectSummaryRow);
 	}
 
-	private RibbonCommandResult rejectedWithSelection(CommandId command, String reason, List<Long> selectedIds) {
+	RibbonCommandResult rejectedWithSelection(CommandId command, String reason, List<Long> selectedIds) {
 		return RibbonCommandResult.rejected(command.actionId(), reason)
 			.withSelectedTaskIds(selectedIds).withActiveView(getTopViewId());
 	}
 
-	private static List<Task> taskImpls(List<Node> nodes) {
+	static List<Task> taskImpls(List<Node> nodes) {
 		return nodes.stream().map(Node::getImpl).filter(Task.class::isInstance).map(Task.class::cast).toList();
-	}
-
-	/** Targets for a command enabled on the Timeline selection: the Timeline's selected tasks, not the sheet rows. */
-	private EditableTaskTargets resolveTimelineTaskTargets(CommandId command, String lockLabel) {
-		List<Task> tasks = taskTextFormat.selectedFormattableTasks();
-		List<Long> ids = tasks.stream().map(Task::getUniqueId).toList();
-		RibbonCommandResult rejection = null;
-		if (project == null) rejection = rejectedWithSelection(command, "no-active-document", ids);
-		else if (project.isReadOnly()) rejection = rejectedWithSelection(command, "document-read-only", ids);
-		else if (tasks.isEmpty()) rejection = rejectedWithSelection(command, "selection-too-small", ids);
-		else if (!CollaborationHelper.tryLockNodes(project, tasks, this, lockLabel))
-			rejection = rejectedWithSelection(command, LOCK_DENIED_REASON, ids);
-		return new EditableTaskTargets(List.of(), tasks, ids, rejection);
-	}
-
-	/**
-	 * Targets of the commands whose enablement follows the Timeline selection (Move, Add to Timeline):
-	 * the Timeline's selected tasks while the Timeline is the top view, otherwise the table selection.
-	 */
-	private EditableTaskTargets resolveViewTaskTargets(CommandId command, String lockLabel) {
-		return ACTION_TIMELINE.equals(getTopViewId())
-			? resolveTimelineTaskTargets(command, lockLabel)
-			: resolveEditableTaskTargets(command, lockLabel);
-	}
-
-	private void restoreTaskRows(List<Node> nodes) {
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (sheet != null) sheet.restoreTaskRowSelection(nodes);
-	}
-
-	private record EditableTaskTargets(List<Node> nodes, List<Task> tasks, List<Long> selectedIds,
-			RibbonCommandResult rejection) {
-	}
-
-	/** Task &gt; Schedule 0/25/50/75/100% Complete on the selected editable tasks. */
-	private RibbonCommandResult applyPercentComplete(CommandId command, double fraction) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, null);
-		if (targets.rejection() != null) return targets.rejection();
-		if (!com.microproject.model.task.TaskProgressService.canApplyFixedPercent(project, targets.tasks(), fraction))
-			return fixedPercentUnavailable(command, targets);
-		List<Task> changes = com.microproject.model.task.TaskProgressService.fixedPercentChanges(targets.tasks(), fraction);
-		if (!changes.isEmpty() && !CollaborationHelper.tryLockNodes(project, changes, this, "set percent complete"))
-			return rejectedWithSelection(command, LOCK_DENIED_REASON, targets.selectedIds());
-		var result = new com.microproject.model.task.TaskProgressService().setPercentComplete(project, targets.tasks(), fraction);
-		if (result.unsupportedSelection()) return fixedPercentUnavailable(command, targets);
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-		restoreTaskRows(targets.nodes());
-		return new RibbonCommandResult(command.actionId(), result.changedCount() > 0
-			? RibbonCommandResult.Status.CHANGED : RibbonCommandResult.Status.NO_CHANGE,
-			"", targets.selectedIds(), result.affectedTaskIds(), "task");
-	}
-
-	private RibbonCommandResult fixedPercentUnavailable(CommandId command, EditableTaskTargets targets) {
-		if (statusBar != null) showStatusMessage(UsabilityStrings.text("progress.fixedPercentUnavailable"));
-		return rejectedWithSelection(command, "protected-or-unsupported-progress", targets.selectedIds());
 	}
 
 	/**
@@ -975,154 +652,6 @@ public class DocumentFrame extends NamedFrame implements
 		menuManager.setActionSelected(ACTION_INACTIVATE_TASK, any && selected.stream().allMatch(Task::isInactiveTask));
 	}
 
-	private RibbonCommandResult applyTaskMode(CommandId command, com.microproject.model.task.TaskModeService.Mode mode) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "change task mode");
-		if (targets.rejection() != null) return targets.rejection();
-		var result = new com.microproject.model.task.TaskModeService().apply(targets.tasks(), mode);
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-		restoreTaskRows(targets.nodes());
-		return taskSelectionOutcome(command, result.change().hasChanged()
-			? RibbonCommandResult.Status.CHANGED : RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-	}
-
-	private RibbonCommandResult taskSelectionOutcome(CommandId command, RibbonCommandResult.Status status,
-			List<Long> selectedTaskIds) {
-		return new RibbonCommandResult(command.actionId(), status, "", selectedTaskIds, selectedTaskIds, getTopViewId());
-	}
-
-	/** Task &gt; Move: shifts the selected tasks by working days (manual dates, or a Start No Earlier Than constraint). */
-	private RibbonCommandResult applyTaskMove(CommandId command, int workingDays) {
-		EditableTaskTargets targets = resolveViewTaskTargets(command, "move task");
-		if (targets.rejection() != null) return targets.rejection();
-		try {
-			var result = new TaskMoveService().moveByWorkingDays(project, targets.tasks(), workingDays);
-			if (!result.change().hasChanged())
-				return taskSelectionOutcome(command, RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-			SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-			restoreTaskRows(targets.nodes());
-			return taskSelectionOutcome(command, RibbonCommandResult.Status.CHANGED, targets.selectedIds());
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure).withSelectedTaskIds(targets.selectedIds());
-		}
-	}
-
-	private RibbonCommandResult applyCustomTaskMove(CommandId command, int direction) {
-		if (project == null || project.isReadOnly())
-			return RibbonCommandResult.rejected(command.actionId(), project == null ? "no-active-document" : "document-read-only");
-		Object answer = javax.swing.JOptionPane.showInputDialog(this, Messages.getString("TaskMove.customPrompt"),
-			Messages.getString("TaskMove.customTitle"), javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, "1");
-		if (answer == null)
-			return RibbonCommandResult.noChange(command.actionId(), getSelectedTaskIds()).withActiveView("task");
-		int days;
-		try {
-			days = Integer.parseInt(answer.toString().trim());
-		} catch (NumberFormatException invalid) {
-			return RibbonCommandResult.rejected(command.actionId(), "invalid-number");
-		}
-		if (days <= 0 || days > 36500)
-			return RibbonCommandResult.rejected(command.actionId(), "invalid-number");
-		return applyTaskMove(command, days * direction);
-	}
-
-	/** Task &gt; Properties &gt; Add to Timeline: puts the selected tasks on, or when all already are, takes them off the timeline. */
-	private RibbonCommandResult applyAddToTimeline(CommandId command) {
-		EditableTaskTargets targets = resolveViewTaskTargets(command, "add to timeline");
-		if (targets.rejection() != null) return targets.rejection();
-		boolean value = !targets.tasks().stream().allMatch(Task::isDisplayOnTimeline);
-		List<Task> changed = targets.tasks().stream().filter(task -> task.isDisplayOnTimeline() != value).toList();
-		if (changed.isEmpty())
-			return taskSelectionOutcome(command, RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-		com.microproject.model.task.ReversibleModelChange change = com.microproject.model.task.ReversibleModelChange.changed(
-			() -> { changed.forEach(task -> task.setDisplayOnTimeline(!value)); refreshEmbeddedTimeline(); },
-			() -> { changed.forEach(task -> task.setDisplayOnTimeline(value)); refreshEmbeddedTimeline(); });
-		changed.forEach(task -> task.setDisplayOnTimeline(value));
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change);
-		refreshEmbeddedTimeline();
-		restoreTaskRows(targets.nodes());
-		return taskSelectionOutcome(command, RibbonCommandResult.Status.CHANGED, targets.selectedIds());
-	}
-
-	/** Repaints the embedded Timeline pane, when one is shown, after its displayed-task set changed. */
-	private void refreshEmbeddedTimeline() {
-		TimelineDialogBox timeline = getEmbeddedTimelineDialog();
-		if (timeline != null) timeline.reloadTasks();
-	}
-
-	private RibbonCommandResult applyInactivateTask(CommandId command) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "inactivate");
-		if (targets.rejection() != null) return targets.rejection();
-		var result = new com.microproject.model.task.TaskInactivationService().toggle(targets.tasks());
-		if (!result.change().hasChanged())
-			return taskSelectionOutcome(command, RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-		restoreTaskRows(targets.nodes());
-		return taskSelectionOutcome(command, RibbonCommandResult.Status.CHANGED, targets.selectedIds());
-	}
-
-	private RibbonCommandResult applyRespectLinks(CommandId command) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "respect links");
-		if (targets.rejection() != null) return targets.rejection();
-		try {
-			var result = new com.microproject.model.task.RespectLinksService().apply(project, targets.tasks());
-			if (!result.change().hasChanged())
-				return taskSelectionOutcome(command, RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-			SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-			restoreTaskRows(targets.nodes());
-			return taskSelectionOutcome(command, RibbonCommandResult.Status.CHANGED, targets.selectedIds());
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure).withSelectedTaskIds(targets.selectedIds());
-		}
-	}
-
-	private RibbonCommandResult selectNextOverallocatedTask(CommandId command) {
-		List<Long> selectedIds = getSelectedTaskIds();
-		if (project == null)
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"no-active-document", selectedIds, List.of(), getTopViewId());
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (!canNavigateToNextOverallocatedTask() || sheet == null)
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"task-view-required", selectedIds, List.of(), getTopViewId());
-
-		java.util.Set<Task> overallocatedTasks = java.util.Collections.newSetFromMap(
-			new java.util.IdentityHashMap<>());
-		overallocatedTasks.addAll(new TeamPlannerService().overallocatedTasks(project));
-		List<OverallocatedTaskRow> visibleCandidates = new ArrayList<>();
-		for (int viewRow = 0; viewRow < sheet.getRowCount(); viewRow++) {
-			int modelRow = sheet.convertRowIndexToModel(viewRow);
-			Node node = sheet.getNodeAtRow(modelRow);
-			if (node != null && node.getImpl() instanceof Task task && overallocatedTasks.contains(task))
-				visibleCandidates.add(new OverallocatedTaskRow(viewRow, task));
-		}
-		if (visibleCandidates.isEmpty()) {
-			JOptionPane.showMessageDialog(getGraphicManager().getFrame(),
-				com.microproject.ui.dialog.UsabilityStrings.text("resource.nextOverallocation.noneVisible"),
-				com.microproject.ui.dialog.UsabilityStrings.text("resource.nextOverallocation.title"),
-				JOptionPane.INFORMATION_MESSAGE);
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.NO_CHANGE,
-				"no-visible-overallocation", selectedIds, List.of(), getTopViewId());
-		}
-
-		int[] selectedRows = sheet.getSelectedRows();
-		int currentViewRow = selectedRows.length == 0 ? -1
-			: java.util.Arrays.stream(selectedRows).max().orElse(-1);
-		OverallocatedTaskRow target = visibleCandidates.stream()
-			.filter(candidate -> candidate.viewRow() > currentViewRow).findFirst()
-			.orElse(visibleCandidates.get(0));
-		if (selectedRows.length == 1 && selectedRows[0] == target.viewRow()) {
-			sheet.scrollRectToVisible(sheet.getCellRect(target.viewRow(), 0, true));
-			return RibbonCommandResult.noChange(command.actionId(), List.of(target.task().getUniqueId()))
-				.withActiveView(getTopViewId());
-		}
-		sheet.selectRowAndAllColumns(target.viewRow());
-		sheet.scrollRectToVisible(sheet.getCellRect(target.viewRow(), 0, true));
-		doScrollToTask();
-		return RibbonCommandResult.changed(command.actionId(), List.of(target.task().getUniqueId()))
-			.withActiveView(getTopViewId());
-	}
-
-	private record OverallocatedTaskRow(int viewRow, Task task) { }
-
 	public boolean canNavigateToNextOverallocatedTask() {
 		if (project == null || getActiveSpreadSheet() == null) return false;
 		return switch (getTopViewId()) {
@@ -1135,136 +664,7 @@ public class DocumentFrame extends NamedFrame implements
 	/** Test seam: replaces the resource picker dialog; receives all resources and returns the chosen ones. */
 	java.util.function.Function<List<com.microproject.model.resource.Resource>, List<com.microproject.model.resource.Resource>> levelResourcePicker;
 
-	private RibbonCommandResult applyStatusDate(CommandId command) {
-		if (project == null || project.isReadOnly()) return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
-		long before = project.isStatusDateSet() ? project.getStatusDate() : 0L;
-		StatusDateDialog dialog = StatusDateDialog.getInstance(getGraphicManager().getFrame(), project);
-		dialog.setLocationRelativeTo(getGraphicManager().getFrame());
-		if (!dialog.doModal()) return RibbonCommandResult.noChange(command.actionId());
-		var service = new com.microproject.model.task.TaskProgressService();
-		var result = dialog.isNotSet()
-			? service.clearStatusDate(project)
-			: service.setStatusDate(project, dialog.getSelectedStatusDate().getTime());
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-		getGraphicManager().refreshStatusDateControl();
-		long after = project.isStatusDateSet() ? project.getStatusDate() : 0L;
-		return (before == after ? RibbonCommandResult.noChange(command.actionId())
-				: RibbonCommandResult.changed(command.actionId())).withActiveView("task");
-	}
-
-	private RibbonCommandResult applyMarkOnTrack(CommandId command) {
-		EditableTaskTargets targets = resolveEditableTaskTargets(command, "mark on track");
-		if (targets.rejection() != null) return targets.rejection();
-		var result = new com.microproject.model.task.TaskProgressService().markOnTrack(project, targets.tasks());
-		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), result.change());
-		restoreTaskRows(targets.nodes());
-		List<Long> affectedTaskIds = targets.tasks().stream().map(Task::getUniqueId).toList();
-		return (result.changedCount() > 0 ? RibbonCommandResult.changed(command.actionId(), affectedTaskIds)
-				: RibbonCommandResult.noChange(command.actionId(), affectedTaskIds)).withActiveView("task");
-	}
-
-	private RibbonCommandResult openUpdateProject(CommandId command) {
-		if (project == null || project.isReadOnly()) return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
-		return doUpdateProjectDialog(command.actionId());
-	}
-
-	/**
-	 * Executes a task-table command after capturing one stable selection and
-	 * compares the table projection before/after. Legacy do* methods remain the
-	 * mutation adapters, so menu, popup, ribbon and shortcut routes share this
-	 * result without breaking older integrations that override those methods.
-	 */
-	private RibbonCommandResult executeTaskTableMutation(CommandId command, Runnable operation,
-			boolean requiresSelection) {
-		return executeTaskTableMutation(command, operation, requiresSelection, null);
-	}
-
-	private RibbonCommandResult executeTaskTableMutation(CommandId command, Runnable operation,
-			boolean requiresSelection, ActiveTaskSelectionResolver.Selection commandSelection) {
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (commandSelection != null && requiresSelection && !commandSelection.isEligible(1))
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				commandSelection.rejectionReason(), commandSelection.stableTaskIds(), List.of(), getTopViewId());
-		if (sheet == null)
-			return executeLegacyWithoutTable(command, operation);
-		List<Node> selection = new ArrayList<>(commandSelection == null
-			? getSelectedTaskNodes(false, true) : commandSelection.nodes());
-		if (requiresSelection && selection.isEmpty())
-			return RibbonCommandResult.rejected(command.actionId(), "no-selection");
-		if (project == null || project.isReadOnly()) {
-			List<Long> selectedIds = commandSelection == null
-				? taskIds(selection) : commandSelection.stableTaskIds();
-			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-				"document-read-only", selectedIds, List.of(), getTopViewId());
-		}
-		int beforeRows = sheet.getRowCount();
-		int beforeTasks = project.getTaskList().size();
-		try {
-			operation.run();
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure);
-		}
-		int afterRows = sheet.getRowCount();
-		int afterTasks = project.getTaskList().size();
-		if (lastTaskCommandResult != null)
-			return lastTaskCommandResult;
-		List<Long> ids = taskIds(selection);
-		RibbonCommandResult result = beforeRows != afterRows || beforeTasks != afterTasks
-			? RibbonCommandResult.changed(command.actionId(), ids)
-			: command == CommandId.COPY
-				? RibbonCommandResult.dispatched(command.actionId())
-				: RibbonCommandResult.noChange(command.actionId(), ids);
-		return command == CommandId.EXPAND || command == CommandId.COLLAPSE
-			? result.withSelectedTaskIds(ids)
-			: result;
-	}
-
-	/**
-	 * Cut and Copy are spreadsheet commands, not task-only commands: the resource
-	 * sheet also exposes them and its transfer handler accepts resource rows.
-	 */
-	private RibbonCommandResult executeSpreadsheetClipboardCommand(CommandId command, Runnable operation) {
-		SpreadSheet sheet = getActiveSpreadSheet();
-		if (sheet == null)
-			return executeLegacyWithoutTable(command, operation);
-		finishAnyOperations();
-		sheet = getActiveSpreadSheet();
-		if (sheet == null)
-			return RibbonCommandResult.rejected(command.actionId(), "no-active-spreadsheet");
-		List<Node> selection = new ArrayList<>(sheet.getSelectedNodes());
-		if (selection.isEmpty())
-			return RibbonCommandResult.rejected(command.actionId(), "no-selection");
-		if (command == CommandId.CUT && (project == null || project.isReadOnly()))
-			return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
-		int beforeRows = sheet.getRowCount();
-		int beforeTasks = project == null ? 0 : project.getTaskList().size();
-		try {
-			operation.run();
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure);
-		}
-		if (lastTaskCommandResult != null)
-			return lastTaskCommandResult;
-		if (command == CommandId.COPY)
-			return RibbonCommandResult.dispatched(command.actionId());
-		int afterRows = sheet.getRowCount();
-		int afterTasks = project == null ? 0 : project.getTaskList().size();
-		List<Long> ids = taskIds(selection);
-		return beforeRows != afterRows || beforeTasks != afterTasks
-			? RibbonCommandResult.changed(command.actionId(), ids)
-			: RibbonCommandResult.noChange(command.actionId(), ids);
-	}
-
-	private RibbonCommandResult executeLegacyWithoutTable(CommandId command, Runnable operation) {
-		try {
-			operation.run();
-			return RibbonCommandResult.dispatched(command.actionId());
-		} catch (RuntimeException failure) {
-			return RibbonCommandResult.failed(command.actionId(), failure);
-		}
-	}
-
-	private static List<Long> taskIds(List<Node> nodes) {
+	static List<Long> taskIds(List<Node> nodes) {
 		return ActiveTaskSelectionResolver.resolve(nodes, false, false, true).stableTaskIds();
 	}
 
@@ -1825,7 +1225,6 @@ public class DocumentFrame extends NamedFrame implements
 			: RibbonCommandResult.rejected(CommandId.PASTE_INSERT.actionId(), "paste-not-applied");
 	}
 
-
 	void refreshWrappedRowGeometry() {
 		for (BaseView view : new BaseView[] { ganttView, taskUsageDetailView, resourceView, resourceUsageDetailView }) {
 			if (view != null && view.getSpreadSheet() != null) view.getSpreadSheet().refreshWrappedRowGeometry();
@@ -1925,7 +1324,6 @@ public class DocumentFrame extends NamedFrame implements
 			&& (activeBottomView == null || activeBottomView.hasNormalMinWidth());
 		coord.toggleMinWidth(normalMinWidth);
 	}
-
 
 	boolean supportsTaskForm() {
 		SpreadSheet sheet = getTopSpreadSheet();
@@ -2295,7 +1693,6 @@ public class DocumentFrame extends NamedFrame implements
 		return true;
 	}
 
-
 	/**
 	 * @return Returns the mainView.
 	 */
@@ -2337,9 +1734,8 @@ public class DocumentFrame extends NamedFrame implements
 		return ss;
 	}
 
-
 	protected SelectionNodeEvent lastSelectionEvent=null;
-	private final TaskTextFormatController taskTextFormat = new TaskTextFormatController(this);
+	final TaskTextFormatController taskTextFormat = new TaskTextFormatController(this);
 	/**
 	 * React to selection changed events and forward them on to any bottom
 	 * window
@@ -2737,7 +2133,6 @@ public class DocumentFrame extends NamedFrame implements
 		return NodeList.nodeListToImplList(getSelectedNodes(excludeReadOnly));
 	}
 
-
 	public void finishAnyOperations() {
 		if (!isActive())
 			return;
@@ -2849,7 +2244,6 @@ public class DocumentFrame extends NamedFrame implements
     		return ACTION_GANTT;
     	return lastTopButton;
     }
-
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
