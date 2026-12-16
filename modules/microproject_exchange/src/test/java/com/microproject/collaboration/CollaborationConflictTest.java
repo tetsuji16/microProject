@@ -1236,6 +1236,79 @@ class CollaborationConflictTest {
 	}
 
 	@Test
+	void externalRefreshDefersWithoutPublicationWhileLegacyScheduleBatchIsOpen() throws Exception {
+		var service = new ProjectMergeService();
+		var target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		File changed = createWorkbookWithDurations("A1", "B1", 2, 4);
+		target.setGroupDirty(false);
+		long before = target.getMutationState().revision();
+		List<Long> revisions = new ArrayList<>();
+		target.addScheduleListener(event -> revisions.add(event.getPublicationRevision()));
+		int legacy = target.fireMultipleTransaction(0, true);
+		try {
+			var deferred = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+			assertTrue(deferred.hasLoadFailure());
+			assertEquals(ProjectMergeService.LoadStatus.TRANSIENT_FAILURE, deferred.getLoadStatus());
+			assertEquals(0, deferred.getUpdatedTaskCount());
+			assertEquals("A", target.getTaskList().getFirst().getName());
+			assertEquals(before, target.getMutationState().revision());
+			assertFalse(target.isGroupDirty());
+			assertTrue(revisions.isEmpty());
+		} finally {
+			target.fireMultipleTransaction(legacy, false);
+		}
+		revisions.clear();
+		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertFalse(retry.hasLoadFailure());
+		assertEquals(2, retry.getUpdatedTaskCount());
+		assertEquals("A1", target.getTaskList().getFirst().getName());
+		assertEquals(List.of(before + 1), revisions);
+		assertFalse(target.isGroupDirty());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void refreshUsesEntryDirtyAndRollbackStateOnlyAfterItsFinalOwnershipCheck(boolean fail) throws Exception {
+		File file = createLinkedShortMpo();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = openMpoThroughLocalSession(file);
+		namedTask(publisher, "Predecessor").setNotes("Updated remotely");
+		saveNativeMpo(publisher, file);
+		var task = namedTask(target, "Successor");
+		var source = target.getOpenedFileIdentity();
+		target.setGroupDirty(false);
+		long revision = target.getMutationState().revision();
+		var gateChecks = new AtomicInteger();
+		var injected = new IllegalStateException("refresh failed after writing its first row");
+		var service = new ProjectMergeService() {
+			@Override void afterExternalTaskUpdateApplied(int count) {
+				if (fail) throw injected;
+			}
+		};
+		java.util.function.Supplier<ProjectMergeService.ApplyResult> refresh = () -> service.refreshOpenedMpo(
+			target, file.getAbsolutePath(), Set.of(task.getUniqueId()), source, () -> true, () -> {
+				if (gateChecks.incrementAndGet() == 3) {
+					assertTrue(target.getMutationState().hasActiveScopeForCurrentThread());
+					task.setNotes("Newer local note");
+					target.setGroupDirty(true);
+				}
+				return true;
+			});
+		if (fail) {
+			assertSame(injected, assertThrows(IllegalStateException.class, refresh::get));
+			assertEquals(revision, target.getMutationState().revision());
+			assertNotEquals("Updated remotely", namedTask(target, "Predecessor").getNotes());
+		} else {
+			assertEquals(1, refresh.get().getUpdatedTaskCount());
+			assertEquals(revision + 1, target.getMutationState().revision());
+			assertEquals("Updated remotely", namedTask(target, "Predecessor").getNotes());
+		}
+		assertEquals(3, gateChecks.get());
+		assertEquals("Newer local note", task.getNotes());
+		assertTrue(target.isGroupDirty());
+	}
+
+	@Test
 	void externalRefreshHierarchyObserverFailureCannotRollBackCommittedTaskFacts() throws Exception {
 		File original = createProjectFile("xlsx", "Baseline Task", "Unchanged Task");
 		File changed = createWorkbookWithDurations("Renamed Task", "Externally Changed Task", 4.0, 5.0);
