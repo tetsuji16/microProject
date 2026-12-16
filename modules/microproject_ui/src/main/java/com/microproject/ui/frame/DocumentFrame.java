@@ -163,6 +163,8 @@ public class DocumentFrame extends NamedFrame implements
 	private JSplitPane taskInspectorSplit;
 	private TaskInspectorPanel taskInspectorPanel;
 	protected final DocumentStatusBar statusBar = new DocumentStatusBar();
+	private final javax.swing.event.TableModelListener taskGuideListener = event -> refreshTaskGuide();
+	private javax.swing.table.TableModel taskGuideModel;
 	protected GanttView ganttView;
 	protected UsageDetailView taskUsageDetailView;
 	protected UsageDetailView resourceUsageDetailView;
@@ -1480,6 +1482,7 @@ public class DocumentFrame extends NamedFrame implements
 		mainView.setTop((Component)view);
 		view.onActivate(true);
 		ss = view.getSpreadSheet();
+		if (view instanceof GanttView && ss != null) bindTaskGuide(ss.getModel());
 		if (ss != null)
 			ss.addSelectionNodeListener(this);
 		if (taskFormView != null && activeBottomView == taskFormView) {
@@ -1503,6 +1506,23 @@ public class DocumentFrame extends NamedFrame implements
 
 	}
 
+	private void bindTaskGuide(javax.swing.table.TableModel model) {
+		if (taskGuideModel != null) taskGuideModel.removeTableModelListener(taskGuideListener);
+		taskGuideModel = model;
+		if (model != null) model.addTableModelListener(taskGuideListener);
+		refreshTaskGuide();
+	}
+
+	private void refreshTaskGuide() {
+		if (!SwingUtilities.isEventDispatchThread()) {
+			SwingUtilities.invokeLater(this::refreshTaskGuide);
+			return;
+		}
+		// A filter may hide every task, and a blank sheet still has editable placeholder rows.
+		statusBar.showTaskGuide(taskGuideModel != null && project != null
+			&& !project.isReadOnly() && !isEditingResourcePool() && project.getTaskList().isEmpty());
+	}
+
 	void deactivateTopView() {
 		if (activeTopView == null)
 			return;
@@ -1513,6 +1533,7 @@ public class DocumentFrame extends NamedFrame implements
 		if (ss != null)
 			ss.removeSelectionNodeListener(this);
 
+		bindTaskGuide(null);
 		mainView.removeTop();
 		activeTopView.onActivate(false);
 		activeTopView = null;
@@ -2247,6 +2268,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		if (bottomPaneListener != null) {
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
@@ -2534,6 +2556,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 	public void setActive(boolean active) {
 		super.setActive(active);
+		if (active) refreshTaskGuide();
 		if (isEditingResourcePool()) {
 			getGraphicManager().setAllButResourceDisabled(true);
 
