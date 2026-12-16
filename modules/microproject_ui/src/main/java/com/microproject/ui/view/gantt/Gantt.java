@@ -675,6 +675,39 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return coord == null ? 0 : (int) Math.ceil(coord.getWidth());
 	}
 
+	/**
+	 * Returns the closest on-screen scheduled interval edge, or the cursor if it is
+	 * already aligned with a visible interval (or no interval can be anchored).
+	 */
+	public int wheelZoomInAnchorX(Rectangle viewport, int cursorX) {
+		var cache = getCache();
+		var coord = getCoord();
+		if (cache == null || coord == null || !viewport.contains(cursorX, viewport.y))
+			return cursorX;
+		int rowCount = knownRowCount(cache.getSize(), getRowHeights());
+		if (rowCount == 0) return cursorX;
+		int first = Math.max(0, getRow(viewport.y));
+		int last = Math.min(rowCount - 1, getRow(viewport.y + viewport.height - 1));
+		int right = viewport.x + viewport.width - 1;
+		double[] nearest = {Double.NaN};
+		for (int row = first; row <= last; row++) {
+			if (!(cache.getElementAt(row) instanceof GraphicNode node)) continue;
+			node.consumeIntervals(interval -> {
+				double start = coord.toX(interval.getStart());
+				double finish = coord.toX(interval.getEnd());
+				if (finish < viewport.x || start > right || finish < start) return;
+				double candidate = Math.clamp(cursorX, start, finish);
+				double old = nearest[0];
+				double distance = Math.abs(candidate - cursorX);
+				if (Double.isNaN(old) || distance < Math.abs(old - cursorX)
+						|| distance == Math.abs(old - cursorX) && candidate < old)
+					nearest[0] = candidate;
+			});
+			if (nearest[0] == cursorX) return cursorX;
+		}
+		return Double.isNaN(nearest[0]) ? cursorX : (int) Math.round(nearest[0]);
+	}
+
 	public int getScrollableHeight(int viewportHeight) {
 		RowHeights rowHeights = ((GanttModel)model).getRowHeights();
 		int rowCount = getCache() == null ? 0 : knownRowCount(getCache().getSize(), rowHeights);

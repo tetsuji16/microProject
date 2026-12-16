@@ -417,15 +417,17 @@ public class ScrollPaneSynchronizer {
 			return false;
 		}
 		Component view = viewport.getView();
-		if (!(view instanceof Gantt)) {
+		if (!(view instanceof Gantt gantt)) {
 			return false;
 		}
 
-		CoordinatesConverter coord = ((Gantt) view).getCoord();
+		CoordinatesConverter coord = gantt.getCoord();
 		if (coord == null) {
 			return true;
 		}
 
+		if (steps < 0 && cursorX >= 0)
+			cursorX = gantt.wheelZoomInAnchorX(viewport.getViewRect(), cursorX);
 		performZoomStep(scrollPane, coord, resolveZoomAnchor(viewport, coord, cursorX, preferredAnchorDate), steps < 0);
 		return true;
 	}

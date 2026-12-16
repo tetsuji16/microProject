@@ -206,6 +206,50 @@ class GanttWheelZoomTest {
 	private record ZoomFixture(Gantt gantt, CoordinatesConverter coord, JScrollPane pane, int viewX) { }
 
 	/** A wide chart (range extended both ways) scrolled to {@code x}, wired to a synchronizer. */
+	@Test
+	void ctrlWheelOnWhitespaceAnchorsTheNearestVisibleBarEdge() {
+		onEdt(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("wheel-zoom-visible-task", undo), undo);
+			project.initialize(false, false);
+			project.setStart(Instant.parse("2025-01-06T08:00:00Z").toEpochMilli());
+			var task = project.createScriptedTask();
+			task.setName("Zoom anchor");
+			project.recalculate();
+			var gantt = new Gantt(project, "Gantt");
+			var factory = com.microproject.ui.view.model.cache.NodeModelCacheFactory.getInstance();
+			var reference = com.microproject.ui.view.model.cache.NodeModelCacheFactory
+				.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = factory.createFilteredCache(reference, "wheel-zoom-visible-task", null);
+			try {
+				cache.update();
+				gantt.setCache(cache);
+				var fixture = scrolledFixture(gantt, 100);
+				// The default scale may be the finest one. Begin at the next coarser scale.
+				dispatchCtrlWheel(fixture.pane, gantt, fixture.viewX + 120, 1);
+				assertTrue(fixture.coord.canZoomIn());
+				int previousScale = fixture.coord.getTimescaleManager().getCurrentScaleIndex();
+				long start = task.getStart();
+				long finish = task.getEnd();
+				int edge = (int) Math.round(fixture.coord.toX(finish));
+				var viewport = fixture.pane.getViewport();
+				viewport.setViewPosition(new java.awt.Point(edge - 100, 0));
+				int beforeLeft = viewport.getViewPosition().x;
+				int cursor = edge + 50;
+				assertTrue(viewport.getViewRect().contains(cursor, 10));
+				assertTrue(fixture.coord.toTime(cursor) > finish);
+				dispatchCtrlWheel(fixture.pane, gantt, cursor, -1);
+				assertTrue(previousScale != fixture.coord.getTimescaleManager().getCurrentScaleIndex());
+				double offset = fixture.coord.toX(finish) - viewport.getViewPosition().x;
+				assertTrue(Math.abs(offset - (edge - beforeLeft)) <= 2, "nearest visible bar edge must remain in place");
+				assertEquals(start, task.getStart());
+				assertEquals(finish, task.getEnd());
+			} finally {
+				gantt.cleanUp();
+			}
+		});
+	}
+
 	private static ZoomFixture scrolledFixture(Gantt gantt, int x) {
 		CoordinatesConverter coord = new CoordinatesConverter(gantt.getProject());
 		coord.extendViewBefore(400);
