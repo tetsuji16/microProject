@@ -120,6 +120,52 @@ class TaskClipboardCalendarIsolationTest {
 		}
 	}
 
+	@Test
+	void documentPrivateBaseEditRecalculatesPastedTasksAndUndoUsesLiveMembership() throws Exception {
+		Project source = project(), destination = project();
+		var base = WorkingCalendar.getStandardBasedInstance();
+		var calendar = WorkingCalendar.getInstanceBasedOn(base);
+		calendar.setName("Private calendar");
+		NormalTask original = task(source, "Copy", calendar);
+		task(destination, "Anchor", null);
+		destination.getResourcePool().addProject(destination);
+		SwingUtilities.invokeAndWait(() -> {
+			var from = sheet(source, "private-calendar-edit-source");
+			var clipboard = new Clipboard("private-calendar-edit");
+			new NodeListTransferHandler(from).exportToClipboard(from, clipboard, TransferHandler.COPY);
+			paste(destination, clipboard.getContents(null));
+			NormalTask pasted = find(destination, "Copy");
+			var copiedLeaf = (WorkingCalendar) pasted.getTaskCalendar();
+			var copiedBase = (WorkingCalendar) copiedLeaf.getBaseCalendar();
+			var service = com.microproject.model.calendar.CalendarService.getInstance();
+			var stage = copiedBase.makeScratchCopy();
+			holiday(stage, FRI);
+			long revision = destination.getMutationState().revision();
+			long sourceRevision = source.getMutationState().revision();
+			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, copiedBase.makeScratchCopy()),
+				destination.getUndoController().getEditSupport()));
+			assertEquals(revision, destination.getMutationState().revision());
+			assertTrue(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage),
+				destination.getUndoController().getEditSupport()));
+			assertEquals(revision + 1, destination.getMutationState().revision());
+			assertEquals(0L, work(pasted, FRI));
+			assertEquals(8 * HOUR, work(original, FRI));
+			assertEquals(sourceRevision, source.getMutationState().revision());
+			destination.getUndoController().undo();
+			assertEquals(8 * HOUR, work(pasted, FRI));
+			destination.getUndoController().redo();
+			assertEquals(0L, work(pasted, FRI));
+			destination.getUndoController().undo();
+			destination.getUndoController().undo();
+			assertNull(destination.getTaskModel().search(pasted));
+			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage), null));
+			destination.getUndoController().redo();
+			assertSame(pasted, find(destination, "Copy"));
+			destination.getResourcePool().removeProject(destination);
+			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage), null));
+		});
+	}
+	
 	private static void holiday(WorkingCalendar calendar, long date) {
 		WorkDay closed = new WorkDay(date, date, "Test holiday");
 		closed.setWorkingHours(new WorkingHours());

@@ -23,12 +23,16 @@
  *******************************************************************************/
 package com.microproject.undo;
 
+import java.lang.ref.WeakReference;
+import java.util.Map;
+
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.task.Project;
 
 /**
  * Undoable edit that commits a working calendar change.
@@ -58,12 +62,21 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	/** Calendar state to commit on redo. */
 	protected WorkingCalendar newValue;
 
+	private final boolean taskScoped;
+	private transient WeakReference<Project> taskDocument;
+
 	/**
 	 * @param dest calendar that receives the change
 	 * @param newValue calendar whose values are committed by redo
 	 */
 	public CalendarEdit(WorkingCalendar dest, WorkingCalendar newValue) {
+		this(dest, newValue, null);
+	}
+
+	public CalendarEdit(WorkingCalendar dest, WorkingCalendar newValue, Project taskDocument) {
 		super();
+		taskScoped = taskDocument != null;
+		this.taskDocument = taskScoped ? new WeakReference<>(taskDocument) : null;
 		this.dest = dest;
 		this.newValue = newValue.makeScratchCopy();
 		this.oldValue = dest.makeScratchCopy();
@@ -73,7 +86,7 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	public void redo() throws CannotRedoException {
 		if (!canRedo()) throw new CannotRedoException();
 		try {
-			CalendarService.getInstance().commitCalendar(dest, newValue);
+			if (!apply(newValue)) throw new CannotRedoException();
 		} catch (CalendarService.CommittedMutationException committed) {
 			super.redo();
 			throw committed;
@@ -85,12 +98,22 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	public void undo() throws CannotUndoException {
 		if (!canUndo()) throw new CannotUndoException();
 		try {
-			CalendarService.getInstance().commitCalendar(dest, oldValue);
+			if (!apply(oldValue)) throw new CannotUndoException();
 		} catch (CalendarService.CommittedMutationException committed) {
 			super.undo();
 			throw committed;
 		}
 		super.undo();
+	}
+
+	private boolean apply(WorkingCalendar value) {
+		var service = CalendarService.getInstance();
+		if (!taskScoped) {
+			service.commitCalendar(dest, value);
+			return true;
+		}
+		Project document = taskDocument == null ? null : taskDocument.get();
+		return document != null && service.commitTaskCalendars(document, Map.of(dest, value), null);
 	}
 
 	@Override
