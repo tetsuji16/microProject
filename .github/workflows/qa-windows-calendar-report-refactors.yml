@@ -1,4 +1,4 @@
-name: QA Windows normal XLSX writer and reader diagnostic
+name: QA Windows current XLSX save refusal and file preservation
 on:
   push:
     branches: ['qa/windows-calendar-report-refactors-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-xlsx-normal-format
+  group: qa-windows-xlsx-save-refusal
   cancel-in-progress: false
 jobs:
   xlsx:
@@ -14,13 +14,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 28
     env:
-      EXPECTED_HEAD: 'aa4ccf2649cb2ce43feb49edace6d60ac937ccdb'
+      EXPECTED_HEAD: '6be373a7e9f59c6ad03272e30d1bb7b7f6f8a868'
       MICROPROJECT_XLSX_PART_AUDIT: '1'
       JAVA_TOOL_OPTIONS: -Duser.language=ja -Duser.country=JP -Duser.timezone=Asia/Tokyo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 'aa4ccf2649cb2ce43feb49edace6d60ac937ccdb'
+          ref: '6be373a7e9f59c6ad03272e30d1bb7b7f6f8a868'
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -29,12 +29,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Measure existing XLSX format with normal generated projects
+      - name: Verify normal XLSX save and over-limit refusal with original protections
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_exchange:test --tests '*XlsxNativePartDiagnosticTest' --console=plain
+          .\gradlew.bat :microproject_exchange:test --tests '*XlsxNativePartDiagnosticTest.ordinaryExportGuardPreservesExistingAndAbsentDestinations' --console=plain
           $status = $LASTEXITCODE
           Get-ChildItem -Path "modules/microproject_exchange/build/test-results/test" -Filter "*XlsxNativePartDiagnosticTest.xml" -ErrorAction SilentlyContinue | ForEach-Object {
             Select-String -LiteralPath $_.FullName -Pattern "XLSX_AUDIT|XLSX_PART" | ForEach-Object { Write-Output $_.Line }
