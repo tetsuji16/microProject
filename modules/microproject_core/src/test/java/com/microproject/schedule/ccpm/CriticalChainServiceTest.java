@@ -323,6 +323,55 @@ class CriticalChainServiceTest {
 		assertEquals(retractions, history.retractions());
 	}
 
+	@ParameterizedTest
+	@CsvSource({
+		"11, 11:00, 2026-08-21, 14:00, false",
+		"15, 16:00, 2026-08-24, 09:00, false",
+		"15, 16:00, 2026-08-25, 09:00, true"
+	})
+	void feedingBufferMeasuresOnlyWorkingTimeToTheDelayedMerge(
+		int drivingHours, String before, String afterDay, String after, boolean mondayOff) throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		if (mondayOff) {
+			WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+			WorkDay exception = new WorkDay(projectTime("2026-08-24", "00:00"));
+			exception.getWorkingHours().setNonWorking();
+			calendar.addOrReplaceException(exception);
+			project.setWorkCalendar(calendar);
+		}
+		NormalTask driver = datedTask(fixture, "2026-08-20", "Driver");
+		NormalTask feeder = datedTask(fixture, "2026-08-20", "Feeder");
+		NormalTask merge = datedTask(fixture, "2026-08-20", "Merge");
+		driver.setDuration(drivingHours * HOUR);
+		DependencyService.getInstance().newDependency(driver, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(feeder, merge, DependencyType.FS, 0L, this);
+		project.recalculate();
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+		var baseline = service.findBaseline(project);
+		long id = merge.getUniqueId();
+		assertEquals(projectTime("2026-08-21", before), baseline.feedingTaskStartMillis().get(id));
+		assertEquals(8L * HOUR, baseline.feedingBufferMillis().get(id));
+
+		driver.setDuration((drivingHours + 2L) * HOUR);
+		project.recalculate();
+		assertEquals(projectTime(afterDay, after), merge.getStart());
+		var analysis = service.analysis(project);
+		var buffer = analysis.feedingBuffers().get(id);
+		assertEquals(2L * HOUR, buffer.consumedMillis());
+		assertEquals(6L * HOUR, buffer.remainingMillis());
+		assertEquals(0.25D, buffer.consumptionRatio());
+		assertEquals(CriticalChainService.BufferStatus.GREEN, buffer.status());
+		var pending = service.prepareAnalysis(project);
+		assertEquals(buffer, service.finishAnalysis(pending, pending.work().compute()).feedingBuffers().get(id));
+		assertSame(baseline, service.findBaseline(project));
+
+		driver.setDuration((drivingHours - 1L) * HOUR);
+		project.recalculate();
+		assertTrue(merge.getStart() < baseline.feedingTaskStartMillis().get(id));
+		assertEquals(0L, service.analysis(project).feedingBuffers().get(id).consumedMillis());
+	}
+
 	@Test
 	void projectBufferUsesProjectCalendarEvenWhenTheLatestTaskWorksAfterHours() throws Exception {
 		Fixture fixture = fixture();

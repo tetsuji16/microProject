@@ -6,7 +6,6 @@
 package com.microproject.ui.view.views;
 
 import java.awt.Dimension;
-import java.text.DecimalFormat;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,7 +33,6 @@ public final class CriticalChainGraphScene {
 	private static final int HORIZONTAL_GAP = 70;
 	private static final int VERTICAL_GAP = 28;
 	private static final int MARGIN = 20;
-	private static final DecimalFormat BUFFER_DAYS = new DecimalFormat("0.0");
 
 	public enum NodeKind { TASK, PROJECT_BUFFER, FEEDING_BUFFER, RESOURCE_BUFFER }
 	public enum EdgeKind { DEPENDENCY, RESOURCE_CONSTRAINT, BUFFER_PROTECTION }
@@ -125,9 +123,9 @@ public final class CriticalChainGraphScene {
 	private static Node bufferNode(String key, NodeKind kind, String title, CriticalChainService.Buffer buffer, int x, int y) {
 		CriticalChainService.Buffer safeBuffer = buffer == null
 			? new CriticalChainService.Buffer(0L, 0L, 0L, 0D, CriticalChainService.BufferStatus.GREEN) : buffer;
-		long plannedDays = Math.max(0L, safeBuffer.plannedMillis()) / (24L * 60L * 60L * 1000L);
-		return new Node(key, kind, title, MessageFormat.format(UsabilityStrings.text("ccpm.bufferDays"),
-			BUFFER_DAYS.format(plannedDays), safeBuffer.status()), new Bounds(x, y, NODE_WIDTH, NODE_HEIGHT), safeBuffer);
+		return new Node(key, kind, title, MessageFormat.format(UsabilityStrings.text("ccpm.bufferDuration"),
+			UsabilityStrings.ccpmDuration(safeBuffer.plannedMillis()), safeBuffer.status()),
+			new Bounds(x, y, NODE_WIDTH, NODE_HEIGHT), safeBuffer);
 	}
 
 	private static Map<Long, String> taskNames(Project project, CriticalChainService.Analysis analysis) {

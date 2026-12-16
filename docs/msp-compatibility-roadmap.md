@@ -151,11 +151,11 @@ The exchange inventory found MPXJ MPPReader use in MspImporter and no MPP writer
 registration or call in the exchange module. MPXJ's official format matrix and
 FAQ describe MPP as read-only; see the [current dependency and writer
 evidence](msp-exchange-format-inventory.md#mpp-write-feasibility).
-New-task scheduling mode is a deliberate difference: Microsoft Project desktop
-lets each project choose File > Options > Schedule > New tasks created (manual
-or automatic, with manual as the new-project default), while microProject creates
-new tasks as automatically scheduled and does not expose the option yet
-(tracked in #1841). This is not an MSP parity claim.
+New-task scheduling mode: like Microsoft Project desktop's File > Options >
+Schedule > New tasks created, each project chooses automatic or manual in
+Project Information (#1841), and MSPDI/MPP `NewTasksAreManual` is read and
+MSPDI export writes it. The new-project default is a deliberate difference:
+microProject keeps automatic, where Microsoft Project defaults to manual.
 The command inventory reports
 gaps or partial scope for Task Inspector,
 Format Painter, Select/Clear and insertion commands, resource leveling,

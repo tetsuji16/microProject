@@ -23,14 +23,11 @@
  *******************************************************************************/
 package com.microproject.ui.view;
 
-import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -49,7 +46,6 @@ import javax.swing.JPopupMenu;
 import javax.swing.JTabbedPane;
 import javax.swing.JToolBar;
 import javax.swing.JToolTip;
-import javax.swing.UIManager;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 
@@ -217,12 +213,8 @@ public class TabbedNavigation implements MenuActionConstants, Serializable {
 
 			HelpUtil.addDocHelp(tracking,"Tracking_Menu");
 
-//			toolBar.add(menuManager.getMenu(MenuManager.SF_MENU));
 		}
 		toolBar.addSeparator(new Dimension(40, 20));
-//		String viewName = menuManager.getStringFromAction(action);
-//		if (addFilterButtons)
-//			FilterToolBarManager.getInstance().addButtons(toolBar,menuManager,viewName);
 
 
 		return toolBar;

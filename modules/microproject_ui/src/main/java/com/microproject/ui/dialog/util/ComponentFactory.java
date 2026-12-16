@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.InputMethodListener;
@@ -63,8 +62,6 @@ import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
 import com.microproject.field.Range;
 import com.microproject.field.StaticSelect;
-import com.microproject.options.CalendarOption;
-import com.microproject.options.EditOption;
 import com.microproject.model.task.AccessControlPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.i18n.Messages;
@@ -170,7 +167,6 @@ public class ComponentFactory {
 			((JTextField)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
 		else if (component instanceof JTextArea) 
 			((JTextArea)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
-		//		((JTextArea)component).setText(isMultipleValues ? "" : value.toString());
 		else if (component instanceof JCheckBox) 
 			((JCheckBox)component).setSelected(value == null ? false : ((Boolean)value).booleanValue());
 		else if (component instanceof ExtDateField) {
@@ -185,7 +181,6 @@ public class ComponentFactory {
 				getSpinnerTextField((JSpinner)component).setText("");
 			} else {
 				// Keep the spinner editor in sync with the converted value until the escape-key restore path is fixed.
-//				getSpinnerTextField((JSpinner)component).setText(value.toString());
 			}
 		} else if (component instanceof LinkLabel) {
 			((LinkLabel)component).setHyperlink((Hyperlink) value);
@@ -201,9 +196,6 @@ public class ComponentFactory {
 		markComponentAsUnmodified(component);
 	}
 	
-//	component = valueHoldingComponent(component);
-
-
 	/**
 	 * 
 	 */
@@ -232,21 +224,11 @@ public class ComponentFactory {
 			d.getFormattedTextField().addActionListener(new FieldVerifier.VerifierListener());
 			component = d;
 			text = (JTextComponent) verifiedComponent(component);
-//			text.setEnabled(false);
 		} else if (field.getLookupTypes() != null) {
 			component = new LookupField(null);
 		} else if (field.hasOptions()) {
 			final JComboBox combo = new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
-//			if ("Field.accessControlPolicy".equals(field.getId())){
-//				combo.setInputVerifier(new InputVerifier(){
-//					@Override
-//					public boolean verify(JComponent input) {
-//						return Alert.okCancel(Messages.getString("Text.resetRoles"));
-//					}
-//				});
-//			}
 			
-//			else 
 			combo.addActionListener(new FieldVerifier.VerifierListener());
 			component = combo;
 			// if the combo can change dynamically, need to rebuild the combo dynamically
@@ -464,7 +446,6 @@ public class ComponentFactory {
 							if (newValue != value){
 								Integer oldValue=(Integer)field.getValue(objectRef, context);
 								try {
-									//testing=true;
 									if (AccessControlPolicy.Kind.fromCodeOrNull(oldValue) == AccessControlPolicy.Kind.RESTRICTED&&publicValue.equals(newValue)){
 										if(Alert.okCancel(Messages.getString("Text.resetRoles"))){
 											Project project=(Project)objectRef.getObject();
@@ -509,7 +490,6 @@ public class ComponentFactory {
 	public static ExtDateField createDateField(Field field) {
     	DateFormat format = DateFieldSupport.dateFormatFor(field);
 	    ExtDateField df = new ExtDateField(format);
-//	    df.setValue(new Date(date));
 	    df.getFormattedTextField().addPropertyChangeListener(new PropertyChangeListener() {
 
 			public void propertyChange(PropertyChangeEvent evt) {

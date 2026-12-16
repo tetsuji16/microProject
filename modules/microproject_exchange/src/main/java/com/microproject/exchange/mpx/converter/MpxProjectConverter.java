@@ -28,7 +28,6 @@ import java.util.Objects;
 
 import com.microproject.exchange.converter.type.DateUTCConverter;
 import com.microproject.datatype.DurationDefaults;
-import com.microproject.datatype.TimeUnit;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.task.Project;
 
@@ -61,6 +60,8 @@ public class MpxProjectConverter {
 		// finish-scheduled MSP project into a start-scheduled project on import.
 		boolean scheduleFromStart = mpxProjectHeader.getScheduleFrom() != ScheduleFrom.FINISH;
 		project.setForward(scheduleFromStart);
+		// Absent NewTasksAreManual reads as false, so files without the option keep automatic scheduling.
+		project.restoreNewTasksManual(mpxProjectHeader.getNewTasksAreManual());
 		if (scheduleFromStart)
 			project.setImportedStartDate(toLong(mpxProjectHeader.getStartDate()));
 		else

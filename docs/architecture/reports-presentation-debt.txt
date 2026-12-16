@@ -1,0 +1,37 @@
+# Exact existing reports references to Swing/AWT (#1875).
+# reports renders and prints through java.awt; it must not gain new Swing UI references.
+# A new entry needs a reason line; an entry whose code has moved out must be removed
+# (verifyArchitectureBoundaries).
+
+# reason: Intentional rendering/printing API. Reports are drawn with Graphics2D, measured with Font/FontMetrics and printed through java.awt.print (Pageable/Printable/Paper); these are the Java 2D and printing interfaces, not Swing UI, and stay as long as reports render pages.
+com/microproject/reports/render/ReportPrintable.java	java.awt.Color
+com/microproject/reports/render/ReportPrintable.java	java.awt.Font
+com/microproject/reports/render/ReportPrintable.java	java.awt.FontMetrics
+com/microproject/reports/render/ReportPrintable.java	java.awt.Graphics
+com/microproject/reports/render/ReportPrintable.java	java.awt.Graphics2D
+com/microproject/reports/render/ReportPrintable.java	java.awt.RenderingHints
+com/microproject/reports/render/ReportPrintable.java	java.awt.print.PageFormat
+com/microproject/reports/render/ReportPrintable.java	java.awt.print.Pageable
+com/microproject/reports/render/ReportPrintable.java	java.awt.print.Paper
+com/microproject/reports/render/ReportPrintable.java	java.awt.print.Printable
+com/microproject/reports/render/ReportPrintable.java	java.awt.print.PrinterException
+com/microproject/reports/text/ReportFontProvider.java	java.awt.Font
+com/microproject/reports/text/ReportTextLayout.java	java.awt.FontMetrics
+com/microproject/reports/text/ReportTextLayout.java	java.awt.Graphics2D
+com/microproject/reports/text/ReportTextLayout.java	java.awt.image.BufferedImage
+
+# reason: ReportPreview is a Swing page preview panel (JPanel/JScrollPane) used only by the UI (ReportView, CustomReportDialogBox, ReportPageable). It is debt, not an integration point: it belongs in microproject_ui and is frozen here until it moves (#2570).
+com/microproject/reports/render/ReportPreview.java	java.awt.BorderLayout
+com/microproject/reports/render/ReportPreview.java	java.awt.Color
+com/microproject/reports/render/ReportPreview.java	java.awt.Dimension
+com/microproject/reports/render/ReportPreview.java	java.awt.Graphics
+com/microproject/reports/render/ReportPreview.java	java.awt.Graphics2D
+com/microproject/reports/render/ReportPreview.java	java.awt.print.PageFormat
+com/microproject/reports/render/ReportPreview.java	java.awt.print.PrinterException
+com/microproject/reports/render/ReportPreview.java	javax.swing.BorderFactory
+com/microproject/reports/render/ReportPreview.java	javax.swing.BoxLayout
+com/microproject/reports/render/ReportPreview.java	javax.swing.BoxLayout.Y_AXIS
+com/microproject/reports/render/ReportPreview.java	javax.swing.JLabel
+com/microproject/reports/render/ReportPreview.java	javax.swing.JPanel
+com/microproject/reports/render/ReportPreview.java	javax.swing.JScrollPane
+com/microproject/reports/render/ReportPreview.java	javax.swing.SwingConstants

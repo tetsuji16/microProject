@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.mpxj.mspdi.DatatypeConverter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -30,15 +31,7 @@ import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.AssignmentLevelingSplitState;
 import com.microproject.model.assignment.BaselineAssignmentProfile.Bucket;
 import com.microproject.model.assignment.BaselineAssignmentProfile.Contour;
-import com.microproject.model.calendar.CalendarDefinition;
-import com.microproject.model.calendar.CalendarRecurrence;
-import com.microproject.model.calendar.RecurringCalendarException;
-import com.microproject.model.calendar.WorkDay;
-import com.microproject.model.calendar.WorkRange;
-import com.microproject.model.calendar.WorkWeek;
-import com.microproject.model.calendar.WorkWeekPeriod;
 import com.microproject.model.calendar.WorkingCalendar;
-import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.TaskSnapshot;
@@ -47,11 +40,14 @@ import com.microproject.model.format.SheetTextStyleCategory;
 import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.format.SheetColumnWraps;
 import com.microproject.view.network.PertManualPositions;
+import static com.microproject.exchange.MpoCalendarJson.*;
+import static com.microproject.exchange.MpoJsonValues.*;
 
 /**
 	* Reads and writes JSON sidecar entries of MPOF 1.x/2.x containers: layout,
 	* visibility, task splits, leveling options, text styles, native task schedules,
-	* baselines and the validation of their records.
+	* baselines and the validation of their records. Typed value reads live in {@link MpoJsonValues}
+	* and the shared calendar/recurrence objects in {@link MpoCalendarJson} (#1873).
 	*/
 final class MpoSidecarJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
@@ -338,7 +334,7 @@ final class MpoSidecarJson {
 
 	/**
 	 * Exact task values that MSPDI cannot carry (issue #2388): the task's own
-	 * expense type (NONE means inherited) and the full-precision custom numbers
+	 * expense type (NONE means inherited) and the full-precision custom costs, numbers
 	 * and durations.  Only non-default values are listed.
 	 */
 	static byte[] taskExactValuesJson(Project project, String taskIdentities) throws IOException {
@@ -350,6 +346,13 @@ final class MpoSidecarJson {
 			MpoSidecarJson::isDefaultExactValues, (task, node) -> {
 				ExpenseType.Kind expense = task.getExpenseKind();
 				if (expense != ExpenseType.Kind.NONE) node.put("expenseType", expense.code());
+				ObjectNode costs = null;
+				for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) {
+					double value = task.getCustomCost(i);
+					if (!needsExactCost(value)) continue;
+					if (costs == null) costs = node.putObject("costs");
+					costs.put(Integer.toString(i), value);
+				}
 				ObjectNode numbers = null;
 				for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) {
 					double value = task.getCustomNumber(i);
@@ -367,8 +370,19 @@ final class MpoSidecarJson {
 			});
 	}
 
+	// The MSPDI snapshot stores custom costs as cents, rounded to two fractional
+	// digits. Compare with the actual codec rather than guessing at tie rounding.
+	private static double projectedCost(double cost) {
+		return DatatypeConverter.parseCustomFieldCurrency(DatatypeConverter.printCustomFieldCurrency(cost)).doubleValue();
+	}
+
+	private static boolean needsExactCost(double cost) {
+		return cost != 0.0D && Double.isFinite(cost * 100.0D) && cost != projectedCost(cost);
+	}
+
 	private static boolean isDefaultExactValues(Task task) {
 		if (task.getExpenseKind() != ExpenseType.Kind.NONE) return false;
+		for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) if (needsExactCost(task.getCustomCost(i))) return false;
 		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) if (task.getCustomNumber(i) != 0.0D) return false;
 		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) if (task.getCustomDuration(i) != 0L) return false;
 		return true;
@@ -392,6 +406,12 @@ final class MpoSidecarJson {
 					} catch (IllegalArgumentException invalid) {
 						throw new IOException("Invalid MPO task expense type", invalid);
 					}
+					double[] costs = new double[CustomFieldsImpl.NUM_COST];
+					readIndexed(node.get("costs"), costs.length, (index, value) -> {
+						if (!value.isNumber() || !Double.isFinite(value.doubleValue() * 100.0D))
+							throw new IOException("Invalid MPO custom cost");
+						costs[index] = value.doubleValue();
+					});
 					double[] numbers = new double[CustomFieldsImpl.NUM_NUMBER];
 					boolean[] hasNumber = new boolean[CustomFieldsImpl.NUM_NUMBER];
 					long[] durations = new long[CustomFieldsImpl.NUM_DURATION];
@@ -411,6 +431,10 @@ final class MpoSidecarJson {
 					return task -> {
 						boolean wasDirty = task.isDirty();
 						task.setExpenseKind(expenseKind);
+						for (int i = 0; i < costs.length; i++) {
+							if (costs[i] != 0.0D && task.getCustomCost(i) == projectedCost(costs[i]))
+								task.setCustomCost(i, costs[i]);
+						}
 						for (int i = 0; i < numbers.length; i++) {
 							if (hasNumber[i] && Math.abs(task.getCustomNumber(i) - numbers[i])
 									<= NUMBER_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(numbers[i]))) * 8)
@@ -861,84 +885,6 @@ final class MpoSidecarJson {
 		}
 	}
 
-	static void writeCalendar(ObjectNode node, com.microproject.model.calendar.WorkCalendar calendar) {
-		CalendarDefinition definition = calendar.getConcreteInstance();
-		node.put("name", calendar.getName());
-		writeCalendarBody(node, definition::getWeekDay, definition.getExceptionDays(),
-			definition.getWorkWeekPeriods(), definition.getRecurringExceptions());
-	}
-
-	/**
-	* Shared week / exceptions / workWeeks / recurringExceptions block of both calendar schemas. The
-	* callers differ on purpose in what they pass: project and resource calendars write their
-	* concrete (inheritance-resolved) definition, schedule calendars write only their own differences.
-	*/
-	static void writeCalendarBody(ObjectNode node, java.util.function.IntFunction<WorkDay> weekDay,
-		WorkDay[] exceptionDays, java.util.List<WorkWeekPeriod> workWeekPeriods,
-		java.util.List<RecurringCalendarException> recurringExceptions) {
-		var week = node.putArray("week");
-		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++)
-			writeCalendarDay(week.addObject(), weekDay.apply(day));
-		var exceptions = node.putArray("exceptions");
-		for (WorkDay day : exceptionDays) writeCalendarDay(exceptions.addObject(), day);
-		var periods = node.putArray("workWeeks");
-		for (WorkWeekPeriod period : workWeekPeriods) {
-			ObjectNode item = periods.addObject();
-			item.put("name", period.getName());
-			item.put("start", period.getStart());
-			item.put("end", period.getEnd());
-			var days = item.putArray("week");
-			for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++)
-				writeCalendarDay(days.addObject(), period.getWeekDay(day));
-		}
-		var recurring = node.putArray("recurringExceptions");
-		for (RecurringCalendarException exception : recurringExceptions) {
-			ObjectNode item = recurring.addObject();
-			writeCalendarDay(item.putObject("template"), exception.getTemplate());
-			writeRecurrence(item.putObject("recurrence"), exception.getRecurrence());
-		}
-	}
-
-	static void writeCalendarDay(ObjectNode node, WorkDay day) {
-		if (day == null) {
-			node.put("defined", false);
-			return;
-		}
-		node.put("defined", true);
-		node.put("start", day.getStart());
-		node.put("end", day.getEnd());
-		node.put("description", day.getDescription() == null ? "" : day.getDescription());
-		var ranges = node.putArray("ranges");
-		java.util.List<WorkRange> intervals = day.getWorkingHours().getIntervals();
-		for (int index = 0; index < intervals.size(); index++) {
-			WorkRange range = intervals.get(index);
-			if (range == null) continue;
-			ObjectNode item = ranges.addObject();
-			item.put("index", index);
-			item.put("start", range.getStart());
-			item.put("end", range.getEnd());
-			item.put("overtime", range.isOvertime());
-		}
-	}
-
-	static void writeRecurrence(ObjectNode node, CalendarRecurrence recurrence) {
-		node.put("pattern", recurrence.getPattern().name());
-		node.put("endMode", recurrence.getEndMode().name());
-		node.put("start", recurrence.getStartDate());
-		node.put("finish", recurrence.getFinishDate());
-		node.put("count", recurrence.getOccurrenceCount());
-		node.put("frequency", recurrence.getFrequency());
-		node.put("workingDaysOnly", recurrence.isWorkingDaysOnly());
-		node.put("relative", recurrence.isRelative());
-		node.put("ordinal", recurrence.getOrdinal());
-		node.put("weekday", recurrence.getWeekday());
-		node.put("month", recurrence.getMonth());
-		node.put("dayOfMonth", recurrence.getDayOfMonth());
-		var weekdays = node.putArray("weekdays");
-		java.util.BitSet selected = recurrence.getWeekdays();
-		for (int day = selected.nextSetBit(0); day >= 0; day = selected.nextSetBit(day + 1)) weekdays.add(day);
-	}
-
 	static java.util.Map<Long, Long> resourceIdentitiesForMpo(Project project) throws IOException {
 		return com.microproject.exchange.serialize.MPXConverter.exportedResourceIdentities(project);
 	}
@@ -1066,131 +1012,6 @@ final class MpoSidecarJson {
 		return new Contour(type, buckets);
 	}
 
-	static WorkingCalendar readCalendar(JsonNode node) throws IOException {
-		return readCalendarDefinition(node, "baseline").copyForBaselineSnapshot();
-	}
-
-	static WorkingCalendar readCalendarDefinition(JsonNode node, String context) throws IOException {
-		JsonNode weekNode = node.path("week");
-		JsonNode exceptionsNode = node.path("exceptions");
-		JsonNode periodsNode = node.path("workWeeks");
-		JsonNode recurringNode = node.path("recurringExceptions");
-		if (!node.path("name").isTextual() || !weekNode.isArray()
-				|| weekNode.size() != WorkWeek.DAYS_IN_WEEK || !exceptionsNode.isArray()
-				|| exceptionsNode.size() > MAX_OPERATION_COUNT || !periodsNode.isArray()
-				|| periodsNode.size() > MAX_OPERATION_COUNT || !recurringNode.isArray()
-				|| recurringNode.size() > MAX_OPERATION_COUNT)
-			throw new IOException("Invalid mpo " + context + " calendar");
-		WorkingCalendar calendar = WorkingCalendar.getInstance();
-		calendar.setName(node.path("name").textValue());
-		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++)
-			calendar.setWeekDay(day, readCalendarDay(weekNode.get(day)));
-		for (JsonNode exception : exceptionsNode) calendar.addOrReplaceException(readCalendarDay(exception));
-		for (JsonNode periodNode : periodsNode) {
-			JsonNode periodWeek = periodNode.path("week");
-			if (!periodNode.path("name").isTextual() || !periodWeek.isArray()
-					|| periodWeek.size() != WorkWeek.DAYS_IN_WEEK)
-				throw new IOException("Invalid mpo " + context + " work-week period");
-			long periodStart = integralLong(periodNode.path("start"), "start");
-			long periodEnd = integralLong(periodNode.path("end"), "end");
-			WorkWeek week = new WorkWeek();
-			for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) week.setWeekDay(day, readCalendarDay(periodWeek.get(day)));
-			calendar.addOrReplaceWorkWeekPeriod(new WorkWeekPeriod(periodNode.path("name").textValue(),
-				periodStart, periodEnd, week));
-		}
-		for (JsonNode recurring : recurringNode) {
-			WorkDay template = readCalendarDay(recurring.path("template"));
-			CalendarRecurrence rule = readRecurrence(recurring.path("recurrence"));
-			calendar.addOrReplaceRecurringException(new RecurringCalendarException(template, rule));
-		}
-		return calendar;
-	}
-
-	static WorkDay readCalendarDay(JsonNode node) throws IOException {
-		if (!node.path("defined").isBoolean()) throw new IOException("Invalid mpo calendar day defined flag");
-		if (!node.path("defined").booleanValue()) return null;
-		if (!node.path("description").isTextual() || !node.path("ranges").isArray()
-				|| node.path("ranges").size() > new WorkingHours().getIntervals().size())
-			throw new IOException("Invalid mpo calendar day");
-		WorkDay day = new WorkDay(integralLong(node.path("start"), "start"), integralLong(node.path("end"), "end"),
-			node.path("description").textValue());
-		WorkingHours hours = new WorkingHours();
-		java.util.HashSet<Integer> indexes = new java.util.HashSet<>();
-		for (JsonNode range : node.path("ranges")) {
-			if (!range.path("overtime").isBoolean())
-				throw new IOException("Invalid mpo calendar work range");
-			int index = integralInt(range.path("index"), "index");
-			if (index < 0 || index >= hours.getIntervals().size() || !indexes.add(Integer.valueOf(index)))
-				throw new IOException("Duplicate or out-of-range mpo calendar work range");
-			try {
-				hours.setInterval(index, integralLong(range.path("start"), "start"),
-					integralLong(range.path("end"), "end"));
-			} catch (Exception exception) {
-				throw new IOException("Invalid mpo calendar work range", exception);
-			}
-			WorkRange restored = hours.getInterval(index);
-			if (restored != null) restored.setOvertime(range.path("overtime").booleanValue());
-		}
-		day.setWorkingHours(hours);
-		return day;
-	}
-
-	static CalendarRecurrence readRecurrence(JsonNode node) throws IOException {
-		try {
-			CalendarRecurrence.Pattern pattern = CalendarRecurrence.Pattern.valueOf(requiredText(node, "pattern"));
-			CalendarRecurrence.EndMode endMode = CalendarRecurrence.EndMode.valueOf(requiredText(node, "endMode"));
-			long start = requiredLong(node, "start");
-			long finish = requiredLong(node, "finish");
-			int count = requiredInt(node, "count");
-			int frequency = requiredInt(node, "frequency");
-			boolean relative = requiredBoolean(node, "relative");
-			int dayOfMonth = requiredInt(node, "dayOfMonth");
-			int ordinal = requiredInt(node, "ordinal");
-			int weekday = requiredInt(node, "weekday");
-			int month = requiredInt(node, "month");
-			return switch (pattern) {
-				case DAILY -> CalendarRecurrence.daily(start, frequency, requiredBoolean(node, "workingDaysOnly"),
-					endMode, finish, count);
-				case WEEKLY -> {
-					java.util.BitSet weekdays = new java.util.BitSet(8);
-					JsonNode weekdayNodes = node.path("weekdays");
-					if (!weekdayNodes.isArray()) throw new IOException("Invalid mpo weekly recurrence weekdays");
-					for (JsonNode item : weekdayNodes) {
-						int weekdayCode = integralInt(item, "weekday");
-						if (weekdayCode < 1 || weekdayCode > 7)
-							throw new IOException("Invalid mpo weekly recurrence weekday");
-						weekdays.set(weekdayCode);
-					}
-					yield CalendarRecurrence.weekly(start, frequency, weekdays, endMode, finish, count);
-				}
-				case MONTHLY -> CalendarRecurrence.monthly(start, frequency, relative, dayOfMonth, ordinal,
-					weekday, endMode, finish, count);
-				case YEARLY -> CalendarRecurrence.yearly(start, frequency, relative, month, dayOfMonth,
-					ordinal, weekday, endMode, finish, count);
-			};
-		} catch (IOException exception) {
-			throw exception;
-		} catch (RuntimeException exception) {
-			throw new IOException("Invalid mpo baseline calendar recurrence", exception);
-		}
-	}
-
-	static long requiredPositiveLong(JsonNode node, String name) throws IOException {
-		long value = requiredLong(node, name);
-		if (value <= 0L) throw new IOException("Invalid positive MPO baseline value: " + name);
-		return value;
-	}
-
-	static long requiredNonZeroLong(JsonNode node, String name) throws IOException {
-		long value = requiredLong(node, name);
-		if (value == 0L) throw new IOException("Invalid nonzero MPO baseline value: " + name);
-		return value;
-	}
-
-	static long requiredLong(JsonNode node, String name) throws IOException {
-		return integralLong(node.path(name), name);
-	}
-
 	/** Serializes the project's Gantt drawings; a document without any has no sidecar entry. */
 	static byte[] ganttDrawingsJson(Project project, String taskIdentities) throws IOException {
 		GanttDrawings drawings = project.findGanttDrawings();
@@ -1257,42 +1078,6 @@ final class MpoSidecarJson {
 			}
 		}
 		project.getGanttDrawings().setDrawings(restored);
-	}
-
-	static int requiredInt(JsonNode node, String name) throws IOException {
-		return integralInt(node.path(name), name);
-	}
-
-	static long integralLong(JsonNode value, String name) throws IOException {
-		if (value == null || !value.isIntegralNumber() || !value.canConvertToLong())
-			throw new IOException("Invalid MPO integer value: " + name);
-		return value.longValue();
-	}
-
-	static int integralInt(JsonNode value, String name) throws IOException {
-		long integral = integralLong(value, name);
-		if (integral < Integer.MIN_VALUE || integral > Integer.MAX_VALUE)
-			throw new IOException("Out-of-range MPO integer value: " + name);
-		return (int) integral;
-	}
-
-	static double requiredFiniteDouble(JsonNode node, String name) throws IOException {
-		JsonNode value = node.path(name);
-		if (!value.isNumber() || !Double.isFinite(value.doubleValue()))
-			throw new IOException("Invalid MPO baseline value: " + name);
-		return value.doubleValue();
-	}
-
-	static String requiredText(JsonNode node, String name) throws IOException {
-		JsonNode value = node.path(name);
-		if (!value.isTextual()) throw new IOException("Invalid MPO baseline value: " + name);
-		return value.textValue();
-	}
-
-	static boolean requiredBoolean(JsonNode node, String name) throws IOException {
-		JsonNode value = node.path(name);
-		if (!value.isBoolean()) throw new IOException("Invalid MPO baseline value: " + name);
-		return value.booleanValue();
 	}
 
 	private record BaselineProfilesReplacement(NormalTask task, int slot, TaskSnapshot snapshot,

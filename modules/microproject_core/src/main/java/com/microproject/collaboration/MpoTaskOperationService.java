@@ -176,7 +176,7 @@ public final class MpoTaskOperationService {
 		if (existing != null) {
 			task = existing;
 		} else {
-			task = (Task) project.createLocalTaskNode(null).getImpl();
+			task = (Task) project.createLocalTaskNode(null, false).getImpl(); // replayed, not a new user row
 			task.setUniqueId(uniqueId);
 		}
 		applyUpdate(task, payload);

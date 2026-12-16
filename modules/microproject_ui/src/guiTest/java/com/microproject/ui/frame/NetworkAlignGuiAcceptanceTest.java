@@ -47,6 +47,7 @@ import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.network.Network;
 import com.microproject.ui.view.pert.PertChart;
 import com.microproject.ui.view.views.PertView;
 import com.microproject.undo.DataFactoryUndoController;
@@ -154,6 +155,32 @@ class NetworkAlignGuiAcceptanceTest {
 			assertEquals(third, boxScreenBounds(chart, project, tasks.get(2)), "the unselected box must not move");
 			assertEquals("Align Network Diagram boxes", onEdt(undo::getUndoName));
 			capture(robot, window, "aligned-left.png");
+
+			// #2188: Ctrl+Right moves the selected boxes through the same position store, keeps the selection and is one Undo step.
+			Rectangle alignedFirst = boxScreenBounds(chart, project, tasks.get(0));
+			Rectangle alignedSecond = boxScreenBounds(chart, project, tasks.get(1));
+			double logicalBefore = onEdt(() -> node(chart, project, tasks.get(0)).getPertShape().getBounds2D().getMinX());
+			onEdt(chart::requestFocusInWindow);
+			GuiAcceptanceSupport.await(() -> onEdt(chart::isFocusOwner), "Network Diagram did not take keyboard focus");
+			hold(robot, KeyEvent.VK_CONTROL, () -> press(robot, KeyEvent.VK_RIGHT));
+			GuiAcceptanceSupport.await(() -> boxScreenBounds(chart, project, tasks.get(0)).x > alignedFirst.x,
+				"physical Ctrl+Right did not move the selected boxes");
+			assertEquals(logicalBefore + Network.NUDGE_STEP,
+				onEdt(() -> node(chart, project, tasks.get(0)).getPertShape().getBounds2D().getMinX()), 0.0001);
+			Rectangle nudgedSecond = boxScreenBounds(chart, project, tasks.get(1));
+			assertEquals(alignedSecond.y, nudgedSecond.y, "Ctrl+Right must not move boxes vertically");
+			assertEquals(boxScreenBounds(chart, project, tasks.get(0)).x - alignedFirst.x, nudgedSecond.x - alignedSecond.x);
+			assertEquals(third, boxScreenBounds(chart, project, tasks.get(2)), "the unselected box must not move");
+			assertEquals(pair, onEdt(chart::selectedBoxIds), "Ctrl+Right must keep the selection");
+			assertEquals("Move Network Diagram boxes", onEdt(undo::getUndoName));
+			capture(robot, window, "ctrl-right-moved.png");
+			SwingUtilities.invokeAndWait(undo::undo);
+			GuiAcceptanceSupport.await(() -> boxScreenBounds(chart, project, tasks.get(0)).equals(alignedFirst),
+				"Undo did not put the boxes back");
+			assertEquals(alignedSecond, boxScreenBounds(chart, project, tasks.get(1)));
+			SwingUtilities.invokeAndWait(undo::redo);
+			GuiAcceptanceSupport.await(() -> boxScreenBounds(chart, project, tasks.get(1)).equals(nudgedSecond),
+				"Redo did not move the boxes again");
 		} finally {
 			SwingUtilities.invokeAndWait(() -> {
 				if (managerHolder[0] != null) managerHolder[0].cleanUp();

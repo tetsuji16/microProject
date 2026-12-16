@@ -233,7 +233,6 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 		if (columnIndex == 0) {
 			Field field = originalFieldArray.get(columnIndex);
 			tc.setIdentifier(field); // store the field with the column
-			// tc.setIdentifier(null); // store the field with the column
 			tc.setPreferredWidth(0);
 
 			colWidth = 0;
@@ -430,14 +429,8 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 	 * resolved through {@link SheetCellResolver} or {@link #getFieldInViewColumn}.
 	 */
 	public Field getFieldInColumn(int col) {
-//		return (Field)fieldArray.get(col);
 		return originalFieldArray.get(col);
 
-//		if (col >= getColumnCount()) // on initializing
-//			return (Field) fieldArray.get(col);
-//		if (col == 0) // the 0th column isn't displayed and isn't in the table, but calls are made to it
-//			return (Field) fieldArray.get(col);
-//		return (Field) getColumn(col - 1).getIdentifier();
 	}
 
 	/** Field shown in a JTable view column; the only getter that takes a view index. */
@@ -458,29 +451,10 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 
 	public int findFieldColumn(Field field) {
 		return originalFieldArray.indexOf(field);
-//		Enumeration i = getColumns();
-//		int count = 0;
-//		while (i.hasMoreElements()) {
-//			count++;
-//			TableColumn col = (TableColumn) i.nextElement();
-//			if (col.getIdentifier() == field)
-//				return count;
-//		}
-//		if (field == fieldArray.get(0)) // in case hidden 0th column
-//			return 0;
-//		return -1;
 	}
 
 	public int getFieldColumnCount() {
 		return getFieldArray().size();
 	}
-
-//	@Override
-//	protected void fireColumnSelectionChanged(ListSelectionEvent lse) {
-//		super.fireColumnSelectionChanged(lse);
-//	}
-
-
-
 
 }

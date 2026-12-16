@@ -28,7 +28,6 @@ import java.util.Calendar;
 import java.util.LinkedList;
 import java.util.Locale;
 
-import org.apache.commons.lang3.time.DateUtils;
 
 
 public class TimeIntervals implements Serializable,Cloneable{
@@ -181,7 +180,6 @@ public class TimeIntervals implements Serializable,Cloneable{
 		if (winCount>0){
 			for (int i=0;i<=winCount;i++){
 				win=generateWindow(ref, scale, 1);
-				//if (win.getS()>end) return i;
 				if (lastWin!=null){
 					lastWin.setE(win.getS());
 					windows.add(lastWin);
@@ -192,7 +190,6 @@ public class TimeIntervals implements Serializable,Cloneable{
 		}else{
 			for (int i=0;i>=winCount;i--){
 				win=generateWindow(ref, scale, -1);
-				//if (win.getE()<start) return i;
 				if (lastWin!=null){
 					lastWin.setS(win.getE());
 					windows.addFirst(lastWin);

@@ -6,13 +6,30 @@
   [string]$Locale = 'ja',
   [ValidateSet('1.0', '1.25')]
   [string]$Scale = '1.0',
-  [switch]$StableReleaseGate
+  [switch]$StableReleaseGate,
+  # 'functional' runs only Step 1 and 'visual' only Step 2, so the full suite can run
+  # on several Windows runners at once (#2561). 'all' runs both steps in order.
+  [ValidateSet('all', 'functional', 'visual')]
+  [string]$Part = 'all',
+  # Step 1 of the full suite can be split by class: run part $Shard of $ShardCount.
+  [int]$Shard = 0,
+  [int]$ShardCount = 0
 )
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
   throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
+}
+if ($Part -ne 'all') {
+  if ($Suite -ne 'full') { throw "-Part $Part applies only to -Suite full." }
+  if (-not [string]::IsNullOrWhiteSpace($TestFilter)) { throw '-Part cannot be combined with -TestFilter.' }
+}
+if ($Shard -ne 0 -or $ShardCount -ne 0) {
+  if ($Part -ne 'functional') { throw '-Shard and -ShardCount apply only to -Part functional.' }
+  if ($ShardCount -lt 2 -or $Shard -lt 1 -or $Shard -gt $ShardCount) {
+    throw '-ShardCount must be at least 2 and -Shard must be between 1 and -ShardCount.'
+  }
 }
 $gateLogs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
 $gateFailures = [System.Collections.Generic.List[string]]::new()
@@ -289,6 +306,26 @@ function Write-GuiFailureDetails([string]$label, [System.IO.FileInfo[]]$resultFi
 # Writes how often a title-bar click had to wait for FlatLaf to update the native hit area (#2507),
 # from passing and failing runs alike, so the job log shows whether that wait is doing its work.
 # Never throws, so it cannot hide the gate's own result.
+# Prints each test class's time from the JUnit XML into the job log, slowest first, so
+# the cost of the GUI suite can be read without the artifacts (#2561). The XML time
+# excludes the start of the JVM that each class gets.
+function Write-GuiClassDurations([string]$label, [object[]]$classDurations) {
+  try {
+    $sorted = @($classDurations | Sort-Object -Property @{ Expression = 'Seconds'; Descending = $true }, Name)
+    $total = ($sorted | Measure-Object -Property Seconds -Sum).Sum
+    if ($null -eq $total) { $total = 0 }
+    Write-Host "::group::GUI class durations: $label ($($sorted.Count) classes, $([math]::Round($total)) s in test classes)"
+    foreach ($entry in $sorted) {
+      Write-Host ('{0,8:N1} s {1,4} tests  {2}' -f $entry.Seconds, $entry.Tests, $entry.Name)
+    }
+    Write-Host '::endgroup::'
+    $csv = Join-Path $script:gateLogs (($label -replace '[^A-Za-z0-9_.-]', '_') + '-class-durations.csv')
+    $sorted | Select-Object Name, Tests, Seconds | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding utf8
+  } catch {
+    Write-Warning "Could not write GUI class durations: $_"
+  }
+}
+
 function Write-NativeHitSpotSummary([string]$label, [System.IO.FileInfo[]]$resultFiles) {
   try {
     $spotLines = @()
@@ -471,6 +508,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   $failureCount = 0
   $errorCount = 0
   $skipCount = 0
+  $classDurations = [System.Collections.Generic.List[object]]::new()
   foreach ($resultFile in $resultFiles) {
     Copy-Item -LiteralPath $resultFile.FullName -Destination $evidenceDirectory -Force
     [xml]$countsXml = Get-Content -LiteralPath $resultFile.FullName -Raw
@@ -479,9 +517,14 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
       $failureCount += [int]$suiteNode.failures
       $errorCount += [int]$suiteNode.errors
       $skipCount += [int]$suiteNode.skipped
+      $suiteSeconds = 0.0
+      [void][double]::TryParse([string]$suiteNode.time, [Globalization.NumberStyles]::Float,
+        [Globalization.CultureInfo]::InvariantCulture, [ref]$suiteSeconds)
+      $classDurations.Add([pscustomobject]@{ Name = [string]$suiteNode.name; Tests = [int]$suiteNode.tests; Seconds = $suiteSeconds })
     }
   }
   Write-Host "GUI gate results: $label tests=$testCount failures=$failureCount errors=$errorCount skipped=$skipCount"
+  Write-GuiClassDurations $label $classDurations.ToArray()
   Write-NativeHitSpotSummary $label $resultFiles
   if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "| `$label` | $testCount | $failureCount | $errorCount | $skipCount |"
@@ -680,25 +723,34 @@ try {
     return
   }
 
-  Write-Host "GUI acceptance Step 1/2: run the '$Suite' suite at 100% (ja)."
-  try {
-    $functionalTimeoutSeconds = if ($Suite -eq 'full') { 4200 } else { 1200 }
-    $functionalArgs = @(
-      ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
-      '-PguiTestLocale=ja', '-PguiTestUiScale=1.0'
-    )
-    if ($Suite -eq 'visual') {
-      foreach ($testClass in $visualTests) { $functionalArgs += @('--tests', $testClass) }
-    } else {
-      $functionalArgs += "-PguiTestSuite=$Suite"
+  if ($Part -ne 'visual') {
+    Write-Host "GUI acceptance Step 1/2: run the '$Suite' suite at 100% (ja)."
+    try {
+      $functionalTimeoutSeconds = if ($Suite -eq 'full') { 4200 } else { 1200 }
+      $functionalArgs = @(
+        ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+        '-PguiTestLocale=ja', '-PguiTestUiScale=1.0'
+      )
+      if ($Suite -eq 'visual') {
+        foreach ($testClass in $visualTests) { $functionalArgs += @('--tests', $testClass) }
+      } else {
+        $functionalArgs += "-PguiTestSuite=$Suite"
+      }
+      if ($StableReleaseGate) {
+        $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'
+      }
+      $functionalLabel = "functional-$Suite-ja-100"
+      if ($ShardCount -gt 0) {
+        Write-Host "GUI acceptance Step 1/2 runs class shard $Shard of $ShardCount; the other shards run on their own Windows runners."
+        $functionalArgs += "-PguiTestShard=$Shard/$ShardCount"
+        $functionalLabel += "-shard-$Shard-of-$ShardCount"
+      }
+      Invoke-GuiGate $functionalLabel $functionalArgs $functionalTimeoutSeconds
+    } catch {
+      $gateFailures.Add($_.Exception.Message)
+      if ($Part -eq 'functional') { throw "GUI acceptance Step 1/2 failed at 100%: $($_.Exception.Message)" }
+      throw "GUI acceptance Step 1/2 failed at 100%; Step 2 (locale/scale matrix) was not run: $($_.Exception.Message)"
     }
-    if ($StableReleaseGate) {
-      $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'
-    }
-    Invoke-GuiGate "functional-$Suite-ja-100" $functionalArgs $functionalTimeoutSeconds
-  } catch {
-    $gateFailures.Add($_.Exception.Message)
-    throw "GUI acceptance Step 1/2 failed at 100%; Step 2 (locale/scale matrix) was not run: $($_.Exception.Message)"
   }
 
   if ($Suite -eq 'smoke') {
@@ -731,9 +783,13 @@ try {
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 
-  if ($Suite -in @('full', 'visual')) {
+  if ($Suite -in @('full', 'visual') -and $Part -ne 'functional') {
     if ($StableReleaseGate) {
-      Write-Host 'GUI acceptance Step 2/2: run the English 100% visual leg after the Japanese 100% suite passed.'
+      if ($Part -eq 'visual') {
+        Write-Host 'GUI acceptance Step 2/2: run the English 100% visual leg; the Japanese 100% suite runs on other Windows runners.'
+      } else {
+        Write-Host 'GUI acceptance Step 2/2: run the English 100% visual leg after the Japanese 100% suite passed.'
+      }
       $locale = 'en'
       $scale = '1.0'
       Write-Host "GUI visual gate: locale=$locale scale=$scale"
@@ -744,7 +800,11 @@ try {
       foreach ($testClass in $visualTests) { $gradleArgs += @('--tests', $testClass) }
       Invoke-GuiGate "visual-$locale-$scale" $gradleArgs 1200
     } else {
-      Write-Host 'GUI acceptance Step 2/2: run the broader visual matrix after the 100% suite passed.'
+      if ($Part -eq 'visual') {
+        Write-Host 'GUI acceptance Step 2/2: run the broader visual matrix; the Japanese 100% suite runs on other Windows runners.'
+      } else {
+        Write-Host 'GUI acceptance Step 2/2: run the broader visual matrix after the 100% suite passed.'
+      }
       foreach ($locale in @('ja', 'en')) {
         # Step 1 already ran the Japanese 100% baseline. Run the remaining
         # visual legs without repeating that baseline. 150% is not run: on the

@@ -59,7 +59,7 @@ public abstract class GraphRenderer extends Renderer{
     	if (graphInfo.getCache() == null) return;
     	updateShapes(graphInfo.getCache().getIterator());
     }
-    public void updateShapes(List nodes){
+    public void updateShapes(List<?> nodes){
     	if (nodes==null) updateShapes();
     	else updateShapes(nodes.listIterator());
     }

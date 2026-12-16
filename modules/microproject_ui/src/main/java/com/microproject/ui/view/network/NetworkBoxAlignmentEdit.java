@@ -20,14 +20,21 @@ final class NetworkBoxAlignmentEdit extends AbstractUndoableEdit {
 	private final Map<Long, Position> previous;
 	private final Map<Long, Position> next;
 
+	private final String presentationName;
+
 	NetworkBoxAlignmentEdit(Project project, Map<Long, Position> previous, Map<Long, Position> next) {
+		this(project, previous, next, "Align Network Diagram boxes");
+	}
+
+	NetworkBoxAlignmentEdit(Project project, Map<Long, Position> previous, Map<Long, Position> next, String presentationName) {
 		this.project = project;
+		this.presentationName = presentationName;
 		// A null remembered position means restore the automatic layout.
 		this.previous = new LinkedHashMap<>(previous);
 		this.next = Map.copyOf(next);
 	}
 
-	@Override public String getPresentationName() { return "Align Network Diagram boxes"; }
+	@Override public String getPresentationName() { return presentationName; }
 
 	@Override public void undo() {
 		super.undo();

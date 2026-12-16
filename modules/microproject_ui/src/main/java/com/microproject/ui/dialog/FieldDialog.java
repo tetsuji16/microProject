@@ -227,7 +227,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 		}
 	}
 
-	public void setCollection(Collection nodeList) {
+	public void setCollection(Collection<?> nodeList) {
 		collection.clear();
 		NodeSelections.extractObjectsOfClassFromNodeList(collection,nodeList,objectClass);
 	}

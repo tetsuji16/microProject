@@ -9,13 +9,14 @@ MPOF is the open, ODF-style project container for microProject.
 - `microproject/dependency-lags.json` — required in MPOF 2.x; exact dependency lag values keyed by serialized predecessor UID, successor UID, and type. The standard MSPDI projection remains unchanged.
 - `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `microproject/project-fields-v1.json` — optional Project Information values that MSPDI has no project-level element for: `priority`, `status`, `type`, `expenseType`, `division`, `group`, `netPresentValue`, `benefit`, `risk` (with `version` 1). No entry means the defaults; once written, the entry is kept so that returning a value to its default is saved. An unreadable entry is ignored on open and kept unchanged while the values stay at their defaults.
-- `microproject/task-exact-values.json` — optional per-task values that MSPDI rounds or omits: the task's own `expenseType` (absent means inherited) and full-precision custom `numbers` and `durations` keyed by field index. A custom value replaces the `content.xml` value only while that value is still its rounded form (two decimals for numbers, whole seconds for durations).
+- `microproject/task-exact-values.json` — optional per-task values that MSPDI rounds or omits: the task's own `expenseType` (absent means inherited) and full-precision custom `numbers`, `costs` and `durations` keyed by zero-based field index. A custom value replaces the `content.xml` value only while that value is still its rounded form (two decimals for numbers, two decimals of cents for costs, whole seconds for durations). Only costs changed by the MSPDI projection are listed. Earlier readers without `costs` support see the rounded snapshot.
 - `meta.xml` — XML author, generator, and application version metadata
 - `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="2.0"`,
   the `content.xml` entry, and its SHA-256 checksum
 - `operations/log.jsonl` + `changes/task-identities.json` — collaboration operation log, one validated JSON object per line
 - `settings.xml` — optional CCPM settings/baseline, progress lines, and an explicitly chosen
-  Gantt/Tracking Gantt annotation (`<ganttAnnotation value="RESOURCE_NAMES|TASK_NAME|HIDDEN"/>`).
+  Gantt/Tracking Gantt annotation (`<ganttAnnotation value="RESOURCE_NAMES|TASK_NAME|HIDDEN"/>`), and
+  the project's "New tasks created" mode (`<newTasks manual="true"/>`, absent means automatic; #1841).
   A missing annotation uses the older local workspace/default behavior. This choice does not edit tasks;
   use explicit native Save or Save As to carry it with the document.
 - `layout.json` — optional task-sheet field IDs, widths, and manual-width flags

@@ -23,18 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.Frame;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
-import java.util.Locale;
-import java.util.ResourceBundle;
 
 import javax.swing.ComboBoxModel;
 import javax.swing.DefaultComboBoxModel;
@@ -52,20 +44,13 @@ import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.DocumentSelectedEvent;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
-import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
-import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
 import com.microproject.ui.view.views.SearchContext;
 import com.microproject.ui.view.views.Searchable;
-import com.microproject.configuration.Configuration;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
-import com.microproject.util.BrowserControl;
-import com.microproject.util.ClassLoaderUtils;
-import com.microproject.util.VersionUtils;
 
 public final class FindDialog extends AbstractDialog implements ObjectEvent.Listener,DocumentSelectedEvent.Listener{
 	private static final long serialVersionUID = 1L;

@@ -572,7 +572,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		private static final long serialVersionUID = 8588696931239304763L;
 		WorkspaceSetting spreadSheet;
 		WorkspaceSetting timeSpreadSheet;
-		Collection selectedFieldArray;
+		Collection<?> selectedFieldArray;
 		WorkspaceSetting scrollPane;
 		int dividerLocation;
 		// Hide Summary Tasks switch of Task Usage; null in workspaces saved before it existed (summary tasks stay visible).
@@ -605,10 +605,10 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		public void setSpreadSheet(WorkspaceSetting spreadSheet) {
 			this.spreadSheet = spreadSheet;
 		}
-		public Collection getSelectedFieldArray() {
+		public Collection<?> getSelectedFieldArray() {
 			return selectedFieldArray;
 		}
-		public void setSelectedFieldArray(Collection selectedFieldArray) {
+		public void setSelectedFieldArray(Collection<?> selectedFieldArray) {
 			this.selectedFieldArray = selectedFieldArray;
 		}
 		public WorkspaceSetting getTimeSpreadSheet() {

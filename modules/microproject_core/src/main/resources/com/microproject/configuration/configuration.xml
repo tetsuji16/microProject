@@ -263,7 +263,7 @@
 				id="Field.baseline#Duration" duration="true" indexes="11" help="Baselines"
 				zeroBasedIndex="true" readOnly="true" />
 		</class>
-		<class name="com.microproject.model.costing.EarnedValueTaskSpecific">
+		<class name="com.microproject.model.task.Task">
 			<field property="physicalPercentComplete"
 				id="Field.physicalPercentComplete" percent="true">
 				<range minimum="0" maximum="1" step="0.05" />
@@ -623,6 +623,7 @@
 				id="Field.schedulingMethod" readOnly="true" />
 			<!--			<field property="resourcePool" id="Field.resourcePool" readOnly="true"/>			-->
 			<field property="forward" id="Field.forward" />
+			<field property="newTasksManual" id="Field.newTasksManual" />
 			<field property="startDate" id="Field.startDate"
 				date="true" startValue="true"/>
 			<field property="finishDate" id="Field.finishDate"
