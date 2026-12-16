@@ -533,7 +533,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				e.consume();
 				return;
 			}
-			if (e.getID() == KeyEvent.KEY_PRESSED && moveActiveCellWithArrowKey(e)) {
+			if (e.getID() == KeyEvent.KEY_PRESSED && (moveInsideTaskCellRange(e) || moveActiveCellWithArrowKey(e))) {
 				e.consume();
 				return;
 			}
@@ -575,6 +575,105 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.processKeyEvent(e);
 	}
 
+	private transient TaskRangeCursor taskRangeCursor;
+
+	private record TaskRangeCursor(RevisionedProjectionIndex projection, ProjectionRowKey rowKey, String fieldId,
+			java.util.List<String> selectedFields) {}
+
+	/** Adopt a rectangular gesture without replacing Swing's independent range anchor. */
+	protected void setTaskCellRangeActiveCell(int row, int column) {
+		var model = getSpreadSheetModel();
+		var projection = getCache() == null ? null : getCache().getVisibleNodes().getProjectionIndex();
+		int modelRow = row >= 0 && row < getRowCount() ? convertRowIndexToModel(row) : -1;
+		ProjectionRowKey rowKey = projection != null && modelRow >= 0 && modelRow < projection.size()
+			? projection.keyAt(modelRow) : null;
+		var field = model == null ? null : model.getFieldInViewColumn(column);
+		taskRangeCursor = new TaskRangeCursor(projection, rowKey, field == null ? null : field.getId(),
+			selectedTaskRangeFields(model));
+		getSelection().setActiveCellInRange(row, column);
+	}
+
+	private java.util.List<String> selectedTaskRangeFields(SpreadSheetModel model) {
+		var ids = new java.util.ArrayList<String>();
+		if (model != null) {
+			for (int column : getSelectedColumns()) {
+				var field = model.getFieldInViewColumn(column);
+				ids.add(field == null ? null : field.getId());
+			}
+		}
+		return ids;
+	}
+
+	private boolean moveInsideTaskCellRange(KeyEvent event) {
+		if (!SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())
+				|| !hasSelectionModel() || !getSelection().hasExplicitCellRange()
+				|| isRowHeaderSelectionActive() || isHeaderColumnSelectionActive()
+				|| event.isControlDown() || event.isMetaDown() || event.isAltDown())
+			return false;
+		boolean byColumn = event.getKeyCode() == KeyEvent.VK_ENTER;
+		if (!byColumn && event.getKeyCode() != KeyEvent.VK_TAB) return false;
+		SpreadSheetSelectionModel selection = getSelection();
+		var rows = selection.getRowSelection();
+		var columns = selection.getColumnSelection();
+		int rowStart = rows.getMinSelectionIndex();
+		int columnStart = columns.getMinSelectionIndex();
+		int height = rows.getMaxSelectionIndex() - rowStart + 1;
+		int width = columns.getMaxSelectionIndex() - columnStart + 1;
+		var projection = getCache() == null ? null : getCache().getVisibleNodes().getProjectionIndex();
+		var cursor = taskRangeCursor;
+		if (cursor == null || cursor.projection() != projection
+				|| !cursor.selectedFields().equals(selectedTaskRangeFields(getSpreadSheetModel()))) {
+			// A changed projection may reuse view row indices for different task IDs.
+			// Keep the old stable field when it is still selected, but retire the stale traversal.
+			restoreTaskRangeCursor(cursor, projection);
+			return true;
+		}
+		int row = selection.getActiveRow();
+		int column = selection.getActiveColumn();
+		if (rowStart < 0 || columnStart < 0 || height != getSelectedRowCount()
+				|| width != getSelectedColumnCount() || row < rowStart || row >= rowStart + height
+				|| column < columnStart || column >= columnStart + width || (long) height * width <= 1) {
+			selection.setActiveCell(row, column);
+			return false;
+		}
+		// Chosen wrap order for microProject: Enter cycles column-major, Tab row-major.
+		long offset = byColumn ? (long) (column - columnStart) * height + row - rowStart
+			: (long) (row - rowStart) * width + column - columnStart;
+		long next = Math.floorMod(offset + (event.isShiftDown() ? -1 : 1), (long) height * width);
+		int nextRow = rowStart + (int) (byColumn ? next % height : next / width);
+		int nextColumn = columnStart + (int) (byColumn ? next / height : next % width);
+		setTaskCellRangeActiveCell(nextRow, nextColumn);
+		scrollRectToVisible(getCellRect(nextRow, nextColumn, true));
+		return true;
+	}
+
+	private void restoreTaskRangeCursor(TaskRangeCursor cursor, RevisionedProjectionIndex projection) {
+		var selection = getSelection();
+		if (cursor != null && cursor.rowKey() != null && cursor.fieldId() != null && projection != null) {
+			int modelRow = projection.rowForKey(cursor.rowKey());
+			int row = modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
+			var model = getSpreadSheetModel();
+			int matchingColumn = -1;
+			if (model != null && row >= 0 && selection.getRowSelection().isSelectedIndex(row)) {
+				for (int column : getSelectedColumns()) {
+					var field = model.getFieldInViewColumn(column);
+					if (field != null && cursor.fieldId().equals(field.getId())) {
+						if (matchingColumn >= 0) {
+							selection.clearActiveCell();
+							return;
+						}
+						matchingColumn = column;
+					}
+				}
+			}
+			if (matchingColumn >= 0) {
+				selection.setActiveCell(row, matchingColumn);
+				return;
+			}
+		}
+		selection.clearActiveCell();
+	}
+
 	/**
 	 * Keeps keyboard navigation anchored to the explicit active cell.  A whole
 	 * row or header-column selection deliberately has a broader JTable range,
@@ -608,6 +707,11 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			if (control)
 				return false;
 			targetColumn += shift ? -1 : 1;
+		}
+		case KeyEvent.VK_ENTER -> {
+			if (control || getSelectedRowCount() > 1 || !SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory()))
+				return false;
+			targetRow += shift ? -1 : 1;
 		}
 		// Microsoft Project: Home / End move to the first / last field of the
 		// row; Ctrl+Home / Ctrl+End move to the first field of the first row and
@@ -1603,8 +1707,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
 		super.changeSelection(rowIndex,columnIndex,toggle,extend);
-		if (hasSelectionModel())
-			getSelection().setActiveCell(rowIndex, columnIndex);
+		if (hasSelectionModel()) {
+			if (extend && !toggle && SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory()))
+				setTaskCellRangeActiveCell(rowIndex, columnIndex);
+			else
+				getSelection().setActiveCell(rowIndex, columnIndex);
+		}
 	}
 
 	/** Starts editing the active task-table cell, preserving a cell click inside a whole-row selection. */

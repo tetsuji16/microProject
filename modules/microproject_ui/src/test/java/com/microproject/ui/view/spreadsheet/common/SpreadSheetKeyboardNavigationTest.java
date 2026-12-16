@@ -147,6 +147,117 @@ class SpreadSheetKeyboardNavigationTest {
 		});
 	}
 
+	@Test
+	void tabAndEnterTraverseOnlyTheRectangleWithoutChangingItsAnchors() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 1, false, false);
+			sheet.changeSelection(1, 3, false, true);
+			int[] rows = sheet.getSelectedRows();
+			int[] columns = sheet.getSelectedColumns();
+			assertEquals(2, rows.length);
+			assertEquals(3, columns.length);
+			int rowAnchor = sheet.getSelectionModel().getAnchorSelectionIndex();
+			int columnAnchor = sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex();
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertRangeFocus(sheet, 0, 1, rows, columns);
+			press(sheet, KeyEvent.VK_TAB, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 1, 3, rows, columns);
+			press(sheet, KeyEvent.VK_ENTER, 0);
+			assertRangeFocus(sheet, 0, 1, rows, columns);
+			press(sheet, KeyEvent.VK_ENTER, 0);
+			assertRangeFocus(sheet, 1, 1, rows, columns);
+			press(sheet, KeyEvent.VK_ENTER, 0);
+			assertRangeFocus(sheet, 0, 2, rows, columns);
+			press(sheet, KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 1, 1, rows, columns);
+			assertEquals(rowAnchor, sheet.getSelectionModel().getAnchorSelectionIndex());
+			assertEquals(columnAnchor, sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex());
+			assertFalse(sheet.isEditing());
+		});
+	}
+
+	@Test
+	void explicitFullWidthRangeWrapsButAnOrdinaryTaskClickDoesNot() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			int lastColumn = sheet.getColumnCount() - 1;
+			sheet.changeSelection(0, 0, false, false);
+			sheet.changeSelection(0, lastColumn, false, true);
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertEquals(0, sheet.getSelection().getActiveColumn());
+			assertEquals(sheet.getColumnCount(), sheet.getSelectedColumnCount());
+
+			sheet.selectRowAndAllColumns(0);
+			sheet.setRowHeaderSelectionActive(false);
+			sheet.getSelection().setActiveCell(0, lastColumn);
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertEquals(lastColumn, sheet.getSelection().getActiveColumn(), "one active field is not a wrapping range");
+			press(sheet, KeyEvent.VK_ENTER, 0);
+			assertActiveCell(sheet, 1, lastColumn);
+			press(sheet, KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK);
+			assertActiveCell(sheet, 0, lastColumn);
+		});
+	}
+
+	@Test
+	void oneColumnRangeWrapsWithoutCyclingAcrossNonrectangularHoles() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 2, false, false);
+			sheet.changeSelection(2, 2, false, true);
+			press(sheet, KeyEvent.VK_ENTER, 0);
+			assertRangeFocus(sheet, 0, 2, new int[] {0, 1, 2}, new int[] {2});
+			press(sheet, KeyEvent.VK_TAB, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 2, 2, new int[] {0, 1, 2}, new int[] {2});
+
+			sheet.getSelectionModel().removeSelectionInterval(1, 1);
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertActiveCell(sheet, 2, 3);
+			assertFalse(sheet.getSelection().hasExplicitCellRange());
+		});
+	}
+
+	@Test
+	void columnReorderRetiresRangeTraversalAndRetainsTheSameActiveFieldAndTask() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 1, false, false);
+			sheet.changeSelection(1, 2, false, true);
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			var field = model.getFieldInViewColumn(2).getId();
+			var activeTask = sheet.getCache().getVisibleNodes().getProjectionIndex()
+				.keyAt(sheet.convertRowIndexToModel(1));
+			sheet.getColumnModel().moveColumn(2, 1);
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertRangeFocus(sheet, 1, 1, new int[] {0, 1}, new int[] {1, 2});
+			assertEquals(field, model.getFieldInViewColumn(sheet.getSelection().getActiveColumn()).getId());
+			assertEquals(activeTask, sheet.getCache().getVisibleNodes().getProjectionIndex()
+				.keyAt(sheet.convertRowIndexToModel(sheet.getSelection().getActiveRow())));
+			assertFalse(sheet.getSelection().hasExplicitCellRange());
+		});
+	}
+
+	@Test
+	void distributionSheetDoesNotAcquireTaskRangeNavigation() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.timeSpreadsheetCategory);
+			sheet.changeSelection(0, 1, false, false);
+			sheet.changeSelection(1, 2, false, true);
+			assertFalse(sheet.getSelection().hasExplicitCellRange());
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertActiveCell(sheet, 1, 3);
+		});
+	}
+
+	private static void assertRangeFocus(SpreadSheet sheet, int row, int column, int[] rows, int[] columns) {
+		assertEquals(row, sheet.getSelection().getActiveRow());
+		assertEquals(column, sheet.getSelection().getActiveColumn());
+		org.junit.jupiter.api.Assertions.assertArrayEquals(rows, sheet.getSelectedRows());
+		org.junit.jupiter.api.Assertions.assertArrayEquals(columns, sheet.getSelectedColumns());
+	}
+
 	private static void assertActiveCell(SpreadSheet sheet, int row, int column) {
 		assertEquals(row, sheet.getSelection().getActiveRow(), "active row");
 		assertEquals(column, sheet.getSelection().getActiveColumn(), "active column");

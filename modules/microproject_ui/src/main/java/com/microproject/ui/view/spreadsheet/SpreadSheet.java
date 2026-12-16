@@ -2607,7 +2607,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		setRowHeaderSelectionActive(false);
 		if (getSelectionModel().isSelectedIndex(activeRow)
 				&& getColumnModel().getSelectionModel().isSelectedIndex(activeColumn))
-			getSelection().setActiveCell(activeRow, activeColumn);
+			setTaskCellRangeActiveCell(activeRow, activeColumn);
 		else
 			getSelection().clearActiveCell();
 	}
