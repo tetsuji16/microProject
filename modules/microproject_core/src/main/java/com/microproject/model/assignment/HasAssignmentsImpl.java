@@ -48,9 +48,7 @@ import com.microproject.options.ScheduleOption;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.resource.Resource;
-import com.microproject.model.resource.ResourceImpl;
 import com.microproject.schedule.SchedulingType;
-import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.model.time.MutableInterval;
@@ -61,7 +59,6 @@ import com.microproject.model.time.MutableInterval;
 public class HasAssignmentsImpl implements HasAssignments, HasTimeDistributedData, Serializable, Cloneable{
 	private static final long serialVersionUID = 7226222599710405289L;
 
-	//private static Log log = LogFactory.getLog(HasAssignmentsImpl.class);
 	transient AssociationList assignments;
 	private static final double ALMOST_ZERO = 0.00001D;
 
@@ -99,16 +96,6 @@ public class HasAssignmentsImpl implements HasAssignments, HasTimeDistributedDat
 	 * @param schedule
 	 * @return
 	 */
-//	public HasAssignments cloneWithSchedule(TaskSchedule currentSchedule) {
-//		return cloneWithSchedule(currentSchedule,null);
-//	}
-//	public HasAssignments cloneWithSchedule(TaskSchedule currentSchedule,Collection details) {
-//		HasAssignmentsImpl newOne;
-//		if (details==null) newOne= new HasAssignmentsImpl(this);
-//		else newOne= new HasAssignmentsImpl(details);
-//		newOne.setScheduleForAssignments(currentSchedule);
-//		return newOne;
-//	}
 	public HasAssignments cloneWithSchedule(TaskSchedule currentSchedule) {
 		HasAssignmentsImpl newOne= new HasAssignmentsImpl(this);
 		newOne.setScheduleForAssignments(currentSchedule);
@@ -325,7 +312,6 @@ public class HasAssignmentsImpl implements HasAssignments, HasTimeDistributedDat
 				}
 			} else {
 				if (barStart == 0) {
-//hk					barStart = start;
 					barStart = workCalendar.adjustInsideCalendar(start,false);
 				}
 				if (index == 0) {// last bar, must draw

@@ -53,10 +53,6 @@ public class FilterToolBarManager implements MenuActionConstants{
 		filtersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_FILTER,TransformComboBoxModel.FILTER);
 		sortersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_SORT,TransformComboBoxModel.SORTER);
 		groupersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_GROUP,TransformComboBoxModel.GROUPER);
-//		Border defaultBorder = BorderFactory.createEmptyBorder(8,8,8,8);
-//		filtersComboBox.setBorder(defaultBorder);
-//		sortersComboBox.setBorder(defaultBorder);
-//		groupersComboBox.setBorder(defaultBorder);
 		setComboSize(filtersComboBox);
 		setComboSize(sortersComboBox);
 		setComboSize(groupersComboBox);

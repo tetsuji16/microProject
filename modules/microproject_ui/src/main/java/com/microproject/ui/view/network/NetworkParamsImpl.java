@@ -27,7 +27,6 @@ import com.microproject.view.network.PertManualPositions;
 
 import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
-import java.awt.geom.Point2D;
 import java.util.Collections;
 import java.util.Map;
 

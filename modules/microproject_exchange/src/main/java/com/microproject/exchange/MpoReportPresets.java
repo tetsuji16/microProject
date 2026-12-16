@@ -27,8 +27,7 @@ final class MpoReportPresets {
 	private MpoReportPresets() {
 	}
 
-	static byte[] capture(Project project, byte[] existing) throws IOException {
-		Map<String, String> current = project.getCustomReportPresets();
+	static byte[] capture(Map<String, String> current, byte[] existing) throws IOException {
 		if (existing != null && decode(existing) == null) {
 			if (!current.isEmpty())
 				throw new IOException("Cannot replace unreadable report presets in " + ENTRY);

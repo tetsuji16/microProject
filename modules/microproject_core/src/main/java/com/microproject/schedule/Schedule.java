@@ -33,11 +33,6 @@ import com.microproject.model.time.MutableHasStartAndEnd;
 
 public interface Schedule extends TimeSheetSchedule,MutableHasStartAndEnd, Cloneable {
     public static final double INSTANT_COMPLETION = 1E-30D;	
-//    long getDurationSpan();
-//    void setDurationSpan(long durationSpan);
-//    
-//    long getDurationActive();
-//    void setDurationActive(long durationActive);
  
 	long getActualStart();
 	void setActualStart(long actualStart);

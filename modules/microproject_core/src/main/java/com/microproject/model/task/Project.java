@@ -55,10 +55,8 @@ import java.util.function.Predicate;
 
 import com.microproject.algorithm.ReverseQuery;
 import com.microproject.association.Association;
-import com.microproject.association.AssociationList;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.configuration.CircularDependencyException;
-import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.configuration.Settings;
 import com.microproject.datatype.Duration;
@@ -85,7 +83,6 @@ import com.microproject.node.OutlineCollectionImpl;
 import com.microproject.node.OutlineModel;
 import com.microproject.node.event.HierarchyEvent;
 import com.microproject.node.event.HierarchyListener;
-import com.microproject.node.hierarchy.NodeHierarchy;
 import com.microproject.node.model.AssignmentNodeModel;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;
@@ -119,7 +116,6 @@ import com.microproject.schedule.criticalpath.HasSentinels;
 import com.microproject.schedule.criticalpath.SchedulingAlgorithm;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
-import com.microproject.model.key.HasId;
 import com.microproject.model.key.HasKey;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.resource.Resource;
@@ -136,7 +132,6 @@ import com.microproject.schedule.ScheduleUtil;
 import com.microproject.model.snapshot.BaselineScheduleFields;
 import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.gantt.GanttDrawings;
-import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.snapshot.SnapshottableImpl;
 import com.microproject.model.time.MutableHasStartAndEnd;
 import com.microproject.print.PrintSettings;
@@ -169,6 +164,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
+	/** MSP "New tasks created": persisted as MSPDI NewTasksAreManual, absent means automatic (#1841). */
+	private transient boolean newTasksManual;
 	private transient volatile GanttAnnotationState ganttAnnotationState;
 
 	/** The default and any legacy per-user workspace choice are not stored in MPO. */
@@ -790,6 +787,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		NormalTask task=new NormalTask(this);
 		Node childNode = NodeFactory.getInstance().createNode(task); // get a node for this task
 		connectTask(task);
+		if (userCreated && newTasksManual && !Environment.isImporting())
+			task.setManuallyScheduledWithoutRecalculation(true); // "New tasks created" (#1841)
 		addToDefaultOutline(parentNode,childNode);
 		getSchedulingAlgorithm().addObject(task);
 		return childNode;
@@ -2502,6 +2501,25 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public boolean isForward() {
 		return forward;
 	}
+
+	/** True when tasks the user creates in this project start manually scheduled. */
+	@Override
+	public boolean isNewTasksManual() {
+		return newTasksManual;
+	}
+
+	@Override
+	public void setNewTasksManual(boolean newTasksManual) {
+		if (this.newTasksManual == newTasksManual)
+			return;
+		this.newTasksManual = newTasksManual;
+		setGroupDirty(true);
+	}
+
+	/** Restores the saved "New tasks created" option while opening a file, without dirtying the document. */
+	public void restoreNewTasksManual(boolean newTasksManual) {
+		this.newTasksManual = newTasksManual;
+	}
 	/**
 	 * @param forward The forward to set.
 	 */
@@ -2982,6 +3000,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
 	final void markGroupDirtyAfterAssignmentValidation() {
+		markGroupDirtyCoordinated();
+	}
+
+	/** Marks the group dirty inside the mutation coordinator; notifies listeners after release. */
+	private void markGroupDirtyCoordinated() {
 		boolean wasDirty = isGroupDirty;
 		isGroupDirty = true;
 		long revision = DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
@@ -3197,6 +3220,37 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (customReportPresets == null)
 			customReportPresets = new LinkedHashMap<>();
 		return customReportPresets;
+	}
+
+	/** Detached snapshot of the exact editable report-preset values for the save receipt. */
+	public Map<String, String> snapshotCustomReportPresets() {
+		return ProjectMutationState.coordinated(() -> customReportPresets == null ? Map.of()
+			: java.util.Collections.unmodifiableMap(new LinkedHashMap<>(customReportPresets)));
+	}
+
+	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
+	public void putCustomReportPreset(String name, String encoded) {
+		Objects.requireNonNull(name, "name");
+		Objects.requireNonNull(encoded, "encoded");
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (!encoded.equals(presets.get(name))) {
+				presets.put(name, encoded);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
+	}
+
+	public void removeCustomReportPreset(String name) {
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (presets.containsKey(name)) {
+				presets.remove(name);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
 	}
 
 	public GanttBarFormatOverrides getGanttBarFormatOverrides() {
@@ -4258,6 +4312,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			newTask.setProject((Project) getSchedulingAlgorithm().getMasterDocument());
 			newTask.setOwningProject(Project.this);
 			connectTask(newTask);
+			// A row the user just turned into a task follows the project's "New tasks created" option.
+			if (isNew && newTasksManual && !Environment.isImporting())
+				newTask.setManuallyScheduledWithoutRecalculation(true);
 			taskOutlines.addToAll(newlyCreated, nodeModel);
 			Task parentTask = newTask.getWbsParentTask();
 			Node parentNode = (parentTask == null) ? null : nodeModel.search(newTask.getWbsParentTask());

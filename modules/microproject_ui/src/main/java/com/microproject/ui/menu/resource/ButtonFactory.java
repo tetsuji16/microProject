@@ -73,7 +73,6 @@
 
 package com.microproject.ui.menu.resource;
 
-import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.net.URL;
@@ -87,11 +86,9 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JRadioButton;
 import javax.swing.JToolTip;
-import javax.swing.ToolTipManager;
 
 
 import com.microproject.ui.menu.HyperLinkToolTip;
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.diagnostics.UiButtonDiagnostics;
 import com.microproject.util.ClassLoaderUtils;
 
@@ -197,8 +194,6 @@ public class ButtonFactory extends ResourceManager {
 	public AbstractButton createJToolbarButton(final String name)
 			throws MissingResourceException, ResourceFormatException,
 			MissingListenerException {
-	//	ToolTipManager.sharedInstance().setLightWeightPopupEnabled(false);
-//		result = new JToolbarButton(getString(name + TEXT_SUFFIX)) Don't want this - don't know why it is here
 		
 		JButton result = new JToolbarButton() {
 			public Point getToolTipLocation(MouseEvent event) {
@@ -301,7 +296,6 @@ public class ButtonFactory extends ResourceManager {
 		try {
 			String s = getString(name + ICON_SUFFIX);
 			URL url = classLoader.getResource(s); //LC MODIF
-			//URL url = actions.getClass().getResource(s);
 			if (url != null) {
 				b.setIcon(new ImageIcon(url));
 			}

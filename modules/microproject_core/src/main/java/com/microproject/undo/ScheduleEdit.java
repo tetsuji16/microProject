@@ -235,7 +235,6 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 			schedule.restoreDetail(this, afterDetailBackup, false);
 		} else {
 			ScheduleService.getInstance().setInterval(this, schedule, start, end, interval, null, request);
-			//schedule.moveInterval(this,start,end,interval,isChild);
 		}
 	}
 	public void undo() throws CannotUndoException {

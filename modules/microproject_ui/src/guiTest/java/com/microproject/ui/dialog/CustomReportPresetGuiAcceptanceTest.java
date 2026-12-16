@@ -7,6 +7,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -101,6 +102,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		String badPreset = CustomReportDialogBox.encodePreset(Map.of("template", "chart", "columns", "",
 			"filterId", "future-filter", "groupId", "none", "filter", "All tasks", "group", "None", "summary", "true"));
 		project.getCustomReportPresets().put("Unsupported", badPreset);
+		project.markSaved();
 		open(project);
 		selectPreset(robot, PRESET);
 		click(robot, dialog, "report.load");
@@ -118,6 +120,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertSame(previous, onEdt(this::report), "no partial commit or preview regeneration on an invalid filter");
 		assertOverdueGroups();
 		assertEquals(badPreset, project.getCustomReportPresets().get("Unsupported"));
+		assertFalse(onEdt(project::needsSaving), "loading a preset must not mark the project edited");
 
 		click(robot, dialog, "report.saveAs");
 		GuiAcceptanceSupport.await(() -> isShowingDialog("report.savePreset"), "the preset name dialog did not open");
@@ -126,6 +129,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> getSavedPreset(project) != null, "Save as did not store the named preset");
+		assertTrue(onEdt(project::needsSaving), "saving only a report preset must make the MPO eligible for save-on-close");
 		String encoded = getSavedPreset(project);
 		Map<String, String> values = CustomReportDialogBox.decodePreset(encoded);
 		assertEquals("late", values.get("filterId"));
@@ -155,6 +159,20 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertOverdueGroups();
 		assertEquals(persisted, reopened.getCustomReportPresets(), "loading a preset must not rewrite it");
 		assertArrayEquals(original, Files.readAllBytes(archive), "reopening and loading a preset must not rewrite the MPO");
+		SwingUtilities.invokeAndWait(reopened::markSaved);
+		click(robot, dialog, "report.delete");
+		assertTrue(onEdt(reopened::needsSaving), "deleting a preset must make the MPO eligible for save-on-close");
+		assertFalse(onEdt(() -> reopened.getCustomReportPresets().containsKey("a")));
+		SwingUtilities.invokeAndWait(dialog::dispose);
+
+		writer.setProject(reopened);
+		writer.exportFile();
+		MpoFileImporter afterDelete = new MpoFileImporter();
+		afterDelete.setProjectFactory(ProjectFactory.getInstance());
+		afterDelete.setFileName(archive.toString());
+		afterDelete.importFile();
+		assertEquals(Map.of(PRESET, legacyPreset("Late", "Status"), "Unsupported", badPreset),
+			afterDelete.getProject().getCustomReportPresets(), "a removed preset stays gone after MPO reopen");
 	}
 
 	/** #2451: a preset keeps its "Name contains" condition and applies it whatever the dialog showed. */

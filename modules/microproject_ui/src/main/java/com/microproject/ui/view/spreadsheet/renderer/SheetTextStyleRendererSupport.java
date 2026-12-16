@@ -32,7 +32,6 @@ import javax.swing.SwingUtilities;
 
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.format.SheetTextStyleCategory;
-import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.task.Project;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.TaskFontStyle;

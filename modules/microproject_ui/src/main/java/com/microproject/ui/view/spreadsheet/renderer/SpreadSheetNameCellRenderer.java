@@ -52,7 +52,6 @@ public class SpreadSheetNameCellRenderer extends DefaultTableCellRenderer  imple
 		super();
 	}
 	public Component getTableCellRendererComponent (JTable table, Object value,boolean isSelected, boolean hasFocus, int row, int column){
-		//JComponent textComponent=new JLabel();
 		Object display = value;
 		if (table != null && table.getModel() instanceof SpreadSheetModel model) {
 			var node = model.getNodeForDisplayRow(table.convertRowIndexToModel(row));
@@ -88,7 +87,6 @@ public class SpreadSheetNameCellRenderer extends DefaultTableCellRenderer  imple
 		else label.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
 	}
 	public Component getComponent(Object value, GraphicNode node,Field field,SpreadSheetParams params){
-		//JComponent textComponent=new JLabel();
 		Object display = value;
 		if (node != null && node.getNode() != null && node.getNode().getImpl() instanceof Task task
 				&& PrivacyDisplayMode.isMasked(task.getProject())) {

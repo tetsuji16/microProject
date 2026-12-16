@@ -21,13 +21,17 @@ import com.microproject.transaction.ProjectMutationState;
  * live rows run under the mutation coordinator, as do the storage setters.
  */
 final class MpoTaskValues {
-	private record Row(NormalTask task, int priority, long revision, CustomFieldsImpl.ScalarSnapshot scalars) {
+	private record Row(NormalTask task, int priority, long priorityRevision,
+			double physicalProgress, long physicalRevision, CustomFieldsImpl.ScalarSnapshot scalars) {
 		Row(NormalTask task) {
-			this(task, task.getPriority(), task.priorityRevision(), fields(task).scalarSnapshot());
+			this(task, task.getPriority(), task.priorityRevision(),
+				task.getPhysicalPercentComplete(), task.physicalPercentCompleteRevision(), fields(task).scalarSnapshot());
 		}
 
 		boolean sameValues(NormalTask live, boolean duringCapture) {
-			return priority == live.getPriority() && (!duringCapture || revision == live.priorityRevision())
+			return priority == live.getPriority() && Double.compare(physicalProgress, live.getPhysicalPercentComplete()) == 0
+				&& (!duringCapture || (priorityRevision == live.priorityRevision()
+					&& physicalRevision == live.physicalPercentCompleteRevision()))
 				&& scalars.matches(fields(live), duringCapture);
 		}
 

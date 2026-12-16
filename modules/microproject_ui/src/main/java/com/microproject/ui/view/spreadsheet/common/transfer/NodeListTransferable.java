@@ -118,7 +118,6 @@ public class NodeListTransferable implements Transferable {
 			flavors=new DataFlavor[]{
 					DataFlavor.stringFlavor,
 					DataFlavor.getTextPlainUnicodeFlavor()};
-			//sdata=nodeListToString(nodeList,spreadSheet,fields);
 		}
 		flavorSet=new HashSet<>();
 		Collections.addAll(flavorSet, flavors);
@@ -151,9 +150,6 @@ public class NodeListTransferable implements Transferable {
 			throws UnsupportedFlavorException, IOException {
 		if (!flavorSet.contains(flavor)) throw new UnsupportedFlavorException(flavor);
 		if (nodeListDataFlavor.equals(flavor)){
-//			ArrayList nl =nodeList;
-//			nodeList=new Vector(nl.size());
-//			nodeList.addAll(model.copy(nl,NodeModel.SILENT));
 			return copyNodes(nodeList);
 		}else if (DataFlavor.stringFlavor.equals(flavor))
 		    return stringData;
@@ -161,14 +157,6 @@ public class NodeListTransferable implements Transferable {
 		    return new StringReader(stringData);
 		else throw new UnsupportedFlavorException(flavor);
 	}
-	
-//	public Object getTransferData(DataFlavor[] flavors) throws UnsupportedFlavorException, IOException {
-//		for (int i=0;i<flavors.length;i++){
-//			if (isDataFlavorSupported(flavors[i]))
-//				return getTransferData(flavors[i]);
-//		}
-//		throw new UnsupportedFlavorException(flavors[0]);
-//}
 	
 	/** Clipboard text format: tab separated, RFC 4180 style quoting, LF record separator. */
 	private static final CSVFormat CLIPBOARD_FORMAT = CSVFormat.TDF.builder()
@@ -359,12 +347,4 @@ public class NodeListTransferable implements Transferable {
 		pasteString(s,spreadsheet,row0,col0);
 	}
 	
-//	public boolean isNodeSelection() {
-//		return nodeSelection;
-//	}
-//	
-//	public ArrayList getSelectedFields(){
-//		return (nodeSelection)?spreadsheet.getSelectableFields():spreadsheet.getSelectedFields();
-//	}
-
 }

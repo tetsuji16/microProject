@@ -21,6 +21,7 @@ import java.util.Map;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.Project;
@@ -160,7 +161,9 @@ public final class CriticalChainGraphPanel extends JPanel {
 		}
 		g.setColor(dark ? tokens.labelForeground() : Color.DARK_GRAY);
 		g.drawString(trim(node.title()), box.x() + 8, box.y() + 19);
-		g.drawString(node.detail(), box.x() + 8, box.y() + 36);
+		// Keep long localized durations inside the node; the tooltip retains the full detail.
+		String detail = BasicGraphicsUtils.getClippedString(this, g.getFontMetrics(), node.detail(), box.width() - 16);
+		g.drawString(detail, box.x() + 8, box.y() + 36);
 	}
 
 	private void drawLegend(Graphics2D g) {

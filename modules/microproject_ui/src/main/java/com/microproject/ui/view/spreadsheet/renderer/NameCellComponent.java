@@ -38,7 +38,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.border.Border;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.model.format.SheetTextStyles;
@@ -264,7 +263,6 @@ public class NameCellComponent extends JPanel {
 	public static NameCellComponent getComponent(JTable table, Object value,
 			boolean isSelected, boolean hasFocus, int row, int column) {
 		NameCellComponent component = getUninitializedComponent(false);
-		//JComponent textComponent=component.getTextComponent();
 
 //		CellUtility.setAppearance(table, value, isSelected, hasFocus, row,
 //				column, textComponent);

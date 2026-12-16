@@ -45,7 +45,6 @@ public class GraphicDependency /*extends GraphicNode*/{
 	 *
 	 */
 	public GraphicDependency(GraphicNode predecessor,GraphicNode successor,Dependency dependency) {
-		//super(new NodeBridge(dependency));
 		this.predecessor=predecessor;
 		this.successor=successor;
 		this.dependency=dependency;

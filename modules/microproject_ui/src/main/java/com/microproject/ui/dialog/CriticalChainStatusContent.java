@@ -10,8 +10,6 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.text.MessageFormat;
-import java.time.Duration;
-import java.util.StringJoiner;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -96,22 +94,10 @@ final class CriticalChainStatusContent extends JPanel {
 
 	private static String bufferText(Buffer buffer) {
 		if (buffer.plannedMillis() == 0) return UsabilityStrings.text("ccpm.summary.none");
-		String planned = duration(buffer.plannedMillis());
+		String planned = UsabilityStrings.ccpmDuration(buffer.plannedMillis());
 		if (buffer.remainingMillis() == 0)
 			return MessageFormat.format(UsabilityStrings.text("ccpm.summary.exhausted"), planned);
 		return MessageFormat.format(UsabilityStrings.text("ccpm.summary.buffer"),
-			duration(buffer.remainingMillis()), planned);
-	}
-
-	// A working day depends on the calendar. Show exact working time, including sub-minute buffers.
-	private static String duration(long millis) {
-		Duration time = Duration.ofMillis(millis);
-		StringJoiner units = new StringJoiner(" ");
-		if (time.toHours() > 0) units.add(time.toHours() + UsabilityStrings.text("ccpm.summary.hour"));
-		if (time.toMinutesPart() > 0) units.add(time.toMinutesPart() + UsabilityStrings.text("ccpm.summary.minute"));
-		if (millis == 0 || time.toSecondsPart() > 0 || time.toMillisPart() > 0) {
-			units.add(MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), (millis % 60000) / 1000.0));
-		}
-		return units.toString();
+			UsabilityStrings.ccpmDuration(buffer.remainingMillis()), planned);
 	}
 }
