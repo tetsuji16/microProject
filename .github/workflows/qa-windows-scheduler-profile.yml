@@ -24,8 +24,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: '7034c18cf23eeca24a481a31a600a654c8567584'
+          path: a
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'b84156734d323e532c488919dd32e9cbc0c4208e'
+          path: b
           persist-credentials: false
       - name: Measure Gantt A1
+        working-directory: a
         shell: pwsh
         env:
           EXPECTED_HEAD: '7034c18cf23eeca24a481a31a600a654c8567584'
@@ -47,11 +54,8 @@ jobs:
             }
             if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
           }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 'b84156734d323e532c488919dd32e9cbc0c4208e'
-          persist-credentials: false
       - name: Measure Gantt B1
+        working-directory: b
         shell: pwsh
         env:
           EXPECTED_HEAD: 'b84156734d323e532c488919dd32e9cbc0c4208e'
@@ -75,11 +79,8 @@ jobs:
             }
             if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
           }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 'b84156734d323e532c488919dd32e9cbc0c4208e'
-          persist-credentials: false
       - name: Measure Gantt B2
+        working-directory: b
         shell: pwsh
         env:
           EXPECTED_HEAD: 'b84156734d323e532c488919dd32e9cbc0c4208e'
@@ -101,11 +102,8 @@ jobs:
             }
             if ($status -ne 0 -or !(Test-Path -LiteralPath $result)) { throw "Gantt profile failed in $env:QA_PHASE $mode" }
           }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: '7034c18cf23eeca24a481a31a600a654c8567584'
-          persist-credentials: false
       - name: Measure Gantt A2
+        working-directory: a
         shell: pwsh
         env:
           EXPECTED_HEAD: '7034c18cf23eeca24a481a31a600a654c8567584'
