@@ -49,7 +49,7 @@ public class FontManager {
 		Font font=component.getFont();
 		if (offlineDefaultFont!=null) component.setFont(offlineDefaultFont);
 		if (props.isBold()||props.isItalic()){
-			Map map;
+			Map<Font, Font> map;
 			int type;
 			if (props.isBold()&&!props.isItalic()){
 				map=boldMapping;
@@ -61,7 +61,7 @@ public class FontManager {
 				map=boldItalicMapping;
 				type=Font.BOLD+Font.ITALIC;
 			}
-			Font f=(Font)map.get(font);
+			Font f=map.get(font);
 			if (f==null){
 				f=font.deriveFont(type);
 				map.put(font,f);

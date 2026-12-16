@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 
+import com.microproject.field.Field;
 import com.microproject.ui.dialog.RenameDialog;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -50,9 +51,9 @@ public class SpreadSheetColumnsPopupMenu extends JPopupMenu {
     
     private class MenuAction extends JRadioButtonMenuItem implements ActionListener {
     	CommonSpreadSheet spreadSheet;
-    	ArrayList fields;
+		ArrayList<Field> fields;
     	private boolean current = false;
-    	MenuAction(String text, CommonSpreadSheet spreadSheet, ArrayList fields, boolean selected) {
+		MenuAction(String text, CommonSpreadSheet spreadSheet, ArrayList<Field> fields, boolean selected) {
     		super(text);
     		if (selected)
 				setText(Messages.format("Format.htmlEmphasizedWords",
@@ -75,11 +76,12 @@ public class SpreadSheetColumnsPopupMenu extends JPopupMenu {
 		}
     	
     }
+    @SuppressWarnings("unchecked") // every entry of a column-set category is a field array
     private void setContents() {
 		Object columnDefinitions[] = Dictionary.getAll(type);
 		for (int i=0; i < columnDefinitions.length; i++) {
 			boolean selected = (spreadSheet.getFieldArray() == columnDefinitions[i]);
-			add(new MenuAction(columnDefinitions[i].toString(),spreadSheet,(ArrayList) columnDefinitions[i], selected));
+			add(new MenuAction(columnDefinitions[i].toString(),spreadSheet,(ArrayList<Field>) columnDefinitions[i], selected));
 		}
     	
     }
