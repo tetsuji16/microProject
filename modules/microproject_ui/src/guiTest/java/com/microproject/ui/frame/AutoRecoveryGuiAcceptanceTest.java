@@ -53,6 +53,94 @@ import com.microproject.util.UiDispatch;
 class AutoRecoveryGuiAcceptanceTest {
 	@TempDir Path temp;
 
+	@ParameterizedTest
+	@ValueSource(strings = {"menu", "window", "blocking", "async"})
+	void quitDecisionsControlTheNextProcessRecoveryOffer(String route) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Path libs = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath()
+			.resolve("modules/microproject_ui/build/install/microproject_ui/lib");
+		assertTrue(Files.isRegularFile(libs.resolve("microproject_ui.jar")), "installDist required");
+		String separator = java.io.File.pathSeparator;
+		String cp = classRoot(ExitRecoveryProbe.class) + separator
+			+ classRoot(com.microproject.ui.testsupport.InMemoryPreferencesFactory.class) + separator
+			+ libs.resolve("microproject_ui.jar") + separator + libs + java.io.File.separator + "*";
+		for (String decision : java.util.List.of("save", "discard", "cancel")) {
+			Path root = Files.createDirectory(temp.resolve(decision)).toAbsolutePath();
+			GraphicManagerQuitLifecycleTest.nativeLifecycle(route, decision, root);
+			Path log = root.resolve("startup.log");
+			Path executable = Path.of(System.getProperty("java.home"), "bin",
+				System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+			ProcessBuilder child = new ProcessBuilder(executable.toString(), "--enable-native-access=ALL-UNNAMED",
+				"-Djava.util.prefs.PreferencesFactory=com.microproject.ui.testsupport.InMemoryPreferencesFactory",
+				"-Duser.home=" + root, "-Djava.io.tmpdir=" + root,
+				"-Duser.language=" + System.getProperty("user.language"),
+				"-Duser.country=" + System.getProperty("user.country", ""),
+				"-cp", cp, ExitRecoveryProbe.class.getName(), root.toString());
+			for (String key : java.util.List.of("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"))
+				child.environment().put(key, root.toString());
+			Process process = child.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+			try {
+				assertTrue(process.waitFor(60, TimeUnit.SECONDS), () -> "startup hung: " + log);
+				String output = Files.readString(log, java.nio.charset.StandardCharsets.ISO_8859_1);
+				assertEquals(0, process.exitValue(), output);
+				int expected = decision.equals("cancel") ? 1 : 0;
+				assertTrue(output.contains("EXIT_RECOVERY dialogs=" + expected + " entries=" + expected + ";"), output);
+			} finally {
+				if (process.isAlive()) process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+			}
+		}
+	}
+
+	private static Path classRoot(Class<?> type) throws Exception {
+		return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+	}
+
+	/** Runs in a separate desktop JVM with the actual startup offer code, never the host's profile. */
+	public static final class ExitRecoveryProbe {
+		private static boolean hasRecoverButton(java.awt.Container parent) {
+			for (Component item : parent.getComponents()) {
+				if (item instanceof javax.swing.JButton button
+						&& UsabilityStrings.text("recovery.recover").equals(button.getText())) return true;
+				if (item instanceof java.awt.Container child && hasRecoverButton(child)) return true;
+			}
+			return false;
+		}
+
+		public static void main(String[] args) {
+			try {
+				Path root = Path.of(args[0]);
+				AutoRecoveryStore store = new AutoRecoveryStore(root.resolve("snapshots0"));
+				CountDownLatch finished = new CountDownLatch(1);
+				java.util.concurrent.atomic.AtomicInteger dialogs = new java.util.concurrent.atomic.AtomicInteger();
+				UiDispatch.setDispatcher(new SwingUiDispatcher());
+				SwingUtilities.invokeAndWait(() -> {
+					java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+						if (event.getID() == java.awt.event.WindowEvent.WINDOW_OPENED
+								&& event.getSource() instanceof javax.swing.JDialog dialog && dialog.isShowing()
+								&& UsabilityStrings.text("recovery.title").equals(dialog.getTitle())) {
+							if (!hasRecoverButton(dialog)) System.exit(2); // A warning is not an offer.
+							dialogs.incrementAndGet();
+							// Closing the offer is non-destructive: the canceled edit must remain recoverable.
+							dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
+						}
+					}, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+					var manager = new GraphicManager(new javax.swing.JPanel(), root.resolve("next-workspace"),
+						store, new MemoryPreferences());
+					manager.offerRecoveryAtStartup(recovered -> {
+						if (!recovered && SwingUtilities.isEventDispatchThread()) finished.countDown();
+					});
+				});
+				if (!finished.await(40, TimeUnit.SECONDS)) throw new AssertionError("startup did not complete on EDT");
+				System.out.println("EXIT_RECOVERY dialogs=" + dialogs.get() + " entries=" + store.listRecoverable().size() + ";");
+			} catch (Throwable failure) {
+				failure.printStackTrace();
+				System.exit(1);
+			}
+			System.exit(0);
+		}
+	}
+
+
 	@Test
 	void guiTestsDoNotUseTheRealUserRecoveryStore() {
 		Path buildDirectory = Path.of("build").toAbsolutePath().normalize();
