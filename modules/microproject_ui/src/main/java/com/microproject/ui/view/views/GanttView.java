@@ -153,6 +153,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText());
 		setResizeWeight(0.0);
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
+		GanttTimescaleKeys.install(this, this::cancelInitialProjectFit);
 		setNeedVoidBar(true);
 		//setScaled(true);
 	}
