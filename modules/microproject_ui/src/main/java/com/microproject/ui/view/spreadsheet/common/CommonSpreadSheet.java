@@ -72,6 +72,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.Utilities;
 
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -124,8 +125,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	 *
 	 */
 	private static final long serialVersionUID = 2541466281456673698L;
-	public static final String RESOURCE_CATEGORY="resourceSpreadsheet";
-	public static final String TASK_CATEGORY="taskSpreadsheet";
+	public static final String RESOURCE_CATEGORY=SpreadsheetCategoryIds.RESOURCE;
+	public static final String TASK_CATEGORY=SpreadsheetCategoryIds.TASK;
 	private static final String COMMIT_AND_MOVE_DOWN_ACTION = "spreadsheet.commitAndMoveDown";
 	private static final String COMPOSITION_PROPERTY = ImeTextInputSupport.COMPOSITION_PROPERTY;
 	private static final int RECONVERSION_FOCUS_TIMEOUT_MILLIS = 1000;
