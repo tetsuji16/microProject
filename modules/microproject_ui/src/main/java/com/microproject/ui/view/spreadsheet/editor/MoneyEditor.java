@@ -37,13 +37,6 @@ public class MoneyEditor extends SimpleEditor {
 
 	// NumberFormat/DecimalFormat is not thread-safe; use a fresh instance per call (issue #184).
 	
-//	public Component getTableCellEditorComponent(JTable arg0, Object value,
-//			boolean arg2, int arg3, int arg4) {
-//		JTextField result = (JTextField) super.getTableCellEditorComponent(arg0, value, arg2, arg3, arg4);
-//		result.setText(RateRenderer.getRateFormatter().format(value));
-//		result.selectAll();
-//		return result;
-//	}
 	/**
 	 * 
 	 */

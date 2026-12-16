@@ -32,10 +32,7 @@ import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Date;
-import java.util.Iterator;
 import java.util.List;
 
 import com.microproject.model.assignment.Assignment;
@@ -52,7 +49,6 @@ import com.microproject.exchange.serialize.MSPDISerializer;
 import com.microproject.exchange.serialize.Serializer;
 
 import org.mpxj.ProjectFile;
-import org.mpxj.ProjectProperties;
 import java.time.DayOfWeek;
 import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;

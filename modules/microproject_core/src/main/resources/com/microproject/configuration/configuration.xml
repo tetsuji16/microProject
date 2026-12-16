@@ -623,6 +623,7 @@
 				id="Field.schedulingMethod" readOnly="true" />
 			<!--			<field property="resourcePool" id="Field.resourcePool" readOnly="true"/>			-->
 			<field property="forward" id="Field.forward" />
+			<field property="newTasksManual" id="Field.newTasksManual" />
 			<field property="startDate" id="Field.startDate"
 				date="true" startValue="true"/>
 			<field property="finishDate" id="Field.finishDate"

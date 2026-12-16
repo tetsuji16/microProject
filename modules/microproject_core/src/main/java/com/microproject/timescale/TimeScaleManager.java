@@ -118,7 +118,6 @@ public class TimeScaleManager {
 		if (getCurrentScaleIndex()>MIN_ZOOM_IN_SCALE_INDEX){
 			currentScaleIndex--;
 			return true;
-			//fireTimeScaleChanged(this);
 		}else return false;
 	}
 	
@@ -126,14 +125,12 @@ public class TimeScaleManager {
 		if (getCurrentScaleIndex()<scales.size()-1){
 			currentScaleIndex++;
 			return true;
-			//fireTimeScaleChanged(this);
 		}else return false;
 	}
 	public boolean zoomReset(){
 		if (currentScaleIndex!=defaultIndex){
 			currentScaleIndex=defaultIndex;
 			return true;
-			//fireTimeScaleChanged(this);
 		}else return false;
 	}
 	

@@ -61,7 +61,6 @@ public abstract class SplittedView extends JSplitPane {
     
     protected boolean sync=true;
     
-    //protected boolean scaled=true;
     protected boolean needVoidBar=true;
     private Synchronizer synchronizer;
 	private boolean dividerLocationManuallyAdjusted;
@@ -439,18 +438,6 @@ public abstract class SplittedView extends JSplitPane {
 	public void setNeedVoidBar(boolean needVoidBar) {
 		this.needVoidBar = needVoidBar;
 	}
-//	/**
-//	 * @return Returns the scaled.
-//	 */
-//	public boolean isScaled() {
-//		return scaled;
-//	}
-//	/**
-//	 * @param scaled The scaled to set.
-//	 */
-//	public void setScaled(boolean scaled) {
-//		this.scaled = scaled;
-//	}
 	
 	
 	

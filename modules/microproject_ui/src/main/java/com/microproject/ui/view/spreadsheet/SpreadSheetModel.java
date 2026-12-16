@@ -30,7 +30,6 @@ import java.util.function.Consumer;
 import javax.swing.undo.AbstractUndoableEdit;
 
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
@@ -52,7 +51,6 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.Project;
 import com.microproject.util.ClassUtils;
-import com.microproject.util.Environment;
 
 import org.netbeans.swing.outline.OutlineModel;
 import org.netbeans.swing.outline.RowModel;
@@ -103,7 +101,6 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 
 	public Field getFieldInColumn(int col) {
 		return SpreadSheetUtils.getFieldInColumn(col,colModel);
-		//return colModel.getFieldInColumn(col);
 	}
 
 	public Field getFieldInViewColumn(int viewColumn) {

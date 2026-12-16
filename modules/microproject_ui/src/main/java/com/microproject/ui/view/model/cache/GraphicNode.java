@@ -29,7 +29,6 @@ import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.swing.text.html.HTMLDocument.HTMLReader.IsindexAction;
 
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.schedule.IntervalConsumer;
@@ -175,21 +174,6 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 	    return getNode().getImpl() instanceof GroupNodeImpl;
 	}
 	public int getSubprojectLevel(){
-//		if (getNode().getImpl() instanceof Task){
-//			Task task=(Task)getNode().getImpl();
-//			if (task.isInSubproject()) return 1;
-//		}
-
-//		Node node=getNode();
-//		int level=0;
-//		while (node.isInSubproject()){
-//			node=(Node)node.getParent();
-//			level+=1;
-//		}
-//		return level;
-
-		//if (getNode().isInSubproject()) return 1;
-		//return 0;
 
 		return node.getSubprojectLevel();
 	}
@@ -340,9 +324,6 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 			return containsConsumer.getInterval();
 		}
 	}
-//	public boolean contains(double t,CoordinatesConverter coord){
-//		return contains(t,0,0,coord)!=null;
-//	}
 
 
 
@@ -420,26 +401,7 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 	public boolean isStarted(){
 		if (!(getNode().getImpl() instanceof Schedule)) return false;
 		return GanttProgress.hasVisibleProgress(getNode().getImpl());
-//		return ScheduleService.getInstance().getCompleted((Schedule)getNode().getImpl())!=0;
 	}
-
-//	protected boolean manualPert=false;
-//	protected boolean manualXbs=false;
-//
-//
-//	public boolean isManualPert() {
-//		return manualPert;
-//	}
-//	public void setManualPert(boolean manualPert) {
-//		this.manualPert = manualPert;
-//	}
-//	public boolean isManualXbs() {
-//		return manualXbs;
-//	}
-//	public void setManualXbs(boolean manualXbs) {
-//		this.manualXbs = manualXbs;
-//	}
-
 
 	protected List<GraphicNode> tmpChildren=new ArrayList<>();
 	public List<GraphicNode> getChildren() {

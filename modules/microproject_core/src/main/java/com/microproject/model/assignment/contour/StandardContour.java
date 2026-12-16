@@ -23,10 +23,8 @@
  *******************************************************************************/
 package com.microproject.model.assignment.contour;
 
-import java.util.ArrayList;
 
 import com.microproject.configuration.Configuration;
-import com.microproject.model.time.ImmutableInterval;
 import com.microproject.model.time.MutableInterval;
 
 /**
@@ -179,9 +177,6 @@ public class StandardContour extends AbstractContour implements ContourTypes {
 	}
 
 
-//	public Object clone() throws CloneNotSupportedException {
-//		return this; //since this is immutable, no need to clone it
-//	}
 	public Object clone() {
 		return super.clone();
 }

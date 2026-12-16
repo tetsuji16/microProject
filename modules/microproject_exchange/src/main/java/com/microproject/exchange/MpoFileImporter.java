@@ -11,7 +11,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -24,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -37,7 +35,6 @@ import java.util.zip.ZipOutputStream;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.swing.SwingUtilities;
@@ -57,10 +54,8 @@ import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.NormalTask;
-import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.model.task.Task;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
@@ -68,30 +63,13 @@ import com.microproject.datatype.Duration;
 import com.microproject.core.time.TimeUtil;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.assignment.BaselineAssignmentProfile;
-import com.microproject.model.assignment.AssignmentLevelingSplitState;
-import com.microproject.model.assignment.BaselineAssignmentProfile.Bucket;
-import com.microproject.model.assignment.BaselineAssignmentProfile.Contour;
-import com.microproject.model.calendar.CalendarDefinition;
-import com.microproject.model.calendar.CalendarRecurrence;
-import com.microproject.model.calendar.RecurringCalendarException;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkRange;
-import com.microproject.model.calendar.WorkWeek;
-import com.microproject.model.calendar.WorkWeekPeriod;
 import com.microproject.model.calendar.WorkingCalendar;
-import com.microproject.model.calendar.WorkingHours;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.model.resource.Resource;
-import com.microproject.model.resource.ResourceImpl;
-import com.microproject.model.snapshot.Snapshottable;
-import com.microproject.model.task.TaskSnapshot;
 import com.microproject.model.format.SheetTextStyles;
-import com.microproject.field.Field;
-import com.microproject.view.configuration.SpreadSheetFieldArray;
-import com.microproject.model.assignment.TimeDistributedHelper;
 import com.microproject.transaction.ProjectMutationState;
-import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
@@ -492,6 +470,10 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			project.setSharedResourcePoolFile(manifestData.sharedResourcePoolPath());
 		if (manifestData.sharedResourcePoolProjectId() != null && manifestData.sharedResourcePoolProjectId().longValue() != 0L)
 			project.setSharedResourcePoolProjectId(manifestData.sharedResourcePoolProjectId().longValue());
+		// The embedded MSPDI header's NewTasksAreManual is not authoritative for MPO: earlier writers stored
+		// MPXJ's default there although every task they created was automatic. The settings sidecar holds
+		// the value, and a file without it is automatic (#1841).
+		project.restoreNewTasksManual(false);
 		if (settings != null) {
 			MpoManifest.restoreSettings(project, settings);
 		} else if (draftCcpm != null) {
@@ -1182,9 +1164,10 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		var annotation = project.getGanttAnnotationState();
 		byte[] origin = MpoNativeOrigin.encode(project, projectXml);
 		if (origin != null) entries.put(MpoNativeOrigin.ENTRY, origin);
-		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null).getBytes(StandardCharsets.UTF_8);
+		boolean newTasksManual = project.isNewTasksManual();
+		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null, newTasksManual).getBytes(StandardCharsets.UTF_8);
 		entries.put(SETTINGS_ENTRY, annotation.current() == null ? modelSettings
-			: MpoManifest.settingsXml(settings, baseline, progress, annotation.current()).getBytes(StandardCharsets.UTF_8));
+			: MpoManifest.settingsXml(settings, baseline, progress, annotation.current(), newTasksManual).getBytes(StandardCharsets.UTF_8));
 		byte[] layout = MpoSidecarJson.layoutJson(project);
 		if (layout != null) entries.put(LAYOUT_ENTRY, layout);
 		// Filled from the operation plan when written; the journal is not model content.

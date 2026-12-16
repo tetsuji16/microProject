@@ -52,7 +52,6 @@ public class WorkWeek implements Cloneable,Serializable {
             workDay[i] = null;
     }
     public WorkDay getWeekDay(int dayNum) {
-//    	if (dayNum < 0)
     	return workDay[dayNum];
     }
     
