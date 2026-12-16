@@ -45,9 +45,11 @@ try {
 	}
 	Write-ImeLog ("Japanese typing capability state: {0}" -f $capability.State)
 	if ($capability.State -ne 'Installed') {
+		Write-ImeLog 'Installing the Japanese typing capability from Windows Update.'
+		$installStarted = [Diagnostics.Stopwatch]::StartNew()
 		$installation = Add-WindowsCapability -Online -Name $capabilityName
-		Write-ImeLog ("Capability installation state: {0}; restart required: {1}" -f
-			$installation.State, $installation.RestartNeeded)
+		Write-ImeLog ("Capability installation state: {0}; restart required: {1}; seconds: {2:N0}" -f
+			$installation.State, $installation.RestartNeeded, $installStarted.Elapsed.TotalSeconds)
 		if ($installation.RestartNeeded) {
 			throw 'Installing Japanese typing support requires a Windows restart.'
 		}
