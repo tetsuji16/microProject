@@ -1,4 +1,4 @@
-name: QA Windows Gantt Format Bar and secondary date geometry
+name: QA Windows CCPM ribbon icon contrast
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -17,14 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: gantt-bar-mpo
-            revision: 'f16af64f93f8c049c0a8ff5ba4749f4369e63a13'
-            filter: 'com.microproject.ui.view.gantt.MpoGanttBarFormatGuiAcceptanceTest.physicalFormatBarColorUndoRedoAndReopenedMpoRenderTheSameTask'
+          - name: ccpm-ribbon-contrast
+            revision: '0f621e88d8dd159132d0b036d5d456a76303ac87'
+            filter: 'com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest'
             scale: '1.0'
-          - name: secondary-date-125
-            revision: '4de1ef5e0a4b85ce9570060c370b912c0d2dcb11'
-            filter: 'com.microproject.ui.view.views.SecondaryCalendarTaskSheetGuiAcceptanceTest.taskDateFitsBothLinesAndGanttRowsStayAlignedAfterToggle'
-            scale: '1.25'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
