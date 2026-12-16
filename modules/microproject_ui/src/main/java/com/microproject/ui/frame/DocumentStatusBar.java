@@ -49,16 +49,25 @@ public class DocumentStatusBar extends JPanel {
 	private final JLabel zoomLabel = new JLabel();
 	private final JLabel selectionLabel = new JLabel();
 	private final JLabel modeLabel = new JLabel();
+	private final JLabel taskCellExtensionLabel = new JLabel(Messages.getString("StatusBar.ExtendTaskSelection"));
 
 	public DocumentStatusBar() {
 		setLayout(new FlowLayout(FlowLayout.LEFT, 16, 2));
 		setBorder(new EmptyBorder(1, 6, 1, 6));
 		add(zoomLabel);
 		add(selectionLabel);
+		taskCellExtensionLabel.setVisible(false);
+		add(taskCellExtensionLabel);
 		add(modeLabel);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	void setTaskCellExtensionVisible(boolean visible) {
+		taskCellExtensionLabel.setVisible(visible);
+		revalidate();
+		repaint();
 	}
 
 	public void setMode(String modeKey) {

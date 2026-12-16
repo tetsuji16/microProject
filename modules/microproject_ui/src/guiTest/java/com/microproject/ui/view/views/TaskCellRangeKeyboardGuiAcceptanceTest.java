@@ -108,12 +108,49 @@ class TaskCellRangeKeyboardGuiAcceptanceTest {
 				assertEquals(canUndo[0], undo.canUndo());
 				assertFalse(project.needsSaving(), "range traversal is not a document edit");
 			});
+			checkF8Mode(robot, sheet, view, expectedRows, expectedColumns, top, left, right);
 		} finally {
 			SwingUtilities.invokeAndWait(() -> {
 				if (windows[0] != null) windows[0].dispose();
 				if (managers[0] != null) managers[0].cleanUp();
 			});
 		}
+	}
+
+
+	private static void checkF8Mode(Robot robot, SpreadSheet sheet, GanttView view,
+			int[] priorRows, int[] priorColumns, int top, int left, int right) throws Exception {
+		String status = com.microproject.i18n.Messages.getString("StatusBar.ExtendTaskSelection");
+		assertNotEquals("StatusBar.ExtendTaskSelection", status);
+		keyAndAssert(robot, sheet, KeyEvent.VK_F8, false, top, right, priorRows, priorColumns);
+		SwingUtilities.invokeAndWait(() -> assertTrue(showsLabel(SwingUtilities.getWindowAncestor(sheet), status)));
+		keyAndAssert(robot, sheet, KeyEvent.VK_DOWN, false, top + 1, right,
+			new int[] {top, top + 1}, new int[] {right});
+		keyAndAssert(robot, sheet, KeyEvent.VK_LEFT, false, top + 1, left,
+			new int[] {top, top + 1}, new int[] {left, right});
+		keyAndAssert(robot, sheet, KeyEvent.VK_UP, false, top, left,
+			new int[] {top}, new int[] {left, right});
+		keyAndAssert(robot, sheet, KeyEvent.VK_F8, false, top, left,
+			new int[] {top}, new int[] {left, right});
+		SwingUtilities.invokeAndWait(() -> assertFalse(showsLabel(SwingUtilities.getWindowAncestor(sheet), status)));
+		keyAndAssert(robot, sheet, KeyEvent.VK_F8, false, top, left,
+			new int[] {top}, new int[] {left, right});
+		SwingUtilities.invokeAndWait(() -> view.getGantt().requestFocusInWindow());
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Gantt focus exits extension mode");
+		SwingUtilities.invokeAndWait(() -> {
+			assertSame(view.getGantt(), KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+			assertFalse(showsLabel(SwingUtilities.getWindowAncestor(sheet), status));
+		});
+	}
+
+	private static boolean showsLabel(java.awt.Component component, String text) {
+		if (component instanceof javax.swing.JLabel label && label.isShowing() && text.equals(label.getText()))
+			return true;
+		if (component instanceof java.awt.Container container) {
+			for (var child : container.getComponents())
+				if (showsLabel(child, text)) return true;
+		}
+		return false;
 	}
 
 	private static long taskId(SpreadSheet sheet, int row) {

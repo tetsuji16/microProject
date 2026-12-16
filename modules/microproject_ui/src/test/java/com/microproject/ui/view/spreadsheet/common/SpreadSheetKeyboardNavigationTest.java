@@ -280,6 +280,71 @@ class SpreadSheetKeyboardNavigationTest {
 		});
 	}
 
+
+	@Test
+	void f8ExtendsAndShrinksFromTheOriginalCellAndEscapeEndsTheMode() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 2, false, false);
+			Object value = sheet.getValueAt(1, 2);
+			press(sheet, KeyEvent.VK_F8, 0);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			press(sheet, KeyEvent.VK_RIGHT, 0);
+			assertRangeFocus(sheet, 2, 3, new int[] {1, 2}, new int[] {2, 3});
+			press(sheet, KeyEvent.VK_UP, 0);
+			press(sheet, KeyEvent.VK_LEFT, 0);
+			press(sheet, KeyEvent.VK_LEFT, 0);
+			assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1, 2});
+			press(sheet, KeyEvent.VK_ESCAPE, 0);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			assertRangeFocus(sheet, 2, 1, new int[] {2}, new int[] {1});
+			assertEquals(value, sheet.getValueAt(1, 2));
+			assertFalse(sheet.isEditing());
+		});
+	}
+
+	@Test
+	void f8DoesNotInterceptAnActiveEditorOrShiftF8() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 1, false, false);
+			press(sheet, KeyEvent.VK_F8, InputEvent.SHIFT_DOWN_MASK);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1});
+			press(sheet, KeyEvent.VK_F8, 0);
+			sheet.editActiveCell();
+			assertTrue(sheet.isEditing());
+			press(sheet, KeyEvent.VK_F8, 0);
+			assertTrue(sheet.isEditing());
+			sheet.getCellEditor().cancelCellEditing();
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			assertRangeFocus(sheet, 2, 1, new int[] {2}, new int[] {1});
+		});
+	}
+
+	@Test
+	void f8DoesNotExtendTowardAnIndexReusedByAFilter() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_F8, 0);
+			var cache = sheet.getCache();
+			var transformer = (com.microproject.ui.view.model.transform.NodeCacheTransformer)
+				cache.getVisibleNodes().getTransformer();
+			transformer.getTransformer().setHiddenFilter(new com.microproject.node.transform.filtering.NodeFilter() {
+				@Override public boolean test(Object object) {
+					return !(object instanceof com.microproject.node.Node node
+						&& node.getImpl() instanceof NormalTask task && "First task".equals(task.getName()));
+				}
+			});
+			cache.update();
+			int[] rows = sheet.getSelectedRows(), columns = sheet.getSelectedColumns();
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			org.junit.jupiter.api.Assertions.assertArrayEquals(rows, sheet.getSelectedRows());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(columns, sheet.getSelectedColumns());
+		});
+	}
+
 	private static void assertRangeFocus(SpreadSheet sheet, int row, int column, int[] rows, int[] columns) {
 		assertEquals(row, sheet.getSelection().getActiveRow());
 		assertEquals(column, sheet.getSelection().getActiveColumn());

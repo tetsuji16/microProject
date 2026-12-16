@@ -170,6 +170,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		removeAncestorShortcut(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT,
 				java.awt.event.InputEvent.ALT_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
 		enableInputMethods(true);
+		addFocusListener(new FocusAdapter() {
+			@Override public void focusLost(FocusEvent event) { stopTaskCellExtension(); }
+		});
+		addMouseListener(new java.awt.event.MouseAdapter() {
+			@Override public void mousePressed(MouseEvent event) { stopTaskCellExtension(); }
+		});
 		rowHeader=new SpreadSheetRowHeader(this);
 		rowHeader.setRowHeight(getRowHeight());
 
@@ -505,6 +511,10 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@Override
 	protected void processKeyEvent(KeyEvent e) {
+		if (e != null && !isEditing() && handleTaskCellExtension(e)) {
+			e.consume();
+			return;
+		}
 		// An IME that consumed the Convert press still lets the release through (#2019).
 		boolean convertPressMissed = convertKeyTracker.releaseWithoutPress(e);
 		if (convertPressMissed && !isEditing()) {
@@ -573,6 +583,97 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			}
 		}
 		super.processKeyEvent(e);
+	}
+
+
+	// Per sheet and intentionally transient: selection mode is not saved with a project.
+	private transient TaskCellExtension taskCellExtension;
+
+	private record TaskCellExtension(int anchorRow, int anchorColumn, int activeRow, int activeColumn,
+			RevisionedProjectionIndex projection, java.util.List<String> orderedFields) {
+		TaskCellExtension withActive(int row, int column) {
+			return new TaskCellExtension(anchorRow, anchorColumn, row, column, projection, orderedFields);
+		}
+	}
+
+	private void publishTaskCellExtension(boolean enabled) {
+		var document = SwingUtilities.getAncestorOfClass(com.microproject.ui.frame.DocumentFrame.class, this);
+		if (document instanceof com.microproject.ui.frame.DocumentFrame frame)
+			frame.setTaskCellExtensionVisible(enabled);
+	}
+
+	private void stopTaskCellExtension() {
+		if (taskCellExtension == null) return;
+		taskCellExtension = null;
+		publishTaskCellExtension(false);
+	}
+
+	private java.util.List<String> taskCellExtensionFields() {
+		var fields = new java.util.ArrayList<String>();
+		var model = getSpreadSheetModel();
+		for (int column = 0; column < getColumnCount(); column++) {
+			var field = model == null ? null : model.getFieldInViewColumn(column);
+			fields.add(field == null ? null : field.getId());
+		}
+		return fields;
+	}
+
+	private boolean handleTaskCellExtension(KeyEvent key) {
+		if (key.getID() != KeyEvent.KEY_PRESSED) return false;
+		int code = key.getKeyCode();
+		boolean plain = !key.isShiftDown() && !key.isControlDown() && !key.isAltDown() && !key.isMetaDown();
+		if (code == KeyEvent.VK_F8 && plain
+				&& SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())
+				&& !inputMethodEditingSessionActive && !isEditorCompositionActive()) {
+			if (taskCellExtension != null) {
+				stopTaskCellExtension();
+				return true;
+			}
+			if (!hasSelectionModel() || getCache() == null) return false;
+			int row = getSelection().getActiveRow(), column = getSelection().getActiveColumn();
+			if (row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount()
+					|| !isCellSelected(row, column)) return false;
+			var projection = getCache().getVisibleNodes().getProjectionIndex();
+			taskCellExtension = new TaskCellExtension(row, column, row, column, projection, taskCellExtensionFields());
+			publishTaskCellExtension(true);
+			return true;
+		}
+		TaskCellExtension mode = taskCellExtension;
+		if (mode == null) return false;
+		if (code == KeyEvent.VK_ESCAPE && plain) {
+			stopTaskCellExtension();
+			// Do not intercept the document's existing Escape command.
+			return false;
+		}
+		boolean arrow = code == KeyEvent.VK_UP || code == KeyEvent.VK_DOWN
+			|| code == KeyEvent.VK_LEFT || code == KeyEvent.VK_RIGHT;
+		if (!arrow || !plain) {
+			// Ordinary edit/navigation/clipboard shortcuts retain their existing routes.
+			if (code != KeyEvent.VK_SHIFT && code != KeyEvent.VK_CONTROL && code != KeyEvent.VK_ALT
+					&& code != KeyEvent.VK_META && code != KeyEvent.VK_F8) stopTaskCellExtension();
+			return false;
+		}
+		if (getCache() == null || mode.projection() != getCache().getVisibleNodes().getProjectionIndex()
+				|| !mode.orderedFields().equals(taskCellExtensionFields()) || !hasSelectionModel()
+				|| mode.activeRow() != getSelection().getActiveRow()
+				|| mode.activeColumn() != getSelection().getActiveColumn()
+				|| !isCellSelected(mode.activeRow(), mode.activeColumn())) {
+			// A projection refresh may reuse a visible index for a different task.
+			// Retire the mode and do not extend on the stale address.
+			stopTaskCellExtension();
+			return true;
+		}
+		int row = mode.activeRow() + (code == KeyEvent.VK_UP ? -1 : code == KeyEvent.VK_DOWN ? 1 : 0);
+		int column = mode.activeColumn() + (code == KeyEvent.VK_LEFT ? -1 : code == KeyEvent.VK_RIGHT ? 1 : 0);
+		if (row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount()) return true;
+		headerColumnSelectionActive = false;
+		rowHeaderSelectionActive = false;
+		getSelection().getRowSelection().setSelectionInterval(mode.anchorRow(), row);
+		getSelection().getColumnSelection().setSelectionInterval(mode.anchorColumn(), column);
+		setTaskCellRangeActiveCell(row, column);
+		taskCellExtension = mode.withActive(row, column);
+		scrollRectToVisible(getCellRect(row, column, true));
+		return true;
 	}
 
 	private transient TaskRangeCursor taskRangeCursor;
@@ -753,6 +854,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	@Override
 	protected void processInputMethodEvent(InputMethodEvent e) {
 		if (e != null && shouldStartInputMethodEdit(e)) {
+			stopTaskCellExtension();
 			inputMethodEditingSessionActive = true;
 		}
 		if (e != null && !isEditing() && shouldStartInputMethodEdit(e)) {
@@ -1456,6 +1558,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
     // edit triggered by click
 	public boolean editCellAt(int row, int column, EventObject e){
+		if (!(e instanceof MouseEvent mouse) || mouse.getClickCount() >= 2)
+			stopTaskCellExtension();
 		if (row < 0 || column < 0 || row >= getRowCount() || column >= getColumnCount()) {
 			return false;
 		}
