@@ -443,11 +443,21 @@ class IconManagerRibbonIconTest {
 	 */
 	@Test
 	void formatRibbonIconsKeepTheBrandInkOnlyOnLightRibbons() throws Exception {
+		assertNavyInkInBothThemes(FORMAT_ICON_KEYS);
+	}
+
+	@Test
+	void ccpmRibbonGlyphsUseTheSameLegibleInkInEverySize() throws Exception {
+		assertNavyInkInBothThemes(List.of("ribbon.ccpmSettings", "ribbon.ccpmClear", "ribbon.ccpmBuffer",
+			"ribbon.ccpmNetwork", "ribbon.ccpmVisibility"));
+	}
+
+	private static void assertNavyInkInBothThemes(List<String> keys) throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
 		Color navy = new Color(0x1F3B73);
 		try {
 			installTheme(false);
-			for (String key : FORMAT_ICON_KEYS) {
+			for (String key : keys) {
 				for (int size : new int[] {16, 20, 32}) {
 					BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
 					assertTrue(containsRgbWithin(image, navy.getRGB(), 4),
@@ -457,7 +467,7 @@ class IconManagerRibbonIconTest {
 
 			installTheme(true);
 			Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
-			for (String key : FORMAT_ICON_KEYS) {
+			for (String key : keys) {
 				for (int size : new int[] {16, 20, 32}) {
 					BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
 					double contrast = contrastRatio(dominantOpaqueRgb(image), surface);
