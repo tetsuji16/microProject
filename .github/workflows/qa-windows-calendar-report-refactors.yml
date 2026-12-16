@@ -1,4 +1,4 @@
-name: QA Windows combined calendar and report regression
+name: QA Windows Page Setup baseline and candidate
 on:
   push:
     branches: ['qa/windows-calendar-report-refactors-953f0242']
@@ -6,17 +6,25 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-calendar-report-953f0242
+  group: qa-windows-page-setup-comparison
   cancel-in-progress: false
 jobs:
-  focused:
+  compare:
     if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/windows-calendar-report-refactors-953f0242'
     runs-on: windows-latest
-    timeout-minutes: 22
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: baseline
+            revision: 'f2674c9dea5dcf1cae579d94f139b8c2b8a31055'
+          - name: calendar-report-candidate
+            revision: '9fc3f830564724f26212da1bcc5cb010397c7aa3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 53b505387c11905b487134fc142f9525f23c80dd
+          ref: ${{ matrix.revision }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -25,21 +33,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Verify full core and report suites on Windows
+      - name: Run exact Page Setup physical acceptance
         shell: pwsh
         env:
-          EXPECTED_HEAD: 53b505387c11905b487134fc142f9525f23c80dd
-          JAVA_TOOL_OPTIONS: -Duser.language=ja -Duser.country=JP -Duser.timezone=Asia/Tokyo
+          EXPECTED_HEAD: ${{ matrix.revision }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat --no-daemon :microproject_core:test :microproject_reports:test --console=plain -i
-          if ($LASTEXITCODE -ne 0) { throw "Combined tests failed: $LASTEXITCODE" }
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.ribbon.PageSetupDialogGuiAcceptanceTest.pageSetupControlsRemainVisibleAtPreferredWidth' -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw "Page Setup did not pass: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-calendar-report-combined
+          name: windows-page-setup-${{ matrix.name }}
           path: |
-            modules/microproject_core/build/test-results/test/
-            modules/microproject_reports/build/test-results/test/
+            modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
