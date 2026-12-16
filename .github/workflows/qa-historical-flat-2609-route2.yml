@@ -1,0 +1,22 @@
+name: Verify protected MPO calendar window on Windows
+on:
+  push:
+    branches: [qa/historical-flat-2609-route2]
+    paths: ['.github/workflows/qa-historical-flat-2609-route2.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          ref='qa/legacy-flat-journey-2609-2'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '7ef4035f61e8480003c3fc230da98b0e82c52db2'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.frame.CalendarGridlinesWorkspaceGuiAcceptanceTest.protectedScheduleTaskSheetEditAndSaveAs
