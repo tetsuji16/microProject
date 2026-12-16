@@ -217,7 +217,7 @@ final class RibbonCommandCatalog {
 				"RibbonSummaryTasks".equals(id) ? Set.of(FORMAT, TASK_SHEET_FORMAT, TASK_USAGE_FORMAT, NETWORK_FORMAT)
 					: Set.of(FORMAT, TASK_SHEET_FORMAT, TASK_USAGE_FORMAT)));
 		}
-		register(result, CommandScope.FORMAT, NETWORK_FORMAT, Set.of(NETWORK_FORMAT), "RibbonNetworkLayoutNow", "RibbonNetworkManualLayout", "RibbonNetworkBoxFieldsCollapsed",
+		register(result, CommandScope.FORMAT, NETWORK_FORMAT, Set.of(NETWORK_FORMAT), "RibbonNetworkLayoutNow", "RibbonNetworkBoxFieldsCollapsed",
 			"RibbonNetworkBoxFormat", "RibbonNetworkBoxStyles", "RibbonNetworkLayout", "RibbonNetworkLinkLabels", "RibbonNetworkStraightLinks",
 			"RibbonNetworkProgressMarks", "RibbonNetworkAlignMenu", "RibbonNetworkAlignLeft", "RibbonNetworkAlignMiddle", "RibbonNetworkAlignRight",
 			"RibbonNetworkAlignTop", "RibbonNetworkAlignBottom", "RibbonNetworkAlignCenter");

@@ -70,8 +70,6 @@ public class PertLayout extends AbstractNetworkLayout {
 			setEmpty();
 			// Get manual positions from network params
 			Map<Long, PertManualPositions.Position> manualPositions = network.getManualPositions();
-			PertManualPositions pmp = network.getProject().findTransientDocumentState(PertManualPositions.class);
-			boolean manualLayoutEnabled = pmp != null && pmp.isManualLayoutEnabled();
 			for (ListIterator<GraphicNode> i = cache.getIterator(); i.hasNext();) {
 				GraphicNode current = i.next();
 				int currentCol=cache.getPertLevel(current)-1;
@@ -88,7 +86,7 @@ public class PertLayout extends AbstractNetworkLayout {
 				PertManualPositions.Position manualPos = taskUid != null ? manualPositions.get(taskUid) : null;
 
 				double centerX, centerY;
-				boolean manuallyPositioned = manualLayoutEnabled && manualPos != null;
+				boolean manuallyPositioned = manualPos != null;
 				if (manuallyPositioned) {
 					// Use manual position (logical coordinates at 100% zoom)
 					centerX = manualPos.x();

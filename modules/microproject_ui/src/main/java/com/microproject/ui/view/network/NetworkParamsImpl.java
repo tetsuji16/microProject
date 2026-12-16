@@ -91,10 +91,6 @@ public class NetworkParamsImpl implements NetworkParams,Cloneable {
 		return barStyles;
 	}
 
-	public Project getProject() {
-		return project;
-	}
-
 	public NodeModelCache getCache() {
 		return cache;
 	}

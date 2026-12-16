@@ -32,7 +32,6 @@ import java.util.Map;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.network.layout.NetworkLayout;
 import com.microproject.ui.view.network.layout.NetworkLayoutListener;
-import com.microproject.model.task.Project;
 
 public interface NetworkParams extends GraphParams, NetworkLayoutListener {
 
@@ -86,9 +85,6 @@ public interface NetworkParams extends GraphParams, NetworkLayoutListener {
 	}
 
 	NetworkLayout getNetworkLayout();
-
-	/** Returns the project associated with this network view. */
-	Project getProject();
 
 	/**
 	 * Display options of the Network Format tab; views without their own get the defaults.

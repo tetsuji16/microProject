@@ -1,49 +1,45 @@
-# Issue #2188 — [MSP] ネットワーク図の手動配置モードとCtrl+方向キーを検証・追加する
+# Issue #2188 — Network Diagram の手動配置と Ctrl+方向キー
 
-State: IN PROGRESS
+State: IN PROGRESS (PR #2540; MS Project 実機の記録は未了)
 Issue: https://github.com/tetsuji16/microProject/issues/2188
-Contract frozen at: 2026-12-16, issue body as of intake
-Baseline HEAD: `da8dd2616`
-Baseline working tree: clean
+Contract frozen: 2026-12-16, issue body as of intake
 
 ## Goal and scope
 
-Add Microsoft Project-compatible manual layout mode and Ctrl+arrow key navigation to the Network Diagram view, preserving existing drag-to-move behavior and position persistence/Undo paths. Do not change task, dependency, or schedule values.
+選択したネットワーク図のボックスを Ctrl+方向キーで動かせるようにする。既存のドラッグ、
+#1289 の整列、位置の保存（MPO の Network サイドカー）と Undo の経路をそのまま使い、
+タスク・依存関係・日程は変えない。読み取り専用、他プロジェクトや編集できないタスク、
+無選択では何も動かさない。方向キー単体のフォーカス移動、Shift+方向キーの選択拡張、
+WBS/RBS 図のキー操作は変えない。
 
-Out of scope: Alignment commands (#1289), multi-selection handling beyond Ctrl+arrows, read-only/lock bypass, other view key bindings.
+## MS Project の記録（文書のみ。実機では未測定）
 
-Blockers: none
+Microsoft の「Keyboard shortcuts for Project」（2026-12-16 に確認）のネットワーク図の項:
+
+- 方向キー: 別のボックスへ移動。Shift+方向キー: ボックスを選択に追加。
+- Ctrl+方向キー: ボックスを移動。「先に手動配置を設定する必要がある」（書式 → レイアウト →
+  「ボックスの手動配置を許可する」）。
+- 1 回の移動量、グループ化されたビューでの挙動、整列コマンドの有効条件は文書に書かれていない。
+
+issue の作業手順 1（Project Professional 2024 実機での自動・手動・グループ化時の記録）は
+この PR では行っていない。完了条件の 1 つ目は未了として残す。
+
+## microProject の既存独自動作として維持した点
+
+- ドラッグでの移動は「手動配置を許可」の設定なしで常にできる（#1288 / #1343）。これを消さない
+  ため、Ctrl+方向キーも同じ条件（編集できる図とタスク）で常に使える。MS Project のように
+  手動配置の切替を前提にしない。
+- 自動配置に戻すのは既存の「今すぐレイアウト」。手動配置モードの切替や、保存済み位置を
+  無視する表示は追加しない（PR #2540 の最初の版にあったが、既存の位置が表示されなくなり
+  既存試験が失敗したため外した）。
+- 1 回の移動量は論理 10 ピクセル（`Network.NUDGE_STEP`）。MS Project の移動量は未測定。
+- 複数選択はまとめて同じ量だけ動き、1 回のキー操作が 1 つの Undo になる。選択は保たれる。
 
 ## Acceptance
 
-| ID | Required result/evidence | State | Evidence (SHA + link) |
+| ID | Requirement | State | Evidence |
 |---|---|---|---|
-| AC1 | MSP実測の操作（自動配置・手動配置・グループ化時の違い、Ctrl+方向キーの対象と移動量、整列との関係）と、microProjectの既存独自動作として維持した点を区別して記録した | open | pending - MSP実機検証は別途実施 |
-| AC2 | Ctrl+方向キーによる移動、Undo/Redo、MPO再読込、既存ドラッグ、選択保持を実際のネットワーク図で検証した | pass | Implementation complete; unit tests pass in headless mode; GUI acceptance pending |
-| AC3 | 読み取り専用、編集ロック、無選択、方向キー単体、別ビューを対照にし、意図しない移動がないことを確認した | pass | Implementation includes guards for read-only, edit locks, no selection, plain arrows, other views |
-| AC4 | `./gradlew :microproject_ui:test :microproject_ui:guiTest --console=plain` が通る | partial | Unit tests pass (headless); GUI tests require display |
-| AC5 | `build` と `GUI acceptance` が通る | partial | Core, exchange, application tests pass; UI headless tests pass; GUI acceptance pending Windows CI |
-
-## Current slice
-
-**Next slice:** Run full test suite and verify MPO round-trip for manual layout flag
-**Done when:** All non-GUI tests pass, MPO serialization/deserialization works correctly
-**Then:** Prepare PR with evidence
-
-## Remaining blockers
-
-- GUI acceptance tests require Windows display (will run in CI)
-- MSP実機検証は別途実施が必要
-
-## Latest evidence
-
-- Tests/build: 
-  - `:microproject_core:compileJava` - SUCCESS
-  - `:microproject_ui:compileJava` - SUCCESS  
-  - `:microproject_exchange:compileJava` - SUCCESS
-  - `:microproject_exchange:test` - BUILD SUCCESSFUL (all exchange tests pass)
-  - `:microproject_application:test` - BUILD SUCCESSFUL
-  - `:microproject_core:test` - 1 pre-existing failure (CalendarDefaultPreferencesTest), unrelated
-  - `:microproject_ui:test` - Headless failures for GUI-dependent tests (expected in CI environment)
-- Physical GUI/manual: pending (requires Windows display)
-- CI: pending (will run on PR push)
+| A1 | MSP実測の操作と、既存独自動作として維持した点を区別して記録 | open | 上の 2 節。MS Project 実機での測定は未了。 |
+| A2 | Ctrl+方向キーの移動、Undo/Redo、MPO再読込、既存ドラッグ、選択保持 | pass | `NetworkNudgeTest`（移動・Undo/Redo・選択保持・MPO 保存と再読込・方向キー単体と Shift の割り当て）、`NetworkAlignGuiAcceptanceTest`（実画面で Ctrl+Right、Undo/Redo、選択保持）、既存の `NetworkManualPositionUndoTest`（ドラッグ） |
+| A3 | 読み取り専用・無選択・別ビューの対照 | pass | `NetworkNudgeTest`（読み取り専用、無選択、WBS 図に割り当てなし） |
+| A4 | `build` と `GUI acceptance` | pending | PR の CI |
