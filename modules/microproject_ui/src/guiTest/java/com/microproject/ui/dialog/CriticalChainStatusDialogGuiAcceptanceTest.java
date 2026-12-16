@@ -155,6 +155,38 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void bufferImpactRevealsTheSelectedTaskInItsOwnDocument() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newProjectWithTasks();
+		var service = new CriticalChainService();
+		var settings = service.settings(project);
+		settings.setEnabled(true);
+		service.apply(project, null, settings);
+		var ids = service.analysis(project).criticalTaskIds();
+		assertTrue(ids.size() >= 2);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		var dialog = openStatusDialog(project, robot);
+		String jump = UsabilityStrings.text("ccpm.impact.jump");
+		GuiAcceptanceSupport.await(() -> findButton(dialog, jump) != null, "missing current buffer impact");
+		var button = findButton(dialog, jump);
+		SwingUtilities.invokeAndWait(() -> {
+			var panel = (CriticalChainImpactPanel)button.getParent();
+			var layout = (java.awt.BorderLayout)panel.getLayout();
+			((javax.swing.JComboBox<?>)layout.getLayoutComponent(java.awt.BorderLayout.CENTER)).setSelectedIndex(1);
+		});
+		click(robot, button);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "buffer status did not return to task table");
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = observer.graphicManager.getCurrentFrame().getTopSpreadSheet();
+			var task = project.getTaskList().stream().filter(t -> t.getUniqueId() == ids.get(1)).findFirst().orElseThrow();
+			int expected = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+			assertTrue(expected >= 0);
+			assertEquals(expected, sheet.getSelectedRow());
+			assertEquals(1, sheet.getSelectedRowCount());
+		});
+	}
+
+	@Test
 	void appliedProjectShowsNetworkInTheDocumentAndBufferChartInADialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM dialog coverage.");
 		Project project = newProjectWithTasks();

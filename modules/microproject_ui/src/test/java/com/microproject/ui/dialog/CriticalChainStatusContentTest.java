@@ -42,6 +42,36 @@ import com.microproject.ui.view.views.CriticalChainGraphScene;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainStatusContentTest {
+	@Test
+	void impactReportsMeasuredDelaysNotPercentageSharesAndHandlesMissingRows() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("impact", undo), undo);
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Design");
+			task.setStart(1_800_000_000_000L);
+			long id = task.getUniqueId();
+			var finish = new Buffer(3_600_000L, 7_200_000L, 0L, 1D, BufferStatus.RED);
+			var merge = new Buffer(60_000L, 30_000L, 30_000L, .5D, BufferStatus.AMBER,
+				CriticalChainService.BufferKind.FEEDING);
+			var analysis = new Analysis(null, List.of(id), 0L, Map.of(), finish, Map.of(id, merge), Map.of(), List.of());
+			for (boolean measured : List.of(false, true)) {
+				var panel = new CriticalChainImpactPanel(analysis, Map.of(id, measured ? task.getStart() - 30_000L : 0L),
+					List.of(task), target -> { assertSame(task, target); return false; });
+				var layout = (BorderLayout)panel.getLayout();
+				var label = (JLabel)layout.getLayoutComponent(BorderLayout.NORTH);
+				assertTrue(label.getText().contains(UsabilityStrings.ccpmDuration(7_200_000L)));
+				var combo = (javax.swing.JComboBox<?>)layout.getLayoutComponent(BorderLayout.CENTER);
+				assertTrue(combo.getSelectedItem().toString().startsWith(measured
+					? MessageFormat.format(UsabilityStrings.text("ccpm.impact.merge"), UsabilityStrings.ccpmDuration(30_000L))
+					: UsabilityStrings.text("ccpm.impact.unknown")));
+				((javax.swing.JButton)layout.getLayoutComponent(BorderLayout.EAST)).doClick(0);
+				assertEquals(UsabilityStrings.text("ccpm.impact.hidden"), label.getText());
+			}
+		});
+	}
+
 	private static Analysis analysis(Buffer buffer) {
 		// The recommendation deliberately differs from the applied buffer.
 		return new Analysis(null, List.of(1L, 3L), 86_400_000L, Map.of(), buffer, Map.of(), Map.of(), List.of());
