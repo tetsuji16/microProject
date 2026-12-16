@@ -263,7 +263,7 @@
 				id="Field.baseline#Duration" duration="true" indexes="11" help="Baselines"
 				zeroBasedIndex="true" readOnly="true" />
 		</class>
-		<class name="com.microproject.model.costing.EarnedValueTaskSpecific">
+		<class name="com.microproject.model.task.Task">
 			<field property="physicalPercentComplete"
 				id="Field.physicalPercentComplete" percent="true">
 				<range minimum="0" maximum="1" step="0.05" />

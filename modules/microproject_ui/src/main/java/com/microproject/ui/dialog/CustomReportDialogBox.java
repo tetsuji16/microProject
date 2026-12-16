@@ -443,7 +443,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String name = JOptionPane.showInputDialog(this, t("report.presetName"), t("report.savePreset"), JOptionPane.PLAIN_MESSAGE);
 		if (name == null || name.isBlank()) return;
 		String displayName = name.trim();
-		project.getCustomReportPresets().put(displayName, encodePreset(currentPresetValues()));
+		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
 		refreshPresetNames(); presets.setSelectedItem(displayName);
 	}
 	private void createTemplatePreset() {
@@ -454,7 +454,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		if (name == null || name.isBlank()) return;
 		applyTemplate(template);
 		String displayName = name.trim();
-		project.getCustomReportPresets().put(displayName, encodePreset(currentPresetValues()));
+		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
 		refreshPresetNames(); presets.setSelectedItem(displayName); generate();
 	}
 
@@ -512,7 +512,13 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		contains.setText(presetNameCondition(values));
 		String sortId = values.getOrDefault("sort", ""); fields.stream().filter(field -> field.getId().equals(sortId)).findFirst().ifPresent(sort::setSelectedItem); generate();
 	}
-	private void deletePreset() { String name = (String) presets.getSelectedItem(); if (name != null) { project.getCustomReportPresets().remove(name); refreshPresetNames(); } }
+	private void deletePreset() {
+		String name = (String) presets.getSelectedItem();
+		if (name != null) {
+			project.removeCustomReportPreset(name);
+			refreshPresetNames();
+		}
+	}
 	private void refreshPresetNames() { presets.removeAllItems(); project.getCustomReportPresets().keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(presets::addItem); }
 	static String encodePreset(Map<String, String> values) {
 		return values.entrySet().stream().map(entry -> encode(entry.getKey()) + "=" + encode(entry.getValue())).collect(java.util.stream.Collectors.joining("\n"));

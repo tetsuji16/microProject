@@ -646,6 +646,8 @@ class MpoTransactionBoundaryTest {
 		return switch (field) {
 			case "priority" -> Integer.valueOf(task.getPriority());
 			case "number" -> Double.valueOf(task.getCustomNumber(0));
+			case "cost" -> Double.valueOf(task.getCustomCost(9));
+			case "flag" -> Boolean.valueOf(task.getCustomFlag(19));
 			case "text" -> task.getCustomText(29);
 			default -> Long.valueOf(task.getCustomDuration(0));
 		};
@@ -653,7 +655,8 @@ class MpoTransactionBoundaryTest {
 
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.CsvSource({
-		"priority,false", "priority,true", "number,false", "number,true", "duration,false", "duration,true", "text,false", "text,true"
+		"priority,false", "priority,true", "number,false", "number,true", "duration,false", "duration,true",
+		"text,false", "text,true", "cost,false", "cost,true", "flag,false", "flag,true"
 	})
 	void committedTaskEditsCannotBeAcknowledgedAgainstAnEarlierFile(String field, boolean preliminary,
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
@@ -668,6 +671,8 @@ class MpoTransactionBoundaryTest {
 		switch (field) {
 			case "priority" -> task.setPriority(901);
 			case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
+			case "cost" -> task.getCustomFields().setCustomCost(9, 815D);
+			case "flag" -> task.getCustomFields().setCustomFlag(19, true);
 			case "duration" -> task.setCustomDuration(0, ONE_HOUR);
 			case "text" -> task.getCustomFields().setCustomText(29, " 仕様変更 ");
 		}
@@ -1062,7 +1067,7 @@ class MpoTransactionBoundaryTest {
 	}
 
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "number", "duration", "text"})
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"priority", "number", "duration", "text", "cost", "flag"})
 	void concurrentScalarStoresWaitForFinalClean(String field, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		var p = scalarProject();
 		var task = (NormalTask) p.findByUniqueId(11);
@@ -1073,6 +1078,8 @@ class MpoTransactionBoundaryTest {
 			switch (field) {
 				case "priority" -> task.setPriority(901);
 				case "number" -> task.getCustomFields().setCustomNumber(0, 0.12);
+				case "cost" -> task.getCustomFields().setCustomCost(9, 815D);
+				case "flag" -> task.getCustomFields().setCustomFlag(19, true);
 				case "duration" -> task.getCustomFields().setCustomDuration(0, ONE_HOUR);
 				case "text" -> task.getCustomFields().setCustomText(29, "new value");
 			}
@@ -1441,4 +1448,39 @@ class MpoTransactionBoundaryTest {
 		writer.exportFile();
 		assertTrue(writer.markSavedAfterConfirmation(project));
 	}
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"create", "replace", "delete"})
+	void lateReportPresetEditIsNotAcknowledgedAsSaved(String edit,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var project = scalarProject();
+		project.putCustomReportPreset("Weekly", "template=table");
+		Path file = dir.resolve("reports.mpo");
+		var writer = exportScalars(project, file);
+		assertTrue(writer.confirmSavedState());
+		byte[] earlier = Files.readAllBytes(file);
+		switch (edit) {
+			case "create" -> project.putCustomReportPreset("Monthly", "template=chart");
+			case "replace" -> project.putCustomReportPreset("Weekly", "template=chart");
+			case "delete" -> project.removeCustomReportPreset("Weekly");
+			default -> throw new AssertionError(edit);
+		}
+		Map<String, String> edited = Map.copyOf(project.getCustomReportPresets());
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(project));
+		assertTrue(project.needsSaving());
+		assertArrayEquals(earlier, Files.readAllBytes(file));
+		assertEquals(Map.of("Weekly", "template=table"), readProject(earlier).getCustomReportPresets());
+
+		var retry = exportScalars(project, file);
+		assertTrue(retry.markSavedAfterConfirmation(project));
+		assertFalse(project.needsSaving());
+		var reopened = readProject(Files.readAllBytes(file));
+		assertEquals(edited, reopened.getCustomReportPresets());
+		var clean = scalarProject();
+		clean.markSaved();
+		MpoReportPresets.restore(clean, MpoReportPresets.capture(edited, null));
+		assertEquals(edited, clean.getCustomReportPresets());
+		assertFalse(clean.needsSaving(), "restoring the archive's preset data is not an edit");
+	}
+
 }

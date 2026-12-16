@@ -336,7 +336,8 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 				leadWithUnits = Math.round(((Task) getPredecessor()).getElapsedDuration() * fraction);
 				leadWithUnits = Duration.setAsElapsed(leadWithUnits); // put in elapsed  flag
 			} else {
-				leadWithUnits = Math.round(((Task) getPredecessor()).getDuration() * fraction);
+				// getDuration() also carries the estimated flag. Scale only working milliseconds.
+				leadWithUnits = Math.round(Duration.millis(((Task) getPredecessor()).getDuration()) * fraction);
 			}
 		}
 		return leadWithUnits;

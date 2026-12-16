@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
+import java.awt.event.MouseEvent;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,8 @@ import com.microproject.schedule.ccpm.CriticalChainService.Buffer;
 import com.microproject.schedule.ccpm.CriticalChainService.BufferStatus;
 import com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface;
 import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
+import com.microproject.ui.view.views.CriticalChainGraphPanel;
+import com.microproject.ui.view.views.CriticalChainGraphScene;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainStatusContentTest {
@@ -50,6 +53,43 @@ class CriticalChainStatusContentTest {
 
 	private static String line(JComponent heading, int index) {
 		return ((JLabel)heading.getComponent(index)).getText();
+	}
+
+	@Test
+	void previewKeepsRecommendationSeparateFromTheMeasuredPlanAndRemainingTime() {
+		var result = analysis(new Buffer(1_800_000L, 1_798_750L, 1_250L, .9993, BufferStatus.RED));
+		String recommendation = "24" + UsabilityStrings.text("ccpm.summary.hour");
+		String planned = "30" + UsabilityStrings.text("ccpm.summary.minute");
+		String remaining = MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25);
+		assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.status"), 2, recommendation) + " "
+			+ MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"), remaining, planned, BufferStatus.RED),
+			ResourceLevelingDialogBox.ccpmPreviewText(result));
+	}
+
+	@Test
+	void graphAndTooltipsKeepEachPlannedDurationAndStatus() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var project = new Buffer(28_800_000L, 7_200_000L, 21_600_000L, .25, BufferStatus.GREEN);
+			var feeder = new Buffer(1_800_000L, 900_000L, 900_000L, .5, BufferStatus.AMBER,
+				CriticalChainService.BufferKind.FEEDING);
+			var resource = new Buffer(1_250L, 1_250L, 0, 1, BufferStatus.RED, CriticalChainService.BufferKind.RESOURCE);
+			var result = new Analysis(null, List.of(1L), 86_400_000L, Map.of(), project, Map.of(1L, feeder),
+				Map.of(), List.of(), Map.of(2L, resource));
+			var scene = CriticalChainGraphScene.from(null, result);
+			var graph = new CriticalChainGraphPanel(null);
+			graph.setAnalysis(result);
+			assertDetail(graph, scene.node("project-buffer"), "8" + UsabilityStrings.text("ccpm.summary.hour") + " GREEN");
+			assertDetail(graph, scene.node("feeding-buffer:1"), "30" + UsabilityStrings.text("ccpm.summary.minute") + " AMBER");
+			assertDetail(graph, scene.node("resource-buffer:2"),
+				MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25) + " RED");
+		});
+	}
+
+	private static void assertDetail(CriticalChainGraphPanel graph, CriticalChainGraphScene.Node node, String expected) {
+		assertEquals(expected, node.detail());
+		var hover = new MouseEvent(graph, MouseEvent.MOUSE_MOVED, 0, 0,
+			node.bounds().x() + 5, node.bounds().y() + 5, 0, false);
+		assertEquals(node.title() + " (" + expected + ")", graph.getToolTipText(hover));
 	}
 
 	@Test
