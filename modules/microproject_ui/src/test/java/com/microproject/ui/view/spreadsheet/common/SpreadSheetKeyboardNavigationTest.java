@@ -239,6 +239,35 @@ class SpreadSheetKeyboardNavigationTest {
 	}
 
 	@Test
+	void filterRefreshDoesNotContinueTraversalOnTheTaskThatReusedTheOldRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 1, false, false);
+			sheet.changeSelection(1, 2, false, true);
+			var cache = sheet.getCache();
+			var active = cache.getVisibleNodes().getProjectionIndex().keyAt(sheet.convertRowIndexToModel(1));
+			var transformer = (com.microproject.ui.view.model.transform.NodeCacheTransformer)
+				cache.getVisibleNodes().getTransformer();
+			transformer.getTransformer().setHiddenFilter(new com.microproject.node.transform.filtering.NodeFilter() {
+				@Override public boolean test(Object object) {
+					return !(object instanceof com.microproject.node.Node node
+						&& node.getImpl() instanceof NormalTask task && "First task".equals(task.getName()));
+				}
+			});
+			cache.update();
+			assertEquals(0, sheet.convertRowIndexToView(cache.getVisibleNodes().getProjectionIndex().rowForKey(active)));
+			// Retain a visible range after filtering without publishing a new active field.
+			sheet.getSelectionModel().setSelectionInterval(0, 1);
+			sheet.getColumnModel().getSelectionModel().setSelectionInterval(1, 2);
+			press(sheet, KeyEvent.VK_TAB, 0);
+			assertRangeFocus(sheet, 0, 2, new int[] {0, 1}, new int[] {1, 2});
+			assertEquals(active, cache.getVisibleNodes().getProjectionIndex()
+				.keyAt(sheet.convertRowIndexToModel(sheet.getSelection().getActiveRow())));
+			assertFalse(sheet.getSelection().hasExplicitCellRange());
+		});
+	}
+
+	@Test
 	void distributionSheetDoesNotAcquireTaskRangeNavigation() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = createSheet();
