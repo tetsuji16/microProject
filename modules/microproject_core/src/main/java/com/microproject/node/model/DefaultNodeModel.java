@@ -220,16 +220,32 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	public void paste(Node parent,List<Node> nodes,int position,int actionType){
-		//done in transfert handler
+		paste(parent, nodes, position, actionType, () -> { });
+	}
+
+	@Override
+	public void paste(Node parent,List<Node> nodes,int position,int actionType,Runnable outerCommitted){
 		if (nodes.isEmpty()) return;
-		runProjectMutation(actionType, markApplied -> {
-			markApplied.run();
-			hierarchy.paste(parent,nodes,position,this,actionType);
-			registerNodes(nodes);
-			//Undo
-			if (isUndo(actionType)) postEdit(new NodePasteEdit(this,parent,nodes,position));
-			return true;
-		});
+		Function<Runnable, Boolean> paste = markApplied -> {
+			boolean[] changed = {false};
+			hierarchy.paste(parent,nodes,position,this,actionType, accepted -> {
+				IdentityHashMap<Object, Node> preparedSearchIndex = new IdentityHashMap<>(searchIndex);
+				for (Node node : accepted) registerNodeSubtree(node, preparedSearchIndex);
+				UndoableEdit history = isUndo(actionType) ? new NodePasteEdit(this,parent,accepted,position) : null;
+				return () -> {
+					changed[0] = true;
+					markApplied.run();
+					outerCommitted.run();
+					searchIndex = preparedSearchIndex;
+					if (history != null) postEdit(history);
+				};
+			});
+			return changed[0];
+		};
+		if (dataFactory instanceof Project project && isEvent(actionType))
+			project.runPasteModelCommand(paste::apply, Boolean.TRUE::equals, result -> result);
+		else
+			paste.apply(() -> { });
 	}
 
 	@Override
@@ -1126,11 +1142,15 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	private void registerNodeSubtree(Node node) {
+		registerNodeSubtree(node, searchIndex);
+	}
+
+	private static void registerNodeSubtree(Node node, Map<Object, Node> index) {
 		if (node == null)
 			return;
-		searchIndex.put(node.getImpl(), node);
+		index.put(node.getImpl(), node);
 		for (Iterator<TreeNode> i = node.childrenIterator(); i.hasNext();) {
-			registerNodeSubtree((Node)i.next());
+			registerNodeSubtree((Node)i.next(), index);
 		}
 	}
 

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.function.Function;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -40,7 +41,6 @@ import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
 import com.microproject.node.ProjectSummaryRow;
@@ -70,7 +70,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	/**
 	 * 
 	 */
-	public SpreadSheetModel(NodeModelCache cache, SpreadSheetColumnModel colModel, CellStyle cellStyle, ActionList actionList) {
+	public SpreadSheetModel(NodeModelCache cache, SpreadSheetColumnModel colModel, CellStyle cellStyle, Function<Object, String> actionList) {
 		super(cache, colModel, cellStyle, actionList);
 	}
 

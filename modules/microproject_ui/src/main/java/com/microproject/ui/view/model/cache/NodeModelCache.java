@@ -89,6 +89,11 @@ public interface NodeModelCache extends TreeModel{
 	/** Replaces the caller's node list with the copied nodes; the list identity is the clipboard contract. */
 	public void copyNodes(List<Node> gnodes);
 	public boolean pasteNodes(Node parent,List<Node> nodes,int position);
+	default boolean pasteNodes(Node parent,List<Node> nodes,int position,Runnable committed) {
+		boolean changed = pasteNodes(parent, nodes, position);
+		if (changed) committed.run();
+		return changed;
+	}
 	public void addNodes(Node sibling,List<Node> nodes);
 	public boolean isTaskOrderEditable();
 	public boolean canMoveNodes(List<GraphicNode> nodes,int direction);

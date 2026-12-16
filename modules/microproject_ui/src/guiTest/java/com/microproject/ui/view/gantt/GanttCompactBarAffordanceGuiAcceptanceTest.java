@@ -402,9 +402,9 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 			int targetRow = rowFor(gantt, ui, target);
 			GraphicNode sourceNode = ui.getTaskRowAt(gantt.getRowHeights().contentYOf(sourceRow));
 			GraphicNode targetNode = ui.getTaskRowAt(gantt.getRowHeights().contentYOf(targetRow));
-			double top = ui.getBarY(sourceRow) + sourceNode.getGanttShapeOffset();
-			int centerY = (int) Math.round(top + sourceNode.getGanttShapeHeight() / 2.0d);
-			int targetY = (int) Math.round(ui.getBarY(targetRow) + targetNode.getGanttShapeOffset() + targetNode.getGanttShapeHeight() / 2.0d);
+			double top = ui.getBarY(sourceRow) + ui.getGanttRenderer().barShapeFor(sourceNode).offset();
+			int centerY = (int) Math.round(top + ui.getGanttRenderer().barShapeFor(sourceNode).height() / 2.0d);
+			int targetY = (int) Math.round(ui.getBarY(targetRow) + ui.getGanttRenderer().barShapeFor(targetNode).offset() + ui.getGanttRenderer().barShapeFor(targetNode).height() / 2.0d);
 			int shoulderY = (int) Math.ceil(top) + 1;
 			var centerHit = ui.getNodeAt(x, centerY);
 			var shoulderHit = ui.getNodeAt(x, shoulderY);

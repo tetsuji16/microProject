@@ -44,7 +44,10 @@ public interface NodeHierarchy extends com.microproject.node.OutlineModel.Hierar
 	
 	
     public void add(Node parent,List<Node> children,int position,int actionType);
-    public void paste(Node parent,List<Node> children,int position,NodeModel model,int actionType);
+    default void paste(Node parent,List<Node> children,int position,NodeModel model,int actionType) {
+        paste(parent, children, position, model, actionType, accepted -> () -> { });
+    }
+    void paste(Node parent,List<Node> children,int position,NodeModel model,int actionType,java.util.function.Function<List<Node>, Runnable> prepareCommit);
     public void cleanVoidChildren();
 	public void checkEndVoidNodes(int actionType);
 	public void checkEndVoidNodes(boolean subproject,int actionType);

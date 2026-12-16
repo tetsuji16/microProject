@@ -22,12 +22,12 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
+import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.StringTokenizer;
 
 import javax.swing.table.AbstractTableModel;
 import javax.swing.event.TreeModelListener;
@@ -50,7 +50,6 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellFormat;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
@@ -65,7 +64,7 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	protected NodeModelCache cache = null;
 	protected FieldContext fieldContext = null; // only used if a field context is set
 	protected CellStyle cellStyle;
-	protected ActionList actionList;
+	private final ActionList actionList;
 	protected SpreadSheetColumnModel colModel;
 	private transient OutlineModel outlineDelegate;
 
@@ -73,11 +72,11 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	/**
 	 *  
 	 */
-	public CommonSpreadSheetModel(NodeModelCache cache,SpreadSheetColumnModel colModel, CellStyle cellStyle, ActionList actionList) {
+	public CommonSpreadSheetModel(NodeModelCache cache,SpreadSheetColumnModel colModel, CellStyle cellStyle, Function<Object, String> actionList) {
 		super();
 		this.colModel = colModel;
 		this.cellStyle=cellStyle;
-		this.actionList=actionList;
+		this.actionList = new ActionList(actionList);
 		setCache(cache);
 	}
 	
@@ -256,19 +255,15 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	private String[] actions=null;
 	public String[] getActionList(){
 		if (actions==null){
-			actions=convertActions(actionList.getList(getCache().getModel()));
+			actions=actionList.commands(getCache().getModel());
 		}
 		return actions;
 	}
 	public void clearActions(){
 		actions=null;
 	}
-	public static String[] convertActions(String actionList){
-		if (actionList==null) return null;
-		StringTokenizer st=new StringTokenizer(actionList,",;:|");
-		String[] actions=new String[st.countTokens()];
-		for (int i=0;i<actions.length;i++) actions[i]=st.nextToken();
-		return actions;
+	public static String[] convertActions(String actionList) {
+		return ActionList.parse(actionList);
 	}
 	
 	

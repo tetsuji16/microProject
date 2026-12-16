@@ -23,13 +23,16 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
+
+/** Compatibility names for existing sheet definitions and UI callers. */
 public interface SpreadSheetCategories {
-	public static final String projectSpreadsheetCategory="projectSpreadsheet";
-	public static final String taskSpreadsheetCategory="taskSpreadsheet";
-	public static final String resourceSpreadsheetCategory="resourceSpreadsheet";
-	public static final String timeSpreadsheetCategory="distributionSpreadsheet";
-	public static final String taskAssignmentSpreadsheetCategory="taskAssignmentSpreadsheet";
-	public static final String resourceAssignmentSpreadsheetCategory="resourceAssignmentSpreadsheet";
-	public static final String timesheetSpreadsheetCategory="timesheetSpreadsheet";
-	public static final String dependencySpreadsheetCategory = "dependencySpreadsheet";
+	public static final String projectSpreadsheetCategory = SpreadsheetCategoryIds.PROJECT;
+	public static final String taskSpreadsheetCategory = SpreadsheetCategoryIds.TASK;
+	public static final String resourceSpreadsheetCategory = SpreadsheetCategoryIds.RESOURCE;
+	public static final String timeSpreadsheetCategory = SpreadsheetCategoryIds.DISTRIBUTION;
+	public static final String taskAssignmentSpreadsheetCategory = SpreadsheetCategoryIds.TASK_ASSIGNMENT;
+	public static final String resourceAssignmentSpreadsheetCategory = SpreadsheetCategoryIds.RESOURCE_ASSIGNMENT;
+	public static final String timesheetSpreadsheetCategory = SpreadsheetCategoryIds.TIMESHEET;
+	public static final String dependencySpreadsheetCategory = SpreadsheetCategoryIds.DEPENDENCY;
 }
