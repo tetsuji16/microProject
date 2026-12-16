@@ -1165,6 +1165,77 @@ class CollaborationConflictTest {
 	}
 
 	@Test
+	void coordinatedExternalRefreshResolvesRowsOnlyOnTheirOwnProject() throws Exception {
+		var service = new ProjectMergeService();
+		var left = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		var right = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		var changedLeft = createWorkbookWithDurations("L1", "L2", 2, 4);
+		var changedRight = createWorkbookWithDurations("R1", "R2", 3, 5);
+		assertEquals(left.getTaskList().getFirst().getUniqueId(), right.getTaskList().getFirst().getUniqueId());
+		List<Project> publications = new ArrayList<>();
+		List<Project> schedules = new ArrayList<>();
+		for (Project target : List.of(left, right)) {
+			long expected = target.getMutationState().revision() + 1;
+			var outline = target.getTaskOutline();
+			target.addScheduleListener(event -> {
+				assertSame(target, event.getSource());
+				assertEquals(expected, event.getPublicationRevision());
+				assertFalse(left.getMutationState().isHeldByCurrentThread());
+				assertFalse(right.getMutationState().isHeldByCurrentThread());
+				schedules.add(target);
+			});
+			outline.getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+				@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) {
+					assertEquals(expected, target.getMutationState().revision());
+					assertArrayEquals(new Object[]{outline.search(target.getTaskList().get(0)),
+						outline.search(target.getTaskList().get(1))}, event.getNodes());
+					publications.add(target);
+				}
+				@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+				@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+				@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+			});
+		}
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			assertEquals(2, service.applyExternalTaskUpdates(left, changedLeft.getAbsolutePath(), Set.of()).getUpdatedTaskCount());
+			assertEquals(2, service.applyExternalTaskUpdates(right, changedRight.getAbsolutePath(), Set.of()).getUpdatedTaskCount());
+			assertTrue(publications.isEmpty());
+			assertTrue(schedules.isEmpty());
+		});
+		assertEquals(List.of(left, right), publications);
+		assertEquals(List.of(left, right), schedules);
+	}
+
+	@Test
+	void newerObserverEditKeepsDirtyStateAndInvalidatesOldRowDelivery() throws Exception {
+		var service = new ProjectMergeService();
+		var target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		File changed = createWorkbookWithDurations("A1", "B1", 2, 4);
+		target.setGroupDirty(false);
+		AtomicInteger rowUpdates = new AtomicInteger();
+		target.getTaskOutline().getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+			@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) { rowUpdates.incrementAndGet(); }
+			@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+		});
+		long expected = target.getMutationState().revision() + 1;
+		target.addScheduleListener(event -> {
+			if (event.getPublicationRevision() != expected) return;
+			assertFalse(target.isGroupDirty());
+			target.runAtomicModelCommand(mark -> {
+				target.setGroupDirty(true);
+				target.fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+				return true;
+			}, Boolean.TRUE::equals, updated -> true);
+		});
+		service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertEquals(expected + 1, target.getMutationState().revision());
+		assertEquals(0, rowUpdates.get());
+		assertTrue(target.isGroupDirty());
+	}
+
+	@Test
 	void externalRefreshHierarchyObserverFailureCannotRollBackCommittedTaskFacts() throws Exception {
 		File original = createProjectFile("xlsx", "Baseline Task", "Unchanged Task");
 		File changed = createWorkbookWithDurations("Renamed Task", "Externally Changed Task", 4.0, 5.0);

@@ -2006,8 +2006,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		var hierarchy = outline.getHierarchy();
 		var event = new HierarchyEvent(hierarchy, HierarchyEvent.NODES_CHANGED, rows);
 		event.consume();
-		for (HierarchyListener listener : hierarchy.getHierarchyListeners())
+		for (HierarchyListener listener : hierarchy.getHierarchyListeners()) {
+			if (getMutationState().revision() != revision) break;
 			if (listener != this) listener.nodesChanged(event);
+		}
 	}
 
 	private void publishEventBatchNow(PendingEventBatch batch) {
