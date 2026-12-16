@@ -79,9 +79,7 @@ import java.util.ResourceBundle;
 
 import javax.swing.AbstractButton;
 import javax.swing.ButtonGroup;
-import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JPanel;
 import javax.swing.JToolBar;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.ExtButtonFactory;

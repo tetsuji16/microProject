@@ -34,7 +34,6 @@ import java.awt.print.PrinterJob;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.text.DecimalFormat;
-import java.text.MessageFormat;
 import java.util.ArrayList;
 
 import javax.print.PrintService;
@@ -243,7 +242,6 @@ public class PageSetup{
 			}
 		});
 		initFont(paperSize);
-		//paperSize.setEnabled(false);
 		paperWidthLabel=new JLabel(Messages.getString("PageSetupDialog.PaperSizeSettings.Custom.Width"));
 		paperWidthLabel.setEnabled(false);
 		initFont(paperWidthLabel);
@@ -446,11 +444,9 @@ public class PageSetup{
 		scaleToWidth.addChangeListener(new ChangeListener(){
 			public void stateChanged(ChangeEvent e) {
 				double ratio=((Number)scaleToWidth.getValue()).doubleValue();
-				//pageFormat.setScaleWRatio(ratio);
 				beginUpdate();
 				document.setZoomX(ratio);
 				if (constrainProportions.isSelected()){
-					//pageFormat.setScaleHRatio(ratio);
 					document.setZoomY(ratio);
 					scaleToHeight.setValue(ratio);
 				}
@@ -472,7 +468,6 @@ public class PageSetup{
 				if (isUpdaping()) return;
 				beginUpdate();
 				double ratio=((Number)scaleToHeight.getValue()).doubleValue();
-				//pageFormat.setScaleHRatio(ratio);
 				document.setZoomY(ratio);
 				if (isBigPage()&&!constrainProportions.isSelected())  handlePaperSizeChange(); //will be done by scaleToWidth
 				endUpdate();
@@ -509,7 +504,6 @@ public class PageSetup{
 		fitToWidth.addChangeListener(new ChangeListener(){
 			public void stateChanged(ChangeEvent e) {
 				if (isUpdaping()) return;
-				//pageFormat.setPagesW(((Number)fitToWidth.getValue()).intValue());
 				document.updateZoom(((Number)fitToWidth.getValue()).intValue(),getRequestedFitToRows());
 				refresh();
 			}
@@ -525,7 +519,6 @@ public class PageSetup{
 			public void stateChanged(ChangeEvent e) {
 				if (isUpdaping()) return;
 				if (isFitHeightAutomatic()) return;
-				//pageFormat.setPagesH(((Number)fitToHeight.getValue()).intValue());
 				document.updateZoom(((Number)fitToWidth.getValue()).intValue(),((Number)fitToHeight.getValue()).intValue());
 				refresh();
 			}
@@ -547,7 +540,6 @@ public class PageSetup{
 			public void itemStateChanged(ItemEvent e) {
 				boolean selected=scaleTo.isSelected();
 
-				//pageFormat.setScalingOption(selected?ExtendedPageFormat.SCALE_TO:ExtendedPageFormat.FIT_TO);
 				scaleToWidth.setEnabled(selected);
 				scaleToWidthLabel.setEnabled(selected);
 				boolean constrain=constrainProportions.isSelected();
@@ -715,8 +707,6 @@ public class PageSetup{
 			double[] margins=pageFormat.getMargins(false);
 			double zx=document.getTotalZoomX();
 			double zy=document.getTotalZoomY();
-			//zx=pageFormat.getOrientation()==PageFormat.PORTRAIT?zx:zy;
-			//zy=pageFormat.getOrientation()==PageFormat.PORTRAIT?zy:zx;
 			w=Math.ceil(w*zx+margins[0]+margins[1]);
 			h=Math.ceil(h*zy+margins[2]+margins[3]);
 			updateImageableArea(w,h,ExtendedPageFormat.BIG_PAGE);
@@ -918,7 +908,6 @@ public class PageSetup{
 			}
 		}
 		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
-		//if (verify){
 			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
 			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), pageFormat.getSizeName(), pdfService);
 			pageFormat.setPrintableArea(adaptedArea);
@@ -926,9 +915,7 @@ public class PageSetup{
 				//update margins
 				changed=true;
 			}
-		//}else{
 				pageFormat.setPrintableArea(area);
-		//}
 		if (changed){
 			double[] m=pageFormat.getMargins(true);
 			return new double[]{m[0],m[1],m[2],m[3]};

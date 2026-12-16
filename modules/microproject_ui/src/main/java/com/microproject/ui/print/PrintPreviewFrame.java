@@ -44,7 +44,6 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
 import java.awt.print.PrinterException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -110,7 +109,6 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 
    protected MenuManager menuManager;
 	public void init() {
-		//setSize(800,600);
 		setIconImage(IconManager.getImage("application.icon")); //$NON-NLS-1$
 		setExtendedState(getExtendedState()|MAXIMIZED_BOTH);
 		setTitle(Messages.getString("PrintPreviewFrame.PrintPreview")); //$NON-NLS-1$
@@ -131,7 +129,6 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
          actionsMap.setEnabledDocumentMenuActions(true);
 
          pagePanel=new PagePanel();
-         //pagePanel.setPreferredSize(new Dimension((int)Math.floor(document.getPageFormat().getWidth()),(int)Math.floor(document.getPageFormat().getHeight())));
          updateSize();
 		pageScrollPane=new JScrollPane(pagePanel,ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS,ScrollPaneConstants.HORIZONTAL_SCROLLBAR_ALWAYS);
 		FlatUiSupport.applyViewportSurface(pageScrollPane.getViewport());
@@ -210,11 +207,6 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		if (pageSetupComponent==null) return;
 		boolean visible=!pageSetupComponent.isVisible();
 		pageSetupComponent.setVisible(visible);
-//		ArrayList buttons =menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewFormat");
-//		if (buttons!=null&&buttons.size()==1){
-//			JButton b=(JButton)buttons.get(0);
-//			b.setIcon(IconManager.getIcon("print.format"));
-//		}
 	}
 	public void addFormatPanel(){
 		if (pageSetup==null){
@@ -494,7 +486,6 @@ public PagePanel getPagePanel() {
 
 			AffineTransform svgTransform=g2.getTransform();
 			Color svgColor=g2.getColor();
-			//Stroke svgStroke=g2.getStroke();
 
 			g2.setColor(FlatUiSupport.panelBackground());
 			g2.fill(new Rectangle2D.Double(0.0,0.0, pw,ph));
@@ -507,7 +498,6 @@ public PagePanel getPagePanel() {
 			g2.fill (new Rectangle2D.Double(0.0,0.0,w,h));
 
 			g2.setColor(svgColor);
-			//g2.setStroke(svgStroke);
 
 			try {
 				 correctPageIndex();

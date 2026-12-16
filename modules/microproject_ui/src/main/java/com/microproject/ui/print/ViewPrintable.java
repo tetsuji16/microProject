@@ -25,7 +25,6 @@ package com.microproject.ui.print;
 
 import java.awt.Graphics2D;
 import java.awt.print.PrinterException;
-import java.awt.print.PrinterJob;
 
 public class ViewPrintable extends DocumentPrintable {
 	public ViewPrintable(ViewPrintableParams printableParams){

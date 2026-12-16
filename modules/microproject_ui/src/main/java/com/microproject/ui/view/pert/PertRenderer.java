@@ -33,11 +33,9 @@ import com.microproject.ui.view.network.NetworkRenderer;
 public class PertRenderer extends NetworkRenderer {
 	public PertRenderer(){
 		super();
-		//setVertical(false);
 	}
 	public PertRenderer(GraphParams graphInfo){
 		super(graphInfo);
-		//setVertical(false);
 	}
 	@Override
 	protected GeneralPath getNonScaledShape(GraphicNode node) {

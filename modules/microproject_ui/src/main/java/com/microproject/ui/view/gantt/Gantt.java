@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
-import java.awt.Component;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -56,11 +55,9 @@ import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.GraphZone;
 import com.microproject.ui.view.graph.LinkRouting;
-import com.microproject.ui.view.network.NetworkParamsImpl;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.timescale.ScaledComponent;
-import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Task;
@@ -78,9 +75,6 @@ import com.microproject.ui.util.GanttColorPalette;
  *
  */
 public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, GanttParams{
-//    protected GanttPopupMenu popup;
-
-//    protected DependencyDialog dependencyPropertiesDialog;
 
 	private static final long serialVersionUID = -1806070019043393474L;
 	private static final int AUTO_SCROLL_START_THRESHOLD = 150;
@@ -332,12 +326,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return barTooltip == null ? super.getToolTipText(event) : barTooltip;
 	}
 
-//	public GanttPopupMenu getPopup() {
-//		return popup;
-//	}
-
-
-
 	public CoordinatesConverter getCoord() {
 		return ((GanttModel) model).getCoord();
 	}
@@ -365,15 +353,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	public void timeScaleChanged(TimeScaleEvent e) {
 		updateSize();
-// 		Component p;
-// 		if ((p=getParent()) instanceof JViewport){
-// 			//JViewport vp=(JViewport)p;
-// 	 		if ((p=p.getParent()) instanceof ScaledScrollPane){
-// 	 			ScaledScrollPane scp=(ScaledScrollPane)p;
-// 	 			scp.updateTimeScaleComponentSize();
-// 	 		}
-//
-// 		}
 	}
 
 
@@ -394,12 +373,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	public RowHeights getRowHeights() {
 		return ((GanttModel)model).getRowHeights();
 	}
-//	public int getColumnHeaderHeight() {
-//		return ((GanttModel)model).getColumnHeaderHeight();
-//	}
-//	public void setColumnHeaderHeight(int columnHeaderHeight) {
-//		((GanttModel)model).setColumnHeaderHeight(columnHeaderHeight);
-//	}
 	public Font getColumnHeaderFont() {
 		return null;
 	}
@@ -680,12 +653,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	public void updateSize(){
-//		Component c=this;
-//		while ((c=c.getParent())!=null&&(!(c instanceof JViewport)));
-//		if (c instanceof JViewport){
-//			JViewport v=(JViewport)c;
-//			v.setViewSize(new Dimension((int)Math.ceil(getCoord().getWidth()),v.getViewSize().height));
-//		}
 		((GraphUI) ui).updateShapes();
 		synchronizeViewportSize();
 		revalidate();
@@ -771,7 +738,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 					Math.max(getWidth(), getDrawingWidth()));
 			viewport.setViewPosition(position);
 		}
-		//scrollRectToVisible(visible);
 	}
 
 	/**

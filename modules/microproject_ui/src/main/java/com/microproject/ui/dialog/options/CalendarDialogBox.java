@@ -49,7 +49,6 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.AbstractDialog;
-import com.microproject.configuration.Settings;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
@@ -438,47 +437,6 @@ public class CalendarDialogBox extends AbstractDialog{
 
     		return builder.getPanel();
     	}
-//    	public JComponent createContentPanel() {
-//        	
-//    		initControls();
-//    		
-//    		FormLayout layout = new FormLayout(
-//    		        "left:80dlu,3dlu,50dlu, 3dlu,130dlu,3dlu",
-//    	    		  "p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,fill:10dlu:grow");
-//
-//    		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
-//    		builder.setDefaultDialogBorder();
-//    		CellConstraints cc = new CellConstraints();
-//    		
-//    		builder.addSeparator("Local calendar options");
-//    		builder.nextLine(4);
-//    		builder.append("Week starts on :",weekStart);
-//    		builder.nextLine(2);
-//    		builder.append("Fiscal year starts in :",fiscalYearStart);
-//    		builder.nextLine(2);
-//    		builder.nextColumn(4);
-//    		builder.append(useStartingYear);
-//    		builder.nextLine(4);
-//    		builder.addSeparator("");
-//    		builder.nextLine(4);
-//    		builder.append("Default start time :",startTime);
-//    		builder.nextLine(2);
-//    		builder.append("Default end time :",endTime);
-//    		builder.nextLine(4);
-//    		builder.addSeparator("");
-//    		builder.nextLine(4);
-//    		builder.append("Hours per day :",hoursPerDay);
-//    		builder.nextLine(2);
-//    		builder.append("Hours per week :",hoursPerWeek);
-//    		builder.nextLine(2);
-//    		builder.append("Days per month :",daysPerMonth);
-//    		builder.nextLine(4);
-//    		builder.append(setAsDefault);
-//    		builder.nextLine(2);
-//  
-//
-//    		return builder.getPanel();
-//    	}
     	 	
     	public Object getBean(){
     		return form;

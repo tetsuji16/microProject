@@ -20,6 +20,7 @@ class IsCodeTest(unittest.TestCase):
             "} else",
             "} catch (CloneNotSupportedException e) {}",
             "else if (origin == 0) // for bars",
+            "selection, false));",
             "@XmlAttribute(name=\"name\")",
             "}",
         ):
@@ -41,6 +42,21 @@ class IsCodeTest(unittest.TestCase):
 
 
 class ScanTest(unittest.TestCase):
+    def test_commented_out_javadoc_and_split_statements_go_with_the_run(self):
+        lines = [
+            "//\t/**",
+            "//\t * Returns the cache.",
+            "//\t */",
+            "//\tpublic Cache getCache() {",
+            "//\t\t// the cache is shared",
+            "//\t\treturn new Cache(\"a,b\",",
+            "//\t\t\t\"c\");",
+            "//\t}",
+            "\tint a;",
+        ]
+        self.assertEqual(list(range(8)), detector.scan_lines(lines))
+
+
     def test_block_comments_are_ignored(self):
         lines = ["/*", "// dump();", "*/", "// dump();"]
         self.assertEqual([3], detector.scan_lines(lines))

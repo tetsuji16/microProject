@@ -39,7 +39,6 @@ import org.apache.commons.collections4.Transformer;
 
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.editor.RateEditor;
 import com.microproject.ui.view.spreadsheet.renderer.RateRenderer;

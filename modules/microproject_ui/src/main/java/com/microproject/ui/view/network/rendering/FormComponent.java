@@ -127,10 +127,8 @@ public class FormComponent extends JPanel{
 				if (editor&&!box.getField().isReadOnly()){
 					component=new ChangeAwareTextField();
 					component.setBorder(null);
-					//component.setOpaque(false);
 				}else component=new JLabel();
 				
-				//if (box.getRow()==1&&!editor) ((JLabel)component).setHorizontalAlignment(SwingConstants.CENTER);
 				//bug workaround, not possible to center with classic method when rowSpan>1
 				
 				fieldComponents.put(box.getFieldId(),component);
@@ -414,15 +412,10 @@ public class FormComponent extends JPanel{
 		
 		
 		paintSelectedBars(g2,w-1,h-1);
-//		ImageIcon link=IconManager.getIcon("common.link.image");
-//		g2.drawImage(link.getImage(),(int)(w-link.getIconWidth()),(int)(h-link.getIconHeight()),this);
 		//x=w and y=h are outside
 		
 		try {
-			//if (preview && !isDoubleBuffered)
-			//	setOpaque(false);
 			super.paint(g);
-			//paintSelectionBorder(g);
 		} catch (IllegalArgumentException e) {
 			// JDK Bug: Zero length string passed to TextLayout constructor
 		}

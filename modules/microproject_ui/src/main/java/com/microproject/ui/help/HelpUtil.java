@@ -41,7 +41,6 @@ import javax.swing.table.JTableHeader;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
-import com.microproject.configuration.Settings;
 import com.microproject.field.Field;
 import com.microproject.util.BrowserControl;
 import com.microproject.ui.util.UiLinkTargets;
