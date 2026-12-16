@@ -16,6 +16,8 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Locale;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -157,6 +159,16 @@ class DockableProjectToolViewTest {
 	}
 
 	@Test
+	void rendersObservationTimeInTheDisplayZoneWithAnExplicitOffset() {
+		Instant observation = Instant.parse("2026-12-31T15:01:02Z");
+		assertEquals("2027/01/01 0:01:02 (UTC+09:00)",
+			com.microproject.ui.util.ObservationTimeDisplay.format(observation, Locale.JAPAN, ZoneId.of("Asia/Tokyo")));
+		assertEquals("Dec 31, 2026, 3:01:02 PM (UTC+00:00)",
+			com.microproject.ui.util.ObservationTimeDisplay.format(observation, Locale.US, ZoneId.of("GMT"))
+				.replace('\u202f', ' '));
+	}
+
+	@Test
 	void bufferChartSelectsEveryObservationEvenWhenTheLineCollapsesMarkers() throws Exception {
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
 			DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -189,7 +201,7 @@ class DockableProjectToolViewTest {
 				"the selected ring must still be visible on the collapsed marker");
 			pressChartKey(chart, "LEFT");
 			assertEquals(earlier.observationId(), notified.get());
-			assertTrue(chart.getAccessibleContext().getAccessibleDescription().contains(earlier.observedAt().toString()));
+			assertTrue(chart.getAccessibleContext().getAccessibleDescription().contains(com.microproject.ui.util.ObservationTimeDisplay.format(earlier.observedAt())));
 			pressChartKey(chart, "HOME");
 			pressChartKey(chart, "LEFT");
 			assertEquals(first, chart.selectedPoint());

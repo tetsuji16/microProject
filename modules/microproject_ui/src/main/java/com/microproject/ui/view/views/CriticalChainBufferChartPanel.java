@@ -36,6 +36,7 @@ import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.ObservationTimeDisplay;
 
 /** Read-only CCPM fever chart relating project progress to buffer consumption. */
 public final class CriticalChainBufferChartPanel extends JPanel {
@@ -336,7 +337,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	}
 
 	private String selectionLabel(CriticalChainBufferHistory.Point point) {
-		return selectedPosition + "  " + point.observedAt();
+		return selectedPosition + "  " + ObservationTimeDisplay.format(point.observedAt());
 	}
 
 	private void updateSelectionDescription() {
