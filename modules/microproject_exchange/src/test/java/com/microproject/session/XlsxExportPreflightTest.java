@@ -6,6 +6,9 @@ package com.microproject.session;
 
 import com.microproject.exchange.BoundedInput;
 import com.microproject.exchange.MicrosoftImporter;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.i18n.Messages;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -66,4 +69,72 @@ class XlsxExportPreflightTest {
 		assertNotNull(reopened.getProject(), () -> String.valueOf(reopened.getCause()));
 		assertEquals("First saved version", reopened.getProject().getTaskList().getFirst().getName());
 	}
+	@Test
+	void ccpmMetadataRefusalPreservesXlsxAndDocument(@TempDir Path dir) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("CCPM XLSX", undo), undo);
+		project.setMaster(true);
+		project.setLocal(true);
+		project.initialize(false, false);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName("Protected task");
+		var service = new CriticalChainService();
+		var xlsx = new MicrosoftImporter();
+		xlsx.setProject(project);
+		var target = dir.resolve("project.xlsx");
+		xlsx.setFileName(target.toString());
+		assertNull(service.findSettings(project));
+		xlsx.exportFile();
+		assertNull(service.findSettings(project), "Checking export must not create CCPM settings");
+		var settings = project.getOrCreateTransientDocumentState(CriticalChainService.Settings.class,
+			CriticalChainService.Settings::new);
+		xlsx.exportFile(); // Merely opening a CCPM view may have created default state.
+		byte[] before = Files.readAllBytes(target);
+		project.setDirty(true);
+		var oldBinding = project.getFileName();
+		settings.setBufferFraction(0.42);
+		assertCcpmRefusal(xlsx);
+		assertEquals(oldBinding, project.getFileName());
+		assertTrue(project.isDirty());
+		assertArrayEquals(before, Files.readAllBytes(target));
+		try (var files = Files.list(dir)) {
+			assertEquals(java.util.List.of(target), files.toList());
+		}
+		var absent = dir.resolve("new.xlsx");
+		xlsx.setFileName(absent.toString());
+		assertCcpmRefusal(xlsx);
+		assertFalse(Files.exists(absent));
+		var mpo = new MpoFileImporter();
+		mpo.setProject(project);
+		var nativeFile = dir.resolve("project.mpo");
+		mpo.setFileName(nativeFile.toString());
+		mpo.exportFile();
+		try (var in = Files.newInputStream(nativeFile)) {
+			assertEquals(0.42, service.findSettings(new MpoFileImporter().loadProject(in)).getBufferFraction());
+		}
+		settings.setBufferFraction(0.5);
+		service.restoreBaseline(project, new CriticalChainService.Baseline(task.getEnd(), 3600000L, 0.5,
+			java.util.List.of(task.getUniqueId()), java.util.Map.of(), java.util.Map.of()));
+		assertCcpmRefusal(xlsx);
+		service.restoreBaseline(project, null);
+		var history = project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class,
+			CriticalChainBufferHistory::new);
+		history.add(new CriticalChainBufferHistory.Point(java.time.Instant.EPOCH, "test", "Test", 10, 20,
+			"UTC", "baseline"));
+		assertCcpmRefusal(xlsx);
+		project.removeTransientDocumentState(CriticalChainBufferHistory.class);
+		var retractionOnly = project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class,
+			CriticalChainBufferHistory::new);
+		retractionOnly.recordRetraction(new CriticalChainBufferHistory.Retraction(
+			new java.util.UUID(0L, 1L), java.time.Instant.EPOCH, "test", "Test", "audit"));
+		assertCcpmRefusal(xlsx);
+		assertFalse(Files.exists(absent));
+	}
+
+	private static void assertCcpmRefusal(MicrosoftImporter exporter) {
+		var failure = assertThrows(IOException.class, exporter::exportFile);
+		assertEquals(Messages.getString("Message.xlsxExportCcpmState"),
+			LocalSession.saveFailureMessage(new IOException("Save end job failed", failure)));
+	}
+
 }

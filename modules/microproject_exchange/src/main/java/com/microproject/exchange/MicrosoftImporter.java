@@ -168,6 +168,7 @@ public class MicrosoftImporter extends FileImporter {
 
 	@Override
 	public void exportFile() throws Exception {
+		checkXlsxCcpmState(project, fileName);
 		File file = new File(fileName).getAbsoluteFile();
 		Path parent = file.toPath().getParent();
 		if (parent == null) throw new IOException("Cannot determine target directory: " + file);
@@ -199,6 +200,19 @@ public class MicrosoftImporter extends FileImporter {
 				TemporaryCleanupQueue.deleteOrEnqueue(tmpFile.toPath());
 			}
 		}
+	}
+
+	private void checkXlsxCcpmState(Project source, String target) throws XlsxCcpmStateFailure {
+		if ("xlsx".equals(getFileExtension(target))
+				&& new com.microproject.schedule.ccpm.CriticalChainService().hasMpoOnlyState(source)) {
+			throw new XlsxCcpmStateFailure();
+		}
+	}
+
+	private static final class XlsxCcpmStateFailure extends IOException implements SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+		XlsxCcpmStateFailure() { super(Messages.getString("Message.xlsxExportCcpmState")); }
+		@Override public String userFacingMessage() { return getMessage(); }
 	}
 
 	/** The staged XLSX failed preflight; no replacement has taken place. */
@@ -388,6 +402,7 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	private void saveProjectOrThrow(Project project, OutputStream out, String targetFileName) throws Exception {
+		checkXlsxCcpmState(project, targetFileName);
 		String extension = getFileExtension(targetFileName);
 		if ("xlsx".equals(extension)) {
 			new MicroProjectXlsxWriter().writeMicroProjectProject(project, out);
