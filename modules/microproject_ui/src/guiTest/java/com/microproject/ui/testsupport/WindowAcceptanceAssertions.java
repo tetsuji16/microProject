@@ -322,7 +322,188 @@ public final class WindowAcceptanceAssertions {
 	 * was just moved can still be settling when the first snapshot is taken.
 	 */
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
-		clickComponent(robot, findFlatLafTitleButton(frame, accessibleName), true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		AbstractButton button = findFlatLafTitleButton(frame, accessibleName);
+		awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
+		logNativeInputState("before " + accessibleName, button);
+		List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+		long started = System.nanoTime();
+		java.awt.event.AWTEventListener recorder = event -> {
+			Object source = event.getSource();
+			Component component = source instanceof Component c ? c : null;
+			if (component == null || SwingUtilities.getWindowAncestor(component) != frame && component != frame) return;
+			if (events.size() >= 40) return;
+			StringBuilder line = new StringBuilder("+")
+				.append(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).append("ms ");
+			if (event instanceof java.awt.event.MouseEvent mouse) {
+				line.append(java.awt.event.MouseEvent.class.getSimpleName()).append(':').append(mouseEventName(mouse.getID()))
+					.append('@').append(component.getClass().getSimpleName()).append(component == button ? "(target)" : "")
+					.append(' ').append(mouse.getX()).append(',').append(mouse.getY());
+				if (mouse.isConsumed()) line.append(" consumed");
+			} else if (event instanceof java.awt.event.WindowEvent window) {
+				line.append("WindowEvent:").append(window.getID());
+			} else {
+				line.append(event.getClass().getSimpleName()).append(':').append(event.getID());
+			}
+			events.add(line.toString());
+		};
+		long mask = java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.WINDOW_EVENT_MASK;
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(recorder, mask);
+		try {
+			clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		} finally {
+			// clickComponent waits for the EDT after the release, so the events it caused are already recorded.
+			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(recorder);
+		}
+		logNativeInputState("after " + accessibleName + " events=" + (events.isEmpty() ? "none" : String.join(" | ", events)),
+			button);
+	}
+
+	private static String mouseEventName(int id) {
+		return switch (id) {
+			case java.awt.event.MouseEvent.MOUSE_PRESSED -> "pressed";
+			case java.awt.event.MouseEvent.MOUSE_RELEASED -> "released";
+			case java.awt.event.MouseEvent.MOUSE_CLICKED -> "clicked";
+			case java.awt.event.MouseEvent.MOUSE_ENTERED -> "entered";
+			case java.awt.event.MouseEvent.MOUSE_EXITED -> "exited";
+			default -> String.valueOf(id);
+		};
+	}
+
+	/**
+	 * Records what could take a physical press on the native title bar away from its target (#2530):
+	 * a menu selection left by an earlier popup, other showing windows such as popups or tool tips,
+	 * which window is active and focused, and the button model. The gate prints these lines for a
+	 * failed test, so a lost press can be told apart from one that reached the button.
+	 */
+	public static void logNativeInputState(String moment, Component target) throws Exception {
+		System.out.println("[GUI_INPUT_STATE] test=" + currentTestCaller() + " moment=" + moment + " "
+			+ nativeInputState(target));
+	}
+
+	private static String nativeInputState(Component target) throws Exception {
+		AtomicReference<String> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			StringBuilder state = new StringBuilder();
+			javax.swing.MenuElement[] path = javax.swing.MenuSelectionManager.defaultManager().getSelectedPath();
+			state.append("menuPath=").append(path.length);
+			for (javax.swing.MenuElement element : path)
+				state.append(':').append(element.getComponent().getClass().getName());
+			java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			state.append(" active=").append(windowName(focus.getActiveWindow()))
+				.append(" focusOwner=").append(focus.getFocusOwner() == null ? null
+					: focus.getFocusOwner().getClass().getName());
+			if (target instanceof AbstractButton button) {
+				javax.swing.ButtonModel model = button.getModel();
+				state.append(" button={armed=").append(model.isArmed()).append(",pressed=").append(model.isPressed())
+					.append(",rollover=").append(model.isRollover()).append(",showing=").append(button.isShowing())
+					.append('}');
+			}
+			try {
+				if (MouseInfo.getPointerInfo() != null)
+					state.append(" pointer=").append(MouseInfo.getPointerInfo().getLocation());
+			} catch (java.awt.HeadlessException ignored) { }
+			state.append(" windows=[");
+			boolean first = true;
+			for (java.awt.Window window : java.awt.Window.getWindows()) {
+				if (!window.isShowing()) continue;
+				if (!first) state.append(", ");
+				first = false;
+				state.append(windowName(window)).append("{type=").append(window.getType()).append(",bounds=")
+					.append(window.getBounds()).append(",onTop=").append(window.isAlwaysOnTop()).append(",active=")
+					.append(window.isActive()).append('}');
+			}
+			result.set(state.append(']').toString());
+		});
+		return result.get();
+	}
+
+	private static String windowName(java.awt.Window window) {
+		if (window == null) return "null";
+		String name = window.getName();
+		return window.getClass().getName() + (name == null ? "" : "#" + name);
+	}
+
+	/**
+	 * Windows asks FlatLaf which part of the title bar is under the pointer, and FlatLaf answers from
+	 * the button bounds it stored the last time it updated them. It updates them later on the EDT after
+	 * the window is resized, activated or laid out again. A press that arrives before that update is
+	 * tested against the old layout, so a click on Close can land on the caption instead (#2507).
+	 * Wait until the stored bounds hold the button's centre, and fail with both rectangles if they never do.
+	 */
+	private static void awaitNativeTitleHitSpot(Robot robot, JFrame frame, AbstractButton button, String accessibleName)
+		throws Exception {
+		String fieldName = nativeHitSpotField(accessibleName);
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		NativeHitSpot spot = nativeHitSpot(frame, button, fieldName);
+		NativeHitSpot initial = spot;
+		long started = System.nanoTime();
+		while (spot.available() && !spot.matches() && System.nanoTime() < deadline) {
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> { });
+			Thread.sleep(25);
+			spot = nativeHitSpot(frame, button, fieldName);
+		}
+		System.out.println("[GUI_NATIVE_HIT_SPOT] test=" + currentTestCaller() + " button=" + accessibleName + " " + spot
+			+ " initial={" + initial + "} waitedMillis="
+			+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+		if (spot.available() && !spot.matches())
+			throw new AssertionError("FlatLaf did not update the native title-bar hit area for " + accessibleName
+				+ " within 5 s, so Windows would test the click against an old layout; " + spot);
+	}
+
+	private static String nativeHitSpotField(String accessibleName) {
+		String name = accessibleName.toLowerCase(java.util.Locale.ROOT);
+		if (name.contains("close")) return "closeButtonBounds";
+		if (name.contains("minimi") || name.contains("iconify")) return "minimizeButtonBounds";
+		return "maximizeButtonBounds";
+	}
+
+	/** What FlatLaf's Windows window procedure would use for this button, or unavailable off Windows. */
+	private record NativeHitSpot(boolean available, Rectangle stored, Point buttonCentre, int titleBarHeight,
+		String reason) {
+		boolean matches() {
+			return stored != null && buttonCentre != null && stored.contains(buttonCentre);
+		}
+
+		@Override
+		public String toString() {
+			return available ? "nativeSpot=" + stored + " buttonCentreInWindow=" + buttonCentre + " titleBarHeight="
+				+ titleBarHeight + " matches=" + matches() : "nativeSpot=unavailable(" + reason + ")";
+		}
+	}
+
+	private static NativeHitSpot nativeHitSpot(JFrame frame, AbstractButton button, String fieldName) throws Exception {
+		AtomicReference<NativeHitSpot> result = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				Class<?> borderClass = Class.forName("com.formdev.flatlaf.ui.FlatWindowsNativeWindowBorder");
+				java.lang.reflect.Field instanceField = borderClass.getDeclaredField("instance");
+				instanceField.setAccessible(true);
+				Object border = instanceField.get(null);
+				if (border == null) {
+					result.set(new NativeHitSpot(false, null, null, 0, "no native window border"));
+					return;
+				}
+				java.lang.reflect.Field mapField = borderClass.getDeclaredField("windowsMap");
+				mapField.setAccessible(true);
+				Object wndProc = ((java.util.Map<?, ?>) mapField.get(border)).get(frame);
+				if (wndProc == null) {
+					result.set(new NativeHitSpot(false, null, null, 0, "window has no native decoration"));
+					return;
+				}
+				java.lang.reflect.Field boundsField = wndProc.getClass().getDeclaredField(fieldName);
+				boundsField.setAccessible(true);
+				java.lang.reflect.Field heightField = wndProc.getClass().getDeclaredField("titleBarHeight");
+				heightField.setAccessible(true);
+				Rectangle stored = (Rectangle) boundsField.get(wndProc);
+				Point centre = SwingUtilities.convertPoint(button, button.getWidth() / 2, button.getHeight() / 2, frame);
+				result.set(new NativeHitSpot(true, stored == null ? null : new Rectangle(stored), centre,
+					heightField.getInt(wndProc), null));
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+				result.set(new NativeHitSpot(false, null, null, 0, unavailable.toString()));
+			}
+		});
+		return result.get();
 	}
 
 	/**
