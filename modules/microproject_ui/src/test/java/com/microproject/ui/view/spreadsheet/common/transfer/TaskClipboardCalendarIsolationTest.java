@@ -117,6 +117,21 @@ class TaskClipboardCalendarIsolationTest {
 			assertEquals(8 * HOUR, work(copied, FRI));
 			assertEquals(0L, work(existing, FRI));
 			assertNotSame(existing.getTaskCalendar(), copied.getTaskCalendar());
+
+			// Current MPO rehydrates derived calendars in the global registry and does
+			// not replay transient Swing Undo. Do not route the global definitions
+			// into the clipboard-private edit API merely because a task refers to them.
+			reopened.getResourcePool().addProject(reopened);
+			assertFalse(reopened.getUndoController().canUndo());
+			var calendar = (WorkingCalendar) copied.getTaskCalendar();
+			var service = com.microproject.model.calendar.CalendarService.getInstance();
+			assertTrue(service.getDerivedCalendars().stream().anyMatch(entry -> entry == calendar));
+			assertFalse(calendar.getObjectsUsing().contains(copied));
+			var staged = calendar.makeScratchCopy();
+			holiday(staged, FRI);
+			assertFalse(service.commitTaskCalendars(reopened, java.util.Map.of(calendar, staged),
+				reopened.getUndoController().getEditSupport()));
+			assertEquals(8 * HOUR, work(copied, FRI));
 		}
 	}
 
@@ -186,7 +201,7 @@ class TaskClipboardCalendarIsolationTest {
 			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage), null));
 		});
 	}
-
+	
 	private static void holiday(WorkingCalendar calendar, long date) {
 		WorkDay closed = new WorkDay(date, date, "Test holiday");
 		closed.setWorkingHours(new WorkingHours());
