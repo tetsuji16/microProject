@@ -1,4 +1,4 @@
-name: QA Windows task table F8 extend selection
+name: QA Windows cross-document clipboard calendar ownership
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-task-extend-selection
+  group: qa-windows-calendar-region-scope
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: task-f8-range-en-125
-            revision: 'b5ef69148a1a812ae6905236cfde743c340b1b1f'
-            filter: 'com.microproject.ui.view.views.TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
-            scale: '1.25'
-            unit_filter: '*SpreadSheetKeyboardNavigationTest'
+          - name: clipboard-calendar-ja-100
+            revision: '6ae497d54e939cb130f7a841de7a7a218328aa44'
+            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
+            scale: '1.0'
+            unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -46,7 +46,7 @@ jobs:
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
           .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale en -Scale $env:TEST_SCALE
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
