@@ -432,6 +432,29 @@ class IconManagerRibbonIconTest {
 	}
 
 	@Test
+	void dependencyGlyphsKeepTheirInkInBothThemes() throws Exception {
+		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean dark : List.of(false, true)) {
+				installTheme(dark);
+				Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (String key : List.of("ribbon.link", "ribbon.unlink", "ribbon.respectLinks")) {
+					for (int size : new int[] {16, 20, 32}) {
+						BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
+						Color ink = dominantOpaqueRgb(image);
+						assertTrue(contrastRatio(ink, surface) >= 3.0,
+							key + " at " + size + " px must be legible (dark = " + dark + ")");
+						assertEquals(!dark, containsRgbWithin(image, 0x005A57, 4),
+							key + " must use the new family ink only in the light theme");
+					}
+				}
+			}
+		} finally {
+			installTheme(wasDark);
+		}
+	}
+
+	@Test
 	void customFieldsRibbonIconUsesTheSharedFluentMonochromeGlyph() {
 		assertEquals("fluent-grid-dots.svg", IconManager.getConfiguredIconName("ribbon.customFields"));
 		assertMonochromeGlyph("ribbon.customFields");
