@@ -1,4 +1,4 @@
-name: QA Windows cross-document clipboard calendar ownership
+name: QA Windows report chart and histogram physical routes
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-calendar-region-scope
+  group: qa-windows-report-chart-histogram
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: clipboard-calendar-ja-100
-            revision: 'ba9bc628e97c0deae8f9f3ea35eaec3f088dc7f9'
-            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
+          - name: report-chart-and-histogram
+            revision: '6d52f8196b258ffbcb324367a079f1acb7da043c'
+            filter: 'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest'
+            locale: ja
             scale: '1.0'
-            unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,24 +39,18 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
-          UNIT_FILTER: ${{ matrix.unit_filter }}
+          TEST_LOCALE: ${{ matrix.locale }}
           TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
-          $status = $LASTEXITCODE
-          $output = "modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.xml"
-          if (Test-Path -LiteralPath $output) { Select-String -LiteralPath $output -Pattern "CALENDAR_INNER_SCROLL|CALENDAR_SELECTION" | ForEach-Object { Write-Output $_.Line } }
-          if ($status -ne 0) { throw "Focused physical test failed: $status" }
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale $env:TEST_LOCALE -Scale $env:TEST_SCALE
+          if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: windows-${{ matrix.name }}
           path: |
             modules/microproject_ui/build/test-results/guiTest/
-            modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
