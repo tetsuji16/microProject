@@ -107,7 +107,7 @@ class CalendarGridlinesWorkspaceGuiAcceptanceTest {
 		Path archive = Files.copy(source, temp.resolve("legacy.mpo"));
 		byte[] original = Files.readAllBytes(archive);
 		try (GuiProjectWindow app = GuiProjectWindow.open(newProject())) {
-			DocumentFrame old = open(app, archive);
+			DocumentFrame old = open(app, archive, true);
 			assertTrue(onEdt(showCalendar(app, old)::isGridlinesVisible), "old MPO without local settings defaults to visible");
 			close(app, old.getProject());
 		}
@@ -201,9 +201,27 @@ class CalendarGridlinesWorkspaceGuiAcceptanceTest {
 	}
 
 	private static DocumentFrame open(GuiProjectWindow app, Path target) throws Exception {
+		return open(app, target, false);
+	}
+
+	private static DocumentFrame open(GuiProjectWindow app, Path target, boolean historical) throws Exception {
 		GraphicManager manager = app.manager();
 		onEdt(() -> { manager.openLocalProjectsSequentially(new String[] { target.toString() }); return null; });
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			// Only acknowledge this exact historical schedule warning. Other dialogs
+			// (including import or save failures) must still fail this journey.
+			if (historical) {
+				String warning = com.microproject.i18n.Messages.getString("HistoricalFlat.protectedSchedule");
+				for (Window window : Window.getWindows()) {
+					if (!(window instanceof JDialog dialog) || !dialog.isShowing()) continue;
+					for (var part : UiComponentWalker.flatten(dialog)) {
+						if (part instanceof javax.swing.JOptionPane pane && warning.equals(pane.getMessage())) {
+							dialog.getRootPane().getDefaultButton().doClick();
+							return false;
+						}
+					}
+				}
+			}
 			DocumentFrame frame = manager.findFrameForProjectFile(target.toString());
 			return frame != null && frame == manager.getCurrentFrame() && !manager.getJobQueue().hasExecutingJobs();
 		}), "native file did not reopen: " + target.getFileName());

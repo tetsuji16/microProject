@@ -82,6 +82,8 @@ public class AssignmentService {
 			return;
 		}
 		List<?> taskSnapshot = new ArrayList<>(tasks);
+		for (Object value : taskSnapshot)
+			if (value instanceof NormalTask task && task.hasHistoricalFlatSchedule()) return;
 		List<?> resourceSnapshot = new ArrayList<>(resources);
 		if (!(taskSnapshot.get(0) instanceof NormalTask firstTask)) {
 			newAssignmentsInternal(taskSnapshot, resourceSnapshot, units, delay, eventSource, undo, null);
@@ -1181,7 +1183,7 @@ public class AssignmentService {
 	}
 
 	public void remove(Assignment assignment, boolean cleanTaskLink, Object eventSource, NodeUndoInfo undo) {
-		if (assignment == null) return;
+		if (assignment == null || cleanTaskLink && assignment.hasHistoricalFlatWork()) return;
 		NormalTask task = (NormalTask)assignment.getTask();
 		Resource resource = assignment.getResource();
 		Project project = task.getProject();
@@ -1238,6 +1240,7 @@ public class AssignmentService {
 		for (Object value : assignments) {
 			if (!(value instanceof Assignment assignment))
 				throw new IllegalArgumentException("Assignment removal requires assignments");
+			if (assignment.hasHistoricalFlatWork()) return;
 			if (seen.add(assignment)) snapshot.add(assignment);
 		}
 		if (snapshot.isEmpty()) return;

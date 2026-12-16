@@ -66,6 +66,7 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	public static boolean apply(Object object, String fieldId, long value) {
+		if (object instanceof NormalTask historical && historical.hasHistoricalFlatSchedule()) return false;
 		if (object instanceof Project project) {
 			if (START_FIELD_ID.equals(fieldId)) {
 				applyProjectStart(project, value);
@@ -103,6 +104,7 @@ public final class TaskSheetScheduleWorkflow {
 		if (!FieldContext.isTaskSheetUpdate(context) || !PERCENT_COMPLETE_FIELD_ID.equals(fieldId)
 				|| !(object instanceof NormalTask task) || !(value instanceof Number percent))
 			return false;
+		if (task.hasHistoricalFlatSchedule()) return false;
 		double enteredPercent = percent.doubleValue();
 		if (!Double.isFinite(enteredPercent))
 			throw new IllegalArgumentException("Percent complete must be finite");
@@ -200,6 +202,7 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	private static void runAtomicScheduleEdit(Task task, Runnable edit) {
+		if (task instanceof NormalTask historical && historical.hasHistoricalFlatSchedule()) return;
 		Project project = task.getProject();
 		if (project == null) {
 			edit.run();
