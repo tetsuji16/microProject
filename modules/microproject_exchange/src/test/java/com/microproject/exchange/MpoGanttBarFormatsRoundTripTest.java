@@ -94,9 +94,13 @@ class MpoGanttBarFormatsRoundTripTest {
 		long storedUid = archivedTaskUid(file, uid);
 		assertEquals(old, formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid));
 		save(project, file);
-		assertEquals(storedUid, archivedTaskUid(file, uid));
+		// Overwrite serializes the isolated merged copy, whose task IDs were read
+		// from the first archive and already use the canonical positive UID.
+		assertEquals(storedUid, archivedTaskUid(file, storedUid));
+		Project reopened = open(file);
+		assertEquals(project.getTaskList().getFirst().getName(), taskByUid(reopened, storedUid).getName());
 		assertEquals(Integer.valueOf(0xFEDCBA),
-			formats(open(file)).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid).getMiddleRgb());
+			formats(reopened).get(GanttBarFormatOverrides.STANDARD_VIEW, storedUid).getMiddleRgb());
 	}
 
 	@Test
