@@ -68,6 +68,17 @@ import static com.microproject.util.IdentityCollections.addIdentity;
  */
 public final class ResourceLevelingService {
 	private static final int MAX_PREVIEW_PERIODS = 100_000;
+	private final boolean reuseRejectedPeriods;
+
+	public ResourceLevelingService() {
+		this(true);
+	}
+
+	/** Tests compare both settings to show that reusing rejected periods never changes a plan. */
+	ResourceLevelingService(boolean reuseRejectedPeriods) {
+		this.reuseRejectedPeriods = reuseRejectedPeriods;
+	}
+
 	public enum Order {
 		ID_ONLY,
 		STANDARD,
@@ -669,6 +680,21 @@ public final class ResourceLevelingService {
 		private final Map<Long, Scheduled> firstBucketAssignments = new HashMap<>();
 		private final Map<Assignment, List<WorkSegment>> workProfiles = new IdentityHashMap<>();
 		private final Map<Assignment, Assignment> virtualAssignments = new IdentityHashMap<>();
+		private final Map<Long, Long> periodEnds = new HashMap<>();
+		private Sensitivity periodSensitivity;
+
+		/** {@link ResourceLevelingService#nextPeriodStart} without building a calendar for a known period. */
+		private long nextPeriodStart(long bucketStart, Sensitivity sensitivity) {
+			if (sensitivity != periodSensitivity) {
+				periodEnds.clear();
+				periodSensitivity = sensitivity;
+			}
+			Long cached = periodEnds.get(bucketStart);
+			if (cached != null) return cached.longValue();
+			long next = ResourceLevelingService.nextPeriodStart(bucketStart, sensitivity);
+			periodEnds.put(bucketStart, next);
+			return next;
+		}
 
 		private void reset(int assignmentCount, DatedResourceCapacity capacity) {
 			this.capacity = capacity;
@@ -680,6 +706,50 @@ public final class ResourceLevelingService {
 			bucketCapacities.clear();
 			firstBucketAssignments.clear();
 			workProfiles.clear();
+			periodEnds.clear();
+		}
+	}
+
+	private record OverallocatedBucket(long start, long end, double candidateLoad, double available) { }
+
+	/** Where leveling stopped an assignment whose rejected periods the next assignment can reuse. */
+	private record LevelingPath(PathKey key, long added, int attempts, long lastOverallocatedBucket) { }
+
+	/**
+	 * Everything leveling reads about an assignment while it rejects periods. Two assignments with
+	 * equal keys take the same steps through the same periods, as long as nothing changed there.
+	 */
+	private record PathKey(WorkCalendar taskCalendar, WorkCalendar assignmentCalendar, long start, long end,
+		long initialAdded, List<WorkSegment> profile, boolean levelAssignment, boolean splittable,
+		boolean movable, long slack) {
+
+		static PathKey of(Task task, Assignment assignment, boolean levelAssignment, long initialAdded,
+			Options options, LevelingScratch scratch) {
+			if (task instanceof NormalTask normalTask && !normalTask.getTaskSplitIntervals().isEmpty()) return null;
+			List<WorkSegment> profile = scratch.workProfiles.computeIfAbsent(assignment,
+				ignored -> workProfile(assignment));
+			boolean splittable = options.allowTaskSplits() && task.isLevelingCanSplit()
+				&& !task.isMilestone() && !task.inProgress();
+			boolean movable = !(task instanceof NormalTask normalTask && normalTask.getPriority() >= 1000)
+				&& !task.inProgress();
+			long slack = options.onlyWithinAvailableSlack() ? Math.max(0L, Duration.millis(task.getTotalSlack())) : 0L;
+			return new PathKey(task.getEffectiveWorkCalendar(), assignment.getEffectiveWorkCalendar(),
+				assignment.getStart(), assignment.getEnd(), initialAdded, profile, levelAssignment, splittable,
+				movable, slack);
+		}
+
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof PathKey key && taskCalendar == key.taskCalendar
+				&& assignmentCalendar == key.assignmentCalendar && start == key.start && end == key.end
+				&& initialAdded == key.initialAdded && profile.equals(key.profile)
+				&& levelAssignment == key.levelAssignment && splittable == key.splittable
+				&& movable == key.movable && slack == key.slack;
+		}
+
+		@Override
+		public int hashCode() {
+			return Objects.hash(System.identityHashCode(taskCalendar), start, end, initialAdded);
 		}
 	}
 
@@ -949,9 +1019,13 @@ public final class ResourceLevelingService {
 			.thenComparing(assignmentOrder));
 		List<Scheduled> accepted = scratch.accepted;
 		boolean changed = false;
+		int attemptLimit = assignments.size() + 2;
+		LevelingPath previousPath = null;
 		for (Assignment assignment : assignments) {
 			Task task = assignment.getTask();
 			Assignment virtualAssignment = scratch.virtualAssignments.get(assignment);
+			LevelingPath sharedPath = previousPath;
+			previousPath = null;
 			if (isFixedConstraint(task, selectedTasks, options)) {
 				Assignment schedule = virtualAssignment == null ? assignment : virtualAssignment;
 				Scheduled scheduled = new Scheduled(assignment, task, schedule.getStart(), schedule.getEnd(),
@@ -970,9 +1044,31 @@ public final class ResourceLevelingService {
 			long end = start + duration;
 			Split proposedSplit = null;
 			int attempts = 0;
-			while (isOverallocated(start, end, assignment, resource, options.sensitivity(), scratch)
-				&& attempts++ < assignments.size() + 2) {
-				Scheduled blocker = firstBlockingInterval(start, end, assignment, resource, options.sensitivity(), scratch);
+			PathKey pathKey = reuseRejectedPeriods && virtualAssignment == null
+				? PathKey.of(task, assignment, levelAssignment, existingAdded, options, scratch) : null;
+			long lastOverallocatedBucket = Long.MIN_VALUE;
+			if (pathKey != null && sharedPath != null && sharedPath.key().equals(pathKey)) {
+				// The previous assignment had the same shape, start and calendar, and its placement
+				// only added load at or after the place it ended. Every period it rejected is
+				// therefore rejected again in the same way, so continue from where it stopped (#2542).
+				existingAdded = sharedPath.added();
+				attempts = sharedPath.attempts();
+				lastOverallocatedBucket = sharedPath.lastOverallocatedBucket();
+				start = shiftedStart(task, assignment.getStart(), existingAdded);
+				end = start + duration;
+			}
+			boolean fits = false;
+			while (true) {
+				OverallocatedBucket overallocated = firstOverallocatedBucket(start, end, assignment, resource,
+					options.sensitivity(), scratch);
+				if (overallocated == null) {
+					fits = true;
+					break;
+				}
+				if (!(attempts++ < attemptLimit)) {
+					break;
+				}
+				Scheduled blocker = scratch.firstBucketAssignments.get(overallocated.start());
 				if (!levelAssignment && options.allowTaskSplits() && task.isLevelingCanSplit()
 					&& blocker != null && blocker.start() > start && blocker.end() < end
 					&& !task.isMilestone() && !task.inProgress()) {
@@ -989,6 +1085,7 @@ public final class ResourceLevelingService {
 						ignored -> (Assignment) assignment.clone());
 					if (ScheduleService.getInstance().splitForLeveling(this, virtualAssignment, blocker.start(), blocker.end())) {
 						scratch.workProfiles.remove(assignment);
+						pathKey = null;
 						AssignmentSplit split = new AssignmentSplit(assignment, blocker.start(), blocker.end(), resource.getName());
 						assignmentSplits.computeIfAbsent(assignment, ignored -> new ArrayList<>()).add(split);
 						limitingResource.put(task, resource.getName());
@@ -1002,7 +1099,8 @@ public final class ResourceLevelingService {
 				if (!canMove(task, options, existingAdded, unresolved, resource)) {
 					break;
 				}
-				long next = nextAvailableBoundary(start, end, assignment, resource, options.sensitivity(), scratch);
+				long next = overallocated.candidateLoad() > overallocated.available() + 1D
+					? Long.MAX_VALUE : overallocated.end();
 				if (next == Long.MAX_VALUE || next <= start) {
 					unresolved.add(new Conflict(resource, task, "No later capacity boundary was found"));
 					break;
@@ -1025,6 +1123,7 @@ public final class ResourceLevelingService {
 				}
 				start = shiftedStart(task, assignment.getStart(), existingAdded);
 				end = start + duration;
+				lastOverallocatedBucket = Math.max(lastOverallocatedBucket, overallocated.start());
 			}
 			long previousAdded = levelAssignment
 				? assignmentAddedDelay.getOrDefault(assignment, 0L)
@@ -1035,13 +1134,17 @@ public final class ResourceLevelingService {
 				limitingResource.put(task, resource.getName());
 				changed = true;
 			}
-			if (proposedSplit == null && isOverallocated(start, end, assignment, resource, options.sensitivity(), scratch)) {
+			if (proposedSplit == null && !fits && isOverallocated(start, end, assignment, resource, options.sensitivity(), scratch)) {
 				unresolved.add(new Conflict(resource, task, "Resource remains overallocated"));
 			}
 			if (proposedSplit == null) {
 				Scheduled scheduled = new Scheduled(assignment, task, start, end, Math.max(0D, assignment.getUnits()));
 				accepted.add(scheduled);
 				addBucketLoads(scheduled, options.sensitivity(), scratch);
+				if (pathKey != null && fits
+					&& lastOverallocatedBucket < periodStart(start, options.sensitivity())) {
+					previousPath = new LevelingPath(pathKey, existingAdded, attempts, lastOverallocatedBucket);
+				}
 			} else {
 				Scheduled first = new Scheduled(assignment, task, start, proposedSplit.from(), Math.max(0D, assignment.getUnits()));
 				Scheduled second = new Scheduled(assignment, task, proposedSplit.to(), proposedSplit.to() + (end - proposedSplit.from()), Math.max(0D, assignment.getUnits()));
@@ -1128,16 +1231,16 @@ public final class ResourceLevelingService {
 		return firstOverallocatedBucket(start, end, candidate, resource, sensitivity, scratch) != null;
 	}
 
-	/** Returns the start of the first bucket whose load exceeds the resource capacity, or {@code null}. */
-	private static Long firstOverallocatedBucket(long start, long end, Assignment candidate,
+	/** Returns the first bucket whose load exceeds the resource capacity, or {@code null}. */
+	private static OverallocatedBucket firstOverallocatedBucket(long start, long end, Assignment candidate,
 		Resource resource, Sensitivity sensitivity, LevelingScratch scratch) {
-		for (long bucketStart = periodStart(start, sensitivity); bucketStart < end;
-			bucketStart = nextPeriodStart(bucketStart, sensitivity)) {
-			long bucketEnd = nextPeriodStart(bucketStart, sensitivity);
-			double load = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch)
-				+ scratch.bucketLoads.getOrDefault(bucketStart, 0D);
+		for (long bucketStart = periodStart(start, sensitivity); bucketStart < end;) {
+			long bucketEnd = scratch.nextPeriodStart(bucketStart, sensitivity);
+			double candidateLoad = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch);
+			double load = candidateLoad + scratch.bucketLoads.getOrDefault(bucketStart, 0D);
 			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch);
-			if (load > available + 1D) return Long.valueOf(bucketStart);
+			if (load > available + 1D) return new OverallocatedBucket(bucketStart, bucketEnd, candidateLoad, available);
+			bucketStart = bucketEnd;
 		}
 		return null;
 	}
@@ -1200,25 +1303,6 @@ public final class ResourceLevelingService {
 		return profile;
 	}
 
-	private static long nextAvailableBoundary(long start, long end, Assignment candidate,
-		Resource resource, Sensitivity sensitivity, LevelingScratch scratch) {
-		for (long bucketStart = periodStart(start, sensitivity); bucketStart < end;
-			bucketStart = nextPeriodStart(bucketStart, sensitivity)) {
-			long bucketEnd = nextPeriodStart(bucketStart, sensitivity);
-			double candidateLoad = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch);
-			double load = candidateLoad + scratch.bucketLoads.getOrDefault(bucketStart, 0D);
-			double available = bucketCapacity(resource, bucketStart, bucketEnd, scratch);
-			if (load > available + 1D) return candidateLoad > available + 1D ? Long.MAX_VALUE : bucketEnd;
-		}
-		return Long.MAX_VALUE;
-	}
-
-	private static Scheduled firstBlockingInterval(long start, long end, Assignment candidate,
-		Resource resource, Sensitivity sensitivity, LevelingScratch scratch) {
-		Long bucketStart = firstOverallocatedBucket(start, end, candidate, resource, sensitivity, scratch);
-		return bucketStart == null ? null : scratch.firstBucketAssignments.get(bucketStart);
-	}
-
 	private static double bucketCapacity(Resource resource, long bucketStart, long bucketEnd, LevelingScratch scratch) {
 		return scratch.bucketCapacities.computeIfAbsent(bucketStart, ignored -> {
 			// Keep work integrated over the selected period, using the same dated
@@ -1239,15 +1323,15 @@ public final class ResourceLevelingService {
 	}
 
 	private static void addBucketLoads(Scheduled scheduled, Sensitivity sensitivity, LevelingScratch scratch) {
-		for (long bucketStart = periodStart(scheduled.start(), sensitivity); bucketStart < scheduled.end();
-			bucketStart = nextPeriodStart(bucketStart, sensitivity)) {
-			long bucketEnd = nextPeriodStart(bucketStart, sensitivity);
+		for (long bucketStart = periodStart(scheduled.start(), sensitivity); bucketStart < scheduled.end();) {
+			long bucketEnd = scratch.nextPeriodStart(bucketStart, sensitivity);
 			double load = assignmentLoad(scheduled.assignment(), scheduled.start(), scheduled.end(), bucketStart, bucketEnd, scratch);
 			if (load > 0D) {
 				scratch.bucketLoads.merge(bucketStart, load, Double::sum);
 				scratch.firstBucketAssignments.merge(bucketStart, scheduled,
 					(first, next) -> first.start() <= next.start() ? first : next);
 			}
+			bucketStart = bucketEnd;
 		}
 	}
 
