@@ -129,6 +129,9 @@ class TaskClipboardCalendarIsolationTest {
 		NormalTask original = task(source, "Copy", calendar);
 		task(destination, "Anchor", null);
 		destination.getResourcePool().addProject(destination);
+		var hours = new WorkingHours();
+		hours.setInterval(0, 8 * HOUR, 12 * HOUR);
+		hours.setInterval(1, 13 * HOUR, 17 * HOUR);
 		SwingUtilities.invokeAndWait(() -> {
 			var from = sheet(source, "private-calendar-edit-source");
 			var clipboard = new Clipboard("private-calendar-edit");
@@ -138,7 +141,21 @@ class TaskClipboardCalendarIsolationTest {
 			var copiedLeaf = (WorkingCalendar) pasted.getTaskCalendar();
 			var copiedBase = (WorkingCalendar) copiedLeaf.getBaseCalendar();
 			var service = com.microproject.model.calendar.CalendarService.getInstance();
+			var calendarTime = com.microproject.util.DateTime.calendarInstance(2099, java.util.Calendar.OCTOBER, 16);
+			calendarTime.set(java.util.Calendar.HOUR_OF_DAY, 8);
+			long futureFriday = calendarTime.getTimeInMillis();
+			destination.setStart(futureFriday);
+			pasted.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.MSO, futureFriday);
+			pasted.getCurrentSchedule().setStart(futureFriday);
+			pasted.setDuration(16 * HOUR);
+			destination.recalculate();
+			long oldEnd = pasted.getEnd();
 			var stage = copiedBase.makeScratchCopy();
+			var saturday = com.microproject.util.DateTime.calendarInstance(2099, java.util.Calendar.OCTOBER, 17);
+			// Open Saturday with the same working intervals as Friday.
+			WorkDay workingSaturday = new WorkDay(saturday.getTimeInMillis(), saturday.getTimeInMillis(), "Test Saturday");
+			workingSaturday.setWorkingHours(hours);
+			stage.addOrReplaceException(workingSaturday);
 			holiday(stage, FRI);
 			long revision = destination.getMutationState().revision();
 			long sourceRevision = source.getMutationState().revision();
@@ -149,12 +166,16 @@ class TaskClipboardCalendarIsolationTest {
 				destination.getUndoController().getEditSupport()));
 			assertEquals(revision + 1, destination.getMutationState().revision());
 			assertEquals(0L, work(pasted, FRI));
+			long newEnd = pasted.getEnd();
+			assertEquals(48 * HOUR, oldEnd - newEnd, "a Monday finish moves back to Saturday");
 			assertEquals(8 * HOUR, work(original, FRI));
 			assertEquals(sourceRevision, source.getMutationState().revision());
 			destination.getUndoController().undo();
 			assertEquals(8 * HOUR, work(pasted, FRI));
+			assertEquals(oldEnd, pasted.getEnd());
 			destination.getUndoController().redo();
 			assertEquals(0L, work(pasted, FRI));
+			assertEquals(newEnd, pasted.getEnd());
 			destination.getUndoController().undo();
 			destination.getUndoController().undo();
 			assertNull(destination.getTaskModel().search(pasted));
@@ -165,7 +186,7 @@ class TaskClipboardCalendarIsolationTest {
 			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage), null));
 		});
 	}
-	
+
 	private static void holiday(WorkingCalendar calendar, long date) {
 		WorkDay closed = new WorkDay(date, date, "Test holiday");
 		closed.setWorkingHours(new WorkingHours());
