@@ -173,7 +173,7 @@ import com.microproject.ui.theme.MicroProjectThemeTokens;
 import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PrintDocumentFactory;
-import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.report.ReportPreview;
 import com.microproject.ui.report.ReportView;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
