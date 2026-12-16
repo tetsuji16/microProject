@@ -499,6 +499,35 @@ class NodeListTransferablePasteFailureTest {
 	}
 
 	@Test
+	void raggedTextClipboardIsRejectedBeforeAnyWriteOrUndo() throws Exception {
+		Project project = createProject();
+		NormalTask first = createTask(project, "First");
+		NormalTask second = createTask(project, "Second");
+		long firstDuration = first.getRawDuration();
+		long secondDuration = second.getRawDuration();
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet(project, "ragged-paste");
+			int name = columnForField(sheet, "Field.name");
+			int duration = columnForField(sheet, "Field.duration");
+			sheet.changeSelection(0, name, false, false);
+			sheet.addRowSelectionInterval(1, 1);
+			sheet.addColumnSelectionInterval(duration, duration);
+			assertEquals(2, sheet.getSelectedRows().length);
+			assertEquals(2, sheet.getSelectedColumns().length);
+			var handler = new NodeListTransferHandler(sheet);
+			project.getUndoController().clear();
+			assertFalse(handler.importData(sheet, new StringSelection("New first\t2d\nNew second")));
+			sheet.changeSelection(0, name, false, false);
+			assertFalse(handler.importData(sheet, new StringSelection("New first\t2d\nNew second")));
+			assertEquals("First", first.getName());
+			assertEquals("Second", second.getName());
+			assertEquals(firstDuration, first.getRawDuration());
+			assertEquals(secondDuration, second.getRawDuration());
+			assertFalse(project.getUndoController().canUndo());
+		});
+	}
+
+	@Test
 	void multiCellValuePasteIsUndoneAsOneOperation() throws Exception {
 		Project project = createProject();
 		NormalTask task = createTask(project, "Original");

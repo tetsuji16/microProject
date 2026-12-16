@@ -610,12 +610,12 @@ class MicrosoftShortcutsRootPaneTest {
 					"Japanese IME Convert must remain editor-local");
 
 			// Microsoft Project selection / row shortcuts
-			assertEquals("SelectRow",
-					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK)),
-					"Ctrl+Space must select the row");
 			assertEquals("SelectColumn",
+					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK)),
+					"Ctrl+Space must select the column");
+			assertEquals("SelectRow",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK)),
-					"Shift+Space must select the column");
+					"Shift+Space must select the row");
 			assertEquals("SelectAll",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 					"Ctrl+Shift+Space must select the whole sheet");
@@ -653,6 +653,55 @@ class MicrosoftShortcutsRootPaneTest {
 			assertNotNull(harness.panel.getActionMap().get(MenuActionConstants.ACTION_LINK));
 			assertNotNull(harness.panel.getActionMap().get(MenuActionConstants.ACTION_INDENT));
 		});
+	}
+
+	@Test
+	void selectionShortcutsApplyToTheActiveFieldWithoutEditing() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("First", "Second", "Third")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				SpreadSheet sheet = fixture.frame.getActiveSpreadSheet();
+				DispatchPanel panel = new DispatchPanel();
+				fixture.manager.applyMicrosoftShortcuts(panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+					panel.getActionMap());
+				var columnKey = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK);
+				var rowKey = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK);
+				var dirtyBefore = fixture.project.captureDirtyState();
+				var ganttViewport = fixture.frame.getGanttView().getRightScrollPane().getViewport();
+				var scrollBefore = ganttViewport.getViewPosition();
+				sheet.changeSelection(1, 2, false, false);
+				assertTrue(panel.dispatch(columnKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+					0, InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
+				assertTrue(sheet.isColumnFullySelected(2));
+				assertFalse(sheet.isRowHeaderSelectionActive());
+				sheet.changeSelection(0, 2, false, false);
+				sheet.changeSelection(1, 2, false, true);
+				assertTrue(panel.dispatch(rowKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+					0, InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
+				assertTrue(sheet.isRowFullySelected(1), "the active task is not the first row of the previous range");
+				assertFalse(sheet.isEditing());
+				assertEquals(dirtyBefore, fixture.project.captureDirtyState());
+				assertEquals(scrollBefore, ganttViewport.getViewPosition(), "sheet range selection must not scroll the Gantt");
+			});
+		}
+	}
+
+	@Test
+	void selectionShortcutsRespectUsagePaneAndEditorFocus() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Usage task")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fixture.frame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL);
+				var view = (com.microproject.ui.view.views.UsageDetailView) fixture.frame.getActiveTopView();
+				var left = view.getSpreadSheet();
+				var time = view.getTimeSpreadSheet();
+				assertNotNull(left);
+				assertNotNull(time);
+				assertSame(left, GraphicManager.selectionShortcutSheet(fixture.frame, left));
+				assertSame(time, GraphicManager.selectionShortcutSheet(fixture.frame, time));
+				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, new javax.swing.JTextField()));
+				var unrelated = new SpreadSheet();
+				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, unrelated));
+			});
+		}
 	}
 
 	@Test

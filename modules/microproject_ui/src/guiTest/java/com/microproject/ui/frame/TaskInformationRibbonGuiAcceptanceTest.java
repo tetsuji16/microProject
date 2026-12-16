@@ -9349,14 +9349,18 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int sourceRow = rowForTask(sheet, source);
 		clickUntilSelected(robot, window, sheet, sourceRow, nameColumn(sheet));
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> sheet.isColumnFullySelected(nameColumn(sheet)),
+			"Ctrl+Space must select the active field's column");
+		// Restore the source active field before selecting its row.
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
+		press(robot, KeyEvent.VK_SHIFT, KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(() -> sheet.isRowHeaderSelectionActive() && sheet.isRowFullySelected(sourceRow),
-			"Ctrl+Space did not dispatch through the root pane to select the active task row");
-		// The source cell was clicked moments ago; a second click inside the double-click interval
-		// would open Task Information instead of restoring ordinary row selection.
+			"Shift+Space must select the active task row through the root pane");
 		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
 		GuiAcceptanceSupport.await(() -> !sheet.isRowHeaderSelectionActive() && sheetHasOnlySelectedTask(sheet, source),
-			"a physical task-name click did not restore ordinary row selection after Ctrl+Space");
+			"a physical task-name click did not restore ordinary row selection after Shift+Space");
 		AbstractButton painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(painter.isEnabled(), "Format Painter must be enabled for one editable task source");
 		dismissTaskRibbonOverflow(robot, painter, () -> sheetHasOnlySelectedTask(sheet, source),

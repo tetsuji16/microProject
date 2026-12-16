@@ -6958,24 +6958,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ADD, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
-		// Microsoft Project selection shortcuts: Ctrl+Space selects the row, Shift+Space
-		// the column, Ctrl+Shift+Space the whole sheet.
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectRow",
-				new SpreadSheetDispatchAction("SelectRow") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						sheet.selectRowAndAllColumns(sheet.getSelectedRow());
-					}
-				});
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK), "SelectColumn",
-				new SpreadSheetDispatchAction("SelectColumn") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						int column = sheet.getCurrentViewColumn();
-						if (column >= 0)
-							sheet.selectColumnAndAllRows(column);
-					}
-				});
+		// Microsoft Project: select the active column with Ctrl+Space or row with Shift+Space.
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectColumn",
+			new SheetSelectionShortcut("SelectColumn", true, this::selectionShortcutSheet));
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK), "SelectRow",
+			new SheetSelectionShortcut("SelectRow", false, this::selectionShortcutSheet));
 		// Select All resolves to the single menu/ribbon Action registered in actionsMap.
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_SELECT_ALL, null);
 		// Microsoft Project "Ctrl+Minus" deletes the selected row (MS sheet-view behavior).
@@ -7140,6 +7127,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return false;
 		editor.cancelCellEditing();
 		return true;
+	}
+
+	/** The active Usage/Resource sheet must not substitute for an unrelated editor or text field. */
+	private CommonSpreadSheet selectionShortcutSheet() {
+		if (!isDocumentActive()) return null;
+		DocumentFrame frame = getCurrentFrame();
+		return selectionShortcutSheet(frame, KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+	}
+
+	static CommonSpreadSheet selectionShortcutSheet(DocumentFrame frame, Component focus) {
+		if (frame == null || focus instanceof javax.swing.text.JTextComponent) return null;
+		for (Component component = focus; component != null && component != frame; component = component.getParent()) {
+			if (component instanceof CommonSpreadSheet sheet) {
+				return isDocumentViewSheet(frame.getActiveTopView(), sheet)
+					|| isDocumentViewSheet(frame.getActiveBottomView(), sheet) ? sheet : null;
+			}
+		}
+		return frame.getActiveSpreadSheet();
 	}
 
 	private static boolean isDocumentViewSheet(BaseView view, CommonSpreadSheet sheet) {

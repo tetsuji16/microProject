@@ -54,6 +54,7 @@ public final class PasteValuesCommand {
 
 	/** Pastes the table with its top-left value at the given view row and column. */
 	public static boolean pasteAt(SheetCellAccess access, Host host, String[][] values, int row0, int col0) {
+		if (!isRectangle(values)) return false;
 		List<Aim> aims = new ArrayList<>();
 		for (int i = 0; i < values.length; i++)
 			for (int j = 0; j < values[i].length; j++)
@@ -63,8 +64,18 @@ public final class PasteValuesCommand {
 
 	/** Pastes into the selected view rows and columns, repeating or mapping the table over them. */
 	public static boolean pasteIntoSelection(SheetCellAccess access, Host host, String[][] values, int[] rows, int[] cols) {
+		if (!isRectangle(values)) return false;
 		List<Aim> aims = selectionAims(values, rows, cols);
 		return aims != null && pasteAims(access, host, aims);
+	}
+
+	/** Missing cells are not blank cells: retain an explicit trailing empty value, but reject a ragged row. */
+	private static boolean isRectangle(String[][] values) {
+		if (values == null || values.length == 0 || values[0] == null || values[0].length == 0)
+			return false;
+		for (String[] row : values)
+			if (row == null || row.length != values[0].length) return false;
+		return true;
 	}
 
 	/** Maps the table onto the selection, or returns null when the table does not fit it. */
