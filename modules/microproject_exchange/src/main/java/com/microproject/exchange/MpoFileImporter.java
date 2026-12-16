@@ -1225,7 +1225,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
 						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
 		MpoExtensions extensions = project.findTransientDocumentState(MpoExtensions.class);
-		byte[] reportPresets = MpoReportPresets.capture(project,
+		Map<String, String> writtenPresets = project.snapshotCustomReportPresets();
+		byte[] reportPresets = MpoReportPresets.capture(writtenPresets,
 			extensions == null ? null : extensions.entries.get(MpoReportPresets.ENTRY));
 		if (reportPresets != null) entries.put(MpoReportPresets.ENTRY, reportPresets);
 		MpoProjectFields.Values writtenFields = MpoProjectFields.Values.of(project);
@@ -1255,7 +1256,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				project.getSharedResourcePoolProjectId(), project.isStatusDateSet() ? project.getStatusDate() : 0L,
 				MpoEmbeddedProjects.embeddedSourcesFor(project), progress);
 		return new MpoCapture(serialized, entries, metadata, fingerprint(projectXml, entries, metadata, modelSettings),
-			null, -1L, annotation, MpoCapture.ProjectHeader.of(project, writtenFields), null);
+			null, -1L, annotation, MpoCapture.ProjectHeader.of(project, writtenFields, writtenPresets), null);
 	}
 
 	/** The journal and the independently acknowledged Gantt annotation are not scheduling edits. */

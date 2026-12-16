@@ -2982,6 +2982,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
 	final void markGroupDirtyAfterAssignmentValidation() {
+		markGroupDirtyCoordinated();
+	}
+
+	/** Marks the group dirty inside the mutation coordinator; notifies listeners after release. */
+	private void markGroupDirtyCoordinated() {
 		boolean wasDirty = isGroupDirty;
 		isGroupDirty = true;
 		long revision = DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
@@ -3199,23 +3204,35 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return customReportPresets;
 	}
 
+	/** Detached snapshot of the exact editable report-preset values for the save receipt. */
+	public Map<String, String> snapshotCustomReportPresets() {
+		return ProjectMutationState.coordinated(() -> customReportPresets == null ? Map.of()
+			: java.util.Collections.unmodifiableMap(new LinkedHashMap<>(customReportPresets)));
+	}
+
 	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
 	public void putCustomReportPreset(String name, String encoded) {
 		Objects.requireNonNull(name, "name");
 		Objects.requireNonNull(encoded, "encoded");
-		Map<String, String> presets = getCustomReportPresets();
-		if (!encoded.equals(presets.get(name))) {
-			presets.put(name, encoded);
-			setDirty(true);
-		}
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (!encoded.equals(presets.get(name))) {
+				presets.put(name, encoded);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
 	}
 
 	public void removeCustomReportPreset(String name) {
-		Map<String, String> presets = getCustomReportPresets();
-		if (presets.containsKey(name)) {
-			presets.remove(name);
-			setDirty(true);
-		}
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (presets.containsKey(name)) {
+				presets.remove(name);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
 	}
 
 	public GanttBarFormatOverrides getGanttBarFormatOverrides() {

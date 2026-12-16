@@ -1441,4 +1441,39 @@ class MpoTransactionBoundaryTest {
 		writer.exportFile();
 		assertTrue(writer.markSavedAfterConfirmation(project));
 	}
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"create", "replace", "delete"})
+	void lateReportPresetEditIsNotAcknowledgedAsSaved(String edit,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var project = scalarProject();
+		project.putCustomReportPreset("Weekly", "template=table");
+		Path file = dir.resolve("reports.mpo");
+		var writer = exportScalars(project, file);
+		assertTrue(writer.confirmSavedState());
+		byte[] earlier = Files.readAllBytes(file);
+		switch (edit) {
+			case "create" -> project.putCustomReportPreset("Monthly", "template=chart");
+			case "replace" -> project.putCustomReportPreset("Weekly", "template=chart");
+			case "delete" -> project.removeCustomReportPreset("Weekly");
+			default -> throw new AssertionError(edit);
+		}
+		Map<String, String> edited = Map.copyOf(project.getCustomReportPresets());
+		assertFalse(writer.confirmSavedState());
+		assertFalse(writer.markSavedAfterConfirmation(project));
+		assertTrue(project.needsSaving());
+		assertArrayEquals(earlier, Files.readAllBytes(file));
+		assertEquals(Map.of("Weekly", "template=table"), readProject(earlier).getCustomReportPresets());
+
+		var retry = exportScalars(project, file);
+		assertTrue(retry.markSavedAfterConfirmation(project));
+		assertFalse(project.needsSaving());
+		var reopened = readProject(Files.readAllBytes(file));
+		assertEquals(edited, reopened.getCustomReportPresets());
+		var clean = scalarProject();
+		clean.markSaved();
+		MpoReportPresets.restore(clean, MpoReportPresets.capture(edited, null));
+		assertEquals(edited, clean.getCustomReportPresets());
+		assertFalse(clean.needsSaving(), "restoring the archive's preset data is not an edit");
+	}
+
 }
