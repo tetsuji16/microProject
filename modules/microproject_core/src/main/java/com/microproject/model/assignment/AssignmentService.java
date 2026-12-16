@@ -41,7 +41,6 @@ import com.microproject.undo.EditSupport;
 
 import com.microproject.association.Association;
 import com.microproject.association.AssociationList;
-import com.microproject.configuration.Settings;
 import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.i18n.Messages;
@@ -51,7 +50,6 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.schedule.SchedulingType;
-import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -61,7 +59,6 @@ import com.microproject.undo.AssignmentDeletionEdit;
 import com.microproject.undo.AssignmentDetailStateEdit;
 import com.microproject.undo.NodeUndoInfo;
 import com.microproject.undo.ScheduleBackupEdit;
-import com.microproject.undo.ScheduleEdit;
 
 /**
  * Manages the creation and deleting of assignments as well as events
@@ -919,10 +916,6 @@ public class AssignmentService {
 	public boolean connect(Assignment assignment, Object eventSource,boolean undo) {
 		if (!connect(assignment,eventSource,new NodeUndoInfo(undo)))
 			return false;
-//		EditSupport undoableEditSupport=getEditSupport(assignment);
-//		if (undoableEditSupport!=null&&undo){
-//			undoableEditSupport.postEdit(new AssignmentCreationEdit(assignment,eventSource));
-//		}
 		return true;
 	}
 	public boolean connect(Node node, Object eventSource, boolean undo) {
@@ -1055,9 +1048,6 @@ public class AssignmentService {
 	public void remove(Node node, Object eventSource,boolean undo) {
 		remove((Assignment)node.getImpl(),true,eventSource,new NodeUndoInfo(node,undo));
 	}
-//	public void remove(Assignment assignment, Object eventSource) {
-//		remove(assignment, eventSource,true);
-//	}
 	public void remove(Assignment assignment, Object eventSource, boolean undo) {
 		remove(assignment,true,eventSource,new NodeUndoInfo(undo));
 	}
