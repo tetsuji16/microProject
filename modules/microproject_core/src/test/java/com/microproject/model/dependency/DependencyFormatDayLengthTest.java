@@ -45,6 +45,40 @@ import com.microproject.undo.DataFactoryUndoController;
 class DependencyFormatDayLengthTest {
 	private static final long HOUR = 60L * 60L * 1000L;
 
+	@ParameterizedTest(name = "estimated predecessor: {0}")
+	@CsvSource({
+		"1FS+10%,  2880000, 2026-06-09T08:48:00Z",
+		"1FS-10%, -2880000, 2026-06-08T16:12:00Z",
+		"1FS+50%, 14400000, 2026-06-09T13:00:00Z"
+	})
+	void percentageLagUsesWorkingTimeWithoutDurationMetadata(String input, long expectedLead,
+			String expectedStart) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("percentage-lag", undo), undo);
+		project.initialize(false, false);
+		long monday = java.time.Instant.parse("2026-06-08T08:00:00Z").toEpochMilli();
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		NormalTask predecessor = project.createScriptedTask();
+		predecessor.setId(1L);
+		predecessor.setDuration(8L * HOUR);
+		NormalTask successor = project.createScriptedTask();
+		successor.setId(2L);
+		successor.setDuration(8L * HOUR);
+		project.recalculate();
+		predecessor.setEstimated(true);
+
+		successor.setPredecessors(input);
+		Dependency link = (Dependency) successor.getPredecessorList().iterator().next();
+		assertEquals(expectedLead, link.getLeadValue(), "working lag must contain only signed milliseconds");
+		project.recalculate();
+		assertEquals(java.time.Instant.parse(expectedStart).toEpochMilli(), successor.getStart());
+		predecessor.setEstimated(false);
+		project.recalculate();
+		assertEquals(expectedLead, link.getLeadValue());
+		assertEquals(java.time.Instant.parse(expectedStart).toEpochMilli(), successor.getStart());
+	}
+
 	@ParameterizedTest(name = "{0}-hour day")
 	@CsvSource({ "6", "8" })
 	void dependencyCellsUseTheProjectDayLengthForLag(int hoursPerDay) throws Exception {
