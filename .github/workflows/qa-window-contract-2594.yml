@@ -1,0 +1,20 @@
+name: Target the Project Information window contract
+on:
+  push:
+    branches: [qa/window-contract-2594]
+    paths: ['.github/workflows/qa-window-contract-2594.yml']
+permissions:
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          ref=fix/project-info-manual-row-2593
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ref" --jq .object.sha)" = '8ccfb65193d5448a2e088c5ab7f3e22c165f0589'
+          gh workflow run gui-acceptance.yml --repo "$GITHUB_REPOSITORY" --ref "$ref" -f gui_suite=full -f gui_test_locale=ja -f gui_test_scale=1.0 -f gui_test_filter=com.microproject.ui.dialog.WindowSizeContractSweepGuiAcceptanceTest
