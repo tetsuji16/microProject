@@ -3199,6 +3199,25 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return customReportPresets;
 	}
 
+	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
+	public void putCustomReportPreset(String name, String encoded) {
+		Objects.requireNonNull(name, "name");
+		Objects.requireNonNull(encoded, "encoded");
+		Map<String, String> presets = getCustomReportPresets();
+		if (!encoded.equals(presets.get(name))) {
+			presets.put(name, encoded);
+			setDirty(true);
+		}
+	}
+
+	public void removeCustomReportPreset(String name) {
+		Map<String, String> presets = getCustomReportPresets();
+		if (presets.containsKey(name)) {
+			presets.remove(name);
+			setDirty(true);
+		}
+	}
+
 	public GanttBarFormatOverrides getGanttBarFormatOverrides() {
 		if (ganttBarFormatOverrides == null)
 			ganttBarFormatOverrides = new GanttBarFormatOverrides();
