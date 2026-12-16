@@ -1,0 +1,60 @@
+name: QA Windows current save fixes
+on:
+  push:
+    branches: ['qa/release-safe-save-checks-2655-2656']
+    paths: ['.github/workflows/qa-release-safe-save-checks.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qa-release-safe-save-checks-2655-2656
+  cancel-in-progress: false
+jobs:
+  focused-tests:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/release-safe-save-checks-2655-2656'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - issue: '2655'
+            revision: '72fbb3b837f3e502e40ebf74efa0c01101c37e7a'
+            filter: '*XlsxExportPreflightTest'
+            locale: 'ja'
+            country: 'JP'
+            timezone: 'Asia/Tokyo'
+          - issue: '2656'
+            revision: '01ae176173e14f24d199957d4b63cc41d49a6435'
+            filter: '*MpoGanttBarFormatsRoundTripTest'
+            locale: 'ja'
+            country: 'JP'
+            timezone: 'Asia/Tokyo'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Save roundtrip or destination preservation test
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ matrix.revision }}
+          FOCUSED_TEST: ${{ matrix.filter }}
+          JAVA_TOOL_OPTIONS: -Duser.language=${{ matrix.locale }} -Duser.country=${{ matrix.country }} -Duser.timezone=${{ matrix.timezone }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          .\gradlew.bat --no-daemon :microproject_exchange:test --tests $env:FOCUSED_TEST --console=plain -i
+          if ($LASTEXITCODE -ne 0) { throw "Focused exchange test failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-save-test-${{ matrix.issue }}
+          path: modules/microproject_exchange/build/test-results/test/
+          retention-days: 7
