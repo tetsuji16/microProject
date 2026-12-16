@@ -63,7 +63,7 @@ final class MpoManifest {
 			if (hasEmbedded || hasArchiveChecksums) writer.writeStartElement("manifest");
 			else writer.writeEmptyElement("manifest");
 			writer.writeAttribute("format", "mpof");
-			writer.writeAttribute("formatVersion", MpoFileImporter.FORMAT_VERSION);
+			writer.writeAttribute("formatVersion", MpoFormatVersion.forArchive(archiveEntries).toString());
 			writer.writeAttribute("projectEntry", MpoFileImporter.PROJECT_ENTRY);
 			writer.writeAttribute("projectSha256", MpoFileImporter.sha256(projectXml));
 			if (documentId != null) writer.writeAttribute("documentId", documentId);
@@ -96,9 +96,8 @@ final class MpoManifest {
 	static void requireReadableFormatVersion(String value) throws IOException {
 		if (value == null || value.isBlank()) throw new IOException("MPOF manifest is missing formatVersion");
 		MpoFormatVersion version = MpoFormatVersion.parse(value);
-		if (!version.isReadableBy(MpoFormatVersion.CURRENT)) {
-			throw new IOException("Unsupported MPOF format version " + value + "; this build reads versions 1.x and 2.x and writes "
-				+ MpoFileImporter.FORMAT_VERSION);
+		if (!version.isReadableBy(MpoFormatVersion.HISTORICAL_FLAT)) {
+			throw new IOException("Unsupported MPOF format version " + value + "; this build reads 1.x, 2.x and historical flat 3.x");
 		}
 	}
 	static void validateManifest(String manifest, byte[] projectXml) throws IOException {
@@ -139,6 +138,7 @@ final class MpoManifest {
 						throw new IOException("Duplicate MPOF checksum entry: " + path);
 				} else throw new IOException("Unsupported MPOF manifest entry: " + child.getTagName());
 			}
+			requireProfile(formatVersion, checksums.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY));
 			String sharedResourcePoolPath = root.getAttribute("sharedResourcePoolPath");
 			return new ManifestData(formatVersion, documentId.isBlank() ? null : documentId, projectUniqueId, statusDate,
 				sharedResourcePoolProjectId,
@@ -152,15 +152,25 @@ final class MpoManifest {
 		if (!MpoFileImporter.FORMAT_ID.equals(format) || !MpoFileImporter.PROJECT_ENTRY.equals(MpoFileImporter.text(root, "projectEntry"))) throw new IOException("Unsupported or invalid draft MPOF manifest: format=" + format);
 		String formatVersion = MpoFileImporter.text(root, "formatVersion");
 		requireReadableFormatVersion(formatVersion);
+		requireProfile(formatVersion, false); // Draft JSON has no entry checksums.
 		if (!MpoFileImporter.sha256(projectXml).equals(MpoFileImporter.text(root, "projectSha256"))) throw new IOException("content.xml checksum does not match its draft MPOF manifest");
 		String documentId = root.path("documentId").isTextual() ? root.path("documentId").textValue() : null;
 		Long projectUniqueId = root.path("projectUniqueId").canConvertToLong() ? Long.valueOf(root.path("projectUniqueId").longValue()) : null;
 		return new ManifestData(formatVersion, documentId, projectUniqueId, null, null, null, java.util.List.of(), java.util.Map.of());
 	}
+	private static void requireProfile(String version, boolean hasHistoricalSource) throws IOException {
+		if ((MpoFormatVersion.parse(version).major() == MpoFormatVersion.HISTORICAL_FLAT.major()) != hasHistoricalSource)
+			throw new IOException("Unsupported MPOF format version " + version
+				+ " for this archive: only 3.x requires a checksummed historical flat source");
+	}
+
 	static void validateArchiveChecksums(ManifestData manifest, byte[] mimetype, byte[] meta,
 			byte[] settings, byte[] history, byte[] layout, byte[] visibility, byte[] draftCcpm, byte[] operations,
 			byte[] draftOperations, byte[] taskIdentities, byte[] projectXml,
 			java.util.Map<String, byte[]> extensions) throws IOException {
+		boolean historical = extensions.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY);
+		requireProfile(manifest.formatVersion(), historical);
+		if (meta != null) requireProfile(validateMeta(meta), historical);
 		if (manifest.checksums().isEmpty()) return; // Older MPOF versions only checksum content.xml and children.
 		java.util.Map<String, byte[]> actual = new java.util.LinkedHashMap<>();
 		if (mimetype != null) actual.put(MpoFileImporter.MIMETYPE_ENTRY, mimetype);
@@ -187,10 +197,13 @@ final class MpoManifest {
 		}
 	}
 	static String metaXml() {
+		return metaXml(null);
+	}
+	static String metaXml(java.util.Map<String, byte[]> archiveEntries) {
 		String version = com.microproject.util.VersionUtils.getVersion();
 		return MpoXml.document(writer -> {
 			writer.writeEmptyElement("meta");
-			writer.writeAttribute("formatVersion", MpoFileImporter.FORMAT_VERSION);
+			writer.writeAttribute("formatVersion", MpoFormatVersion.forArchive(archiveEntries).toString());
 			writer.writeAttribute("generator", "microProject");
 			writer.writeAttribute(MpoFileImporter.LEVELING_DELAY_UNIT_ATTRIBUTE, MpoFileImporter.LEVELING_DELAY_UNIT_MINUTES);
 			writer.writeAttribute(MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_ATTRIBUTE, MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_HUNDREDTHS);
@@ -269,7 +282,7 @@ final class MpoManifest {
 		return MpoFileImporter.LEVELING_DELAY_FORMAT.matcher(migrated).replaceAll("<LevelingDelayFormat>" + MpoFileImporter.LEVELING_DELAY_FORMAT_MINUTES + "</LevelingDelayFormat>")
 			.getBytes(StandardCharsets.UTF_8);
 	}
-	static void validateMeta(byte[] xmlBytes) throws IOException {
+	static String validateMeta(byte[] xmlBytes) throws IOException {
 		try {
 			javax.xml.parsers.DocumentBuilderFactory factory = MpoFileImporter.secureDocumentBuilderFactory();
 			org.w3c.dom.Element root = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes)).getDocumentElement();
@@ -279,6 +292,7 @@ final class MpoManifest {
 			if (!baselineCostUnit.isEmpty()
 					&& !MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_HUNDREDTHS.equals(baselineCostUnit))
 				throw new IOException("Unsupported MPO assignment baseline cost unit: " + baselineCostUnit);
+			return root.getAttribute("formatVersion");
 		} catch (IOException exception) { throw exception; }
 		catch (Exception exception) { throw new IOException("Invalid meta.xml", exception); }
 	}

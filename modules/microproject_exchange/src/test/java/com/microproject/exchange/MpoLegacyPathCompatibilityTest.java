@@ -29,6 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -103,7 +104,7 @@ class MpoLegacyPathCompatibilityTest {
 		try (ZipFile zip = new ZipFile(file.toFile())) {
 			try (var manifest = zip.getInputStream(zip.getEntry(MpoFileImporter.MANIFEST_ENTRY))) {
 				String xml = new String(manifest.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-				assertTrue(xml.contains("formatVersion=\"" + MpoFileImporter.FORMAT_VERSION + "\""));
+				assertTrue(xml.contains("formatVersion=\"" + MpoFormatVersion.HISTORICAL_FLAT + "\""));
 			}
 			try (var operations = zip.getInputStream(zip.getEntry(MpoFileImporter.OPERATIONS_ENTRY))) {
 				assertTrue(new String(operations.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).contains(TASK_RENAME));
@@ -142,6 +143,103 @@ class MpoLegacyPathCompatibilityTest {
 			assertSameContent(desktop, imported.value());
 		}
 		assertOriginalUnchanged();
+	}
+
+	@Test
+	void historicalFlatWorkSurvivesImportAndSaveAs() throws Exception {
+		Project opened = openLikeDesktop(file);
+		assertOriginalUnchanged();
+		assertHistoricalRows(opened);
+		Path copy = file.resolveSibling("copy.mpo");
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setProject(opened);
+		writer.setFileName(copy.toString());
+		writer.exportFile();
+		assertTrue(writer.confirmSavedState());
+		Project reopened = openLikeDesktop(copy);
+		assertHistoricalRows(reopened);
+		reopened.recalculate();
+		assertHistoricalRows(reopened);
+		assertOriginalUnchanged();
+	}
+
+	@Test
+	void protectedProfileCannotBeDowngradedOrLoseItsSource() throws Exception {
+		var writer = new MpoFileImporter();
+		Path copy = file.resolveSibling("profile.mpo");
+		writer.setProject(openLikeDesktop(file));
+		writer.setFileName(copy.toString());
+		writer.exportFile();
+		try (ZipFile zip = new ZipFile(copy.toFile())) {
+			byte[] xml = zip.getInputStream(zip.getEntry(MpoFileImporter.PROJECT_ENTRY)).readAllBytes();
+			byte[] manifest = zip.getInputStream(zip.getEntry(MpoFileImporter.MANIFEST_ENTRY)).readAllBytes();
+			byte[] meta = zip.getInputStream(zip.getEntry(MpoFileImporter.META_ENTRY)).readAllBytes();
+			var descriptor = MpoManifest.readManifest(manifest, xml);
+			assertEquals("3.0", descriptor.formatVersion());
+			assertEquals("3.0", MpoManifest.validateMeta(meta));
+			assertTrue(descriptor.checksums().containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY));
+			assertFalse(MpoFormatVersion.parse(descriptor.formatVersion()).isReadableBy(MpoFormatVersion.parse("2.0")));
+			String downgraded = new String(manifest, java.nio.charset.StandardCharsets.UTF_8)
+				.replace("formatVersion=\"3.0\"", "formatVersion=\"2.0\"");
+			assertThrows(IOException.class, () -> MpoManifest.validateManifest(downgraded, xml));
+		}
+		try (var fs = FileSystems.newFileSystem(copy, Map.of())) {
+			Files.delete(fs.getPath("/" + MpoFileImporter.HISTORICAL_FLAT_ENTRY));
+		}
+		byte[] damaged = Files.readAllBytes(copy);
+		assertThrows(IOException.class, () -> openLikeDesktop(copy));
+		assertArrayEquals(damaged, Files.readAllBytes(copy));
+		assertOriginalUnchanged();
+	}
+
+	@Test
+	void unavailableBucketsCannotBeOverwrittenByAnAssignmentEdit() throws Exception {
+		Project project = openLikeDesktop(file);
+		var task = (NormalTask) project.findByUniqueId(21L);
+		Assignment row = (Assignment) task.getAssignments().getFirst();
+		assertTrue(row.isReadOnlyActualWork(null));
+		assertTrue(row.isReadOnlyWork(null));
+		assertThrows(IllegalStateException.class, () -> row.setActualWork(0L, null));
+		assertThrows(IllegalStateException.class, () -> row.setWork(0L, null));
+		assertThrows(IllegalStateException.class, () -> row.forceUnits(.5D));
+		assertThrows(IllegalStateException.class, () -> row.setEnd(row.getStart()));
+		assertHistoricalRows(project);
+		assertOriginalUnchanged();
+	}
+
+	static void assertHistoricalRows(Project project) {
+		assertEquals(Instant.parse("2026-06-02T02:00:00Z").toEpochMilli(),
+			((NormalTask) project.findByUniqueId(21L)).getConstraintDate());
+		assertRow(project, 17, 1, "05-28T11:00", "06-05T03:00", 161, 834, 0, false);
+		assertRow(project, 18, 2, "05-28T11:00", "05-31T04:30", 34, 34, 32, true);
+		assertRow(project, 19, 3, "06-01T09:00", "06-03T09:00", 16, 34, 32, true);
+		assertRow(project, 20, 4, "06-01T11:00", "06-02T02:00", 0, 0, 0, true);
+		assertRow(project, 21, 5, "06-01T11:00", "06-03T03:00", 24, 33, 33, true);
+		assertRow(project, 22, 6, "06-03T03:00", "06-03T20:00", 16, 31, 0, false);
+		assertRow(project, 23, 7, "06-04T02:00", "06-05T03:00", 24, 33, 30, true);
+		assertRow(project, 85, 8, "05-29T02:00", "05-29T11:00", 8, 32, 4, true);
+	}
+
+	private static void assertRow(Project project, long taskId, long rowId, String from, String to,
+			long duration, long work, long actual, boolean started) {
+		var task = (NormalTask) project.findByUniqueId(taskId);
+		long start = Instant.parse("2026-" + from + ":00Z").toEpochMilli();
+		long finish = Instant.parse("2026-" + to + ":00Z").toEpochMilli();
+		assertEquals(start, task.getStart(), "task start " + taskId);
+		assertEquals(finish, task.getEnd(), "task finish " + taskId);
+		assertEquals(duration * 3_600_000L, task.getDurationMillis(), "task duration " + taskId);
+		assertEquals(1, task.getAssignments().size());
+		Assignment row = (Assignment) task.getAssignments().getFirst();
+		assertEquals(rowId, row.getUniqueId());
+		assertEquals(start, row.getStart());
+		assertEquals(finish, row.getEnd());
+		assertEquals(started ? start : 0L, row.getActualStart());
+		assertEquals(work > 0L && work == actual ? finish : 0L, row.getActualFinish());
+		assertEquals(work * 3_600_000L, row.getWork(null));
+		assertEquals(actual * 3_600_000L, row.getActualWork(null));
+		assertEquals((work - actual) * 3_600_000L, row.getRemainingWork());
+		assertEquals(1D, row.getUnits());
+		assertEquals(ContourTypes.Kind.FLAT, row.getWorkContourTypeKind());
 	}
 
 	private void assertOriginalUnchanged() throws IOException {

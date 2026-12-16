@@ -136,7 +136,6 @@ final class MpoEmbeddedProjects {
 				&& (!extensions.entries.containsKey(MpoDependencyLags.ENTRY)
 					|| !embeddedManifest.checksums().containsKey(MpoDependencyLags.ENTRY)))
 			throw new IOException("Embedded MPOF 2.x is missing its exact dependency lag entry");
-		if (meta != null) MpoManifest.validateMeta(meta);
 		MpoManifest.validateArchiveChecksums(embeddedManifest, mimetype, meta, settings, history, layout, visibility, draftCcpm,
 				operations, draftOperations, taskIdentities, projectXml, extensions.entries);
 		if (settings != null && draftCcpm != null) throw new IOException("Embedded MPOF has both current and draft CCPM settings");

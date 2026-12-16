@@ -1163,7 +1163,8 @@ public final class ResourceLevelingService {
 	}
 
 	private static boolean isFixedConstraint(Task task, Set<Task> selectedTasks, Options options) {
-		return (selectedTasks != null && !selectedTasks.contains(task))
+		return (task instanceof NormalTask normal && normal.hasHistoricalFlatSchedule())
+			|| (selectedTasks != null && !selectedTasks.contains(task))
 			|| (task.isManuallyScheduled() && !options.levelManuallyScheduledTasks())
 			|| constraintPreventsLeveling(task);
 	}
