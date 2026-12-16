@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>microProject application icon</title>
+  <desc>Three staggered Gantt bars with the critical work highlighted in mint.</desc>
+  <rect x="14" y="14" width="228" height="228" rx="58" fill="#165DDB" stroke="#80ACFF" stroke-width="10"/>
+  <rect x="56" y="64" width="104" height="33" rx="10" fill="#FFFFFF"/>
+  <rect x="81" y="111" width="120" height="33" rx="10" fill="#C6FFE6"/>
+  <rect x="113" y="158" width="88" height="33" rx="10" fill="#FFFFFF"/>
+</svg>
