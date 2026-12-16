@@ -675,6 +675,28 @@ class IconManagerRibbonIconTest {
 		return new Color(counts.entrySet().stream().max(java.util.Map.Entry.comparingByValue()).orElseThrow().getKey());
 	}
 
+	@Test
+	void viewRibbonGlyphsRemainLegibleInBothThemes() throws Exception {
+		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean dark : List.of(false, true)) {
+				installTheme(dark);
+				Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (String key : List.of("view.gantt", "view.trackingGantt", "view.network",
+						"view.timeline", "view.taskCalendar")) {
+					for (int size : new int[] {16, 20, 32}) {
+						if ("view.gantt".equals(key) && size != 20) continue;
+						BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
+						assertTrue(contrastRatio(dominantOpaqueRgb(image), surface) >= 3.0,
+							key + " at " + size + " px must be legible (dark = " + dark + ")");
+					}
+				}
+			}
+		} finally {
+			installTheme(wasDark);
+		}
+	}
+
 	private static double contrastRatio(Color first, Color second) {
 		double lighter = ColorLuminance.relativeLuminance(first) + 0.05;
 		double darker = ColorLuminance.relativeLuminance(second) + 0.05;
