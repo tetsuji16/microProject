@@ -3413,20 +3413,20 @@ class MpoFileImporterTest {
 		original.setFieldArray(layout);
 		assertEquals("{\"fields\":[{\"id\":\"Field.name\",\"width\":240,\"manual\":true},"
 			+ "{\"id\":\"Field.duration\",\"width\":88,\"manual\":false}]}",
-			new String(MpoSidecarJson.layoutJson(original), StandardCharsets.UTF_8));
+			new String(MpoViewStateJson.layoutJson(original), StandardCharsets.UTF_8));
 
 		Task task = firstTask(original);
 		task.setHiddenTask(true);
 		String identities = "{\"" + task.getUniqueId() + "\":101}";
 		assertEquals("{\"version\":1,\"hiddenTaskUniqueIds\":[101]}",
-			new String(MpoSidecarJson.visibilityJson(original, identities), StandardCharsets.UTF_8));
+			new String(MpoViewStateJson.visibilityJson(original, identities), StandardCharsets.UTF_8));
 	}
 
 	@Test
 	void malformedSidecarJsonStillFailsWithIOException() {
 		Project project = projectForRoundTrip();
 		assertThrows(IOException.class,
-			() -> MpoSidecarJson.restoreLayout(project, "{\"fields\":[".getBytes(StandardCharsets.UTF_8)));
+			() -> MpoViewStateJson.restoreLayout(project, "{\"fields\":[".getBytes(StandardCharsets.UTF_8)));
 	}
 
 	@Test
@@ -5369,7 +5369,7 @@ class MpoFileImporterTest {
 			if (snapshot.getFixedCostCalendar() != null)
 				originalFixedCostCalendars.put(taskUid + ":" + slot, snapshot.getFixedCostCalendar());
 		}
-		java.lang.reflect.Method restore = MpoSidecarJson.class.getDeclaredMethod("restoreBaselineProfiles",
+		java.lang.reflect.Method restore = MpoBaselineProfilesJson.class.getDeclaredMethod("restoreBaselineProfiles",
 			Project.class, byte[].class);
 		restore.setAccessible(true);
 		assertThrows(java.io.IOException.class, () -> {
@@ -8771,7 +8771,7 @@ class MpoFileImporterTest {
 		assertTrue(firstTask(reopened).isMarked());
 		assertFalse(reopened.isDirty(), "restoring persisted sheet styles must not dirty the project");
 		Project.DirtyState beforeMarkedRestore = reopened.captureDirtyState();
-		MpoSidecarJson.restoreTaskMarked(reopened, entries.get(MpoFileImporter.TASK_MARKED_ENTRY));
+		MpoTaskExtensionsJson.restoreTaskMarked(reopened, entries.get(MpoFileImporter.TASK_MARKED_ENTRY));
 		assertEquals(beforeMarkedRestore, reopened.captureDirtyState(),
 			"restoring the marked sidecar must preserve dirty and group-dirty state");
 	}
