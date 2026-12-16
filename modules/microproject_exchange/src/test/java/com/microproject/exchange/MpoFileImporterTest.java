@@ -7930,17 +7930,48 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void taskSheetCostSurvivesNativeSaveAndReopen(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var project = projectForRoundTrip();
+		var task = firstTask(project);
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var cost = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.customCost1");
+		cost.setText(task, "1234.50001", context);
+		assertEquals(1234.50001D, task.getCustomCost(0));
+		String displayed = cost.getText(task, context);
+		task.setCustomCost(9, -0.00001D);
+		Path file = dir.resolve("cost.mpo");
+		for (int i = 0; i < 2; i++) {
+			saveExternalModel(project, file);
+			project = load(file.toFile());
+			task = firstTask(project);
+			assertEquals(displayed, cost.getText(task, context));
+			assertEquals(1234.50001D, task.getCustomCost(0));
+			assertEquals(-0.00001D, task.getCustomCost(9));
+		}
+		task.setCustomCost(0, 0.0D);
+		task.setCustomCost(9, 0.0D);
+		saveExternalModel(project, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		assertEquals(0.0D, firstTask(load(file.toFile())).getCustomCost(0));
+	}
+
+	@Test
 	void exactCustomValuesYieldToAnEditedSnapshotValue() throws Exception {
 		Project original = projectForRoundTrip();
 		Task task = firstTask(original);
 		task.setCustomNumber(0, 0.125D);
+		task.setCustomCost(0, 1234.50001D);
 		task.setCustomDuration(0, 3600420L);
 		Map<String, byte[]> entries = readEntries(saveProjectBytes(original));
 		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
 		assertTrue(xml.contains("<Value>0.12</Value>"), "the snapshot keeps its rounded MSPDI form");
-		// Another program changed Number1 in content.xml and kept the exact-values entry unread.
+		assertTrue(xml.contains("<Value>123450</Value>"), "the snapshot keeps the rounded cost in cents");
+		// Another program changed Number1 and Cost1 in content.xml and kept the exact-values entry unread.
 		Task reloaded = firstTask(loadFromBytes(nativeFixtureWithContent(entries,
-			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>"))));
+			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>")
+				.replace("<Value>123450</Value>", "<Value>123450.01</Value>"))));
+		assertEquals(1234.5001D, reloaded.getCustomCost(0));
 		assertEquals(7.5D, reloaded.getCustomNumber(0));
 		assertEquals(3600420L, com.microproject.datatype.Duration.millis(reloaded.getCustomDuration(0)));
 	}

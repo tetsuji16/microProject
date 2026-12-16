@@ -23,6 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import java.text.MessageFormat;
+import java.time.Duration;
+import java.util.StringJoiner;
+
 import com.microproject.ui.i18n.UsabilityText;
 
 /** Localized text shared by the modern usability dialogs. */
@@ -34,5 +38,17 @@ public final class UsabilityStrings {
 	/** The bundle text, or {@code fallback} when the key is missing. */
 	public static String text(String key, String fallback) {
 		return UsabilityText.text(key, fallback);
+	}
+
+	// A working day depends on the calendar. Show exact working time, including sub-minute buffers.
+	public static String ccpmDuration(long millis) {
+		Duration time = Duration.ofMillis(millis);
+		StringJoiner units = new StringJoiner(" ");
+		if (time.toHours() > 0) units.add(time.toHours() + text("ccpm.summary.hour"));
+		if (time.toMinutesPart() > 0) units.add(time.toMinutesPart() + text("ccpm.summary.minute"));
+		if (millis == 0 || time.toSecondsPart() > 0 || time.toMillisPart() > 0) {
+			units.add(MessageFormat.format(text("ccpm.summary.seconds"), (millis % 60000) / 1000.0));
+		}
+		return units.toString();
 	}
 }

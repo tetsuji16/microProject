@@ -65,6 +65,8 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		private final long revision;
 		private final long[] durations;
 		private final double[] numbers;
+		private final double[] costs;
+		private final boolean[] flags;
 		private final String[] texts;
 		private final long[] dates;
 		private final long[] finishes;
@@ -72,6 +74,8 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 
 		private ScalarSnapshot(CustomFieldsImpl source) {
 			revision = source.scalarRevision;
+			costs = source.cost == null ? null : Arrays.copyOf(source.cost, Math.min(NUM_COST, source.cost.length));
+			flags = source.flag == null ? null : Arrays.copyOf(source.flag, Math.min(NUM_FLAG, source.flag.length));
 			durations = source.duration == null ? null
 				: Arrays.copyOf(source.duration, Math.min(NUM_DURATION, source.duration.length));
 			numbers = source.number == null ? null
@@ -87,9 +91,11 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		/** Only the capture bracket needs the revision, to detect changes during serialization. */
 		public boolean matches(CustomFieldsImpl live, boolean duringCapture) {
 			if (duringCapture && revision != live.scalarRevision) return false;
-			if (numbers != null || live.number != null)
-				for (int i = 0; i < NUM_NUMBER; i++)
-					if (bits(numbers, i) != bits(live.number, i)) return false;
+			if (!sameDoubles(costs, live.cost, NUM_COST) || !sameDoubles(numbers, live.number, NUM_NUMBER))
+				return false;
+			if (flags != null || live.flag != null)
+				for (int i = 0; i < NUM_FLAG; i++)
+					if (flagAt(flags, i) != flagAt(live.flag, i)) return false;
 			if (durations != null || live.duration != null)
 				for (int i = 0; i < NUM_DURATION; i++)
 					if (durationAt(durations, i) != durationAt(live.duration, i)) return false;
@@ -98,6 +104,13 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 					if (!Objects.equals(textAt(texts, i), textAt(live.text, i))) return false;
 			return sameLongs(dates, live.date, NUM_DATE) && sameLongs(finishes, live.finish, NUM_FINISH)
 				&& sameLongs(starts, live.start, NUM_START);
+		}
+
+		private static boolean sameDoubles(double[] captured, double[] live, int count) {
+			if (captured == null && live == null) return true;
+			for (int i = 0; i < count; i++)
+				if (bits(captured, i) != bits(live, i)) return false;
+			return true;
 		}
 
 		private static boolean sameLongs(long[] captured, long[] live, int count) {
@@ -115,6 +128,10 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 
 	private static long bits(double[] values, int i) {
 		return values == null || i >= values.length ? 0L : Double.doubleToRawLongBits(values[i]);
+	}
+
+	private static boolean flagAt(boolean[] values, int i) {
+		return values != null && i < values.length && values[i];
 	}
 
 	private static long durationAt(long[] values, int i) {
@@ -199,18 +216,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 	}
 	
 	public double getCustomCost(int i) {
-		if (cost == null)
-			return 0.0;
-		if (cost.length!=NUM_COST)
-			cost=Arrays.copyOf(cost, NUM_COST);
-		return cost[i];
+		if (cost == null) return 0.0D;
+		Objects.checkIndex(i, NUM_COST);
+		return i < cost.length ? cost[i] : 0.0D;
 	}
 	public void setCustomCost(int i, double cost) {
-		if (this.cost == null)
-			this.cost = new double[NUM_COST];
-		if (this.cost.length!=NUM_COST)
-			this.cost=Arrays.copyOf(this.cost, NUM_COST);
-		this.cost[i] = cost;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_COST);
+			if (this.cost == null) this.cost = new double[NUM_COST];
+			else if (this.cost.length != NUM_COST) this.cost = Arrays.copyOf(this.cost, NUM_COST);
+			if (bits(this.cost, i) != Double.doubleToRawLongBits(cost)) scalarRevision++;
+			this.cost[i] = cost;
+		});
 	}
 	public long getCustomDate(int i) {
 		if (date == null) return 0;
@@ -255,18 +272,18 @@ public class CustomFieldsImpl implements CustomFields, Serializable, Cloneable {
 		});
 	}
 	public boolean getCustomFlag(int i) {
-		if (flag == null)
-			return false;
-		if (flag.length!=NUM_FLAG)
-			flag=Arrays.copyOf(flag, NUM_FLAG);
-		return flag[i];
+		if (flag == null) return false;
+		Objects.checkIndex(i, NUM_FLAG);
+		return flagAt(flag, i);
 	}
 	public void setCustomFlag(int i, boolean flag) {
-		if (this.flag == null)
-			this.flag = new boolean[NUM_FLAG];
-		if (this.flag.length!=NUM_FLAG)
-			this.flag=Arrays.copyOf(this.flag, NUM_FLAG);
-		this.flag[i] = flag;
+		ProjectMutationState.coordinated(() -> {
+			Objects.checkIndex(i, NUM_FLAG);
+			if (this.flag == null) this.flag = new boolean[NUM_FLAG];
+			else if (this.flag.length != NUM_FLAG) this.flag = Arrays.copyOf(this.flag, NUM_FLAG);
+			if (this.flag[i] != flag) scalarRevision++;
+			this.flag[i] = flag;
+		});
 	}
 	public double getCustomNumber(int i) {
 		if (number == null) return 0.0D;
