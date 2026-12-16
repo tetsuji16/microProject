@@ -798,17 +798,27 @@ public class ProjectMergeService {
 		localTask.markTaskAsNeedingRecalculation();
 	}
 
+	// Capture the affected rows before involving either scheduling or external observers.
+	// A scheduler refresh is still required even when a changed task lacks an outline row.
+	private record ExternalTaskPublication(List<Node> visibleRows) {
+		static ExternalTaskPublication capture(List<Node> changedNodes) {
+			if (changedNodes == null || changedNodes.isEmpty()) return null;
+			return new ExternalTaskPublication(changedNodes.stream().filter(Objects::nonNull).toList());
+		}
+	}
+
 	void fireTaskUpdates(Project target, List<Node> changedNodes) {
-		if (changedNodes == null || changedNodes.isEmpty()) {
-			return;
-		}
+		ExternalTaskPublication publication = ExternalTaskPublication.capture(changedNodes);
+		if (publication != null) publishExternalTaskUpdates(target, publication);
+	}
+
+	private void publishExternalTaskUpdates(Project target, ExternalTaskPublication publication) {
+		// This legacy callback does more than repaint: Project is itself a hierarchy
+		// listener that reconciles parent/dependency state. It must not be replayed
+		// as if it were a passive rendering notification.
 		NodeModel model = target.getTaskOutline();
-		List<Node> visibleChangedNodes = new ArrayList<>(changedNodes.size());
-		for (Node node : changedNodes) {
-			if (node != null) visibleChangedNodes.add(node);
-		}
-		if (!visibleChangedNodes.isEmpty()) {
-			model.getHierarchy().fireUpdate(visibleChangedNodes.toArray(new Node[visibleChangedNodes.size()]));
+		if (!publication.visibleRows().isEmpty()) {
+			model.getHierarchy().fireUpdate(publication.visibleRows().toArray(Node[]::new));
 		}
 		target.fireScheduleChanged(this, null);
 	}

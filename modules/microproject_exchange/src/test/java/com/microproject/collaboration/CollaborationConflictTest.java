@@ -1089,6 +1089,44 @@ class CollaborationConflictTest {
 	}
 
 	@Test
+	void externalRefreshHierarchyObserverFailureCannotRollBackCommittedTaskFacts() throws Exception {
+		File original = createProjectFile("xlsx", "Baseline Task", "Unchanged Task");
+		File changed = createWorkbookWithDurations("Renamed Task", "Externally Changed Task", 4.0, 5.0);
+		ProjectMergeService mergeService = new ProjectMergeService();
+		Project target = mergeService.loadExternalProject(original.getAbsolutePath());
+		var first = target.getTaskList().get(0);
+		var second = target.getTaskList().get(1);
+		var outline = target.getTaskOutline();
+		long expectedRevision = target.getMutationState().revision() + 1;
+		List<String> undoHistory = List.copyOf(target.getUndoController().getEditNames());
+		var injected = new IllegalStateException("post-commit hierarchy observer failure");
+		AtomicInteger observed = new AtomicInteger();
+		outline.getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+			@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) {
+				assertEquals(expectedRevision, target.getMutationState().revision());
+				assertArrayEquals(new Object[]{outline.search(first), outline.search(second)}, event.getNodes());
+				assertEquals("Renamed Task", first.getName());
+				assertEquals("Externally Changed Task", second.getName());
+				observed.incrementAndGet();
+				throw injected;
+			}
+
+			@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+		});
+
+		assertSame(injected, assertThrows(IllegalStateException.class,
+			() -> mergeService.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of())));
+		assertEquals(1, observed.get());
+		assertEquals(4L * day(), first.getDuration());
+		assertEquals(5L * day(), second.getDuration());
+		assertEquals(expectedRevision, target.getMutationState().revision());
+		assertEquals(undoHistory, target.getUndoController().getEditNames());
+		assertFalse(target.getMutationState().isHeldByCurrentThread());
+	}
+
+	@Test
 	void backgroundRefreshFailureRestoresTasksAndSuppressesPublication() throws Exception {
 		File original = createProjectFile("xlsx", "Baseline Task", "Unchanged Task");
 		File changed = createWorkbookWithDurations("Renamed Task", "Externally Changed Task", 4.0, 5.0);
