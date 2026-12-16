@@ -622,6 +622,17 @@ class MicrosoftShortcutsRootPaneTest {
 			assertEquals("DeleteRow",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK)),
 					"Ctrl+Minus must delete the selected row");
+			assertEquals("DeleteRow",
+					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK)),
+					"Ctrl+Numpad Minus must use the same Delete Row action");
+			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK)),
+				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK)));
+			KeyStroke automatic = KeyStroke.getKeyStroke(KeyEvent.VK_A,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertEquals(MenuActionConstants.ACTION_TASK_MODE_AUTOMATIC, harness.bindingFor(automatic));
+			assertNotNull(harness.actionFor(automatic));
+			assertSame(harness.actionFor(automatic), harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_M,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.ALT_DOWN_MASK)));
 
 			// Critical Chain (CCPM) shortcuts — reachable from the keyboard without
 			// colliding with MS Project's reserved keys (Ctrl+B=Bold, Ctrl+Shift+B=
@@ -868,6 +879,42 @@ class MicrosoftShortcutsRootPaneTest {
 	}
 
 	@Test
+	void keypadDeleteUsesTheCurrentTaskRatherThanTheFirstSelectedRow() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Keep", "Delete me", "Also keep")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var option = com.microproject.options.GeneralOption.getInstance();
+				boolean confirm = option.isConfirmDeletes();
+				try {
+					option.setConfirmDeletes(false);
+					SpreadSheet sheet = fixture.frame.getActiveSpreadSheet();
+					sheet.changeSelection(0, 1, false, false);
+					sheet.changeSelection(1, 1, false, true);
+					DispatchPanel panel = new DispatchPanel();
+					fixture.manager.applyMicrosoftShortcuts(panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+						panel.getActionMap());
+					KeyStroke shortcut = KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK);
+					assertTrue(panel.dispatch(shortcut, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+						0, InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_SUBTRACT, '-')));
+					assertEquals(java.util.List.of("Keep", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).toList());
+					fixture.undo.undo();
+					assertEquals(java.util.Set.of("Keep", "Delete me", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).collect(java.util.stream.Collectors.toSet()));
+					var restored = (com.microproject.ui.view.model.cache.GraphicNode) sheet.getCache().getElementAt(1);
+					assertEquals(fixture.task(1).getUniqueId(),
+						((com.microproject.model.task.Task) restored.getNode().getImpl()).getUniqueId(),
+						"Undo restores the original task at the same visible row; internal task-list iteration may differ");
+					fixture.undo.redo();
+					assertEquals(java.util.List.of("Keep", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).toList());
+				} finally {
+					option.setConfirmDeletes(confirm);
+				}
+			});
+		}
+	}
+
+	@Test
 	void expandAndCollapseShortcutVariantsShareOneCommandAction() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			ShortcutHarness harness = new ShortcutHarness();
@@ -880,10 +927,6 @@ class MicrosoftShortcutsRootPaneTest {
 				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,
 					InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 				"expand shortcut variants must use one command action");
-			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, ctrl)),
-				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS,
-					InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
-				"collapse shortcut variants must use one command action");
 			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_ADD,
 				InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,

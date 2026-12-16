@@ -5649,13 +5649,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private record TaskModeContext(Robot robot, SpreadSheet sheet, Rectangle cell, NormalTask task) {}
 
+	@Test
+	void automaticTaskModeShortcutRoundTripsThroughUndoAndMpo() throws Exception {
+		runTaskModePhysicalRoute("automatic shortcut", false, context -> {
+			GuiPhysicalRouteAdapter.assertRootPaneBinding(window.getRootPane(),
+				javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+				"TaskModeAutomatic");
+			press(context.robot(), KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_A);
+			return null;
+		});
+	}
+
 	private void runTaskModePhysicalRoute(String routeName, TaskModeRoute route) throws Exception {
+		runTaskModePhysicalRoute(routeName, true, route);
+	}
+
+	private void runTaskModePhysicalRoute(String routeName, boolean manual, TaskModeRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task Mode Robot coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
+		task.setManuallyScheduled(!manual);
 		Project project = task.getOwningProject();
 		showProject(project);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
@@ -5670,15 +5686,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cell);
 		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == rowForTask(sheet, task),
 				"Task Mode selection was not established");
-		GuiCommandAcceptanceFixture.verifyMutation("TaskModeManual", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
-			() -> manager.getCurrentFrame().getLastTaskCommandResult(), task::isManuallyScheduled,
+		GuiCommandAcceptanceFixture.verifyMutation(manual ? "TaskModeManual" : "TaskModeAutomatic", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
+			() -> manager.getCurrentFrame().getLastTaskCommandResult(), () -> task.isManuallyScheduled() == manual,
 			() -> rowForTask(sheet, task) >= 0, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z); return null; },
-			() -> !task.isManuallyScheduled(), () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
-			task::isManuallyScheduled, () -> {
+			() -> task.isManuallyScheduled() != manual, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
+			() -> task.isManuallyScheduled() == manual, () -> {
 				ByteArrayOutputStream saved = new ByteArrayOutputStream();
 				if (!new MpoFileImporter().saveProject(project, saved)) return false;
 				Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
-				return taskNamed(reloaded, task.getName()).isManuallyScheduled();
+				return taskNamed(reloaded, task.getName()).isManuallyScheduled() == manual;
 			});
 	}
 

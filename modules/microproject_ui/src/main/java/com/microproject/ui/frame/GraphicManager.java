@@ -6841,15 +6841,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_PLUS, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_ADD, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_EQUALS, ACTION_EXPAND, 0, expandAction);
-		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_SUBTRACT, ACTION_COLLAPSE, 0, collapseAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_R, ACTION_RECALCULATE, 0, new RecalculateAction());
-		// Task Mode has no built-in MSP keystroke. Keep both variants on the
-		// document root pane so physical keyboard input follows the same typed
-		// selection and Undo pipeline as menu, popup, and ribbon actions.
+		// Project Windows: Ctrl+Shift+M sets Manual; Ctrl+Shift+A sets Automatic.
+		// Keep the legacy Ctrl+Alt+M as an alias of the same Automatic action.
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_M, ACTION_TASK_MODE_MANUAL,
 			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_M, ACTION_TASK_MODE_AUTOMATIC,
 			InputEvent.ALT_DOWN_MASK, null);
+		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_A, ACTION_TASK_MODE_AUTOMATIC,
+			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_T, ACTION_MARK_ON_TRACK,
 			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_S, ACTION_STATUS_DATE,
@@ -6965,15 +6965,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			new SheetSelectionShortcut("SelectRow", false, this::selectionShortcutSheet));
 		// Select All resolves to the single menu/ribbon Action registered in actionsMap.
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_SELECT_ALL, null);
-		// Microsoft Project "Ctrl+Minus" deletes the selected row (MS sheet-view behavior).
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK), DELETE_ROW_ACTION,
-				new SpreadSheetDispatchAction("DeleteRow") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						sheet.selectRowAndAllColumns(sheet.getSelectedRow());
-						sheet.executeAction(ACTION_DELETE);
-					}
-				});
+		// Project reserves Ctrl+Numpad Minus for row deletion. Keep top-row minus as an alias.
+		Action deleteRow = new SheetDeleteRowShortcut(DELETE_ROW_ACTION, this::rowDeleteShortcutSheet);
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK),
+			DELETE_ROW_ACTION, deleteRow);
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK),
+			DELETE_ROW_ACTION, deleteRow);
 		for (String fileWideAction : FileWideShortcuts.ACTION_IDS) {
 			if (!hasLocalBindingTo(inputMap, fileWideAction))
 				throw new IllegalStateException("File-wide shortcut is not bound: " + fileWideAction);
@@ -7158,6 +7155,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (component instanceof JRootPane) return component == root;
 		}
 		return false;
+	}
+
+	private SpreadSheet rowDeleteShortcutSheet() {
+		if (!isDocumentActive()) return null;
+		DocumentFrame frame = getCurrentFrame();
+		if (frame == null) return null;
+		SpreadSheet sheet = frame.getActiveSpreadSheet();
+		Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		if (focus instanceof javax.swing.text.JTextComponent) return null;
+		for (Component c = focus; c != null && c != frame; c = c.getParent()) {
+			if (c instanceof CommonSpreadSheet focused) {
+				// The usage time grid must not delete a row from the adjacent sheet.
+				return focused == sheet ? sheet : null;
+			}
+		}
+		return sheet;
 	}
 
 	private void putShortcut(InputMap inputMap, ActionMap actionMap, KeyStroke key, String actionConstant, Action action) {
