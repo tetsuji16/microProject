@@ -196,15 +196,3 @@ com/microproject/print/PrintSettings.java	com.microproject.view.configuration.Sp
 com/microproject/print/ScaleToSettings.java	com.microproject.print
 com/microproject/print/ScalingSettings.java	com.microproject.print
 com/microproject/print/ViewSettings.java	com.microproject.print
-
-# reason: SafeObjectInput lists the class-name prefixes allowed when a legacy POD stream is read. The java.awt and javax.swing entries are needed to open files written by older releases; this list is intentionally narrow and must not grow (#154, #737).
-com/microproject/util/SafeObjectInput.java	java.awt
-com/microproject/util/SafeObjectInput.java	java.awt.font
-com/microproject/util/SafeObjectInput.java	java.awt.geom
-com/microproject/util/SafeObjectInput.java	java.awt.print
-com/microproject/util/SafeObjectInput.java	javax.swing
-com/microproject/util/SafeObjectInput.java	javax.swing.border
-com/microproject/util/SafeObjectInput.java	javax.swing.event
-com/microproject/util/SafeObjectInput.java	javax.swing.table
-com/microproject/util/SafeObjectInput.java	javax.swing.tree
-com/microproject/util/SafeObjectInput.java	javax.swing.undo
