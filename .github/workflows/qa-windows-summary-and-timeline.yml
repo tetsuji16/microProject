@@ -1,4 +1,4 @@
-name: QA Windows CCPM stale preview and typed percentages
+name: QA Windows Task Sheet chart command state
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-ccpm-preview-typed-value
+  group: qa-windows-task-sheet-chart-command-state
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: ccpm-preview-typed-percentage
-            revision: 'a19fcc1bc41aa8ec4be20dd5035ff919eb5aca0a'
-            filter: 'com.microproject.ui.dialog.ResourceLevelingDialogGuiAcceptanceTest.typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput'
+          - name: task-sheet-hidden-chart
+            revision: 'e198e0a1208754e3748a51cf639bd30673da55b5'
+            filter: 'com.microproject.ui.ribbon.RibbonViewStateGuiAcceptanceTest.taskSheetDoesNotOfferScrollingAnInvisibleGanttChart'
             locale: ja
             scale: '1.0'
     steps:
