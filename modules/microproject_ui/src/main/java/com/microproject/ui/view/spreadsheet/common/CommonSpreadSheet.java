@@ -104,6 +104,7 @@ import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.configuration.Dictionary;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.GraphicConfiguration;
+import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
@@ -529,6 +530,10 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return;
 		}
 		if (e != null && !isEditing()) {
+			if (handleTaskSheetReduceSelection(e)) {
+				e.consume();
+				return;
+			}
 			if (e.getID() == KeyEvent.KEY_PRESSED && moveActiveCellWithArrowKey(e)) {
 				e.consume();
 				return;
@@ -693,6 +698,30 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	private boolean isReconversionKey(KeyEvent e) {
 		return e.getKeyCode() == KeyEvent.VK_CONVERT && !e.isControlDown() && !e.isAltDown() && !e.isMetaDown();
+	}
+
+	/** Shift+Backspace is selection-only in Project's Windows Task Sheet. */
+	private boolean handleTaskSheetReduceSelection(KeyEvent event) {
+		if (!SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())
+				|| !event.isShiftDown() || event.isControlDown() || event.isAltDown() || event.isMetaDown())
+			return false;
+		if (event.getID() == KeyEvent.KEY_TYPED)
+			return event.getKeyChar() == '\b'; // do not let the companion event clear the newly selected cell
+		if (event.getID() != KeyEvent.KEY_PRESSED || event.getKeyCode() != KeyEvent.VK_BACK_SPACE)
+			return false;
+		if (hasSelectionModel()) {
+			int row = getSelection().getActiveRow();
+			int column = getSelection().getActiveColumn();
+			if (row < 0 || row >= getRowCount() || !getSelectionModel().isSelectedIndex(row))
+				row = getSelectedRow();
+			if (column < 0 || column >= getColumnCount() || !getColumnModel().getSelectionModel().isSelectedIndex(column))
+				column = getSelectedColumn();
+			if (row >= 0 && column >= 0) {
+				changeSelection(row, column, false, false);
+				scrollRectToVisible(getCellRect(row, column, true));
+			}
+		}
+		return true;
 	}
 
 	private boolean isClearCellKey(KeyEvent e) {
