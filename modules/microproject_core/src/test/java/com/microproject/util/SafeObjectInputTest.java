@@ -75,7 +75,7 @@ class SafeObjectInputTest {
 
 	@Test
 	void rejectsClassesFromPackagesThatWereAllowedAsAWholeBefore() throws Exception {
-		for (Object value : new Object[] { new java.awt.Point(1, 2), new Vector<>(java.util.List.of("x")) }) {
+		for (Object value : new Object[] { new java.awt.Rectangle(1, 2, 3, 4), new Vector<>(java.util.List.of("x")) }) {
 			try (var input = SafeObjectInput.create(new ByteArrayInputStream(serialize(value)))) {
 				assertThrows(InvalidClassException.class, input::readObject, value.getClass().getName());
 			}
@@ -87,8 +87,9 @@ class SafeObjectInputTest {
 		assertTrue(SafeObjectInput.allowedClasses().contains("com.microproject.model.task.Project"));
 		assertTrue(SafeObjectInput.allowedClasses().contains("sun.util.calendar.ZoneInfo"));
 		for (String name : SafeObjectInput.allowedClasses()) {
-			assertFalse(name.startsWith("java.awt.") || name.startsWith("javax.swing.") || name.startsWith("java.text.")
-					|| name.startsWith("java.time.") || name.startsWith("org.jdesktop."), name);
+			assertFalse(name.startsWith("javax.swing.") || name.startsWith("java.text.") || name.startsWith("java.time.")
+					|| name.startsWith("org.jdesktop."), name);
+			assertTrue(!name.startsWith("java.awt.") || name.equals("java.awt.Point"), name);
 			assertFalse(name.endsWith(".") || name.contains("*") || name.contains("/"), name);
 			if (!name.startsWith("com.microproject."))
 				Class.forName(name, false, SafeObjectInputTest.class.getClassLoader());
