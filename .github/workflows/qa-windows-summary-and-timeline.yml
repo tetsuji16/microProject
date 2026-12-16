@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: gantt-bar-mpo-visible
-            revision: '6144c5f46383d37214477e90a1545063eac377a8'
+            revision: 'd18c6c29a14eb6349f29b8dba0c33b46ba91bca9'
             filter: 'com.microproject.ui.view.gantt.MpoGanttBarFormatGuiAcceptanceTest.physicalFormatBarColorUndoRedoAndReopenedMpoRenderTheSameTask'
             scale: '1.0'
     steps:
@@ -42,6 +42,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          .\gradlew.bat :microproject_ui:test --tests '*GanttRendererProgressTest.individualMiddleColorPaintsAtEveryProgressWithoutChangingAutomaticTrack' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Focused renderer test failed: $LASTEXITCODE" }
           pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -50,5 +52,6 @@ jobs:
           name: windows-${{ matrix.name }}
           path: |
             modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
