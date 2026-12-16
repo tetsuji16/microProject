@@ -67,7 +67,6 @@ import com.microproject.model.key.HasKey;
 import com.microproject.model.task.AccessControlPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
-import com.microproject.util.Environment;
 /**
  * This class is used to hold resources assigned to a project.  Currently everything delegates to the global resource's values.
  * In the future, some fields such as costs and availability should be overridable on he porject level.

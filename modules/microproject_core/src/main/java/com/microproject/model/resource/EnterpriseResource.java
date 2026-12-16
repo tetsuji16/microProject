@@ -53,7 +53,6 @@ import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasAssignments;
 import com.microproject.model.assignment.HasAssignmentsImpl;
-import com.microproject.model.assignment.TimeDistributedFields;
 import com.microproject.model.assignment.TimeDistributedFieldVisibility;
 import com.microproject.model.assignment.timesheet.TimesheetHelper;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;

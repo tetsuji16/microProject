@@ -23,10 +23,8 @@
  *******************************************************************************/
 package com.microproject.model.assignment.contour;
 
-import java.util.ArrayList;
 
 import com.microproject.configuration.Configuration;
-import com.microproject.model.time.ImmutableInterval;
 import com.microproject.model.time.MutableInterval;
 
 /**

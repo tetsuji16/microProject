@@ -25,8 +25,6 @@ package com.microproject.core.fields;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -41,7 +39,6 @@ import com.microproject.core.configuration.LegacyConfiguration;
 import com.microproject.core.dictionary.DictionaryCategory;
 import com.microproject.core.dictionary.HasStringId;
 
-import com.microproject.model.task.Task;
 
 /**
  * @author Laurent Chretienneau

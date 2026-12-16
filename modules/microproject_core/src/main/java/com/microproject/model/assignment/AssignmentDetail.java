@@ -52,7 +52,6 @@ import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.HasCalendar;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
-import com.microproject.model.costing.CostRateTables;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.resource.Resource;

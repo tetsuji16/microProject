@@ -35,7 +35,6 @@ import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 
-import org.apache.commons.lang3.time.DateUtils;
 
 import com.microproject.timescale.ExtendedDateFormat;
 

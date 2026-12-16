@@ -38,7 +38,6 @@ import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.OutlineCollection;
 import com.microproject.node.OutlineCollectionImpl;
-import com.microproject.node.OutlineModel;
 import com.microproject.node.model.AssignmentNodeModel;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;

@@ -28,8 +28,6 @@ import com.microproject.model.task.Task;
 import com.microproject.model.task.UpdateProjectRequest;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import javax.swing.undo.AbstractUndoableEdit;
 import com.microproject.undo.EditSupport;
 import com.microproject.i18n.Messages;

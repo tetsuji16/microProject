@@ -34,8 +34,6 @@ import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
-import com.microproject.i18n.Messages;
-import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 
 /** Resolves the effective calendar used by an assignment. */
