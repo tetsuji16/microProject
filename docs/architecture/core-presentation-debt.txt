@@ -18,7 +18,6 @@ com/microproject/model/task/NormalTask.java	com.microproject.view.configuration.
 com/microproject/model/task/NormalTask.java	com.microproject.view.configuration.HasTaskIndicators
 com/microproject/model/task/Project.java	com.microproject.view.configuration.GanttBarFormatOverrides
 com/microproject/model/task/Project.java	com.microproject.view.configuration.SpreadSheetFieldArray
-com/microproject/options/TimesheetOption.java	com.microproject.view.configuration.SpreadSheetCategories
 com/microproject/options/TimesheetOption.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/persistence/ClassRelocations.java	com.microproject.view.configuration.BarStyles
 com/microproject/persistence/ClassRelocations.java	com.microproject.view.configuration.GanttBarFormatOverrides
@@ -191,7 +190,6 @@ com/microproject/print/FitToSettings.java	com.microproject.print
 com/microproject/print/GanttSettings.java	com.microproject.print
 com/microproject/print/PageSize.java	com.microproject.print
 com/microproject/print/PrintSettings.java	com.microproject.print
-com/microproject/print/PrintSettings.java	com.microproject.view.configuration.SpreadSheetCategories
 com/microproject/print/PrintSettings.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/print/ScaleToSettings.java	com.microproject.print
 com/microproject/print/ScalingSettings.java	com.microproject.print
