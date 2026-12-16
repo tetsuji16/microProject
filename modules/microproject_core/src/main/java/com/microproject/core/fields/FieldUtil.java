@@ -25,8 +25,6 @@ package com.microproject.core.fields;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -41,7 +39,6 @@ import com.microproject.core.configuration.LegacyConfiguration;
 import com.microproject.core.dictionary.DictionaryCategory;
 import com.microproject.core.dictionary.HasStringId;
 
-import com.microproject.model.task.Task;
 
 /**
  * @author Laurent Chretienneau
@@ -60,9 +57,6 @@ public class FieldUtil {
 	}
 	
 	protected static void convertFieldSeries(HasFields hasFields, Class<?> inClass, Object inObject, String fieldName1, int startIndex1, int endIndex1, String fieldName2, int startIndex2, int endIndex2, int index, String converterName, boolean from){
-//		if (fieldName2.startsWith("customCost")){
-//			log.info("convertFieldSeries("+hasFields+", "+fieldName1+", "+startIndex1+", "+endIndex1+", "+fieldName2+", "+startIndex2+", "+endIndex2+", "+index+")");
-//		}
 		// "name:start:end" (or "name,start,end") on either field expands into one conversion per element.
 		for (String separator : new String[] { ":", "," }) {
 			for (int side = 1; side <= 2; side++) {
@@ -99,8 +93,6 @@ public class FieldUtil {
 		//index1 is ignored
 		try {
 			if (from) {
-//				if (index2!=-1)
-//					fieldName2+=index1;
 
 				//get value
 				Object value;

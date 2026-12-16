@@ -61,8 +61,6 @@ public interface ScriptRunner {
 	/** Assignment node type discriminator. Value is {@code 4}. */
 	public static final int ASSIGNMENT = 4;
 
-	// public static final int PORTFOLIO = 6; // reserved, not currently used
-
 	// -----------------------------------------------------------------------
 	// Context type discriminators for getContexts(int)
 	// -----------------------------------------------------------------------

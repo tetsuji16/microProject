@@ -70,7 +70,6 @@ public class UndoController extends UndoManager implements EditListener{
 			Environment.setBatchMode(true);
 			try (EditSupport.RecordingScope _ = editSupport.suppressRecording()) {
 				super.undo();
-//				undoManager.undo();
 			} finally {
 				Environment.setBatchMode(previousBatchMode);
 			}
@@ -82,7 +81,6 @@ public class UndoController extends UndoManager implements EditListener{
 			boolean previousBatchMode = Environment.isBatchMode();
 			Environment.setBatchMode(true);
 			try (EditSupport.RecordingScope _ = editSupport.suppressRecording()) {
-//				undoManager.redo();
 				super.redo();
 			} finally {
 				Environment.setBatchMode(previousBatchMode);

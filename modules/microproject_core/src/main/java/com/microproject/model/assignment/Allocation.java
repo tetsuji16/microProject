@@ -36,7 +36,6 @@ public interface Allocation {
 	void adjustRemainingUnits(double newRemainingUnits, double oldRemainingUnits, boolean doChildren, boolean conserveTotalUnits);
 	/** Multiplies remaining work by the supplied factor, optionally including children. */
 	void adjustRemainingWork(double multiplier, boolean doChildren);
-//	long calcWork();
 	/** Returns work not yet completed. */
 	long getRemainingWork();
 	/** Returns the allocation's total units. */
@@ -45,7 +44,6 @@ public interface Allocation {
 	double getRemainingUnits();
 	/** Reports whether the units field is read-only in the supplied field context. */
 	boolean isReadOnlyUnits(FieldContext fieldContext);
-//	long getDurationMillis();
 	/** Returns the remaining duration in milliseconds. */
 	long getRemainingDuration();
 	/** Returns the greatest units value among this allocation's assignments. */

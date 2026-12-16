@@ -38,7 +38,6 @@ import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.OutlineCollection;
 import com.microproject.node.OutlineCollectionImpl;
-import com.microproject.node.OutlineModel;
 import com.microproject.node.model.AssignmentNodeModel;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;
@@ -248,7 +247,6 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 			projects.add(project);
 			advanceCoordinationRevisionCoordinated();
 		});
-//		initUndoControlerForAllOutines(project);
 	}
 	public void removeProject(Project project) {
 		ProjectMutationState.coordinated(() -> {
