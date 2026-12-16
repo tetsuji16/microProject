@@ -58,6 +58,7 @@ public class DocumentStatusBar extends JPanel {
 		add(zoomLabel);
 		add(selectionLabel);
 		add(modeLabel);
+		taskGuide.setName("emptyProjectTaskGuide");
 		taskGuide.setFocusable(false);
 		taskGuide.setVisible(false);
 		add(taskGuide);

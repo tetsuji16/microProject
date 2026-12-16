@@ -2801,6 +2801,85 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			+ Math.abs(a.getBlue() - b.getBlue());
 	}
 
+	@Test
+	void emptyProjectGuideFitsNarrowWindowAndYieldsToFirstTask() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Issue432WindowSizes sizes = issue432WindowSizes();
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("empty-project-guide", undo), undo);
+		project.initialize(false, false);
+		project.recalculate();
+		GanttView[] views = new GanttView[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var window = new com.microproject.ui.frame.MainRibbonFrame("Empty project guide", null);
+			frame = window;
+			productionGraphicManager = new GraphicManager(window);
+			window.setGraphicManager(productionGraphicManager);
+			productionGraphicManager.initView();
+			DocumentFrame document = productionGraphicManager.addProjectFrame(project);
+			window.setExtendedState(JFrame.NORMAL);
+			window.setBounds(sizes.usableWorkArea().x, sizes.usableWorkArea().y,
+				sizes.narrow().width, sizes.narrow().height);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+			document.activateGanttView();
+			views[0] = (GanttView) document.getActiveTopView();
+		});
+		SpreadSheet sheet = views[0].getSpreadSheet();
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, frame.getContentPane(), robot, true,
+			"Empty project guide");
+		javax.swing.JLabel[] guide = new javax.swing.JLabel[1];
+		Point[] click = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			guide[0] = findTaskGuide(frame.getContentPane());
+			assertNotNull(guide[0], "document status bar did not contain the task guide");
+			assertTrue(guide[0].isShowing(), "empty editable project must show the guide");
+			assertTrue(guide[0].getVisibleRect().contains(new Rectangle(guide[0].getPreferredSize())),
+				"guide is clipped in the narrow work area: " + guide[0].getVisibleRect());
+			Rectangle visibleNameCell = sheet.getCellRect(0, findColumn(sheet, "Field.name"), true)
+				.intersection(sheet.getVisibleRect());
+			assertFalse(visibleNameCell.isEmpty(), "first name cell must be visible");
+			Point origin = sheet.getLocationOnScreen();
+			click[0] = new Point(origin.x + (int) visibleNameCell.getCenterX(),
+				origin.y + (int) visibleNameCell.getCenterY());
+		});
+		robot.mouseMove(click[0].x, click[0].y);
+		for (int i = 0; i < 2; i++) {
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		GuiAcceptanceSupport.await(() -> {
+			Component editor = sheet.getEditorComponent();
+			Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			return editor != null && focus != null && (focus == editor || SwingUtilities.isDescendingFrom(focus, editor))
+				&& guide[0].isShowing();
+		}, "name editor must retain focus until the first task is committed");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_T);
+		robot.keyRelease(KeyEvent.VK_T);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing() && project.getTaskList().size() == 1
+			&& "t".equalsIgnoreCase(project.getTaskList().getFirst().getName()) && !guide[0].isVisible(),
+			"committing the first task must store its name and dismiss the guide");
+	}
+
+	private static javax.swing.JLabel findTaskGuide(Component component) {
+		if (component instanceof javax.swing.JLabel label && "emptyProjectTaskGuide".equals(label.getName())) return label;
+		if (component instanceof Container container) {
+			for (Component child : container.getComponents()) {
+				javax.swing.JLabel found = findTaskGuide(child);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
 	private static Point screenCenter(javax.swing.JComponent component, Rectangle bounds) throws Exception {
 		Point location = new Point();
 		SwingUtilities.invokeAndWait(() -> location.setLocation(component.getLocationOnScreen()));
