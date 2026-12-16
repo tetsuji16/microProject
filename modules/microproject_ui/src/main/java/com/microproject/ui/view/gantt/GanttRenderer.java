@@ -47,8 +47,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
 import java.util.logging.Level;
@@ -62,7 +60,6 @@ import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.TexturedShapeRenderer;
 import com.microproject.ui.view.graph.GraphRenderer;
-import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -70,7 +67,6 @@ import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.views.RowHeights;
 import com.microproject.field.Field;
-import com.microproject.field.FieldConverter;
 import com.microproject.configuration.Configuration;
 import com.microproject.schedule.IntervalConsumer;
 import com.microproject.schedule.ScheduleIntervalGenerator;
@@ -84,7 +80,6 @@ import com.microproject.node.transform.TransformList;
 import com.microproject.node.transform.CommonTransform;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
-import com.microproject.options.GanttOption;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.dependency.Dependency;
@@ -96,11 +91,9 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.schedule.ccpm.CriticalChainService;
-import com.microproject.timescale.CalendarUtil;
 import com.microproject.timescale.TimeInterval;
 import com.microproject.timescale.TimeIterator;
 import com.microproject.util.DateTime;
-import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.GanttColorPalette;
 import com.microproject.ui.util.GanttProgress;
@@ -666,8 +659,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 
 		public void consumeInterval(ScheduleInterval interval){
-//			if (interval.getEnd() < interval.getStart())
-//				return;
 			CoordinatesConverter coord=((GanttParams)graphInfo).getCoord();
 			if (interval.getEnd()>100000000000000L){
 				// this hasn't happened in years. whatever caused it is fixed, but keeping just in case
@@ -677,7 +668,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			double x=coord.toX(interval.getStart());
 			double width=CoordinatesConverter.adaptSmallBarEndX(x,coord.toX(interval.getEnd()),node,config)-x;
-//			double width=coord.toW(interval.getEnd()-interval.getStart());
 			double height;
 			double y=yrow+config.getGanttBarYOffset();
 			int row=format.getRow();
@@ -812,12 +802,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (value==null) return;
 			CoordinatesConverter coord=((GanttParams)graphInfo).getCoord();
 
-//			int y=yrow+config.getGanttBarHeight()+config.getGanttBarYOffset();
-//			int x=(int)Math.ceil(coord.toX(node.getEnd()))+config.getGanttBarAnnotationXOffset();
-//			Color oldColor=g2.getColor();
-//			g2.setColor(format.getMiddle().getColor());
-//			g2.drawString(ObjectConverterManager.toString(value,value.getClass()), x, y);
-//			if (oldColor!=null) g2.setColor(oldColor);
 			String s = DateFieldSupport.annotationTextFor(value, field);
 			if (getNodeImpl(node) instanceof Task task)
 				s = PrivacyDisplayMode.annotationText(task, field.getId(), s);
@@ -917,7 +901,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 			GanttLinkRouting routing=(GanttLinkRouting)((GanttParams)graphInfo).getRouting();
 			CoordinatesConverter coord=((GanttParams)graphInfo).getCoord();
-			//if (format.getMiddle()!=null){
 			    GraphicNode from=dependency.getPredecessor();
 			    GraphicNode to=dependency.getSuccessor();
 			    DependencyType.Kind type=dependency.getType();
@@ -955,7 +938,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				g2.draw(path);
 				paintCrossProjectLinkLabel(dep, path, linkColor);
 
-			//}
 			try {
 				if (format.getStart()!=null){
 					double theta=routing.getFirstAngle();
@@ -1476,14 +1458,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		if (container!=null){
 
 //Slow with with Java >6
-//			//scale2 separation lines
-//			TimeIterator i=coord.getTimeIterator(bounds.getX(), bounds.getMaxX(),true);
-//			g2.setPaint(new PredefinedPaint(PredefinedPaint.DOT_LINE2,Color.GRAY,g2.getBackground()));
-//			while (i.hasNext()){
-//				TimeInterval interval=i.next();
-//				int startX=(int)Math.round(coord.toX(interval.getStart()));
-//				g2.drawLine(startX,bounds.y,startX,bounds.y+bounds.height);
-//			}
 
 			//project start
 			int projectStartX=(int)Math.round(coord.toX(project.getStart()));
@@ -1560,7 +1534,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
     }
     public void paint(Graphics g,Rectangle visibleBounds) {
 		Graphics2D g2=(Graphics2D)g;
-    	//CoordinatesConverter coord=((GanttParams)graphInfo).getCoord();
 
 		Rectangle clipBounds = g2.getClipBounds();
 		Rectangle svgClip=clipBounds;
@@ -1568,7 +1541,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			clipBounds=((GanttParams)getGraphInfo()).getGanttBounds();
 			//start at O,O because it's already translated
 			if (visibleBounds==null) clipBounds=new Rectangle(0,1,clipBounds.width,clipBounds.height-2);//1 pixel offset needed for edge
-//			else clipBounds=new Rectangle(visibleBounds.x-clipBounds.x,visibleBounds.y-clipBounds.y,visibleBounds.width,visibleBounds.height);
 			else {
 				clipBounds=visibleBounds;
 				g2.setClip(clipBounds);

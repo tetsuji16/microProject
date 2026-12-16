@@ -28,7 +28,6 @@ import com.microproject.model.task.TaskSpecificFields;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.util.DateTime;
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.LinkedHashSet;
 import java.util.List;

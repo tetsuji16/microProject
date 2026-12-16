@@ -35,7 +35,6 @@ public class DefaultCellStyle implements CellStyle {
 	}
 	public CellFormat getCellFormat(Object object) {
 		GraphicNode node=(GraphicNode)object;
-//		CellFormat format=new CellFormat();
 		format.reset();
 		format.setBold(node.isSummary());
 		format.setItalic(node.isAssignment());

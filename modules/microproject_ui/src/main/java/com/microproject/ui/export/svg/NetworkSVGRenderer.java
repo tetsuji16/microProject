@@ -88,8 +88,6 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 		params.setZoom(scale);
 		params.setCache(cache);
 		cache.addNodeModelListener(this);
-//		renderer=new PertRenderer(params);
-//		renderer.setVertical(false);
 		cache.update();
 		params.updateLayout();
 	}

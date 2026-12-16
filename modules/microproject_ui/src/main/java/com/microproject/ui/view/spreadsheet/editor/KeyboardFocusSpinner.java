@@ -33,13 +33,6 @@ import javax.swing.SpinnerModel;
 public class KeyboardFocusSpinner extends JSpinner  implements KeyboardFocusable {
 		public KeyboardFocusSpinner(SpinnerModel arg0) {
 			super(arg0);
-			// This code below doesn't work
-//			getTextField().addMouseListener(new MouseAdapter() {
-//				public void mousePressed(MouseEvent e) {
-//					if (e.getClickCount() == 2)
-//						MainFrame.getInstance().doInformationDialog(false);
-//				}
-//			});
 
 		}
 		

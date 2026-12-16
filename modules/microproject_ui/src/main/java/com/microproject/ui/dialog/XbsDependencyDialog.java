@@ -99,7 +99,6 @@ public class XbsDependencyDialog extends AbstractDialog {
 		createOkCancelButtons();
 		ButtonPanel buttonPanel = new ButtonPanel();
 		buttonPanel.addButton(removeButton);
-		//buttonPanel.addButton(ok);
 		buttonPanel.addButton(cancel);
 		return buttonPanel;
 	}   	

@@ -35,7 +35,6 @@ public class AssignmentCellStyle implements CellStyle {
 	}
 	public CellFormat getCellFormat(Object object) {
 		GraphicNode node=(GraphicNode)object;
-		//CellFormat format=new CellFormat();		
 		format.reset();
 		format.setBold(node.isSummary());
 		// Assignment rows use the standard spreadsheet font. The former italic

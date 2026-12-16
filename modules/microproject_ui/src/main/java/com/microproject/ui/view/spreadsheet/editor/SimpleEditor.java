@@ -87,7 +87,6 @@ public class SimpleEditor extends DefaultCellEditor   {
 			stringValue=FieldConverter.toString(value);
 		
 		component.setText(stringValue);
-		//component.resetChange();
 		if (table.getModel() instanceof SpreadSheetModel) {
 			SpreadSheetModel model  = (SpreadSheetModel) table.getModel();
 			Field field = model.getFieldInViewColumn(column);

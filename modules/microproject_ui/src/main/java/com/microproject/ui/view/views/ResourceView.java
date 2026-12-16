@@ -157,11 +157,6 @@ public class ResourceView extends JScrollPane implements BaseView {
     		public Component prepareRenderer(TableCellRenderer renderer, int row,
     				int column) {
     			Component component =  super.prepareRenderer(renderer, row, column);
-//    			Object r = getEntryInRow(row);
-//    			if (r instanceof ResourceImpl) {
-//    				if (((ResourceImpl)r).isUser()) // make user resources have a special color
-//    					component.setBackground(Colors.PALE_GREEN);
-//    			}
     			//Done in cellstyle
     			return component;
     		}

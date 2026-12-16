@@ -93,7 +93,6 @@ public class DependencyGraph{
 	    Set<Node> successors = new HashSet<>();
 	    for (Node node : nodeMap.values()) {
 	        GraphicNode gnode=(GraphicNode)node.getValue();
-	        //resetCachePertLevel(gnode);
 	        if (node.getPredecessors().size()==0) predecessors.add(node);
 	    }
 	    

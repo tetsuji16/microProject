@@ -24,22 +24,16 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import java.awt.Cursor;
-import java.awt.Graphics;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.event.ActionEvent;
 import java.awt.event.MouseEvent;
 
-import javax.swing.AbstractAction;
-import javax.swing.InputMap;
 import javax.swing.JTable;
-import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.MouseInputAdapter;
 import javax.swing.table.DefaultTableColumnModel;
 
-import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetPopupMenu;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
@@ -60,7 +54,6 @@ import com.microproject.ui.util.FlatUiSupport;
 public class SpreadSheetRowHeader extends JTable {
 	protected CommonSpreadSheet table;
 	private boolean mouseHandlersInstalled;
-	//	protected SpreadSheetPopupMenu popup=null;
 	public SpreadSheetRowHeader(CommonSpreadSheet table) {
 		super();
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.rowHeaderAccessibleName"));
@@ -118,16 +111,8 @@ public class SpreadSheetRowHeader extends JTable {
 	}
 
 	public SpreadSheetPopupMenu getPopup(){
-//		if (popup==null){
-//			SpreadSheet spreadSheet=(SpreadSheet)table;
-//			popup = spreadSheet.hasRowPopup() ? new SpreadSheetPopupMenu(spreadSheet) : null;
-//		}
-//		return popup;
 		return ((SpreadSheet)table).getPopup();
 	}
-//	public void clearPopup(){
-//		popup=null;
-//	}
 
 	public void setModel(CommonSpreadSheetModel spreadSheetModel, DefaultTableColumnModel spreadSheetColumnModel) {
 	    setModel(spreadSheetModel);
@@ -176,11 +161,6 @@ public class SpreadSheetRowHeader extends JTable {
 							dragIntent=null;
 							if (e.getClickCount()==2){
 								spreadSheet.doDoubleClick(row,0);
-//								Component comp=SpreadSheetRowHeader.this;
-//								while(!((comp=comp.getParent()) instanceof MainFrame));
-//								MainFrame mainFrame=(MainFrame)comp;
-//								mainFrame.doInformationDialog(false);
-//
 							}
 						}
 					}

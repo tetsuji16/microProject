@@ -75,7 +75,6 @@ public class SpreadSheetColumnMenu extends JPopupMenu {
 	/** Package-visible seam keeps the popup route testable without a modal dialog. */
 	SpreadSheetColumnMenu(CommonSpreadSheet spreadSheet, final int col, FieldSelector fieldSelector) {
 		super();
-		// setLabel("");
 		final CommonSpreadSheet sp = spreadSheet;
 		final SpreadSheetFieldArray fields = (SpreadSheetFieldArray) sp.getFieldArray();
 		insert.setIcon(IconManager.getIcon("menu.insertColumn")); //$NON-NLS-1$

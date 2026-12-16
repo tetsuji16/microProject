@@ -71,12 +71,6 @@ public class FormatSelector {
 
 	
 	
-//	private List getSelectedFormats() {
-//		return selectedFormats;
-//	}
-	
-	
-	
 	private FormComponent getForm(BarFormat format,int zoom,boolean editor){
 		FormComponent form=formMap.get(format.getId());
 		if (form==null){

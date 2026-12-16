@@ -81,7 +81,6 @@ public class DependencyCache extends CellCache<GraphicDependency, VisibleDepende
 		HashSet<GraphicDependency> visibleDependenciesSet=asHashSet(visibleDependenciesCol);
 		HashSet<GraphicNode> visibleNodesSet=asHashSet(visibleNodesCol);
 		
-//		long t0=System.currentTimeMillis();
 		boolean containsPredecessor,containsSuccessor,containsDependency;
 		java.util.IdentityHashMap<GraphicDependency, Boolean> pendingRemoval = null;
 		for (GraphicDependency dep : cache) {
@@ -108,7 +107,6 @@ public class DependencyCache extends CellCache<GraphicDependency, VisibleDepende
 			final java.util.Map<GraphicDependency, Boolean> toRemove = pendingRemoval;
 			visibleDependencies.removeIf(toRemove::containsKey);
 		}
-//		long t1=System.currentTimeMillis();
 		Collection<GraphicDependency> cacheCol=getContainsCollection(cache);
 		for(Iterator<GraphicDependency> i=visibleDependencies.iterator();i.hasNext();){
 			GraphicDependency dep=i.next();
@@ -119,7 +117,6 @@ public class DependencyCache extends CellCache<GraphicDependency, VisibleDepende
 				changed.remove(dep);
 			}
 		}
-//		t0=System.currentTimeMillis();
 
 	}
 
