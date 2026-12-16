@@ -1,4 +1,4 @@
-name: QA Windows authored Gantt color render and MPO restore
+name: QA Windows task table selection range keyboard
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-gantt-final-color
+  group: qa-windows-summary-timeline
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: gantt-bar-mpo-visible
-            revision: 'd60c861a0f28c8616b92b8ad8202f832f5149cab'
-            filter: 'com.microproject.ui.view.gantt.MpoGanttBarFormatGuiAcceptanceTest.physicalFormatBarColorUndoRedoAndReopenedMpoRenderTheSameTask'
+          - name: task-range-keyboard
+            revision: 'b4d9049a07211e5206b6a73c9d14ce3e397637b7'
+            filter: '*TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
             scale: '1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -42,10 +42,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_exchange:test --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Exchange suite failed: $LASTEXITCODE" }
-          .\gradlew.bat :microproject_ui:test --tests '*GanttRendererProgressTest.individualMiddleColorPaintsAtEveryProgressWithoutChangingAutomaticTrack' --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Focused renderer test failed: $LASTEXITCODE" }
+          .\gradlew.bat :microproject_ui:test --tests '*SpreadSheetKeyboardNavigationTest' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Keyboard unit tests failed: $LASTEXITCODE" }
           pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -53,7 +51,6 @@ jobs:
         with:
           name: windows-${{ matrix.name }}
           path: |
-            modules/microproject_exchange/build/test-results/test/
             modules/microproject_ui/build/test-results/guiTest/
             modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
