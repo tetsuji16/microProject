@@ -58,6 +58,7 @@ import com.microproject.field.CustomFieldsImpl;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.OutlineCollection;
@@ -850,7 +851,18 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 * @param physicalPercentComplete The physicalPercentComplete to set.
 	 */
 	public void setPhysicalPercentComplete(double physicalPercentComplete) {
-		this.physicalPercentComplete = physicalPercentComplete;
+		ProjectMutationState.coordinated(() -> {
+			if (Double.compare(this.physicalPercentComplete, physicalPercentComplete) != 0)
+				physicalPercentCompleteRevision++;
+			this.physicalPercentComplete = physicalPercentComplete;
+		});
+	}
+
+	private transient long physicalPercentCompleteRevision;
+
+	/** Detects a physical-progress edit and reversal during a single save capture. */
+	public long physicalPercentCompleteRevision() {
+		return physicalPercentCompleteRevision;
 	}
 
 	public void markTaskAsNeedingRecalculation() {
