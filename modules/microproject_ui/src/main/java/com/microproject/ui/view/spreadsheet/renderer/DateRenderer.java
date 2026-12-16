@@ -28,8 +28,10 @@ import java.text.DateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Date;
+import java.util.GregorianCalendar;
 import java.util.Locale;
 import javax.swing.JTable;
+import com.microproject.options.CalendarOption;
 import com.microproject.options.EditOption;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
 
@@ -40,9 +42,10 @@ public class DateRenderer extends SimpleRenderer {
 			boolean focused, int row, int column) {
 		String tooltip = null;
 		if (value instanceof Date date) {
-			DateFormat format = EditOption.getInstance().getDateFormat();
-			String primary = format.format(date);
 			Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+			DateFormat format = gregorianPrimary(EditOption.getInstance().getDateFormat(), locale,
+				CalendarOption.getInstance().isShowTimeInDates());
+			String primary = format.format(date);
 			// Use the primary formatter's project-clock day, not the host clock day at that instant.
 			value = primary;
 			if (AlternativeCalendarDisplay.hasAlternateCalendar(locale)) {
@@ -57,5 +60,16 @@ public class DateRenderer extends SimpleRenderer {
 		Component result = super.getTableCellRendererComponent(table, value, selected, focused, row, column);
 		setToolTipText(tooltip); // renderers are reused across rows, including empty cells
 		return result;
+	}
+	/** A Unicode calendar preference must not displace the primary date in this renderer. */
+	static DateFormat gregorianPrimary(DateFormat format, Locale locale, boolean showTime) {
+		if ("gregory".equals(format.getCalendar().getCalendarType())) return format;
+		// Rebuild the localized short/timed pattern rather than retaining an era-dependent pattern.
+		Locale isoLocale = new Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("ca", "gregory").build();
+		DateFormat primary = showTime
+			? DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, isoLocale)
+			: DateFormat.getDateInstance(DateFormat.SHORT, isoLocale);
+		primary.setCalendar(new GregorianCalendar(format.getTimeZone(), isoLocale));
+		return primary;
 	}
 }
