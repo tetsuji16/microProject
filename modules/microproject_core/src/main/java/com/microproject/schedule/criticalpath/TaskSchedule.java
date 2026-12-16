@@ -332,6 +332,17 @@ public final class TaskSchedule implements Cloneable {
 				newEnd = -currentSchedule.getBegin();
 			}
 			oldBegin = 0;
+		} else if (task instanceof NormalTask normal && !external && !unopenedSubproject
+				&& normal.getAssignments().size() == 1
+				&& normal.getAssignments().getFirst() instanceof com.microproject.model.assignment.Assignment row
+				&& row.hasHistoricalFlatWork()) {
+			// Preserve the historical schedule, including the summary's original
+			// duration. Propagate those anchors to dependencies in both passes;
+			// deriving them from the contradictory calendar would change the plan.
+			newBegin = context.forward ? row.getStart() : -row.getEnd();
+			newEnd = context.forward ? row.getEnd() : -row.getStart();
+			setBegin(newBegin);
+			setEnd(newEnd);
 		} else if (!external && !unopenedSubproject) {
 			if (context.taskReferenceKind == PredecessorTaskList.TaskReference.Kind.PARENT_END) {
 				assignDatesFromChildren(context);

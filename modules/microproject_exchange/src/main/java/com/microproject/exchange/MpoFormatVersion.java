@@ -14,7 +14,14 @@ import java.io.IOException;
  * reader/migration, rather than scattering version checks through the importer.
  */
 final class MpoFormatVersion {
+	// Ordinary documents do not need the incompatible historical-assignments profile.
 	static final MpoFormatVersion CURRENT = new MpoFormatVersion(2, 0);
+	static final MpoFormatVersion HISTORICAL_FLAT = new MpoFormatVersion(3, 0);
+
+	static MpoFormatVersion forArchive(java.util.Map<String, byte[]> entries) {
+		return entries != null && entries.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY)
+			? HISTORICAL_FLAT : CURRENT;
+	}
 	private final int major;
 	private final int minor;
 
@@ -31,7 +38,8 @@ final class MpoFormatVersion {
 	}
 
 	boolean isReadableBy(MpoFormatVersion reader) {
-		return major == reader.major || reader.major == 2 && major == 1;
+		return major == reader.major || reader.major == 2 && major == 1
+			|| reader.major == HISTORICAL_FLAT.major && (major == 1 || major == 2);
 	}
 
 	int major() { return major; }
