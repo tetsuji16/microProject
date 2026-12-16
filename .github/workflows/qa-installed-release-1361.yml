@@ -1,0 +1,52 @@
+name: Verify installed v0.1.0.1361
+on:
+  push:
+    branches: [qa/installed-release-v0.1.0.1361]
+permissions:
+  contents: read
+jobs:
+  verify-published-msi:
+    name: Install exact published MSI and verify workflow
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CANDIDATE_SHA: 806d997bd343b83e6dd0ca03f6df5ca3c4ea68a2
+      MSI_SHA: 76247791bb2c17a271371e38d3fbdb8f4bb0c8b534e5cdd69c082f9756502a63
+      ZIP_SHA: 36efa755f610728031d3b6ffdbf4ad0294215b9c291974d64ee65d03e85e49dd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 806d997bd343b83e6dd0ca03f6df5ca3c4ea68a2
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch and install the published build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = Join-Path $env:RUNNER_TEMP 'published-1361'
+          $evidence = Join-Path $env:RUNNER_TEMP 'installed-release-evidence'
+          New-Item -ItemType Directory -Path $root, $evidence | Out-Null
+          $base = 'https://github.com/tetsuji16/microProject/releases/download/v0.1.0.1361'
+          $msi = Join-Path $root 'microProject-latest.msi'
+          $zip = Join-Path $root 'microProject-latest-app-image.zip'
+          curl.exe --fail --location --retry 3 "$base/microProject-latest.msi" --output "$msi"
+          curl.exe --fail --location --retry 3 "$base/microProject-latest-app-image.zip" --output "$zip"
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ine $env:MSI_SHA) { throw 'Unexpected MSI digest' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $env:ZIP_SHA) { throw 'Unexpected ZIP digest' }
+          $reference = Join-Path $root 'reference'
+          Expand-Archive -LiteralPath $zip -DestinationPath $reference
+          $ui = @(Get-ChildItem -LiteralPath $reference -Filter 'microproject_ui.jar' -File -Recurse)
+          if ($ui.Count -ne 1) { throw 'Expected exactly one portable UI JAR' }
+          .\.github\scripts\test-windows-candidate-packages.ps1 -DistributionMsiPath $msi -ExpectedMsiSha256 $env:MSI_SHA -ZipPath $zip -ExpectedUiJar $ui[0].FullName -EvidenceDirectory $evidence
+      - name: Save verification logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: installed-release-1361-evidence
+          path: ${{ runner.temp }}/installed-release-evidence/
+          if-no-files-found: warn
+          retention-days: 7
