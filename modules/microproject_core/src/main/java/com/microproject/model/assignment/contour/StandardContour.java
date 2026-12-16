@@ -179,9 +179,6 @@ public class StandardContour extends AbstractContour implements ContourTypes {
 	}
 
 
-//	public Object clone() throws CloneNotSupportedException {
-//		return this; //since this is immutable, no need to clone it
-//	}
 	public Object clone() {
 		return super.clone();
 }

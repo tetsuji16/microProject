@@ -47,7 +47,6 @@ public class Init {
 	 *
 	 */
 	private void loadConfiguration() {
-		//Dictionary.getInstance(); //claur fix to avoid Digester3 failure
 		com.microproject.configuration.Configuration.getInstance();
 	}
 	/**

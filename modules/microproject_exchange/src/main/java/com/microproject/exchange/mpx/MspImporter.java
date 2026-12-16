@@ -1613,8 +1613,6 @@ public class MspImporter {
 	protected void importDependencies(Project project) {
 		MpxDependencyConverter converter=new MpxDependencyConverter();
 		for (org.mpxj.Task mpxTask : mpxProjectFile.getTasks()){
-//			if (mpxTask.getNull() || mpxTask.getID()==null)
-//				continue;
 			if (mpxTask==mpxRootTask)
 				continue;
 			List<Relation> mpxRelations=mpxTask.getPredecessors();

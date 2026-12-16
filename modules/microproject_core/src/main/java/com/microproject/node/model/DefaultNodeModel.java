@@ -913,19 +913,12 @@ public class DefaultNodeModel implements NodeModel {
 		}
 		Object oldValue=field.getValue(node,this,context);
 
-//		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont
-//		if (context != null)
-//			context.setUserObject(FieldContext.getNoUpdateInstance());
-
-
 		if (value == null && !isUndo(actionType))
 			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
 			field.restoreValue(node.getImpl(), eventSource, null, context);
 		else
 			field.setValue(node, this,eventSource, value, context);
 
-//		No longer sending update event
-//		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});
 		// Field notifications are handled by the field implementation.
 
 		//Undo

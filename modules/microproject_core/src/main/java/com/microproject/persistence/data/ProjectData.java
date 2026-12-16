@@ -87,7 +87,6 @@ public class ProjectData extends DocumentData implements HasName,DelegatesFields
     protected long[] unchangedTasks;
     protected long[] unchangedLinks;
     protected boolean incrementalDistributions;
-	//protected transient long externalId=-1L;
 	protected transient Map<String, Object> attributes;
 
     public static final Supplier<SerializedDataObject> FACTORY = ProjectData::new;
@@ -385,13 +384,6 @@ public class ProjectData extends DocumentData implements HasName,DelegatesFields
 		this.incrementalDistributions = incrementalDistributions;
 	}
 
-//	public long getExternalId() {
-//		return externalId;
-//	}
-//
-//	public void setExternalId(long externalId) {
-//		this.externalId = externalId;
-//	}
 	public Map<String, Object> getAttributes() {
 		return attributes;
 	}

@@ -1133,18 +1133,10 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	    ContourTypes.Kind workKind = ContourTypes.Kind.fromCode(workContourType);
 	    ContourTypes.Kind costKind = ContourTypes.Kind.fromCode(costContourType);
 	    if (workKind == ContourTypes.Kind.CONTOURED){
-//	    	try{
 	    		workContour  = PersonalContour.getInstance((AbstractContourBucket[])s.readObject());
-//	    	}catch(Exception e){
-//	    		workContour = StandardContour.getStandardContour(workContourType);
-//	    	}
 	    } else workContour = StandardContour.getStandardContour(workKind);
 	    if (costKind == ContourTypes.Kind.CONTOURED){
-//	    	try{
 		    	costContour  = PersonalContour.getInstance((AbstractContourBucket[])s.readObject());
-//	    	}catch(Exception e){
-//	    		costContour = StandardContour.getStandardContour(costContourType);
-//	    	}
 	    } else costContour = StandardContour.getStandardContour(costKind);
 	    
 	    if (version>=1){

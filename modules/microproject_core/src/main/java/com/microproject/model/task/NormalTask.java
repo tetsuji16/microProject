@@ -649,7 +649,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 	public void addAssignment(Assignment assignment) {
 		importedUnassignedWork = null;
-		//project.beginUndoUpdate();
 		boolean recalculateDuration = !assignment.isDefault()
 				&& assignment.isInitialized() && assignment.isLabor();
 		Assignment defaultAssignment = findAssignment(ResourceImpl
@@ -703,7 +702,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			}
 		}
 		setDirty(true);
-		//project.endUndoUpdate();
 
 	}
 
@@ -713,7 +711,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 */
 	public void removeAssignment(Assignment assignment) {
 		importedUnassignedWork = null;
-		//project.beginUndoUpdate();
 		boolean recalculateDuration = !assignment.isDefault()
 				&& assignment.isInitialized(); // && assignment.isLabor();
 		// Get details of current assignments before change
@@ -738,7 +735,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			}
 		}
 		setDirty(true);
-		//project.endUndoUpdate();
 
 	}
 
@@ -1187,8 +1183,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return TaskAssignmentRollup.mostLoadedLaborUnits(getAssignments());
 	}
 	public void adjustRemainingDuration(long newDuration, boolean doChildren) {
-//~~		setRawDuration(newDuration); // keep units
-//hk		long newRemainingDuration = Duration.millis(newDuration) - getActualDuration(); // assignments dont treqt
 		long newRemainingDuration = Duration.millis(newDuration); // - getActualDuration(); // assignments dont treqt
 													// units
 		for (Association association : getAssignments())
@@ -1332,7 +1326,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 																// change finish
 			setActualDuration(duration);
 		}
-//		scheduleWindow.setStop(stop);
 	}
 
 	/***************************************************************************

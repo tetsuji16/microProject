@@ -410,9 +410,6 @@ public class EnterpriseResource implements Resource {
 	public long getUniqueId() {
 		return hasKey.getUniqueId();
 	}
-//	public void setNew(boolean isNew) {
-//		hasKey.setNew(isNew);
-//	}
 	/**
 	 * @param created
 	 */
@@ -962,9 +959,6 @@ public class EnterpriseResource implements Resource {
 		return !isLabor();
 	}
 
-//	public boolean isNew() {
-//		return hasKey.isNew();
-//	}
 	public boolean hasLaborAssignment() {
 			return isLabor() && !getAssignments().isEmpty();
 	}

@@ -36,9 +36,6 @@ public class SerializedDataObject extends CommonDataObject {
 
 	public final static int UPDATE=1;
 	public final static int MOVE=2;
-//	public final static int INSERT=3;
-//	public final static int MOVE=4;
-//	public final static int REMOVE=8;
 	protected int status;
 
 
@@ -91,10 +88,7 @@ public class SerializedDataObject extends CommonDataObject {
 
 	protected long uniqueId=-1L;
     protected String name;
-//    protected boolean dirty=true;
 
-
-//    protected Map details=null;
 
     public long getUniqueId() {
         return uniqueId;
@@ -102,12 +96,6 @@ public class SerializedDataObject extends CommonDataObject {
     public void setUniqueId(long id) {
         this.uniqueId = id;
     }
-//	public boolean isNew() {
-//		return isNew;
-//	}
-//	public void setNew(boolean isNew) {
-//		this.isNew = isNew;
-//	}
     public String getName() {
         return name;
     }

@@ -124,7 +124,6 @@ public class PrintSettings implements WorkspaceSetting,Cloneable{
 			fieldArray.setCategory(SpreadSheetCategories.taskSpreadsheetCategory);
 			fieldArray.restoreWorkspace(spreadsheetWorkspace, SavableToWorkspace.PERSIST);
 			fieldArray.setName("PrintSettings");
-			//Dictionary.add(fieldArray);
 		}
 
 	}

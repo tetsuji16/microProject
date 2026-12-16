@@ -919,10 +919,6 @@ public class AssignmentService {
 	public boolean connect(Assignment assignment, Object eventSource,boolean undo) {
 		if (!connect(assignment,eventSource,new NodeUndoInfo(undo)))
 			return false;
-//		EditSupport undoableEditSupport=getEditSupport(assignment);
-//		if (undoableEditSupport!=null&&undo){
-//			undoableEditSupport.postEdit(new AssignmentCreationEdit(assignment,eventSource));
-//		}
 		return true;
 	}
 	public boolean connect(Node node, Object eventSource, boolean undo) {
@@ -1055,9 +1051,6 @@ public class AssignmentService {
 	public void remove(Node node, Object eventSource,boolean undo) {
 		remove((Assignment)node.getImpl(),true,eventSource,new NodeUndoInfo(node,undo));
 	}
-//	public void remove(Assignment assignment, Object eventSource) {
-//		remove(assignment, eventSource,true);
-//	}
 	public void remove(Assignment assignment, Object eventSource, boolean undo) {
 		remove(assignment,true,eventSource,new NodeUndoInfo(undo));
 	}

@@ -248,7 +248,6 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 			projects.add(project);
 			advanceCoordinationRevisionCoordinated();
 		});
-//		initUndoControlerForAllOutines(project);
 	}
 	public void removeProject(Project project) {
 		ProjectMutationState.coordinated(() -> {

@@ -99,7 +99,6 @@ public class DateTime {
 	}
 	public static SimpleDateFormat dateFormatInstance(String pattern) {
 		SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.getDefault());
-//		SimpleDateFormat f = new SimpleDateFormat();
 		f.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
 		return f;
 	}

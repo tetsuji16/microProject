@@ -43,7 +43,6 @@ import com.microproject.persistence.data.DataObject;
 public class NodeBridge extends DefaultMutableTreeNode implements Node{
 	private static final long serialVersionUID = -1772673634118457225L;
 
-	//protected Object impl;
 	protected boolean virtual = false;
 	protected boolean voidNode=false;
 	protected boolean root=false;
@@ -175,9 +174,6 @@ public class NodeBridge extends DefaultMutableTreeNode implements Node{
 	public boolean isInSubproject(){
 		return getSubprojectLevel()>0;
 	}
-//	public void setInSubproject(boolean inSubproject){
-//		setSubprojectLevel(inSubproject?1:0);
-//	}
 
 
 }
