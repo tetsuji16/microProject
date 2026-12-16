@@ -164,6 +164,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
+	/** MSP "New tasks created": persisted as MSPDI NewTasksAreManual, absent means automatic (#1841). */
+	private transient boolean newTasksManual;
 	private transient volatile GanttAnnotationState ganttAnnotationState;
 
 	/** The default and any legacy per-user workspace choice are not stored in MPO. */
@@ -785,6 +787,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		NormalTask task=new NormalTask(this);
 		Node childNode = NodeFactory.getInstance().createNode(task); // get a node for this task
 		connectTask(task);
+		if (userCreated && newTasksManual && !Environment.isImporting())
+			task.setManuallyScheduledWithoutRecalculation(true); // "New tasks created" (#1841)
 		addToDefaultOutline(parentNode,childNode);
 		getSchedulingAlgorithm().addObject(task);
 		return childNode;
@@ -2496,6 +2500,25 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 */
 	public boolean isForward() {
 		return forward;
+	}
+
+	/** True when tasks the user creates in this project start manually scheduled. */
+	@Override
+	public boolean isNewTasksManual() {
+		return newTasksManual;
+	}
+
+	@Override
+	public void setNewTasksManual(boolean newTasksManual) {
+		if (this.newTasksManual == newTasksManual)
+			return;
+		this.newTasksManual = newTasksManual;
+		setGroupDirty(true);
+	}
+
+	/** Restores the saved "New tasks created" option while opening a file, without dirtying the document. */
+	public void restoreNewTasksManual(boolean newTasksManual) {
+		this.newTasksManual = newTasksManual;
 	}
 	/**
 	 * @param forward The forward to set.
@@ -4289,6 +4312,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			newTask.setProject((Project) getSchedulingAlgorithm().getMasterDocument());
 			newTask.setOwningProject(Project.this);
 			connectTask(newTask);
+			// A row the user just turned into a task follows the project's "New tasks created" option.
+			if (isNew && newTasksManual && !Environment.isImporting())
+				newTask.setManuallyScheduledWithoutRecalculation(true);
 			taskOutlines.addToAll(newlyCreated, nodeModel);
 			Task parentTask = newTask.getWbsParentTask();
 			Node parentNode = (parentTask == null) ? null : nodeModel.search(newTask.getWbsParentTask());
