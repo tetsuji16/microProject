@@ -610,18 +610,29 @@ class MicrosoftShortcutsRootPaneTest {
 					"Japanese IME Convert must remain editor-local");
 
 			// Microsoft Project selection / row shortcuts
-			assertEquals("SelectRow",
-					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK)),
-					"Ctrl+Space must select the row");
 			assertEquals("SelectColumn",
+					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK)),
+					"Ctrl+Space must select the column");
+			assertEquals("SelectRow",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK)),
-					"Shift+Space must select the column");
+					"Shift+Space must select the row");
 			assertEquals("SelectAll",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 					"Ctrl+Shift+Space must select the whole sheet");
 			assertEquals("DeleteRow",
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK)),
 					"Ctrl+Minus must delete the selected row");
+			assertEquals("DeleteRow",
+					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK)),
+					"Ctrl+Numpad Minus must use the same Delete Row action");
+			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK)),
+				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK)));
+			KeyStroke automatic = KeyStroke.getKeyStroke(KeyEvent.VK_A,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertEquals(MenuActionConstants.ACTION_TASK_MODE_AUTOMATIC, harness.bindingFor(automatic));
+			assertNotNull(harness.actionFor(automatic));
+			assertSame(harness.actionFor(automatic), harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_M,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.ALT_DOWN_MASK)));
 
 			// Critical Chain (CCPM) shortcuts — reachable from the keyboard without
 			// colliding with MS Project's reserved keys (Ctrl+B=Bold, Ctrl+Shift+B=
@@ -653,6 +664,66 @@ class MicrosoftShortcutsRootPaneTest {
 			assertNotNull(harness.panel.getActionMap().get(MenuActionConstants.ACTION_LINK));
 			assertNotNull(harness.panel.getActionMap().get(MenuActionConstants.ACTION_INDENT));
 		});
+	}
+
+	@Test
+	void selectionShortcutsApplyToTheActiveFieldWithoutEditing() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("First", "Second", "Third")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				SpreadSheet sheet = fixture.frame.getActiveSpreadSheet();
+				DispatchPanel panel = new DispatchPanel();
+				fixture.manager.applyMicrosoftShortcuts(panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+					panel.getActionMap());
+				var columnKey = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK);
+				var rowKey = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK);
+				var dirtyBefore = fixture.project.captureDirtyState();
+				var ganttViewport = fixture.frame.getGanttView().getRightScrollPane().getViewport();
+				var sheetViewport = fixture.frame.getGanttView().getLeftScrollPane().getViewport();
+				// JTable.changeSelection scrolls its target into view; the paired Gantt follows.
+				// Measure each key alone, after positioning its fixture selection.
+				sheet.changeSelection(1, 2, false, false);
+				var ganttBeforeColumn = ganttViewport.getViewPosition();
+				var sheetBeforeColumn = sheetViewport.getViewPosition();
+				assertTrue(panel.dispatch(columnKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+					0, InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
+				assertTrue(sheet.isColumnFullySelected(2));
+				assertFalse(sheet.isRowHeaderSelectionActive());
+				assertEquals(ganttBeforeColumn, ganttViewport.getViewPosition(), "column shortcut must not scroll the Gantt");
+				assertEquals(sheetBeforeColumn, sheetViewport.getViewPosition(), "column shortcut must not scroll the sheet");
+				assertEquals(sheetViewport.getViewPosition().y, ganttViewport.getViewPosition().y);
+				sheet.changeSelection(0, 2, false, false);
+				sheet.changeSelection(1, 2, false, true);
+				var ganttBeforeRow = ganttViewport.getViewPosition();
+				var sheetBeforeRow = sheetViewport.getViewPosition();
+				assertTrue(panel.dispatch(rowKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+					0, InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
+				assertTrue(sheet.isRowFullySelected(1), "the active task is not the first row of the previous range");
+				assertFalse(sheet.isEditing());
+				assertEquals(dirtyBefore, fixture.project.captureDirtyState());
+				assertEquals(ganttBeforeRow, ganttViewport.getViewPosition(), "row shortcut must not scroll the Gantt");
+				assertEquals(sheetBeforeRow, sheetViewport.getViewPosition(), "row shortcut must not scroll the sheet");
+				assertEquals(sheetViewport.getViewPosition().y, ganttViewport.getViewPosition().y);
+			});
+		}
+	}
+
+	@Test
+	void selectionShortcutsRespectUsagePaneAndEditorFocus() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Usage task")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fixture.frame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL);
+				var view = (com.microproject.ui.view.views.UsageDetailView) fixture.frame.getActiveTopView();
+				var left = view.getSpreadSheet();
+				var time = view.getTimeSpreadSheet();
+				assertNotNull(left);
+				assertNotNull(time);
+				assertSame(left, GraphicManager.selectionShortcutSheet(fixture.frame, left));
+				assertSame(time, GraphicManager.selectionShortcutSheet(fixture.frame, time));
+				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, new javax.swing.JTextField()));
+				var unrelated = new SpreadSheet();
+				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, unrelated));
+			});
+		}
 	}
 
 	@Test
@@ -808,6 +879,42 @@ class MicrosoftShortcutsRootPaneTest {
 	}
 
 	@Test
+	void keypadDeleteUsesTheCurrentTaskRatherThanTheFirstSelectedRow() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Keep", "Delete me", "Also keep")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var option = com.microproject.options.GeneralOption.getInstance();
+				boolean confirm = option.isConfirmDeletes();
+				try {
+					option.setConfirmDeletes(false);
+					SpreadSheet sheet = fixture.frame.getActiveSpreadSheet();
+					sheet.changeSelection(0, 1, false, false);
+					sheet.changeSelection(1, 1, false, true);
+					DispatchPanel panel = new DispatchPanel();
+					fixture.manager.applyMicrosoftShortcuts(panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+						panel.getActionMap());
+					KeyStroke shortcut = KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK);
+					assertTrue(panel.dispatch(shortcut, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
+						0, InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_SUBTRACT, '-')));
+					assertEquals(java.util.List.of("Keep", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).toList());
+					fixture.undo.undo();
+					assertEquals(java.util.Set.of("Keep", "Delete me", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).collect(java.util.stream.Collectors.toSet()));
+					var restored = (com.microproject.ui.view.model.cache.GraphicNode) sheet.getCache().getElementAt(1);
+					assertEquals(fixture.task(1).getUniqueId(),
+						((com.microproject.model.task.Task) restored.getNode().getImpl()).getUniqueId(),
+						"Undo restores the original task at the same visible row; internal task-list iteration may differ");
+					fixture.undo.redo();
+					assertEquals(java.util.List.of("Keep", "Also keep"), fixture.project.getTaskList().stream()
+						.map(com.microproject.model.task.Task::getName).toList());
+				} finally {
+					option.setConfirmDeletes(confirm);
+				}
+			});
+		}
+	}
+
+	@Test
 	void expandAndCollapseShortcutVariantsShareOneCommandAction() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			ShortcutHarness harness = new ShortcutHarness();
@@ -820,10 +927,6 @@ class MicrosoftShortcutsRootPaneTest {
 				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,
 					InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 				"expand shortcut variants must use one command action");
-			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, ctrl)),
-				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS,
-					InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
-				"collapse shortcut variants must use one command action");
 			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_ADD,
 				InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,
