@@ -35,7 +35,6 @@ import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 
-import org.apache.commons.lang3.time.DateUtils;
 
 import com.microproject.timescale.ExtendedDateFormat;
 
@@ -99,7 +98,6 @@ public class DateTime {
 	}
 	public static SimpleDateFormat dateFormatInstance(String pattern) {
 		SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.getDefault());
-//		SimpleDateFormat f = new SimpleDateFormat();
 		f.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
 		return f;
 	}

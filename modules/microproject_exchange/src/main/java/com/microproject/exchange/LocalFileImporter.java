@@ -161,7 +161,6 @@ public class LocalFileImporter extends FileImporter {
 				out.writeObject(VERSION);
 				out.writeObject(projectData);
 				out.flush();
-				//out.close();
 				t2=System.currentTimeMillis();
 				logger.info("Saving...Done in " + (t2 - t1) + " ms"); //$NON-NLS-1$ //$NON-NLS-2$
 			} catch (Exception e) {
