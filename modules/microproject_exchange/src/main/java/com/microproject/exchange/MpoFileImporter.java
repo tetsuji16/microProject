@@ -40,7 +40,6 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import javax.swing.SwingUtilities;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
@@ -96,6 +95,7 @@ import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.util.temporary.TemporaryCleanupQueue;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
+import com.microproject.util.ModelThread;
 import com.microproject.util.RetirableFileLock;
 import com.microproject.util.SafeFileReplace;
 
@@ -635,31 +635,23 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			throw new IOException("This original sample is protected. Use Save As to create a separate MPO file.");
 	}
 	/**
-	 * Acquires the save guard.  The holder can be waiting for the EDT while it
-	 * commits merged operations, so an EDT caller must not block: it waits in a
-	 * secondary loop that keeps dispatching events (including the holder's
-	 * commit) until the guard is free.
+	 * Acquires the save guard.  The holder can be waiting for the model thread
+	 * while it commits merged operations, so a caller on the model thread must
+	 * not block: it keeps processing events (including the holder's commit)
+	 * until the guard is free.
 	 */
 	private static void acquireExportGuard() throws IOException {
 		if (EXPORT_LOCK_GUARD.tryAcquire()) return;
-		if (!SwingUtilities.isEventDispatchThread()) {
-			try {
-				EXPORT_LOCK_GUARD.acquire();
-				return;
-			} catch (InterruptedException exception) {
-				Thread.currentThread().interrupt();
-				throw new IOException("Interrupted while waiting for another MPO save", exception);
-			}
+		if (ModelThread.isModelThread()) {
+			ModelThread.acquireWhileProcessingEvents(EXPORT_LOCK_GUARD);
+			return;
 		}
-		java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
-		Thread waiter = new Thread(() -> {
-			EXPORT_LOCK_GUARD.acquireUninterruptibly();
-			// Posted rather than called directly so it runs only after the EDT has entered the loop.
-			SwingUtilities.invokeLater(loop::exit);
-		}, "mpo-save-guard-wait");
-		waiter.setDaemon(true);
-		waiter.start();
-		loop.enter();
+		try {
+			EXPORT_LOCK_GUARD.acquire();
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while waiting for another MPO save", exception);
+		}
 	}
 
 	/** Best-effort cleanup of this MPO's generated stages left by a crashed writer. */
@@ -794,7 +786,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		var committedTaskCellWraps = MpoSidecarJson.taskCellWrapFields(committedCapture.entries().get(LAYOUT_ENTRY));
 		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations,
 			committedCapture, committedTaskCellWraps, captured, acceptedReplay);
-		if (appliesExternalOperations) runOnEdt(commit);
+		if (appliesExternalOperations) runOnModelThread(commit);
 		else commit.run();
 	}
 
@@ -1015,23 +1007,22 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		void run() throws IOException;
 	}
 
-	private static void runOnEdt(IoAction action) throws IOException {
-		if (SwingUtilities.isEventDispatchThread()) {
-			action.run();
-			return;
-		}
+	/** Applies {@code action} on the thread that owns the live model and waits for it (#2569). */
+	private static void runOnModelThread(IoAction action) throws IOException {
 		try {
-			SwingUtilities.invokeAndWait(() -> {
+			ModelThread.runAndWait(() -> {
 				try {
 					action.run();
 				} catch (IOException exception) {
 					throw new UncheckedIOException(exception);
 				}
 			});
+		} catch (UncheckedIOException exception) {
+			throw exception.getCause();
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
 			throw new IOException("Interrupted while applying merged MPO operations", exception);
-		} catch (java.lang.reflect.InvocationTargetException exception) {
+		} catch (java.util.concurrent.ExecutionException exception) {
 			if (exception.getCause() instanceof UncheckedIOException ioException)
 				throw ioException.getCause();
 			throw new IOException("Could not apply merged MPO operations", exception.getCause());
@@ -1855,7 +1846,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	private static void applyMergedOperationsOnEdtInternal(Project project,
 			java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
-		runOnEdt(() -> new MpoTaskOperationService().apply(project, operations, alreadyAppliedOperationIds));
+		runOnModelThread(() -> new MpoTaskOperationService().apply(project, operations, alreadyAppliedOperationIds));
 	}
 
 	private static CriticalChainService.Settings existingCcpm(Project project) {
