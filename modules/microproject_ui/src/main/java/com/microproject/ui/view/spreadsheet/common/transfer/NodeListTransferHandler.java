@@ -53,6 +53,9 @@ import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.SubProj;
@@ -267,6 +270,14 @@ public class NodeListTransferHandler extends TransferHandler {
 									NormalTask task=new NormalTask();
 									Task source=((Task)parent.getImpl());
 									source.cloneTo(task);
+				// Ensure the pasted task gets an independent calendar so that
+				// changes to the source calendar do not affect the destination.
+				WorkCalendar sourceCalendar = source.getWorkCalendar();
+				if (sourceCalendar != null) {
+					WorkingCalendar copy = ((WorkingCalendar) sourceCalendar).makeScratchCopy();
+					CalendarService.getInstance().add(copy);
+					task.setTaskCalendar(copy);
+				}
 									//task.setDuration(source.getActualDuration());
 									parent.setImpl(task);
 									return true;
