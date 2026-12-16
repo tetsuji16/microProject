@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.KeyEvent;
 import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
@@ -57,6 +58,70 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		});
 		applicationManager = null;
 		applicationFrame = null;
+	}
+
+	@Test
+	void typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		ResourceLevelingDialogBox dialog = openDialog(project, null, true);
+		AbstractButton preview = findButton(dialog, UsabilityStrings.text("leveling.preview"));
+		AbstractButton apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+		AtomicReference<javax.swing.JFormattedTextField> editor = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> editor.set(findBufferPercent(dialog)));
+		javax.swing.JFormattedTextField field = editor.get();
+		assertNotNull(field);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		var starts = taskStarts(project);
+		var ends = taskEnds(project);
+		typePercentage(robot, field, "101");
+		SwingUtilities.invokeAndWait(() -> assertTrue(!apply.isEnabled(), "uncommitted text invalidates Apply"));
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("101", field.getText(), "focus loss must not silently restore the old percentage");
+			assertTrue(!apply.isEnabled(), "invalid percentages cannot restore Apply");
+		});
+		typePercentage(robot, field, "35");
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		assertEquals(starts, taskStarts(project));
+		assertEquals(ends, taskEnds(project));
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> {
+			var settings = new com.microproject.schedule.ccpm.CriticalChainService().findSettings(project);
+			assertNotNull(settings);
+			assertEquals(0.35D, settings.getBufferFraction(), 1e-9);
+		});
+	}
+
+	private static javax.swing.JFormattedTextField findBufferPercent(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JSpinner spinner && spinner.getEditor() instanceof javax.swing.JSpinner.NumberEditor editor)
+				return editor.getTextField();
+			if (child instanceof java.awt.Container nested) {
+				var match = findBufferPercent(nested);
+				if (match != null) return match;
+			}
+		}
+		return null;
+	}
+
+	private static void typePercentage(Robot robot, Component field, String digits) throws Exception {
+		click(robot, field);
+		robot.keyPress(KeyEvent.VK_HOME);
+		robot.keyRelease(KeyEvent.VK_HOME);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_END);
+		robot.keyRelease(KeyEvent.VK_END);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		for (char digit : digits.toCharArray()) {
+			int key = KeyEvent.VK_0 + (digit - '0');
+			robot.keyPress(key);
+			robot.keyRelease(key);
+		}
+		robot.waitForIdle();
 	}
 
 	@Test
@@ -564,8 +629,14 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	private static ResourceLevelingDialogBox openDialog(Project project, MainRibbonFrame owner) throws Exception {
+		return openDialog(project, owner, false);
+	}
+
+	private static ResourceLevelingDialogBox openDialog(Project project, MainRibbonFrame owner, boolean ccpm) throws Exception {
 		ResourceLevelingDialogBox[] dialog = new ResourceLevelingDialogBox[1];
-		SwingUtilities.invokeAndWait(() -> dialog[0] = ResourceLevelingDialogBox.getInstance(owner, project));
+		SwingUtilities.invokeAndWait(() -> dialog[0] = ccpm
+			? ResourceLevelingDialogBox.getCriticalChainInstance(owner, project)
+			: ResourceLevelingDialogBox.getInstance(owner, project));
 		AtomicReference<Throwable> showFailure = new AtomicReference<>();
 		SwingUtilities.invokeLater(() -> {
 			try { dialog[0].setVisible(true); }
