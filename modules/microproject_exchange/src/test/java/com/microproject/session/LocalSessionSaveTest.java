@@ -1176,11 +1176,15 @@ class LocalSessionSaveTest {
 		});
 
 		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
-		// Register before execute: the job releases its path lease in an earlier completion action.
-		if (terminal != null) job.addCompletionRunnable(terminal::countDown);
+		// Post-saving acknowledges the file on the EDT, but the write lease is
+		// released in an earlier terminal action. Wait for that release before
+		// callers submit their next save, even when it targets another file.
+		CountDownLatch jobTerminated = terminal == null ? new CountDownLatch(1) : terminal;
+		job.addCompletionRunnable(jobTerminated::countDown);
 		job.execute();
 
-		assertTrue(completed.await(15, TimeUnit.SECONDS), "save completion callback did not run");
+		assertTrue(jobTerminated.await(15, TimeUnit.SECONDS), "save job did not terminate");
+		assertEquals(0L, completed.getCount(), "save completion callback did not run");
 		assertTrue(callbackOnEdt.get(), "save completion must run on the event dispatch thread");
 		assertTrue(fileVisibleToCallback.get(), "saved file must exist before completion is reported");
 	}
