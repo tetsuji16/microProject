@@ -667,20 +667,31 @@ class MicrosoftShortcutsRootPaneTest {
 				var rowKey = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK);
 				var dirtyBefore = fixture.project.captureDirtyState();
 				var ganttViewport = fixture.frame.getGanttView().getRightScrollPane().getViewport();
-				var scrollBefore = ganttViewport.getViewPosition();
+				var sheetViewport = fixture.frame.getGanttView().getLeftScrollPane().getViewport();
+				// JTable.changeSelection scrolls its target into view; the paired Gantt follows.
+				// Measure each key alone, after positioning its fixture selection.
 				sheet.changeSelection(1, 2, false, false);
+				var ganttBeforeColumn = ganttViewport.getViewPosition();
+				var sheetBeforeColumn = sheetViewport.getViewPosition();
 				assertTrue(panel.dispatch(columnKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
 					0, InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
 				assertTrue(sheet.isColumnFullySelected(2));
 				assertFalse(sheet.isRowHeaderSelectionActive());
+				assertEquals(ganttBeforeColumn, ganttViewport.getViewPosition(), "column shortcut must not scroll the Gantt");
+				assertEquals(sheetBeforeColumn, sheetViewport.getViewPosition(), "column shortcut must not scroll the sheet");
+				assertEquals(sheetViewport.getViewPosition().y, ganttViewport.getViewPosition().y);
 				sheet.changeSelection(0, 2, false, false);
 				sheet.changeSelection(1, 2, false, true);
+				var ganttBeforeRow = ganttViewport.getViewPosition();
+				var sheetBeforeRow = sheetViewport.getViewPosition();
 				assertTrue(panel.dispatch(rowKey, new KeyEvent(panel, KeyEvent.KEY_PRESSED,
 					0, InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_SPACE, ' ')));
 				assertTrue(sheet.isRowFullySelected(1), "the active task is not the first row of the previous range");
 				assertFalse(sheet.isEditing());
 				assertEquals(dirtyBefore, fixture.project.captureDirtyState());
-				assertEquals(scrollBefore, ganttViewport.getViewPosition(), "sheet range selection must not scroll the Gantt");
+				assertEquals(ganttBeforeRow, ganttViewport.getViewPosition(), "row shortcut must not scroll the Gantt");
+				assertEquals(sheetBeforeRow, sheetViewport.getViewPosition(), "row shortcut must not scroll the sheet");
+				assertEquals(sheetViewport.getViewPosition().y, ganttViewport.getViewPosition().y);
 			});
 		}
 	}
