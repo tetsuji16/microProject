@@ -210,8 +210,14 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("files: release-assets/*", self.release)
 		for retired in ("SHA256SUMS", "configuration.xml", "generateUpdateConfiguration", "*.jar"):
 			self.assertNotIn(retired, self.release)
-		self.assertEqual(2, self.release.count("--main-class com.microproject.ui.app.Main"))
-		self.assertEqual(2, self.release.count("--main-jar microproject_ui.jar"))
+		wrapper = "scripts/package_unix_app_image.sh"
+		self.assertEqual(2, self.release.count(wrapper))
+		self.assertEqual(1, self.build.count(wrapper))
+		packaging = (REPO_ROOT / wrapper).read_text(encoding="utf-8")
+		self.assertIn("--main-class com.microproject.ui.app.Main", packaging)
+		self.assertIn("--main-jar microproject_ui.jar", packaging)
+		self.assertRegex(packaging, r"(?m)^modules=.*\bjdk\.charsets\b")
+		self.assertIn("Packaged runtime is missing jdk.charsets", packaging)
 		self.assertNotIn("com.microproject.bootstrap", self.release)
 		self.assertNotIn("microproject.updates.enabled", self.release)
 
