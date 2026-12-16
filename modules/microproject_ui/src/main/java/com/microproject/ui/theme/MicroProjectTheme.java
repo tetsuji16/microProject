@@ -33,8 +33,6 @@ import javax.swing.border.Border;
 public final class MicroProjectTheme {
 	private static final MicroProjectThemeTokens LIGHT_TOKENS = MicroProjectThemeTokens.light();
 	private static final MicroProjectThemeTokens DARK_TOKENS = MicroProjectThemeTokens.dark();
-	private static final int PROJECT_ACCENT = 0x0F773D;
-	private static final int PROJECT_ACCENT_DARK = 0x54A878;
 	private static volatile MicroProjectThemeTokens currentTokens = LIGHT_TOKENS;
 
 	private MicroProjectTheme() {
@@ -56,9 +54,8 @@ public final class MicroProjectTheme {
 			BorderFactory.createEmptyBorder(tokens.contentSpacing(), tokens.sectionSpacing(), tokens.contentSpacing(), tokens.sectionSpacing()));
 		UIManager.put("MicroProject.ribbonChromeBackground", tokens.ribbonChromeBackground());
 		UIManager.put("MicroProject.ribbonSurfaceBackground", tokens.ribbonSurfaceBackground());
-		// Microsoft Office's Colorful theme uses each app's primary accent color.
-		// Keep the Project ribbon consistently green instead of inheriting Word's blue.
-		UIManager.put("MicroProject.ribbonAccentColor", color(dark, PROJECT_ACCENT, PROJECT_ACCENT_DARK));
+		// These accents match the application mark without tinting status or risk indicators.
+		UIManager.put("MicroProject.ribbonAccentColor", tokens.accentColor());
 		UIManager.put("MicroProject.workspaceBackground", tokens.workspaceBackground());
 		UIManager.put("MicroProject.dialogBackground", tokens.dialogBackground());
 		UIManager.put("MicroProject.dialogSurfaceBackground", tokens.dialogSurfaceBackground());
@@ -144,19 +141,19 @@ public final class MicroProjectTheme {
 		UIManager.put("Component.errorFocusColor", tokens.errorColor());
 		UIManager.put("MicroProject.ribbonTopLineColor", color(dark, 0xD1D1D1, 0x3B3F45));
 		UIManager.put("MicroProject.ribbonSurfaceBorderColor", color(dark, 0xD1D1D1, 0x42464D));
-		UIManager.put("MicroProject.ribbonTabHoverColor", color(dark, 0xEAF4EE, 0x353B44));
-		UIManager.put("MicroProject.ribbonTabBorderHoverColor", color(dark, 0xB7D7C4, 0x4D5968));
-		UIManager.put("MicroProject.ribbonTabUnderlineColor", color(dark, PROJECT_ACCENT, PROJECT_ACCENT_DARK));
+		UIManager.put("MicroProject.ribbonTabHoverColor", color(dark, 0xE6F4F2, 0x263D3D));
+		UIManager.put("MicroProject.ribbonTabBorderHoverColor", color(dark, 0xA1CFC9, 0x476865));
+		UIManager.put("MicroProject.ribbonTabUnderlineColor", tokens.accentColor());
 		UIManager.put("MicroProject.ribbonBandSeparatorColor", color(dark, 0xD8E0EA, 0x41464D));
 		UIManager.put("MicroProject.ribbonBandTitleForeground", color(dark, 0x616161, 0xC2C6CC));
 		UIManager.put("MicroProject.ribbonIconColor", color(dark, 0x323130, 0xD5D8DD));
 		UIManager.put("MicroProject.ribbonIconDisabledColor", color(dark, 0xA19F9D, 0x858B93));
-		UIManager.put("MicroProject.ribbonCommandHoverBackground", color(dark, 0xEAF4EE, 0x353B44));
-		UIManager.put("MicroProject.ribbonCommandPressedBackground", color(dark, 0xCFE8D8, 0x3F4B59));
-		UIManager.put("MicroProject.ribbonCommandSelectedBackground", color(dark, 0xDCEEE2, 0x3A4654));
-		UIManager.put("MicroProject.ribbonTabPressedBackground", color(dark, 0xE5F1E9, 0x3F4B59));
+		UIManager.put("MicroProject.ribbonCommandHoverBackground", color(dark, 0xE6F4F2, 0x263D3D));
+		UIManager.put("MicroProject.ribbonCommandPressedBackground", color(dark, 0xC5E5E1, 0x335453));
+		UIManager.put("MicroProject.ribbonCommandSelectedBackground", color(dark, 0xD7EEEA, 0x2D4847));
+		UIManager.put("MicroProject.ribbonTabPressedBackground", color(dark, 0xDBEFEC, 0x335453));
 		UIManager.put("MicroProject.chromeButtonPressedBackground", color(dark, 0xE2E5E9, 0x3F444B));
-		UIManager.put("MicroProject.chromeButtonActiveBackground", color(dark, 0xEAF3EA, 0x303D34));
+		UIManager.put("MicroProject.chromeButtonActiveBackground", color(dark, 0xE6F4F2, 0x263D3D));
 		UIManager.put("MicroProject.chromeButtonHoverBackground", color(dark, 0xECECEC, 0x35393F));
 		UIManager.put("MicroProject.switchTrackBackground", color(dark, 0xC6CBD1, 0x555B64));
 }
