@@ -1,4 +1,4 @@
-name: QA Windows report chart and histogram physical routes
+name: QA Windows CCPM stale preview and typed percentages
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-report-chart-histogram
+  group: qa-windows-ccpm-preview-typed-value
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: report-chart-and-histogram
-            revision: '132b4cb30e3afa5885446a95ed6df2aa14513f74'
-            filter: 'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest'
+          - name: ccpm-preview-typed-percentage
+            revision: 'a19fcc1bc41aa8ec4be20dd5035ff919eb5aca0a'
+            filter: 'com.microproject.ui.dialog.ResourceLevelingDialogGuiAcceptanceTest.typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput'
             locale: ja
             scale: '1.0'
     steps:
