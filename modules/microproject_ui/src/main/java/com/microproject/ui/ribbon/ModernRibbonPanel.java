@@ -138,7 +138,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	static final String RIBBON_BAND_COMPONENT_NAME = "microProjectRibbonBand";
 	/** Name prefix of the group dialog launcher button; the group id follows. */
 	static final String DIALOG_LAUNCHER_NAME_PREFIX = "microproject.ribbon.dialogLauncher.";
-	private static final int DIALOG_LAUNCHER_SIZE = 16;
 	public static final String COLLAPSED_POPUP_PROPERTY = "MicroProject.ribbonCollapsedPopup";
 	public static final String TAB_OVERFLOW_POPUP_PROPERTY = "MicroProject.ribbonTabOverflowPopup";
 	public static final String COLLAPSED_TAB_LAUNCHER_PROPERTY = "MicroProject.ribbonCollapsedTabLauncher";
@@ -147,58 +146,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	public static final String SCROLL_PREVIOUS_PROPERTY = "MicroProject.ribbonScrollPrevious";
 	public static final String SCROLL_NEXT_PROPERTY = "MicroProject.ribbonScrollNext";
 	public static final String TAB_OVERFLOW_PROPERTY = "MicroProject.ribbonTabOverflow";
-	private static final int BAND_MIN_WIDTH = 72;
-	private static final int BAND_INNER_GAP = 4;
-	private static final int BAND_SIDE_PADDING = 4;
-	// A band has both its content padding and the extra breathing room that
-	// separates command groups.  Keep this value shared by the border and the
-	// width calculation: using only BAND_SIDE_PADDING in the calculation gave a
-	// 64px large Gantt button just 56px of usable width, clipping its icon.
-	private static final int BAND_HORIZONTAL_INSET = BAND_SIDE_PADDING + 4;
-	private static final int BAND_HORIZONTAL_INSETS = BAND_HORIZONTAL_INSET * 2;
-	private static final int INLINE_COLUMN_GAP = 4;
-	private static final int LARGE_BUTTON_GAP = 2;
 	private static final int BAND_GAP = 8;
 	private static final int SURFACE_HORIZONTAL_INSET = 16;
 	private static final int SURFACE_TOP_INSET = 0;
 	private static final int SURFACE_BOTTOM_INSET = 6;
 	private static final int BAND_ROW_HORIZONTAL_INSET = 8;
-	// The standard desktop window is typically 1024-1200 px wide.  Treating
-	// every width below 1200 as compact hides too many commands even when the
-	// full band set still fits.  Reserve compact density for genuinely narrow
-	// work areas and let the measured band widths handle the final fit decision.
-	private enum RibbonDensity {
-		FULL(Integer.MIN_VALUE, false),
-		COMPACT(Integer.MIN_VALUE, true),
-		/** Keeps primary commands direct while moving secondary commands into one band overflow. */
-		PRIORITY_COMPACT(50, true),
-		/** A proxy represents one command group; it never represents a whole tab. */
-		COLLAPSED(Integer.MAX_VALUE, false);
-
-		private final int collapsedPriority;
-		private final boolean compacted;
-
-		RibbonDensity(int collapsedPriority, boolean compacted) {
-			this.collapsedPriority = collapsedPriority;
-			this.compacted = compacted;
-		}
-
-		static RibbonDensity forWidth(int width) {
-			// Width buckets are not an Office ribbon policy.  Locale, DPI and the
-			// actual command set determine the required width, so buildTabBody()
-			// selects the first presentation that measures within the client area.
-			return FULL;
-		}
-
-		boolean isCompacted() {
-			return compacted;
-		}
-
-		boolean collapses(int priority) {
-			return priority <= collapsedPriority;
-		}
-
-	}
 	private final SwingRibbonModel model;
 	private final RibbonCommandSource commandSource;
 	private final ResourceBundle[] bundles;
@@ -208,6 +160,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private final Map<String, Integer> tabBodyBuildWidths;
 	private final Map<String, JToggleButton> tabButtons;
 	private final RibbonButtonStyler buttonStyler;
+	/** Builds the command groups and the shared command buttons of every surface. */
+	private final RibbonBandFactory bandFactory;
 	private final RibbonTheme theme;
 	private final Map<String, Integer> bandHeights;
 	private final List<Consumer<RibbonDisplayMode>> displayModeListeners = new ArrayList<>();
@@ -259,6 +213,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		this.tabButtons = new LinkedHashMap<>();
 		this.theme = new FlatLafRibbonTheme();
 		this.buttonStyler = new RibbonButtonStyler(theme);
+		this.bandFactory = new RibbonBandFactory(theme, buttonStyler, commandSource, this::getStringOrNull,
+			() -> dropDownSource.get());
 		this.bandHeights = new LinkedHashMap<>();
 		setOpaque(true);
 		setBackground(theme.chromeBackground());
@@ -998,7 +954,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		SwingRibbonModel.RibbonButton specification = page.commands().stream()
 				.filter(command -> "RibbonRecentProjects".equals(command.getId())).findFirst()
 				.orElseThrow(() -> new IllegalStateException("Open page is missing command: RibbonRecentProjects"));
-		AbstractButton button = createButton(specification, true, localAction);
+		AbstractButton button = bandFactory.createButton(specification, true, localAction);
 		button.setName("officeBackstageCommand-RibbonRecentProjects");
 		button.setText(localized("FileBackstage.open.recentItems"));
 		button.getAccessibleContext().setAccessibleName(button.getText());
@@ -1103,7 +1059,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private Map<String, AbstractButton> backstageCommands(BackstagePage page) {
 		Map<String, AbstractButton> commands = new LinkedHashMap<>();
 		for (SwingRibbonModel.RibbonButton specification : page.commands()) {
-			AbstractButton button = createButton(specification, true);
+			AbstractButton button = bandFactory.createButton(specification, true);
 			button.setName("officeBackstageCommand-" + specification.getId());
 			button.setHorizontalAlignment(SwingConstants.LEFT);
 			button.setOpaque(true);
@@ -1161,7 +1117,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 		Map<String, AbstractButton> commands = new LinkedHashMap<>();
 		for (SwingRibbonModel.RibbonButton specification : page.commands())
-			commands.put(specification.getId(), createButton(specification, true));
+			commands.put(specification.getId(), bandFactory.createButton(specification, true));
 		AbstractButton printButton = commands.get("RibbonPrint");
 		if (printButton == null) throw new IllegalStateException("Print page is missing RibbonPrint command");
 		printButton.setName("officeBackstageCommand-RibbonPrint");
@@ -1383,7 +1339,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	/** Shared large Backstage card button, used by the card grid and the Info page. */
 	private AbstractButton createLargeBackstageButton(SwingRibbonModel.RibbonButton specification) {
-		AbstractButton button = createButton(specification, true);
+		AbstractButton button = bandFactory.createButton(specification, true);
 		button.setName("officeBackstageCommand-" + specification.getId());
 		buttonStyler.styleActionButton(button, "large");
 		button.setHorizontalTextPosition(SwingConstants.CENTER);
@@ -1481,7 +1437,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		SwingRibbonModel.RibbonButton specification = page.commands().stream()
 				.filter(command -> commandId.equals(command.getId())).findFirst()
 				.orElseThrow(() -> new IllegalStateException("Open page is missing command: " + commandId));
-		AbstractButton button = createButton(specification, true);
+		AbstractButton button = bandFactory.createButton(specification, true);
 		button.setName("officeBackstageCommand-" + commandId);
 		button.setText(localized(textKey));
 		closeBackstageBeforeCommand(button);
@@ -1836,7 +1792,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		for (SwingRibbonModel.RibbonButton specification : model.getTaskBarControls()) {
 			// Keep the registered proxy styled like a ribbon command so shared
 			// action-state tests and enablement propagation see the same contract.
-			AbstractButton proxy = createButton(specification, true);
+			AbstractButton proxy = bandFactory.createButton(specification, true);
 			buttonStyler.styleActionButton(proxy, "small");
 			taskBarProxies.add(proxy);
 		}
@@ -2297,7 +2253,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		List<RibbonBandPanel> result = new ArrayList<>(bands.size());
 		for (int index = 0; index < bands.size(); index++) {
 			SwingRibbonModel.RibbonBand band = bands.get(index);
-			RibbonBandPanel panel = buildBand(band, presentations.get(index));
+			RibbonBandPanel panel = bandFactory.buildBand(band, presentations.get(index));
 			result.add(panel);
 			row.add(panel, constraints);
 			constraints.gridx++;
@@ -2315,468 +2271,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		glueConstraints.insets = new Insets(0, 0, 0, 0);
 		row.add(Box.createHorizontalGlue(), glueConstraints);
 		return result;
-	}
-
-	private RibbonBandPanel buildBand(SwingRibbonModel.RibbonBand band, RibbonDensity ribbonDensity) {
-		RibbonBandPanel panel = new RibbonBandPanel();
-		panel.setOpaque(false);
-		panel.setBorder(BorderFactory.createEmptyBorder(1, BAND_HORIZONTAL_INSET, 0, BAND_HORIZONTAL_INSET));
-		if (ribbonDensity == RibbonDensity.COLLAPSED) {
-			return buildBandProxy(panel, band);
-		}
-
-		if (band.isCustomBand()) {
-			return buildCustomBand(panel, band);
-		}
-
-		// The band's content occupies BorderLayout.CENTER and must expand with
-		// the band.  A preferred-size-capped content panel would center the whole
-		// command group when the band is widened.
-		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
-		content.setOpaque(false);
-
-		int buttonCount = band.getButtons().size();
-		List<AbstractButton> smallButtonList = new ArrayList<>(buttonCount);
-		List<AbstractButton> largeButtonList = new ArrayList<>(buttonCount);
-		List<SwingRibbonModel.RibbonButton> overflowButtonSpecs = new ArrayList<>(buttonCount);
-		for (SwingRibbonModel.RibbonButton buttonSpec : band.getButtons()) {
-			if (ribbonDensity.collapses(buttonSpec.getCollapsePriority())) {
-				overflowButtonSpecs.add(buttonSpec);
-				continue;
-			}
-			AbstractButton button = createButton(buttonSpec, true);
-			// The compact presentation keeps every command's label and target.  Only
-			// its geometry changes: primary commands become inline controls before a
-			// whole trailing group is replaced by a proxy.
-			boolean keepLargePresentation = buttonSpec.getButtonSize() == SwingRibbonModel.ButtonSize.LARGE
-				&& ribbonDensity == RibbonDensity.FULL;
-			if (keepLargePresentation) {
-				// Office keeps the primary command prominent while secondary commands
-				// compress first.  At TIGHT density the same primary commands remain
-				// direct targets, but use inline icons so the default desktop does not
-				// collapse into a single tab launcher at high DPI.
-				largeButtonList.add(buttonStyler.styleActionButton(button, "large"));
-			} else if (ribbonDensity.isCompacted() || buttonSpec.getButtonSize() == SwingRibbonModel.ButtonSize.SMALL) {
-				smallButtonList.add(buttonStyler.styleActionButton(button, "small"));
-			} else {
-				smallButtonList.add(buttonStyler.styleActionButton(button, "medium"));
-			}
-		}
-		if (!overflowButtonSpecs.isEmpty()) {
-			smallButtonList.add(buildOverflowButton(band, overflowButtonSpecs));
-		}
-		GridBagConstraints contentConstraints = new GridBagConstraints();
-		contentConstraints.gridx = 0;
-		contentConstraints.gridy = 0;
-		contentConstraints.anchor = GridBagConstraints.NORTHWEST;
-		contentConstraints.fill = GridBagConstraints.NONE;
-		contentConstraints.insets = new Insets(0, 0, 0, 0);
-		int referenceContentHeight = 0;
-
-		if (!largeButtonList.isEmpty()) {
-			JComponent largeButtonsSection = buildLargeButtonsSection(largeButtonList);
-			referenceContentHeight = Math.max(referenceContentHeight, largeButtonsSection.getPreferredSize().height);
-			content.add(largeButtonsSection, contentConstraints);
-			contentConstraints.gridx++;
-			contentConstraints.insets = new Insets(0, BAND_INNER_GAP, 0, 0);
-		}
-		if (!smallButtonList.isEmpty()) {
-			content.add(buildSmallButtonColumns(smallButtonList, referenceContentHeight), contentConstraints);
-		}
-		if (largeButtonList.isEmpty() && smallButtonList.isEmpty()) {
-			content.add(Box.createRigidArea(new Dimension(8, theme.largeButtonHeight())), contentConstraints);
-		}
-
-		JComponent titleRow = createBandTitleRow(band, createBandTitle(band));
-		panel.bind(content, titleRow, computeBandWidth(content, titleRow));
-		return panel;
-	}
-
-	/**
-	 * Creates a band caption with the one canonical top inset.  Every presentation
-	 * (full, custom and collapsed proxy) must use this so captions share a single
-	 * height inside the same command surface.
-	 */
-	private JLabel createBandTitle(SwingRibbonModel.RibbonBand band) {
-		JLabel title = new JLabel(band.getTitle(), SwingConstants.CENTER);
-		title.setOpaque(false);
-		title.setForeground(theme.bandTitleForeground());
-		title.setFont(theme.bandTitleFont());
-		title.setBorder(BorderFactory.createEmptyBorder(1, 0, 0, 0));
-		return title;
-	}
-
-	/**
-	 * The caption of a group. A group that declares a dialog launcher gets the small
-	 * launcher button at the right end of the caption row, as in Office; the caption
-	 * stays centered because the left end reserves the same width.
-	 */
-	private JComponent createBandTitleRow(SwingRibbonModel.RibbonBand band, JLabel title) {
-		if (band.getDialogLauncherId() == null) {
-			return title;
-		}
-		JButton launcher = createDialogLauncher(band);
-		JPanel row = new JPanel(new BorderLayout());
-		row.setOpaque(false);
-		row.add(Box.createRigidArea(launcher.getPreferredSize()), BorderLayout.WEST);
-		row.add(title, BorderLayout.CENTER);
-		row.add(launcher, BorderLayout.EAST);
-		return row;
-	}
-
-	private JButton createDialogLauncher(SwingRibbonModel.RibbonBand band) {
-		String commandId = band.getDialogLauncherId();
-		String label = getStringOrNull(commandId + ".text");
-		String tip = label == null ? commandId : label;
-		// The command Action fires a ShortDescription change (null) once it is bound, which makes the button
-		// clear its tooltip; the launcher keeps its label-derived tip independent of the Action.
-		JButton launcher = new JButton(commandSource.createAction(commandId)) {
-			private static final long serialVersionUID = 1L;
-
-			@Override
-			public String getToolTipText() {
-				String own = super.getToolTipText();
-				return own == null ? tip : own;
-			}
-		};
-		launcher.setHideActionText(true);
-		launcher.setText(null);
-		launcher.setIcon(new DialogLauncherIcon());
-		launcher.setName(DIALOG_LAUNCHER_NAME_PREFIX + band.getId());
-		launcher.setToolTipText(tip);
-		javax.swing.ToolTipManager.sharedInstance().registerComponent(launcher); // stays registered when the Action clears the tip
-		launcher.getAccessibleContext().setAccessibleName(tip);
-		launcher.setActionCommand(commandId);
-		launcher.setBorderPainted(false);
-		launcher.setContentAreaFilled(false);
-		launcher.setFocusPainted(false);
-		launcher.setFocusable(false);
-		launcher.setMargin(new Insets(0, 0, 0, 0));
-		launcher.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
-		Dimension size = new Dimension(DIALOG_LAUNCHER_SIZE, DIALOG_LAUNCHER_SIZE);
-		launcher.setPreferredSize(size);
-		launcher.setMinimumSize(size);
-		launcher.setMaximumSize(size);
-		return launcher;
-	}
-
-	/** The diagonal arrow of the group dialog launcher, drawn in the caption color of the theme. */
-	private final class DialogLauncherIcon implements javax.swing.Icon {
-		@Override
-		public int getIconWidth() {
-			return DIALOG_LAUNCHER_SIZE;
-		}
-
-		@Override
-		public int getIconHeight() {
-			return DIALOG_LAUNCHER_SIZE;
-		}
-
-		@Override
-		public void paintIcon(Component component, Graphics graphics, int x, int y) {
-			Graphics2D g2 = (Graphics2D) graphics.create();
-			try {
-				g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-				Color color = theme.bandTitleForeground();
-				boolean enabled = component == null || component.isEnabled();
-				g2.setColor(enabled ? color : new Color(color.getRed(), color.getGreen(), color.getBlue(), 90));
-				int left = x + 4;
-				int top = y + 4;
-				int right = x + DIALOG_LAUNCHER_SIZE - 5;
-				int bottom = y + DIALOG_LAUNCHER_SIZE - 5;
-				// Corner bracket of the group frame, then the arrow pointing to its lower right.
-				g2.drawLine(left, top, right - 2, top);
-				g2.drawLine(left, top, left, bottom - 2);
-				g2.drawLine(left + 2, top + 2, right, bottom);
-				g2.drawLine(right, bottom - 3, right, bottom);
-				g2.drawLine(right - 3, bottom, right, bottom);
-			} finally {
-				g2.dispose();
-			}
-		}
-	}
-
-	private RibbonBandPanel buildCustomBand(RibbonBandPanel panel, SwingRibbonModel.RibbonBand band) {
-		JPanel content = new JPanel(new BorderLayout());
-		content.setOpaque(false);
-		JComponent customComponent = band.getCustomBandProvider() == null ? null : band.getCustomBandProvider().createComponent();
-		if (customComponent != null) {
-			content.add(customComponent, BorderLayout.CENTER);
-		} else {
-			content.add(Box.createRigidArea(new Dimension(8, 42)), BorderLayout.CENTER);
-		}
-
-		JLabel title = createBandTitle(band);
-
-		int preferredWidth = content.getPreferredSize().width;
-		if (band.getPreferredWidthHint() > 0) {
-			preferredWidth = Math.max(preferredWidth, band.getPreferredWidthHint());
-		}
-		preferredWidth = Math.max(preferredWidth, title.getPreferredSize().width + 6);
-		panel.bind(content, title, Math.max(BAND_MIN_WIDTH, preferredWidth + BAND_HORIZONTAL_INSETS));
-		return panel;
-	}
-
-	/**
-	 * The final responsive representation is deliberately a proxy for one band,
-	 * never for the selected tab.  All commands remain reachable from its popup.
-	 */
-	private RibbonBandPanel buildBandProxy(RibbonBandPanel panel, SwingRibbonModel.RibbonBand band) {
-		// Represent a collapsed group with its leading command icon and the full
-		// group caption below. Keep the disclosure target mouse and keyboard
-		// accessible and identify the complete group to assistive technology.
-		JButton trigger = new JButton();
-		trigger.setText("\u25BC");
-		String showGroupCommands = java.text.MessageFormat.format(
-			UsabilityStrings.text("chrome.ribbonShowGroupCommands"), band.getTitle());
-		trigger.setToolTipText(showGroupCommands);
-		trigger.getAccessibleContext().setAccessibleName(band.getTitle());
-		trigger.getAccessibleContext().setAccessibleDescription(showGroupCommands);
-		band.getButtons().stream()
-			.map(SwingRibbonModel.RibbonButton::getIconKey)
-			.filter(iconKey -> iconKey != null && !iconKey.isBlank())
-			.findFirst().ifPresent(iconKey -> trigger.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, iconKey));
-		buttonStyler.styleActionButton(trigger, "large");
-		// The shared large-button styler defaults ribbon commands to mouse-first
-		// focus behavior; this proxy is a navigation control and must be tabbable.
-		trigger.setFocusable(true);
-		trigger.setFocusPainted(true);
-		// A collapsed group previously looked exactly like its first command (for
-		// example, Delete in Editing), so users had no visible clue that it opened
-		// a menu. Keep the representative icon and add a standard disclosure mark.
-		trigger.setHorizontalTextPosition(SwingConstants.RIGHT);
-		trigger.setVerticalTextPosition(SwingConstants.CENTER);
-		trigger.setIconTextGap(2);
-		Dimension proxySize = trigger.getPreferredSize();
-		Dimension disclosedProxySize = new Dimension(proxySize.width + 12, proxySize.height);
-		trigger.setPreferredSize(disclosedProxySize);
-		trigger.setMinimumSize(disclosedProxySize);
-		JPopupMenu popup = new JPopupMenu();
-		if (band.isCustomBand()) {
-			JComponent custom = band.getCustomBandProvider() == null ? null : band.getCustomBandProvider().createComponent();
-			if (custom != null) popup.add(custom);
-		} else {
-			addTransientCommandButtons(popup, band.getButtons(), true);
-		}
-		trigger.putClientProperty(COLLAPSED_POPUP_PROPERTY, popup);
-		trigger.putClientProperty(BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(event -> popup.show(trigger, 0, trigger.getHeight()));
-		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
-		content.setOpaque(false);
-		content.add(trigger);
-		JLabel title = createBandTitle(band);
-		panel.bind(content, title, Math.max(BAND_MIN_WIDTH,
-			Math.max(content.getPreferredSize().width, title.getPreferredSize().width) + BAND_HORIZONTAL_INSETS));
-		return panel;
-	}
-
-	private int computeBandWidth(JComponent content, JComponent title) {
-		int contentWidth = content.getPreferredSize().width;
-		int titleWidth = title.getPreferredSize().width;
-		return Math.max(BAND_MIN_WIDTH, Math.max(
-			contentWidth + BAND_HORIZONTAL_INSETS,
-			titleWidth + BAND_HORIZONTAL_INSETS));
-	}
-
-	/**
-	 * Builds commands used only while a responsive ribbon popup is open.  They
-	 * must share the registered command Action without becoming another entry in
-	 * the toolbar button registry.
-	 */
-	private void addTransientCommandButtons(JPopupMenu popup, List<SwingRibbonModel.RibbonButton> specifications,
-		boolean constrainWidth) {
-		for (SwingRibbonModel.RibbonButton specification : specifications) {
-			AbstractButton command = createButton(specification, false);
-			if (command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {
-				// A selected gallery item closes its own popup, but Swing keeps the
-				// containing responsive group open. Dismiss that group only after a
-				// gallery item commits, not when the user first opens the gallery.
-				commandPopup.addPropertyChangeListener(RibbonControlPopups.GALLERY_SELECTION_PROPERTY, event -> {
-					if (event.getNewValue() != null) {
-						javax.swing.SwingUtilities.invokeLater(() -> popup.setVisible(false));
-					}
-				});
-			} else if (specification.getControlKind() == com.microproject.ribbon.RibbonControlKind.BUTTON) {
-				// Do not dismiss toggles such as Format Painter: a second click enters continuous mode.
-				// These are plain buttons, not JMenuItems: Swing does not dismiss
-				// their owner on activation. Close just this responsive popup before
-				// the existing command runs (it may focus a chart or open a dialog).
-				command.addActionListener(event -> {
-					if (command.getParent() == popup && popup.isVisible()) popup.setVisible(false);
-				});
-			}
-			buttonStyler.styleActionButton(command, "small");
-			if (constrainWidth) {
-				command.setMaximumSize(new Dimension(260, command.getPreferredSize().height));
-			}
-			JMenu nestedMenu = RibbonControlPopups.createNestedMenu(command);
-			JMenu nestedSplitMenu = nestedMenu == null ? RibbonControlPopups.createNestedSplitMenu(command) : null;
-			popup.add(nestedMenu != null ? nestedMenu : nestedSplitMenu != null ? nestedSplitMenu : command);
-		}
-	}
-
-	private int computeBandHeight(JComponent content, JLabel title) {
-		int contentHeight = content.getPreferredSize().height;
-		int titleHeight = Math.max(theme.bandTitleHeight(), title.getPreferredSize().height);
-		int computedHeight = contentHeight + titleHeight + 1;
-		return Math.max(theme.surfaceHeight(), computedHeight);
-	}
-
-	private JComponent buildSmallButtonColumns(List<AbstractButton> buttons, int referenceHeight) {
-		// This wrapper is placed in the band BorderLayout.CENTER.  It must be
-		// allowed to expand so GridBagLayout's WEST anchor can keep the command
-		// columns at the band's left edge instead of BorderLayout centering the
-		// preferred-size wrapper.
-		JPanel wrapper = new JPanel(new GridBagLayout());
-		wrapper.setOpaque(false);
-
-		JPanel columns = new RibbonBandContentPanel();
-		columns.setOpaque(false);
-		columns.setLayout(new GridBagLayout());
-		GridBagConstraints columnConstraints = new GridBagConstraints();
-		columnConstraints.gridx = 0;
-		columnConstraints.gridy = 0;
-		columnConstraints.anchor = GridBagConstraints.NORTHWEST;
-		columnConstraints.insets = new Insets(0, 0, 0, 0);
-
-		for (int start = 0; start < buttons.size(); start += 3) {
-			columns.add(buildInlineButtonColumn(buttons.subList(start, Math.min(start + 3, buttons.size()))), columnConstraints);
-			columnConstraints.gridx++;
-			columnConstraints.insets = new Insets(0, INLINE_COLUMN_GAP, 0, 0);
-		}
-
-		int preferredHeight = Math.max(referenceHeight, columns.getPreferredSize().height);
-
-		GridBagConstraints wrapperConstraints = new GridBagConstraints();
-		wrapperConstraints.gridx = 0;
-		wrapperConstraints.gridy = 0;
-		// Bands may expand to consume the ribbon width, but their command columns
-		// must remain left-aligned.  Centering here makes a sparse ribbon look as
-		// if the commands were detached from the left-aligned ribbon origin.
-		wrapperConstraints.anchor = GridBagConstraints.WEST;
-		wrapper.add(columns, wrapperConstraints);
-		if (preferredHeight > 0) {
-			wrapper.setPreferredSize(new Dimension(columns.getPreferredSize().width, preferredHeight));
-			wrapper.setMinimumSize(new Dimension(columns.getPreferredSize().width, preferredHeight));
-		}
-		return wrapper;
-	}
-
-	private JComponent buildInlineButtonColumn(List<AbstractButton> buttons) {
-		JPanel column = new RibbonBandContentPanel();
-		column.setOpaque(false);
-		column.setLayout(new GridBagLayout());
-		GridBagConstraints rowConstraints = new GridBagConstraints();
-		rowConstraints.gridx = 0;
-		rowConstraints.gridy = 0;
-		rowConstraints.anchor = GridBagConstraints.NORTHWEST;
-		rowConstraints.fill = GridBagConstraints.HORIZONTAL;
-		rowConstraints.insets = new Insets(0, 0, 0, 0);
-		for (int index = 0; index < buttons.size(); index++) {
-			AbstractButton button = buttons.get(index);
-			if (buttons.size() == 1) {
-				emphasizeSingleButtonColumn(button);
-			}
-			column.add(button, rowConstraints);
-			rowConstraints.gridy++;
-		}
-		return column;
-	}
-
-	private JComponent buildLargeButtonsSection(List<AbstractButton> buttons) {
-		JPanel section = new RibbonBandContentPanel();
-		section.setOpaque(false);
-		section.setLayout(new GridBagLayout());
-		GridBagConstraints constraints = new GridBagConstraints();
-		constraints.gridx = 0;
-		constraints.gridy = 0;
-		constraints.anchor = GridBagConstraints.NORTHWEST;
-		constraints.insets = new Insets(0, 0, 0, LARGE_BUTTON_GAP);
-		for (AbstractButton button : buttons) {
-			section.add(button, constraints);
-			constraints.gridx++;
-		}
-		return section;
-	}
-
-	private void emphasizeSingleButtonColumn(AbstractButton button) {
-		if (button == null) {
-			return;
-		}
-		Object sizeProperty = button.getClientProperty(RibbonButtonStyler.SIZE_PROPERTY);
-		if (!"small".equals(sizeProperty)) {
-			return;
-		}
-		buttonStyler.styleActionButton(button, "medium");
-	}
-
-	private AbstractButton buildOverflowButton(SwingRibbonModel.RibbonBand band, List<SwingRibbonModel.RibbonButton> specifications) {
-		JButton overflow = new JButton("…");
-		overflow.setFocusable(false);
-		overflow.setToolTipText(band.getTitle());
-		overflow.getAccessibleContext().setAccessibleName(band.getTitle());
-		theme.styleSmallButton(overflow);
-		JPopupMenu popup = new JPopupMenu();
-		addTransientCommandButtons(popup, specifications, false);
-		overflow.putClientProperty(COLLAPSED_POPUP_PROPERTY, popup);
-		overflow.addActionListener(event -> popup.show(overflow, 0, overflow.getHeight()));
-		return overflow;
-	}
-
-	private AbstractButton createButton(SwingRibbonModel.RibbonButton specification, boolean register) {
-		return createButton(specification, register, null);
-	}
-
-	private AbstractButton createButton(SwingRibbonModel.RibbonButton specification, boolean register,
-			javax.swing.Action actionOverride) {
-		String buttonId = specification.getId();
-		AbstractButton button;
-		if (actionOverride != null) {
-			button = new JButton(actionOverride);
-		} else {
-			try {
-				button = register
-					? commandSource.createButton(buttonId)
-					: commandSource.createTransientButton(buttonId);
-			} catch (RuntimeException ex) {
-				throw ex;
-			} catch (Exception ex) {
-				throw new IllegalStateException("Unable to create ribbon button " + buttonId, ex);
-			}
-		}
-		String text = getStringOrNull(buttonId + ".text");
-		Object dynamicName = button.getAction() == null ? null : button.getAction().getValue(javax.swing.Action.NAME);
-		// Before a document supplies its live date, legacy actions expose their
-		// identifier as Action.NAME ("StatusDate"). Keep the localized caption in
-		// that case; only use Action.NAME after the updater has supplied a real
-		// value such as "NA 状況報告日:".
-		if ("RibbonStatusDate".equals(buttonId) && dynamicName instanceof String name && !name.isBlank()
-			&& !com.microproject.ui.menu.MenuActionConstants.ACTION_STATUS_DATE.equals(name))
-			text = name;
-		if (text != null) {
-			button.setText(text);
-		}
-		if (specification.getPresentation() == SwingRibbonModel.ButtonPresentation.SPLIT && text != null) {
-			// The action already opens its chooser.  Painting the chevron in its own
-			// hit-area keeps the label clean and matches Office split-button geometry.
-			button.putClientProperty("MicroProject.ribbonSplit", Boolean.TRUE);
-		}
-		RibbonControlPopups.install(button, specification, commandSource, this::getStringOrNull, () -> dropDownSource.get());
-		String description = getStringOrNull(buttonId + ".tooltip");
-		if (text != null || description != null) {
-			// The key shown is the one registered for the command, never a separately
-			// maintained string, so the screen tip cannot disagree with the binding.
-			button.setToolTipText(com.microproject.ui.menu.ShortcutHints.screenTip(text,
-				commandSource.getShortcut(buttonId), description));
-		}
-		button.setAlignmentY(Component.TOP_ALIGNMENT);
-		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
-		button.setActionCommand(buttonId);
-		if (specification.getIconKey() != null) {
-			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());
-		}
-		button.getAccessibleContext().setAccessibleName(button.getText() == null ? buttonId : button.getText());
-		return button;
 	}
 
 	private void showDisplayModePopup(java.awt.event.MouseEvent event) {
@@ -2874,79 +2368,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				scrollPane.getViewport().setViewPosition(position);
 			});
 			return button;
-		}
-	}
-
-	private static final class RibbonBandContentPanel extends JPanel {
-		@Override
-		public Dimension getMaximumSize() {
-			return getPreferredSize();
-		}
-	}
-
-	private final class RibbonBandPanel extends JPanel {
-		private JComponent content;
-		private JComponent title;
-		private int targetWidth;
-		private int contentPreferredHeight;
-		private boolean showSeparator;
-
-		private RibbonBandPanel() {
-			super(new BorderLayout());
-			setOpaque(false);
-			setName(RIBBON_BAND_COMPONENT_NAME);
-		}
-
-		@Override
-		protected void paintComponent(Graphics graphics) {
-			super.paintComponent(graphics);
-			if (!showSeparator) return;
-			Graphics2D g2 = (Graphics2D) graphics.create();
-			try {
-				g2.setColor(theme.bandSeparatorColor());
-				int x = getWidth() - 1;
-				g2.drawLine(x, 5, x, Math.max(5, getHeight() - 18));
-			} finally {
-				g2.dispose();
-			}
-		}
-
-		private void setShowSeparator(boolean showSeparator) {
-			this.showSeparator = showSeparator;
-		}
-
-		private void bind(JComponent content, JComponent title, int targetWidth) {
-			this.content = content;
-			this.title = title;
-			this.targetWidth = targetWidth;
-			this.contentPreferredHeight = content.getPreferredSize().height;
-			add(content, BorderLayout.CENTER);
-			add(title, BorderLayout.SOUTH);
-			updatePreferredSize(contentPreferredHeight);
-		}
-
-		private int getContentPreferredHeight() {
-			return contentPreferredHeight;
-		}
-
-		private void applyContentHeight(int height) {
-			if (content == null || title == null) {
-				return;
-			}
-			contentPreferredHeight = Math.max(contentPreferredHeight, height);
-			content.setPreferredSize(new Dimension(content.getPreferredSize().width, contentPreferredHeight));
-			updatePreferredSize(contentPreferredHeight);
-		}
-
-		private void updatePreferredSize(int targetContentHeight) {
-			int titleHeight = Math.max(theme.bandTitleHeight(), title == null ? 0 : title.getPreferredSize().height);
-			int width = Math.max(BAND_MIN_WIDTH, targetWidth);
-			// The outer ribbon owns the surface height.  A band only contributes its
-			// content and caption; giving every band the full surface height caused
-			// nested padding and the oversized card-strip appearance.
-			int height = targetContentHeight + titleHeight + 2;
-			setPreferredSize(new Dimension(width, height));
-			setMinimumSize(new Dimension(width, height));
 		}
 	}
 }
