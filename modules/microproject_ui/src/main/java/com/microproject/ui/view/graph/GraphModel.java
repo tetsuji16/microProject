@@ -161,36 +161,36 @@ public class GraphModel implements Serializable, /*ScheduleEventListener,*/ Cach
 		update(null,event);
 	}
 	
-	protected void update(List nodes, boolean event){
+	protected void update(List<?> nodes, boolean event){
 		fireUpdate(this,nodes);
 	}
 	
 	public void insertAll(boolean event){
 		if (cache.getSize()>0) insert(null,true,event);
 	}	
-	protected void insert(List nodes,boolean event){
+	protected void insert(List<?> nodes,boolean event){
 		insert(nodes,false,event);
 	}
 	
 	
-	protected void insert(List nodes,boolean init,boolean event){
+	protected void insert(List<?> nodes,boolean init,boolean event){
 	}
 	
 	public void removeAll(boolean event) {
-		remove((List)null,event);
+		remove((List<?>)null,event);
 	}
 	
-	protected void remove(List nodes,boolean event){
+	protected void remove(List<?> nodes,boolean event){
 	}
 	
 	
-	protected void insertEdges(List edges, boolean event){
+	protected void insertEdges(List<?> edges, boolean event){
 	}
 	
-	protected void removeEdges(List edges, boolean event){
+	protected void removeEdges(List<?> edges, boolean event){
 	}
 	
-	protected void updateEdges(List edges, boolean event){
+	protected void updateEdges(List<?> edges, boolean event){
 	}
 
 	
@@ -213,7 +213,7 @@ public class GraphModel implements Serializable, /*ScheduleEventListener,*/ Cach
 	public GraphListener[] getGraphListeners() {
 		return listenerList.getListeners(GraphListener.class);
 	}
-	 protected void fireUpdate(Object source,List nodes) {
+	 protected void fireUpdate(Object source,List<?> nodes) {
 			Object[] listeners = listenerList.getListenerList();
 			GraphEvent e = null;
 			for (int i = listeners.length - 2; i >= 0; i -= 2) {

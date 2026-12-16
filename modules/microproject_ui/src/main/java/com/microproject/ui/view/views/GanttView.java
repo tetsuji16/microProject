@@ -71,6 +71,7 @@ import com.microproject.timescale.TimeScale;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
 import com.microproject.configuration.Dictionary;
+import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -433,12 +434,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 * @param name
 	 * @return old field array
 	 */
-	public ArrayList setColumns(String name){
-		ArrayList old = spreadSheet.getFieldArray();
+	public ArrayList<Field> setColumns(String name){
+		ArrayList<Field> old = spreadSheet.getFieldArray();
 		setColumns(SpreadsheetViewSupport.getTaskFields(name));
 		return old;
 	}
-	public void setColumns(ArrayList fields){
+	public void setColumns(ArrayList<Field> fields){
 		spreadSheet.setFieldArray(fields);
 		requestDividerBoundsEnforcement();
 	}
@@ -530,7 +531,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private double selectedTaskStart() {
 		if (spreadSheet == null)
 			return Double.NaN;
-		List impls = spreadSheet.getSelectedNodesImpl();
+		List<Object> impls = spreadSheet.getSelectedNodesImpl();
 		if (impls == null || impls.isEmpty() || !(impls.get(0) instanceof HasStartAndEnd interval) || interval.getStart() <= 0L)
 			return Double.NaN;
 		return interval.getStart();
@@ -996,7 +997,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 	public void scrollToTask() {
 		cancelInitialProjectFit();
-		List impls = spreadSheet.getSelectedNodesImpl();
+		List<Object> impls = spreadSheet.getSelectedNodesImpl();
 		if (impls.isEmpty() || !(impls.get(0) instanceof HasStartAndEnd interval)) {
 			return;
 		}

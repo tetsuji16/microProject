@@ -139,7 +139,7 @@ public abstract class Graph extends JComponent implements GraphListener, GraphPa
     public void updateGraph(GraphEvent e){
     	update(e.getNodes());
     }
-    public void update(List nodes){
+    public void update(List<?> nodes){
     	((GraphUI)ui).updateShapes(nodes);
     	repaint();
     }
