@@ -141,6 +141,72 @@ class TeamPlannerDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void draggingAnOverlappingBarMovesOnlyTheTaskPaintedOnTop() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Project project = newProject("overlapping-bars");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long monday = CalendarOption.getInstance().makeValidStart(
+			java.time.LocalDate.of(2026, 11, 23).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), true);
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		ResourceImpl original = resource(project, "Original");
+		ResourceImpl destination = resource(project, "Destination");
+		NormalTask back = task(project, "Background work");
+		NormalTask front = task(project, "Foreground work");
+		front.setStart(monday + 86_400_000L);
+		NormalTask marker = task(project, "Destination anchor");
+		var service = AssignmentService.getInstance();
+		Assignment background = service.newAssignment(back, original, 1D, 0L, this);
+		Assignment foreground = service.newAssignment(front, original, 1D, 0L, this);
+		service.newAssignment(marker, destination, 1D, 0L, this);
+		back.setDuration(4 * day);
+		project.recalculate();
+		assertTrue(background.getStart() < foreground.getStart() && foreground.getEnd() < background.getEnd());
+		project.getUndoController().clear();
+
+		TeamPlannerDialogBox dialog = openFocusedPlanner(project);
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = findCanvas(dialog);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		robot.waitForIdle();
+		assertFalse(onEdt(() -> dialog.getSettings().isExpandRows()));
+		Point row = findSlot(canvas, "Background work");
+		Point target = findSlot(canvas, "Destination anchor");
+		assertNotNull(row);
+		assertNotNull(target);
+		// Derive the visible bar's centre from the schedule, not from the hit test being checked.
+		long middle = foreground.getStart() + (foreground.getEnd() - foreground.getStart()) / 2;
+		int x = onEdt(() -> (int) Math.round((middle - canvas.getTimelineStart()) / 86_400_000D * canvas.getPixelsPerDay()));
+		Point origin = onScreen(canvas);
+		robot.mouseMove(origin.x + x, origin.y + row.y + 10);
+		robot.waitForIdle();
+		String tooltip = onEdt(() -> canvas.getToolTipText(new MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
+			System.currentTimeMillis(), 0, x, row.y + 10, 0, false)));
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		var clicked = onEdt(canvas::selectedTasks);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseMove(origin.x + x, origin.y + target.y + 10);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+
+		assertNull(onEdt(() -> back.findAssignment(destination)), "drag moved the obscured task; tooltip: " + tooltip);
+		assertNotNull(onEdt(() -> front.findAssignment(destination)), "drag must move the task painted on top");
+		assertTrue(tooltip != null && tooltip.contains(front.getName()), tooltip);
+		assertEquals(java.util.List.of(front), clicked);
+		assertEquals(clicked, onEdt(canvas::selectedTasks));
+		assertSame(background, back.findAssignment(original));
+		SwingUtilities.invokeAndWait(project.getUndoController()::undo);
+		assertFalse(project.getUndoController().canUndo());
+		assertSame(foreground, front.findAssignment(original));
+		assertNull(front.findAssignment(destination));
+		SwingUtilities.invokeAndWait(project.getUndoController()::redo);
+		assertNotNull(front.findAssignment(destination));
+		assertSame(background, back.findAssignment(original));
+	}
+
+	@Test
 	@GuiJourney(InputMechanism.TEAM_PLANNER_VERTICAL_DRAG)
 	void robotVerticalHandoverKeepsRecordedWorkAndPersistsOneUndoableTransfer() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
