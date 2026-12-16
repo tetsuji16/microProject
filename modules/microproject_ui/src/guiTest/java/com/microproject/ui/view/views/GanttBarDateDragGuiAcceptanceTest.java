@@ -51,6 +51,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -747,6 +748,112 @@ class GanttBarDateDragGuiAcceptanceTest {
 		});
 		assertEquals(expectedTablePosition, tablePosition[0], "zoom changed the non-target task-table viewport position");
 		assertEquals(expectedGanttY, ganttY[0], "zoom changed the non-target Gantt vertical viewport position");
+	}
+
+	// Fixed dates for the Standard calendar, independent of the scheduling code. In this
+	// fixture SF ends at the prior workday's close, with no working time until A starts.
+	@ParameterizedTest(name = "{0}: task table edits update both Gantt bars")
+	@CsvSource({ "FS,15,16,18", "SS,10,10,12", "FF,12,15,17", "SF,9,9,11" })
+	void robotTaskTableEditsRecalculateLinkedBars(DependencyType.Kind kind, int afterStart,
+			int afterDuration, int afterFinish) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		long monday = utc("2026-06-08T08:00:00Z");
+		Fixture f = createFixture(kind.code(), true, false, monday, monday);
+		Robot robot = showLinkedTable(f);
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.start", "2026/06/10");
+		assertLinkedSchedule(f, kind, 10, 12, afterStart);
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.duration", "4");
+		assertLinkedSchedule(f, kind, 10, 15, afterDuration);
+		// A Finish immediately after Duration keeps four working days and moves Start.
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.finish", "2026/06/17");
+		assertLinkedSchedule(f, kind, 12, 17, afterFinish);
+	}
+
+	@Test
+	void robotPredecessorCellReplacesLinkAndLagWithoutLeavingStaleDates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Fixture f = createFixture(DependencyType.FS, true, false, utc("2026-06-08T08:00:00Z"),
+			utc("2026-06-10T08:00:00Z"));
+		Robot robot = showLinkedTable(f);
+		record Edit(DependencyType.Kind kind, String lag, int successorDay) { }
+		for (Edit edit : List.of(new Edit(DependencyType.Kind.SS, "", 10), new Edit(DependencyType.Kind.FF, "", 12),
+				new Edit(DependencyType.Kind.SF, "", 9), new Edit(DependencyType.Kind.FS, "", 15),
+				new Edit(DependencyType.Kind.FS, "-1d", 12), new Edit(DependencyType.Kind.FS, "+1d", 16))) {
+			editLinkedCell(robot, f.sheet, f.successor, "Field.predecessors", "1" + edit.kind.name() + edit.lag);
+			assertLinkedSchedule(f, edit.kind, 10, 12, edit.successorDay);
+		}
+	}
+
+	private Robot showLinkedTable(Fixture f) throws Exception {
+		showChainFixture(f);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot);
+		return robot;
+	}
+
+	private static void editLinkedCell(Robot robot, SpreadSheet sheet, NormalTask task, String field, String value)
+			throws Exception {
+		int row = findTaskRow(sheet, task.getName());
+		int column = findColumn(sheet, field);
+		SwingUtilities.invokeAndWait(() -> sheet.scrollRectToVisible(sheet.getCellRect(row, column, true)));
+		robot.waitForIdle();
+		clickCell(robot, sheet, row, column);
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> sheet.getEditingRow() == row && sheet.getEditingColumn() == column,
+			"F2 did not edit " + field);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (char c : value.toCharArray()) {
+			int key = c == '+' ? KeyEvent.VK_ADD : KeyEvent.getExtendedKeyCodeForChar(c);
+			robot.keyPress(key);
+			robot.keyRelease(key);
+		}
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), field + " did not commit " + value);
+		robot.waitForIdle();
+	}
+
+	private void assertLinkedSchedule(Fixture f, DependencyType.Kind kind, int start, int finish, int successor)
+			throws Exception {
+		assertJuneDates(f.predecessor, start, finish);
+		assertJuneDates(f.successor, successor, successor);
+		assertEquals(1, f.successor.getPredecessorList().size());
+		Dependency link = (Dependency) f.successor.getPredecessorList().iterator().next();
+		assertEquals(kind, link.getDependencyKind());
+		assertEquals(f.predecessor, link.getPredecessor());
+		for (NormalTask task : List.of(f.predecessor, f.successor)) {
+			assertRenderedTableSchedule(f, task, null, null);
+			assertRenderedBarMatchesTask(f, task);
+		}
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		MpoFileImporter importer = new MpoFileImporter();
+		assertTrue(importer.saveProject(f.project, saved));
+		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		reopened.recalculate();
+		for (NormalTask task : List.of(f.predecessor, f.successor)) {
+			NormalTask restored = reopened.getTaskList().stream().map(NormalTask.class::cast)
+				.filter(t -> t.getUniqueId() == task.getUniqueId()).findFirst().orElseThrow();
+			assertEquals(task.getStart(), restored.getStart(), "MPO start: " + task.getName());
+			assertEquals(task.getEnd(), restored.getEnd(), "MPO finish: " + task.getName());
+			if (task == f.successor) {
+				assertEquals(1, restored.getPredecessorList().size());
+				Dependency restoredLink = (Dependency) restored.getPredecessorList().iterator().next();
+				assertEquals(kind, restoredLink.getDependencyKind());
+				assertEquals(link.getLag(), restoredLink.getLag());
+			}
+		}
+	}
+
+	private static void assertJuneDates(NormalTask task, int start, int finish) {
+		assertEquals(java.time.LocalDate.of(2026, 6, start).atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+			task.getStart(), "Start: " + task.getName());
+		assertEquals(java.time.LocalDate.of(2026, 6, finish).atTime(17, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+			task.getEnd(), "Finish: " + task.getName());
 	}
 
 	@Test
