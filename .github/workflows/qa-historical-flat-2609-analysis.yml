@@ -1,0 +1,32 @@
+name: Diagnose historical MPO exchange SpotBugs
+on:
+  push:
+    branches: [qa/historical-flat-2609-analysis]
+    paths: ['.github/workflows/qa-historical-flat-2609-analysis.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '849846c8b27890b3cf4ebcacd0b61514d7fb0357'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: bash ./gradlew :microproject_exchange:spotbugsMain --console=plain
+      - if: always()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          for report in Path("modules/microproject_exchange/build/reports/spotbugs").glob("*.xml"):
+              for bug in ET.parse(report).iter("BugInstance"):
+                  print(bug.attrib.get("type"),bug.findtext("LongMessage"),bug.find("Class").attrib.get("classname"),bug.find("SourceLine").attrib.get("start") if bug.find("SourceLine") is not None else "")
+          PY
