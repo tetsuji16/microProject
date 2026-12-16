@@ -49,6 +49,65 @@ class MpoProjectDatesRoundTripTest {
 	Path temp;
 
 	@Test
+	void sharedResourceTaskCalendarKeepsHolidayAcrossSecondMpoSave() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("Shared calendar", undo);
+		Project source = Project.createProject(pool, undo);
+		source.initialize(false, false);
+
+		long hour = 3_600_000L;
+		long friday = Instant.parse("2026-12-18T00:00:00Z").toEpochMilli();
+		var base = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		base.setName("Ordinary parent");
+		var shared = com.microproject.model.calendar.WorkingCalendar.getInstanceBasedOn(base);
+		shared.setName("Shared shift");
+		var closed = new com.microproject.model.calendar.WorkDay(friday, friday, "Friday holiday");
+		closed.setWorkingHours(new com.microproject.model.calendar.WorkingHours());
+		shared.addOrReplaceException(closed);
+
+		source.setWorkCalendar(shared);
+		var worker = pool.newResourceInstance();
+		worker.setName("Calendar worker");
+		worker.setWorkCalendar(shared);
+		var activity = source.createScriptedTask();
+		activity.setName("Calendar activity");
+		activity.setTaskCalendar(shared);
+		org.junit.jupiter.api.Assertions.assertSame(shared, activity.getTaskCalendar());
+		org.junit.jupiter.api.Assertions.assertSame(shared, worker.getWorkCalendar());
+
+		assertSharedHoliday(source, friday, hour, "before save");
+		Path first = temp.resolve("calendar-cycle-1.mpo");
+		Path second = temp.resolve("calendar-cycle-2.mpo");
+		try (var out = Files.newOutputStream(first)) {
+			assertTrue(new MpoFileImporter().saveProject(source, out));
+		}
+		Project firstOpen;
+		try (var in = Files.newInputStream(first)) {
+			firstOpen = new MpoFileImporter().loadProject(in);
+		}
+		assertSharedHoliday(firstOpen, friday, hour, "first reopen");
+		try (var in = Files.newInputStream(first)) {
+			assertSharedHoliday(new MpoFileImporter().loadProject(in), friday, hour, "independent first reopen");
+		}
+		try (var out = Files.newOutputStream(second)) {
+			assertTrue(new MpoFileImporter().saveProject(firstOpen, out));
+		}
+		try (var in = Files.newInputStream(second)) {
+			assertSharedHoliday(new MpoFileImporter().loadProject(in), friday, hour, "second reopen");
+		}
+	}
+
+	private static void assertSharedHoliday(Project project, long day, long hour, String phase) {
+		var worker = project.getResourcePool().getResourceList().stream()
+			.filter(resource -> "Calendar worker".equals(resource.getName())).findFirst().orElseThrow();
+		var activity = project.getTaskList().stream()
+			.filter(task -> "Calendar activity".equals(task.getName())).findFirst().orElseThrow();
+		assertEquals(0L, project.getWorkCalendar().compare(day + 17 * hour, day + 8 * hour, false), phase + " project");
+		assertEquals(0L, activity.getWorkCalendar().compare(day + 17 * hour, day + 8 * hour, false), phase + " task");
+		assertEquals(0L, worker.getWorkCalendar().compare(day + 17 * hour, day + 8 * hour, false), phase + " resource");
+	}
+
+	@Test
 	void trackingPhysicalProgressIsEditableIndependentlyOfScheduledProgress() throws Exception {
 		Project project = createDurationPinProject();
 		Task task = project.findByUniqueId(101L);
