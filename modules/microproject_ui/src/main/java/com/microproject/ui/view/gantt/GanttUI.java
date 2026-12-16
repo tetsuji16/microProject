@@ -63,11 +63,13 @@ public class GanttUI extends GraphUI{
     }
 
 	public GraphZone getNodeAt(double x,double y){
+		if (!getGanttRenderer().isBarProjectionCurrent()) return null;
 		int row=getRowAt(y);
 		if (row<0||row>=graph.getModel().getCache().getSize()) return null;
 		GraphicNode node=(GraphicNode)graph.getModel().getCache().getElementAt(row);
-		double y0=getBarY(row)+node.getGanttShapeOffset();//row*rowHeight+config.getGanttBarYOffset();
-		double h=node.getGanttShapeHeight();
+		var shape = getGanttRenderer().barShapeFor(node);
+		double y0=getBarY(row)+shape.offset();
+		double h=shape.height();
 		double delta=config.getSelectionSquare();
 		if (y<y0/*-delta*/||y>y0/*+delta*/+h) return null;
 		CoordinatesConverter coord=getCoord();
@@ -113,8 +115,9 @@ public class GanttUI extends GraphUI{
 				|| pointer.x < startX || pointer.x >= endX
 				|| coord.toTime(centerX) > node.getStart() + coord.toDuration(config.getSelectionProgress1())) return null;
 		int row = getRowAt(pointer.y);
-		double top = getBarY(row) + node.getGanttShapeOffset();
-		double centerY = top + node.getGanttShapeHeight() / 2.0d;
+		var shape = getGanttRenderer().barShapeFor(node);
+		double top = getBarY(row) + shape.offset();
+		double centerY = top + shape.height() / 2.0d;
 		if (!matchesNodeZone(centerX, (int) Math.round(centerY), node, PROGRESS_BAR_ZONE_ID)) return null;
 		int firstY = (int) Math.ceil(top);
 		// Prefer a pixel just inside the upper edge; never point to the
