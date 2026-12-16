@@ -1183,8 +1183,12 @@ class LocalSessionSaveTest {
 		job.addCompletionRunnable(jobTerminated::countDown);
 		job.execute();
 
-		assertTrue(jobTerminated.await(15, TimeUnit.SECONDS), "save job did not terminate");
-		assertEquals(0L, completed.getCount(), "save completion callback did not run");
+		// The EDT callback and terminal action can be observed in either order.
+		// Keep one timeout budget and require both before submitting another save.
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+		assertTrue(completed.await(15, TimeUnit.SECONDS), "save completion callback did not run");
+		assertTrue(jobTerminated.await(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS),
+			"save job did not terminate");
 		assertTrue(callbackOnEdt.get(), "save completion must run on the event dispatch thread");
 		assertTrue(fileVisibleToCallback.get(), "saved file must exist before completion is reported");
 	}
