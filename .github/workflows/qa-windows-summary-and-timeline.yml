@@ -1,4 +1,4 @@
-name: QA Windows Task Sheet chart command state
+name: QA Windows clipboard calendar ownership
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-task-sheet-chart-command-state
+  group: qa-windows-clipboard-calendar-current
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: task-sheet-hidden-chart
-            revision: 'e198e0a1208754e3748a51cf639bd30673da55b5'
-            filter: 'com.microproject.ui.ribbon.RibbonViewStateGuiAcceptanceTest.taskSheetDoesNotOfferScrollingAnInvisibleGanttChart'
+          - name: clipboard-calendar-current
+            revision: '6bef7a884dfae802db57d832f008a87b44031bcf'
+            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
             locale: ja
             scale: '1.0'
     steps:
