@@ -33,49 +33,6 @@ import com.microproject.core.dictionary.HasStringId;
  
 public class DictionaryAdapter<T> extends XmlAdapter<DictionaryAdapterList<T>, Map<String, T>> {
 // class containing the dictionary:
-//	@XmlAccessorType(XmlAccessType.PROPERTY)
-//	public class GraphShapes {
-//		protected String name;
-//		protected Map<String,GraphShape> shape;
-//		
-//		@XmlAttribute(name="name")
-//		public String getName() {
-//			return name;
-//		}
-//
-//		public void setName(String name) {
-//			this.name = name;
-//		}
-//
-//		@XmlElement(name="dictionary")
-//		@XmlJavaTypeAdapter(DictionaryAdapter.class)
-//		public Map<String,GraphShape> getShape() {
-//			return shape;
-//		}
-//
-//		public void setShape(Map<String,GraphShape> shape) {
-//			this.shape = shape;
-//		}
-//	}
-//
-// class in dictionary
-//	
-//	@XmlRootElement(name="shape")
-//	@XmlAccessorType(XmlAccessType.NONE)
-//	public class GraphShape implements HasName{
-//		protected String name;
-//
-//		@XmlAttribute(name="name") @XmlID
-//		public String getName() {
-//			return name;
-//		}
-//
-//		public void setName(String name) {
-//			this.name = name;
-//		}
-//	}
-//
-//
 //	<shapes name="vertex">
 //	<dictionary>
 //		<shape name="test">

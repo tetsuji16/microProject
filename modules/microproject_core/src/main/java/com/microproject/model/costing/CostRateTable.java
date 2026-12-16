@@ -54,15 +54,12 @@ public class CostRateTable extends ValueObjectForIntervalTable{
 	}
 	public CostRateTable(String name) {
 		super(name);
-//		initUndo();
 	}
 	public CostRateTable() {
 		super();
-//		initUndo();
 	}
 	public CostRateTable(String name, ArrayList valueObjects) { //serialization
 		super(name,valueObjects);
-//		initUndo();
 	}
 	
 	public String getCategory() {

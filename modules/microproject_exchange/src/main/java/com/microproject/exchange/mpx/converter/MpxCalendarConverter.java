@@ -23,15 +23,12 @@
  *******************************************************************************/
 package com.microproject.exchange.mpx.converter;
 
-import com.microproject.exchange.ImportedCalendarService;
-import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.calendar.WorkWeek;
 import com.microproject.model.calendar.WorkWeekPeriod;
 import com.microproject.model.calendar.RecurringCalendarException;
-import com.microproject.util.DateTime;
 
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectCalendarException;
