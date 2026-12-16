@@ -202,6 +202,55 @@ class TaskClipboardCalendarIsolationTest {
 		});
 	}
 	
+	@Test
+	void nativeReopenSeparatesXmlResourceCalendarFromSidecarOwnedTaskAndProject(@TempDir Path directory) throws Exception {
+		Project original = project();
+		WorkingCalendar standard = WorkingCalendar.getStandardBasedInstance();
+		standard.setName("Original base");
+		WorkingCalendar shared = WorkingCalendar.getInstanceBasedOn(standard);
+		shared.setName("Originally shared");
+		holiday(shared, FRI);
+		original.setWorkCalendar(shared);
+		var resource = original.getResourcePool().newResourceInstance();
+		resource.setName("Worker");
+		resource.setWorkCalendar(shared);
+		var task = task(original, "Activity", shared);
+		assertSame(resource.getWorkCalendar(), task.getTaskCalendar());
+		assertSame(original.getWorkCalendar(), task.getTaskCalendar());
+		Path first = directory.resolve("shared-first.mpo"), second = directory.resolve("shared-second.mpo");
+		try (var out = Files.newOutputStream(first)) {
+			assertTrue(new MpoFileImporter().saveProject(original, out));
+		}
+		Project once, independent;
+		try (var in = Files.newInputStream(first)) {
+			once = new MpoFileImporter().loadProject(in);
+		}
+		try (var in = Files.newInputStream(first)) {
+			independent = new MpoFileImporter().loadProject(in);
+		}
+		try (var out = Files.newOutputStream(second)) {
+			assertTrue(new MpoFileImporter().saveProject(once, out));
+		}
+		assertSharedArchiveCalendars(once);
+		assertSharedArchiveCalendars(independent);
+		assertNotSame(once.getWorkCalendar(), independent.getWorkCalendar());
+		try (var in = Files.newInputStream(second)) {
+			assertSharedArchiveCalendars(new MpoFileImporter().loadProject(in));
+		}
+	}
+
+	private static void assertSharedArchiveCalendars(Project reopened) {
+		NormalTask task = find(reopened, "Activity");
+		var worker = reopened.getResourcePool().getResourceList().stream()
+			.filter(r -> "Worker".equals(r.getName())).findFirst().orElseThrow();
+		assertSame(reopened.getWorkCalendar(), task.getTaskCalendar(),
+			"task and project resolve with the same archive-local sidecar identity");
+		assertNotSame(worker.getWorkCalendar(), task.getTaskCalendar(),
+			"resource calendar is restored by MSPDI, separately from the task sidecar");
+		assertEquals(0L, work(task, FRI));
+		assertEquals(0L, worker.getWorkCalendar().compare(FRI + 17 * HOUR, FRI + 8 * HOUR, false));
+	}
+
 	private static void holiday(WorkingCalendar calendar, long date) {
 		WorkDay closed = new WorkDay(date, date, "Test holiday");
 		closed.setWorkingHours(new WorkingHours());
