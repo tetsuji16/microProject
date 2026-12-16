@@ -123,7 +123,7 @@ public class SpreadSheetUtils {
 		setFieldsAndContext(ss, cache, fields, leftAssociation);
 	}
 
-	private static NodeModelCache createCollectionCache(Collection collection, String viewId, boolean leftAssociation,
+	private static NodeModelCache createCollectionCache(Collection<?> collection, String viewId, boolean leftAssociation,
 			NodeModelDataFactory dataFactory, int nbVoidNodes) {
 		NodeModel nodeModel = NodeModelFactory.getInstance().createNodeModelFromCollection(collection, dataFactory);
 		nodeModel.getHierarchy().setNbEndVoidNodes(nbVoidNodes);
@@ -185,7 +185,7 @@ public class SpreadSheetUtils {
     /**
      * changes filter's collection
      */
-    public static void updateFilteredSpreadsheet(SpreadSheet ss, Collection collection) {
+    public static void updateFilteredSpreadsheet(SpreadSheet ss, Collection<?> collection) {
 	    ViewTransformer transformer=((NodeCacheTransformer)ss.getCache().getVisibleNodes().getTransformer()).getTransformer();
 	    NodeFilter filter=transformer.getHiddenFilter();
 	    if (filter instanceof BelongsToCollectionFilter)

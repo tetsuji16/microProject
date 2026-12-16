@@ -1172,7 +1172,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		super.cleanUp();
 	}
-	public void setCache(NodeModelCache cache, ArrayList fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, ActionList actionList) {
 		unregisterLayoutTarget();
 		
 		var oldColModel = getColumnModel();
@@ -1490,7 +1490,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return -1;
 	}
 
-	public void setFieldArray(ArrayList fieldArray) {
+	public void setFieldArray(ArrayList<Field> fieldArray) {
 		if (!SwingUtilities.isEventDispatchThread()) {
 			SwingUiDispatcher.runAndWait(() -> setFieldArray(fieldArray));
 			return;
@@ -1819,7 +1819,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		applyColumnSettings(fieldId, align.getSelectedIndex(), header.isSelected(), body.isSelected());
 	}
 
-	public void createDefaultColumnsFromModel(ArrayList fieldArray) {
+	public void createDefaultColumnsFromModel(ArrayList<Field> fieldArray) {
 			// Remove any current columns
 			TableColumnModel cm = getColumnModel();
 			while (cm.getColumnCount() > 0) {

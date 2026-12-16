@@ -64,7 +64,7 @@ public class TimesheetEntryPane extends JScrollPane {
 	private final List<Resource> selectedResources = new ArrayList<>();
 	private final List<TimesheetAssignment> timesheetAssignments = new ArrayList<>();
 	private SpreadSheet spreadSheet;
-	private final Collection editableTimesheetFields;
+	private final Collection<Field> editableTimesheetFields;
 
 	private class TimesheetSpreadSheet extends DialogEntrySpreadSheet {
 		private static final long serialVersionUID = 1L;

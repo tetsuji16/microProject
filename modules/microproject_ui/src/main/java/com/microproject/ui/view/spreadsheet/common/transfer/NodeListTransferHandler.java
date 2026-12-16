@@ -254,7 +254,7 @@ public class NodeListTransferHandler extends TransferHandler {
 					data=writer.toString();
 				}
 	        		if (data==null) return false;
-	            	List nodes=null;
+					List<Node> nodes=null;
 	        		if (data instanceof List<?>){
 	        			nodes=new ArrayList<>((List<Node>)data);
 	        			
@@ -309,12 +309,11 @@ public class NodeListTransferHandler extends TransferHandler {
 			}else return null;
 	    }
 
-	    @SuppressWarnings("unchecked")
-	    private static ArrayList<Field> copyFields(List source) {
+	    private static ArrayList<Field> copyFields(List<Field> source) {
 	    	if (source == null) {
 	    		return null;
 	    	}
-	    	return new ArrayList<>((List<Field>) source);
+			return new ArrayList<>(source);
 	    }
 
 	    protected DataFlavor getFlavor(DataFlavor[] flavors) {
