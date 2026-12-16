@@ -13,8 +13,9 @@ python3 scripts/find_commented_code.py --module microproject_core --module micro
 
 The script reports whole-line `//` comments whose text reads as a Java
 statement, declaration, control-flow line, annotation, or brace.  A run of such
-lines is reported together, including continuation lines and empty `//` lines
-around it.  Prose comments, comments inside `/* ... */` blocks, and trailing
+lines is reported together with the lines that belong to it: continuation
+lines of a split statement, commented-out comments and Javadoc (`// // note`,
+`// /**`), and empty `//` lines.  Prose comments, comments inside `/* ... */` blocks, and trailing
 comments after code are not reported.  `--count` prints the count per module,
 and `--delete` removes the lines found.  The rules are covered by
 `scripts/tests/test_find_commented_code.py`.
@@ -36,11 +37,13 @@ Excluded, as #953 states:
 
 ## Status
 
+Counts on master before each slice, with the detector as it stands now.
+
 | Module | Commented-out lines before | After | Unused imports before | After |
 |---|---|---|---|---|
-| `microproject_core` | 414 | 0 | 76 | 1 |
+| `microproject_core` | 416 | 0 | 76 | 1 |
 | `microproject_exchange` | 4 | 0 | 53 | 0 |
-| `microproject_ui` | 967 | 967 | 215 | 215 |
+| `microproject_ui` | 1,051 | 112 | 215 | 22 |
 | `microproject_application`, `microproject_reports`, `microproject_ribbon` | 0 | 0 | 0 | 0 |
 
 Kept:
@@ -49,7 +52,12 @@ Kept:
   The file has mixed line endings in the repository, so any edit rewrites the
   whole file under the `eol=crlf` attribute.  Remove it together with a
   line-ending fix for that file.
-- `microproject_ui` is the next slice.  It waits for the open UI pull requests
-  that touch the same files, so the deletions do not conflict with them.
+- `microproject_ui`: the 112 lines and 22 imports left are in 13 files that
+  open pull requests also change (`DocumentFrame`, `SpreadSheet`, `GanttView`,
+  `NodeListTransferHandler`, `SpreadSheetUtils`, `FontManager`,
+  `UsageDetailView`, `TimeSpreadSheetColumnsPopupMenu`, `Graph`, `GraphModel`,
+  `GraphUI`, `ModernRibbonPanel`, `TimesheetEntryPane`).  They go in a
+  follow-up once those pull requests merge, so the deletions do not conflict
+  with them.
 
 Unused private and package-private symbols are not covered yet.

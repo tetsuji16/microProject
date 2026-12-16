@@ -38,7 +38,6 @@ import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.ButtonPanel;
-import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
@@ -60,7 +59,6 @@ import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
-import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.node.NodeSelections;
@@ -441,7 +439,6 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 			label += " — " + Messages.getString("SharedResourcePool.poolNotOpen");
 		taskNames.setText(label);
 		spreadSheetPane.setSelectedTasks(selectedTasks);
-//		setEnabled(!selectedTasks.isEmpty());
 	}
 	
 	public List<Resource> getSelectedResources(){

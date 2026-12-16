@@ -69,7 +69,6 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 
 	
 	public void init() {
-		//empty = new JLabel("");
 		calendar = new JLabel(" ",IconManager.getIcon("indicator.calendar"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
 		calendar.setOpaque(false);
 		constraint = new JLabel(" ", IconManager.getIcon("indicator.constraint"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$

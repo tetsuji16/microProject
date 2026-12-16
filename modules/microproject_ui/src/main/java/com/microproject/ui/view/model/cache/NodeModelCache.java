@@ -56,10 +56,6 @@ public interface NodeModelCache extends TreeModel{
 	public Object getElementAt(int i);
 	public ListIterator<GraphicNode> getIterator();
 	public ListIterator<GraphicNode> getIterator(int i);
-//	public static interface CacheClosure{
-//		public void execute(GraphicNode node,int deltaLevel);
-//	}
-	//public void forEach(CacheClosure c);
 	public int getMaxLevel();
 	public List<Object> getElementsAt(int[] i);
 	public List<Object> getNodesAt(int[] i);
@@ -75,8 +71,6 @@ public interface NodeModelCache extends TreeModel{
 	public Object getGraphicNode(Object base);
 	public Object getGraphicDependency(Object base);
 
-	
-	//public boolean isSummary(GraphicNode node);
 	
 	public void changeCollapsedState(GraphicNode node);
 	public void expandNodes(List<GraphicNode> nodes, boolean expand);
@@ -112,7 +106,6 @@ public interface NodeModelCache extends TreeModel{
 	 * @param row
 	 * @return
 	 */
-//	public NodeHierarchyVoidLocation getVoidNodeInfoObject(GraphicNode node);
 	
 	
 	

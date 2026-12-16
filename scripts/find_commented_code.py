@@ -106,6 +106,8 @@ def is_code(text: str) -> bool:
             return not _reads_as_prose(text)
         if "(" in text and ")" in text and not _reads_as_prose(text):
             return True
+        if text.endswith(");") and text.count(")") > text.count("(") and not _reads_as_prose(text):
+            return True
         return False
     if KEYWORD_START.match(text):
         return not _reads_as_prose(text)
@@ -171,7 +173,35 @@ def _extend_runs(lines: list[str], hits: list[int]) -> list[int]:
         texts = [comment_text(lines[i]) for i in gap]
         if all(t is not None and (t == "" or not _reads_as_prose(t)) and not SENTENCE.search(t) for t in texts):
             chosen.update(gap)
+    grown = True
+    while grown:
+        grown = False
+        for index in sorted(chosen):
+            for neighbour in (index - 1, index + 1):
+                if neighbour in chosen or not 0 <= neighbour < len(lines):
+                    continue
+                text = comment_text(lines[neighbour])
+                if text is not None and (text == "" or _is_fragment(text)):
+                    chosen.add(neighbour)
+                    grown = True
     return sorted(chosen)
+
+
+FRAGMENT_END = (",", "(", "{", ")", ";", "+", "||", "&&", "?", ":")
+FRAGMENT_START = ('"', ".", "+", ")", "||", "&&", "?", ":")
+
+
+def _is_fragment(text: str) -> bool:
+    """Text that belongs to a neighbouring run of commented-out code.
+
+    Commented-out comments (``// // note``) and Javadoc (``// /**``) count, as
+    do pieces of a statement split over several lines.
+    """
+    if text.startswith(("//", "/*", "*/", "*")):
+        return True
+    if SENTENCE.search(text) or _reads_as_prose(text):
+        return False
+    return text.endswith(FRAGMENT_END) or text.startswith(FRAGMENT_START)
 
 
 def excluded(path: Path) -> bool:

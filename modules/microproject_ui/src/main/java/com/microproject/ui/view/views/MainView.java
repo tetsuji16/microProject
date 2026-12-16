@@ -183,9 +183,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     
     public void removeScaledComponentsSynchro(){
 	if (getTopComponent() instanceof SplittedView top && getBottomComponent() instanceof SplittedView bottom){
-   // 		JViewport bottomViewport=bottom.rightScrollPane.getViewport();
     		JViewport topViewport=top.rightScrollPane.getViewport();
-    //		JComponent bottomComponent=(JComponent)bottomViewport.getComponent(0);
     		JComponent topComponent=(JComponent)topViewport.getComponent(0);
     		((ScaledComponent)topComponent).getCoord().removeTimeScaleListener(this);
 			getSynchronizer().removeSynchro(top.getRightScrollPane(), bottom == null ? null : bottom.getRightScrollPane(),
