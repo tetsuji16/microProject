@@ -20,6 +20,7 @@ import javax.swing.KeyStroke;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
@@ -200,6 +201,58 @@ class GanttWheelZoomTest {
 		} finally {
 			gantt.cleanUp();
 		}
+		});
+	}
+
+	@Test
+	void wheelZoomInKeepsTheNearestVisibleTaskEdgeOrTheDateInsideTheBar() {
+		onEdt(() -> {
+			Gantt gantt = newGantt();
+			Project project = gantt.getProject();
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Visible task");
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "wheel-test", null);
+			try {
+				cache.update();
+				gantt.setCache(cache);
+				ZoomFixture fixture = scrolledFixture(gantt, 900);
+				var viewport = fixture.pane.getViewport();
+				long start = task.getStart();
+				long end = task.getEnd();
+				fixture.coord.zoomOut();
+				gantt.synchronizeViewportSize();
+				int left = (int) Math.round(fixture.coord.toX(start)) - 80;
+				viewport.setViewPosition(new java.awt.Point(left, 0));
+				assertEquals(left, viewport.getViewPosition().x);
+				dispatchCtrlWheel(fixture.pane, gantt, left + 10, -1);
+				assertDateAtViewportOffset(fixture, start, 80);
+
+				int blank = viewport.getViewPosition().x + 220;
+				double blankDate = fixture.coord.toTime(blank);
+				dispatchCtrlWheel(fixture.pane, gantt, blank, 1);
+				assertDateAtViewportOffset(fixture, blankDate, 220);
+
+				int finishOffset = (int) Math.round(fixture.coord.toX(end)) - viewport.getViewPosition().x;
+				assertTrue(finishOffset > 0 && finishOffset < 220);
+				dispatchCtrlWheel(fixture.pane, gantt, viewport.getViewPosition().x + 220, -1);
+				assertDateAtViewportOffset(fixture, end, finishOffset);
+
+				int middle = (int) Math.round(fixture.coord.toX((start + end) / 2));
+				int offset = middle - viewport.getViewPosition().x;
+				assertTrue(offset > 0 && offset < viewport.getWidth());
+				double date = fixture.coord.toTime(middle);
+				dispatchCtrlWheel(fixture.pane, gantt, middle, -1);
+				assertDateAtViewportOffset(fixture, date, offset);
+				assertEquals(start, task.getStart());
+				assertEquals(end, task.getEnd());
+			} finally {
+				gantt.cleanUp();
+				cache.close();
+				reference.close();
+			}
 		});
 	}
 
