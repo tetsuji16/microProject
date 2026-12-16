@@ -1,4 +1,4 @@
-name: QA Windows shared calendar second save
+name: QA Windows task table F8 extend selection
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-shared-calendar-second-save
+  group: qa-windows-task-extend-selection
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,8 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: shared-calendar-second-save
-            revision: 'fec11f87d0bccbb79ea07d4496d3e0acb951a0c0'
+          - name: task-f8-extend-selection
+            revision: 'c8b0d4813c743f57c2f35e4e1ad108151783851b'
+            filter: 'com.microproject.ui.view.views.TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
+            scale: '1.0'
+            unit_filter: '*SpreadSheetKeyboardNavigationTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,19 +34,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Exact Windows exchange test suite
+      - name: Exact Windows physical focused check
         shell: pwsh
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
+          TEST_FILTER: ${{ matrix.filter }}
+          UNIT_FILTER: ${{ matrix.unit_filter }}
+          TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_exchange:test --tests 'com.microproject.exchange.MpoProjectDatesRoundTripTest.sharedResourceTaskCalendarKeepsHolidayAcrossSecondMpoSave' --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Exchange suite failed: $LASTEXITCODE" }
+          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
+          if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: windows-${{ matrix.name }}
           path: |
-            modules/microproject_exchange/build/test-results/test/
+            modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/test-results/test/
+            modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
