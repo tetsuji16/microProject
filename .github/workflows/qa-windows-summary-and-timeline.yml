@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: clipboard-calendar-ja-100
-            revision: '2214f79e98fa7c9f1ac61076c5497257c556d2e8'
+            revision: '91382fb367ccd964b3b99ea3a68f65a4e21f91dd'
             filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
             scale: '1.0'
             unit_filter: 'com.microproject.ui.view.spreadsheet.common.transfer.TaskClipboardCalendarIsolationTest'
@@ -47,7 +47,10 @@ jobs:
           .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
           pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
-          if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
+          $status = $LASTEXITCODE
+          $output = "modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.xml"
+          if (Test-Path -LiteralPath $output) { Select-String -LiteralPath $output -Pattern "CALENDAR_INNER_SCROLL" | ForEach-Object { Write-Output $_.Line } }
+          if ($status -ne 0) { throw "Focused physical test failed: $status" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
