@@ -129,6 +129,10 @@ public class NodeListTransferable implements Transferable {
 				: selectionToString(spreadSheet, rows, cols);
 	}
 
+	Project sourceTaskDocument() {
+		return nodeModel.getDataFactory() instanceof Project project ? project : null;
+	}
+
 	private List<Node> copyNodes(List<Node> nodes) {
 		return move ? nodeModel.copyForMove(nodes,NodeModel.SILENT) : nodeModel.copy(nodes,NodeModel.SILENT);
 	}

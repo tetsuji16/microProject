@@ -1,0 +1,167 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *******************************************************************************/
+package com.microproject.ui.view.spreadsheet.common.transfer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.Transferable;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import javax.swing.SwingUtilities;
+import javax.swing.TransferHandler;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.calendar.WorkingHours;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.view.configuration.SpreadSheetCategories;
+
+class TaskClipboardCalendarIsolationTest {
+	private static final long HOUR = 3_600_000L;
+	private static final long WED = Instant.parse("2026-12-16T00:00:00Z").toEpochMilli();
+	private static final long THU = WED + 24 * HOUR;
+	private static final long FRI = THU + 24 * HOUR;
+
+	@Test
+	void actualRowClipboardPreservesPrivateTaskCalendarAndRoundTripsMpo(@TempDir Path directory) throws Exception {
+		Project source = project(), destination = project(), other = project();
+		WorkingCalendar base = WorkingCalendar.getStandardBasedInstance();
+		base.setName("Source base");
+		holiday(base, WED);
+		WorkingCalendar shift = WorkingCalendar.getInstanceBasedOn(base);
+		shift.setName("Shift");
+		holiday(shift, THU);
+		WorkingCalendar namesake = WorkingCalendar.getStandardBasedInstance();
+		namesake.setName("Shift");
+		holiday(namesake, FRI);
+		NormalTask original = task(source, "Source", shift);
+		NormalTask anchor = task(destination, "Anchor", namesake);
+		task(other, "Second anchor", null);
+		source.getUndoController().clear();
+		destination.getUndoController().clear();
+		boolean dirty = source.isDirty();
+
+		SwingUtilities.invokeAndWait(() -> {
+			var sourceSheet = sheet(source, "copy-source");
+			var clipboard = new Clipboard("calendar-copy");
+			new NodeListTransferHandler(sourceSheet).exportToClipboard(sourceSheet, clipboard, TransferHandler.COPY);
+			paste(destination, clipboard.getContents(null));
+			paste(other, clipboard.getContents(null));
+			NormalTask copied = find(destination, "Source");
+			WorkingCalendar actual = (WorkingCalendar) copied.getTaskCalendar();
+			assertNotSame(shift, actual, "the source and pasted task must not alias their calendar");
+			assertNotSame(base, actual.getBaseCalendar());
+			assertNotSame(namesake, actual);
+			assertNotSame(find(other, "Source").getTaskCalendar(), actual);
+			assertNotEquals(shift.getUniqueId(), actual.getUniqueId());
+			assertNotEquals(namesake.getUniqueId(), actual.getUniqueId());
+			assertEquals(0L, work(copied, WED));
+			assertEquals(0L, work(copied, THU));
+			assertEquals(8 * HOUR, work(copied, FRI));
+			assertEquals(0L, work(anchor, FRI));
+			assertSame(shift, original.getTaskCalendar());
+			assertEquals(dirty, source.isDirty());
+			assertFalse(source.getUndoController().canUndo());
+			destination.getUndoController().undo();
+			assertNull(destination.getTaskModel().search(copied));
+			assertFalse(destination.getUndoController().canUndo());
+			destination.getUndoController().redo();
+			assertSame(actual, find(destination, "Source").getTaskCalendar());
+			holiday(shift, FRI);
+			assertEquals(0L, work(original, FRI));
+			assertEquals(8 * HOUR, work(copied, FRI));
+		});
+
+		Path mpo = directory.resolve("clipboard.mpo");
+		try (var out = Files.newOutputStream(mpo)) {
+			assertTrue(new MpoFileImporter().saveProject(destination, out));
+		}
+		try (var in = Files.newInputStream(mpo)) {
+			Project reopened = new MpoFileImporter().loadProject(in);
+			NormalTask copied = find(reopened, "Source"), existing = find(reopened, "Anchor");
+			assertEquals(0L, work(copied, WED));
+			assertEquals(0L, work(copied, THU));
+			assertEquals(8 * HOUR, work(copied, FRI));
+			assertEquals(0L, work(existing, FRI));
+			assertNotSame(existing.getTaskCalendar(), copied.getTaskCalendar());
+		}
+	}
+
+	private static void holiday(WorkingCalendar calendar, long date) {
+		WorkDay closed = new WorkDay(date, date, "Test holiday");
+		closed.setWorkingHours(new WorkingHours());
+		calendar.addOrReplaceException(closed);
+	}
+
+	private static long work(NormalTask task, long day) {
+		return task.getEffectiveWorkCalendar().compare(day + 17 * HOUR, day + 8 * HOUR, false);
+	}
+
+	private static Project project() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("calendar-copy", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		return project;
+	}
+
+	private static NormalTask task(Project project, String name, WorkingCalendar calendar) {
+		NormalTask task = project.createScriptedTask();
+		task.setName(name);
+		task.setWorkCalendar(calendar);
+		return task;
+	}
+
+	private static NormalTask find(Project project, String name) {
+		return (NormalTask) project.getTaskList().stream().filter(t -> name.equals(t.getName())).findFirst().orElseThrow();
+	}
+
+	private static SpreadSheet sheet(Project project, String key) {
+		SpreadSheet sheet = new SpreadSheet();
+		sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+			NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), key, null);
+		SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+			"Spreadsheet.Task.entry", true);
+		sheet.selectRowAndAllColumns(0);
+		return sheet;
+	}
+
+	private static void paste(Project destination, Transferable data) {
+		var target = sheet(destination, "copy-destination");
+		assertTrue(new NodeListTransferHandler(target).importData(target, data));
+	}
+}
