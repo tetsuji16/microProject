@@ -25,7 +25,6 @@ package com.microproject.ui.view.model.transform;
 
 import java.util.ArrayList;
 import java.util.function.Consumer;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -209,8 +208,6 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
             }
              if (preserveHierarchy){
 	             //contruct a temporary tree for sorting and grouping
-//            	 if (parents==null||previous==null){
-//            	 }
 	             if (gnode.getLevel()==1){
 	            	 localList.add(gnode);
 	            	 parents.clear();
@@ -272,10 +269,6 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         // Keep the project summary outside filtering, sorting and grouping. It always
         // represents the project as a whole and remains the first visible row.
         insertProjectSummaryRow(list);
-
-
-//        if (transformer.isShowEmptyLines())
-//        	placeVoidNodes(list);
 
 
     }
@@ -439,9 +432,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     	ListIterator<GraphicNode> i=list.listIterator();
     	while (i.hasNext()){
         	GraphicNode gnode=i.next();
-        	//if (!gnode.isGroup()){ //Already disabled if sorters or groupers are working
         		placeVoidNodes(i,gnode.getNode());
-        	//}
     	}
         placeVoidNodes(i,(Node)refCache.getModel().getRoot());
     }

@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -70,7 +69,6 @@ public class FieldVerifier extends InputVerifier {
 	protected Exception exception = null;
 	protected boolean updating = false;
 	boolean testing = false;
-//	private EditSupport undoableEditSupport;
 	/**
 	 * @param value the value that should be compared against the current field state
 	 * 
@@ -86,7 +84,6 @@ public class FieldVerifier extends InputVerifier {
 		this.configuredContext = configuredContext;
 		setValue(value);
 		this.source = this;
-//		this.undoableEditSupport=undoableEditSupport;
 	}
 	
 	/**

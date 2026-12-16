@@ -46,7 +46,6 @@ import org.jfree.data.xy.XYDataset;
 import org.jfree.chart.ui.RectangleInsets;
 
 import com.microproject.model.assignment.TimeDistributedConstants;
-import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 
 /**

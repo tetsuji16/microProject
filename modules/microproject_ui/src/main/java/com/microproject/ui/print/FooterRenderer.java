@@ -61,7 +61,6 @@ public class FooterRenderer extends Renderer {
 				footerLabel.setHorizontalAlignment(JLabel.CENTER);
 				footerLabel.setDoubleBuffered(false);
 				footerLabel.setOpaque(false);
-				//footerLabel.setForeground(Color.BLACK);
 				footerLabel.setSize(bounds.width, bounds.height);
 			}
 	    	g.translate(bounds.x,bounds.y);

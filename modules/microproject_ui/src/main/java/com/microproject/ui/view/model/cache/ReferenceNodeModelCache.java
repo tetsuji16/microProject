@@ -37,7 +37,6 @@ import javax.swing.SwingUtilities;
 
 import com.microproject.association.AssociationList;
 import com.microproject.association.Association;
-import com.microproject.association.InvalidAssociationException;
 import com.microproject.document.Document;
 import com.microproject.document.ObjectEvent;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -48,7 +47,6 @@ import com.microproject.node.hierarchy.NodeHierarchy;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
-import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.model.resource.Resource;
@@ -302,7 +300,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	    }
 		bindingGeneration++;
 		this.model=model;//new FilteredNodeModel(model);
-		//this.model.setFilter(filter);
 	    model.getHierarchy().addHierarchyListener(this);
 	    if (document!=null) document.addObjectListener(this);
 	    if (document!=null&&document instanceof Project) ((Project)document).addScheduleListener(this);
@@ -367,7 +364,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	
 	public GraphicDependency newGraphicDependency(GraphicNode preGNode,GraphicNode sucGNode,Dependency dep){
 		GraphicDependency gdep = new GraphicDependency(preGNode,sucGNode,dep);
-		//gdep.setType(depType);
 		edgeCache.insertElement(gdep,dep);
 		return gdep;
 	}
@@ -379,7 +375,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	}
 	public void modifyEdge(GraphicDependency dep,DependencyType.Kind type){
 		if (type!=null){
-			//dep.setType(type);
 		}
 	}
 	
@@ -506,14 +501,12 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 						removeEdge(edge);
 						return true;
 					}
-					//edgeCache.fireEdgesRemoved(this,new Object[]{edge});
 				} else { //update
 					GraphicDependency edge=edgeCache.getElement(dependency);
 					if (edge!=null){
 						modifyEdge(edge,dependency.getDependencyKind());
 						return true;
 					}
-					//edgeCache.fireEdgesUpdated(this,new Object[]{edge});
 				}
 			}
 		}else{

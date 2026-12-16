@@ -38,8 +38,6 @@ import javax.swing.event.CellEditorListener;
 import javax.swing.table.TableCellEditor;
 import javax.swing.text.JTextComponent;
 
-import com.microproject.ui.menu.MenuActionConstants;
-import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.renderer.CellUtility;

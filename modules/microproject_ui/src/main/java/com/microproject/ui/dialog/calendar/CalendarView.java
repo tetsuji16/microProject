@@ -30,7 +30,6 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.Calendar;
-import java.util.GregorianCalendar;
 import java.util.Locale;
 
 import java.awt.event.ComponentAdapter;
@@ -40,7 +39,6 @@ import java.awt.event.MouseEvent;
 import javax.swing.UIManager;
 import javax.accessibility.AccessibleContext;
 
-import com.microproject.contrib.calendar.ContribIntervals;
 import com.microproject.contrib.calendar.JXXMonthView;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;

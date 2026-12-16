@@ -34,8 +34,6 @@ import java.util.Objects;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JPanel;
@@ -51,7 +49,6 @@ import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.ui.theme.LafManager;
-import com.microproject.i18n.Messages;
 import com.microproject.ui.toolbar.FilterToolBarManager;
 import com.microproject.ui.util.FlatUiSupport;
 

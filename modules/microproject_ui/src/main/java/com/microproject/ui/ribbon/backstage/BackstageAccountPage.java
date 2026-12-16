@@ -37,7 +37,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import javax.swing.AbstractButton;
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
