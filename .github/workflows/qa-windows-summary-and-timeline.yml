@@ -19,8 +19,14 @@ jobs:
         include:
           - name: task-range-keyboard
             revision: 'b4d9049a07211e5206b6a73c9d14ce3e397637b7'
-            filter: '*TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
+            filter: 'com.microproject.ui.view.views.TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
             scale: '1.0'
+            unit_filter: '*SpreadSheetKeyboardNavigationTest'
+          - name: custom-report-route-366
+            revision: 'af82835795467db6a230191c71c5d6a072f4b2f3'
+            filter: 'com.microproject.ui.dialog.CustomReportPresetGuiAcceptanceTest.reportAndCustomReportHaveDifferentRoutesAndEarnedValueRendersTheFiveSelectedTasks'
+            scale: '1.0'
+            unit_filter: '*CustomReportDialogBoxCsvTest'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,12 +44,13 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
+          UNIT_FILTER: ${{ matrix.unit_filter }}
           TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_ui:test --tests '*SpreadSheetKeyboardNavigationTest' --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Keyboard unit tests failed: $LASTEXITCODE" }
+          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
           pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
