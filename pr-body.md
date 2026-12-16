@@ -1,28 +1,28 @@
 ## Summary
 
-Closes #2187
-
-- What changed and why: Investigation of MPP export feasibility. Determined that no standalone, freely distributable Java library exists for writing MPP files. MPXJ (current dependency) explicitly does not support MPP export and recommends MSPDI XML instead. Commercial alternatives (Aspose.Tasks) require paid licenses. Open-source template-based approach (pymppwriter) requires Python and a licensed MS Project template file, unsuitable for standalone Java desktop distribution. Decision: No-Go for MPP export; document MSPDI XML as the supported interoperability format.
+- Issue: Closes #2091
+- Resource Usage time buckets and whole-row Work retain their existing definitions. The time sheet now uses the same field context for interval assignment and value retrieval, including when the context is replaced.
+- Added daily and weekly resource and assignment coverage, and checked restored columns and details after zoom in the existing ribbon test.
 
 ## Verification
 
-- [x] Web research on MPXJ capabilities (official FAQ, docs, changes report) → MPXJ FAQ confirms "Not at present" for MPP write, recommends MSPDI XML
-- [x] Web research on Aspose.Tasks → Commercial only, FOSS version "coming soon" not released
-- [x] Web research on pymppwriter → Alpha Python library, requires licensed Project template, not suitable for standalone Java app
-- [x] Web research on Apache POI → No MPP support
-- [x] Documentation of findings in `docs/work/issue-2187.md`
-- [x] `git diff --check` is empty.
+`$root` is the candidate worktree directory.
+
+- [x] `.\gradlew.bat -p $root :microproject_ui:test --tests com.microproject.ui.view.spreadsheet.time.ResourceUsageWorkBucketsTest --console=plain` → 1 test passed. The test checks both resources and assignments across 14 daily and 2 weekly buckets.
+- [x] `.\gradlew.bat -p $root :microproject_ui:guiTest --tests com.microproject.ui.frame.UsageNameAndWorkGuiAcceptanceTest -PguiTestLocale=ja --console=plain` → 4 tests passed on Windows.
+- [x] `.\gradlew.bat -p $root :microproject_ui:guiTest --tests com.microproject.ui.frame.UsageNameAndWorkGuiAcceptanceTest -PguiTestLocale=en --console=plain` → 4 tests passed on Windows.
+- [x] `git diff --cached --check` → no whitespace errors.
 
 ## Completion criteria
 
-- [x] スタンドアロンの実装候補、ライセンスと制約、Go/No-Go判断、残る検証要件を記録した → Investigation documented in `docs/work/issue-2187.md` with all findings
-- [x] 実装に進まない判断とし、実験扱いとしないことを記録した → Decision recorded as No-Go with rationale
-- [x] MPO の独自機能、旧MPOの読込と保存時のみの移行、および既存のMPP読込/MSPDIの振る舞いを損なわない → No code changes made; existing behavior preserved
+- [x] 新規のリソース配分状況で左端に資源名が見え、行全体と選択中のタイムスケールの作業量が正しい。対象のゼロは空欄、非ゼロは数値で表示される。 → ResourceUsageWorkBucketsTest and UsageNameAndWorkGuiAcceptanceTest passed.
+- [x] 既存の列・詳細項目の明示設定や作業量モデルを変更せず、日英の操作回帰と保存済み設定の復元が通る。 → UsageNameAndWorkGuiAcceptanceTest passed 4/4 in each language, including restored settings after zoom.
+- [ ] PR の `build` と `GUI acceptance` が通る
+
+## Command contract
+
+The existing View ribbon opens Resource Usage and the zoom controls change the displayed time intervals. Resource and assignment rows retain their identities and Work values. Column and detail settings remain unchanged on zoom. These view operations do not modify project data or require Undo/Redo. The existing workspace serialization and restore route is covered by the GUI tests.
 
 ## Risk / remaining work
 
-- This is an investigation-only issue with no code changes. The PR documents the No-Go decision.
-- No GUI acceptance test needed as no user-visible changes were made.
-- MPP export remains "unsupported · feasibility confirmed unavailable" per #796 boundary.
-- Future re-evaluation only if MPXJ adds MPPWriter or a suitable LGPL/MIT Java library emerges.
-- Pre-existing test failure in `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite()` on master (unrelated to this issue); build verification pending CI on clean master.
+The full UI suite reports one font-family comparison failure in SpreadSheetEditorTableTrackingTest. The unchanged baseline edc6da723 reproduces the same failure with the same settings, and the class passes in isolation. The candidate ran 2,720 tests with one failure and six skipped. The baseline ran 2,719 with the same failure and six skipped. Required PR checks remain to be confirmed on the pushed candidate.
