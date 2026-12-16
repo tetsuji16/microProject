@@ -1,4 +1,4 @@
-name: QA Windows task table F8 extend selection
+name: QA Windows combined Aqua theme and CCPM icons
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-task-extend-selection
+  group: qa-windows-aqua-ccpm-preview
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,11 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: task-f8-extend-selection
-            revision: 'c8b0d4813c743f57c2f35e4e1ad108151783851b'
-            filter: 'com.microproject.ui.view.views.TaskCellRangeKeyboardGuiAcceptanceTest.physicalDragAndRangeKeysKeepSelectionAndSynchronizeTheGanttViewport'
+          - name: aqua-ccpm-100
+            revision: 'f8438831b28d6dda81908c289964f7682d928993'
+            filter: 'com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest.fixedInkRibbonIconsStayLegibleInBothThemes'
+            locale: ja
             scale: '1.0'
-            unit_filter: '*SpreadSheetKeyboardNavigationTest'
+          - name: aqua-ccpm-125
+            revision: 'f8438831b28d6dda81908c289964f7682d928993'
+            filter: 'com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest.fixedInkRibbonIconsStayLegibleInBothThemes'
+            locale: ja
+            scale: '1.25'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -34,19 +39,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
+      - name: Verify theme and icon units on exact source
+        if: matrix.scale == '1.0'
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ matrix.revision }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          .\gradlew.bat :microproject_ui:test --tests '*MicroProjectThemeTest' --tests '*FlatLafSupportTest' --tests '*IconManagerRibbonIconTest' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Theme and icon tests failed: $LASTEXITCODE" }
       - name: Exact Windows physical focused check
         shell: pwsh
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
-          UNIT_FILTER: ${{ matrix.unit_filter }}
+          TEST_LOCALE: ${{ matrix.locale }}
           TEST_SCALE: ${{ matrix.scale }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          .\gradlew.bat :microproject_ui:test --tests $env:UNIT_FILTER --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Focused unit tests failed: $LASTEXITCODE" }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale $env:TEST_SCALE
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale $env:TEST_LOCALE -Scale $env:TEST_SCALE
           if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -54,6 +67,5 @@ jobs:
           name: windows-${{ matrix.name }}
           path: |
             modules/microproject_ui/build/test-results/guiTest/
-            modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
