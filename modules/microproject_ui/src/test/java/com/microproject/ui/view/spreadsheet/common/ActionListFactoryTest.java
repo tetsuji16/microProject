@@ -36,7 +36,7 @@ class ActionListFactoryTest {
                     assertSame(formula, catalog.getActionList(factory.getId()));
                     assertEquals(commands, factory.create().getList(model), factory.getId());
                     assertEquals(commands, formula.getList(model), factory.getId());
-                    assertArrayEquals(commands.split(","), CommonSpreadSheetModel.convertActions(formula.getList(model)));
+                    assertArrayEquals(commands.split(","), new ActionList(formula).commands(model));
                 }
             }
         }
