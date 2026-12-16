@@ -81,6 +81,9 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			robot.setAutoDelay(45);
 			Gantt chart = show(project, robot);
 			int oldColor = edt(() -> chart.getDisplayedBarColors(target).middleRgb());
+			int automaticTrack = new com.microproject.ui.util.MicrosoftProjectGanttPalette()
+				.getProgressTrackColor(new java.awt.Color(oldColor)).getRGB() & 0xFFFFFF;
+			assertPaints(robot, chart, target, automaticTrack);
 			var otherBefore = edt(() -> chart.getBarFormat(other));
 			Rectangle targetArea = barArea(chart, target.getName());
 			rightClick(robot, targetArea);
@@ -120,7 +123,7 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 			ctrl(robot, KeyEvent.VK_Z);
 			GuiAcceptanceSupport.await(() -> edt(() -> chart.getBarFormat(target).isAutomatic()),
 				"one Undo did not reset the individual format");
-			assertPaints(robot, chart, target, oldColor);
+			assertPaints(robot, chart, target, automaticTrack);
 			ctrl(robot, KeyEvent.VK_Y);
 			GuiAcceptanceSupport.await(() -> edt(() -> Integer.valueOf(chosen).equals(chart.getBarFormat(target).getMiddleRgb())),
 				"one Redo did not restore the individual format");
