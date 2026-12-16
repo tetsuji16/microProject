@@ -1,0 +1,139 @@
+name: Windows GUI acceptance gate
+
+# The release GUI gate, split over several Windows runners at once (#2561). The full
+# suite runs as four Japanese 100% functional shards and one English 100% visual leg;
+# the smoke suite runs on one runner. The Release workflow calls this workflow, and it
+# can be run on its own to check the gate on a commit without publishing anything.
+on:
+  workflow_call:
+    inputs:
+      suite:
+        description: 'GUI suite (smoke or full)'
+        required: true
+        type: string
+      stable_release_gate:
+        description: 'Leave out the responsiveness soak class and run only the stable visual leg'
+        required: false
+        default: false
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'GUI suite'
+        required: true
+        default: full
+        type: choice
+        options:
+          - smoke
+          - full
+      stable_release_gate:
+        description: 'Run exactly as a stable release candidate does'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan GUI acceptance legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    steps:
+      - name: Choose legs
+        id: legs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suite = '${{ inputs.suite }}'
+          if ($suite -notin @('smoke', 'full')) { throw "Unsupported GUI gate suite: $suite" }
+          if ($suite -eq 'full') {
+            $shardCount = 4
+            $legs = @(1..$shardCount | ForEach-Object {
+              [ordered]@{ leg = "functional-$_-of-$shardCount"; part = 'functional'; shard = $_; shard_count = $shardCount }
+            })
+            $legs += [ordered]@{ leg = 'visual'; part = 'visual'; shard = 0; shard_count = 0 }
+          } else {
+            $legs = @([ordered]@{ leg = $suite; part = 'all'; shard = 0; shard_count = 0 })
+          }
+          $legsJson = ConvertTo-Json -InputObject @($legs) -Compress
+          Write-Host "GUI gate suite=$suite legs=$legsJson"
+          "legs=$legsJson" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  # Each leg builds its own fresh installDist of the candidate SHA, as the soak job does.
+  # The serial gate also rebuilt installDist without the release version before testing,
+  # so the GUI tests see the same application code as before.
+  gate:
+    needs: plan
+    name: Windows GUI acceptance (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run Windows GUI acceptance gate
+        shell: pwsh
+        timeout-minutes: 95
+        run: |
+          $gateArgs = @{ Suite = '${{ inputs.suite }}' }
+          if ('${{ matrix.part }}' -ne 'all') { $gateArgs.Part = '${{ matrix.part }}' }
+          if (${{ matrix.shard_count }} -gt 0) {
+            $gateArgs.Shard = ${{ matrix.shard }}
+            $gateArgs.ShardCount = ${{ matrix.shard_count }}
+          }
+          if ('${{ inputs.stable_release_gate }}' -eq 'true') {
+            .\.github\scripts\run-gui-acceptance.ps1 @gateArgs -StableReleaseGate
+          } else {
+            .\.github\scripts\run-gui-acceptance.ps1 @gateArgs
+          }
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $diagnostics = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
+          Get-Process java,javaw -ErrorAction SilentlyContinue |
+            Select-Object Id,ProcessName,CPU,StartTime,Path |
+            Out-File (Join-Path $diagnostics 'java-processes.txt')
+           $jcmd = Join-Path $env:JAVA_HOME 'bin/jcmd.exe'
+           if (-not (Test-Path -LiteralPath $jcmd)) { $jcmd = 'jcmd' }
+           Get-Process java,javaw -ErrorAction SilentlyContinue | ForEach-Object {
+             $dump = Join-Path $diagnostics ("thread-dump-$($_.Id).txt")
+             & $jcmd $_.Id Thread.print 2>&1 | Out-File $dump
+           }
+          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match 'java|microProject' } |
+            Select-Object ProcessId,ParentProcessId,Name,CommandLine |
+            Out-File (Join-Path $diagnostics 'java-command-lines.txt')
+
+      - name: Upload GUI acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-acceptance-evidence-${{ github.run_id }}-${{ matrix.leg }}
+          if-no-files-found: warn
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
