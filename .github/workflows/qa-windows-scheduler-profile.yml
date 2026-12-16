@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: gantt-viewport-profile
-            revision: 'a1b6cbc35d3afe4733072c39b75cd77ea313b22c'
+            revision: '8666d27d4b3ba4f2a1e713b9830cd1bdb837a623'
             filter: 'com.microproject.ui.frame.GanttScrollRenderProfileGuiAcceptanceTest.ordinaryGanttRepeatedScrollPaint'
             locale: ja
             scale: '1.0'
@@ -38,6 +38,7 @@ jobs:
         shell: pwsh
         env:
           MICROPROJECT_GANTT_PROFILE: 'true'
+          MICROPROJECT_GANTT_JFR: 'true'
           EXPECTED_HEAD: ${{ matrix.revision }}
           TEST_FILTER: ${{ matrix.filter }}
           TEST_LOCALE: ${{ matrix.locale }}
