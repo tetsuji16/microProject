@@ -443,24 +443,23 @@ class IconManagerRibbonIconTest {
 	 */
 	@Test
 	void formatRibbonIconsKeepTheBrandInkOnlyOnLightRibbons() throws Exception {
-		assertNavyInkInBothThemes(FORMAT_ICON_KEYS);
+		assertFamilyInkInBothThemes(FORMAT_ICON_KEYS, new Color(0x1F3B73));
 	}
 
 	@Test
 	void ccpmRibbonGlyphsUseTheSameLegibleInkInEverySize() throws Exception {
-		assertNavyInkInBothThemes(List.of("ribbon.ccpmSettings", "ribbon.ccpmClear", "ribbon.ccpmBuffer",
-			"ribbon.ccpmNetwork", "ribbon.ccpmVisibility"));
+		assertFamilyInkInBothThemes(List.of("ribbon.ccpmSettings", "ribbon.ccpmClear", "ribbon.ccpmBuffer",
+			"ribbon.ccpmNetwork", "ribbon.ccpmVisibility"), new Color(0x005A57));
 	}
 
-	private static void assertNavyInkInBothThemes(List<String> keys) throws Exception {
+	private static void assertFamilyInkInBothThemes(List<String> keys, Color familyInk) throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
-		Color navy = new Color(0x1F3B73);
 		try {
 			installTheme(false);
 			for (String key : keys) {
 				for (int size : new int[] {16, 20, 32}) {
 					BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
-					assertTrue(containsRgbWithin(image, navy.getRGB(), 4),
+					assertTrue(containsRgbWithin(image, familyInk.getRGB(), 4),
 						key + " at " + size + " px must keep the light-theme brand ink");
 				}
 			}
@@ -473,8 +472,8 @@ class IconManagerRibbonIconTest {
 					double contrast = contrastRatio(dominantOpaqueRgb(image), surface);
 					assertTrue(contrast >= 3.0, key + " at " + size + " px contrast " + contrast
 						+ " against " + surface + " is below 3.0");
-					assertFalse(containsRgbWithin(image, navy.getRGB(), 8),
-						key + " at " + size + " px must not paint the light-theme navy on a dark ribbon");
+					assertFalse(containsRgbWithin(image, familyInk.getRGB(), 8),
+						key + " at " + size + " px must not paint the light-theme family ink on a dark ribbon");
 				}
 			}
 		} finally {
