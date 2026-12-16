@@ -102,7 +102,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		});
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
-		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ribbonWindow, ribbonWindow, robot, true, "Report ribbon");
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ribbonWindow, ribbonWindow.getRootPane(), robot, true, "Report ribbon");
 		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(ribbonWindow,
 			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportRibbonTask.title"));
 		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, tab);
@@ -116,7 +116,7 @@ class CustomReportPresetGuiAcceptanceTest {
 			"Custom Report must open the separate project-owned preset and template dialog");
 		dialog = onEdt(() -> java.util.Arrays.stream(ribbonWindow.getOwnedWindows()).filter(CustomReportDialogBox.class::isInstance)
 			.map(CustomReportDialogBox.class::cast).filter(Window::isShowing).findFirst().orElseThrow());
-		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog, robot, true, "Custom Report");
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getRootPane(), robot, true, "Custom Report");
 		clickEarnedValue(robot);
 		assertEquals(List.of("Alpha due", "Beta due", "Done", "Fifth EVM task", "Future"), onEdt(this::earnedValueTaskNames));
 		assertTrue(onEdt(() -> displayedPreview(dialog)), "the Task Information preset must be painted as a page, not only reflected in the selection");
