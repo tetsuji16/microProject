@@ -131,7 +131,7 @@ public class GraphUI extends ComponentUI implements Serializable {
 
 
 
-	public void updateShapes(List nodes){
+	public void updateShapes(List<?> nodes){
     	graphRenderer.updateShapes(nodes);
     }
     public void updateShapes(){

@@ -39,6 +39,7 @@ import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.configuration.FieldDictionary;
+import com.microproject.field.Field;
 import com.microproject.document.ObjectEvent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Project;
@@ -171,7 +172,7 @@ public class ProjectInformationDialog extends InformationDialog {
 		map.append(builder,"Field.risk"); //$NON-NLS-1$
 		builder.nextLine(2);
 
-		Collection extraFields = FieldDictionary.extractExtraFields(FieldDictionary.getInstance().getProjectFields(),false);
+		Collection<Field> extraFields = FieldDictionary.extractExtraFields(FieldDictionary.getInstance().getProjectFields(),false);
 		JComponent extra = createFieldsPanel(map, extraFields);
 		if (extra != null) {
 			builder.add(extra,cc.xyw(builder.getColumn(), builder

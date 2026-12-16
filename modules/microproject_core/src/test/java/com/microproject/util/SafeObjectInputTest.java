@@ -25,7 +25,9 @@ package com.microproject.util;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -34,6 +36,7 @@ import java.io.InvalidClassException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.TimeZone;
+import java.util.Vector;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.junit.jupiter.api.Test;
@@ -67,6 +70,29 @@ class SafeObjectInputTest {
 
 		try (var input = SafeObjectInput.create(new ByteArrayInputStream(bytes))) {
 			assertThrows(InvalidClassException.class, input::readObject);
+		}
+	}
+
+	@Test
+	void rejectsClassesFromPackagesThatWereAllowedAsAWholeBefore() throws Exception {
+		for (Object value : new Object[] { new java.awt.Rectangle(1, 2, 3, 4), new Vector<>(java.util.List.of("x")) }) {
+			try (var input = SafeObjectInput.create(new ByteArrayInputStream(serialize(value)))) {
+				assertThrows(InvalidClassException.class, input::readObject, value.getClass().getName());
+			}
+		}
+	}
+
+	@Test
+	void allowListNamesClassesNotPackages() throws Exception {
+		assertTrue(SafeObjectInput.allowedClasses().contains("com.microproject.model.task.Project"));
+		assertTrue(SafeObjectInput.allowedClasses().contains("sun.util.calendar.ZoneInfo"));
+		for (String name : SafeObjectInput.allowedClasses()) {
+			assertFalse(name.startsWith("javax.swing.") || name.startsWith("java.text.") || name.startsWith("java.time.")
+					|| name.startsWith("org.jdesktop."), name);
+			assertTrue(!name.startsWith("java.awt.") || name.equals("java.awt.Point"), name);
+			assertFalse(name.endsWith(".") || name.contains("*") || name.contains("/"), name);
+			if (!name.startsWith("com.microproject."))
+				Class.forName(name, false, SafeObjectInputTest.class.getClassLoader());
 		}
 	}
 

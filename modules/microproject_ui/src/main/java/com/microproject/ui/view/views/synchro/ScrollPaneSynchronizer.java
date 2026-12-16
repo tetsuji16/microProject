@@ -50,7 +50,7 @@ import com.microproject.ui.view.timescale.CoordinatesConverter;
  * 
  */
 public class ScrollPaneSynchronizer {
-	private static final Map ganttSynchronizers = new WeakHashMap();
+	private static final Map<Component, ScrollPaneSynchronizer> ganttSynchronizers = new WeakHashMap<>();
 	private static final String USER_NAVIGATION_CALLBACK = "microproject.userNavigationCallback";
 
 	public static void setUserNavigationCallback(JScrollPane pane, Runnable callback) {
@@ -658,7 +658,7 @@ public class ScrollPaneSynchronizer {
 	private static ScrollPaneSynchronizer findSynchronizer(Component component) {
 		Component current = component;
 		while (current != null) {
-			ScrollPaneSynchronizer synchronizer = (ScrollPaneSynchronizer) ganttSynchronizers.get(current);
+			ScrollPaneSynchronizer synchronizer = ganttSynchronizers.get(current);
 			if (synchronizer != null) {
 				return synchronizer;
 			}

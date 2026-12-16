@@ -23,11 +23,20 @@
  *******************************************************************************/
 package com.microproject.util;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.ObjectInputFilter;
 import java.io.ObjectStreamClass;
 import java.io.ObjectInputStream;
+import java.io.UncheckedIOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
@@ -42,35 +51,14 @@ public final class SafeObjectInput {
 	static final long MAX_ARRAY_LENGTH = 1_000_000;
 	static final long MAX_STREAM_BYTES = 256L * 1024L * 1024L;
 
-	private static final String[] ALLOWED_APPLICATION_PREFIXES = {
-		"com.microproject.",
-		"org.jdesktop.swingx.calendar." // legacy workspace compatibility
-	};
-	private static final String[] ALLOWED_JDK_PACKAGES = {
-		"java.lang",
-		"java.math",
-		"java.text",
-		"java.time",
-		"java.util",
-		"java.util.concurrent",
-		"java.util.concurrent.locks",
-		"java.awt",
-		"java.awt.font",
-		"java.awt.geom",
-		"java.awt.print",
-		"javax.print",
-		"javax.print.attribute",
-		"javax.print.attribute.standard",
-		"javax.swing",
-		"javax.swing.border",
-		"javax.swing.event",
-		"javax.swing.table",
-		"javax.swing.tree",
-		"javax.swing.undo"
-	};
-	private static final String[] ALLOWED_JDK_CLASSES = {
-		"sun.util.calendar.ZoneInfo" // serialized by legacy java.util.TimeZone instances in POD files
-	};
+	/**
+	 * Classpath resource that lists, one binary class name per line, every class a
+	 * persisted stream may resolve (#1881). Every copy on the classpath is read, so a
+	 * test source set can add its own fixture classes with a file of the same name.
+	 */
+	static final String ALLOWED_CLASSES_RESOURCE = "com/microproject/util/persisted-allowed-classes.txt";
+
+	private static final Set<String> ALLOWED_CLASSES = loadAllowedClasses();
 
 	private static final ObjectInputFilter PERSISTED_DATA_FILTER = SafeObjectInput::checkInput;
 
@@ -150,20 +138,41 @@ public final class SafeObjectInput {
 		String className = type.getName();
 		if (com.microproject.persistence.PodFormatIdentifiers.isAllowedLegacyClass(className))
 			return ObjectInputFilter.Status.ALLOWED;
-		for (String allowedClass : ALLOWED_JDK_CLASSES) {
-			if (className.equals(allowedClass))
-				return ObjectInputFilter.Status.ALLOWED;
-		}
-		for (String prefix : ALLOWED_APPLICATION_PREFIXES) {
-			if (className.startsWith(prefix))
-				return ObjectInputFilter.Status.ALLOWED;
-		}
-		String packageName = type.getPackageName();
-		for (String allowedPackage : ALLOWED_JDK_PACKAGES) {
-			if (packageName.equals(allowedPackage))
-				return ObjectInputFilter.Status.ALLOWED;
-		}
-		logger.warning("Rejected serialized class: " + className);
+		if (ALLOWED_CLASSES.contains(className))
+			return ObjectInputFilter.Status.ALLOWED;
+		logger.warning("Rejected serialized class: " + className + " (not listed in " + ALLOWED_CLASSES_RESOURCE + ")");
 		return ObjectInputFilter.Status.REJECTED;
+	}
+
+	/** The classes the filter accepts by name, for tests and diagnostics. */
+	static Set<String> allowedClasses() {
+		return ALLOWED_CLASSES;
+	}
+
+	private static Set<String> loadAllowedClasses() {
+		Set<String> names = new TreeSet<>();
+		try {
+			ClassLoader loader = SafeObjectInput.class.getClassLoader();
+			Enumeration<URL> resources = loader.getResources(ALLOWED_CLASSES_RESOURCE);
+			while (resources.hasMoreElements())
+				readAllowedClasses(resources.nextElement(), names);
+		} catch (IOException e) {
+			throw new UncheckedIOException("Cannot read " + ALLOWED_CLASSES_RESOURCE, e);
+		}
+		if (names.isEmpty())
+			throw new IllegalStateException("Missing or empty " + ALLOWED_CLASSES_RESOURCE);
+		return Collections.unmodifiableSet(names);
+	}
+
+	private static void readAllowedClasses(URL resource, Set<String> names) throws IOException {
+		try (BufferedReader reader = new BufferedReader(
+				new InputStreamReader(resource.openStream(), StandardCharsets.UTF_8))) {
+			String line;
+			while ((line = reader.readLine()) != null) {
+				String name = line.strip();
+				if (!name.isEmpty() && !name.startsWith("#"))
+					names.add(name);
+			}
+		}
 	}
 }
