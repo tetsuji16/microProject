@@ -233,16 +233,16 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
      * insertion listeners, after the batch committed and was announced, are rethrown without rollback
      * so views never keep rows for nodes that were silently detached.
      */
-    public void paste(Node parent,List<Node> children,int position,NodeModel model,int actionType){
-        ProjectMutationState.coordinated(() -> pasteCoordinated(parent, children, position, model, actionType));
+    public void paste(Node parent,List<Node> children,int position,NodeModel model,int actionType,java.util.function.Function<List<Node>, Runnable> prepareCommit){
+        ProjectMutationState.coordinated(() -> pasteCoordinated(parent, children, position, model, actionType, prepareCommit));
     }
 
-    private void pasteCoordinated(Node parent,List<Node> children,int position,NodeModel model,int actionType){
+    private void pasteCoordinated(Node parent,List<Node> children,int position,NodeModel model,int actionType,java.util.function.Function<List<Node>, Runnable> prepareCommit){
     	java.util.Objects.requireNonNull(children, "children");
     	for (Node child : children) java.util.Objects.requireNonNull(child, "pasted node");
     	PasteJournal journal = new PasteJournal();
     	try {
-    		pasteBatch(parent, children, position, model, actionType, journal);
+        pasteBatch(parent, children, position, model, actionType, journal, prepareCommit);
     	} catch (RuntimeException | Error failure) {
     		if (!journal.committed) rollbackPaste(journal, model, failure);
     		throw failure;
@@ -279,7 +279,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
     	}
     }
 
-    private void pasteBatch(Node parent,List<Node> children,int position,NodeModel model,int actionType,PasteJournal journal){
+    private void pasteBatch(Node parent,List<Node> children,int position,NodeModel model,int actionType,PasteJournal journal,java.util.function.Function<List<Node>, Runnable> prepareCommit){
     	Node p=(parent==null)?root:parent;
     	journal.attachedTo = p;
 
@@ -287,6 +287,13 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 	Project project = dataFactory instanceof Project projectFactory ? projectFactory : null;
 	ResourcePool resourcePool = dataFactory instanceof ResourcePool poolFactory ? poolFactory : null;
 
+        List<Node> accepted = new ArrayList<>();
+        for (Node node : children) {
+            Object impl = node.getImpl();
+            if (node.isVoid() || (project != null && (impl instanceof Task || impl instanceof SubProj))
+                    || (resourcePool != null && impl instanceof Resource)) accepted.add(node);
+        }
+        if (accepted.isEmpty()) return;
     	int subprojectLevel=getChildrenSubprojectLevel(parent);
 		int childCount=p.getChildCount();
     	if (position>childCount){
@@ -301,18 +308,14 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 
 
 
-    	int j=position;
-        for (Node node : children){
-		if ((project!=null && (node.getImpl() instanceof Task || node.getImpl() instanceof SubProj))||
-       				(resourcePool!=null && node.getImpl() instanceof Resource)||
-       				node.isVoid()){
-				setSubprojectLevel(node,subprojectLevel);
-	    		if (position==-1) p.add(node);
-			else p.insert(node,j++);
-				journal.attached.add(node);
-       		}
-       	}
-       	Node[] descendants=addDescendants(/*trees*/children);
+        int j = position;
+        for (Node node : accepted) {
+            setSubprojectLevel(node, subprojectLevel);
+            if (position == -1) p.add(node);
+            else p.insert(node, j++);
+            journal.attached.add(node);
+        }
+        Node[] descendants = addDescendants(accepted);
 
 
 		ArrayList<Dependency> dependencies = new ArrayList<>();
@@ -458,20 +461,34 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
         	journal.transactionOpen = false; // the manager decrements depth before notifying, so never close twice
         	model.getDocument().fireMultipleTransaction(transactionId,false);
         }
+        Runnable finish = prepareCommit.apply(accepted);
         journal.committed = true;
 
+        // Complete the committed state and queue dependency facts even if a view or
+        // Undo observer fails. Surface the first failure only after all steps ran.
+        Throwable failure = afterPasteCommit(null, finish);
+        if (isEvent(actionType)) {
+            failure = afterPasteCommit(failure, this::renumber);
+            for (Dependency dependency : dependencies) {
+                failure = afterPasteCommit(failure, () -> DependencyService.getInstance().updateSentinels(dependency));
+                failure = afterPasteCommit(failure, () -> dependency.fireCreateEvent(this));
+            }
+            failure = afterPasteCommit(failure, () -> fireNodesInserted(this, insertedNodes.toArray(Node[]::new)));
+        } else {
+            numberingKnownSequential = false;
+        }
+        if (failure instanceof RuntimeException runtime) throw runtime;
+        if (failure instanceof Error error) throw error;
+    }
 
-       	if (isEvent(actionType)){
-       		renumber();
-			fireNodesInserted(this,insertedNodes.toArray(Node[]::new));
-
-       		//not necessary in case of subproject paste
-       		for (Dependency dependency : dependencies){
-       			DependencyService.getInstance().updateSentinels(dependency); //needed?
-				dependency.fireCreateEvent(this);
-       		}
-       	}
-		else numberingKnownSequential = false;
+    private static Throwable afterPasteCommit(Throwable first, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException | Error failure) {
+            if (first == null) return failure;
+            if (first != failure) first.addSuppressed(failure);
+        }
+        return first;
     }
 
     private Node getParentSubproject(Node node){

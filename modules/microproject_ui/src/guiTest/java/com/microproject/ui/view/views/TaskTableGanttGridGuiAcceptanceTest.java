@@ -2143,8 +2143,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		int x = (int) Math.round(fixture.gantt.getCoord().toX(
 			GanttProgress.progressLineDate(task, task.getProject().getStatusDate())));
 		int row = fixture.gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
-		int y = (int) Math.round(ui.getBarY(row) + node.getGanttShapeOffset()
-			+ node.getGanttShapeHeight() / 2.0d);
+		int y = (int) Math.round(ui.getBarY(row) + ui.getGanttRenderer().barShapeFor(node).offset()
+			+ ui.getGanttRenderer().barShapeFor(node).height() / 2.0d);
 		JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, fixture.gantt);
 		assertTrue(pane != null, "Gantt must be hosted by a scroll pane");
 		Point before = pane.getViewport().getViewPosition();

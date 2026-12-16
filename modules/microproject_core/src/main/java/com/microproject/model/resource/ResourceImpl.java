@@ -52,8 +52,7 @@ import com.microproject.document.Document;
 import com.microproject.field.CustomFields;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.HasIndicators;
-import com.microproject.view.configuration.HasResourceIndicators;
+import com.microproject.field.IndicatorSource;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
@@ -71,7 +70,7 @@ import com.microproject.model.task.Task;
  * This class is used to hold resources assigned to a project.  Currently everything delegates to the global resource's values.
  * In the future, some fields such as costs and availability should be overridable on he porject level.
  */
-public class ResourceImpl implements Resource, HasAvailability, HasResourceIndicators {
+public class ResourceImpl implements Resource, HasAvailability, IndicatorSource {
 	static final long serialVersionUID = 9485792329492L;
 	private static ResourceImpl UNASSIGNED = null;
 	private static final AssignmentStatusMatcher IN_PROGRESS_MATCHER = new AssignmentStatusMatcher() {
@@ -939,7 +938,8 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	}
 
 
-	public HasIndicators getIndicators() {
+	@Override
+	public IndicatorSource getIndicators() {
 		return this;
 	}
 

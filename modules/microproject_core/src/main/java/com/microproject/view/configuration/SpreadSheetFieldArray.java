@@ -33,6 +33,7 @@ import java.util.Objects;
 
 import org.apache.commons.digester3.Digester;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.NamedItem;
@@ -552,7 +553,7 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 
 	public static SpreadSheetFieldArray restore(WorkspaceSetting spreadsheetWorkspace,String name,int context){
 		SpreadSheetFieldArray fieldArray = new SpreadSheetFieldArray();
-		fieldArray.setCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+		fieldArray.setCategory(SpreadsheetCategoryIds.TASK);
 		fieldArray.restoreWorkspace(spreadsheetWorkspace, context);
 		fieldArray.setName(name);
 		Dictionary.add(fieldArray);

@@ -2289,8 +2289,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 				int left = (int)Math.round(gantt.getCoord().toX(task.getStart()));
 				int right = (int)Math.round(gantt.getCoord().toX(task.getEnd()));
 				int top = (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-					+ node.getGanttShapeOffset());
-				int height = (int)Math.ceil(node.getGanttShapeHeight());
+					+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset());
+				int height = (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height());
 				Point location = gantt.getLocationOnScreen();
 				result[0] = new Rectangle(location.x + left, location.y + top,
 					Math.max(1, right - left), Math.max(1, height));
@@ -2452,7 +2452,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				throw new AssertionError("Gantt task is absent from its projection");
 			int x = (int)Math.round(gantt.getCoord().toX(date));
 			int y = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-				+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 			Point local = new Point(x, y);
 			Point screen = new Point(local);
 			SwingUtilities.convertPointToScreen(screen, gantt);
@@ -2492,8 +2492,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			int left = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getStart()));
 			int right = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getEnd()));
 			int top = target == null ? -1 : (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-				+ target.getGanttShapeOffset());
-			int height = target == null ? 0 : (int)Math.ceil(target.getGanttShapeHeight());
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).offset());
+			int height = target == null ? 0 : (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).height());
 			Rectangle renderedBounds = target == null ? new Rectangle() : new Rectangle(left, top,
 				Math.max(1, right - left), Math.max(1, height));
 			boolean taskHit = hitNode != null && hitNode.getNode().getImpl() == expectedTask;
@@ -2565,7 +2565,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				if (node.getNode().getImpl() == fixture.predecessor) {
 					barRowAndY[0] = row;
 					barRowAndY[1] = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-						+ node.getGanttShapeOffset() + 1);
+						+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + 1);
 					location[0] = gantt.getLocationOnScreen();
 					for (int x = 0; x < gantt.getWidth(); x++) {
 						GraphZone zone = gantt.getUI().getNodeAt(x, barRowAndY[1]);
@@ -2652,7 +2652,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 							&& node.getNode().getImpl() == task) {
 						int row = gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
 						int barY = (int) Math.round(((GanttUI) gantt.getUI()).getBarY(row)
-							+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+							+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 						int barCenter = (int) Math.round((gantt.getCoord().toX(task.getStart())
 							+ gantt.getCoord().toX(task.getEnd())) / 2.0d);
 						result[0] = new Rectangle(location.x + barCenter - 4,

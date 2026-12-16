@@ -366,16 +366,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers) throws E {
-		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null);
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null, false);
 	}
 
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure) throws E {
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, atomicFailure, false);
+	}
+
+	/** Paste can restore its own changes only before its explicit commit marker. */
+	public <T, E extends Exception> T runPasteModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changed, java.util.function.UnaryOperator<T> emitted) throws E {
+		return runModelCommand(operation, changed, emitted, List.of(), false, true);
+	}
+
+	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult, java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure, boolean paste) throws E {
 		try (var ownDirty = Task.beginIndependentAssignmentDirtyCheckpoint(this)) {
 			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted,
-				additionalManagers, atomicFailure, ownDirty);
+				additionalManagers, atomicFailure, ownDirty, paste);
 		}
 	}
 
@@ -383,7 +395,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure,
-			Task.IndependentAssignmentDirtyCheckpoint ownDirty) throws E {
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty, boolean paste) throws E {
 		java.util.Objects.requireNonNull(operation, "operation");
 		java.util.Objects.requireNonNull(changedResult, "changedResult");
 		java.util.Objects.requireNonNull(resultWhenEventsWereEmitted, "resultWhenEventsWereEmitted");
@@ -397,7 +409,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		AtomicEventCheckpoint eventCheckpoint;
 		int initialPendingEvents;
 		try {
-			eventCheckpoint = atomicFailure ? atomicEventCheckpoint(additionalManagers) : null;
+			eventCheckpoint = (atomicFailure || paste) ? atomicEventCheckpoint(additionalManagers) : null;
 			initialPendingEvents = pendingEventCount();
 			beginEventBatch(additionalManagers);
 		} catch (RuntimeException | Error failure) {
@@ -410,11 +422,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		try {
 			result = operation.apply(() -> applied[0] = true);
 		} catch (RuntimeException | Error failure) {
-			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
+			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
 			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			throw failure;
 		} catch (Exception failure) {
-			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
+			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
 			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
 			throw typedFailure;

@@ -126,7 +126,7 @@ class CellWrapGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
 			int x = (int) gantt.getCoord().toX(taskNode.getStart() + (taskNode.getEnd() - taskNode.getStart()) / 2);
 			int rowCenter = sheet.getCellRect(1, name, true).y + sheet.getRowHeight(1) / 2;
-			double y = ((com.microproject.ui.view.gantt.GanttUI)gantt.getUI()).getBarY(1) + taskNode.getGanttShapeOffset() + taskNode.getGanttShapeHeight() / 2;
+			double y = ((com.microproject.ui.view.gantt.GanttUI)gantt.getUI()).getBarY(1) + ((com.microproject.ui.view.gantt.GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(taskNode).offset() + ((com.microproject.ui.view.gantt.GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(taskNode).height() / 2;
 			var hit = gantt.getUI().getNodeAt(x, y);
 			return Math.abs(y - rowCenter) < 12 && gantt.getVisibleRect().contains(x, (int)y)
 					&& hit != null && hit.getObject() == taskNode;

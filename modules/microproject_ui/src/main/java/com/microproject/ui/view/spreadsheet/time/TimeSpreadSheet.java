@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
 
+import java.util.function.Function;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Point;
@@ -43,7 +44,6 @@ import com.microproject.ui.view.spreadsheet.selection.SpreadSheetSelectionModel;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.field.Field;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.model.task.Project;
@@ -114,7 +114,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		this.project=project;
 	}
 	
-	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, ActionList actionList){
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList){
 		var model = new TimeSpreadSheetModel(cache, fieldArray, cellStyle, actionList);
 		setModel(model,
 				new TimeSpreadSheetColumnModel(this));

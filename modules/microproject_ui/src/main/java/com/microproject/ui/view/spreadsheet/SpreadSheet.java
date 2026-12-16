@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.function.Function;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.KeyboardFocusManager;
@@ -111,7 +112,6 @@ import com.microproject.ui.view.views.RowHeights;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer;
@@ -1172,7 +1172,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		super.cleanUp();
 	}
-	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList) {
 		unregisterLayoutTarget();
 		
 		var oldColModel = getColumnModel();
