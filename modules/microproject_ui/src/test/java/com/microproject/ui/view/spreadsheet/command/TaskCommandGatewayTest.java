@@ -767,6 +767,43 @@ class TaskCommandGatewayTest {
 	}
 
 	@Test
+	void readOnlyAfterCaptureBlocksBothTaskFieldRoutesWithoutPublishing() throws Exception {
+		Fixture f = createFixture();
+		var projection = f.cache().getVisibleNodes().getProjectionIndex();
+		var field = FieldDictionary.getInstance().getFieldFromId("Field.name");
+		var intent = new TaskFieldEditIntent(f.taskKey(), 0, projection.topologyRevision(), field, "Before", "After");
+		var node = f.cache().getModel().search(f.task());
+		var run = new java.util.concurrent.FutureTask<Void>(() -> {
+			f.project().setReadOnly(true);
+			var undo = f.project().getUndoController();
+			var before = undo.getUndoPresentationName();
+			var revision = f.project().getMutationState().revision();
+			boolean dirty = f.project().isDirty();
+			var notifications = new AtomicInteger();
+			ObjectEvent.Listener listener = event -> notifications.incrementAndGet();
+			f.project().addObjectListener(listener);
+			try {
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "Before", this).status());
+				assertEquals(TaskCommandResult.Status.REJECTED,
+					TaskCommandGateway.execute(f.model(), intent, this).status());
+				assertEquals(TaskCommandResult.Status.REJECTED,
+					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this).status());
+			} finally {
+				f.project().removeObjectListener(listener);
+			}
+			assertEquals(0, notifications.get());
+			assertEquals("Before", f.task().getName());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertEquals(before, undo.getUndoPresentationName());
+			assertEquals(dirty, f.project().isDirty());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(run);
+		run.get();
+	}
+
+	@Test
 	void stableKeyEditUpdatesTheIntendedTaskAndNoOpDoesNotCreateAnotherMutation() throws Exception {
 		Fixture fixture = createFixture();
 		long revisionBefore = fixture.project().getMutationState().revision();
