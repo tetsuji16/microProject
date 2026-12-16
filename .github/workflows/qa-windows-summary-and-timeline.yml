@@ -1,4 +1,4 @@
-name: QA Windows CCPM ribbon icon contrast
+name: QA Windows authored Gantt color render and MPO restore
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: ccpm-ribbon-contrast
-            revision: '0f621e88d8dd159132d0b036d5d456a76303ac87'
-            filter: 'com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest'
+          - name: gantt-bar-mpo-visible
+            revision: '6144c5f46383d37214477e90a1545063eac377a8'
+            filter: 'com.microproject.ui.view.gantt.MpoGanttBarFormatGuiAcceptanceTest.physicalFormatBarColorUndoRedoAndReopenedMpoRenderTheSameTask'
             scale: '1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
