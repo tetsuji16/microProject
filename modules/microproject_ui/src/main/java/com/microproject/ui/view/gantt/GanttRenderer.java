@@ -764,9 +764,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				}else if (g2 != null){
 					double progressRatio = intervalProgressRatio;
 					Color progressFillColor = resolveProgressFillColor(node);
-					Color progressTrackColor = (GanttBarSupport.shouldUseModernCapsuleBar(format) && progressRatio < 1.0d)
-							? palette.getProgressTrackColor(statusColor)
-							: statusColor;
+					// A chosen middle color styles the task bar, not the progress overlay.
+					boolean useAutomaticProgressTrack = GanttBarSupport.shouldUseModernCapsuleBar(format)
+							&& progressRatio < 1.0d && getIndividualBarFormat(node, format).getMiddleRgb() == null;
+					Color progressTrackColor = useAutomaticProgressTrack
+							? palette.getProgressTrackColor(statusColor) : statusColor;
 					if (format != null && "Bar.summary".equals(format.getId()))
 						paintSummaryBar(g2, summaryBounds, statusColor, progressFillColor, accentColor, progressRatio);
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
