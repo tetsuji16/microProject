@@ -5,7 +5,13 @@
 package com.microproject.ui.view.spreadsheet.renderer;
 
 import com.microproject.ui.util.CalendarDisplayPreference;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.undo.DataFactoryUndoController;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
@@ -21,18 +27,37 @@ class DateRendererSecondaryGeometryTest {
 	void leapMonthDatePaintsTwoLinesWhenEnabledAndHasNoStaleSecondLineWhenTurnedOff() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var previous = CalendarDisplayPreference.current();
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("calendar renderer", undo), undo);
+			project.initialize(false, false);
+			project.createScriptedTask().setName("Date renderer fixture");
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "calendar-date-renderer", null);
+			var sheet = new SpreadSheet();
 			try {
-				var sheet = new SpreadSheet() {
-					@Override public boolean supportsStackedCalendarDates() { return true; }
-				};
-				sheet.setModel(new javax.swing.table.DefaultTableModel(new Object[][]{{null}}, new Object[]{"Date"}));
+				sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+				SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+					"Spreadsheet.Task.entry", true);
+				sheet.bindCellWrap(project, null);
+				var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+				int column = -1;
+				for (int index = 0; index < sheet.getColumnCount(); index++) {
+					if ("Field.start".equals(model.getFieldInViewColumn(index).getId())) {
+						column = index;
+						break;
+					}
+				}
+				assertTrue(column >= 0, "fixture has a production Start column");
+				assertTrue(sheet.supportsStackedCalendarDates());
+
 				var date = Date.from(Instant.parse("2025-07-25T12:00:00Z"));
 				var renderer = new DateRenderer();
 				CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
-				int single = renderer.getTableCellRendererComponent(sheet, date, false, false, 0, 0).getPreferredSize().height;
+				int single = renderer.getTableCellRendererComponent(sheet, date, false, false, 0, column).getPreferredSize().height;
 				assertFalse(renderer.hasSecondaryLine());
 				CalendarDisplayPreference.select(CalendarDisplayPreference.CHINESE_LUNISOLAR);
-				JLabel label = (JLabel) renderer.getTableCellRendererComponent(sheet, date, false, false, 0, 0);
+				JLabel label = (JLabel) renderer.getTableCellRendererComponent(sheet, date, false, false, 0, column);
 				assertTrue(renderer.hasSecondaryLine());
 				assertTrue(label.getAccessibleContext().getAccessibleName().contains("2025"));
 				int height = label.getPreferredSize().height;
@@ -48,13 +73,16 @@ class DateRendererSecondaryGeometryTest {
 				assertTrue(containsInk(image, 0, height / 2), "primary line did not paint");
 				assertTrue(containsInk(image, height / 2, height), "secondary line did not paint");
 				CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
-				renderer.getTableCellRendererComponent(sheet, date, false, false, 0, 0);
+				renderer.getTableCellRendererComponent(sheet, date, false, false, 0, column);
 				assertFalse(renderer.hasSecondaryLine());
 				assertNull(renderer.getToolTipText());
 				assertEquals(single, renderer.getPreferredSize().height);
 				assertEquals(Instant.parse("2025-07-25T12:00:00Z"), date.toInstant());
 			} finally {
 				CalendarDisplayPreference.select(previous);
+				sheet.cleanUp();
+				cache.close();
+				reference.close();
 			}
 		});
 	}
