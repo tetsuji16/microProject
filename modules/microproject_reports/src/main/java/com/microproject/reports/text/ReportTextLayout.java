@@ -9,6 +9,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.text.BreakIterator;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -28,7 +29,7 @@ public final class ReportTextLayout {
 
 	public static List<String> wrap(String text, int width) {
 		if (text == null || text.isEmpty()) return List.of("");
-		if (METRICS.stringWidth(text) <= width && !HARD_BREAK.matcher(text).find()) return List.of(text);
+		if (text.length() <= 128 && METRICS.stringWidth(text) <= width && !HARD_BREAK.matcher(text).find()) return List.of(text);
 		ArrayList<String> lines = new ArrayList<>();
 		Locale locale = Locale.getDefault(Locale.Category.FORMAT);
 		BreakIterator lineBreaks = BreakIterator.getLineInstance(locale);
@@ -44,24 +45,53 @@ public final class ReportTextLayout {
 			BreakIterator characters, List<String> lines) {
 		lineBreaks.setText(text);
 		characters.setText(text);
-		for (int start = 0; start < text.length();) {
-			int first = characters.following(start);
-			int fit = start;
-			for (int end = first; end != BreakIterator.DONE; end = characters.next()) {
-				if (METRICS.stringWidth(text.substring(start, end)) > width) break;
-				fit = end;
+		BitSet legal = new BitSet(text.length() + 1);
+		for (int offset = lineBreaks.first(); offset != BreakIterator.DONE; offset = lineBreaks.next())
+			legal.set(offset);
+		// Sequentially walk grapheme boundaries once: random seeking can re-scan
+		// context, and measuring every prefix repeatedly shapes the same text.
+		BitSet graphemes = new BitSet(text.length() + 1);
+		for (int offset = characters.first(); offset != BreakIterator.DONE; offset = characters.next())
+			graphemes.set(offset);
+		legal.and(graphemes);
+		int[] boundaries = graphemes.stream().toArray();
+		for (int first = 0; first < boundaries.length - 1;) {
+			int last = width == 0 ? first : lastFitting(text, boundaries, first, width);
+			// A lone oversized cluster is handed to the existing clipped painter; never split it.
+			int end = last == first ? boundaries[first + 1] : boundaries[last];
+			if (last > first && last < boundaries.length - 1) {
+				int earlier = legal.previousSetBit(end);
+				if (earlier > boundaries[first]) end = earlier;
 			}
-			int end = fit;
-			if (fit == start) {
-				// A single cluster can be wider than the cell. Keep it intact and make progress.
-				end = first;
-			} else if (fit < text.length() && !lineBreaks.isBoundary(fit)) {
-				int opportunity = lineBreaks.preceding(fit);
-				if (opportunity > start && characters.isBoundary(opportunity)) end = opportunity;
-			}
-			lines.add(text.substring(start, end));
-			start = end;
+			lines.add(text.substring(boundaries[first], end));
+			first = end == boundaries[first + 1] ? first + 1 : end == boundaries[last] ? last
+				: java.util.Arrays.binarySearch(boundaries, first + 1, last, end);
 		}
+	}
+
+	/** Exponentially bracket the fit, then measure only the prefixes needed inside that bracket. */
+	private static int lastFitting(String text, int[] boundaries, int first, int width) {
+		int start = boundaries[first];
+		int lo = first;
+		int limit = boundaries.length - 1;
+		for (long step = 1; lo < limit; step *= 2) {
+			int hi = (int) Math.min(limit, first + step);
+			if (spanWidth(text, start, boundaries[hi]) <= width) {
+				lo = hi;
+			} else {
+				while (hi - lo > 1) {
+					int mid = lo + (hi - lo) / 2;
+					if (spanWidth(text, start, boundaries[mid]) <= width) lo = mid;
+					else hi = mid;
+				}
+				break;
+			}
+		}
+		return lo;
+	}
+
+	private static int spanWidth(String text, int start, int end) {
+		return end == start + 1 && text.charAt(start) < 128 ? METRICS.charWidth(text.charAt(start)) : METRICS.stringWidth(text.substring(start, end));
 	}
 
 	public static int lineCount(String text, int width) { return wrap(text, width).size(); }

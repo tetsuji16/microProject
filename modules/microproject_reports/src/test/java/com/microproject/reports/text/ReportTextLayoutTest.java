@@ -40,6 +40,18 @@ class ReportTextLayoutTest {
 		assertEquals(4, ReportTextLayout.lineCount("one\r\n\r\n二\n", 1000));
 	}
 
+	@Test
+	void mixedDirectionLongTextKeepsEveryCodeUnitAtTinyWidths() {
+		String text = "abc العربية עברית 日本語、👩‍💻e\u0301".repeat(120);
+		for (int width : new int[] { 0, 1, 20, 350 }) {
+			var lines = ReportTextLayout.wrap(text, width);
+			assertEquals(text, String.join("", lines));
+			for (String line : lines) {
+				assertFalse(line.startsWith("\u0301") || line.startsWith("\u200d") || line.endsWith("\u200d"));
+			}
+		}
+	}
+
 	private static int width(String text) {
 		var graphics = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		try { return graphics.getFontMetrics(ReportFontProvider.regular(10)).stringWidth(text); }
