@@ -13,8 +13,8 @@ view as an optional integration point.
 
 Reports draw and print pages through the Java 2D and printing API
 (`java.awt.Graphics2D`, `java.awt.Font`, `java.awt.print`); those references are
-intentional. The only Swing class left is `ReportPreview`, which is debt to move
-into `microproject_ui` (#2570). Every Swing/AWT reference is recorded in
+intentional. The Swing page preview (`ReportPreview`) lives in `microproject_ui`
+(#2570). Every Swing/AWT reference is recorded in
 [`reports-presentation-debt.txt`](reports-presentation-debt.txt), and
 `verifyArchitectureBoundaries` fails on a new one.
 
