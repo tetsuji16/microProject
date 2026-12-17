@@ -33,7 +33,12 @@ class ProjectMergeServiceLoadResultTest {
 		AtomicInteger scheduleEvents = new AtomicInteger();
 		project.addScheduleListener(event -> scheduleEvents.incrementAndGet());
 
-		new ProjectMergeService().fireTaskUpdates(project, Arrays.asList((com.microproject.node.Node) null));
+		project.runAtomicModelCommand(mark -> {
+			var batch = new com.microproject.model.task.TaskDurationBatchService(project,
+				com.microproject.model.task.ProjectTaskSnapshot.capture(project));
+			project.beginExternalTaskRefresh(batch).finish(Arrays.asList((com.microproject.node.Node) null), false);
+			return true;
+		}, Boolean.TRUE::equals, changed -> true);
 
 		assertEquals(1, scheduleEvents.get());
 	}

@@ -3172,6 +3172,35 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
 		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
 		assertEquals("First task form row", visibleTaskFormName(frame));
+		var undo = project.getUndoController();
+		for (String key : java.util.List.of("cancel", "ok")) {
+			click(robot, findInTaskForm(frame, "Field.name"));
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_X);
+			robot.keyRelease(KeyEvent.VK_X);
+			robot.keyPress(KeyEvent.VK_TAB);
+			robot.keyRelease(KeyEvent.VK_TAB);
+			robot.waitForIdle();
+			assertEquals("First task form row", first.getName());
+			assertEquals("x", visibleTaskFormName(frame));
+			assertFalse(findInTaskForm(frame, "TaskForm.button.next").isEnabled());
+			click(robot, findInTaskForm(frame, "TaskForm.button." + key));
+			if ("cancel".equals(key)) {
+				assertEquals("First task form row", first.getName());
+				assertEquals(first.getName(), visibleTaskFormName(frame));
+			} else {
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.redo());
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+			}
+		}
 		clickUntilSelected(robot, window, sheet, secondRow, 1);
 		assertEquals("Second task form row", visibleTaskFormName(frame));
 		click(robot, findShowingButtonByCommand("RibbonDetails"));
@@ -3236,6 +3265,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(table -> "TaskForm.assignments".equals(table.getName()))
 			.findFirst().orElseThrow().getValueAt(0, 0)));
 		return name.get();
+	}
+
+	private static Component findInTaskForm(DocumentFrame frame, String componentName) throws Exception {
+		AtomicReference<Component> found = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> found.set(UiComponentWalker.flatten(frame.getMainView().getBottomComponent())
+			.stream().filter(component -> componentName.equals(component.getName())).findFirst().orElseThrow()));
+		return found.get();
 	}
 
 	private static String visibleTaskFormName(DocumentFrame frame) throws Exception {
@@ -7187,7 +7223,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		long originalSuccessorFinish = successor.getEnd();
 		com.microproject.ui.view.model.cache.GraphicDependency graphicLink =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !graphicLink.getPath().getBounds2D().isEmpty(), "Gantt dependency edge did not render");
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, graphicLink), "Gantt dependency edge did not render");
 		Rectangle edgeTarget = ganttDependencyEdgeTarget(robot, gantt, graphicLink);
 		doubleClick(robot, edgeTarget);
 		GuiAcceptanceSupport.await(() -> findDependencyDialog() != null, "physical Gantt dependency edge did not open DependencyDialog");
@@ -7247,7 +7283,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			int priorType = linkedDependency.getDependencyType();
 			com.microproject.ui.view.model.cache.GraphicDependency currentGraphicDependency =
 				(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-			GuiAcceptanceSupport.await(() -> !currentGraphicDependency.getPath().getBounds2D().isEmpty(),
+			GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, currentGraphicDependency),
 				"Gantt dependency edge did not render for " + targetKind);
 			Rectangle currentEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, currentGraphicDependency);
 			doubleClick(robot, currentEdgeTarget);
@@ -7309,7 +7345,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		long workdayMillis = Math.round(project.getDurationDefaults().minutesPerDay() * 60_000.0d);
 		com.microproject.ui.view.model.cache.GraphicDependency lagGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !lagGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, lagGraphicDependency),
 			"Gantt dependency edge did not render for lag editing");
 		Rectangle lagEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, lagGraphicDependency);
 		doubleClick(robot, lagEdgeTarget);
@@ -7367,7 +7403,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		com.microproject.ui.view.model.cache.GraphicDependency fsGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !fsGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, fsGraphicDependency),
 			"Gantt dependency edge did not render for FS lead setup");
 		Rectangle fsEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, fsGraphicDependency);
 		doubleClick(robot, fsEdgeTarget);
@@ -7406,7 +7442,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				task -> new long[] { task.getStart(), task.getEnd() }));
 		com.microproject.ui.view.model.cache.GraphicDependency leadGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !leadGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, leadGraphicDependency),
 			"Gantt dependency edge did not render for negative lag editing");
 		Rectangle leadEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, leadGraphicDependency);
 		doubleClick(robot, leadEdgeTarget);
@@ -10498,6 +10534,23 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private record DependencyEdgeTarget(Rectangle screenBounds, Point localPoint) { }
 
+	private static boolean hasPaintedGanttLink(Gantt gantt,
+			com.microproject.ui.view.model.cache.GraphicDependency dependency) {
+		boolean[] result = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> result[0] = !paintedGanttLink(gantt, dependency).getBounds2D().isEmpty());
+		} catch (Exception e) {
+			throw new AssertionError("Could not inspect the painted link on the EDT", e);
+		}
+		return result[0];
+	}
+
+	private static java.awt.geom.GeneralPath paintedGanttLink(Gantt gantt,
+			com.microproject.ui.view.model.cache.GraphicDependency dependency) {
+		return ((com.microproject.ui.view.gantt.GanttUI) gantt.getUI())
+			.getGanttRenderer().copyPaintedLinkPath(dependency);
+	}
+
 	private static Rectangle ganttDependencyEdgeTarget(Robot robot, Gantt gantt,
 			com.microproject.ui.view.model.cache.GraphicDependency dependency) throws Exception {
 		Task predecessor = (Task) dependency.getDependency().getPredecessor();
@@ -10512,7 +10565,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			new java.util.concurrent.atomic.AtomicReference<>();
 		java.util.concurrent.atomic.AtomicReference<String> diagnostic = new java.util.concurrent.atomic.AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
-			java.awt.geom.PathIterator iterator = dependency.getPath().getPathIterator(null, 0.5d);
+			var path = paintedGanttLink(gantt, dependency);
+			java.awt.geom.PathIterator iterator = path.getPathIterator(null, 0.5d);
 			double[] coordinates = new double[6];
 			double startX = 0d, startY = 0d;
 			int order = 0;
@@ -10537,7 +10591,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			Rectangle screenBounds = graphicsConfiguration == null
 				? new Rectangle(Toolkit.getDefaultToolkit().getScreenSize()) : graphicsConfiguration.getBounds();
 			Point location = gantt.getLocationOnScreen();
-			java.awt.geom.Rectangle2D pathBounds = dependency.getPath().getBounds2D();
+			java.awt.geom.Rectangle2D pathBounds = path.getBounds2D();
 			diagnostic.set("dependency=" + predecessor.getUniqueId() + "->" + successor.getUniqueId()
 				+ " dates=" + predecessor.getStart() + ".." + predecessor.getEnd() + "/"
 				+ successor.getStart() + ".." + successor.getEnd()

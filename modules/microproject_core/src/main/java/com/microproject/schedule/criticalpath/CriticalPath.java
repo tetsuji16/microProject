@@ -514,6 +514,15 @@ public class CriticalPath implements SchedulingAlgorithm {
 		}
 	}
 
+	@Override
+	public synchronized boolean tryReconcileExternalRefresh(Runnable reconciliation) {
+		// Legacy begin/end also use this monitor. Separate suspend checks and
+		// calculation would let a newly opened batch defer pre-commit scheduling.
+		if (suspendUpdates) return false;
+		reconciliation.run();
+		return true;
+	}
+
 	public synchronized void calculate(boolean update) {
 		calculate(update,null);
 	}

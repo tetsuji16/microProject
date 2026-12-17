@@ -1540,6 +1540,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		createWindow("microProject — File/Open cancellation acceptance (#398)");
+		// Application initialization may install its default chooser provider.
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
 		AtomicBoolean chooserCallStarted = new AtomicBoolean();
 		AtomicBoolean chooserCallReturned = new AtomicBoolean();
@@ -1556,7 +1558,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			}
 		});
 
-		createWindow("microProject — File/Open cancellation acceptance (#398)");
 		saveWindowTrace = new WindowTrace();
 		saveWindowTrace.open();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
