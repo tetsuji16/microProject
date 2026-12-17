@@ -78,12 +78,15 @@ jobs:
             throw 'Unexpected original close source.'
           }
           $qaPath = 'qa-harness/.github/scripts/qa2141-diagnostics/LocalProjectClose.java'
-          if ((Get-FileHash -LiteralPath $qaPath -Algorithm SHA256).Hash -ine '2fcb3c9cf44a0a548ae9836a2ec7a5688144408deaf712bc1e494f441d2d608f') {
+          # Git checkout may convert the instrumented source to CRLF; verify the Git blob and canonical LF text.
+          $java = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $qaPath).Path).Replace("`r`n","`n")
+          $normalizedSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($java)))
+          if ((git -C qa-harness rev-parse 'HEAD:.github/scripts/qa2141-diagnostics/LocalProjectClose.java') -cne '36c5b4309ff652e5fef3599440eb1274bf621ec0' -or
+              $normalizedSha -ine '2fcb3c9cf44a0a548ae9836a2ec7a5688144408deaf712bc1e494f441d2d608f') {
             throw 'Unexpected diagnostic source.'
           }
           $markerDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('qa2141-close-' + [guid]::NewGuid().ToString('N')))).FullName.Replace('\','/')
           if ($markerDir -notmatch '^[A-Za-z]:/[A-Za-z0-9_./ -]+$') { throw 'Unexpected diagnostic path.' }
-          $java = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $qaPath).Path)
           $marker = '__QA2141_MARKER_ROOT__'
           if (@([regex]::Matches($java,$marker)).Count -ne 1) { throw 'Missing unique source marker.' }
           [IO.File]::WriteAllText((Resolve-Path -LiteralPath $sourcePath).Path,$java.Replace($marker,$markerDir))
