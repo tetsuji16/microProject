@@ -1,7 +1,7 @@
 name: QA 2337 exact distribution legacy journey
 on:
   push:
-    branches: [qa/windows-candidate-2337-v1364]
+    branches: [qa/windows-candidate-2337-v1364-retry]
 permissions:
   contents: read
   actions: read
@@ -51,6 +51,57 @@ jobs:
           [IO.File]::WriteAllText($script, $source.Replace($anchor, '  if ($false) {' + "`n" + '    # Compatibility is deferred for this release, not passed. Do not even'))
           git diff --check
           if ($LASTEXITCODE -ne 0 -or (git diff --numstat) -notmatch '^1\s+1\s+\.github/scripts/test-windows-candidate-packages\.ps1$') { throw 'QA override changed more than the journey selector.' }
+          $journey = (Get-Item -LiteralPath '.github/scripts/invoke-installed-journey.ps1').FullName
+          $j = [IO.File]::ReadAllText($journey).Replace("`r`n", "`n")
+          $old = @'
+            $requireFilenameFocus = {
+              $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+              if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -or $actualFocus -ne $edit.Handle) {
+                throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
+              }
+            }
+          '@
+          $replacement = @'
+            $requireFilenameFocus = {
+              param([string] $Stage)
+              $limit = [DateTime]::UtcNow.AddSeconds(3)
+              $last = ''
+              do {
+                $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+                $state = [LegacyMpoNativeDialog]::InputState($picker.Handle, $edit.Handle, $ProcessId)
+                if ($state -cne $last) {
+                  Write-Host "QA #2337 $Purpose $Stage focus=$actualFocus $state"
+                  $last = $state
+                }
+                if ($actualFocus -eq $edit.Handle -and
+                    [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -and
+                    [LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { return }
+                Start-Sleep -Milliseconds 75
+              } while ([DateTime]::UtcNow -lt $limit)
+              throw ("'{0}' {1}: refusing input after waiting for the exact edit; expected={2}, actual={3}, clickSent={4}, {5}" -f $Purpose,$Stage,$edit.Handle,$actualFocus,$clicked,$last)
+            }
+          '@
+          $diag = @'
+            public static string InputState(IntPtr picker, IntPtr edit, int pid) {
+              var foreground = GetForegroundWindow();
+              return String.Format("foreground={0}; picker={1}; pickerPid={2}; editPid={3}; expectedPid={4}; isChild={5}; pickerEnabled={6}; editVisible={7}; editEnabled={8}",
+                foreground, picker, WindowPid(picker), WindowPid(edit), pid, IsChild(picker, edit),
+                IsWindowEnabled(picker), IsWindowVisible(edit), IsWindowEnabled(edit));
+            }
+          '@
+          $anchor2 = '  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {'
+          if ([regex]::Matches($j, [regex]::Escape($old)).Count -ne 1 -or [regex]::Matches($j, [regex]::Escape($anchor2)).Count -ne 1) { throw 'Unexpected pinned dialog guard.' }
+          $j = $j.Replace($old,$replacement).Replace($anchor2, $diag + "`n" + $anchor2)
+          $guard = '  & $requireFilenameFocus'
+          $guards = [regex]::Matches($j, [regex]::Escape($guard))
+          if ($guards.Count -ne 4) { throw 'Expected exactly four input gates.' }
+          $stages = @('before-clipboard','before-select-all','before-paste','before-enter')
+          for ($i = 3; $i -ge 0; $i--) {
+            $j = $j.Insert($guards[$i].Index + $guard.Length, " '$($stages[$i])'")
+          }
+          [IO.File]::WriteAllText($journey,$j)
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid QA overlay.' }
           $evidence = Join-Path $env:RUNNER_TEMP 'qa-2337-evidence'
           New-Item -ItemType Directory -Path $evidence | Out-Null
           & $script -DistributionMsiPath $msi -ExpectedMsiSha256 $msiSha -ZipPath $zip -ExpectedUiJar $referenceJar -EvidenceDirectory $evidence
