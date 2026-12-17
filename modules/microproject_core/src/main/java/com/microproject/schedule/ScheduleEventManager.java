@@ -37,6 +37,18 @@ public class ScheduleEventManager {
     private final DeferredEventBatch<ScheduleEvent> batch = new DeferredEventBatch<>(
         "No schedule-event batch is active", "Invalid schedule-event checkpoint");
 
+    private record ExternalRows(List<Long> ids) { }
+    private enum InternalPulse { RECONCILED }
+
+    /** Fold only this refresh's calculation pulses, never a generic notification from another writer. */
+    public void reconcileAfter(int checkpoint, Object scheduler, Object source, List<Long> ids) {
+        batch.rewriteAfter(checkpoint, event -> scheduler != null && event.getSource() == scheduler
+            && event.getObject() == null && ScheduleEvent.SCHEDULE.equals(event.getType())
+            ? new ScheduleEvent(source, ScheduleEvent.SCHEDULE, InternalPulse.RECONCILED) : event);
+        if (!batch.tryDefer(() -> new ScheduleEvent(source, ScheduleEvent.SCHEDULE, new ExternalRows(List.copyOf(ids)))))
+            throw new IllegalStateException("External refresh requires an active event batch");
+    }
+
     /** Defers schedule observer callbacks until a surrounding model transaction commits. */
     public void beginBatch() {
         batch.begin();
@@ -72,18 +84,32 @@ public class ScheduleEventManager {
 
     /** Publishes detached facts with the exact revision committed with their event batch. */
     public void publishBatch(PendingBatch batch, long publicationRevision) {
+        publishBatch(batch, publicationRevision, ids -> { });
+    }
+
+    public void publishBatch(PendingBatch batch, long publicationRevision,
+            java.util.function.Consumer<List<Long>> publishRows) {
         if (batch == null || !batch.publish) return;
         Throwable failure = null;
         for (EventFacts facts : batch.events) {
             try {
-                ScheduleEvent event = new ScheduleEvent(facts.source, facts.type, facts.object);
+                if (facts.object == InternalPulse.RECONCILED) continue;
+                ScheduleEvent event = new ScheduleEvent(facts.source, facts.type,
+                    facts.object instanceof ExternalRows ? null : facts.object);
                 event.setSnapshot(facts.snapshot);
                 event.setSaveSnapshot(facts.saveSnapshot);
                 event.setPublicationRevision(publicationRevision);
                 dispatch(event);
             } catch (Throwable current) {
                 if (failure == null) failure = current;
-                else failure.addSuppressed(current);
+                else if (failure != current) failure.addSuppressed(current);
+            }
+            if (facts.object instanceof ExternalRows rows) {
+                try { publishRows.accept(rows.ids); }
+                catch (Throwable current) {
+                    if (failure == null) failure = current;
+                    else if (failure != current) failure.addSuppressed(current);
+                }
             }
         }
         if (failure instanceof Error error) throw error;

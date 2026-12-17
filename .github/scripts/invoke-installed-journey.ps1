@@ -78,6 +78,24 @@ public static class LegacyMpoNativeDialog {
   public static int WindowPid(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd,out pid); return (int)pid; }
   public static IntPtr ForegroundFocus() { IntPtr foreground=GetForegroundWindow(); uint pid; uint tid=GetWindowThreadProcessId(foreground,out pid); var info=new GUITHREADINFO(); info.cbSize=Marshal.SizeOf(info); return GetGUIThreadInfo(tid,ref info)?info.focus:IntPtr.Zero; }
   public static Rectangle Bounds(IntPtr hwnd) { RECT r; return GetWindowRect(hwnd,out r)?Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom):Rectangle.Empty; }
+  [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
+  [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+  public static bool ReadyForInput(IntPtr picker, IntPtr edit, int expectedPid) {
+    return GetForegroundWindow()==picker && WindowPid(picker)==expectedPid &&
+      WindowPid(edit)==expectedPid && IsChild(picker,edit) && IsWindowEnabled(picker) &&
+      IsWindowVisible(edit) && IsWindowEnabled(edit);
+  }
+  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {
+    if (!ReadyForInput(picker,edit,expectedPid)) return false;
+    Rectangle r=Bounds(edit);
+    if (r.IsEmpty) return false;
+    var p=new POINT { X=r.Left+r.Width/2, Y=r.Top+r.Height/2 };
+    if (WindowFromPoint(p)!=edit || !SetCursorPos(p.X,p.Y) ||
+        WindowFromPoint(p)!=edit || !ReadyForInput(picker,edit,expectedPid)) return false;
+    mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+    return true;
+  }
   public static void Click(IntPtr hwnd) { Rectangle r=Bounds(hwnd); if(r.IsEmpty) throw new InvalidOperationException("Control has no screen bounds"); SetCursorPos(r.Left+r.Width/2,r.Top+r.Height/2); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
   [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
   [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
@@ -222,10 +240,29 @@ function Invoke-NativeFilePicker {
     Start-Sleep -Milliseconds 50
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
-  [LegacyMpoNativeDialog]::Click($edit.Handle)
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
+  $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+  $clicked = $false
+  do {
+    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)) {
+      throw "The owned '$Purpose' filename control is no longer ready; refusing keyboard input."
+    }
+    if ([LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { break }
+    if (-not $clicked) {
+      $clicked = [LegacyMpoNativeDialog]::TryClickPickerEdit($picker.Handle, $edit.Handle, $ProcessId)
+    }
+    Start-Sleep -Milliseconds 50
+  } while ([DateTime]::UtcNow -lt $focusDeadline)
+  $requireFilenameFocus = {
+    $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -or $actualFocus -ne $edit.Handle) {
+      throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
+    }
+  }
+  & $requireFilenameFocus
   Set-Clipboard -Value $Path
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^a')
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^v')
   $entered = $null
   $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -238,10 +275,7 @@ function Invoke-NativeFilePicker {
     $observedFieldText = if ($null -eq $entered) { '<missing>' } else { $entered.Text }
     throw "Keyboard paste did not populate the verified filename field; observed '$observedFieldText'."
   }
-  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -or
-      [LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) {
-    throw 'The native dialog lost focus before Enter; refusing to send input to another window.'
-  }
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   $pickerDeadline = [DateTime]::UtcNow.AddSeconds(15)
   while ([DateTime]::UtcNow -lt $pickerDeadline) {

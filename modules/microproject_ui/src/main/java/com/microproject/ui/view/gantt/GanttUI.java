@@ -27,6 +27,7 @@ import java.awt.Point;
 
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.GraphZone;
+import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.task.Task;
@@ -56,6 +57,19 @@ public class GanttUI extends GraphUI{
 
 
 
+
+
+	@Override
+	public GraphZone getLinkAt(double x, double y) {
+		var renderer = getGanttRenderer();
+		if (!renderer.prepareLinkHitTest()) return null;
+		return super.getLinkAt(x, y);
+	}
+
+	@Override
+	protected java.awt.Shape linkHitPath(GraphicDependency dependency) {
+		return getGanttRenderer().paintedLinkPath(dependency);
+	}
 
 
     public double getBarY(int row){

@@ -200,6 +200,19 @@ public final class TaskSchedule implements Cloneable {
 		dependencyDate = Dependency.NEEDS_CALCULATION;
 		childBound = 0L;
 	}
+	/** Restore the calculation caches as well as the displayed dates on transaction abort. */
+	public final void restoreCalculatedState(TaskSchedule saved) {
+		if (saved.task != task || saved.type != type) throw new IllegalArgumentException("Wrong schedule");
+		percentComplete = saved.percentComplete;
+		rawDuration = saved.rawDuration;
+		start = saved.start;
+		finish = saved.finish;
+		forward = saved.forward;
+		dependencyDate = saved.dependencyDate;
+		remainingDependencyDate = saved.remainingDependencyDate;
+		childBound = saved.childBound;
+	}
+
 	public void copyDatesAfterClone(TaskSchedule from) {
 		start = from.start;
 		finish = from.finish;
