@@ -3172,6 +3172,35 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
 		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
 		assertEquals("First task form row", visibleTaskFormName(frame));
+		var undo = project.getUndoController();
+		for (String key : java.util.List.of("cancel", "ok")) {
+			click(robot, findInTaskForm(frame, "Field.name"));
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_X);
+			robot.keyRelease(KeyEvent.VK_X);
+			robot.keyPress(KeyEvent.VK_TAB);
+			robot.keyRelease(KeyEvent.VK_TAB);
+			robot.waitForIdle();
+			assertEquals("First task form row", first.getName());
+			assertEquals("x", visibleTaskFormName(frame));
+			assertFalse(findInTaskForm(frame, "TaskForm.button.next").isEnabled());
+			click(robot, findInTaskForm(frame, "TaskForm.button." + key));
+			if ("cancel".equals(key)) {
+				assertEquals("First task form row", first.getName());
+				assertEquals(first.getName(), visibleTaskFormName(frame));
+			} else {
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.redo());
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+			}
+		}
 		clickUntilSelected(robot, window, sheet, secondRow, 1);
 		assertEquals("Second task form row", visibleTaskFormName(frame));
 		click(robot, findShowingButtonByCommand("RibbonDetails"));
@@ -3236,6 +3265,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(table -> "TaskForm.assignments".equals(table.getName()))
 			.findFirst().orElseThrow().getValueAt(0, 0)));
 		return name.get();
+	}
+
+	private static Component findInTaskForm(DocumentFrame frame, String componentName) throws Exception {
+		AtomicReference<Component> found = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> found.set(UiComponentWalker.flatten(frame.getMainView().getBottomComponent())
+			.stream().filter(component -> componentName.equals(component.getName())).findFirst().orElseThrow()));
+		return found.get();
 	}
 
 	private static String visibleTaskFormName(DocumentFrame frame) throws Exception {
