@@ -1,4 +1,4 @@
-name: QA Windows network navigation and placement
+name: QA Windows prospective paste dependency rules
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,24 +6,19 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-network-placement
+  group: qa-windows-prospective-paste
   cancel-in-progress: false
 jobs:
   focused:
     if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/windows-summary-and-timeline-953f0242'
     runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: network-placement
-            revision: '977db24e54ee4756431e6801e9050f4b0967e13d'
-            scale: '1.0'
+    timeout-minutes: 25
+    env:
+      JAVA_TOOL_OPTIONS: -Duser.language=ja -Duser.country=JP -Duser.timezone=Asia/Tokyo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ matrix.revision }}
+          ref: 'fa4d6e3046d222ade6e21662ab3100c6ac7bf8d6'
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -32,31 +27,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Exact Windows GUI journeys
+      - name: Actual clipboard paths and deterministic planning assertions
         shell: pwsh
-        env:
-          EXPECTED_HEAD: ${{ matrix.revision }}
-          NAME: ${{ matrix.name }}
-          SCALE: ${{ matrix.scale }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          $filters = @('com.microproject.ui.frame.NetworkAlignGuiAcceptanceTest','com.microproject.ui.frame.PertInteractionGuiAcceptanceTest')
-          $count = 0
-          foreach ($filter in @($filters)) {
-            $count++
-            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $filter -Locale ja -Scale $env:SCALE
-            $result = $LASTEXITCODE
-            $dir = "qa-gui-evidence/$count"
-            New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            foreach ($file in @('modules/microproject_ui/build/test-results/guiTest','modules/microproject_ui/build/reports/guiTest-artifacts')) {
-              if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $dir -Recurse }
-            }
-            if ($result -ne 0) { throw "Focused coverage for $filter failed: $result" }
-          }
+          if ((git rev-parse HEAD).Trim() -ne 'fa4d6e3046d222ade6e21662ab3100c6ac7bf8d6') { throw 'Unexpected checkout' }
+          .\gradlew.bat --no-daemon :microproject_core:test --tests 'com.microproject.model.dependency.DependencyGraphTest' :microproject_ui:test --tests 'com.microproject.ui.view.spreadsheet.PasteIntoViewTargetsResolvedTasksTest' '-PtestTimeZone=Asia/Tokyo'
+          if ($LASTEXITCODE -ne 0) { throw "Focused prospective paste verification failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-${{ matrix.name }}
-          path: qa-gui-evidence/
+          name: windows-prospective-paste-ja-jst
+          path: |
+            modules/microproject_core/build/test-results/test/
+            modules/microproject_ui/build/test-results/test/
           retention-days: 7
