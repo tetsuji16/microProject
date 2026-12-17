@@ -1,0 +1,192 @@
+name: QA 2713 nonpublishing Windows backward-plan journey
+on:
+  push:
+    branches: [qa/installed-2713-backward-acceptance]
+permissions:
+  contents: read
+jobs:
+  backward-journey:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/installed-2713-backward-acceptance'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      CANDIDATE_SHA: ade51846661b1097d83960c7a8802c3cd62ea2e8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ade51846661b1097d83960c7a8802c3cd62ea2e8
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qa-backward-harness
+          sparse-checkout: .github/scripts/qa-backward-2713
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Build and freeze the nonpublishing Windows candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -cne $env:CANDIDATE_SHA) { throw 'Wrong product checkout.' }
+          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
+          if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
+          $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw 'Expected one installer.' }
+          $zip = (Get-Item -LiteralPath "docs/downloads/microProject-$version-app-image.zip").FullName
+          $stage = Join-Path $env:RUNNER_TEMP '2713-candidate'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $stageMsi = Join-Path $stage 'microProject-candidate.msi'
+          $stageZip = Join-Path $stage 'microProject-candidate.zip'
+          Copy-Item -LiteralPath $msi[0].FullName -Destination $stageMsi
+          Copy-Item -LiteralPath $zip -Destination $stageZip
+          $manifest = @{
+            sourceSha = $head
+            version = $version
+            msi = (Get-FileHash -LiteralPath $stageMsi -Algorithm SHA256).Hash
+            zip = (Get-FileHash -LiteralPath $stageZip -Algorithm SHA256).Hash
+          }
+          $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'manifest.json') -Encoding utf8
+      - name: Install the pinned candidate and test the persisted edited finish
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP '2713-candidate'
+          $manifestFile = Join-Path $stage 'manifest.json'
+          $manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json
+          if ($manifest.sourceSha -cne $env:CANDIDATE_SHA) { throw 'Wrong staged checkout.' }
+          $msi = Join-Path $stage 'microProject-candidate.msi'
+          $zip = Join-Path $stage 'microProject-candidate.zip'
+          $msiSha = $manifest.msi
+          $zipSha = $manifest.zip
+          if ($msiSha -cnotmatch '^[0-9A-F]{64}$' -or $zipSha -cnotmatch '^[0-9A-F]{64}$' -or
+              (Get-FileHash -LiteralPath $msi).Hash -cne $msiSha -or (Get-FileHash -LiteralPath $zip).Hash -cne $zipSha) {
+            throw 'Staged installer or ZIP identity changed.'
+          }
+          $referenceJar = Join-Path $env:RUNNER_TEMP 'verified-portable-microproject_ui.jar'
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entries = @($archive.Entries | Where-Object { $_.Name -ceq 'microproject_ui.jar' })
+            if ($entries.Count -ne 1) { throw 'Expected one UI JAR in the hash-pinned portable image.' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $referenceJar)
+          } finally { $archive.Dispose() }
+          $qa = (Get-Item -LiteralPath 'qa-backward-harness/.github/scripts/qa-backward-2713').FullName
+          $lib = Join-Path $env:RUNNER_TEMP 'exact-portable-application'
+          Expand-Archive -LiteralPath $zip -DestinationPath $lib
+          $packagedUi = @(Get-ChildItem -LiteralPath $lib -Recurse -File -Filter 'microproject_ui.jar')
+          if ($packagedUi.Count -ne 1 -or (Get-FileHash -LiteralPath $packagedUi[0].FullName).Hash -cne (Get-FileHash -LiteralPath $referenceJar).Hash) {
+            throw 'Cannot identify a unique application classpath from the digest-pinned candidate ZIP.'
+          }
+          $fixtureWork = Join-Path $env:RUNNER_TEMP 'backward-fixture-work'
+          New-Item -ItemType Directory -Path $fixtureWork | Out-Null
+          $fixture = Join-Path $fixtureWork 'generated-backward.mpo'
+          $applicationClasses = Join-Path $packagedUi[0].Directory.FullName '*'
+          # The generator uses packaged classes but cannot mutate them; its source and expected dates are separate.
+          & javac --release 25 -encoding UTF-8 -cp $applicationClasses -d $fixtureWork (Join-Path $qa 'BackwardAnchorFixture.java')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot compile the backward acceptance fixture.' }
+          & java '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' '-Duser.timezone=Asia/Tokyo' '-Duser.language=en' '-Duser.country=US' "-Djava.util.prefs.userRoot=$fixtureWork" '-cp' "$fixtureWork;$applicationClasses" 'BackwardAnchorFixture' $fixture
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'Could not create the isolated fixture.' }
+          $env:MP2337_BACKWARD_FIXTURE = $fixture
+
+          # Overlay only the three QA-harness paths onto the exact source checkout, never the app or installer.
+          $allowed = @('.github/scripts/invoke-installed-journey.ps1', '.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java', '.github/scripts/test-windows-candidate-packages.ps1')
+          $patch = Join-Path $qa 'installed-harness-2713.patch'
+          $normalizedPatch = Join-Path $env:RUNNER_TEMP 'installed-harness-lf.patch'
+          [IO.File]::WriteAllText($normalizedPatch, [IO.File]::ReadAllText($patch).Replace("`r`n","`n"))
+          # The repository's checkout uses CRLF on Windows, while the tracked patch is defined against Git's LF blobs.
+          foreach ($target in $allowed) {
+            $file = (Get-Item -LiteralPath $target).FullName
+            [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace("`r`n","`n"))
+          }
+          git apply --check $normalizedPatch
+          if ($LASTEXITCODE -ne 0) { throw 'The isolated backward harness does not match the exact source.' }
+          git apply $normalizedPatch
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot overlay the backward harness.' }
+          if (@(git diff --name-only | Where-Object { $_ -cnotin $allowed }).Count -ne 0 -or @(git diff --name-only).Count -ne 3) {
+            throw 'The isolated backward harness touched an unexpected file set.'
+          }
+          $script = (Get-Item -LiteralPath '.github/scripts/test-windows-candidate-packages.ps1').FullName
+          $journey = (Get-Item -LiteralPath '.github/scripts/invoke-installed-journey.ps1').FullName
+          $j = [IO.File]::ReadAllText($journey).Replace("`r`n", "`n")
+          $old = @'
+            $requireFilenameFocus = {
+              $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+              if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -or $actualFocus -ne $edit.Handle) {
+                throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
+              }
+            }
+          '@
+          $replacement = @'
+            $requireFilenameFocus = {
+              param([string] $Stage)
+              $limit = [DateTime]::UtcNow.AddSeconds(3)
+              $last = ''
+              do {
+                $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+                $state = [LegacyMpoNativeDialog]::InputState($picker.Handle, $edit.Handle, $ProcessId)
+                if ($state -cne $last) {
+                  Write-Host "QA #2337 $Purpose $Stage focus=$actualFocus $state"
+                  $last = $state
+                }
+                if ($actualFocus -eq $edit.Handle -and
+                    [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -and
+                    [LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { return }
+                Start-Sleep -Milliseconds 75
+              } while ([DateTime]::UtcNow -lt $limit)
+              throw ("'{0}' {1}: refusing input after waiting for the exact edit; expected={2}, actual={3}, clickSent={4}, {5}" -f $Purpose,$Stage,$edit.Handle,$actualFocus,$clicked,$last)
+            }
+          '@
+          $diag = @'
+            public static string InputState(IntPtr picker, IntPtr edit, int pid) {
+              var foreground = GetForegroundWindow();
+              return String.Format("foreground={0}; picker={1}; pickerPid={2}; editPid={3}; expectedPid={4}; isChild={5}; pickerEnabled={6}; editVisible={7}; editEnabled={8}",
+                foreground, picker, WindowPid(picker), WindowPid(edit), pid, IsChild(picker, edit),
+                IsWindowEnabled(picker), IsWindowVisible(edit), IsWindowEnabled(edit));
+            }
+          '@
+          $old = $old.Replace("`r`n","`n")
+          $replacement = $replacement.Replace("`r`n","`n")
+          $diag = $diag.Replace("`r`n","`n")
+          $anchor2 = '  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {'
+          if ([regex]::Matches($j, [regex]::Escape($old)).Count -ne 1 -or [regex]::Matches($j, [regex]::Escape($anchor2)).Count -ne 1) { throw 'Unexpected pinned dialog guard.' }
+          $j = $j.Replace($old,$replacement).Replace($anchor2, $diag + "`n" + $anchor2)
+          $guard = '  & $requireFilenameFocus'
+          $guards = [regex]::Matches($j, [regex]::Escape($guard))
+          if ($guards.Count -ne 4) { throw 'Expected exactly four input gates.' }
+          $stages = @('before-clipboard','before-select-all','before-paste','before-enter')
+          for ($i = 3; $i -ge 0; $i--) {
+            $j = $j.Insert($guards[$i].Index + $guard.Length, " '$($stages[$i])'")
+          }
+          [IO.File]::WriteAllText($journey,$j)
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid QA overlay.' }
+          $evidence = Join-Path $env:RUNNER_TEMP 'qa-2713-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          Copy-Item -LiteralPath $manifestFile -Destination $evidence
+          & $script -DistributionMsiPath $msi -ExpectedMsiSha256 $msiSha -ZipPath $zip -ExpectedUiJar $referenceJar -EvidenceDirectory $evidence
+          $summary = Get-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Raw | ConvertFrom-Json
+          if ($summary.PSObject.Properties.Name -cnotcontains 'backward' -or $summary.PSObject.Properties.Name.Count -ne 1) {
+            throw 'Exactly the backward journey must complete; prior successful cases are not repeated.'
+          }
+          if ((Get-FileHash -LiteralPath $msi).Hash -cne $msiSha -or (Get-FileHash -LiteralPath $zip).Hash -cne $zipSha) { throw 'Staged packages changed after verification.' }
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2713-backward-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa-2713-evidence/
+          if-no-files-found: warn
+
