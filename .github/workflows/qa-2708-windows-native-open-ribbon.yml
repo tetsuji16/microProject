@@ -1,0 +1,49 @@
+name: QA 2708 native Windows Open and ribbon height
+on:
+  push:
+    branches: [qa/2708-windows-native-open-ribbon-height-v2]
+permissions:
+  contents: read
+jobs:
+  native-open-ribbon:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Test native File Open and New on the exact candidate plus QA fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD^) -cne 'd85ed307d49c7944add7b4cb9f18ee5f4156931e') { throw 'Unexpected base under QA overlay.' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          $expected = @('.github/workflows/qa-2708-windows-native-open-ribbon.yml', 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/MultipleLocalProjectOpenGuiAcceptanceTest.java')
+          if ($changed.Count -ne 2 -or @(Compare-Object ($expected | Sort-Object) ($changed | Sort-Object)).Count -ne 0) { throw 'QA overlay changed production paths.' }
+          tzutil /s 'Tokyo Standard Time'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not set disposable runner to JST.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $filter = 'com.microproject.ui.frame.MultipleLocalProjectOpenGuiAcceptanceTest.nativeSavedMpoFirstResourceTabKeepsTheRibbonAndWorkAreaHeight'
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter $filter -Locale en -Scale '1.25'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $xmlPath = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.MultipleLocalProjectOpenGuiAcceptanceTest.xml'
+          [xml] $result = Get-Content -Raw -LiteralPath $xmlPath
+          $suite = $result.testsuite
+          if ($suite.tests -ne '1' -or $suite.skipped -ne '0' -or $suite.failures -ne '0' -or $suite.errors -ne '0' -or $suite.testcase.name -notmatch '^nativeSavedMpoFirstResourceTabKeepsTheRibbonAndWorkAreaHeight') { throw 'Focused native acceptance did not run once and pass.' }
+          $suite.'system-out' | Select-String 'RIBBON-2708'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-native-open-ribbon-2708-${{ github.run_id }}
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+          if-no-files-found: warn
