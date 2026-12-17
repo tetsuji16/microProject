@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: task-table-paste-2682
-            revision: '466733e2ef61e4ad9e67123739ddcf9920a2d776'
+            revision: 'd2941cd1e414cdd34d992d47c1e129ccc903e86f'
             scale: '1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
