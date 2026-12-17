@@ -3,6 +3,7 @@ dependencies {
     // Core sources use these libraries directly; do not rely on contrib's
     // implementation classpath to leak them transitively.
     implementation(libs.bundles.commons.runtime)
+    implementation(libs.commons.csv)
         implementation(libs.commons.text)
         implementation(libs.commons.collections4)
         implementation(libs.bundles.jackson3)

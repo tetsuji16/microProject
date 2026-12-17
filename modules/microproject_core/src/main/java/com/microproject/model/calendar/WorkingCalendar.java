@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -212,6 +213,40 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable 
 		path.remove(source);
 	}
 
+
+	// Only the live paste operation proves ownership. Do not infer it from a name,
+	// an archive ID, or a calendar's absence from the global registry.
+	private transient java.lang.ref.WeakReference<com.microproject.model.task.Project> taskDocument;
+
+	public boolean isTaskCopyFor(com.microproject.model.task.Project document) {
+		return document != null && taskDocument != null && taskDocument.get() == document;
+	}
+
+	/** Copies transferable task calendars, including private bases, without global registration. */
+	public static Map<WorkingCalendar, WorkingCalendar> copyTaskCalendarDefinitions(
+		Iterable<WorkingCalendar> sources, com.microproject.model.task.Project destination) {
+		Map<WorkingCalendar, WorkingCalendar> copies = new IdentityHashMap<>();
+		Set<WorkingCalendar> path = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (WorkingCalendar source : sources) copyTaskCalendar(source, copies, path);
+		var owner = new java.lang.ref.WeakReference<>(java.util.Objects.requireNonNull(destination));
+		for (WorkingCalendar copy : copies.values()) copy.taskDocument = owner;
+		return copies;
+	}
+
+	private static WorkingCalendar copyTaskCalendar(WorkingCalendar source,
+		Map<WorkingCalendar, WorkingCalendar> copies, Set<WorkingCalendar> path) {
+		if (copies.containsKey(source)) return copies.get(source);
+		if (!path.add(source) || source == INVALID_INTERSECTION_CALENDAR)
+			throw new IllegalArgumentException("Unsupported task calendar inheritance");
+		WorkingCalendar copy = source.makeScratchCopy();
+		if (source.baseCalendar instanceof WorkingCalendar base)
+			copy.baseCalendar = copyTaskCalendar(base, copies, path);
+		else if (source.baseCalendar != null)
+			throw new IllegalArgumentException("Unsupported task base calendar");
+		copies.put(source, copy);
+		path.remove(source);
+		return copy;
+	}
 
 	public WorkingCalendar makeScratchCopy() {
 		WorkingCalendar newOne = null;

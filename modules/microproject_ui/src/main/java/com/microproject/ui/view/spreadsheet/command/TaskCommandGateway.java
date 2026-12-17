@@ -887,6 +887,9 @@ public final class TaskCommandGateway {
 
 	private static TaskCommandResult applyTaskField(SpreadSheetModel model, Node node, Field field,
 			Object value, Object source, MutationProgress progress) throws FieldParseException {
+		// A document can become read-only after the editor or multi-cell target was resolved.
+		if (model.getCache().getModel().getDataFactory() instanceof Project project && project.isReadOnly())
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
 		validateResourceNames(node, field, value);
 		progress.markApplied();
 		model.getCache().getModel().setFieldValue(field, node, source, value, model.getFieldContext(), NodeModel.NORMAL);

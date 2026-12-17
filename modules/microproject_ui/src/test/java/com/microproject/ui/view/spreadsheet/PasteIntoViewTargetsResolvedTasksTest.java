@@ -65,6 +65,7 @@ class PasteIntoViewTargetsResolvedTasksTest {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("paste-targets-" + view, undo), undo);
 		project.initialize(false, false);
+		project.setLocal(true);
 		NormalTask a = createTask(project, "A");
 		NormalTask b = createTask(project, "B");
 		NormalTask c = createTask(project, "C");
@@ -157,5 +158,238 @@ class PasteIntoViewTargetsResolvedTasksTest {
 		run(() -> fixture.project().getUndoController().undo());
 		assertEquals(before, fixture.names(), "one Undo restores every pasted name");
 		assertFalse(fixture.project().getUndoController().canUndo(), "the paste is one Undo unit");
+	}
+
+	private static int column(SpreadSheet sheet, String id) {
+		var model = (SpreadSheetModel) sheet.getModel();
+		for (int c = 0; c < sheet.getColumnCount(); c++)
+			if (id.equals(model.getFieldInViewColumn(c).getId())) return c;
+		throw new IllegalArgumentException(id);
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+	void failedFinalCalculationRestoresClipboardGraphAndUndo(boolean after, boolean multi) throws Exception {
+		run(() -> {
+			var f = createFixture(NONE);
+			var project = f.project();
+			var fail = new java.util.concurrent.atomic.AtomicBoolean();
+			project.setInitialized(false);
+			var cp = new com.microproject.schedule.criticalpath.CriticalPath(project) {
+				@Override public synchronized void multipleTransaction(com.microproject.transaction.MultipleTransaction event) {
+					if (!after && event.isFinalEnd() && fail.getAndSet(false))
+						throw new IllegalStateException("Final calculation refused");
+					super.multipleTransaction(event);
+					// Also fail after the real calculation has moved the successor and project end.
+					if (event.isFinalEnd() && fail.getAndSet(false))
+						throw new IllegalStateException("Failed final calculation");
+				}
+			};
+			cp.initialize(project);
+			project.setInitialized(true);
+			var a = f.a(); var b = f.b();
+			a.setDuration(28_800_000L); b.setDuration(28_800_000L);
+			if (multi) {
+				try { a.setPredecessors(Long.toString(b.getId())); }
+				catch (com.microproject.field.FieldParseException failure) { throw new AssertionError(failure); }
+			}
+			project.recalculate();
+			var sheet = f.sheet();
+			int name = column(sheet, "Field.name"), link = column(sheet, "Field.predecessors");
+			sheet.setRowSelectionInterval(multi ? 0 : 1, 1);
+			sheet.setColumnSelectionInterval(name, name);
+			sheet.addColumnSelectionInterval(link, link);
+			var undo = project.getUndoController();
+			undo.clear();
+			var events = new java.util.concurrent.atomic.AtomicInteger();
+			project.addObjectListener(event -> events.incrementAndGet());
+			project.addScheduleListener(event -> events.incrementAndGet());
+			undo.getEditSupport().addEditListener(edit -> events.incrementAndGet());
+			java.util.function.Supplier<List<?>> snapshot = () -> List.of(
+				project.getMutationState().revision(), project.isDirty(), project.getStart(), project.getEnd(),
+				cp.getCalculationStateCount(), cp.getEarliestStart(), cp.getLatestFinish(),
+				f.all().stream().map(t -> List.of(t.getName(), t.getStart(), t.getEnd(), t.isDirty(),
+					t.getEarlySchedule().getStart(), t.getLateSchedule().getFinish(), t.getCalculationStateCount(),
+					List.copyOf(t.getPredecessorList()), List.copyOf(t.getSuccessorList()))).toList(),
+				events.get(), undo.canUndo(), undo.canRedo());
+			var before = snapshot.get();
+			String clip = (multi ? "Reversed\t\n" : "") + "Renamed\t" + a.getId();
+			fail.set(true);
+			assertFalse(NodeListTransferable.pasteString(clip, sheet));
+			assertFalse(fail.get());
+			assertEquals(before, snapshot.get());
+			assertTrue(NodeListTransferable.pasteString(clip, sheet));
+			assertTrue(b.getStart() >= a.getEnd());
+			var edge = b.getPredecessorList().getFirst();
+			var pasted = snapshot.get();
+			fail.set(true);
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, undo::undo);
+			assertEquals(pasted, snapshot.get());
+			org.junit.jupiter.api.Assertions.assertSame(edge, b.getPredecessorList().getFirst());
+			undo.undo();
+			assertEquals("B", b.getName());
+			assertTrue(b.getPredecessorList().isEmpty());
+			if (multi) {
+				assertEquals("A", a.getName());
+				assertTrue(a.getPredecessorList().findLeft(b) != null);
+				assertTrue(a.getStart() >= b.getEnd());
+			}
+			var undone = snapshot.get();
+			fail.set(true);
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, undo::redo);
+			assertEquals(undone, snapshot.get());
+			undo.redo();
+			assertEquals("Renamed", b.getName());
+			assertTrue(b.getStart() >= a.getEnd());
+		});
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"suspended", "readOnly", "malformed", "cycle", "duplicate"})
+	void refusesBeforeRenamingAndKeepsHistory(String reason) throws Exception {
+		run(() -> {
+			var f = createFixture(NONE);
+			var project = f.project();
+			var sheet = f.sheet();
+			if (reason.equals("cycle")) {
+				try { f.a().setPredecessors(String.valueOf(f.b().getId())); }
+				catch (com.microproject.field.FieldParseException failure) { throw new AssertionError(failure); }
+			}
+			if (reason.equals("duplicate")) f.c().setUniqueId(f.a().getUniqueId());
+			int transaction = reason.equals("suspended") ? project.fireMultipleTransaction(0,true) : -1;
+			try {
+				if (reason.equals("readOnly")) project.setReadOnly(true);
+				var undo = project.getUndoController();
+				undo.clear();
+				long revision = project.getMutationState().revision();
+				sheet.setRowSelectionInterval(1,1);
+				sheet.setColumnSelectionInterval(column(sheet,"Field.name"),column(sheet,"Field.name"));
+				sheet.addColumnSelectionInterval(column(sheet,"Field.predecessors"),column(sheet,"Field.predecessors"));
+				String text = reason.equals("malformed") ? "not-a-task" : String.valueOf(f.a().getId());
+				assertFalse(NodeListTransferable.pasteString("Renamed\t" + text, sheet));
+				assertEquals("B",f.b().getName());
+				assertTrue(f.b().getPredecessorList().isEmpty());
+				assertEquals(revision,project.getMutationState().revision());
+				assertFalse(undo.canUndo());
+				assertFalse(undo.canRedo());
+			} finally {
+				if (reason.equals("suspended")) project.fireMultipleTransaction(transaction,false);
+			}
+		});
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"object", "schedule", "undo"})
+	void observerFailureCannotRevertCommittedSchedule(String stage) throws Exception {
+		run(() -> {
+			var f = createFixture(NONE);
+			var project = f.project();
+			var sheet = f.sheet();
+			f.a().setDuration(28_800_000L);
+			f.b().setDuration(28_800_000L);
+			project.recalculate();
+			var undo = project.getUndoController();
+			undo.clear();
+			long revision = project.getMutationState().revision();
+			var fired = new java.util.concurrent.atomic.AtomicBoolean();
+			Runnable observer = () -> {
+				if (!fired.getAndSet(true)) {
+					assertEquals("Renamed",f.b().getName());
+					assertTrue(f.b().getStart() >= f.a().getEnd());
+					assertEquals(revision + 1,project.getMutationState().revision());
+					throw new IllegalStateException("Post-commit observer");
+				}
+			};
+			switch (stage) {
+				case "object" -> project.addObjectListener(event -> observer.run());
+				case "schedule" -> project.addScheduleListener(event -> observer.run());
+				case "undo" -> undo.getEditSupport().addEditListener(event -> observer.run());
+				default -> throw new AssertionError(stage);
+			}
+			sheet.setRowSelectionInterval(1,1);
+			sheet.setColumnSelectionInterval(column(sheet,"Field.name"),column(sheet,"Field.name"));
+			sheet.addColumnSelectionInterval(column(sheet,"Field.predecessors"),column(sheet,"Field.predecessors"));
+			assertTrue(NodeListTransferable.pasteString("Renamed\t" + f.a().getId(),sheet));
+			assertTrue(fired.get());
+			assertTrue(undo.canUndo());
+			undo.undo();
+			assertEquals("B",f.b().getName());
+			assertFalse(undo.canUndo());
+			project.setReadOnly(true);
+			undo.redo();
+			assertEquals("B",f.b().getName());
+			assertTrue(undo.canRedo());
+			project.setReadOnly(false);
+			undo.redo();
+			assertEquals("Renamed",f.b().getName());
+			assertTrue(f.b().getStart() >= f.a().getEnd());
+		});
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false,true})
+	void multirowDependencyPasteUsesFinalGraph(boolean reverse) throws Exception {
+		run(() -> {
+			var f = createFixture(NONE);
+			var sheet = f.sheet();
+			var a = f.a();
+			var b = f.b();
+			if (reverse) try { b.setPredecessors(Long.toString(a.getId())); }
+			catch (com.microproject.field.FieldParseException fail) { throw new AssertionError(fail); }
+			sheet.setRowSelectionInterval(0,1);
+			int name = column(sheet, "Field.name"), link = column(sheet, "Field.predecessors");
+			sheet.setColumnSelectionInterval(name,name);
+			sheet.addColumnSelectionInterval(link,link);
+			var undo=f.project().getUndoController();
+			undo.clear(); long revision=f.project().getMutationState().revision();
+			boolean pasted=NodeListTransferable.pasteString("First\t"+b.getId()+"\nSecond\t"+(reverse?"":a.getId()),sheet);
+			if (reverse) {
+				assertTrue(pasted);
+				assertEquals(revision + 1, f.project().getMutationState().revision());
+				assertEquals("First",a.getName());assertEquals("Second",b.getName());
+				assertTrue(a.getPredecessorList().findLeft(b)!=null);
+				assertTrue(b.getPredecessorList().isEmpty());
+				undo.undo();
+				assertEquals("A",a.getName());assertEquals("B",b.getName());
+				assertTrue(b.getPredecessorList().findLeft(a)!=null);
+				assertFalse(undo.canUndo());
+				undo.redo();
+				assertEquals("First",a.getName());
+				assertEquals("Second",b.getName());
+				assertTrue(a.getPredecessorList().findLeft(b)!=null);
+				assertTrue(b.getPredecessorList().isEmpty());
+			} else {
+				assertFalse(pasted);
+				assertEquals("A",a.getName());assertEquals("B",b.getName());
+				assertTrue(a.getPredecessorList().isEmpty());assertTrue(b.getPredecessorList().isEmpty());
+				assertEquals(revision,f.project().getMutationState().revision());
+				assertFalse(undo.canUndo());
+			}
+		});
+	}
+
+	@org.junit.jupiter.api.Test
+	void sharedPeerRetainsOriginalOrderAcrossUndo() throws Exception {
+		run(() -> {
+			var f = createFixture(NONE);
+			var sheet = f.sheet();
+			try {
+				for (var t : List.of(f.b(), f.hidden(), f.a()))
+					t.setPredecessors(Long.toString(f.c().getId()));
+			} catch (com.microproject.field.FieldParseException failure) { throw new AssertionError(failure); }
+			var before = List.copyOf(f.c().getSuccessorList());
+			var undo = f.project().getUndoController();
+			undo.clear();
+			sheet.setRowSelectionInterval(0, 1);
+			int name = column(sheet, "Field.name"), link = column(sheet, "Field.predecessors");
+			sheet.setColumnSelectionInterval(name, name);
+			sheet.addColumnSelectionInterval(link, link);
+			assertTrue(NodeListTransferable.pasteString("First\t\nSecond\t", sheet));
+			assertEquals(1, f.c().getSuccessorList().size());
+			undo.undo();
+			assertEquals(before, List.copyOf(f.c().getSuccessorList()));
+			undo.redo();
+			assertEquals(1, f.c().getSuccessorList().size());
+		});
 	}
 }

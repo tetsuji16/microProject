@@ -19,11 +19,11 @@ packages are signed by the Store, which removes that block).
     the real version into the staged copy before packing.
   - The file type associations (`.mpo`, `.mpp`, `.pod`, `.xml`) mirror
     `packaging/windows/file-associations/*.properties`.
-- `assets/` — logo images generated from
-  `packaging/windows/icons/microproject.ico` (the 256x256 PNG entry,
-  resized with Lanczos resampling; the wide logo centers that image on
-  a transparent 310x150 canvas). To regenerate, extract the largest
-  PNG entry from the .ico and resize it to each file name's pixel size.
+- `assets/` — logo images generated from the shared vector
+  `packaging/windows/icons/microproject.svg`. With Inkscape 1.4 and Pillow
+  13.0.0 installed, run `python packaging/windows/icons/export-app-icon.py`
+  from the repository root to refresh the Swing, ICO and MSIX variants.
+  Pass `--check` to verify that the checked-in bytes match the exports.
 - `build-msix.ps1` — stages the app-image together with the manifest
   and assets and packs the `.msix` with `makeappx.exe`. The package is
   left unsigned on purpose: the Store re-signs submissions.

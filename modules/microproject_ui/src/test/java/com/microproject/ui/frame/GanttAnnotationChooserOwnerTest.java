@@ -29,6 +29,38 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class GanttAnnotationChooserOwnerTest {
 	@Test
+	void repeatingLabelCommandHidesOnlyTheCurrentChoice() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Gantt label toggle")) {
+			try {
+				HeadlessDocumentFixture.onEdt(() -> {
+					var menu = fixture.manager.getMenuManager();
+					var view = fixture.frame.getGanttView();
+					var resource = menu.getActionFromId(MenuActionConstants.ACTION_LABEL_RESOURCE_NAMES);
+					var task = menu.getActionFromId(MenuActionConstants.ACTION_LABEL_TASK_NAME);
+					view.setCurrentAnnotationFieldId(Gantt.ANNOTATION_FIELD_HIDDEN);
+					resource.actionPerformed(new java.awt.event.ActionEvent(view, 0, "resource"));
+					assertChoice(view, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
+					task.actionPerformed(new java.awt.event.ActionEvent(view, 0, "task"));
+					assertChoice(view, GanttView.ANNOTATION_FIELD_TASK_NAME);
+					assertEquals(Boolean.FALSE, resource.getValue(Action.SELECTED_KEY));
+					assertEquals(Boolean.TRUE, task.getValue(Action.SELECTED_KEY));
+					task.actionPerformed(new java.awt.event.ActionEvent(view, 0, "task"));
+					assertChoice(view, Gantt.ANNOTATION_FIELD_HIDDEN);
+					assertEquals(Boolean.FALSE, task.getValue(Action.SELECTED_KEY));
+					resource.actionPerformed(new java.awt.event.ActionEvent(view, 0, "resource"));
+					assertChoice(view, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
+					resource.actionPerformed(new java.awt.event.ActionEvent(view, 0, "resource"));
+					assertChoice(view, Gantt.ANNOTATION_FIELD_HIDDEN);
+					assertEquals(Boolean.FALSE, resource.getValue(Action.SELECTED_KEY));
+					assertEquals(Project.GanttAnnotation.HIDDEN, fixture.project.getGanttAnnotationState().current());
+				});
+			} finally {
+				HeadlessDocumentFixture.onEdt(fixture.manager::cleanUpForWorkspaceRebuild);
+			}
+		}
+	}
+
+	@Test
 	void explicitChoiceEnablesSaveOnlyOnItsWritableMpoOwner() throws Exception {
 		try (var fixture = new HeadlessDocumentFixture("Gantt annotation task")) {
 			try {
