@@ -2839,6 +2839,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject - dependency paste acceptance");
+		SwingUtilities.invokeAndWait(() -> Alert.setPresenter(new SwingAlertPresenter()));
 		var undo = new DataFactoryUndoController();
 		var pool = ResourcePool.createRourcePool("dependency-paste-gui", undo);
 		pool.setLocal(true);
@@ -2893,7 +2894,22 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(sheet::isFocusOwner, "task sheet did not receive physical keyboard focus");
 			clipboard.setContents(new java.awt.datatransfer.StringSelection(
 				"First\t" + b.getId() + "\nSecond\t" + a.getId()), null);
+			assertEquals(null, visibleOptionDialog(), "No dialog should own focus before Ctrl+V");
 			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_V, false);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null,
+				"Cyclic clipboard input did not reach the real paste rejection alert");
+			Window rejection = visibleOptionDialog();
+			var dismiss = new AtomicReference<AbstractButton>();
+			SwingUtilities.invokeAndWait(() -> {
+				var pane = flatten(rejection).stream().filter(javax.swing.JOptionPane.class::isInstance)
+					.map(javax.swing.JOptionPane.class::cast).findFirst().orElseThrow();
+				assertEquals(Messages.getString("Message.invalidInput"), pane.getMessage());
+				dismiss.set(((JDialog) rejection).getRootPane().getDefaultButton());
+				assertNotNull(dismiss.get(), "Cyclic paste error has no default dismissal button");
+			});
+			click(robot, dismiss.get());
+			GuiAcceptanceSupport.await(() -> !rejection.isShowing(), "Cyclic paste error did not close");
+			activateWindowForRobot(robot);
 			SwingUtilities.invokeAndWait(() -> {
 				assertEquals(before.get(), state.get());
 				assertEquals(revision.get(), project.getMutationState().revision());
@@ -2906,12 +2922,16 @@ class RibbonExternalCommandGuiAcceptanceTest {
 				undo.clear();
 				select.run();
 			});
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "task sheet did not regain focus for valid reversal");
 			clipboard.setContents(new java.awt.datatransfer.StringSelection(
 				"First\t" + b.getId() + "\nSecond\t"), null);
 			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_V, false);
 			var reversed = new AtomicReference<List<?>>();
 			SwingUtilities.invokeAndWait(() -> {
-				assertEquals("First", a.getName());
+				assertEquals("First", a.getName(), () -> "Valid reversal result: " + manager.getLastRibbonCommandResult()
+					+ ", focus=" + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+					+ ", rows=" + java.util.Arrays.toString(sheet.getSelectedRows())
+					+ ", columns=" + java.util.Arrays.toString(sheet.getSelectedColumns()));
 				assertEquals("Second", b.getName());
 				assertNotNull(a.getPredecessorList().findLeft(b));
 				assertTrue(b.getPredecessorList().isEmpty());
