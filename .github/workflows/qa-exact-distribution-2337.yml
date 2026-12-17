@@ -1,0 +1,66 @@
+name: QA 2337 exact distribution legacy journey
+on:
+  push:
+    branches: [qa/windows-candidate-2337-v1364]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  legacy-journey:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: e697aff9bdebd14c1651753157640ec48101b1a2
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e697aff9bdebd14c1651753157640ec48101b1a2
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Download exact official staged packages and pin bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = 'tetsuji16/microProject'
+          $run = gh api "repos/$repo/actions/runs/50046844345" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -cne $env:CANDIDATE_SHA -or $run.event -cne 'workflow_dispatch' -or $run.head_branch -cne 'release/stable-0.1.0') { throw 'Not the designated release build.' }
+          gh run download 50046844345 --repo $repo --name windows-release-assets-50046844345 --dir staged
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot access the official staged assets.' }
+          $msi = (Get-Item -LiteralPath 'staged/microProject-latest.msi').FullName
+          $zip = (Get-Item -LiteralPath 'staged/microProject-latest-app-image.zip').FullName
+          $msiSha = 'BEFEE8CA3DF21BB1C60D01369887E16638213CF11CE43CE56EE4AD90D7F699DE'
+          $zipSha = '40D6C2D69111A6181856FBDA1D09AE04A530DA1F95D4069100B80EBD4B5DA607'
+          if ((Get-FileHash -LiteralPath $msi).Hash -cne $msiSha -or (Get-FileHash -LiteralPath $zip).Hash -cne $zipSha) { throw 'The official staged package hashes do not match the Windows release build log.' }
+          $referenceJar = Join-Path $env:RUNNER_TEMP 'verified-portable-microproject_ui.jar'
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entries = @($archive.Entries | Where-Object { $_.Name -ceq 'microproject_ui.jar' })
+            if ($entries.Count -ne 1) { throw 'Expected one UI JAR in the hash-pinned portable image.' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $referenceJar)
+          } finally { $archive.Dispose() }
+          # The only disposable override is which journeys to run, never package identity, install, or assertions.
+          $script = (Get-Item -LiteralPath '.github/scripts/test-windows-candidate-packages.ps1').FullName
+          $source = [IO.File]::ReadAllText($script).Replace("`r`n", "`n")
+          $anchor = '  if ($identity.mode -eq ''Distribution'') {' + "`n" + '    # Compatibility is deferred for this release, not passed. Do not even'
+          if ([regex]::Matches($source, [regex]::Escape($anchor)).Count -ne 1) { throw 'Unexpected pinned journey selector.' }
+          [IO.File]::WriteAllText($script, $source.Replace($anchor, '  if ($false) {' + "`n" + '    # Compatibility is deferred for this release, not passed. Do not even'))
+          git diff --check
+          if ($LASTEXITCODE -ne 0 -or (git diff --numstat) -notmatch '^1\s+1\s+\.github/scripts/test-windows-candidate-packages\.ps1$') { throw 'QA override changed more than the journey selector.' }
+          $evidence = Join-Path $env:RUNNER_TEMP 'qa-2337-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          & $script -DistributionMsiPath $msi -ExpectedMsiSha256 $msiSha -ZipPath $zip -ExpectedUiJar $referenceJar -EvidenceDirectory $evidence
+          $summary = Get-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Raw | ConvertFrom-Json
+          if (-not $summary.legacy -or -not $summary.new) { throw 'Both completed journeys are mandatory in this check.' }
+          if ((Get-FileHash -LiteralPath $msi).Hash -cne $msiSha -or (Get-FileHash -LiteralPath $zip).Hash -cne $zipSha) { throw 'Staged packages changed after verification.' }
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2337-exact-v1364-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa-2337-evidence/
+          if-no-files-found: warn
