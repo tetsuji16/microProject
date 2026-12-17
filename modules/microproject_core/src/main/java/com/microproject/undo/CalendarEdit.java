@@ -23,12 +23,16 @@
  *******************************************************************************/
 package com.microproject.undo;
 
+import java.lang.ref.WeakReference;
+import java.util.Map;
+
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.task.Project;
 
 /**
  * Undoable edit that commits a working calendar change.
@@ -73,7 +77,7 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	public void redo() throws CannotRedoException {
 		if (!canRedo()) throw new CannotRedoException();
 		try {
-			CalendarService.getInstance().commitCalendar(dest, newValue);
+			if (!apply(newValue)) throw new CannotRedoException();
 		} catch (CalendarService.CommittedMutationException committed) {
 			super.redo();
 			throw committed;
@@ -85,12 +89,40 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	public void undo() throws CannotUndoException {
 		if (!canUndo()) throw new CannotUndoException();
 		try {
-			CalendarService.getInstance().commitCalendar(dest, oldValue);
+			if (!apply(oldValue)) throw new CannotUndoException();
 		} catch (CalendarService.CommittedMutationException committed) {
 			super.undo();
 			throw committed;
 		}
 		super.undo();
+	}
+
+	/** Creates in-memory Undo for a calendar owned by a live task document. */
+	public static CalendarEdit forTaskCalendar(WorkingCalendar dest, WorkingCalendar newValue, Project document) {
+		return new TaskCalendarEdit(dest, newValue, java.util.Objects.requireNonNull(document));
+	}
+
+	boolean apply(WorkingCalendar value) {
+		CalendarService.getInstance().commitCalendar(dest, value);
+		return true;
+	}
+
+	private static final class TaskCalendarEdit extends CalendarEdit {
+		private static final long serialVersionUID = 1L;
+		private final transient WeakReference<Project> documentRef;
+
+		private TaskCalendarEdit(WorkingCalendar dest, WorkingCalendar newValue, Project document) {
+			super(dest, newValue);
+			documentRef = new WeakReference<>(document);
+		}
+
+		@Override
+		boolean apply(WorkingCalendar value) {
+			// No live document after deserialization: never fall back to global mutation.
+			Project document = documentRef == null ? null : documentRef.get();
+			return document != null
+				&& CalendarService.getInstance().commitTaskCalendars(document, Map.of(dest, value), null);
+		}
 	}
 
 	@Override

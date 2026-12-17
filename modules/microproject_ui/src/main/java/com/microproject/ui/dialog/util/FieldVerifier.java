@@ -166,7 +166,8 @@ public class FieldVerifier extends InputVerifier {
 				return true;
 			}
 		}
-		if (newValue != null && value != null && newValue.toString().equals(value.toString()))
+		if (!"Field.taskCalendar".equals(field.getId()) && newValue != null && value != null
+			&& newValue.toString().equals(value.toString()))
 			return true;
 		
 		if (parentFieldDialog instanceof com.microproject.ui.dialog.ResourceInformationDialog resource
@@ -197,7 +198,10 @@ public class FieldVerifier extends InputVerifier {
 					&& objectRef.getObject() instanceof Task task ? task : null;
 				int oldConstraintType = constraintTask == null ? 0 : constraintTask.getConstraintType();
 				long oldConstraintDate = constraintTask == null ? 0L : constraintTask.getConstraintDate();
-				field.setText(objectRef,newValue.toString(),context);
+				if ("Field.taskCalendar".equals(field.getId())
+					&& newValue instanceof com.microproject.model.calendar.WorkingCalendar calendar)
+					field.setValue(objectRef, source, calendar, context);
+				else field.setText(objectRef,newValue.toString(),context);
 				Object updatedValue = field.getValue(objectRef, context);
 				EditSupport undoableEditSupport = objectRef.getDataFactory().getUndoController().getEditSupport();
 				if (undoableEditSupport != null && !java.util.Objects.equals(oldValue, updatedValue)) {
