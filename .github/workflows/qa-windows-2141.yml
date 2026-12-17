@@ -71,6 +71,26 @@ jobs:
           $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
           if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
           $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          # At the pinned source SHA check, immediately before clean/packageWindowsMsi.
+          if ($head -cne '6623e68dcaa9de8551cada5954334f320885c3ee') { throw 'Diagnostic source not pinned.' }
+          $sourcePath = 'modules/microproject_core/src/main/java/com/microproject/model/task/LocalProjectClose.java'
+          if ((git rev-parse "HEAD:$sourcePath") -cne '87ce53b1b6f3538a4bf8a127f69a382b2a69c9ba' -or @(git diff -- $sourcePath).Count) {
+            throw 'Unexpected original close source.'
+          }
+          $qaPath = 'qa-harness/.github/scripts/qa2141-diagnostics/LocalProjectClose.java'
+          if ((Get-FileHash -LiteralPath $qaPath -Algorithm SHA256).Hash -ine '2fcb3c9cf44a0a548ae9836a2ec7a5688144408deaf712bc1e494f441d2d608f') {
+            throw 'Unexpected diagnostic source.'
+          }
+          $markerDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('qa2141-close-' + [guid]::NewGuid().ToString('N')))).FullName.Replace('\','/')
+          if ($markerDir -notmatch '^[A-Za-z]:/[A-Za-z0-9_./ -]+$') { throw 'Unexpected diagnostic path.' }
+          $java = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $qaPath).Path)
+          $marker = '__QA2141_MARKER_ROOT__'
+          if (@([regex]::Matches($java,$marker)).Count -ne 1) { throw 'Missing unique source marker.' }
+          [IO.File]::WriteAllText((Resolve-Path -LiteralPath $sourcePath).Path,$java.Replace($marker,$markerDir))
+          $overlaySha = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash
+          "QA2141 diagnostic-only source SHA256: $overlaySha"
+          "QA2141_MARKER_DIR=$markerDir" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "QA2141_OVERLAY_SHA=$overlaySha" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
           .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Candidate packaging failed ($LASTEXITCODE)." }
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -92,7 +112,7 @@ jobs:
           $zipCopy = (Copy-Item -LiteralPath $zip.FullName -Destination $stage.FullName -PassThru).FullName
           if ((Get-FileHash -LiteralPath $zipCopy -Algorithm SHA256).Hash -cne $zipHash) { throw 'Staged ZIP identity mismatch' }
           $ev = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
-          @{ source=$env:CANDIDATE_SHA; workflow=$env:GITHUB_SHA; version=$version; msiSha256=$msiHash; zipSha256=$zipHash; scope='Unpublished QA stage' } |
+          @{ source=$env:CANDIDATE_SHA; workflow=$env:GITHUB_SHA; version=$version; msiSha256=$msiHash; zipSha256=$zipHash; scope='Unpublished QA diagnostic; not eligible for release' } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ev 'qa-provenance.json')
           $testArgs = @{
             DistributionMsiPath = $msiCopy
@@ -101,7 +121,32 @@ jobs:
             ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
             EvidenceDirectory = (New-Item -ItemType Directory -Path (Join-Path $ev 'distribution-mode')).FullName
           }
-          .\.github\scripts\mp2141-wrapper.ps1 @testArgs
+          # Replace the unchanged wrapper invocation (located after QA provenance creation).
+          @{ base=$env:CANDIDATE_SHA; instrumentedSourceSha256=$env:QA2141_OVERLAY_SHA; eligibleForRelease=$false } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ev 'qa2141-source-overlay.json') -Encoding utf8
+          try {
+            .\.github\scripts\mp2141-wrapper.ps1 @testArgs
+          } finally {
+            try {
+              $trace = Join-Path $ev 'distribution-mode/2141-shell-witness.json.jsonl'
+              if (Test-Path -LiteralPath $trace) {
+                foreach ($line in Get-Content -LiteralPath $trace) {
+                  $row = $line | ConvertFrom-Json
+                  if ($row.step -ne 'wm-close-posted') { continue }
+                  $idStr = [string]$row.pid
+                  if ($idStr -notmatch '^[1-9][0-9]{0,9}$') { throw 'Unexpected witness PID.' }
+                  $path = Join-Path $env:QA2141_MARKER_DIR "$idStr.txt"
+                  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                  $info = Get-Item -LiteralPath $path
+                  if ($info.Length -gt 4096 -or $info.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+                      $info.LastWriteTimeUtc -lt ([DateTimeOffset]::Parse([string]$row.utc)).UtcDateTime) { throw 'Unexpected marker metadata.' }
+                  $records = @(Get-Content -LiteralPath $path)
+                  if (@($records | Where-Object { $_ -notmatch '^QA_CLOSE_REJECT phase=(prepare|accept) reason=[a-z-]+$' }).Count) { throw 'Unexpected marker contents.' }
+                  $records | Set-Content -LiteralPath (Join-Path $ev "qa2141-close-$idStr.txt") -Encoding utf8
+                }
+              }
+            } catch { Write-Warning "QA2141 marker collection incomplete: $_" }
+          }
           if ((Get-FileHash -LiteralPath $msiCopy -Algorithm SHA256).Hash -cne $msiHash -or
               (Get-FileHash -LiteralPath $zipCopy -Algorithm SHA256).Hash -cne $zipHash) { throw 'Checked staged hashes changed' }
 
