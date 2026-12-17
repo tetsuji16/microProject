@@ -1,12 +1,12 @@
-name: QA 2337 exact distribution legacy journey
+name: QA 2337 exact distribution backward-plan journey
 on:
   push:
-    branches: [qa/windows-candidate-2337-v1364-guard]
+    branches: [qa/windows-candidate-2337-v1364-backward]
 permissions:
   contents: read
   actions: read
 jobs:
-  legacy-journey:
+  backward-journey:
     if: github.repository == 'tetsuji16/microProject'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -17,6 +17,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: e697aff9bdebd14c1651753157640ec48101b1a2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qa-backward-harness
+          sparse-checkout: .github/scripts/qa-backward-v1364
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -43,14 +49,42 @@ jobs:
             if ($entries.Count -ne 1) { throw 'Expected one UI JAR in the hash-pinned portable image.' }
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $referenceJar)
           } finally { $archive.Dispose() }
-          # The only disposable override is which journeys to run, never package identity, install, or assertions.
+          $qa = (Get-Item -LiteralPath 'qa-backward-harness/.github/scripts/qa-backward-v1364').FullName
+          $lib = Join-Path $env:RUNNER_TEMP 'exact-portable-application'
+          Expand-Archive -LiteralPath $zip -DestinationPath $lib
+          $packagedUi = @(Get-ChildItem -LiteralPath $lib -Recurse -File -Filter 'microproject_ui.jar')
+          if ($packagedUi.Count -ne 1 -or (Get-FileHash -LiteralPath $packagedUi[0].FullName).Hash -cne (Get-FileHash -LiteralPath $referenceJar).Hash) {
+            throw 'Cannot identify a unique application classpath from the exact distribution ZIP.'
+          }
+          $fixtureWork = Join-Path $env:RUNNER_TEMP 'backward-fixture-work'
+          New-Item -ItemType Directory -Path $fixtureWork | Out-Null
+          $fixture = Join-Path $fixtureWork 'generated-backward.mpo'
+          $applicationClasses = Join-Path $packagedUi[0].Directory.FullName '*'
+          # The generator uses packaged classes but cannot mutate them; its source and expected dates are separate.
+          & javac --release 25 -encoding UTF-8 -cp $applicationClasses -d $fixtureWork (Join-Path $qa 'BackwardAnchorFixture.java')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot compile the backward acceptance fixture.' }
+          & java '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' '-Duser.timezone=Asia/Tokyo' '-Duser.language=en' '-Duser.country=US' "-Djava.util.prefs.userRoot=$fixtureWork" '-cp' "$fixtureWork;$applicationClasses" 'BackwardAnchorFixture' $fixture
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'Could not create the isolated fixture.' }
+          $env:MP2337_BACKWARD_FIXTURE = $fixture
+
+          # Overlay only the three QA-harness paths onto the exact source checkout, never the app or installer.
+          $allowed = @('.github/scripts/invoke-installed-journey.ps1', '.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java', '.github/scripts/test-windows-candidate-packages.ps1')
+          $patch = Join-Path $qa 'installed-harness.patch'
+          $normalizedPatch = Join-Path $env:RUNNER_TEMP 'installed-harness-lf.patch'
+          [IO.File]::WriteAllText($normalizedPatch, [IO.File]::ReadAllText($patch).Replace("`r`n","`n"))
+          # The repository's checkout uses CRLF on Windows, while the tracked patch is defined against Git's LF blobs.
+          foreach ($target in $allowed) {
+            $file = (Get-Item -LiteralPath $target).FullName
+            [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace("`r`n","`n"))
+          }
+          git apply --check $normalizedPatch
+          if ($LASTEXITCODE -ne 0) { throw 'The isolated backward harness does not match the exact source.' }
+          git apply $normalizedPatch
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot overlay the backward harness.' }
+          if (@(git diff --name-only | Where-Object { $_ -cnotin $allowed }).Count -ne 0 -or @(git diff --name-only).Count -ne 3) {
+            throw 'The isolated backward harness touched an unexpected file set.'
+          }
           $script = (Get-Item -LiteralPath '.github/scripts/test-windows-candidate-packages.ps1').FullName
-          $source = [IO.File]::ReadAllText($script).Replace("`r`n", "`n")
-          $anchor = '  if ($identity.mode -eq ''Distribution'') {' + "`n" + '    # Compatibility is deferred for this release, not passed. Do not even'
-          if ([regex]::Matches($source, [regex]::Escape($anchor)).Count -ne 1) { throw 'Unexpected pinned journey selector.' }
-          [IO.File]::WriteAllText($script, $source.Replace($anchor, '  if ($false) {' + "`n" + '    # Compatibility is deferred for this release, not passed. Do not even'))
-          git diff --check
-          if ($LASTEXITCODE -ne 0 -or (git diff --numstat) -notmatch '^1\s+1\s+\.github/scripts/test-windows-candidate-packages\.ps1$') { throw 'QA override changed more than the journey selector.' }
           $journey = (Get-Item -LiteralPath '.github/scripts/invoke-installed-journey.ps1').FullName
           $j = [IO.File]::ReadAllText($journey).Replace("`r`n", "`n")
           $old = @'
@@ -109,12 +143,14 @@ jobs:
           New-Item -ItemType Directory -Path $evidence | Out-Null
           & $script -DistributionMsiPath $msi -ExpectedMsiSha256 $msiSha -ZipPath $zip -ExpectedUiJar $referenceJar -EvidenceDirectory $evidence
           $summary = Get-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Raw | ConvertFrom-Json
-          if (-not $summary.legacy -or -not $summary.new) { throw 'Both completed journeys are mandatory in this check.' }
+          if ($summary.PSObject.Properties.Name -cnotcontains 'backward' -or $summary.PSObject.Properties.Name.Count -ne 1) {
+            throw 'Exactly the backward journey must complete; prior successful cases are not repeated.'
+          }
           if ((Get-FileHash -LiteralPath $msi).Hash -cne $msiSha -or (Get-FileHash -LiteralPath $zip).Hash -cne $zipSha) { throw 'Staged packages changed after verification.' }
       - name: Upload QA evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-2337-exact-v1364-${{ github.run_id }}
+          name: qa-2337-backward-v1364-${{ github.run_id }}
           path: ${{ runner.temp }}/qa-2337-evidence/
           if-no-files-found: warn
