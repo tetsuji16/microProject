@@ -1,5 +1,5 @@
 diff --git a/.github/scripts/invoke-installed-journey.ps1 b/.github/scripts/invoke-installed-journey.ps1
-index 210bd21..0cb5739 100644
+index 210bd21..edf59a4 100644
 --- a/.github/scripts/invoke-installed-journey.ps1
 +++ b/.github/scripts/invoke-installed-journey.ps1
 @@ -1,5 +1,5 @@
@@ -106,7 +106,7 @@ index 210bd21..0cb5739 100644
  function Stop-ApplicationWindow {
    $closing = Get-Process -Id $ProcessId -ErrorAction Stop
    $null = $closing.Handle
-@@ -389,7 +463,62 @@ try {
+@@ -389,7 +463,100 @@ try {
      Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
    }
  
@@ -165,34 +165,73 @@ index 210bd21..0cb5739 100644
 +      $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
 +    } else {
 +      Add-Check 'backward copy SHA-256 after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
++      $previous = $info
++      for ($recalc = 1; $recalc -le 2; $recalc++) {
++        $recalcInput = Send-ProbeCommand @('backward-recalculate')
++        Add-Check "reopened recalculate $recalc ribbon command" 'RibbonRecalculate' $recalcInput.command
++        Add-Fact "reopened recalculate $recalc physical route" $recalcInput.route
++        $current = Read-BackwardStage $openPath "fresh process after Recalculate $recalc" '2030-08-07'
++        Add-Fact "reopened recalculate $recalc scheduler state" "$($previous.calculationState) -> $($current.calculationState)"
++        Add-Check "reopened recalculate $recalc actually ran the scheduler" $true ([int]$current.calculationState -gt [int]$previous.calculationState)
++        $previous = $current
++      }
++      $standard = Send-ProbeCommand @('backward-standard-mspdi') 90
++      Test-BackwardVisible $standard $sheet $openPath 'standard MSPDI bound document' '2030-08-07'
++      $bytes = [Convert]::FromBase64String($standard.standardMspdiBase64)
++      $xmlPath = Join-Path $evidence 'backward-fresh-standard-mspdi.xml'
++      [IO.File]::WriteAllBytes($xmlPath, $bytes)
++      $settings = [Xml.XmlReaderSettings]::new()
++      $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
++      $settings.XmlResolver = $null
++      $reader = [Xml.XmlReader]::Create($xmlPath, $settings)
++      try {
++        $doc = [Xml.XmlDocument]::new()
++        $doc.XmlResolver = $null
++        $doc.Load($reader)
++      } finally {
++        $reader.Dispose()
++      }
++      $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
++      $ns.AddNamespace('m', 'http://schemas.microsoft.com/project')
++      Add-Check 'standard MSPDI serialized root' 'Project' $doc.DocumentElement.LocalName
++      $finishNode = $doc.SelectSingleNode('/m:Project/m:FinishDate', $ns)
++      $directionNode = $doc.SelectSingleNode('/m:Project/m:ScheduleFromStart', $ns)
++      if ($null -eq $finishNode -or $null -eq $directionNode) { throw 'Standard MSPDI has no finish or direction header.' }
++      # Independent contract from BackwardProjectFinishAnchorTest; not the native fixed finish.
++      Add-Check 'standard MSPDI calculated finish' '2030-06-17T10:00:00' $finishNode.InnerText
++      Add-Check 'standard MSPDI backward flag' '0' $directionNode.InnerText
++      Add-Fact 'standard MSPDI raw XML SHA-256' (Get-FileHash -LiteralPath $xmlPath -Algorithm SHA256).Hash
++      Add-BackwardHash 'after fresh-process recalc and standard MSPDI export'
++      Add-Check 'existing saved MPO unchanged after standard export' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
 +    }
 +  } elseif ($Case -eq 'legacy') {
      if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
      Add-ShaRecord 'before open'
      if ($Phase -eq 'first') {
 diff --git a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
-index 8ea2e5e..c240b71 100644
+index 8ea2e5e..8c2bb02 100644
 --- a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
 +++ b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
-@@ -121,6 +121,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -121,6 +121,11 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  			case "link" -> link(args.get(0), args.get(1), result);
  			case "backstage" -> backstage(args.get(0), args.get(1), result);
  			case "ccpm" -> ccpm(result);
-+			case "backward-info" -> backwardInfo(null, result);
-+			case "backward-edit-finish" -> backwardInfo(args.get(0), result);
++			case "backward-info" -> backwardInfo(null, false, result);
++			case "backward-standard-mspdi" -> backwardInfo(null, true, result);
++			case "backward-edit-finish" -> backwardInfo(args.get(0), false, result);
 +			case "backward-history" -> backwardHistory(args.get(0), result);
 +			case "backward-recalculate" -> projectRibbonCommand("RibbonRecalculate", result);
  			case "dependencies" -> dependencies(result);
  			case "create-project" -> createProject(args.get(0), args.get(1), result);
  			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
-@@ -445,22 +449,135 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -445,22 +450,148 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		result.put("command", commandId);
  	}
  
 -	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
 -	private void ccpm(Map<String, Object> result) throws Exception {
 +	/** Physically opens Project Information and reads its visible controls and bound document. */
-+	private void backwardInfo(String editFinish, Map<String, Object> result) throws Exception {
++	private void backwardInfo(String editFinish, boolean exportStandardMspdi, Map<String, Object> result) throws Exception {
 +		backstage("info", "RibbonBackstageProjectInformation", result);
 +		Window dialog = awaitValue("Project Information", 20, () -> {
 +			for (Window window : Window.getWindows()) {
@@ -256,6 +295,19 @@ index 8ea2e5e..c240b71 100644
 +			}
 +			result.put("schedule", tasks);
 +			result.put("calculationState", call(call(project, "getSchedulingAlgorithm"), "getCalculationStateCount"));
++			if (exportStandardMspdi) {
++				// Bind to the app's private fresh process and real loaded document. This is the
++				// plain serializer, never the native MPO writer or a substitute fixture.
++				if (Boolean.TRUE.equals(call(project, "isForward")))
++					throw new IllegalStateException("Expected a backward project for MSPDI verification");
++				var serializer = Class.forName("com.microproject.exchange.serialize.MSPDISerializer", true,
++					project.getClass().getClassLoader()).getConstructor().newInstance();
++				var bytes = new java.io.ByteArrayOutputStream();
++				call(serializer, "saveProjectOrThrow", project, bytes);
++				if (bytes.size() < 100 || bytes.size() > 262144)
++					throw new IllegalStateException("Unexpected standard MSPDI byte length: " + bytes.size());
++				result.put("standardMspdiBase64", java.util.Base64.getEncoder().encodeToString(bytes.toByteArray()));
++			}
 +			return null;
 +		});
 +		AbstractButton cancel = (AbstractButton) onEdt(() -> declaredField(dialog, "cancel"));
@@ -327,7 +379,7 @@ index 8ea2e5e..c240b71 100644
  			}
  			return null;
  		});
-@@ -468,11 +585,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -468,11 +599,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		if (route[0] != null) {
  			result.put("route", "ribbon group popup click, then command click");
  			click((Component) route[0]);
@@ -346,7 +398,7 @@ index 8ea2e5e..c240b71 100644
  		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
  			for (Window window : Window.getWindows())
  				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
-@@ -681,11 +804,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -681,11 +818,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  	}
  
  	private static Object declaredField(Object target, String name) {
