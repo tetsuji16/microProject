@@ -125,6 +125,17 @@ public class ObjectEventManager {
     private record EventFacts(Object source, Object object, int eventType,
         NodeUndoInfo info, Field field, ObjectEvent.Listener reconciledBy) { }
 
+    /** Replay this command's deferred facts only to the owning scheduler, outside the batch monitor. */
+    public void replayForScheduling(int checkpoint, com.microproject.schedule.criticalpath.CriticalPath scheduler) {
+        var pending = new java.util.ArrayList<EventFacts>();
+        batch.rewriteAfter(checkpoint, f -> { pending.add(f); return f; });
+        for (var f : pending) {
+            var event = ObjectEvent.getInstance(f.source, f.object, f.eventType, f.info);
+            event.setField(f.field);
+            scheduler.objectChanged(event);
+        }
+    }
+
     /** A complete pre-commit recalculation already consumed these facts for this scheduler only. */
     public void markReconciledAfter(int checkpoint, ObjectEvent.Listener scheduler) {
         batch.rewriteAfter(checkpoint, f -> new EventFacts(f.source, f.object, f.eventType, f.info, f.field, scheduler));

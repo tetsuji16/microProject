@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import com.microproject.model.dependency.TaskCellCommand;
+import com.microproject.model.task.Task;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
@@ -86,9 +88,58 @@ public final class PasteValuesCommand {
 
 	private static boolean pasteAims(SheetCellAccess access, Host host, List<Aim> aims) {
 		List<Target> targets = resolve(access, aims);
-		if (targets == null || !pass(access, targets, true))
+		if (targets == null)
 			return false;
-		return host.applying(() -> pass(access, targets, false));
+		if (access instanceof SheetCellResolver && !targets.isEmpty()) {
+			try {
+				var handled = pasteLink(access, targets);
+				if (handled != null) return handled;
+			} catch (RuntimeException denied) {
+				logger.log(Level.FINE, "Rejected task dependency paste", denied);
+				return false;
+			}
+		}
+		return pass(access, targets, true) && host.applying(() -> pass(access, targets, false));
+	}
+
+	/** One dependency direction and optional names. Other field types retain their own validation. */
+	private static Boolean pasteLink(SheetCellAccess access, List<Target> targets) {
+		var names = new java.util.IdentityHashMap<Task,String>();
+		var owners = new java.util.IdentityHashMap<Target,Task>();
+		var links = new ArrayList<Target>();
+		boolean typed = false;
+		for (var target : targets) {
+			if (!(target.cell().node().getImpl() instanceof Task row)) return null;
+			owners.put(target,row);
+			switch (target.cell().field().getId()) {
+				case "Field.name" -> { if (names.put(row,target.value()) != null) return false; }
+				case "Field.predecessors", "Field.successors" -> links.add(target);
+				default -> typed = true;
+			}
+		}
+		if (links.isEmpty()) return null;
+		var first = links.getFirst();
+		var project = ((Task) first.cell().node().getImpl()).getProject();
+		boolean mixed = links.stream().anyMatch(t -> t.cell().field() != first.cell().field());
+		boolean legacy = typed || mixed || !TaskCellCommand.acceptsLocalPaste(project);
+		var inputs = new ArrayList<TaskCellCommand.Input>();
+		for (var target : links) {
+			var task = (Task) target.cell().node().getImpl();
+			inputs.add(new TaskCellCommand.Input(task,target.cell().field(),target.value(),names.remove(task)));
+		}
+		if (legacy || !names.isEmpty()) {
+			// Keep existing parsers and writers for Duration/Assignment/etc. Reject joint
+			// cycles before they can cause scalar edits and edges to diverge in the legacy writer.
+			return TaskCellCommand.canPasteLinkPlan(inputs) ? null : Boolean.FALSE;
+		}
+		for (Target t : targets) if ("Field.name".equals(t.cell().field().getId()))
+			access.validate(t.cell(), t.value());
+		return TaskCellCommand.paste(inputs, () -> targets.stream().allMatch(t -> {
+			var cell = t.cell();
+			var now = access.resolve(cell.viewRow(),cell.viewColumn());
+			return now != null && now.node() == cell.node() && now.node().getImpl() == owners.get(t)
+				&& now.field() == cell.field() && access.isEditable(now);
+		}));
 	}
 
 	/** Resolves every aim to its task and field before the first write; null when any cell cannot take a paste. */
