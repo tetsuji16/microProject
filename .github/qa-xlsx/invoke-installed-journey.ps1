@@ -328,8 +328,20 @@ function Invoke-NativeFilePicker {
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
   if ($Path.EndsWith('.xlsx') -and $Purpose -ne 'Open project') { Select-ExcelType $picker.Handle }
+  # Changing the filter can recreate controls and moves focus off the edit.
+  # Re-resolve the same field and let the asynchronous mouse click settle.
+  $script:children = @([LegacyMpoNativeDialog]::Children($picker.Handle))
+  $edits = @(Select-LegacyFilenameEdit $script:children)
+  if ($edits.Count -ne 1 -or [LegacyMpoNativeDialog]::WindowPid($edits[0].Handle) -ne $ProcessId -or
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw 'Filename field no longer unique and owned.' }
+  $edit = $edits[0]
   [LegacyMpoNativeDialog]::Click($edit.Handle)
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
+  $focusDeadline = [DateTime]::UtcNow.AddSeconds(4)
+  while ([DateTime]::UtcNow -lt $focusDeadline -and
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -eq $picker.Handle -and
+      [LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { Start-Sleep -Milliseconds 50 }
+  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle -or
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
   Set-Clipboard -Value $Path
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   [System.Windows.Forms.SendKeys]::SendWait('^v')
