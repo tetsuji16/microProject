@@ -96,6 +96,61 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		});
 	}
 
+	@Test
+	void physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		for (Resource resource : project.getResourcePool().getResourceList())
+			((ResourceImpl) resource).setBookingTypeKind(BookingType.Kind.COMMITTED);
+		var original = ccpmSchedule(project);
+		var service = new com.microproject.schedule.ccpm.CriticalChainService();
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		var dialog = openDialog(project, null, true);
+		click(robot, findButton(dialog, UsabilityStrings.text("leveling.preview")));
+		assertEquals(original, ccpmSchedule(project), "Preview may not move tasks or assignments");
+		click(robot, findButton(dialog, UsabilityStrings.text("leveling.apply")));
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(project)));
+		var applied = ccpmSchedule(project);
+		assertTrue(!original.equals(applied), "Precondition: physical Apply must actually resolve the conflict");
+		SwingUtilities.invokeAndWait(dialog::dispose);
+
+		var importer = new com.microproject.exchange.MpoFileImporter();
+		Path archive = dir.resolve("ccpm-applied.mpo");
+		try (var out = Files.newOutputStream(archive)) {
+			assertTrue(importer.saveProject(project, out));
+		}
+		byte[] unmodifiedArchive = Files.readAllBytes(archive);
+		Project reopened;
+		try (var input = Files.newInputStream(archive)) {
+			reopened = importer.loadProject(input);
+		}
+		assertEquals(applied, ccpmSchedule(reopened), "MPO must preserve the applied task and assignment dates");
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(reopened)));
+		var reopenedDialog = openDialog(reopened, null, true);
+		click(robot, findButton(reopenedDialog, UsabilityStrings.text("leveling.clear")));
+		SwingUtilities.invokeAndWait(() -> {
+			assertNull(service.findBaseline(reopened));
+			assertNull(service.findSettings(reopened));
+		});
+		assertEquals(original, ccpmSchedule(reopened), "Clear on the reopened document must restore the original dates and delay");
+		org.junit.jupiter.api.Assertions.assertArrayEquals(unmodifiedArchive, Files.readAllBytes(archive),
+			"Clear modifies the active project, not the saved file");
+	}
+
+	private static java.util.Map<String, java.util.List<Long>> ccpmSchedule(Project project) {
+		var result = new java.util.TreeMap<String, java.util.List<Long>>();
+		runOnEdt(() -> {
+			for (Object value : project.getTaskList()) {
+				NormalTask task = (NormalTask) value;
+				Assignment assignment = (Assignment) task.getAssignments().iterator().next();
+				result.put(task.getName(), java.util.List.of(task.getStart(), task.getEnd(),
+					assignment.getStart(), assignment.getEnd(), assignment.getLevelingDelay()));
+			}
+		});
+		return result;
+	}
+
 	private static javax.swing.JFormattedTextField findBufferPercent(java.awt.Container parent) {
 		for (Component child : parent.getComponents()) {
 			if (child instanceof javax.swing.JSpinner spinner && spinner.getEditor() instanceof javax.swing.JSpinner.NumberEditor editor)
