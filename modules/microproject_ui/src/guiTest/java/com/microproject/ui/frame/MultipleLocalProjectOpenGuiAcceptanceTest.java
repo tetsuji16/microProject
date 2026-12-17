@@ -393,7 +393,46 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		assertTrue(manager.findFrameForProjectFile(secondFile.toString()) != null, () -> "opened files: " + openedFileNames(frames));
 		GuiAcceptanceSupport.await(() -> usesSeparateDesktopWindows(),
 				"two selected projects were not presented as separate desktop windows");
-		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
+		SwingUtilities.invokeAndWait(() -> {
+			frames.arrangeAll(WindowArrangement.TILE);
+			DocumentFrame first = manager.findFrameForProjectFile(firstFile.toString());
+			DocumentFrame second = manager.findFrameForProjectFile(secondFile.toString());
+			DocumentFrame independent = SwingUtilities.getWindowAncestor(first) == window ? second : first;
+			Window expectedOwner = SwingUtilities.getWindowAncestor(independent);
+			assertTrue(expectedOwner != null && expectedOwner != window && expectedOwner.isShowing(),
+				"this regression needs a visible independent document window");
+			frames.activateFrame(independent);
+			assertTrue(manager.getCurrentFrame() == independent, "Open must originate from the independent document");
+			var chooserOwner = new AtomicReference<Object>();
+			var chooserInvocations = new java.util.concurrent.atomic.AtomicInteger();
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String hint, Object parent) {
+					throw new AssertionError("Open must keep the multi-selection chooser route");
+				}
+				@Override public List<String> chooseFileNames(boolean save, String hint, Object parent) {
+					assertTrue(!save, "Open must not show the Save dialog");
+					chooserOwner.set(parent);
+					chooserInvocations.incrementAndGet();
+					return List.of();
+				}
+			});
+			// Use the same JobQueue UI provider as normal application startup; the
+			// old route must be exercised with its real (primary frame) fallback.
+			boolean wasVisible = Environment.isVisible();
+			var previousQueueUi = com.microproject.job.JobQueueUiServices.getProvider();
+			try {
+				Environment.setVisible(true);
+				com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+				manager.new OpenProjectAction().actionPerformed(new java.awt.event.ActionEvent(
+					expectedOwner, java.awt.event.ActionEvent.ACTION_PERFORMED, "Open"));
+			} finally {
+				com.microproject.job.JobQueueUiServices.setProvider(previousQueueUi);
+				Environment.setVisible(wasVisible);
+			}
+			assertEquals(1, chooserInvocations.get(), "the normal Open command must invoke the chooser");
+			assertEquals(expectedOwner, chooserOwner.get(), "Open must follow the same document owner as Save As");
+			assertEquals(2, frames.getAllFrames().size(), "cancelled Open must leave both documents open");
+		});
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-multiple-local-project-open.png");
 	}
 
