@@ -15,7 +15,7 @@ jobs:
       matrix:
         locale: [ja, en]
     env:
-      EXPECTED_HEAD: 'c3f5bbd35c75999c480fe29a2fd0d2cce47fb72d'
+      EXPECTED_HEAD: '909fef9a53bd8b558ca4b8c571c98b29f13c23d6'
       QA_LOCALE: ${{ matrix.locale }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
