@@ -88,6 +88,10 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 			bindNavigation(KeyEvent.VK_RIGHT, NetworkBoxSelection.Direction.RIGHT);
 			bindNavigation(KeyEvent.VK_UP, NetworkBoxSelection.Direction.UP);
 			bindNavigation(KeyEvent.VK_DOWN, NetworkBoxSelection.Direction.DOWN);
+			bindNudge(KeyEvent.VK_LEFT, -NUDGE_STEP, 0);
+			bindNudge(KeyEvent.VK_RIGHT, NUDGE_STEP, 0);
+			bindNudge(KeyEvent.VK_UP, 0, -NUDGE_STEP);
+			bindNudge(KeyEvent.VK_DOWN, 0, NUDGE_STEP);
 		}
 	}
 
@@ -175,12 +179,17 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 	}
 
 	public boolean canAlignSelectedBoxes() {
-		return alignmentTargets().size() >= 2;
+		return placementTargets(2).size() >= 2;
 	}
 
 	private Map<Long, NetworkBoxAlignment.Box> alignmentTargets() {
+		return placementTargets(2);
+	}
+
+	/** Editable selected boxes with their current centres, or nothing when any of them may not move. */
+	private Map<Long, NetworkBoxAlignment.Box> placementTargets(int minimum) {
 		Set<Long> selected = selectedBoxIds();
-		if (!supportsBoxSelection() || selected.size() < 2 || !isEnabled() || getCache() == null || getProject().isReadOnly() || getNetworkLayout() == null
+		if (!supportsBoxSelection() || selected.size() < minimum || !isEnabled() || getCache() == null || getProject().isReadOnly() || getNetworkLayout() == null
 				|| getModel().isReadOnly()) return Map.of();
 		UndoController undo = getProject().getUndoController();
 		if (undo == null || undo.getEditSupport() == null) return Map.of();
@@ -213,6 +222,43 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 		Project project = getProject();
 		NetworkBoxPlacement.apply(project, next);
 		project.getUndoController().getEditSupport().postEdit(new NetworkBoxAlignmentEdit(project, previous, next));
+		return true;
+	}
+
+	/** Logical pixels one Ctrl+arrow press moves the selected boxes. */
+	public static final double NUDGE_STEP = 10;
+
+	private void bindNudge(int key, double dx, double dy) {
+		String action = "network.nudge." + key;
+		getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), action);
+		getActionMap().put(action, new AbstractAction() {
+			@Override public void actionPerformed(ActionEvent event) {
+				nudgeSelectedBoxes(dx, dy);
+			}
+		});
+	}
+
+	/**
+	 * Moves every selected box by the same offset through the drag/alignment position store,
+	 * as one undoable view-state edit. Read-only projects, locked or foreign tasks and an empty
+	 * selection leave the diagram unchanged; no schedule data is touched.
+	 */
+	public boolean nudgeSelectedBoxes(double dx, double dy) {
+		Map<Long, NetworkBoxAlignment.Box> targets = placementTargets(1);
+		if (targets.isEmpty() || (dx == 0 && dy == 0)) return false;
+		Map<Long, PertManualPositions.Position> existing = getManualPositions();
+		Map<Long, PertManualPositions.Position> previous = new LinkedHashMap<>();
+		Map<Long, PertManualPositions.Position> next = new LinkedHashMap<>();
+		targets.forEach((id, box) -> {
+			previous.put(id, existing.get(id));
+			next.put(id, new PertManualPositions.Position(box.manualCenter().x() + dx, box.manualCenter().y() + dy));
+		});
+		Project project = getProject();
+		NetworkBoxPlacement.apply(project, next);
+		project.getUndoController().getEditSupport().postEdit(new NetworkBoxAlignmentEdit(project, previous, next, "Move Network Diagram boxes"));
+		Long focused = boxSelection().focus();
+		GraphicNode node = focused == null ? null : visibleBoxes().get(focused);
+		if (node != null) scrollRectToVisible(scale(node.getPertShape().getBounds()));
 		return true;
 	}
 

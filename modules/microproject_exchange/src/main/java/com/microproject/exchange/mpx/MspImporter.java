@@ -46,9 +46,7 @@ import org.mpxj.ResourceAssignment;
 import org.mpxj.TaskField;
 import org.mpxj.mpp.MPPReader;
 import org.mpxj.mpx.MPXReader;
-import org.mpxj.mspdi.schema.TimephasedDataType;
 import org.mpxj.reader.AbstractProjectReader;
-import org.mpxj.reader.UniversalProjectReader;
 import org.mpxj.planner.PlannerReader;
 import com.microproject.exchange.xlsx.MicroProjectXlsxReader;
 
@@ -63,7 +61,6 @@ import com.microproject.exchange.mpx.converter.MpxResourceConverter;
 import com.microproject.exchange.mpx.converter.MpxTaskConverter;
 import com.microproject.exchange.mpx.converter.MpxUtils;
 import com.microproject.exchange.converter.type.DateUTCConverter;
-import com.microproject.exchange.converter.type.PercentNumberRatioDoubleConverter;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.MspdiProjectBoundary;
@@ -586,29 +583,34 @@ public class MspImporter {
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs with baseline cost");
 			if (assignmentBaselines.put(Long.valueOf(assignmentUid), Map.copyOf(scalarBaselineSlots)) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs with baseline scalars");
-			if (!"8".equals(xmlChildText(assignment, "WorkContour", namespace))) continue;
+			String rawWorkContour = xmlChildText(assignment, "WorkContour", namespace);
+			boolean customContour = "8".equals(rawWorkContour);
+			if (!customContour && !state.isNativeMpoSnapshot()) continue;
 			long uid = assignmentUid;
 			Long assignmentStart = parseNullableMspdiWallTime(xmlChildText(assignment, "Start", namespace));
 			Long assignmentFinish = parseNullableMspdiWallTime(xmlChildText(assignment, "Finish", namespace));
+			Long assignmentStop = parseNullableMspdiWallTime(xmlChildText(assignment, "Stop", namespace));
 			Long work = parseMspdiDuration(xmlChildText(assignment, "Work", namespace));
 			Long actual = parseMspdiDuration(xmlChildText(assignment, "ActualWork", namespace));
 			Long remaining = parseMspdiDuration(xmlChildText(assignment, "RemainingWork", namespace));
 			List<MpxImportState.RawMspdiWorkInterval> intervals = new ArrayList<>();
-			for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
-				String rawType = xmlChildText(row, "Type", namespace);
-				if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
-				if (!"2".equals(xmlChildText(row, "Unit", namespace)))
-					throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
-				long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
-				long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
-				Long rowWork = parseMspdiDuration(xmlChildText(row, "Value", namespace));
-				if (finish <= start || rowWork == null || rowWork.longValue() < 0L)
-					throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
-				intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
-					start, finish, rowWork.longValue()));
+			if (customContour) {
+				for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
+					String rawType = xmlChildText(row, "Type", namespace);
+					if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
+					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
+						throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
+					long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
+					long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+					Long rowWork = parseMspdiDuration(xmlChildText(row, "Value", namespace));
+					if (finish <= start || rowWork == null || rowWork.longValue() < 0L)
+						throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
+					intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
+						start, finish, rowWork.longValue()));
+				}
 			}
 			if (result.put(Long.valueOf(uid), new MpxImportState.RawMspdiAssignmentWork(
-				assignmentStart, assignmentFinish, work, actual, remaining, intervals)) != null)
+				assignmentStart, assignmentFinish, assignmentStop, work, actual, remaining, intervals)) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs");
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
@@ -1430,6 +1432,107 @@ public class MspImporter {
 		}
 	}
 
+	/** Restores started standard-contour rows after the native task and calendar schedules are final. */
+	public void restoreNativeStandardAssignmentActuals() {
+		if (!state.isNativeMpoSnapshot() || mpxProjectFile == null) return;
+		for (org.mpxj.Task sourceTask : mpxProjectFile.getTasks()) {
+			if (!(state.getTask(sourceTask) instanceof NormalTask target)
+					|| target.getSchedulingType() != com.microproject.schedule.SchedulingType.Kind.FIXED_WORK.code())
+				continue;
+			for (ResourceAssignment source : sourceTask.getResourceAssignments()) {
+				if (com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(source)) continue;
+				int contour = com.microproject.exchange.mpxj.MpxjApi.workContourId(source);
+				if (contour == com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
+						|| contour == com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED.code()) continue;
+				var sourceUid = source.getUniqueID() == null ? null
+					: Long.valueOf(source.getUniqueID().longValue());
+				var raw = state.getRawMspdiAssignmentWork(sourceUid);
+				if (raw == null || raw.work() == null || raw.actualWork() == null || raw.remainingWork() == null
+						|| raw.actualWork().longValue() <= 0L || raw.actualWork().longValue() >= raw.work().longValue())
+					continue;
+				Assignment assignment = null;
+				for (Object candidate : target.getAssignments()) {
+					if (candidate instanceof Assignment row && sourceUid != null
+							&& row.getUniqueId() == sourceUid.longValue()) {
+						assignment = row;
+						break;
+					}
+				}
+				if (assignment == null) continue;
+				if (raw.stop() != null) assignment.setStop(raw.stop().longValue());
+				else assignment.setActualWork(raw.actualWork().longValue(), null);
+				if (!withinOneSecond(raw.work().longValue(), assignment.getWork(null))
+						|| !withinOneSecond(raw.actualWork().longValue(), assignment.getActualWork(null))
+						|| !withinOneSecond(raw.remainingWork().longValue(), assignment.getRemainingWork()))
+					throw new IllegalArgumentException("Native MPO assignment Work, ActualWork, and RemainingWork "
+						+ "cannot be represented by its standard contour and Stop");
+			}
+		}
+	}
+
+	/** Called only for a verified native historical flat schedule, never for ordinary MSPDI imports. */
+	public void restoreHistoricalFlatRows(java.util.Set<Long> historicalTaskIds) {
+		if (!state.isNativeMpoSnapshot() || mpxProjectFile == null || !legacyRows.isEmpty())
+			throw new IllegalStateException("Expected a native flat schedule");
+		var pending = new java.util.HashSet<>(historicalTaskIds);
+		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (source.getUniqueID() == null || !historicalTaskIds.contains(source.getUniqueID().longValue())) continue;
+			if (!pending.remove(source.getUniqueID().longValue()) || !(state.getTask(source) instanceof NormalTask task)
+					|| task.getUniqueId() != source.getUniqueID().longValue() || !task.hasRealAssignments()
+					|| task.getAssignments().size() != 1 || source.getResourceAssignments().size() != 1
+					|| !task.getTaskSplitIntervals().isEmpty())
+				throw new IllegalArgumentException("Unexpected historical task assignments");
+			ResourceAssignment row = source.getResourceAssignments().getFirst();
+			if (!(task.getAssignments().iterator().next() instanceof Assignment target)
+					|| row.getUniqueID() == null || row.getUniqueID().longValue() != target.getUniqueId()
+					// This is an exact round-trip invariant, not a tolerance on calculated work.
+					|| row.getUnits() == null || !Double.isFinite(target.getUnits()) || target.getUnits() <= 0D
+					|| Double.compare(row.getUnits().doubleValue() / 100D, target.getUnits()) != 0
+					|| !org.mpxj.WorkContour.FLAT.equals(row.getCachedValue(AssignmentField.WORK_CONTOUR))
+					|| hasExplicitCurrentWorkRows(row) || hasPositiveWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))
+					|| !(row.getCachedValue(AssignmentField.START) instanceof java.time.LocalDateTime start)
+					|| !(row.getCachedValue(AssignmentField.FINISH) instanceof java.time.LocalDateTime finish))
+				throw new IllegalArgumentException("Unexpected historical flat assignment: " + row.getUniqueID());
+
+			var raw = state.getRawMspdiAssignmentWork(target.getUniqueId());
+			if (raw == null || !raw.intervals().isEmpty())
+				throw new IllegalArgumentException("Missing historical assignment fields: " + row.getUniqueID());
+			// Native XML omits zero values. Do not allocate the scalar totals to calendar buckets.
+			var totals = new Assignment.ImportedAggregateWork(raw.work() == null ? 0L : raw.work(),
+				raw.actualWork() == null ? 0L : raw.actualWork(), raw.remainingWork() == null ? 0L : raw.remainingWork(),
+				com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code(),
+				MpxDates.toModelWallTime((java.time.LocalDateTime) row.getCachedValue(AssignmentField.ACTUAL_START)),
+				MpxDates.toModelWallTime((java.time.LocalDateTime) row.getCachedValue(AssignmentField.ACTUAL_FINISH)));
+			if (source.getStart() == null || source.getFinish() == null || source.getFinish().isBefore(source.getStart()))
+				throw new IllegalArgumentException("Invalid historical task dates: " + source.getUniqueID());
+			long encodedDuration = task.getRawDuration();
+			// The schedule importer normally snaps date constraints to working hours.
+			// Such a projection is not authoritative for this historical calendar.
+			long constraintDate = source.getConstraintDate() == null ? 0L : MpxDates.toModelWallTime(source.getConstraintDate());
+			task.restoreMpoScheduleSnapshot(task.getConstraintType(), constraintDate,
+				MpxDates.toModelWallTime(source.getStart()), MpxDates.toModelWallTime(source.getFinish()),
+				source.getActualStart() == null ? 0L : MpxDates.toModelWallTime(source.getActualStart()));
+			long duration = explicitWorkMillis(source.getCachedValue(TaskField.DURATION), defaults);
+			long actual = explicitWorkMillis(source.getCachedValue(TaskField.ACTUAL_DURATION), defaults);
+			if (duration < 0L || actual > duration || source.getPercentageComplete() == null)
+				throw new IllegalArgumentException("Invalid historical task progress: " + source.getUniqueID());
+			// Restoring the magnitude must not discard the stored unit or estimate bit.
+			long withUnit = com.microproject.datatype.Duration.useTimeUnitOfInNone(duration, encodedDuration);
+			task.setRawDuration(com.microproject.datatype.Duration.setAsEstimated(withUnit,
+				com.microproject.datatype.Duration.isEstimated(encodedDuration)));
+			double fraction = actual >= 0L && duration > 0L
+				? (double) actual / duration : source.getPercentageComplete().doubleValue() / 100D;
+			task.restoreImportedPercentCompleteOverride(fraction);
+			target.restoreHistoricalFlatWork(MpxDates.toModelWallTime(start), MpxDates.toModelWallTime(finish), totals);
+		}
+		if (!pending.isEmpty()) throw new IllegalArgumentException("Missing historical tasks " + pending);
+	}
+
+	private static boolean withinOneSecond(long first, long second) {
+		return first >= second ? first - second <= 1_000L : second - first <= 1_000L;
+	}
+
 	/**
 	 * The native task sidecar and embedded assignment answer different questions.
 	 * Keep the restored task-level Work, and hydrate an implicit assignment only
@@ -1566,8 +1669,6 @@ public class MspImporter {
 	protected void importDependencies(Project project) {
 		MpxDependencyConverter converter=new MpxDependencyConverter();
 		for (org.mpxj.Task mpxTask : mpxProjectFile.getTasks()){
-//			if (mpxTask.getNull() || mpxTask.getID()==null)
-//				continue;
 			if (mpxTask==mpxRootTask)
 				continue;
 			List<Relation> mpxRelations=mpxTask.getPredecessors();

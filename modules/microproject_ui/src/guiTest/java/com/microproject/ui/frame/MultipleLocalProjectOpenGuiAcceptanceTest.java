@@ -4,6 +4,7 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -785,9 +786,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		robot.setAutoDelay(40);
 		Component fileTab = findNamedComponent(window.getRootPane(), "microProjectRibbonTab-FileRibbonTask");
 		click(robot, fileTab);
-		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageHomeRecentList") != null,
-				"File > Home did not show its recent projects list");
-		JList<?> homeRecentList = findVisibleListForPath(recentSelection);
+		JList<?> homeRecentList = awaitRecentListWithRow("officeBackstageHomeRecentList", recentSelection);
 		if (recentSelection.equals(alias)) {
 			// The Home list has already captured the other project under this alias.
 			Files.delete(alias);
@@ -822,8 +821,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findNamedComponent(window.getRootPane(), "officeBackstageOverlay") != null
 				&& findNamedComponent(window.getRootPane(), "officeBackstageOpenRecentList") != null,
 				"Recent Projects location opened another dialog instead of focusing the Open list");
-		JList<?> openRecentList = findVisibleListForPath(secondFile);
-		GuiAcceptanceSupport.await(openRecentList::isFocusOwner, "Recent Projects did not focus the Open list");
+		JList<?> openRecentList = awaitRecentListWithRow("officeBackstageOpenRecentList", secondFile);
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(openRecentList::isFocusOwner),
+				"Recent Projects did not focus the Open list");
 		clickRecentRow(robot, openRecentList, secondFile);
 		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(secondFile.toString()) != null,
 				"Open recent row did not select the existing project");
@@ -834,16 +834,21 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		capture(robot, "msp-recent-project-keeps-existing-document.png");
 	}
 
-	private static JList<?> findVisibleListForPath(Path path) {
-		for (Window window : Window.getWindows()) {
-			if (!window.isShowing()) continue;
-			JList<?> list = findList(window);
-			if (list != null) for (int i = 0; i < list.getModel().getSize(); i++) {
+	private JList<?> awaitRecentListWithRow(String listName, Path path) throws Exception {
+		var selected = new AtomicReference<JList<?>>();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			Component candidate = findNamedComponent(window.getRootPane(), listName);
+			if (!(candidate instanceof JList<?> list) || !list.isShowing()) return false;
+			for (int i = 0; i < list.getModel().getSize(); i++) {
 				Object value = list.getModel().getElementAt(i);
-				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) return list;
+				if (value instanceof RecentProjectStore.Entry entry && sameRecentFile(entry.path(), path)) {
+					selected.set(list);
+					return true;
+				}
 			}
-		}
-		return null;
+			return false;
+		}), listName + " did not display the required recent row " + path);
+		return selected.get();
 	}
 
 	private static Component findNamedComponent(java.awt.Container container, String name) {
@@ -857,13 +862,33 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		return null;
 	}
 
+	/**
+	 * Windows temp paths can use 8.3 short names (RUNNER~1) while an opened project records its long real path.
+	 * Resolve only the parent directory: following the row's own file would let a retargeted alias match the
+	 * row of the document it now points to.
+	 */
+	private static boolean sameRecentFile(Path recorded, Path expected) {
+		if (recorded.equals(expected.toAbsolutePath())) return true;
+		Path recordedName = recorded.getFileName();
+		Path expectedName = expected.toAbsolutePath().getFileName();
+		Path recordedParent = recorded.toAbsolutePath().getParent();
+		Path expectedParent = expected.toAbsolutePath().getParent();
+		if (recordedName == null || expectedName == null || recordedParent == null || expectedParent == null) return false;
+		if (!recordedName.toString().equalsIgnoreCase(expectedName.toString())) return false;
+		try {
+			return recordedParent.toRealPath().equals(expectedParent.toRealPath());
+		} catch (java.io.IOException unavailable) {
+			return false;
+		}
+	}
+
 	private static void clickRecentRow(Robot robot, JList<?> list, Path path) throws Exception {
 		java.awt.Point[] point = new java.awt.Point[1];
 		SwingUtilities.invokeAndWait(() -> {
 			int index = -1;
 			for (int candidate = 0; candidate < list.getModel().getSize(); candidate++) {
 				Object value = list.getModel().getElementAt(candidate);
-				if (value instanceof RecentProjectStore.Entry entry && entry.path().equals(path.toAbsolutePath())) {
+				if (value instanceof RecentProjectStore.Entry entry && sameRecentFile(entry.path(), path)) {
 					index = candidate;
 					break;
 				}
@@ -880,17 +905,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-	}
-
-	private static JList<?> findList(java.awt.Container container) {
-		for (Component component : container.getComponents()) {
-			if (component instanceof JList<?> list) return list;
-			if (component instanceof java.awt.Container child) {
-				JList<?> list = findList(child);
-				if (list != null) return list;
-			}
-		}
-		return null;
 	}
 
 	/** GUI-MSP-OPEN-03: desktop file drops use the same independent-document registration route. */
@@ -996,6 +1010,89 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Window secondWindow = second == null ? null : SwingUtilities.getWindowAncestor(second);
 		return firstWindow != null && secondWindow != null && firstWindow != secondWindow
 				&& firstWindow.isVisible() && secondWindow.isVisible();
+	}
+
+	/** Issue #2226: Open, edit, Save As, then reopen the original while the copy stays open. */
+	@Test
+	void originalReopensBesideItsSaveAsCopyAndBothWindowsAreReused() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
+		var factoryField = com.microproject.model.task.ProjectFactory.class.getDeclaredField("projectFactory");
+		factoryField.setAccessible(true);
+		var previousFactory = com.microproject.model.task.ProjectFactory.getInstance();
+		var factory = com.microproject.model.task.ProjectFactory.createInstance();
+		factoryField.set(null, factory);
+		boolean wasClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Path folder = Files.createTempDirectory("msp-save-as-original-");
+		fixtureDirectory = folder;
+		Path original = folder.resolve("original.mpo");
+		Path copy = folder.resolve("copy.mpo");
+		try {
+			writeProjectWithTask(original, "Original task");
+			byte[] originalBytes = Files.readAllBytes(original);
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project placeholder = Project.createProject(ResourcePool.createRourcePool("Placeholder pool", undo), undo);
+			placeholder.initialize(false, false);
+			placeholder.setName("Placeholder");
+			placeholder.setLocal(true);
+			factory.addProject(placeholder, false, false);
+			try (var app = com.microproject.ui.testsupport.GuiProjectWindow.open(placeholder)) {
+				GraphicManager gm = app.manager();
+				UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+					@Override public String chooseFileName(boolean save, String hint, Object parent) {
+						return save ? copy.toString() : null;
+					}
+				});
+				SwingUtilities.invokeAndWait(() -> gm.openRecentProject(original.toString()));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> gm.findFrameForProjectFile(original.toString()) != null),
+					"the original did not open");
+				DocumentFrame editedFrame = onEdt(() -> gm.findFrameForProjectFile(original.toString()));
+				Project edited = onEdt(editedFrame::getProject);
+				SwingUtilities.invokeAndWait(() -> {
+					edited.getTaskOutlineIterator().next().setName("Copy-only edit");
+					edited.setDirty(true);
+					gm.activateDocumentWindow(editedFrame);
+				});
+				onEdt(() -> gm.saveLocalProject(true, null));
+				GuiAcceptanceSupport.await(() -> Files.isRegularFile(copy) && onEdt(() -> !edited.needsSaving()
+					&& !gm.getJobQueue().hasExecutingJobs()), "Save As to copy.mpo did not finish");
+				assertEquals(copy.toString(), onEdt(edited::getFileName));
+				assertArrayEquals(originalBytes, Files.readAllBytes(original), "Save As must not touch the original");
+				int framesAfterSaveAs = onEdt(() -> gm.getFrameManager().getDocumentFrames().size());
+
+				SwingUtilities.invokeAndWait(() -> gm.openRecentProject(original.toString()));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> gm.getFrameManager().getDocumentFrames().size() == framesAfterSaveAs + 1
+					&& !gm.getJobQueue().hasExecutingJobs()), "the original did not open beside its copy");
+				DocumentFrame originalFrame = onEdt(() -> gm.findFrameForProjectFile(original.toString()));
+				assertTrue(originalFrame != null && originalFrame != editedFrame, "the original needs its own window");
+				Project reopened = onEdt(originalFrame::getProject);
+				assertTrue(reopened != edited, "the original may not show the copy's document");
+				assertEquals("Original task", onEdt(() -> reopened.getTaskOutlineIterator().next().getName()));
+				assertTrue(onEdt(() -> !reopened.needsSaving()), "opening the original must not dirty it");
+				assertEquals("Copy-only edit", onEdt(() -> edited.getTaskOutlineIterator().next().getName()));
+				assertEquals(copy.toString(), onEdt(edited::getFileName));
+				assertTrue(onEdt(() -> !edited.needsSaving()), "the copy's saved state must not change");
+				assertSame(editedFrame, onEdt(() -> gm.findFrameForProjectFile(copy.toString())));
+				byte[] copyBytes = Files.readAllBytes(copy);
+
+				SwingUtilities.invokeAndWait(() -> gm.openRecentProject(original.toString()));
+				SwingUtilities.invokeAndWait(() -> gm.openRecentProject(copy.toString()));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> !gm.getJobQueue().hasExecutingJobs()), "reopen requests did not settle");
+				assertEquals(framesAfterSaveAs + 1, (int) onEdt(() -> gm.getFrameManager().getDocumentFrames().size()),
+					"reopening may not add windows");
+				assertSame(originalFrame, onEdt(() -> gm.findFrameForProjectFile(original.toString())));
+				assertSame(editedFrame, onEdt(() -> gm.findFrameForProjectFile(copy.toString())));
+				assertArrayEquals(originalBytes, Files.readAllBytes(original), "reopening may not rewrite the original");
+				assertArrayEquals(copyBytes, Files.readAllBytes(copy), "reopening may not rewrite the copy");
+			}
+		} finally {
+			Environment.setClientSide(wasClientSide);
+			factoryField.set(null, previousFactory);
+		}
+	}
+
+	private static <T> T onEdt(java.util.function.Supplier<T> action) {
+		return com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(action);
 	}
 
 	private static void writeProject(Path target, String name) throws Exception {

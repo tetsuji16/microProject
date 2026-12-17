@@ -16,7 +16,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import java.util.Map;
-import java.util.regex.Matcher;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.SubProj;
@@ -133,7 +132,10 @@ final class MpoEmbeddedProjects {
 		if (mimetype != null && !MpoFormatIdentifiers.WRITE_AND_READ_MIME_TYPE.equals(new String(mimetype, StandardCharsets.UTF_8).trim()))
 			throw new IOException("Embedded MPOF has an invalid mimetype");
 		ManifestData embeddedManifest = MpoManifest.readManifest(manifest, projectXml);
-		if (meta != null) MpoManifest.validateMeta(meta);
+		if (MpoDependencyLags.isRequired(embeddedManifest.formatVersion())
+				&& (!extensions.entries.containsKey(MpoDependencyLags.ENTRY)
+					|| !embeddedManifest.checksums().containsKey(MpoDependencyLags.ENTRY)))
+			throw new IOException("Embedded MPOF 2.x is missing its exact dependency lag entry");
 		MpoManifest.validateArchiveChecksums(embeddedManifest, mimetype, meta, settings, history, layout, visibility, draftCcpm,
 				operations, draftOperations, taskIdentities, projectXml, extensions.entries);
 		if (settings != null && draftCcpm != null) throw new IOException("Embedded MPOF has both current and draft CCPM settings");

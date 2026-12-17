@@ -25,6 +25,7 @@ package com.microproject.script;
 
 import java.util.Iterator;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 
@@ -32,12 +33,12 @@ public class FieldArrayUtil {
 	public static final String HIDDEN_SUFFIX="_Hidden";
 	public static final String SERVER_SUFFIX="_Server";
 
-	public static final String taskFieldArrayCategory="taskSpreadsheet";
-	public static final String resourceFieldArrayCategory="resourceSpreadsheet";
+	public static final String taskFieldArrayCategory=SpreadsheetCategoryIds.TASK;
+	public static final String resourceFieldArrayCategory=SpreadsheetCategoryIds.RESOURCE;
 	public static final String portfolioFieldArrayCategory="portfolioSpreadsheet";
-	public static final String projectFieldArrayCategory="projectSpreadsheet";
-	public static final String projectFieldArrayCategoryHidden="projectSpreadsheet"+HIDDEN_SUFFIX;
-	public static final String timesheetFieldArrayCategory="timesheetSpreadsheet";
+	public static final String projectFieldArrayCategory=SpreadsheetCategoryIds.PROJECT;
+	public static final String projectFieldArrayCategoryHidden=SpreadsheetCategoryIds.PROJECT+HIDDEN_SUFFIX;
+	public static final String timesheetFieldArrayCategory=SpreadsheetCategoryIds.TIMESHEET;
 
 
 	public static SpreadSheetFieldArray removeNonWebFields(SpreadSheetFieldArray in) {

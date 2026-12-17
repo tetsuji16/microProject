@@ -27,10 +27,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
-import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.SortedSet;
 import java.util.TreeSet;
 
 import com.microproject.ui.view.gantt.GanttRenderer;
@@ -44,13 +41,8 @@ import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
-import com.microproject.configuration.Settings;
-import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
-import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.Project;
-import com.microproject.model.task.Task;
-import com.microproject.model.task.TaskSnapshot;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 
 /*
@@ -90,6 +82,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	public void prepareWrappedGeometry() {
 		spreadSheetRenderer.prepareWrappedGeometry();
 	}
+
+	/** View-local geometry of a rendered dependency on this export, for coordinate inspection. */
+	public java.awt.geom.GeneralPath copyPaintedLinkPath(com.microproject.ui.view.model.cache.GraphicDependency edge) {
+		return ganttRenderer.copyPaintedLinkPath(edge);
+	}
+
 
 	public Object clone(){
 		try {

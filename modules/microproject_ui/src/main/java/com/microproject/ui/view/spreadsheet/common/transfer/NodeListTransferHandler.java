@@ -34,6 +34,8 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.Enumeration;
 import java.util.Iterator;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -257,7 +259,7 @@ public class NodeListTransferHandler extends TransferHandler {
 					data=writer.toString();
 				}
 	        		if (data==null) return false;
-	            	List nodes=null;
+					List<Node> nodes=null;
 	        		if (data instanceof List<?>){
 	        			nodes=new ArrayList<>((List<Node>)data);
 	        			
@@ -284,6 +286,10 @@ public class NodeListTransferHandler extends TransferHandler {
 								}	 
 							});
 	        			}
+
+					if (data instanceof NodeListTransferable.TaskRows rows
+						&& model.getDataFactory() instanceof Project destination
+						&& rows.source != destination && !isolateTaskCalendars(nodes, destination)) return false;
 
 					return spreadSheet.pasteNodesFromClipboard(nodes, pasteInsert);
 	        		}else if (data instanceof String){
@@ -314,18 +320,40 @@ public class NodeListTransferHandler extends TransferHandler {
 	        return false;
 	    }
 	    
+	private static boolean isolateTaskCalendars(List<Node> roots, Project destination) {
+		Map<NormalTask, WorkingCalendar> changed = new IdentityHashMap<>();
+		List<Node> pending = new ArrayList<>(roots);
+		while (!pending.isEmpty()) {
+			Node node = pending.remove(pending.size() - 1);
+			for (Enumeration<?> children = node.children(); children.hasMoreElements();)
+				pending.add((Node) children.nextElement());
+			if (node.getImpl() instanceof NormalTask task && task.getTaskCalendar() != null) {
+				if (!(task.getTaskCalendar() instanceof WorkingCalendar calendar)) return false;
+				changed.put(task, calendar);
+			}
+		}
+		Map<WorkingCalendar, WorkingCalendar> definitions;
+		try {
+			definitions = WorkingCalendar.copyTaskCalendarDefinitions(changed.values(), destination);
+		} catch (IllegalArgumentException unsupported) {
+			logger.log(Level.FINE, "Cannot copy task calendar definitions", unsupported);
+			return false;
+		}
+		changed.forEach((task, calendar) -> task.setWorkCalendar(definitions.get(calendar)));
+		return true;
+	}
+
 	    protected SpreadSheet getSpreadSheet(JComponent c){
 			if (c instanceof SpreadSheet){
 	    		return (SpreadSheet)c;
 			}else return null;
 	    }
 
-	    @SuppressWarnings("unchecked")
-	    private static ArrayList<Field> copyFields(List source) {
+	    private static ArrayList<Field> copyFields(List<Field> source) {
 	    	if (source == null) {
 	    		return null;
 	    	}
-	    	return new ArrayList<>((List<Field>) source);
+			return new ArrayList<>(source);
 	    }
 
 	    protected DataFlavor getFlavor(DataFlavor[] flavors) {

@@ -20,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JRootPane;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -58,7 +59,12 @@ class GanttSplitModeExitTest {
 	}
 
 	@Test
-	void contextMenuReleaseRestoresTheCursorImmediately() {
+	void contextMenuRestoresTheCursorOnTheTriggerWithoutWaitingForAnotherEvent() {
+		withSplitMode((gantt, interactor) -> {
+			interactor.mousePressed(mouse(gantt, MouseEvent.MOUSE_PRESSED, true, InputEvent.BUTTON3_DOWN_MASK, MouseEvent.BUTTON3));
+			assertFalse(interactor.isSplitMode(), "a popup opened on press may consume the release");
+			assertDefaultCursor(gantt);
+		});
 		withSplitMode((gantt, interactor) -> {
 			interactor.mouseReleased(mouse(gantt, MouseEvent.MOUSE_RELEASED, true, 0, MouseEvent.BUTTON3));
 			assertFalse(interactor.isSplitMode());
@@ -78,6 +84,13 @@ class GanttSplitModeExitTest {
 			interactor.splitModeFocusOwnerChanged(new JButton());
 			assertTrue(interactor.isSplitMode(), "the ribbon button that started Split mode takes focus back");
 
+			JRootPane documentRoot = new JRootPane();
+			documentRoot.getContentPane().add(gantt);
+			interactor.splitModeFocusOwnerChanged(documentRoot);
+			assertTrue(interactor.isSplitMode(), "closing a responsive popup returns focus via its document root");
+			interactor.splitModeFocusOwnerChanged(new JRootPane());
+			assertFalse(interactor.isSplitMode(), "the root of another window does not own this Split");
+			assertTrue(interactor.setSplitMode());
 			interactor.splitModeFocusOwnerChanged(new JTable());
 			assertFalse(interactor.isSplitMode(), "moving to the table or another view must end Split mode");
 			assertDefaultCursor(gantt);

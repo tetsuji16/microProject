@@ -25,6 +25,7 @@ package com.microproject.ui.view.graph;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Shape;
 import java.awt.geom.Line2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
@@ -97,17 +98,19 @@ public class GraphUI extends ComponentUI implements Serializable {
     	Rectangle2D selectionZone=(delta==0)?null:new Rectangle2D.Double(x-delta,y-delta,2*delta+1,2*delta+1);
 		while(i.hasNext()){
 			GraphicDependency dependency = i.next();
-			if (selectionZone==null&&dependency.getPath().contains(x,y)) return dependency==null?null:new GraphZone(dependency);
+			Shape path = linkHitPath(dependency);
+			if (path == null) continue;
+			if (selectionZone==null&&path.contains(x,y)) return new GraphZone(dependency);
 			else if (selectionZone!=null){
 				int segType;
 				double lx=-1;
 				double ly=-1;
-				for (PathIterator j=(flatness<=0)?dependency.getPath().getPathIterator(null):dependency.getPath().getPathIterator(null,flatness);!j.isDone();j.next()){
+				for (PathIterator j=(flatness<=0)?path.getPathIterator(null):path.getPathIterator(null,flatness);!j.isDone();j.next()){
 					switch (j.currentSegment(segment)) {
 						case PathIterator.SEG_LINETO:
 						//case PathIterator.SEG_CLOSE:
 							if (Line2D.ptSegDist(lx,ly,segment[0],segment[1],x,y)<=delta)
-								return dependency==null?null:new GraphZone(dependency);
+								return new GraphZone(dependency);
 							break;
 					}
 					lx=segment[0];
@@ -118,6 +121,10 @@ public class GraphUI extends ComponentUI implements Serializable {
 		return null;
     }
 
+
+	protected Shape linkHitPath(GraphicDependency dependency) {
+		return dependency.getPath();
+	}
 
     public LinkRouting getRouting() {
 		return graphRenderer.getRouting();
@@ -131,7 +138,7 @@ public class GraphUI extends ComponentUI implements Serializable {
 
 
 
-	public void updateShapes(List nodes){
+	public void updateShapes(List<?> nodes){
     	graphRenderer.updateShapes(nodes);
     }
     public void updateShapes(){

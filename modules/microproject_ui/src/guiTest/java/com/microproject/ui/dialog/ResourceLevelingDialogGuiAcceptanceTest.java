@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.KeyEvent;
 import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
@@ -60,6 +61,125 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		ResourceLevelingDialogBox dialog = openDialog(project, null, true);
+		AbstractButton preview = findButton(dialog, UsabilityStrings.text("leveling.preview"));
+		AbstractButton apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+		AtomicReference<javax.swing.JFormattedTextField> editor = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> editor.set(findBufferPercent(dialog)));
+		javax.swing.JFormattedTextField field = editor.get();
+		assertNotNull(field);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		var starts = taskStarts(project);
+		var ends = taskEnds(project);
+		typePercentage(robot, field, "101");
+		SwingUtilities.invokeAndWait(() -> assertTrue(!apply.isEnabled(), "uncommitted text invalidates Apply"));
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("101", field.getText(), "focus loss must not silently restore the old percentage");
+			assertTrue(!apply.isEnabled(), "invalid percentages cannot restore Apply");
+		});
+		typePercentage(robot, field, "35");
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		assertEquals(starts, taskStarts(project));
+		assertEquals(ends, taskEnds(project));
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> {
+			var settings = new com.microproject.schedule.ccpm.CriticalChainService().findSettings(project);
+			assertNotNull(settings);
+			assertEquals(0.35D, settings.getBufferFraction(), 1e-9);
+		});
+	}
+
+	@Test
+	void physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		for (Resource resource : project.getResourcePool().getResourceList())
+			((ResourceImpl) resource).setBookingTypeKind(BookingType.Kind.COMMITTED);
+		var original = ccpmSchedule(project);
+		var service = new com.microproject.schedule.ccpm.CriticalChainService();
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		var dialog = openDialog(project, null, true);
+		click(robot, findButton(dialog, UsabilityStrings.text("leveling.preview")));
+		assertEquals(original, ccpmSchedule(project), "Preview may not move tasks or assignments");
+		click(robot, findButton(dialog, UsabilityStrings.text("leveling.apply")));
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(project)));
+		var applied = ccpmSchedule(project);
+		assertTrue(!original.equals(applied), "Precondition: physical Apply must actually resolve the conflict");
+		SwingUtilities.invokeAndWait(dialog::dispose);
+
+		var importer = new com.microproject.exchange.MpoFileImporter();
+		Path archive = dir.resolve("ccpm-applied.mpo");
+		try (var out = Files.newOutputStream(archive)) {
+			assertTrue(importer.saveProject(project, out));
+		}
+		byte[] unmodifiedArchive = Files.readAllBytes(archive);
+		Project reopened;
+		try (var input = Files.newInputStream(archive)) {
+			reopened = importer.loadProject(input);
+		}
+		assertEquals(applied, ccpmSchedule(reopened), "MPO must preserve the applied task and assignment dates");
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(reopened)));
+		var reopenedDialog = openDialog(reopened, null, true);
+		click(robot, findButton(reopenedDialog, UsabilityStrings.text("leveling.clear")));
+		SwingUtilities.invokeAndWait(() -> {
+			assertNull(service.findBaseline(reopened));
+			assertNull(service.findSettings(reopened));
+		});
+		assertEquals(original, ccpmSchedule(reopened), "Clear on the reopened document must restore the original dates and delay");
+		org.junit.jupiter.api.Assertions.assertArrayEquals(unmodifiedArchive, Files.readAllBytes(archive),
+			"Clear modifies the active project, not the saved file");
+	}
+
+	private static java.util.Map<String, java.util.List<Long>> ccpmSchedule(Project project) {
+		var result = new java.util.TreeMap<String, java.util.List<Long>>();
+		runOnEdt(() -> {
+			for (Object value : project.getTaskList()) {
+				NormalTask task = (NormalTask) value;
+				Assignment assignment = (Assignment) task.getAssignments().iterator().next();
+				result.put(task.getName(), java.util.List.of(task.getStart(), task.getEnd(),
+					assignment.getStart(), assignment.getEnd(), assignment.getLevelingDelay()));
+			}
+		});
+		return result;
+	}
+
+	private static javax.swing.JFormattedTextField findBufferPercent(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JSpinner spinner && spinner.getEditor() instanceof javax.swing.JSpinner.NumberEditor editor)
+				return editor.getTextField();
+			if (child instanceof java.awt.Container nested) {
+				var match = findBufferPercent(nested);
+				if (match != null) return match;
+			}
+		}
+		return null;
+	}
+
+	private static void typePercentage(Robot robot, Component field, String digits) throws Exception {
+		click(robot, field);
+		robot.keyPress(KeyEvent.VK_HOME);
+		robot.keyRelease(KeyEvent.VK_HOME);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_END);
+		robot.keyRelease(KeyEvent.VK_END);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		for (char digit : digits.toCharArray()) {
+			int key = KeyEvent.VK_0 + (digit - '0');
+			robot.keyPress(key);
+			robot.keyRelease(key);
+		}
+		robot.waitForIdle();
+	}
+
+	@Test
 	void assignmentLevelingIsThePhysicalDefaultAndMovesOnlyTheAssignment() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Project project = newConflictProject();
@@ -79,10 +199,14 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> tableRowCountUnchecked(dialog) > 0,
 			"the default assignment-level preview must show the contested assignment");
 		click(robot, apply);
-		GuiAcceptanceSupport.await(() -> com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L,
+		// Issue #2352: the delay of a task's only assignment is stored on the task, so the task starts with its
+		// assignment; the assignment keeps no remainder of its own.
+		GuiAcceptanceSupport.await(() -> com.microproject.datatype.Duration.millis(target.getLevelingDelay()) > 0L,
 			"physical Apply must move the assignment under the default setting");
-		assertEquals(0L, target.getLevelingDelay(), "assignment-level leveling leaves the task-wide delay untouched");
-		assertTrue(com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()) > 0L);
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getLevelingDelay()),
+			"the only assignment keeps no leveling delay of its own");
+		runOnEdt(() -> assertEquals(target.getStart(), assignment.getStart(),
+			"the leveled task must start with its only assignment"));
 		capture(robot, dialog);
 	}
 
@@ -560,8 +684,14 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	private static ResourceLevelingDialogBox openDialog(Project project, MainRibbonFrame owner) throws Exception {
+		return openDialog(project, owner, false);
+	}
+
+	private static ResourceLevelingDialogBox openDialog(Project project, MainRibbonFrame owner, boolean ccpm) throws Exception {
 		ResourceLevelingDialogBox[] dialog = new ResourceLevelingDialogBox[1];
-		SwingUtilities.invokeAndWait(() -> dialog[0] = ResourceLevelingDialogBox.getInstance(owner, project));
+		SwingUtilities.invokeAndWait(() -> dialog[0] = ccpm
+			? ResourceLevelingDialogBox.getCriticalChainInstance(owner, project)
+			: ResourceLevelingDialogBox.getInstance(owner, project));
 		AtomicReference<Throwable> showFailure = new AtomicReference<>();
 		SwingUtilities.invokeLater(() -> {
 			try { dialog[0].setVisible(true); }

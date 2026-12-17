@@ -9,6 +9,8 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onScreen;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -113,6 +115,95 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasVisibleTooltip("Project: shared-sharer"),
 			"Physical hover did not show the expected source-project tooltip");
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-shared-overload-source-project.png").toFile());
+
+		SwingUtilities.invokeAndWait(() -> dialog.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
+		Point heat = findSlot(canvas, "200%");
+		assertNotNull(heat, "shared project assignments must count in the same daily resource cell");
+		SwingUtilities.invokeAndWait(() -> canvas.scrollRectToVisible(new Rectangle(heat.x, heat.y, 8, 8)));
+		robot.waitForIdle();
+		Point origin = onScreen(canvas);
+		robot.mouseMove(origin.x + heat.x, origin.y + heat.y);
+		GuiAcceptanceSupport.await(() -> hasVisibleTooltip(UsabilityStrings.text("team.util.over")),
+			"physical hover must identify overload in text rather than only by color");
+		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-period-heatmap.png").toFile());
+
+		// The open window observes the pool owner, but the schedule event originates in its peer.
+		NormalTask peerTask = (NormalTask) fixture.sharer.getTaskList().stream()
+			.filter(task -> "Sharer work".equals(task.getName())).findFirst().orElseThrow();
+		new com.microproject.model.task.TaskInactivationService().setInactive(java.util.List.of(peerTask), true);
+		fixture.sharer.fireUpdateEvent(this, peerTask);
+		fixture.sharer.recalculate();
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			String current = canvas.getToolTipText(new MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
+				System.currentTimeMillis(), 0, heat.x, heat.y, 0, false));
+			return current != null && current.contains("100%") && current.contains(UsabilityStrings.text("team.util.at"));
+		}), "the same open cell must reflect its sharer's change without local input");
+	}
+
+	@Test
+	void draggingAnOverlappingBarMovesOnlyTheTaskPaintedOnTop() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Project project = newProject("overlapping-bars");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long monday = CalendarOption.getInstance().makeValidStart(
+			java.time.LocalDate.of(2026, 11, 23).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), true);
+		project.setStart(monday);
+		project.setStartConstraint(monday);
+		ResourceImpl original = resource(project, "Original");
+		ResourceImpl destination = resource(project, "Destination");
+		NormalTask back = task(project, "Background work");
+		NormalTask front = task(project, "Foreground work");
+		front.setStart(monday + 86_400_000L);
+		NormalTask marker = task(project, "Destination anchor");
+		var service = AssignmentService.getInstance();
+		Assignment background = service.newAssignment(back, original, 1D, 0L, this);
+		Assignment foreground = service.newAssignment(front, original, 1D, 0L, this);
+		service.newAssignment(marker, destination, 1D, 0L, this);
+		back.setDuration(4 * day);
+		project.recalculate();
+		assertTrue(background.getStart() < foreground.getStart() && foreground.getEnd() < background.getEnd());
+		project.getUndoController().clear();
+
+		TeamPlannerDialogBox dialog = openFocusedPlanner(project);
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = findCanvas(dialog);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		robot.waitForIdle();
+		assertFalse(onEdt(() -> dialog.getSettings().isExpandRows()));
+		Point row = findSlot(canvas, "Background work");
+		Point target = findSlot(canvas, "Destination anchor");
+		assertNotNull(row);
+		assertNotNull(target);
+		// Derive the visible bar's centre from the schedule, not from the hit test being checked.
+		long middle = foreground.getStart() + (foreground.getEnd() - foreground.getStart()) / 2;
+		int x = onEdt(() -> (int) Math.round((middle - canvas.getTimelineStart()) / 86_400_000D * canvas.getPixelsPerDay()));
+		Point origin = onScreen(canvas);
+		robot.mouseMove(origin.x + x, origin.y + row.y + 10);
+		robot.waitForIdle();
+		String tooltip = onEdt(() -> canvas.getToolTipText(new MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
+			System.currentTimeMillis(), 0, x, row.y + 10, 0, false)));
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		var clicked = onEdt(canvas::selectedTasks);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseMove(origin.x + x, origin.y + target.y + 10);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+
+		assertNull(onEdt(() -> back.findAssignment(destination)), "drag moved the obscured task; tooltip: " + tooltip);
+		assertNotNull(onEdt(() -> front.findAssignment(destination)), "drag must move the task painted on top");
+		assertTrue(tooltip != null && tooltip.contains(front.getName()), tooltip);
+		assertEquals(java.util.List.of(front), clicked);
+		assertEquals(clicked, onEdt(canvas::selectedTasks));
+		assertSame(background, back.findAssignment(original));
+		SwingUtilities.invokeAndWait(project.getUndoController()::undo);
+		assertFalse(project.getUndoController().canUndo());
+		assertSame(foreground, front.findAssignment(original));
+		assertNull(front.findAssignment(destination));
+		SwingUtilities.invokeAndWait(project.getUndoController()::redo);
+		assertNotNull(front.findAssignment(destination));
+		assertSame(background, back.findAssignment(original));
 	}
 
 	@Test
@@ -273,16 +364,29 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Enter did not press the default Close button");
 	}
 
+	private static TeamPlannerDialogBox openFocusedPlanner(Project project) throws Exception {
+		TeamPlannerDialogBox dialog = onEdt(() -> {
+			TeamPlannerDialogBox window = TeamPlannerDialogBox.getInstance(null, project);
+			window.setVisible(true);
+			window.toFront();
+			window.requestFocus();
+			return window;
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(dialog::isFocused),
+			"the native Team Planner window must own focus before measuring screen positions");
+		GuiAcceptanceSupport.awaitLaidOut(dialog, "the Team Planner client area was not ready", dialog.getRootPane());
+		return dialog;
+	}
+
 	/** The resource-name column must stay on the left while the timeline scrolls sideways. */
 	@Test
 	void resourceColumnStaysOnTheLeftWhileTheTimelineScrolls() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = fixture();
-		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, fixture.owner).setVisible(true));
-		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
-		JScrollPane scrollPane = findScrollPane(findDialog());
+		TeamPlannerDialogBox dialog = openFocusedPlanner(fixture.owner);
+		JScrollPane scrollPane = findScrollPane(dialog);
 		assertNotNull(scrollPane, "Team Planner must host its canvas in a scroll pane");
-		JScrollPane resources = findScrollPane(findDialog(), TeamPlannerDialogBox.TeamPlannerRowHeader.class);
+		JScrollPane resources = findScrollPane(dialog, TeamPlannerDialogBox.TeamPlannerRowHeader.class);
 		assertNotNull(resources, "the resource column must have its own viewport");
 		Component rowHeader = resources.getViewport().getView();
 		GuiAcceptanceSupport.await(() -> rowHeader.isShowing() && rowHeader.getWidth() > 0,
@@ -314,11 +418,10 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Fixture fixture = fixture();
 		for (int index = 0; index < 25; index++)
 			resource(fixture.owner, "Resource " + index);
-		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, fixture.owner).setVisible(true));
-		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
-		JScrollPane scrollPane = findScrollPane(findDialog());
+		TeamPlannerDialogBox dialog = openFocusedPlanner(fixture.owner);
+		JScrollPane scrollPane = findScrollPane(dialog);
 		assertNotNull(scrollPane, "Team Planner must host its canvas in a scroll pane");
-		JScrollPane resources = findScrollPane(findDialog(), TeamPlannerDialogBox.TeamPlannerRowHeader.class);
+		JScrollPane resources = findScrollPane(dialog, TeamPlannerDialogBox.TeamPlannerRowHeader.class);
 		assertNotNull(resources, "the resource column must have its own viewport");
 		JSplitPane split = (JSplitPane) SwingUtilities.getAncestorOfClass(JSplitPane.class, scrollPane);
 		assertNotNull(split, "the resource column and timeline must share the Gantt-style divider");
@@ -326,11 +429,23 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> divider.isShowing() && divider.getWidth() > 0,
 			"the divider was not laid out");
 
-		int widthBeforeResize = resources.getViewport().getWidth();
-		Point grip = divider.getLocationOnScreen();
-		grip.translate(divider.getWidth() / 2, divider.getHeight() / 2);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-		robot.mouseMove(grip.x, grip.y);
+		Point grip = new Point();
+		// Native decoration can move this five-pixel grip after Swing starts showing the window.
+		// Re-aim before pressing until the physical pointer is on the divider, not a button or canvas.
+		// The actual drag is sent only once.
+		GuiAcceptanceSupport.await(() -> {
+			Rectangle bounds = screenBounds(divider);
+			grip.setLocation(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+			robot.mouseMove(grip.x, grip.y);
+			robot.waitForIdle();
+			return onEdt(() -> {
+				Point local = divider.getMousePosition();
+				return dialog.isFocused() && local != null
+					&& SwingUtilities.getDeepestComponentAt((Container) divider, local.x, local.y) == divider;
+			});
+		}, "physical pointer must reach the Team Planner divider before the single drag");
+		int widthBeforeResize = onEdt(() -> resources.getViewport().getWidth());
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 		robot.mouseMove(grip.x + 90, grip.y);
@@ -347,10 +462,12 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Point withinResources = resources.getLocationOnScreen();
 		robot.mouseMove(withinResources.x + 20, withinResources.y + 90);
 		robot.mouseWheel(3);
-		GuiAcceptanceSupport.await(() -> scrollPane.getViewport().getViewPosition().y > 0,
-			"wheel input in the resource column must scroll the schedule");
-		assertEquals(resources.getViewport().getViewPosition().y, scrollPane.getViewport().getViewPosition().y,
-			"the resource and timeline rows must share the same vertical scroll position");
+		// Read the shared scrollbar model and both viewports in the same EDT turn.
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			int modelY = scrollPane.getVerticalScrollBar().getValue();
+			return modelY > 0 && resources.getViewport().getViewPosition().y == modelY
+				&& scrollPane.getViewport().getViewPosition().y == modelY;
+		}), "wheel input must scroll both viewports to the same nonzero position in the shared model");
 	}
 
 	private static JScrollPane findScrollPane(Component component) {

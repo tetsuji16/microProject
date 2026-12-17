@@ -669,6 +669,42 @@ class RibbonButtonBehaviorTest {
 	}
 
 	@Test
+	void repeatingPeerLockedExistingRibbonLinkDoesNotAttemptAModelEdit(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		var harness = newHarness();
+		harness.frame.setExecuteLinkForSelectionTest(true);
+		var file = dir.resolve("ribbon.mpo");
+		SwingUtilities.invokeAndWait(() -> {
+			harness.frame.getTopSpreadSheet().setRowSelectionInterval(0, 1);
+			assertEquals(RibbonCommandResult.Status.CHANGED, harness.frame.routeTaskCommand(CommandId.LINK).status());
+		});
+		try (var out = java.nio.file.Files.newOutputStream(file)) {
+			assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(harness.project, out));
+		}
+		var local = new CollaborationSession(harness.project, file.toString(), "ribbon-local");
+		var peer = new CollaborationSession(harness.project, file.toString(), "ribbon-peer");
+		harness.project.setCollaborationSession(local);
+		try {
+			assertTrue(peer.tryAcquireTaskLock(harness.secondTask));
+			var before = harness.project.captureDirtyState();
+			var revision = harness.project.getMutationState().revision();
+			var history = harness.project.getUndoController().getUndoNames(20);
+			SwingUtilities.invokeAndWait(() -> {
+				harness.frame.getTopSpreadSheet().setRowSelectionInterval(0, 1);
+				var repeated = harness.frame.routeTaskCommand(CommandId.LINK);
+				assertEquals(RibbonCommandResult.Status.NO_CHANGE, repeated.status(), repeated.reason());
+				assertTrue(repeated.affectedTaskIds().isEmpty());
+			});
+			assertEquals(before, harness.project.captureDirtyState());
+			assertEquals(revision, harness.project.getMutationState().revision());
+			assertEquals(history, harness.project.getUndoController().getUndoNames(20));
+			assertTrue(local.getLocalLocks().isEmpty());
+		} finally {
+			harness.project.setCollaborationSession(null);
+			local.stop(); peer.stop();
+		}
+	}
+
+	@Test
 	void dependencyCommandResultsReportOperationSelectionAndAffectedTasks() throws Exception {
 		Harness harness = newHarness();
 		harness.frame.setExecuteLinkForSelectionTest(true);
@@ -1260,7 +1296,7 @@ class RibbonButtonBehaviorTest {
 				assertEquals(harness.project.getStart(), intervals.get(0).getStart());
 				assertEquals(harness.project.getEnd(), intervals.get(intervals.size() - 1).getEnd());
 				harness.frame.ganttView.getGantt().getUI().updateShape(summary);
-				assertTrue(summary.getGanttShapeHeight() > 0.0d, "summary style must produce rendered bar geometry");
+				assertTrue(((com.microproject.ui.view.gantt.GanttUI) harness.frame.ganttView.getGantt().getUI()).getGanttRenderer().barShapeFor(summary).rendered(), "summary style must produce rendered bar geometry");
 			} catch (Throwable throwable) {
 				failure.set(throwable);
 			}

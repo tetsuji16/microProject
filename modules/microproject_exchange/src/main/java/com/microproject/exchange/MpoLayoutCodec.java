@@ -8,6 +8,7 @@ package com.microproject.exchange;
 import java.io.IOException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.field.Field;
 import com.microproject.model.assignment.TimeDistributedHelper;
 import com.microproject.model.task.Project;
@@ -77,7 +78,7 @@ final class MpoLayoutCodec {
 		fields.setHeaderWraps(headerWraps);
 		fields.setCellWraps(cellWraps);
 		fields.setAlignments(alignments);
-		fields.setCategory(com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory);
+		fields.setCategory(SpreadsheetCategoryIds.TASK);
 		fields.setName(project.getName());
 		project.setFieldArray(fields);
 	}

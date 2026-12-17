@@ -72,6 +72,77 @@ public class ResourceInformationDialog extends InformationDialog {
 		addDocHelp("Resource_Information_Dialog");
 	}
  
+	private final ResourceInformationTextDrafts pendingText = new ResourceInformationTextDrafts();
+	private java.lang.ref.WeakReference<com.microproject.ui.frame.DocumentFrame> documentOwner;
+	private java.lang.ref.WeakReference<com.microproject.ui.frame.DocumentFrame> selectedDocument;
+	private com.microproject.model.task.Project initialProject;
+	private com.microproject.collaboration.CollaborationSession initialSession;
+	private com.microproject.util.OpenProjectFileIdentity initialFile;
+	/** The active document is not inferable from a shared resource pool. */
+	public void bindDocumentOwner(com.microproject.ui.frame.DocumentFrame frame,Resource displayed) {
+		if (getObject()!=displayed || pendingText.changed()) return;
+		if (documentOwner!=null && documentOwner.get()!=frame && isVisible() && (!commitPendingEdit() || pendingText.changed())) return;
+		documentOwner=frame==null?null:new java.lang.ref.WeakReference<>(frame);
+	}
+	private boolean validDocument(Object target,boolean checkStamp) {
+		if (documentOwner==null) return true; // explicitly hosted independent resource editor
+		var frame=documentOwner.get();
+		if (frame==null || frame.getGraphicManager().getCurrentFrame()!=frame) return false;
+		var project=frame.getProject();
+		if (project==null || project.isReadOnly() || frame.getGraphicManager().getProjectFactory().hasPendingClose(project)
+				|| !(target instanceof ResourceImpl r) || r.getResourcePool()!=project.getResourcePool()) return false;
+		if (!checkStamp) {
+			initialProject=project; initialSession=project.getCollaborationSession(); initialFile=project.getOpenedFileIdentity(); return true;
+		}
+		return project==initialProject && initialSession==project.getCollaborationSession()
+			&& java.util.Objects.equals(initialFile,project.getOpenedFileIdentity());
+	}
+	public boolean stageText(com.microproject.field.Field field, Object target, com.microproject.field.FieldContext context,
+			Object displayedBefore,String value) throws com.microproject.field.FieldParseException {
+		if (!(target instanceof Resource resource) || !pendingText.supports(field,target)) return false;
+		if (getObject()!=resource || !validDocument(resource,pendingText.changed())) throw new com.microproject.field.FieldParseException(field.syntaxErrorForField());
+		return pendingText.stage(resource,field,context,displayedBefore,value);
+	}
+	@Override public void setObject(Object next) {
+		// A modeless selection event is not an instruction to commit or discard the previous object's input.
+		if (getObject()!=next && isVisible() && (!commitPendingEdit() || pendingText.changed())) return;
+		var previous=getObject();
+		super.setObject(next);
+		if (previous!=getObject() && getObject() instanceof Resource shown && selectedDocument!=null
+				&& selectedDocument.get()!=null) bindDocumentOwner(selectedDocument.get(),shown);
+	}
+	@Override protected boolean beforeAccept() {
+		if (!super.beforeAccept() || (pendingText.changed() && !validDocument(getObject(),true))
+				|| !pendingText.accept((Resource)getObject(),this,() -> validDocument(getObject(),true))) {
+			com.microproject.util.Alert.warn(Messages.getString("ResourceInformationDialog.DraftConflict")); return false;
+		}
+		clearStamp(); return true;
+	}
+	private void clearStamp() { initialProject=null; initialSession=null; initialFile=null; }
+	@Override protected void onCancel() {
+		pendingText.clear(); clearStamp();
+		super.onCancel();
+	}
+	@Override public void setVisible(boolean visible) {
+		// Closing the window any other way than OK (Alt+F4, the title bar) discards the drafts too (#2492).
+		if (!visible) { pendingText.clear(); clearStamp(); }
+		super.setVisible(visible);
+	}
+	/** Text being typed when another window changes this resource; it is not verified yet. */
+	private Runnable typedTextToKeep() {
+		if (!isVisible()) return null;
+		var focus=getMostRecentFocusOwner();
+		if (focus==null) return null;
+		for (var map : maps) {
+			if (map.getObject()!=getObject() || getObject()==null) continue;
+			for (String id : ResourceInformationTextDrafts.fieldIds()) {
+				var component=map.existingComponent(id);
+				if (component!=null && (component==focus || javax.swing.SwingUtilities.isDescendingFrom(focus,component)))
+					return com.microproject.ui.dialog.util.ComponentFactory.keepTypedText(component);
+			}
+		}
+		return null;
+	}
 	private JTabbedPane resourceTabbedPane;
 	private int notesTabIndex;
 	private JLabel availabilityLabel;
@@ -259,9 +330,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
 		availabilitySpreadsheet.setSpreadSheetCategory("availabilitySpreadsheet"); //$NON-NLS-1$
     	availabilitySpreadsheet.setCanSelectFieldArray(false);
-    	//availabilitySpreadsheet.setActions(new String[]{SpreadSheet.DELETE});
 
-//    	availabilitySpreadsheet.setHasRowPopup(false);
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	SpreadSheetUtils.createCollectionSpreadSheet(availabilitySpreadsheet
 				,(object==null)?new LinkedList():resourceImpl.getAvailabilityTable().getList()
@@ -292,7 +361,6 @@ public class ResourceInformationDialog extends InformationDialog {
     	if (object!=null){
     		ResourceImpl resourceImpl=(ResourceImpl)object;
     		NodeModel model=((SpreadSheetModel)availabilitySpreadsheet.getModel()).getCache().getModel();
-//    		availabilitySpreadsheet.clearActions();
     		availabilitySpreadsheet.setReadOnly(resourceImpl.isReadOnly());
     		availabilitySpreadsheet.setEnabled(!resourceImpl.isReadOnly());
 
@@ -313,11 +381,9 @@ public class ResourceInformationDialog extends InformationDialog {
 	   		}
 
 	   	};
-	   	//ss.setActions(new String[]{SpreadSheet.DELETE});
 
 		ss.setSpreadSheetCategory("costRates"); //$NON-NLS-1$
 		ss.setCanSelectFieldArray(false);
-//    	ss.setHasRowPopup(false);
 
     	return ss;
 
@@ -353,7 +419,6 @@ public class ResourceInformationDialog extends InformationDialog {
         	if (object!=null){
         		ResourceImpl resourceImpl=(ResourceImpl)object;
         		NodeModel model=((SpreadSheetModel)costTableSpreadsheets[i].getModel()).getCache().getModel();
-//        		costTableSpreadsheets[i].clearActions();
         		costTableSpreadsheets[i].setReadOnly(resourceImpl.isReadOnly());
         		costTableSpreadsheets[i].setEnabled(!resourceImpl.isReadOnly());
         		model.setMaster(resourceImpl.getGlobalResource().isMaster());
@@ -422,8 +487,11 @@ public class ResourceInformationDialog extends InformationDialog {
 			availabilityPane.setVisible(isLaborResource);
 	}
 	public void updateAll() {
+		Runnable typing = typedTextToKeep();
 		activateListeners();
 		super.updateAll();
+		pendingText.restore(maps);
+		if (typing != null) typing.run();
 		updateAssignmentSpreadsheet();
 		updateCostTableSpreadsheets();
 		updateAvailabilitySpreadsheet();
@@ -432,6 +500,8 @@ public class ResourceInformationDialog extends InformationDialog {
 
 	}
 	public void documentSelected(DocumentSelectedEvent evt) {
+		// Observing another document does not authorize its window to accept the old input.
+		selectedDocument = new java.lang.ref.WeakReference<>(evt.getCurrent());
 		AssignmentSpreadsheetSupport.selectDocument(assignmentSpreadSheet, evt.getCurrent(),
 				AssignmentSpreadsheetSupport.Perspective.RESOURCE_ASSIGNMENTS);
 	}

@@ -15,6 +15,8 @@ import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.awt.geom.AffineTransform;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +40,9 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	private static final String SESSION_LEASE = "desktop-session-lease";
 	private static final String OVERLAP_MARK = "foreground-overlap-mark";
 	private static final String TEST_FAILURE = "original-test-failure";
+	private static final long COLLABORATION_CLOSE_WAIT_MILLIS = 10_000L;
+	/** Sidecars already reported as still held; later tests do not wait on them again. */
+	private static final Set<String> REPORTED_HELD_SIDECARS = ConcurrentHashMap.newKeySet();
 
 	private record DesktopSession(GuiDesktopSessionCoordinator.Lease lease,
 		GuiDesktopSessionCoordinator.ForegroundMonitor monitor) {
@@ -146,6 +151,9 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	public void beforeEach(ExtensionContext context) throws Exception {
 		GuiDesktopSessionCoordinator.failIfEnvironmentContended();
 		cleanupDesktop("GUI fixture pre-test cleanup");
+		// The application installs this dispatcher once at startup. Some fixtures put the default back when
+		// they close, so install it for every test: UI callbacks then run on the EDT as in the product.
+		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.ui.util.SwingUiDispatcher());
 		DesktopSession session = context.getParent().map(parent -> parent.getStore(SESSION_NAMESPACE)
 			.get(SESSION_LEASE, DesktopSession.class)).orElse(null);
 		if (session != null && session.monitor() != null) {
@@ -203,6 +211,30 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 			throw contention;
 		}
 		cleanupDesktop("GUI fixture desktop cleanup");
+		awaitClosedProjectFilesReleased();
+	}
+
+	/**
+	 * A project closed by the test can still finish its collaboration close work, or a last
+	 * metadata poll, on another thread. On Windows a file it holds keeps the test's temporary
+	 * folder from being deleted, so wait for that work before JUnit removes the folder.
+	 * A fixture that deletes its own saved-project folder calls this first, because its
+	 * {@code @AfterEach} or {@code close()} runs before this extension's {@code afterEach}.
+	 */
+	public static void awaitClosedProjectFilesReleased() throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(COLLABORATION_CLOSE_WAIT_MILLIS);
+		java.util.List<String> pending;
+		while (!(pending = heldSidecarsNotYetReported()).isEmpty() && System.nanoTime() < deadline)
+			Thread.sleep(20L);
+		if (pending.isEmpty()) return;
+		REPORTED_HELD_SIDECARS.addAll(pending);
+		System.out.println("[GUI_COLLABORATION_CLOSE_PENDING] closed projects still hold files after "
+			+ COLLABORATION_CLOSE_WAIT_MILLIS + " ms: " + pending);
+	}
+
+	private static java.util.List<String> heldSidecarsNotYetReported() {
+		return com.microproject.collaboration.CollaborationSession.stoppedSessionsStillHoldingFiles().stream()
+			.filter(sidecar -> !REPORTED_HELD_SIDECARS.contains(sidecar)).toList();
 	}
 
 	@Override
@@ -377,6 +409,17 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 
 	private static void cleanupDesktop(String description) throws Exception {
 		GuiAcceptanceSupport.runOnEdtWithTimeout(() -> {
+			// Disposing a popup's window does not clear Swing's menu selection. A selection left by one
+			// test keeps the popup's mouse grabber listening, and it can take the next test's first press
+			// (#2530). Record it so the run shows which test left it, then clear it.
+			javax.swing.MenuElement[] leftoverMenuPath = javax.swing.MenuSelectionManager.defaultManager().getSelectedPath();
+			if (leftoverMenuPath.length > 0) {
+				StringBuilder elements = new StringBuilder();
+				for (javax.swing.MenuElement element : leftoverMenuPath)
+					elements.append(elements.isEmpty() ? "" : ":").append(element.getComponent().getClass().getName());
+				System.out.println("[GUI_LEFTOVER_MENU_PATH] cleanup=" + description + " elements=" + elements);
+				javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath();
+			}
 			for (Window window : Window.getWindows()) {
 				if (window.isDisplayable()) window.dispose();
 			}

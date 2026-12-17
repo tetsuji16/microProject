@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
+import com.microproject.formula.TextFormula;
+
 import com.microproject.field.InvalidFormulaException;
 import com.microproject.formula.GroovyClassCompiler;
 import com.microproject.i18n.Messages;
@@ -30,30 +32,30 @@ import com.microproject.i18n.Messages;
 /**
  *
  */
-public class ActionListFactory implements FormulaCatalog.Factory<ActionList> {
+public class ActionListFactory implements FormulaCatalog.Factory<TextFormula> {
 	protected String formulaText;
  	protected String id = null;
  	protected String name = null;
 	protected String type = null; 
 	
-	public ActionList create() throws InvalidFormulaException {
+	public TextFormula create() throws InvalidFormulaException {
 		return getActionList();
 	}
 
-	public ActionList getActionList() throws InvalidFormulaException{
+	public TextFormula getActionList() throws InvalidFormulaException{
 	    StringBuilder classText = new StringBuilder();
 	    classText.append("package com.microproject.view.configuration;\n");
 	    classText.append("import com.microproject.node.model.NodeModel;\n");
 	    classText.append("import com.microproject.util.Environment;\n");
 		String className = GroovyClassCompiler.scriptClassName("ActionList", type + "\n" + formulaText);
-	    classText.append("public class ").append(className).append(" implements ActionList{\n");
-	    classText.append("\tpublic String getList(Object _nodeModel){\n\t\tNodeModel ")
+	    classText.append("public class ").append(className).append(" implements com.microproject.formula.TextFormula{\n");
+	    classText.append("\tpublic String apply(Object _nodeModel){\n\t\tNodeModel ")
 		    	.append(type).append("=(NodeModel)_nodeModel;\n\t\t")
 	    	.append(formulaText)
 	    	.append("\n\t}\n");
 	    classText.append("}\n");
 		try {
-			return GroovyClassCompiler.compileAndInstantiate(classText.toString(), ActionList.class);
+			return GroovyClassCompiler.compileAndInstantiate(classText.toString(), TextFormula.class);
 		} catch (Exception e) {
 			throw new InvalidFormulaException(e);
 		}

@@ -67,7 +67,6 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 		return MediaSizeName.ISO_A4;
 	}
 	public static MediaPrintableArea getDefaultMediaPrintableArea(Size2DSyntax size){
-		//MediaSize size=MediaSize.getMediaSizeForName(getDefaultMediaSizeName());
 		return new MediaPrintableArea(DEFAULT_MARGINS,DEFAULT_MARGINS,size.getX(MediaSize.MM)-2*DEFAULT_MARGINS,size.getY(MediaSize.MM)-2*DEFAULT_MARGINS,MediaSize.MM);
 	}
 
@@ -216,12 +215,9 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 	}
 
 	public Object clone() {
-		//try {
 			ExtendedPageFormat p=(ExtendedPageFormat)super.clone();
 			copy(p);
 			return p;
-		//} catch (CloneNotSupportedException e) {}
-		//return null;
 	}
 	public void copy(ExtendedPageFormat p) {
 		p.setOrientation(getOrientation());
@@ -234,9 +230,7 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 
 
 	public void addAttributes(AttributeSet attr){
-//		MediaSizeName mediaSizeName=MediaSize.findMedia((float)paper.getWidth(),(float)paper.getHeight(),MediaSize.INCH*72);
 		attr.add(sizeName);
-//		attr.add(new MediaPrintableArea((float)paper.getImageableX(),(float)paper.getImageableY(),(float)paper.getImageableWidth(),(float)paper.getImageableHeight(),MediaSize.INCH*72));
 		attr.add(printableArea);
 		OrientationRequested orientation;
 		switch (getOrientation()) {

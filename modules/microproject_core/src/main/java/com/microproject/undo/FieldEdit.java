@@ -37,13 +37,18 @@ import com.microproject.field.ObjectRef;
 /**
  *
  */
-public class FieldEdit extends AbstractUndoableEdit{
+public class FieldEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
 	private static final long serialVersionUID = 7075549449877529298L;
 
 	private static final Logger logger = Logger.getLogger(FieldEdit.class.getName());
 	protected Field field;
 	protected Object object,value,oldValue,source;
 	protected FieldContext context;
+
+	@Override
+	public java.util.Collection<?> editTargets() {
+		return UndoEditTargets.of(object);
+	}
 	
 	public FieldEdit(Field field, Object object, Object value, Object oldValue, Object source, FieldContext context) {
 		super();
@@ -79,7 +84,7 @@ public class FieldEdit extends AbstractUndoableEdit{
 		super.undo();
 		try {
 			if (object instanceof ObjectRef objectRef) field.setValue(objectRef,source,oldValue,context);
-			else field.setValue(object,source,oldValue,context);
+			else field.restoreValue(object,source,oldValue,context); // #2442: an unset value is restored as unset
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to undo field edit", e);
 			CannotUndoException failure = new CannotUndoException();

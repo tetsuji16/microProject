@@ -51,13 +51,11 @@ import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.Node;
-import com.microproject.node.NodeBridge;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.VoidNodeImpl;
 import com.microproject.node.hierarchy.HierarchyUtils;
 import com.microproject.node.hierarchy.MutableNodeHierarchy;
 import com.microproject.node.hierarchy.NodeHierarchy;
-import com.microproject.node.transform.sorting.NodeSorter;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.HasAssignments;
@@ -82,7 +80,6 @@ import com.microproject.undo.NodeImplChangeAndValueSetEdit;
 import com.microproject.undo.NodeImplChangeEdit;
 import com.microproject.undo.NodePasteEdit;
 import com.microproject.undo.NodeRelocationEdit;
-import com.microproject.undo.NodeUndoInfo;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Environment;
@@ -223,16 +220,32 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	public void paste(Node parent,List<Node> nodes,int position,int actionType){
-		//done in transfert handler
+		paste(parent, nodes, position, actionType, () -> { });
+	}
+
+	@Override
+	public void paste(Node parent,List<Node> nodes,int position,int actionType,Runnable outerCommitted){
 		if (nodes.isEmpty()) return;
-		runProjectMutation(actionType, markApplied -> {
-			markApplied.run();
-			hierarchy.paste(parent,nodes,position,this,actionType);
-			registerNodes(nodes);
-			//Undo
-			if (isUndo(actionType)) postEdit(new NodePasteEdit(this,parent,nodes,position));
-			return true;
-		});
+		Function<Runnable, Boolean> paste = markApplied -> {
+			boolean[] changed = {false};
+			hierarchy.paste(parent,nodes,position,this,actionType, accepted -> {
+				IdentityHashMap<Object, Node> preparedSearchIndex = new IdentityHashMap<>(searchIndex);
+				for (Node node : accepted) registerNodeSubtree(node, preparedSearchIndex);
+				UndoableEdit history = isUndo(actionType) ? new NodePasteEdit(this,parent,accepted,position) : null;
+				return () -> {
+					changed[0] = true;
+					markApplied.run();
+					outerCommitted.run();
+					searchIndex = preparedSearchIndex;
+					if (history != null) postEdit(history);
+				};
+			});
+			return changed[0];
+		};
+		if (dataFactory instanceof Project project && isEvent(actionType))
+			project.runPasteModelCommand(paste::apply, Boolean.TRUE::equals, result -> result);
+		else
+			paste.apply(() -> { });
 	}
 
 	@Override
@@ -847,6 +860,8 @@ public class DefaultNodeModel implements NodeModel {
 		hierarchy.valueForPathChanged(arg0, arg1);
 	}
 
+	private static final String COMPLETE_FIELD_ID = "Field.complete";
+
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
 		if (isEvent(actionType) && node != null && node.getImpl() instanceof ResourceImpl resource) {
 			ResourceFieldMutationService.getInstance().execute(resource, getUndoableEditSupport(),
@@ -871,8 +886,29 @@ public class DefaultNodeModel implements NodeModel {
 			var beforeStates = ProjectTaskSnapshot.captureCalculationStates(project);
 			field.setValue(node, this, eventSource, value, context);
 			ScheduleEdit.postExactProjectSnapshotEdit(project, before, beforeStates,
-				ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
+				ProjectTaskSnapshot.captureCalculationStates(project), eventSource, java.util.List.of(task));
 			return;
+		}
+		if (node != null && node.getImpl() instanceof NormalTask task && COMPLETE_FIELD_ID.equals(field.getId())
+				&& value instanceof Boolean complete && !FieldContext.isParseOnly(context)) {
+			// #2439: Complete is a shortcut for 100% complete. Choosing the state the task already has
+			// changes nothing and records no history. Clearing it would have to discard recorded actuals,
+			// so it is refused with the way to change progress explicitly.
+			if (complete.booleanValue() == task.isComplete())
+				return;
+			if (!complete.booleanValue())
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.clearCompleteNeedsProgress"));
+			Project project = task.getProject();
+			if (isUndo(actionType) && getUndoableEditSupport() != null && project != null
+					&& project.getTasks().contains(task)) {
+				// Undo restores the planned and actual values of every task and assignment the change touched.
+				ProjectTaskSnapshot before = ProjectTaskSnapshot.capture(project);
+				var beforeStates = ProjectTaskSnapshot.captureCalculationStates(project);
+				field.setValue(node, this, eventSource, value, context);
+				ScheduleEdit.postExactProjectSnapshotEdit(project, before, beforeStates,
+					ProjectTaskSnapshot.captureCalculationStates(project), eventSource);
+				return;
+			}
 		}
 		if (isUndo(actionType) && getUndoableEditSupport() != null
 				&& node != null && node.getImpl() instanceof NormalTask task
@@ -885,20 +921,17 @@ public class DefaultNodeModel implements NodeModel {
 			field.setValue(node, this, eventSource, value, context);
 			var after = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
 			ScheduleEdit.postAuthoredProgressEdit(project,
-				com.microproject.model.task.TaskProgressHistory.change(before, after));
+				com.microproject.model.task.TaskProgressHistory.change(before, after), tasks);
 			return;
 		}
 		Object oldValue=field.getValue(node,this,context);
 
-//		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont
-//		if (context != null)
-//			context.setUserObject(FieldContext.getNoUpdateInstance());
+		if (value == null && !isUndo(actionType))
+			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
+			field.restoreValue(node.getImpl(), eventSource, null, context);
+		else
+			field.setValue(node, this,eventSource, value, context);
 
-
-		field.setValue(node, this,eventSource, value, context);
-
-//		No longer sending update event
-//		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});
 		// Field notifications are handled by the field implementation.
 
 		//Undo
@@ -1109,11 +1142,15 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	private void registerNodeSubtree(Node node) {
+		registerNodeSubtree(node, searchIndex);
+	}
+
+	private static void registerNodeSubtree(Node node, Map<Object, Node> index) {
 		if (node == null)
 			return;
-		searchIndex.put(node.getImpl(), node);
+		index.put(node.getImpl(), node);
 		for (Iterator<TreeNode> i = node.childrenIterator(); i.hasNext();) {
-			registerNodeSubtree((Node)i.next());
+			registerNodeSubtree((Node)i.next(), index);
 		}
 	}
 

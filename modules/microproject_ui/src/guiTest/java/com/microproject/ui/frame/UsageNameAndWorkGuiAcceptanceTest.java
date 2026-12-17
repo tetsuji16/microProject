@@ -24,11 +24,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 
 import javax.swing.AbstractButton;
+import javax.swing.JLabel;
+import javax.swing.JTable;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -39,6 +44,7 @@ import com.microproject.configuration.FieldDictionary;
 import com.microproject.datatype.Duration;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.field.Field;
+import com.microproject.field.FieldConverter;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -107,7 +113,123 @@ class UsageNameAndWorkGuiAcceptanceTest {
 	}
 
 	@Test
+	void workIsBlankOnlyForExactZeroInDayAndWeekUsage() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "requires real Usage sheets");
+		Project project = fixture();
+		for (var task : project.getTaskList()) {
+			if (task instanceof NormalTask normal && TASK.equals(normal.getName())) {
+				normal.setName(normal.getWork(null) == 12 * HOUR ? "First" : "Second");
+			}
+		}
+		NormalTask milestone = task(project, 0);
+		milestone.setName("Milestone");
+		Resource idle = project.getResourcePool().createScriptedResource();
+		idle.setName("Idle");
+		AssignmentService.getInstance().newAssignment(milestone, idle, 1D, 0L, project);
+		project.recalculate();
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			for (boolean task : new boolean[]{true, false}) {
+				UsageDetailView view = openUsage(window, task);
+				Map<String, List<Integer>> work = task
+					? Map.of("First", List.of(12, 0), "First/" + ALEX, List.of(8, 0), "First/" + BLAKE, List.of(4, 0),
+						"Second", List.of(0, 6), "Second/" + ALEX, List.of(0, 6), "Milestone", List.of(0, 0), "Milestone/Idle", List.of(0, 0))
+					: Map.of(ALEX, List.of(8, 6), ALEX + "/First", List.of(8, 0), ALEX + "/Second", List.of(0, 6),
+						BLAKE, List.of(4, 0), BLAKE + "/First", List.of(4, 0), "Idle", List.of(0, 0), "Idle/Milestone", List.of(0, 0));
+				// A second, explicitly selected work-valued detail shares the renderer but must still show its zero.
+				onEdt(() -> {
+					view.getTimeSpreadSheet().selectFieldArray(FieldDictionary.getInstance().getFieldFromId("Field.actualWork"));
+					return null;
+				});
+				for (int unit : List.of(Calendar.DAY_OF_WEEK, Calendar.WEEK_OF_YEAR)) {
+					var scales = view.getTimeSpreadSheet().getCoord().getTimescaleManager();
+					int target = java.util.stream.IntStream.range(0, scales.getScaleCount())
+						.filter(i -> scales.getScale(i).getCalendarField1() == unit && scales.getScale(i).getNumber1() == 1)
+						.findFirst().orElseThrow();
+					while (onEdt(view::getScale) != target) {
+						int from = onEdt(view::getScale);
+						int next = from + Integer.signum(target - from);
+						String command = from < target ? "RibbonZoomOut" : "RibbonZoomIn";
+						click(window.robot(), screenBounds(RibbonGuiSupport.findVisibleOrExpand(window.robot(), window.window(), command)));
+						GuiAcceptanceSupport.await(() -> onEdt(() -> view.getScale() == next), "Usage zoom did not change");
+					}
+					onEdt(() -> { assertWorkGrid(view, work); return null; });
+				}
+			}
+		}
+	}
+
+	private static void assertWorkGrid(UsageDetailView view, Map<String, List<Integer>> work) {
+		var sheet = view.getSpreadSheet();
+		var model = (SpreadSheetModel) sheet.getModel();
+		var grid = view.getTimeSpreadSheet();
+		var time = (TimeSpreadSheetModel) grid.getModel();
+		long monday = Instant.parse("2030-03-04T10:00:00Z").toEpochMilli();
+		long tuesday = Instant.parse("2030-03-05T10:00:00Z").toEpochMilli();
+		var intervals = new ArrayList<com.microproject.timescale.TimeInterval>();
+		var iterator = grid.getCoord().getProjectTimeIterator();
+		while (iterator.hasNext()) intervals.add(iterator.next());
+		assertEquals(grid.getColumnCount(), intervals.size());
+		assertEquals(2, time.getRowMultiple());
+		HashSet<String> seen = new HashSet<>();
+		String parent = "";
+		boolean actualWorkZero = false;
+		boolean workZero = false;
+		for (int row = 0; row < sheet.getRowCount(); row++) {
+			if (!(sheet.getValueAt(row, 0) instanceof String name) || name.isEmpty()) continue;
+			boolean top = model.getCache().getLevel(model.getNode(row)) == 1;
+			if (top) parent = name;
+			String key = top ? name : parent + "/" + name;
+			List<Integer> hours = work.get(key);
+			assertNotNull(hours, key);
+			assertTrue(seen.add(key), key);
+			int total = hours.get(0) + hours.get(1);
+			assertEquals(total * HOUR, millis(sheet.getValueAt(row, 1)), key);
+			assertEquals(total == 0, rendered(sheet, row, 1).isEmpty(), key + " row total");
+			int bucketSum = 0;
+			for (int col = 0; col < intervals.size(); col++) {
+				var range = intervals.get(col);
+				int expected = (monday >= range.getStart() && monday < range.getEnd() ? hours.get(0) : 0)
+					+ (tuesday >= range.getStart() && tuesday < range.getEnd() ? hours.get(1) : 0);
+				bucketSum += expected;
+				int workRow = row * 2;
+				assertEquals("Field.work", time.getFieldInRow(workRow).getId());
+				Object raw = grid.getValueAt(workRow, col);
+				assertEquals(expected * HOUR, millis(raw), key + " bucket " + col);
+				String text = rendered(grid, workRow, col);
+				assertEquals(expected == 0 ? "" : compact(raw), text, key + " bucket " + col);
+				if (raw instanceof Duration && expected == 0) workZero = true;
+				assertEquals("Field.actualWork", time.getFieldInRow(workRow + 1).getId());
+				if (grid.getValueAt(workRow + 1, col) instanceof Duration actual && millis(actual) == 0) {
+					assertEquals(compact(actual), rendered(grid, workRow + 1, col), "actual-work zero uses its normal format");
+					actualWorkZero = true;
+				}
+			}
+			assertEquals(total, bucketSum, key + " must be covered by this timescale");
+		}
+		assertEquals(work.keySet(), seen);
+		assertTrue(workZero, "must exercise a known Work zero, not just inapplicable cells");
+		assertTrue(actualWorkZero, "must exercise a known zero in the control detail");
+	}
+
+	private static String compact(Object value) {
+		return FieldConverter.toString(value, value.getClass(), FieldConverter.COMPACT_CONVERTER_CONTEXT);
+	}
+
+	private static String rendered(JTable table, int row, int col) {
+		return assertInstanceOf(JLabel.class, table.prepareRenderer(table.getCellRenderer(row, col), row, col)).getText();
+	}
+
+	@Test
 	void missingDefaultsStaySmallButExplicitOldUsageWorkspaceWins(@TempDir Path temp) throws Exception {
+		assertSavedWorkspace(temp, true);
+	}
+
+	@Test
+	void explicitResourceUsageWorkspaceWins(@TempDir Path temp) throws Exception {
+		assertSavedWorkspace(temp, false);
+	}
+
+	private static void assertSavedWorkspace(Path temp, boolean taskTarget) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "requires a real Usage window");
 		Project created = fixture();
 		Path file = temp.resolve("usage-workspace.mpo");
@@ -118,7 +240,7 @@ class UsageNameAndWorkGuiAcceptanceTest {
 			RESOURCE_CATEGORY, UsageDetailView.getUsageAssignmentSpreadsheetId(false));
 		assertNotNull(taskTable);
 		assertNotNull(resourceTable);
-		SpreadSheetFieldArray custom = taskTable.makeUserDefinedCopy();
+		SpreadSheetFieldArray custom = (taskTarget ? taskTable : resourceTable).makeUserDefinedCopy();
 		custom.setName("Saved Usage layout (test)");
 		custom.add(1, custom.remove(2)); // preserve hidden ID, but put Work before Name
 		ArrayList<Integer> widths = new ArrayList<>();
@@ -134,32 +256,36 @@ class UsageNameAndWorkGuiAcceptanceTest {
 		});
 		try {
 			try (GuiProjectWindow window = GuiProjectWindow.open(created)) {
-				UsageDetailView task = openUsage(window, true);
-				assertDefault(task, true, 2);
+				assertDefault(openUsage(window, true), true, 2);
 				assertDefault(openUsage(window, false), false, 2);
-				openUsage(window, true);
+				UsageDetailView usage = openUsage(window, taskTarget);
 				saved = onEdt(() -> {
-					task.getSpreadSheet().setFieldArray(custom);
-					Field cost = task.getAvailableDetailFields().stream().filter(f -> "Field.cost".equals(f.getId()))
+					usage.getSpreadSheet().setFieldArray(custom);
+					Field cost = usage.getAvailableDetailFields().stream().filter(f -> "Field.cost".equals(f.getId()))
 						.findFirst().orElseThrow();
-					task.getTimeSpreadSheet().setSelectedFieldArray(new ArrayList<>(List.of(cost)));
-					return new SavedTable(task.createWorkspace(CONTEXT),
-						task.getSpreadSheet().getColumnModel().getColumn(0).getPreferredWidth());
+					usage.getTimeSpreadSheet().setSelectedFieldArray(new ArrayList<>(List.of(cost)));
+					return new SavedTable(usage.createWorkspace(CONTEXT),
+						usage.getSpreadSheet().getColumnModel().getColumn(0).getPreferredWidth());
 				});
 			}
 			try (GuiProjectWindow window = GuiProjectWindow.open(read(file))) {
-				UsageDetailView task = openUsage(window, true);
+				UsageDetailView usage = openUsage(window, taskTarget);
 				WorkspaceSetting persisted = roundTrip(saved.workspace());
 				onEdt(() -> {
-					task.restoreWorkspace(persisted, CONTEXT);
-					var sheet = task.getSpreadSheet();
+					usage.restoreWorkspace(persisted, CONTEXT);
+					var sheet = usage.getSpreadSheet();
 					var model = (SpreadSheetModel) sheet.getModel();
 					assertEquals("Field.work", model.getFieldInViewColumn(0).getId());
 					assertEquals("Field.name", model.getFieldInViewColumn(1).getId());
 					assertEquals(saved.workWidth(), sheet.getColumnModel().getColumn(0).getPreferredWidth());
-					assertTrue(task.isDetailFieldVisible("Field.cost"));
-					assertEquals(1, ((TimeSpreadSheetModel) task.getTimeSpreadSheet().getModel()).getRowMultiple());
-					assertTrue(task.getAvailableDetailFields().stream().anyMatch(f -> "Field.work".equals(f.getId())));
+					assertTrue(usage.isDetailFieldVisible("Field.cost"));
+					assertEquals(1, ((TimeSpreadSheetModel) usage.getTimeSpreadSheet().getModel()).getRowMultiple());
+					assertTrue(usage.getAvailableDetailFields().stream().anyMatch(f -> "Field.work".equals(f.getId())));
+					usage.zoomOut();
+					assertEquals("Field.work", model.getFieldInViewColumn(0).getId());
+					assertEquals("Field.name", model.getFieldInViewColumn(1).getId());
+					assertEquals(saved.workWidth(), sheet.getColumnModel().getColumn(0).getPreferredWidth());
+					assertTrue(usage.isDetailFieldVisible("Field.cost"), "zoom preserves the restored detail selection");
 					return null;
 				});
 			}

@@ -111,6 +111,42 @@ class SpreadSheetKeyboardNavigationTest {
 		});
 	}
 
+	@Test
+	void shiftBackspaceReducesAWholeRowToItsActiveFieldWithoutEditing() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.selectRowAndAllColumns(1);
+			sheet.getSelection().setActiveCell(1, 2);
+			Object before = sheet.getValueAt(1, 2);
+
+			press(sheet, KeyEvent.VK_BACK_SPACE, InputEvent.SHIFT_DOWN_MASK);
+			sheet.processKeyEvent(new KeyEvent(sheet, KeyEvent.KEY_TYPED, System.currentTimeMillis(),
+				InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_UNDEFINED, '\b'));
+
+			assertActiveCell(sheet, 1, 2);
+			assertFalse(sheet.isRowHeaderSelectionActive());
+			assertFalse(sheet.isEditing(), "reducing the selection must not start clearing the field");
+			assertEquals(before, sheet.getValueAt(1, 2), "the field must not be cleared");
+		});
+	}
+
+	@Test
+	void shiftBackspaceReducesAHeaderColumnWithoutCreatingAnUnrequestedSelection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.clearSelection();
+			press(sheet, KeyEvent.VK_BACK_SPACE, InputEvent.SHIFT_DOWN_MASK);
+			assertEquals(0, sheet.getSelectedRowCount());
+			assertFalse(sheet.isEditing());
+
+			sheet.selectColumnAndAllRows(2);
+			press(sheet, KeyEvent.VK_BACK_SPACE, InputEvent.SHIFT_DOWN_MASK);
+			assertActiveCell(sheet, 0, 2);
+			assertFalse(sheet.isHeaderColumnSelectionActive());
+			assertFalse(sheet.isEditing());
+		});
+	}
+
 	private static void assertActiveCell(SpreadSheet sheet, int row, int column) {
 		assertEquals(row, sheet.getSelection().getActiveRow(), "active row");
 		assertEquals(column, sheet.getSelection().getActiveColumn(), "active column");

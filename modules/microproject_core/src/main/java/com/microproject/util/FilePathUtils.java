@@ -11,6 +11,8 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Path helpers that keep persisted Windows paths portable on non-Windows CI. */
 public final class FilePathUtils {
@@ -64,8 +66,23 @@ public final class FilePathUtils {
 		return childFileName;
 	}
 
+	/** A drive path such as {@code C:\plans} or a UNC path such as {@code \\server\share\plans}. */
+	private static final Pattern WINDOWS_ROOT = Pattern.compile("(?i)^(?:[a-z]:[\\\\/]|[\\\\/]{2}[^\\\\/]+[\\\\/]+[^\\\\/]+(?:[\\\\/]|$))");
+
 	private static boolean isWindowsPath(String value) {
-		return value != null && value.matches("(?i)^[a-z]:[\\\\/].*");
+		return value != null && WINDOWS_ROOT.matcher(value).find();
+	}
+
+	/** The normalized root: {@code C:\} for a drive, {@code \\server\share\} for a UNC path. */
+	private static String windowsRoot(String normalized) {
+		Matcher matcher = WINDOWS_ROOT.matcher(normalized);
+		if (!matcher.find())
+			throw new IllegalArgumentException("Not a Windows path: " + normalized);
+		String root = matcher.group().replaceAll("\\\\+$", "");
+		if (root.length() == 2 && root.charAt(1) == ':')
+			return root + "\\";
+		String[] parts = root.substring(2).split("\\\\+");
+		return "\\\\" + parts[0] + "\\" + parts[1] + "\\";
 	}
 
 	private static String canonicalWindowsPath(String value) {
@@ -81,8 +98,10 @@ public final class FilePathUtils {
 
 	private static String normalizeWindowsPath(String value) {
 		String normalized = value.replace('/', '\\');
-		String root = normalized.substring(0, 3);
-		String[] parts = normalized.substring(3).split("\\\\+");
+		String root = windowsRoot(normalized);
+		Matcher matcher = WINDOWS_ROOT.matcher(normalized);
+		matcher.find();
+		String[] parts = normalized.substring(matcher.end()).split("\\\\+");
 		List<String> result = new ArrayList<>(parts.length);
 		for (String part : parts) {
 			if (part.isEmpty() || ".".equals(part))
@@ -100,10 +119,11 @@ public final class FilePathUtils {
 	private static String windowsRelativePath(String parentFileName, String childFileName) {
 		String parent = normalizeWindowsPath(parentFileName);
 		String child = normalizeWindowsPath(childFileName);
-		if (!parent.substring(0, 2).equalsIgnoreCase(child.substring(0, 2)))
+		String root = windowsRoot(parent);
+		if (!root.equalsIgnoreCase(windowsRoot(child)))
 			return child;
-		String[] parentParts = parent.substring(3).split("\\\\");
-		String[] childParts = child.substring(3).split("\\\\");
+		String[] parentParts = parent.substring(root.length()).split("\\\\");
+		String[] childParts = child.substring(root.length()).split("\\\\");
 		int common = 0;
 		while (common < parentParts.length && common < childParts.length
 				&& parentParts[common].equalsIgnoreCase(childParts[common]))

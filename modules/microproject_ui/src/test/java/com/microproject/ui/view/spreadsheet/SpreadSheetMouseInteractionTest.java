@@ -46,6 +46,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.node.transform.ViewTransformer;
@@ -257,6 +258,65 @@ class SpreadSheetMouseInteractionTest {
 			assertTrue(sheet.isColumnFullySelected(column));
 			assertEquals(sheet.getRowCount(), sheet.getSelectedRowCount());
 		});
+	}
+
+	/** Issue #2411: a finished header drag reaches the document layout once, so a pending save sees it. */
+	@Test
+	void draggingAHeaderBoundaryUpdatesTheDocumentLayoutOnceOnRelease() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			Project project = fixture.project();
+			sheet.setSize(1200, 400);
+			sheet.getTableHeader().setSize(1200, 24);
+			sheet.doLayout();
+			int column = findNameColumn(sheet);
+			var tableColumn = sheet.getColumnModel().getColumn(column);
+			tableColumn.setPreferredWidth(310);
+			tableColumn.setWidth(310);
+			// This sheet uses the same field list that a new task table will receive.
+			SpreadSheetFieldArray preset = (SpreadSheetFieldArray) sheet.getFieldArray();
+			SpreadSheetFieldArray original = preset.clone();
+			project.setFieldArray(sheet.getFieldArrayWithWidths(null));
+			project.setDirty(false);
+			project.setGroupDirty(false);
+			var saved = project.getFieldArray();
+			int savedWidth = saved.getWidth(column + 1);
+			assertEquals(310, savedWidth);
+			Rectangle bounds = sheet.getTableHeader().getHeaderRect(column);
+			int boundary = bounds.x + bounds.width - 1;
+			var header = sheet.getTableHeader();
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_PRESSED, boundary));
+			tableColumn.setWidth(343); // what the header UI does while the boundary moves
+			assertSame(saved, project.getFieldArray(), "the document changes once, at the end of the gesture");
+			assertFalse(project.needsSaving());
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_RELEASED, boundary + 33));
+			assertEquals(343, project.getFieldArray().getWidth(column + 1));
+			assertTrue(project.needsSaving());
+			var published = project.getFieldArray();
+			assertTrue(published.isManualWidth(column + 1));
+			assertEquals(original.getWidths(), preset.getWidths(), "a document's drag must not rewrite the shared preset");
+			assertEquals(original.getManualWidths(), preset.getManualWidths());
+			assertEquals(310, saved.getWidth(column + 1), "a previously captured layout must remain unchanged");
+			assertFalse(saved.isManualWidth(column + 1));
+			Fixture fresh = createFixture();
+			assertFalse(((SpreadSheetColumnModel) fresh.sheet().getColumnModel()).isWidthManuallyAdjusted("Field.name"),
+				"a new task table must not inherit the first document's manual width");
+			// A click that does not change a width publishes nothing.
+			project.setDirty(false);
+			project.setGroupDirty(false);
+			Rectangle moved = sheet.getTableHeader().getHeaderRect(column);
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_PRESSED, moved.x + moved.width - 1));
+			header.dispatchEvent(headerMouse(sheet, MouseEvent.MOUSE_RELEASED, moved.x + moved.width - 1));
+			assertSame(published, project.getFieldArray());
+			assertFalse(project.needsSaving());
+		});
+	}
+
+	private MouseEvent headerMouse(SpreadSheet sheet, int id, int x) {
+		return new MouseEvent(sheet.getTableHeader(), id, System.currentTimeMillis(),
+			id == MouseEvent.MOUSE_RELEASED ? 0 : MouseEvent.BUTTON1_DOWN_MASK,
+			x, Math.max(1, sheet.getTableHeader().getHeaderRect(0).height / 2), 1, false, MouseEvent.BUTTON1);
 	}
 
 	@Test
@@ -869,6 +929,73 @@ class SpreadSheetMouseInteractionTest {
 					"legacy callers must not bypass the whole-row move precondition");
 			assertFalse(sheet.moveSelectedTaskRows(-1),
 					"Move Up/Down command must reject a single-cell selection");
+		});
+	}
+
+	@Test
+	void doubleClickingTheSummaryDisclosureTogglesOnceWithoutEditing() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("mouse-summary", undo), undo);
+			project.initialize(false, false);
+			var parentNode = project.createLocalTaskNode(null);
+			var parent = (NormalTask) parentNode.getImpl();
+			parent.setName("A summary");
+			var child = (NormalTask) project.createLocalTaskNode(parentNode).getImpl();
+			child.setName("A nested child");
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "mouse-test", null);
+			RecordingSpreadSheet sheet = new RecordingSpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			sheet.setSize(1000, 360);
+			sheet.getCache().update();
+			int row = findRow(sheet, parent), col = findNameColumn(sheet);
+			var bounds = sheet.getCellRect(row, col, false);
+			assertTrue(findRow(sheet, child) >= 0);
+			int hit = -1;
+			long time = System.currentTimeMillis();
+			for (int x = bounds.x; x < bounds.x + bounds.width; x++) {
+				if (sheet.isOnIcon(new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time,
+						MouseEvent.BUTTON1_DOWN_MASK, x, bounds.y + bounds.height / 2, 1, false, MouseEvent.BUTTON1))) {
+					hit = x;
+					break;
+				}
+			}
+			assertTrue(hit >= 0, "fixture summary disclosure must be hittable");
+			var beforeUndo = undo.canUndo();
+			project.markSaved();
+			long beforeStart = child.getStart();
+			long beforeFinish = child.getEnd();
+			for (int count : new int[] {1, 2}) {
+				var click = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + (count-1)*100L,
+					MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, count, false, MouseEvent.BUTTON1);
+				sheet.handleTableMousePressed(click);
+				boolean visible = false;
+				for (int iRow = 0; iRow < sheet.getRowCount(); iRow++)
+					if (sheet.getTaskAtRow(iRow) == child) visible = true;
+				assertTrue(click.isConsumed(), "both presses belong to the disclosure, not Task Information");
+				assertFalse(visible, "the second press must not undo the first collapse");
+				assertEquals(0, sheet.informationOpenCount);
+				assertFalse(sheet.isEditing());
+			}
+			var nextClick = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + 1000L,
+				MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, 1, false, MouseEvent.BUTTON1);
+			sheet.handleTableMousePressed(nextClick);
+			assertTrue(findRow(sheet, child) >= 0, "a later single click must still expand the summary");
+			var secondExpandPress = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + 1100L,
+				MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, 2, false, MouseEvent.BUTTON1);
+			sheet.handleTableMousePressed(secondExpandPress);
+			assertTrue(secondExpandPress.isConsumed());
+			assertTrue(findRow(sheet, child) >= 0, "the second press must not undo the first expansion");
+			assertEquals(0, sheet.informationOpenCount);
+			assertFalse(sheet.isEditing());
+			assertEquals(parent, child.getWbsParentTask());
+			assertEquals(beforeStart, child.getStart());
+			assertEquals(beforeFinish, child.getEnd());
+			assertEquals(beforeUndo, undo.canUndo());
+			assertFalse(project.needsSaving(), "disclosure is not a schedule edit");
 		});
 	}
 

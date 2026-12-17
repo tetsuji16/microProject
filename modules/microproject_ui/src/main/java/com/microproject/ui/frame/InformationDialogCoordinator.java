@@ -71,6 +71,7 @@ final class InformationDialogCoordinator {
 			resourceDialog.setObject(resource);
 			resourceDialog.updateAll();
 		}
+		resourceDialog.bindDocumentOwner(documentFrame,resource);
 		resourceDialog.setLocationRelativeTo(documentFrame);
 		if (notes)
 			resourceDialog.showNotes();

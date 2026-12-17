@@ -432,6 +432,29 @@ class IconManagerRibbonIconTest {
 	}
 
 	@Test
+	void dependencyGlyphsKeepTheirInkInBothThemes() throws Exception {
+		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean dark : List.of(false, true)) {
+				installTheme(dark);
+				Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (String key : List.of("ribbon.link", "ribbon.unlink", "ribbon.respectLinks")) {
+					for (int size : new int[] {16, 20, 32}) {
+						BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
+						Color ink = dominantOpaqueRgb(image);
+						assertTrue(contrastRatio(ink, surface) >= 3.0,
+							key + " at " + size + " px must be legible (dark = " + dark + ")");
+						assertEquals(!dark, containsRgbWithin(image, 0x005A57, 4),
+							key + " must use the new family ink only in the light theme");
+					}
+				}
+			}
+		} finally {
+			installTheme(wasDark);
+		}
+	}
+
+	@Test
 	void customFieldsRibbonIconUsesTheSharedFluentMonochromeGlyph() {
 		assertEquals("fluent-grid-dots.svg", IconManager.getConfiguredIconName("ribbon.customFields"));
 		assertMonochromeGlyph("ribbon.customFields");
@@ -443,28 +466,37 @@ class IconManagerRibbonIconTest {
 	 */
 	@Test
 	void formatRibbonIconsKeepTheBrandInkOnlyOnLightRibbons() throws Exception {
+		assertFamilyInkInBothThemes(FORMAT_ICON_KEYS, new Color(0x1F3B73));
+	}
+
+	@Test
+	void ccpmRibbonGlyphsUseTheSameLegibleInkInEverySize() throws Exception {
+		assertFamilyInkInBothThemes(List.of("ribbon.ccpmSettings", "ribbon.ccpmClear", "ribbon.ccpmBuffer",
+			"ribbon.ccpmNetwork", "ribbon.ccpmVisibility"), new Color(0x005A57));
+	}
+
+	private static void assertFamilyInkInBothThemes(List<String> keys, Color familyInk) throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
-		Color navy = new Color(0x1F3B73);
 		try {
 			installTheme(false);
-			for (String key : FORMAT_ICON_KEYS) {
+			for (String key : keys) {
 				for (int size : new int[] {16, 20, 32}) {
 					BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
-					assertTrue(containsRgbWithin(image, navy.getRGB(), 4),
+					assertTrue(containsRgbWithin(image, familyInk.getRGB(), 4),
 						key + " at " + size + " px must keep the light-theme brand ink");
 				}
 			}
 
 			installTheme(true);
 			Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
-			for (String key : FORMAT_ICON_KEYS) {
+			for (String key : keys) {
 				for (int size : new int[] {16, 20, 32}) {
 					BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
 					double contrast = contrastRatio(dominantOpaqueRgb(image), surface);
 					assertTrue(contrast >= 3.0, key + " at " + size + " px contrast " + contrast
 						+ " against " + surface + " is below 3.0");
-					assertFalse(containsRgbWithin(image, navy.getRGB(), 8),
-						key + " at " + size + " px must not paint the light-theme navy on a dark ribbon");
+					assertFalse(containsRgbWithin(image, familyInk.getRGB(), 8),
+						key + " at " + size + " px must not paint the light-theme family ink on a dark ribbon");
 				}
 			}
 		} finally {
@@ -561,7 +593,7 @@ class IconManagerRibbonIconTest {
 	@Test
 	void multiColourRibbonIllustrationsKeepTheirPixelsOnADarkRibbon() throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
-		List<String> keys = List.of("ribbon.paste", "ribbon.ccpmSettings", "ribbon.bar");
+		List<String> keys = List.of("ribbon.paste", "ribbon.assignResources", "ribbon.bar");
 		try {
 			installTheme(false);
 			Map<String, BufferedImage> light = new LinkedHashMap<>();
@@ -673,6 +705,28 @@ class IconManagerRibbonIconTest {
 		}
 		assertFalse(counts.isEmpty(), "a rendered glyph must have opaque ink pixels");
 		return new Color(counts.entrySet().stream().max(java.util.Map.Entry.comparingByValue()).orElseThrow().getKey());
+	}
+
+	@Test
+	void viewRibbonGlyphsRemainLegibleInBothThemes() throws Exception {
+		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean dark : List.of(false, true)) {
+				installTheme(dark);
+				Color surface = com.microproject.ui.theme.MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (String key : List.of("view.gantt", "view.trackingGantt", "view.network",
+						"view.timeline", "view.taskCalendar")) {
+					for (int size : new int[] {16, 20, 32}) {
+						if ("view.gantt".equals(key) && size != 20) continue;
+						BufferedImage image = paint(IconManager.getRibbonIcon(key, size, size), size, size);
+						assertTrue(contrastRatio(dominantOpaqueRgb(image), surface) >= 3.0,
+							key + " at " + size + " px must be legible (dark = " + dark + ")");
+					}
+				}
+			}
+		} finally {
+			installTheme(wasDark);
+		}
 	}
 
 	private static double contrastRatio(Color first, Color second) {

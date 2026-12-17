@@ -43,8 +43,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -58,7 +56,6 @@ import com.microproject.node.NodeBridge;
 import com.microproject.node.model.AssignmentNodeModel;
 import com.microproject.node.model.DefaultNodeModel;
 import com.microproject.node.model.NodeModel;
-import com.microproject.node.model.NodeModelUtil;
 import com.microproject.node.summaries.DeepChildWalker;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
@@ -79,7 +76,6 @@ import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
-import com.microproject.util.Environment;
 import com.microproject.util.FailureDetail;
 import com.microproject.workspace.WorkspaceSetting;
 
@@ -291,6 +287,17 @@ public class ProjectFactory {
 			recover = true;
 		} else if (opt.getId()>0){
 			Project p = findFromId(opt.getId());
+			if (p != null && !opt.isOpenAs() && verifiedStandaloneFile != null && opt.getFileName() != null
+					&& !matchesOpenFileRequest(p, opt)) {
+				// Save As keeps the original's runtime ID on the copy. A verified file that
+				// no open document owns is a separate document: give this open its own
+				// runtime ID instead of recovering or refusing because of the copy.
+				long distinctId = distinctRuntimeId(verifiedStandaloneFile);
+				if (distinctId > 0L) {
+					opt.setId(distinctId);
+					p = null;
+				}
+			}
 			if (p != null && !opt.isOpenAs()){
 				// A local numeric ID may be reused after Save As or collide with a distinct path.
 				// Reuse the live model only when it is the file actually requested.
@@ -598,6 +605,12 @@ public class ProjectFactory {
 		return key != null && opt.getFileInputStream() != null ? key + ":stream" : key;
 	}
 
+	/** A desktop may open other files while this exact first-save workspace is being published. */
+	public java.util.concurrent.CompletionStage<Void> pendingFirstCloseWorkspace(OpenProjectFileIdentity file) {
+		return file == null ? null : LocalProjectClose.pendingFirstNativeWorkspace(
+			LocalSession.capturedProjectLoadAdmissionKey(file));
+	}
+
 	@FunctionalInterface
 	interface OpenProjectRegistration {
 		void register(Project project) throws Exception;
@@ -744,6 +757,19 @@ public class ProjectFactory {
 			if (!subproject.isSubprojectOpen() && subproject.getLoadStatus() == SubProj.LoadStatus.NOT_LOADED)
 				return;
 		}
+	}
+
+	private long distinctRuntimeId(OpenProjectFileIdentity identity) {
+		Session session = SessionFactory.getInstance().getLocalSession();
+		if (!(session instanceof LocalSession localSession))
+			return -1L;
+		return localSession.registerDistinctProjectFile(identity, id -> {
+			synchronized (this) {
+				if (loadingProjects.contains(Long.valueOf(id)))
+					return true;
+			}
+			return findFromId(id) != null;
+		});
 	}
 
 	public Project findFromId(long id) {
@@ -1216,7 +1242,12 @@ public class ProjectFactory {
 	private List<OpenProjectPath> openProjectPathSnapshot() {
 		return ProjectMutationState.coordinated(() -> {
 			List<OpenProjectPath> snapshot = new ArrayList<>();
-			portfolio.forProjects(open -> snapshot.add(new OpenProjectPath(open, open.getFileName())));
+			// Several portfolio nodes can project the same live document. Admission and
+			// revalidation must count document owners by identity, not count tree nodes.
+			Set<Project> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			portfolio.forProjects(open -> {
+				if (seen.add(open)) snapshot.add(new OpenProjectPath(open, open.getFileName()));
+			});
 			return snapshot;
 		});
 	}

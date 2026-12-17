@@ -39,6 +39,42 @@ class FilePathUtilsTest {
 	}
 
 	@Test
+	void comparesUncProjectPathIdentityIndependentOfSeparatorDotSegmentsAndCase() {
+		assertTrue(FilePathUtils.sameFileIdentity("\\\\Server\\Share\\Plans\\.\\Draft\\..\\Plan.mpo",
+			"//server/share/plans/plan.mpo"));
+		assertTrue(FilePathUtils.sameFileIdentity("\\\\server\\share\\\\plans\\plan.mpo", "\\\\SERVER\\SHARE\\Plans\\Plan.mpo"));
+		assertFalse(FilePathUtils.sameFileIdentity("\\\\server\\share\\plan.mpo", "\\\\server\\other\\plan.mpo"));
+		assertFalse(FilePathUtils.sameFileIdentity("\\\\server\\share\\plan.mpo", "\\\\backup\\share\\plan.mpo"));
+		assertFalse(FilePathUtils.sameFileIdentity("\\\\server\\share\\plan.mpo", "C:\\share\\plan.mpo"));
+	}
+
+	@Test
+	void canonicalizesUncPathsWithoutLeavingTheShare() {
+		assertEquals("\\\\server\\share\\plans\\plan.mpo",
+			FilePathUtils.canonicalPath("//server/share/plans/./draft/../plan.mpo"));
+		assertEquals("\\\\server\\share\\plan.mpo", FilePathUtils.canonicalPath("\\\\server\\share\\..\\..\\plan.mpo"),
+			"dot-dot segments stop at the share, like Windows");
+		assertEquals("C:\\plan.mpo", FilePathUtils.canonicalPath("C:\\..\\..\\plan.mpo"), "and at the drive root");
+		assertEquals("\\\\server\\share\\", FilePathUtils.canonicalPath("\\\\server\\share"));
+	}
+
+	@Test
+	void resolvesRelativePathsOnlyInsideOneShareOrDrive() {
+		assertEquals("..\\child\\child.mpo", FilePathUtils.relativePath("\\\\server\\share\\master\\master.mpo",
+			"//SERVER/Share/child/child.mpo"));
+		assertEquals("\\\\server\\other\\child.mpo",
+			FilePathUtils.relativePath("\\\\server\\share\\master.mpo", "\\\\server\\other\\child.mpo"));
+		assertEquals("\\\\server\\share\\child.mpo", FilePathUtils.relativePath("C:\\plans\\master.mpo", "\\\\server\\share\\child.mpo"));
+		assertEquals("D:\\plans\\child.mpo", FilePathUtils.relativePath("C:\\plans\\master.mpo", "D:/plans/child.mpo"));
+	}
+
+	@Test
+	void fileNameReadsTheLastSegmentOfWindowsAndUncPaths() {
+		assertEquals("plan.mpo", FilePathUtils.fileName("\\\\server\\share\\plans\\plan.mpo"));
+		assertEquals("plan.mpo", FilePathUtils.fileName("C:/plans\\plan.mpo"));
+	}
+
+	@Test
 	void comparesHostPathsCanonicallyAndRejectsMissingIdentities() {
 		Path projectFile = Path.of("plans", "project.mpo").toAbsolutePath();
 		assertTrue(FilePathUtils.sameFileIdentity(projectFile.toString(),

@@ -470,6 +470,12 @@ final class AutoRecoveryQueueAdmissionTest {
 					exerciseSavedHistory(mode, f, ui, factory, firstFrame, secondFrame, before, after, sink);
 					return;
 				}
+				if (mode.equals("history-cycle-redo")) {
+					// This case tests cycle rejection, not polling contention. Keep both
+					// sessions registered so foreground authorization still checks the live owners.
+					stopScheduledPolling(firstSession);
+					stopScheduledPolling(secondSession);
+				}
 				if (mode.startsWith("history-")) {
 					exerciseHistory(mode, f, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
 						secondSession, source, sink, firstBytes, secondBytes);
@@ -518,13 +524,22 @@ final class AutoRecoveryQueueAdmissionTest {
 					boolean disabledRemoval = mode.equals("disabled-link-removal");
 					if (disabledRemoval) SwingUtilities.invokeAndWait(() -> edge.setDisabled(true));
 					var originalDialog = bindAfterClose ? null : SwingUiDispatcher.callAndWait(() -> dependencyProperties(edge, second));
+					if (firstPeer != null || secondPeer != null) {
+						// These cases assert the precise owner, not the separate busy-lock path.
+						// Drain schedulers before acquiring leases; the live sessions and their
+						// on-disk ownership must remain intact throughout the test.
+						stopScheduledPolling(firstSession);
+						stopScheduledPolling(secondSession);
+					}
 					if (firstPeer != null) {
 						firstPeer.start();
+						stopScheduledPolling(firstPeer);
 						assertTrue(firstPeer.tryAcquireTaskLock(before));
 						assertEquals(Set.of(before.getUniqueId()), firstPeer.getLocalLocks());
 					}
 					if (secondPeer != null) {
 						secondPeer.start();
+						stopScheduledPolling(secondPeer);
 						assertTrue(secondPeer.tryAcquireTaskLock(after));
 						assertEquals(Set.of(after.getUniqueId()), secondPeer.getLocalLocks());
 					}
@@ -555,6 +570,7 @@ final class AutoRecoveryQueueAdmissionTest {
 						return null;
 					});
 					var originalOwners = List.of(Set.copyOf(firstSession.getLocalLocks()), Set.copyOf(secondSession.getLocalLocks()));
+					if (firstPeer != null || secondPeer != null) SwingUtilities.invokeAndWait(() -> {});
 					int warningsBefore = ui.alerts.errors.size();
 					try (var pending = mode.equals("pending-close") ? secondSession.beginClosePreparation() : null) {
 						if (mode.equals("pending-close")) assertNotNull(pending, "use the real successor close operation gate");
@@ -1112,6 +1128,15 @@ final class AutoRecoveryQueueAdmissionTest {
 		assertTrue(action.isEnabled());
 		action.actionPerformed(new java.awt.event.ActionEvent(desktop, java.awt.event.ActionEvent.ACTION_PERFORMED,
 			redo ? "redo" : "undo"));
+	}
+
+	private static void stopScheduledPolling(CollaborationSession session) throws Exception {
+		var field = CollaborationSession.class.getDeclaredField("poller");
+		field.setAccessible(true);
+		var scheduler = (java.util.concurrent.ScheduledExecutorService) field.get(session);
+		assertNotNull(scheduler, "session must still be started");
+		scheduler.shutdown();
+		assertTrue(scheduler.awaitTermination(10, TimeUnit.SECONDS), "scheduled collaboration polling must be drained");
 	}
 
 	private static void releaseFixtureLease(CollaborationSession session, Task task) throws Exception {

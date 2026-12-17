@@ -28,7 +28,6 @@ import java.util.Objects;
 import java.util.function.Function;
 
 import javax.swing.AbstractButton;
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;

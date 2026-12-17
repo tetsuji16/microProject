@@ -173,7 +173,7 @@ import com.microproject.ui.theme.MicroProjectThemeTokens;
 import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PrintDocumentFactory;
-import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.report.ReportPreview;
 import com.microproject.ui.report.ReportView;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -3172,6 +3172,35 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
 		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
 		assertEquals("First task form row", visibleTaskFormName(frame));
+		var undo = project.getUndoController();
+		for (String key : java.util.List.of("cancel", "ok")) {
+			click(robot, findInTaskForm(frame, "Field.name"));
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_A);
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+			robot.keyPress(KeyEvent.VK_X);
+			robot.keyRelease(KeyEvent.VK_X);
+			robot.keyPress(KeyEvent.VK_TAB);
+			robot.keyRelease(KeyEvent.VK_TAB);
+			robot.waitForIdle();
+			assertEquals("First task form row", first.getName());
+			assertEquals("x", visibleTaskFormName(frame));
+			assertFalse(findInTaskForm(frame, "TaskForm.button.next").isEnabled());
+			click(robot, findInTaskForm(frame, "TaskForm.button." + key));
+			if ("cancel".equals(key)) {
+				assertEquals("First task form row", first.getName());
+				assertEquals(first.getName(), visibleTaskFormName(frame));
+			} else {
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.redo());
+				assertEquals("x", first.getName());
+				SwingUtilities.invokeAndWait(() -> undo.undo());
+				assertEquals("First task form row", first.getName());
+			}
+		}
 		clickUntilSelected(robot, window, sheet, secondRow, 1);
 		assertEquals("Second task form row", visibleTaskFormName(frame));
 		click(robot, findShowingButtonByCommand("RibbonDetails"));
@@ -3236,6 +3265,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(table -> "TaskForm.assignments".equals(table.getName()))
 			.findFirst().orElseThrow().getValueAt(0, 0)));
 		return name.get();
+	}
+
+	private static Component findInTaskForm(DocumentFrame frame, String componentName) throws Exception {
+		AtomicReference<Component> found = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> found.set(UiComponentWalker.flatten(frame.getMainView().getBottomComponent())
+			.stream().filter(component -> componentName.equals(component.getName())).findFirst().orElseThrow()));
+		return found.get();
 	}
 
 	private static String visibleTaskFormName(DocumentFrame frame) throws Exception {
@@ -5649,13 +5685,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private record TaskModeContext(Robot robot, SpreadSheet sheet, Rectangle cell, NormalTask task) {}
 
+	@Test
+	void automaticTaskModeShortcutRoundTripsThroughUndoAndMpo() throws Exception {
+		runTaskModePhysicalRoute("automatic shortcut", false, context -> {
+			GuiPhysicalRouteAdapter.assertRootPaneBinding(window.getRootPane(),
+				javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+				"TaskModeAutomatic");
+			press(context.robot(), KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_A);
+			return null;
+		});
+	}
+
 	private void runTaskModePhysicalRoute(String routeName, TaskModeRoute route) throws Exception {
+		runTaskModePhysicalRoute(routeName, true, route);
+	}
+
+	private void runTaskModePhysicalRoute(String routeName, boolean manual, TaskModeRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task Mode Robot coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
+		task.setManuallyScheduled(!manual);
 		Project project = task.getOwningProject();
 		showProject(project);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
@@ -5670,15 +5722,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cell);
 		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == rowForTask(sheet, task),
 				"Task Mode selection was not established");
-		GuiCommandAcceptanceFixture.verifyMutation("TaskModeManual", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
-			() -> manager.getCurrentFrame().getLastTaskCommandResult(), task::isManuallyScheduled,
+		GuiCommandAcceptanceFixture.verifyMutation(manual ? "TaskModeManual" : "TaskModeAutomatic", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
+			() -> manager.getCurrentFrame().getLastTaskCommandResult(), () -> task.isManuallyScheduled() == manual,
 			() -> rowForTask(sheet, task) >= 0, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z); return null; },
-			() -> !task.isManuallyScheduled(), () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
-			task::isManuallyScheduled, () -> {
+			() -> task.isManuallyScheduled() != manual, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
+			() -> task.isManuallyScheduled() == manual, () -> {
 				ByteArrayOutputStream saved = new ByteArrayOutputStream();
 				if (!new MpoFileImporter().saveProject(project, saved)) return false;
 				Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
-				return taskNamed(reloaded, task.getName()).isManuallyScheduled();
+				return taskNamed(reloaded, task.getName()).isManuallyScheduled() == manual;
 			});
 	}
 
@@ -7014,7 +7066,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
-	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency() throws Exception {
+	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
 		previousRibbonUi = Environment.isRibbonUI();
@@ -7067,54 +7119,62 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Environment.setBatchMode(false);
 		Alert.setPresenter(new SwingAlertPresenter());
 		undo.clear();
-		AtomicInteger lockAcquireAttempts = new AtomicInteger();
-		CopyOnWriteArrayList<Long> lockRequestedTaskIds = new CopyOnWriteArrayList<>();
-		project.setCollaborationSession(new CollaborationSession(project,
-				System.getProperty("java.io.tmpdir") + "/microproject-ribbon-link-lock.mpo", "link-lock-test") {
-			@Override
-			public Task tryAcquireTasks(Iterable<Task> tasks) {
-				lockAcquireAttempts.incrementAndGet();
-				if (tasks == null) return null;
-				java.util.Iterator<Task> iterator = tasks.iterator();
-				if (!iterator.hasNext()) return null;
-				Task locked = iterator.next();
-				lockRequestedTaskIds.add(locked.getUniqueId());
-				return locked;
-			}
-
-			@Override
-			public String describeLockOwner(Task task) {
-				return "robot link lock test";
-			}
-		});
-		RibbonCommandResult previousLinkOutcome = manager.getLastRibbonCommandResult();
-		click(robot, link);
-		try {
-			GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot link lock test") != null,
-				"the Ribbon Link route did not show the collaboration lock rejection");
-		} catch (AssertionError failure) {
-			throw new AssertionError(failure.getMessage() + "; " + linkLockFailureDiagnostics(link, linkOverflow[0],
-				predecessor, successor, gantt, undo, previousLinkOutcome, lockAcquireAttempts, lockRequestedTaskIds)
-				+ "; selectionBeforeLinkDispatch=" + selectionBeforeLinkDispatch, failure);
+		Path lockDocument = folder.resolve("ribbon-link.mpo");
+		try (var out = Files.newOutputStream(lockDocument)) {
+			assertTrue(new MpoFileImporter().saveProject(project, out), "save the isolated collaboration fixture");
 		}
-		Dialog lockWarning = findDialogContainingText("locked by robot link lock test");
-		assertTrue(successor.getPredecessorList().isEmpty(), "a lock-rejected Ribbon Link must not mutate dependencies");
-		assertEquals(0, gantt.getModel().getCache().getEdgesSize(), "a lock-rejected Ribbon Link must not add a Gantt edge");
-		assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status(),
-				"the Ribbon Link route must publish rejection while its warning remains open");
-		assertEquals("collaboration-lock-denied", manager.getLastRibbonCommandResult().reason());
-		assertFalse(undo.canUndo(), "a lock-rejected Ribbon Link must not create an undo edit");
-		press(robot, KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(), "the Ribbon Link lock warning did not close after Enter");
-		project.setCollaborationSession(null);
-		GuiAcceptanceSupport.await(link::isEnabled, "Link stayed disabled after dismissing the lock rejection");
-		previousLinkOutcome = manager.getLastRibbonCommandResult();
-		click(robot, link);
-		GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1,
-				"Link did not create a dependency between the selected tasks");
-		GuiAcceptanceSupport.await(() -> gantt.getModel().getCache().getEdgesSize() == 1,
-				"Link did not create one visible Gantt dependency");
-		dismissTaskRibbonOverflow(robot, link,
+		var editor = new CollaborationSession(project, lockDocument.toString(), "ribbon editor");
+		var peer = new CollaborationSession(project, lockDocument.toString(), "robot link lock test");
+		var originalSession = project.getCollaborationSession();
+		RibbonCommandResult previousLinkOutcome;
+		AbstractButton retryLink;
+		try {
+			project.setCollaborationSession(editor);
+			assertTrue(peer.tryAcquireTaskLock(successor), "a separate editor must own the successor before Link");
+			assertEquals("robot link lock test", editor.describeLockOwner(successor));
+			previousLinkOutcome = manager.getLastRibbonCommandResult();
+			click(robot, link);
+			try {
+				GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot link lock test") != null,
+					"the Ribbon Link route did not show the collaboration lock rejection");
+			} catch (AssertionError failure) {
+				throw new AssertionError(failure.getMessage() + "; " + linkLockFailureDiagnostics(link, linkOverflow[0],
+					predecessor, successor, gantt, undo, previousLinkOutcome, editor, peer)
+					+ "; selectionBeforeLinkDispatch=" + selectionBeforeLinkDispatch, failure);
+			}
+			Dialog lockWarning = findDialogContainingText("locked by robot link lock test");
+			assertTrue(successor.getPredecessorList().isEmpty(), "a lock-rejected Ribbon Link must not mutate dependencies");
+			assertEquals(0, gantt.getModel().getCache().getEdgesSize(), "a lock-rejected Ribbon Link must not add a Gantt edge");
+			assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status(),
+					"the Ribbon Link route must publish rejection while its warning remains open");
+			assertEquals("collaboration-lock-denied", manager.getLastRibbonCommandResult().reason());
+			assertFalse(undo.canUndo(), "a lock-rejected Ribbon Link must not create an undo edit");
+			assertEquals(java.util.Set.of(successor.getUniqueId()), peer.getLocalLocks(), "rejection must preserve the peer lease");
+			assertTrue(editor.getLocalLocks().isEmpty(), "rejection must release any borrowed endpoint");
+			press(robot, KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(), "the Ribbon Link lock warning did not close after Enter");
+			peer.stop(); // Retry through the same active editor session after the real owner releases its lease.
+			// The modal warning can close the original overflow. Reopen it as a user would,
+			// rather than clicking an enabled but detached button from the first popup.
+			retryLink = findVisibleOrOverflowButton(robot, "RibbonLink");
+			SwingUtilities.invokeAndWait(() -> linkOverflow[0] =
+				(JPopupMenu) SwingUtilities.getAncestorOfClass(JPopupMenu.class, retryLink));
+			assertTrue(linkOverflow[0] != null && linkOverflow[0].isShowing(),
+				"the retry must use the visible Task overflow");
+			GuiAcceptanceSupport.await(retryLink::isEnabled, "Link stayed disabled after dismissing the lock rejection");
+			previousLinkOutcome = manager.getLastRibbonCommandResult();
+			click(robot, retryLink);
+			GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1,
+					"Link did not create a dependency between the selected tasks");
+			GuiAcceptanceSupport.await(() -> gantt.getModel().getCache().getEdgesSize() == 1,
+					"Link did not create one visible Gantt dependency");
+			assertEquals(java.util.Set.of(predecessor.getUniqueId(), successor.getUniqueId()), editor.getLocalLocks(),
+				"the successful retry must keep the leases for the newly linked endpoints");
+		} finally {
+			project.setCollaborationSession(originalSession);
+			try { editor.stop(); } finally { peer.stop(); }
+		}
+		dismissTaskRibbonOverflow(robot, retryLink,
 			() -> successor.getPredecessorList().size() == 1 && gantt.getModel().getCache().getEdgesSize() == 1,
 			"Dismissing the Task ribbon overflow after Link must preserve the dependency");
 		GuiAcceptanceSupport.await(() -> !linkOverflow[0].isShowing(),
@@ -7163,10 +7223,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		long originalSuccessorFinish = successor.getEnd();
 		com.microproject.ui.view.model.cache.GraphicDependency graphicLink =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !graphicLink.getPath().getBounds2D().isEmpty(), "Gantt dependency edge did not render");
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, graphicLink), "Gantt dependency edge did not render");
 		Rectangle edgeTarget = ganttDependencyEdgeTarget(robot, gantt, graphicLink);
-		click(robot, edgeTarget);
-		click(robot, edgeTarget);
+		doubleClick(robot, edgeTarget);
 		GuiAcceptanceSupport.await(() -> findDependencyDialog() != null, "physical Gantt dependency edge did not open DependencyDialog");
 		DependencyDialog edgeDialog = findDependencyDialog();
 		JComboBox<?> typeChoice = UiComponentWalker.flatten(edgeDialog).stream()
@@ -7224,11 +7283,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			int priorType = linkedDependency.getDependencyType();
 			com.microproject.ui.view.model.cache.GraphicDependency currentGraphicDependency =
 				(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-			GuiAcceptanceSupport.await(() -> !currentGraphicDependency.getPath().getBounds2D().isEmpty(),
+			GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, currentGraphicDependency),
 				"Gantt dependency edge did not render for " + targetKind);
 			Rectangle currentEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, currentGraphicDependency);
-			click(robot, currentEdgeTarget);
-			click(robot, currentEdgeTarget);
+			doubleClick(robot, currentEdgeTarget);
 			GuiAcceptanceSupport.await(() -> findDependencyDialog() != null,
 				"physical Gantt dependency edge did not open DependencyDialog for " + targetKind);
 			DependencyDialog typeDialog = findDependencyDialog();
@@ -7287,11 +7345,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		long workdayMillis = Math.round(project.getDurationDefaults().minutesPerDay() * 60_000.0d);
 		com.microproject.ui.view.model.cache.GraphicDependency lagGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !lagGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, lagGraphicDependency),
 			"Gantt dependency edge did not render for lag editing");
 		Rectangle lagEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, lagGraphicDependency);
-		click(robot, lagEdgeTarget);
-		click(robot, lagEdgeTarget);
+		doubleClick(robot, lagEdgeTarget);
 		GuiAcceptanceSupport.await(() -> findDependencyDialog() != null,
 			"physical Gantt dependency edge did not reopen DependencyDialog for lag editing");
 		DependencyDialog lagDialog = findDependencyDialog();
@@ -7346,11 +7403,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		com.microproject.ui.view.model.cache.GraphicDependency fsGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !fsGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, fsGraphicDependency),
 			"Gantt dependency edge did not render for FS lead setup");
 		Rectangle fsEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, fsGraphicDependency);
-		click(robot, fsEdgeTarget);
-		click(robot, fsEdgeTarget);
+		doubleClick(robot, fsEdgeTarget);
 		GuiAcceptanceSupport.await(() -> findDependencyDialog() != null,
 			"physical Gantt dependency edge did not reopen DependencyDialog for FS lead setup");
 		DependencyDialog fsDialog = findDependencyDialog();
@@ -7386,11 +7442,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				task -> new long[] { task.getStart(), task.getEnd() }));
 		com.microproject.ui.view.model.cache.GraphicDependency leadGraphicDependency =
 			(com.microproject.ui.view.model.cache.GraphicDependency) gantt.getModel().getCache().getEdgeElementAt(0);
-		GuiAcceptanceSupport.await(() -> !leadGraphicDependency.getPath().getBounds2D().isEmpty(),
+		GuiAcceptanceSupport.await(() -> hasPaintedGanttLink(gantt, leadGraphicDependency),
 			"Gantt dependency edge did not render for negative lag editing");
 		Rectangle leadEdgeTarget = ganttDependencyEdgeTarget(robot, gantt, leadGraphicDependency);
-		click(robot, leadEdgeTarget);
-		click(robot, leadEdgeTarget);
+		doubleClick(robot, leadEdgeTarget);
 		GuiAcceptanceSupport.await(() -> findDependencyDialog() != null,
 			"physical Gantt dependency edge did not reopen DependencyDialog for negative lag editing");
 		DependencyDialog leadDialog = findDependencyDialog();
@@ -9346,14 +9401,18 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int sourceRow = rowForTask(sheet, source);
 		clickUntilSelected(robot, window, sheet, sourceRow, nameColumn(sheet));
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> sheet.isColumnFullySelected(nameColumn(sheet)),
+			"Ctrl+Space must select the active field's column");
+		// Restore the source active field before selecting its row.
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
+		press(robot, KeyEvent.VK_SHIFT, KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(() -> sheet.isRowHeaderSelectionActive() && sheet.isRowFullySelected(sourceRow),
-			"Ctrl+Space did not dispatch through the root pane to select the active task row");
-		// The source cell was clicked moments ago; a second click inside the double-click interval
-		// would open Task Information instead of restoring ordinary row selection.
+			"Shift+Space must select the active task row through the root pane");
 		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
 		GuiAcceptanceSupport.await(() -> !sheet.isRowHeaderSelectionActive() && sheetHasOnlySelectedTask(sheet, source),
-			"a physical task-name click did not restore ordinary row selection after Ctrl+Space");
+			"a physical task-name click did not restore ordinary row selection after Shift+Space");
 		AbstractButton painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(painter.isEnabled(), "Format Painter must be enabled for one editable task source");
 		dismissTaskRibbonOverflow(robot, painter, () -> sheetHasOnlySelectedTask(sheet, source),
@@ -9445,16 +9504,32 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, source), 0));
 		GuiAcceptanceSupport.await(() -> sheetHasOnlySelectedTask(sheet, source),
 			"a physical source-row click did not collapse the painted multi-row selection");
+		// An actual double-click in a collapsed group must reach the same button twice.
+		// Looking it up again between clicks can silently reopen a wrongly dismissed popup.
+		SwingUtilities.invokeAndWait(() -> window.setSize(550, 700));
+		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		GuiAcceptanceSupport.await(painter::isEnabled, "Format Painter must enable for the single source task");
-		click(robot, painter);
-		GuiAcceptanceSupport.await(this::formatPainterActionSelected, "Format Painter did not arm before continuous mode");
-		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		assertTrue(painter.isSelected(), "the current Format Painter control must show its armed state");
-		painter = findShowingButtonByCommand("RibbonFormatPainter");
-		click(robot, painter);
+		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, painter) instanceof JPopupMenu menu
+			&& menu.isShowing(), "exercise the collapsed Clipboard group");
+		Rectangle painterBounds = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds(painter);
+		robot.mouseMove(painterBounds.x + painterBounds.width / 2, painterBounds.y + painterBounds.height / 2);
+		int savedDelay = robot.getAutoDelay();
+		try {
+			robot.setAutoDelay(12);
+			for (int i = 0; i < 2; i++) {
+				robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			}
+		} finally {
+			robot.setAutoDelay(savedDelay);
+		}
+		robot.waitForIdle();
 		GuiAcceptanceSupport.await(this::formatPainterActionSelected,
-			"second Format Painter activation must promote to continuous mode");
+			"the physical double-click must arm continuous mode without reopening the group");
+		dismissTaskRibbonOverflow(robot, painter, this::formatPainterActionSelected,
+			"continuous Format Painter must remain armed after dismissing its overflow");
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(painter.isSelected(), "the current Format Painter control must remain armed in continuous mode");
 		dismissTaskRibbonOverflow(robot, painter, this::formatPainterActionSelected,
@@ -10151,7 +10226,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private String linkLockFailureDiagnostics(AbstractButton link, JPopupMenu overflow, NormalTask predecessor,
 		NormalTask successor, Gantt gantt, DataFactoryUndoController undo, RibbonCommandResult previousOutcome,
-		AtomicInteger lockAcquireAttempts, List<Long> lockRequestedTaskIds) {
+		CollaborationSession editor, CollaborationSession peer) {
 		List<String> selectedTasks = manager.getCurrentFrame().getSelectedImpls(false).stream()
 			.filter(Task.class::isInstance).map(Task.class::cast)
 			.map(task -> task.getUniqueId() + ":" + task.getName()).sorted().toList();
@@ -10162,7 +10237,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			+ ", popupShowing=" + (overflow != null && overflow.isShowing())
 			+ ", popupInvoker=" + (overflow == null ? "null" : overflow.getInvoker())
 			+ ", linkEnabled=" + link.isEnabled() + ", alertAllowed=" + Alert.allowPopups()
-			+ ", lockAcquireAttempts=" + lockAcquireAttempts.get() + ", lockRequestedTaskIds=" + List.copyOf(lockRequestedTaskIds)
+			+ ", editorLeases=" + editor.getLocalLocks() + ", peerLeases=" + peer.getLocalLocks()
 			+ ", previousOutcome=" + previousOutcome + ", currentOutcome=" + currentOutcome
 			+ ", outcomeUnchanged=" + (previousOutcome == currentOutcome)
 			+ ", predecessorTask=" + predecessor.getUniqueId() + ":" + predecessor.getName()
@@ -10286,6 +10361,17 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 		robot.delay(150);
+	}
+
+	// A Gantt edge opens its dialog on the second native mouse press. Do not
+	// wait for the GUI to settle between the two halves of the same gesture.
+	private static void doubleClick(Robot robot, Rectangle bounds) {
+		robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		for (int i = 0; i < 2; i++) {
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		robot.waitForIdle();
 	}
 
 	private static void clickWithWindowsDpi(Robot robot, MainRibbonFrame frame, AbstractButton button, Rectangle bounds)
@@ -10448,6 +10534,23 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private record DependencyEdgeTarget(Rectangle screenBounds, Point localPoint) { }
 
+	private static boolean hasPaintedGanttLink(Gantt gantt,
+			com.microproject.ui.view.model.cache.GraphicDependency dependency) {
+		boolean[] result = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> result[0] = !paintedGanttLink(gantt, dependency).getBounds2D().isEmpty());
+		} catch (Exception e) {
+			throw new AssertionError("Could not inspect the painted link on the EDT", e);
+		}
+		return result[0];
+	}
+
+	private static java.awt.geom.GeneralPath paintedGanttLink(Gantt gantt,
+			com.microproject.ui.view.model.cache.GraphicDependency dependency) {
+		return ((com.microproject.ui.view.gantt.GanttUI) gantt.getUI())
+			.getGanttRenderer().copyPaintedLinkPath(dependency);
+	}
+
 	private static Rectangle ganttDependencyEdgeTarget(Robot robot, Gantt gantt,
 			com.microproject.ui.view.model.cache.GraphicDependency dependency) throws Exception {
 		Task predecessor = (Task) dependency.getDependency().getPredecessor();
@@ -10462,7 +10565,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			new java.util.concurrent.atomic.AtomicReference<>();
 		java.util.concurrent.atomic.AtomicReference<String> diagnostic = new java.util.concurrent.atomic.AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
-			java.awt.geom.PathIterator iterator = dependency.getPath().getPathIterator(null, 0.5d);
+			var path = paintedGanttLink(gantt, dependency);
+			java.awt.geom.PathIterator iterator = path.getPathIterator(null, 0.5d);
 			double[] coordinates = new double[6];
 			double startX = 0d, startY = 0d;
 			int order = 0;
@@ -10487,7 +10591,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			Rectangle screenBounds = graphicsConfiguration == null
 				? new Rectangle(Toolkit.getDefaultToolkit().getScreenSize()) : graphicsConfiguration.getBounds();
 			Point location = gantt.getLocationOnScreen();
-			java.awt.geom.Rectangle2D pathBounds = dependency.getPath().getBounds2D();
+			java.awt.geom.Rectangle2D pathBounds = path.getBounds2D();
 			diagnostic.set("dependency=" + predecessor.getUniqueId() + "->" + successor.getUniqueId()
 				+ " dates=" + predecessor.getStart() + ".." + predecessor.getEnd() + "/"
 				+ successor.getStart() + ".." + successor.getEnd()

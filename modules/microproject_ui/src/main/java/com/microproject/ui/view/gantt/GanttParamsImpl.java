@@ -29,6 +29,7 @@ import java.awt.Rectangle;
 import java.io.Serializable;
 
 import com.microproject.ui.view.link_routing.DefaultGanttLinkRouting;
+import com.microproject.ui.view.link_routing.GanttLinkRouting;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -116,7 +117,6 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	}
 	public Rectangle getGanttBounds() {
 		return new Rectangle(0, configuration.getColumnHeaderHeight(), (int) Math.ceil(coord.getWidth()), getRowHeights().totalHeight(Gantt.knownRowCount(cache.getSize(), getRowHeights())));
-//		return new Rectangle(0,configuration.getColumnHeaderHeight(),(int)Math.ceil(coord.getWidth()),configuration.getRowHeight()*cache.getSize());
 	}
 	public Rectangle getDrawingBounds() {
 		return getGanttBounds();
@@ -236,6 +236,7 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 		var copy = (GanttParamsImpl) clone();
 		// Each print worker owns its lazily built row geometry, including detached Wrap Text.
 		if (rowHeights != null) copy.rowHeights = rowHeights.copy();
+		if (routing instanceof GanttLinkRouting ganttRouting) copy.routing = ganttRouting.detachedCopy();
 		if (copy.printBounds != null) {
 			copy.printBounds = (Rectangle) copy.printBounds.clone();
 		}

@@ -37,7 +37,6 @@ import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.NotVoidFilter;
 import com.microproject.i18n.Messages;
 import java.util.logging.Logger;
-import java.util.logging.Level;
 
 /**
  * 

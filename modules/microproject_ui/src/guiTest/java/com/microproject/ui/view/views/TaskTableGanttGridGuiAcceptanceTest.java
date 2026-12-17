@@ -155,6 +155,12 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture();
 		showFixture(fixture);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(fixture.project.getFieldArray() == null, "this fixture must start without a saved layout");
+			fixture.project.setDirty(false);
+			fixture.project.setGroupDirty(false);
+			assertFalse(fixture.project.needsSaving(), "fixture starts clean");
+		});
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -197,6 +203,12 @@ class TaskTableGanttGridGuiAcceptanceTest {
 			assertTrue(column.getWidth() >= 140, "best fit must keep the name column readable: " + column.getWidth());
 			assertTrue(((SpreadSheetColumnModel) fixture.sheet.getColumnModel()).isWidthManuallyAdjusted("Field.name"),
 				"best fit must persist like a manual resize");
+			int nameField = nameColumn + 1; // field lists include the hidden ID
+			assertTrue(fixture.project.getFieldArray().isManualWidth(nameField),
+				"the document that was fitted owns the manual width");
+			assertTrue(fixture.project.needsSaving(), "the first deliberate width-only edit must mark the document dirty");
+			assertFalse(SpreadsheetViewSupport.resolveTaskFields(null).isManualWidth(nameField),
+				"a new document must not inherit another document's fitted width");
 		});
 	}
 
@@ -2131,8 +2143,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		int x = (int) Math.round(fixture.gantt.getCoord().toX(
 			GanttProgress.progressLineDate(task, task.getProject().getStatusDate())));
 		int row = fixture.gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
-		int y = (int) Math.round(ui.getBarY(row) + node.getGanttShapeOffset()
-			+ node.getGanttShapeHeight() / 2.0d);
+		int y = (int) Math.round(ui.getBarY(row) + ui.getGanttRenderer().barShapeFor(node).offset()
+			+ ui.getGanttRenderer().barShapeFor(node).height() / 2.0d);
 		JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, fixture.gantt);
 		assertTrue(pane != null, "Gantt must be hosted by a scroll pane");
 		Point before = pane.getViewport().getViewPosition();

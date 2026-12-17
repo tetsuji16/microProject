@@ -6,6 +6,9 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +17,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -21,11 +26,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
 
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.exchange.serialize.MPXConverter;
+import com.microproject.exchange.serialize.MSPDISerializer;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -76,6 +83,60 @@ class IntegerPercentDependencyLagTest {
 					assertEquals(signed * 100d, converted.getDuration());
 					assertEquals(MPXConverter.toMPXDuration(lag).getUnits(), converted.getUnits());
 				}
+			}
+		}
+	}
+
+	@Test
+	void rejectsFractionalPercentageInMspdiBeforeWritingAndKeepsOriginalFile(@TempDir Path directory) throws Exception {
+		for (int unit : new int[] {TimeUnit.PERCENT, TimeUnit.ELAPSED_PERCENT}) for (double percent : new double[] {-0.505d, 0.505d}) {
+			long lag = Duration.getInstance(percent, unit);
+			Project project = projectWithLag(lag);
+			try {
+				ByteArrayOutputStream output = new ByteArrayOutputStream();
+				assertThrows(IOException.class, () -> new MSPDISerializer().saveProjectOrThrow(project, output));
+				assertEquals(0, output.size());
+				assertEquals(lag, edge(project).getLag());
+				Path existing = directory.resolve("existing-" + unit + "-" + (percent < 0 ? "negative" : "positive") + ".xml");
+				byte[] original = "original project".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+				Files.write(existing, original);
+				assertFalse(new MSPDISerializer().saveProject(project, existing.toString()));
+				assertArrayEquals(original, Files.readAllBytes(existing));
+				assertEquals(lag, edge(project).getLag());
+			} finally {
+				project.dispose();
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {TimeUnit.PERCENT, TimeUnit.ELAPSED_PERCENT})
+	void fractionalPercentageLagSurvivesMpoReloadAndRecalculation(int unit, @TempDir Path directory) throws Exception {
+		for (double percent : new double[] {-0.505d, 0.505d}) {
+			long lag = Duration.getInstance(percent, unit);
+			Path file = directory.resolve("fractional-" + unit + "-" + (percent < 0 ? "negative" : "positive") + ".mpo");
+			Project project = projectWithLag(lag);
+			long expectedStart = project.findByUniqueId(22L).getStart();
+			try {
+				FileImporter writer = new MpoFileImporter();
+				writer.setFileName(file.toString());
+				writer.setProject(project);
+				writer.exportFile();
+			} finally {
+				project.dispose();
+			}
+			FileImporter reader = new MpoFileImporter();
+			reader.setFileName(file.toString());
+			reader.setProjectFactory(ProjectFactory.getInstance());
+			reader.importFile();
+			Project reopened = opened.open(reader.getProject());
+			try {
+				assertEquals(lag, edge(reopened).getLag());
+				reopened.recalculate();
+				assertEquals(PREDECESSOR_START, reopened.findByUniqueId(11L).getStart());
+				assertEquals(expectedStart, reopened.findByUniqueId(22L).getStart());
+			} finally {
+				reopened.dispose();
 			}
 		}
 	}

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.function.Function;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.KeyboardFocusManager;
@@ -111,7 +112,6 @@ import com.microproject.ui.view.views.RowHeights;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer;
@@ -1172,7 +1172,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		super.cleanUp();
 	}
-	public void setCache(NodeModelCache cache, ArrayList fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList) {
 		unregisterLayoutTarget();
 		
 		var oldColModel = getColumnModel();
@@ -1490,7 +1490,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return -1;
 	}
 
-	public void setFieldArray(ArrayList fieldArray) {
+	public void setFieldArray(ArrayList<Field> fieldArray) {
 		if (!SwingUtilities.isEventDispatchThread()) {
 			SwingUiDispatcher.runAndWait(() -> setFieldArray(fieldArray));
 			return;
@@ -1533,6 +1533,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 					&& resizingColumn.getIdentifier() instanceof Field field
 					&& getColumnModel() instanceof SpreadSheetColumnModel columns) {
 				columns.markWidthManuallyAdjusted(field.getId());
+				publishColumnWidthsToDocument();
 			}
 			resizingColumn = null;
 			resizingColumnInitialWidth = -1;
@@ -1677,7 +1678,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		boolean wasWrapped = isColumnCellWrap(fieldId);
 		boolean changeBody = body != null && canWrapColumn(fieldId) && wasWrapped != body;
 		if (!changeAlignment && !changeHeader && !changeBody) return;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = before.clone();
 		if (changeAlignment) after = after.withAlignment(index, alignment);
 		if (changeHeader) after = after.withHeaderWrap(index, header);
@@ -1714,7 +1715,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!isCanModifyColumns() || !(getFieldArray() instanceof SpreadSheetFieldArray fields)
 				|| fieldIndex < 1 || fieldIndex >= fields.size() || fields.isHeaderWrap(fieldIndex) == wrap)
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = (before.clone()).withHeaderWrap(fieldIndex, wrap);
 		applyColumnLayoutChange(before, after, fieldIndex - 1, Messages.getString("SpreadSheetColumnMenu.HeaderWrap"));
 		return true;
@@ -1760,7 +1761,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (!isCanModifyColumns() || !(getFieldArray() instanceof SpreadSheetFieldArray fields)
 				|| fieldIndex < 1 || fieldIndex >= fields.size() || fields.getAlignment(fieldIndex) == alignment)
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
 		SpreadSheetFieldArray after = (before.clone()).withAlignment(fieldIndex, alignment);
 		applyColumnLayoutChange(before, after, fieldIndex - 1, Messages.getString("SpreadSheetColumnMenu.Alignment"));
 		return true;
@@ -1818,7 +1819,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		applyColumnSettings(fieldId, align.getSelectedIndex(), header.isSelected(), body.isSelected());
 	}
 
-	public void createDefaultColumnsFromModel(ArrayList fieldArray) {
+	public void createDefaultColumnsFromModel(ArrayList<Field> fieldArray) {
 			// Remove any current columns
 			TableColumnModel cm = getColumnModel();
 			while (cm.getColumnCount() > 0) {
@@ -1887,6 +1888,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int viewColumn = columns.getColumnIndex(column.getIdentifier());
 		if (!columns.bestFitColumn(this, viewColumn))
 			return false;
+		publishColumnWidthsToDocument();
 		header.revalidate();
 		header.repaint();
 		revalidate();
@@ -2216,13 +2218,17 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				var node = model.getNode(row);
 				if (node != null && isOnIcon(e)) {
 					if (model.getCellProperties(node).isCompositeIcon()) {
-						finishCurrentOperations();
-						selection.getRowSelection().clearSelection();
-						boolean change = true;
-						if (!node.isFetched()) // for subprojects
-							change = node.fetch();
-						if (change)
-							model.changeCollapsedState(row);
+						// The first press already handled disclosure. Consume later presses
+						// without toggling it again or opening Task Information.
+						if (e.getClickCount() == 1) {
+							finishCurrentOperations();
+							selection.getRowSelection().clearSelection();
+							boolean change = true;
+							if (!node.isFetched()) // for subprojects
+								change = node.fetch();
+							if (change)
+								model.changeCollapsedState(row);
+						}
 						e.consume(); // prevent dbl click treatment below
 
 						// because editor may have already been
@@ -2320,8 +2326,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return false;
 		}
 
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
-		SpreadSheetFieldArray after = fields.removeField(fieldIndex);
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
+		SpreadSheetFieldArray after = before.clone().removeField(fieldIndex);
 		applyColumnLayoutChange(before, after, viewColumn, Messages.getString("SpreadSheetColumnMenu.HideColumn"));
 		return true;
 	}
@@ -2386,8 +2392,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 		}
 		int insertionIndex = Math.max(1, Math.min(fieldIndex, fields.size()));
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields).clone();
-		SpreadSheetFieldArray after = fields.insertField(insertionIndex, field);
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(fields);
+		SpreadSheetFieldArray after = before.clone().insertField(insertionIndex, field);
 		applyColumnLayoutChange(before, after, insertionIndex - 1,
 				Messages.getString("SpreadSheetColumnMenu.InsertColumn"));
 		return true;
@@ -2401,7 +2407,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public boolean applyColumnLayoutPreset(SpreadSheetFieldArray fields, String presentationName) {
 		if (!isCanModifyColumns() || fields == null || !(getFieldArray() instanceof SpreadSheetFieldArray current))
 			return false;
-		SpreadSheetFieldArray before = getFieldArrayWithWidths(current).clone();
+		SpreadSheetFieldArray before = getFieldArrayWithWidths(current);
 		SpreadSheetFieldArray after = fields.clone();
 		applyColumnLayoutChange(before, after, 0, presentationName);
 		return true;
@@ -2441,6 +2447,25 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		if (column >= 0 && getColumnCount() > 0) {
 			selectColumnAndAllRows(column);
 		}
+	}
+
+	/**
+	 * A finished width gesture (a header drag, or the double-click fit) changes the
+	 * document-owned task-table layout once, so a save that is already waiting for its
+	 * confirmation sees it (issue #2411).  Widths applied by the program, such as
+	 * opening a view, are not user edits and are left to the save-time snapshot.
+	 */
+	private void publishColumnWidthsToDocument() {
+		Project project = getLayoutProject();
+		if (project == null || !(getFieldArray() instanceof SpreadSheetFieldArray current)) return;
+		SpreadSheetFieldArray before = project.getFieldArray();
+		SpreadSheetFieldArray after = getFieldArrayWithWidths(current);
+		if (before != null && new java.util.ArrayList<>(before).equals(new java.util.ArrayList<>(after))
+				&& java.util.Objects.equals(before.getWidths(), after.getWidths())
+				&& java.util.Objects.equals(before.getManualWidths(), after.getManualWidths()))
+			return;
+		project.setFieldArray(after);
+		project.setDirty(true);
 	}
 
 	private Project getLayoutProject() {
@@ -3070,10 +3095,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 
 		public void execute(Object object) {
-			if (object instanceof List<?> selectedNodes) {
+			if (object instanceof List<?> selectedNodes && selectedNodes.stream().allMatch(Node.class::isInstance)) {
+				@SuppressWarnings("unchecked")
+				List<Node> nodes = (List<Node>) selectedNodes;
 				finishCurrentOperations();
 				executeFirst();
-				getCache().copyNodes(selectedNodes);
+				getCache().copyNodes(nodes);
 			}
 		}
 	};

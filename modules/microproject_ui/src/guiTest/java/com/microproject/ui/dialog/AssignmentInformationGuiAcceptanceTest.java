@@ -153,8 +153,13 @@ class AssignmentInformationGuiAcceptanceTest {
 			robot.keyPress(java.awt.event.KeyEvent.VK_A);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_A);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-			for (char key : "200".toCharArray()) robot.keyPress(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(key));
-			for (char key : "200".toCharArray()) robot.keyRelease(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(key));
+			for (char key : "200".toCharArray()) {
+				int code = java.awt.event.KeyEvent.getExtendedKeyCodeForChar(key);
+				robot.keyPress(code);
+				robot.keyRelease(code);
+			}
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> "200".equals(unitsField.getText()), "The physical editor must receive both zeroes");
 			robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
 			clickOk(robot, dialog);

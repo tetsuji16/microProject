@@ -22,13 +22,11 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
+import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.EventListener;
 
 import javax.swing.event.EventListenerList;
-import javax.swing.event.TreeModelListener;
-import javax.swing.tree.AbstractLayoutCache;
-import javax.swing.tree.TreePath;
 
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -38,7 +36,6 @@ import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -46,10 +43,8 @@ import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.timescale.TimeScaleEvent;
 import com.microproject.timescale.TimeScaleListener;
 import com.microproject.util.Alert;
-import org.netbeans.swing.outline.DefaultOutlineModel;
 import org.netbeans.swing.outline.OutlineModel;
 import org.netbeans.swing.outline.RowModel;
-import org.netbeans.swing.outline.TreePathSupport;
 /**
  *  
  */
@@ -60,7 +55,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	//timescale
 	protected CoordinatesConverter coord;
 	protected ArrayList<HasStartAndEnd> timeIntervals; // cache: data filled by 
-	FieldContext fieldContext = new FieldContext(); // this is re-used like a renderer
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
 	public ArrayList<Field> getFieldArray() {
@@ -68,36 +62,16 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	}
 
 
-	public TimeSpreadSheetModel(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public TimeSpreadSheetModel(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList) {
 		super(cache,null,cellStyle,actionList);
 		this.fieldArray = fieldArray;
 		selectedFieldArray=new ArrayList<>();
 		timeIntervals=new ArrayList<>();
 		resetSelectedFieldArray();
-		//initCellStyle();
-		setFieldContext(fieldContext);
+		setFieldContext(new FieldContext());
 	}
 
 	
-	
-//    public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-//    	fireTableStructureChanged();
-////        for (Iterator i=compositeEvent.getNodeEvents().iterator();i.hasNext();){
-////            final CacheEvent e=(CacheEvent)i.next();
-////            e.forIntervals(new Consumer<Object>() {
-////                public void accept(Object obj) {
-////                    CacheInterval i = (CacheInterval) obj;
-////                     if (e.getType()==CacheEvent.NODES_CHANGED)
-////                        fireTableRowsUpdated(i.getStart(), i.getEnd());
-////                    else if (e.getType()==CacheEvent.NODES_INSERTED)
-////                        fireTableRowsInserted(i.getStart(), i.getEnd());
-////                    else if (e.getType()==CacheEvent.NODES_REMOVED)
-////                        fireTableRowsDeleted(i.getStart(), i.getEnd());
-////                }
-////            });
-////        }
-//    }
-
 	
 	public void resetSelectedFieldArray(){
 		int oldSize=selectedFieldArray.size();
@@ -160,7 +134,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	public Object getValueAt(int row, int col) {
 		if (col==0) return getFieldInRow(row).toString();
-//		Node node=getNodeInRow(row/getRowMultiple());
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return null;
 		getFieldContext().setInterval(timeIntervals.get(col-1));

@@ -55,10 +55,8 @@ import java.util.function.Predicate;
 
 import com.microproject.algorithm.ReverseQuery;
 import com.microproject.association.Association;
-import com.microproject.association.AssociationList;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.configuration.CircularDependencyException;
-import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.configuration.Settings;
 import com.microproject.datatype.Duration;
@@ -85,7 +83,6 @@ import com.microproject.node.OutlineCollectionImpl;
 import com.microproject.node.OutlineModel;
 import com.microproject.node.event.HierarchyEvent;
 import com.microproject.node.event.HierarchyListener;
-import com.microproject.node.hierarchy.NodeHierarchy;
 import com.microproject.node.model.AssignmentNodeModel;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelDataFactory;
@@ -119,7 +116,6 @@ import com.microproject.schedule.criticalpath.HasSentinels;
 import com.microproject.schedule.criticalpath.SchedulingAlgorithm;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
-import com.microproject.model.key.HasId;
 import com.microproject.model.key.HasKey;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.resource.Resource;
@@ -136,7 +132,6 @@ import com.microproject.schedule.ScheduleUtil;
 import com.microproject.model.snapshot.BaselineScheduleFields;
 import com.microproject.model.format.SheetTextStyles;
 import com.microproject.model.gantt.GanttDrawings;
-import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.snapshot.SnapshottableImpl;
 import com.microproject.model.time.MutableHasStartAndEnd;
 import com.microproject.print.PrintSettings;
@@ -169,6 +164,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
+	/** MSP "New tasks created": persisted as MSPDI NewTasksAreManual, absent means automatic (#1841). */
+	private transient boolean newTasksManual;
 	private transient volatile GanttAnnotationState ganttAnnotationState;
 
 	/** The default and any legacy per-user workspace choice are not stored in MPO. */
@@ -369,16 +366,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers) throws E {
-		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null);
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null, false);
 	}
 
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure) throws E {
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, atomicFailure, false);
+	}
+
+	/** Paste can restore its own changes only before its explicit commit marker. */
+	public <T, E extends Exception> T runPasteModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changed, java.util.function.UnaryOperator<T> emitted) throws E {
+		return runModelCommand(operation, changed, emitted, List.of(), false, true);
+	}
+
+	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult, java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure, boolean paste) throws E {
 		try (var ownDirty = Task.beginIndependentAssignmentDirtyCheckpoint(this)) {
 			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted,
-				additionalManagers, atomicFailure, ownDirty);
+				additionalManagers, atomicFailure, ownDirty, paste);
 		}
 	}
 
@@ -386,7 +395,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure,
-			Task.IndependentAssignmentDirtyCheckpoint ownDirty) throws E {
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty, boolean paste) throws E {
 		java.util.Objects.requireNonNull(operation, "operation");
 		java.util.Objects.requireNonNull(changedResult, "changedResult");
 		java.util.Objects.requireNonNull(resultWhenEventsWereEmitted, "resultWhenEventsWereEmitted");
@@ -400,7 +409,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		AtomicEventCheckpoint eventCheckpoint;
 		int initialPendingEvents;
 		try {
-			eventCheckpoint = atomicFailure ? atomicEventCheckpoint(additionalManagers) : null;
+			eventCheckpoint = (atomicFailure || paste) ? atomicEventCheckpoint(additionalManagers) : null;
 			initialPendingEvents = pendingEventCount();
 			beginEventBatch(additionalManagers);
 		} catch (RuntimeException | Error failure) {
@@ -413,11 +422,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		try {
 			result = operation.apply(() -> applied[0] = true);
 		} catch (RuntimeException | Error failure) {
-			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
+			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
 			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			throw failure;
 		} catch (Exception failure) {
-			if (atomicFailure) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
+			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
 			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
 			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
 			throw typedFailure;
@@ -790,6 +799,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		NormalTask task=new NormalTask(this);
 		Node childNode = NodeFactory.getInstance().createNode(task); // get a node for this task
 		connectTask(task);
+		if (userCreated && newTasksManual && !Environment.isImporting())
+			task.setManuallyScheduledWithoutRecalculation(true); // "New tasks created" (#1841)
 		addToDefaultOutline(parentNode,childNode);
 		getSchedulingAlgorithm().addObject(task);
 		return childNode;
@@ -1954,6 +1965,56 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (batch.coordinatedPublication()) return;
 		publishEventBatchNow(batch);
 	}
+	@FunctionalInterface
+	public interface ExternalTaskRefresh {
+		boolean finish(List<Node> changes, boolean restoreClean);
+	}
+
+	/** Capture the project-local fact range before applying an external row update. */
+	public ExternalTaskRefresh beginExternalTaskRefresh(TaskDurationBatchService durations) {
+		if (!getMutationState().hasActiveScopeForCurrentThread())
+			throw new IllegalStateException("External refresh requires an atomic model command");
+		int objects = objectEventManager.pendingEventCount();
+		int schedules = scheduleEventManager.pendingEventCount();
+		return (changes, restoreClean) -> {
+			if (!getMutationState().hasActiveScopeForCurrentThread())
+				throw new IllegalStateException("External refresh requires an active model command");
+			Node[] rows = changes.stream().filter(java.util.Objects::nonNull).toArray(Node[]::new);
+			if (!schedulingAlgorithm.tryReconcileExternalRefresh(() -> {
+				if (rows.length > 0)
+					nodesChanged(new HierarchyEvent(getTaskOutline().getHierarchy(), HierarchyEvent.NODES_CHANGED, rows), false);
+				if (durations.finish() == 0 && !changes.isEmpty()) recalculate();
+			})) return false;
+			if (changes.isEmpty()) return true;
+			// The complete WBS/schedule has been reconciled. Only public observers remain.
+			objectEventManager.markReconciledAfter(objects, schedulingAlgorithm);
+			List<Long> ids = java.util.Arrays.stream(rows).map(row -> ((Task) row.getImpl()).getUniqueId()).toList();
+			scheduleEventManager.reconcileAfter(schedules, schedulingAlgorithm, this, ids);
+			if (restoreClean) clearGroupDirtyCoordinated();
+			return true;
+		};
+	}
+
+	private void publishExternalRows(List<Long> ids, long revision) {
+		if (ids.isEmpty() || getMutationState().revision() != revision) return;
+		var outline = getTaskOutline();
+		Node[] rows = ProjectMutationState.coordinated(() -> {
+			Map<Long, Task> local = new java.util.HashMap<>();
+			for (Task task : getTaskList())
+				if (task.getOwningProject() == this) local.put(task.getUniqueId(), task);
+			return ids.stream().map(local::get).filter(java.util.Objects::nonNull)
+				.map(outline::search).filter(java.util.Objects::nonNull).toArray(Node[]::new);
+		});
+		if (rows.length == 0 || getMutationState().revision() != revision) return;
+		var hierarchy = outline.getHierarchy();
+		var event = new HierarchyEvent(hierarchy, HierarchyEvent.NODES_CHANGED, rows);
+		event.consume();
+		for (HierarchyListener listener : hierarchy.getHierarchyListeners()) {
+			if (getMutationState().revision() != revision) break;
+			if (listener != this) listener.nodesChanged(event);
+		}
+	}
+
 	private void publishEventBatchNow(PendingEventBatch batch) {
 		if (batch == null) return;
 		com.microproject.undo.EditSupport support = batch.undoGroup() == null ? null : undoController.getEditSupport();
@@ -1964,7 +2025,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			int schedulingTransaction = 0;
 			boolean schedulingTransactionStarted = false;
 			try {
-				if (batch.objectEvents() != null && batch.objectEvents().hasEvents()) {
+				if (batch.objectEvents() != null && batch.objectEvents().needsScheduling(schedulingAlgorithm)) {
 					schedulingTransaction = fireMultipleTransaction(0, true);
 					schedulingTransactionStarted = true;
 				}
@@ -1981,7 +2042,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				}
 			}
 			try {
-				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision());
+				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision(),
+					ids -> publishExternalRows(ids, batch.revision()));
 			} catch (Throwable current) {
 				if (failure == null) failure = current;
 				else failure.addSuppressed(current);
@@ -2269,6 +2331,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 
 	public void nodesChanged(HierarchyEvent e) {
+		nodesChanged(e, true);
+	}
+
+	private void nodesChanged(HierarchyEvent e, boolean schedule) {
 		Node node, previousParentNode, newParentNode;
 		Task previousParentTask, newParentTask;
 		ArrayList<LeafScheduleTransition> transitionedToLeaf = new ArrayList<>();
@@ -2331,7 +2397,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			}
 			// Assignment-only (or other non-task) nodes leave the task structure unchanged;
 			// their own object events already request the recalculation they need.
-			if (taskNodeChanged)
+			if (taskNodeChanged && schedule)
 				updateScheduling(e.getSource(),this,ObjectEvent.CREATE); // calculate final leaf state before publishing schedule events
 		}
 	}
@@ -2501,6 +2567,25 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 */
 	public boolean isForward() {
 		return forward;
+	}
+
+	/** True when tasks the user creates in this project start manually scheduled. */
+	@Override
+	public boolean isNewTasksManual() {
+		return newTasksManual;
+	}
+
+	@Override
+	public void setNewTasksManual(boolean newTasksManual) {
+		if (this.newTasksManual == newTasksManual)
+			return;
+		this.newTasksManual = newTasksManual;
+		setGroupDirty(true);
+	}
+
+	/** Restores the saved "New tasks created" option while opening a file, without dirtying the document. */
+	public void restoreNewTasksManual(boolean newTasksManual) {
+		this.newTasksManual = newTasksManual;
 	}
 	/**
 	 * @param forward The forward to set.
@@ -2755,8 +2840,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return getSchedulingAlgorithm() == null || !getSchedulingAlgorithm().isForward();
 	}
 
+	/** Editable backward planning boundary, or the calculated finish of a forward project. */
 	public final long getFinishDate() {
-		return getEnd();
+		return !isForward() && schedulingAlgorithm != null ? schedulingAlgorithm.getEndConstraint() : getEnd();
 	}
 	public void setFinishDate(long finish) {
 		finish = getEffectiveWorkCalendar().adjustInsideCalendar(finish,true);
@@ -2863,7 +2949,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		long stop = getStop();
 		if (stop == 0)
 			stop = getStartDate();
-		return getEffectiveWorkCalendar().compare(getFinishDate(),stop,false);
+		return getEffectiveWorkCalendar().compare(getEnd(),stop,false);
 	}
 
 	public void setRemainingDuration(long remainingDuration) {
@@ -2958,15 +3044,18 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return ProjectMutationState.coordinated(() -> {
 			if (!isCurrent.getAsBoolean()) return false;
 			isDirty = false;
-			if (isGroupDirty) {
-				isGroupDirty = false;
-				long publication = dirtyPublicationRevision;
-				ProjectMutationState.publishAfterAllScopes(() -> {
-					if (publication == dirtyPublicationRevision && !isGroupDirty)
-						fireGroupDirtyChanged(this, true);
-				});
-			}
+			clearGroupDirtyCoordinated();
 			return true;
+		});
+	}
+
+	private void clearGroupDirtyCoordinated() {
+		if (!isGroupDirty) return;
+		isGroupDirty = false;
+		long publication = dirtyPublicationRevision;
+		ProjectMutationState.publishAfterAllScopes(() -> {
+			if (publication == dirtyPublicationRevision && !isGroupDirty)
+				fireGroupDirtyChanged(this, true);
 		});
 	}
 
@@ -2981,6 +3070,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
 	final void markGroupDirtyAfterAssignmentValidation() {
+		markGroupDirtyCoordinated();
+	}
+
+	/** Marks the group dirty inside the mutation coordinator; notifies listeners after release. */
+	private void markGroupDirtyCoordinated() {
 		boolean wasDirty = isGroupDirty;
 		isGroupDirty = true;
 		long revision = DIRTY_PUBLICATION_REVISION.incrementAndGet(this);
@@ -3198,6 +3292,37 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return customReportPresets;
 	}
 
+	/** Detached snapshot of the exact editable report-preset values for the save receipt. */
+	public Map<String, String> snapshotCustomReportPresets() {
+		return ProjectMutationState.coordinated(() -> customReportPresets == null ? Map.of()
+			: java.util.Collections.unmodifiableMap(new LinkedHashMap<>(customReportPresets)));
+	}
+
+	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
+	public void putCustomReportPreset(String name, String encoded) {
+		Objects.requireNonNull(name, "name");
+		Objects.requireNonNull(encoded, "encoded");
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (!encoded.equals(presets.get(name))) {
+				presets.put(name, encoded);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
+	}
+
+	public void removeCustomReportPreset(String name) {
+		ProjectMutationState.coordinated(() -> {
+			Map<String, String> presets = getCustomReportPresets();
+			if (presets.containsKey(name)) {
+				presets.remove(name);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+		});
+	}
+
 	public GanttBarFormatOverrides getGanttBarFormatOverrides() {
 		if (ganttBarFormatOverrides == null)
 			ganttBarFormatOverrides = new GanttBarFormatOverrides();
@@ -3360,7 +3485,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 		private final Long nativeScheduleInput;
 
-		private ProjectBackup(long start, long end, Long nativeScheduleInput) {
+		private final long endConstraint;
+
+		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput) {
+			this.endConstraint = endConstraint;
 			this.nativeScheduleInput = nativeScheduleInput;
 			this.start = start;
 			this.end = end;
@@ -4095,7 +4223,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		Object backupDetail() {
-			return new ProjectBackup(start, end, nativeScheduleInput);
+			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput);
 		}
 
 		void restoreDetail(Object source, Object detail, boolean isChild) {
@@ -4105,7 +4233,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			setEnd(backup.end);
 			if (getSchedulingAlgorithm() != null) {
 				getSchedulingAlgorithm().setStartConstraint(backup.start);
-				getSchedulingAlgorithm().setEndConstraint(backup.end);
+				getSchedulingAlgorithm().setEndConstraint(backup.endConstraint);
 			}
 		}
 
@@ -4254,6 +4382,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			newTask.setProject((Project) getSchedulingAlgorithm().getMasterDocument());
 			newTask.setOwningProject(Project.this);
 			connectTask(newTask);
+			// A row the user just turned into a task follows the project's "New tasks created" option.
+			if (isNew && newTasksManual && !Environment.isImporting())
+				newTask.setManuallyScheduledWithoutRecalculation(true);
 			taskOutlines.addToAll(newlyCreated, nodeModel);
 			Task parentTask = newTask.getWbsParentTask();
 			Node parentNode = (parentTask == null) ? null : nodeModel.search(newTask.getWbsParentTask());

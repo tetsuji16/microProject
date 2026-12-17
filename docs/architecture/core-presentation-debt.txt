@@ -2,7 +2,7 @@
 # Every section states why its entries remain in core. A new entry needs a reason line;
 # an entry whose caller has left core must be removed (verifyArchitectureBoundaries).
 
-# reason: Persisted display configuration and field bindings: Project and Dictionary hold fields of these types in POD/MPO Java serialization, configuration XML and GlobalPreferences resolve them by class name, and the spreadsheet binds Field.indicators to the marker interfaces. Moving a type changes serialized/XML names and needs a relocation plus a save/reload check; kept until that migration lands (#737).
+# reason: Persisted display configuration and field bindings: Project and Dictionary hold fields of these types in POD/MPO Java serialization, configuration XML and GlobalPreferences resolve them by class name. Moving a type changes serialized/XML names and needs a relocation plus a save/reload check; kept until that migration lands (#737).
 com/microproject/configuration/Configuration.java	com.microproject.view.configuration.GraphicConfiguration
 com/microproject/configuration/Dictionary.java	com.microproject.view.configuration.ActionLists
 com/microproject/configuration/Dictionary.java	com.microproject.view.configuration.BarFormat
@@ -12,13 +12,8 @@ com/microproject/configuration/Dictionary.java	com.microproject.view.configurati
 com/microproject/configuration/Dictionary.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/configuration/ReportColumns.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/configuration/ReportDefinition.java	com.microproject.view.configuration.SpreadSheetFieldArray
-com/microproject/model/resource/ResourceImpl.java	com.microproject.view.configuration.HasIndicators
-com/microproject/model/resource/ResourceImpl.java	com.microproject.view.configuration.HasResourceIndicators
-com/microproject/model/task/NormalTask.java	com.microproject.view.configuration.HasIndicators
-com/microproject/model/task/NormalTask.java	com.microproject.view.configuration.HasTaskIndicators
 com/microproject/model/task/Project.java	com.microproject.view.configuration.GanttBarFormatOverrides
 com/microproject/model/task/Project.java	com.microproject.view.configuration.SpreadSheetFieldArray
-com/microproject/options/TimesheetOption.java	com.microproject.view.configuration.SpreadSheetCategories
 com/microproject/options/TimesheetOption.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/persistence/ClassRelocations.java	com.microproject.view.configuration.BarStyles
 com/microproject/persistence/ClassRelocations.java	com.microproject.view.configuration.GanttBarFormatOverrides
@@ -26,7 +21,6 @@ com/microproject/persistence/ClassRelocations.java	com.microproject.view.configu
 com/microproject/preference/GlobalPreferences.java	com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat
 com/microproject/script/ConverterContext.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/script/FieldArrayUtil.java	com.microproject.view.configuration.SpreadSheetFieldArray
-com/microproject/view/configuration/ActionList.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionListFactory.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionLists.java	com.microproject.view.configuration
 com/microproject/view/configuration/ActionLists.java	com.microproject.view.configuration.ActionListFactory
@@ -56,9 +50,6 @@ com/microproject/view/configuration/GanttBarFormatOverrides.java	com.microprojec
 com/microproject/view/configuration/GanttBarFormatOverrides.java	com.microproject.view.configuration.shape.PredefinedShape
 com/microproject/view/configuration/GraphicConfiguration.java	com.microproject.view.configuration
 com/microproject/view/configuration/GraphicConfiguration.java	com.microproject.view.configuration.GraphicConfiguration
-com/microproject/view/configuration/HasIndicators.java	com.microproject.view.configuration
-com/microproject/view/configuration/HasResourceIndicators.java	com.microproject.view.configuration
-com/microproject/view/configuration/HasTaskIndicators.java	com.microproject.view.configuration
 com/microproject/view/configuration/SpreadSheetCategories.java	com.microproject.view.configuration
 com/microproject/view/configuration/SpreadSheetFieldArray.java	com.microproject.view.configuration
 com/microproject/view/configuration/SpreadSheetFieldArray.java	com.microproject.view.configuration.SpreadSheetFieldArray
@@ -69,7 +60,6 @@ com/microproject/view/configuration/TexturedShape.java	com.microproject.view.con
 com/microproject/view/configuration/TexturedShape.java	com.microproject.view.configuration.shape.PredefinedStroke
 com/microproject/view/configuration/TexturedShape.java	java.awt.Color
 com/microproject/view/configuration/TexturedShape.java	java.awt.Paint
-com/microproject/view/configuration/TexturedShape.java	java.awt.Shape
 com/microproject/view/configuration/TexturedShape.java	java.awt.Stroke
 com/microproject/view/configuration/TexturedShape.java	java.awt.geom.AffineTransform
 com/microproject/view/configuration/TexturedShape.java	java.awt.geom.GeneralPath
@@ -91,6 +81,9 @@ com/microproject/command/UpdateProjectCommand.java	javax.swing.undo.AbstractUndo
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotRedoException
 com/microproject/model/dependency/TaskCellCommand.java	javax.swing.undo.CannotUndoException
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.AbstractUndoableEdit
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.CannotRedoException
+com/microproject/model/task/AllocationSnapshotEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/node/model/DefaultNodeModel.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/AssignmentCreationEdit.java	javax.swing.undo.CannotRedoException
@@ -162,6 +155,7 @@ com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotRedoExcepti
 com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoManager
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoableEdit
+com/microproject/undo/UndoEditTargets.java	javax.swing.undo.UndoableEdit
 
 # reason: javax.swing.tree and TreeModelListener are headless JDK contracts, not UI components: Node extends DefaultMutableTreeNode and MutableNodeHierarchy implements TreeModel, which the Swing trees consume directly. A core tree API needs a JTree adapter; kept until that migration lands (#737).
 com/microproject/node/Node.java	javax.swing.tree.DefaultMutableTreeNode
@@ -188,20 +182,7 @@ com/microproject/print/FitToSettings.java	com.microproject.print
 com/microproject/print/GanttSettings.java	com.microproject.print
 com/microproject/print/PageSize.java	com.microproject.print
 com/microproject/print/PrintSettings.java	com.microproject.print
-com/microproject/print/PrintSettings.java	com.microproject.view.configuration.SpreadSheetCategories
 com/microproject/print/PrintSettings.java	com.microproject.view.configuration.SpreadSheetFieldArray
 com/microproject/print/ScaleToSettings.java	com.microproject.print
 com/microproject/print/ScalingSettings.java	com.microproject.print
 com/microproject/print/ViewSettings.java	com.microproject.print
-
-# reason: SafeObjectInput lists the class-name prefixes allowed when a legacy POD stream is read. The java.awt and javax.swing entries are needed to open files written by older releases; this list is intentionally narrow and must not grow (#154, #737).
-com/microproject/util/SafeObjectInput.java	java.awt
-com/microproject/util/SafeObjectInput.java	java.awt.font
-com/microproject/util/SafeObjectInput.java	java.awt.geom
-com/microproject/util/SafeObjectInput.java	java.awt.print
-com/microproject/util/SafeObjectInput.java	javax.swing
-com/microproject/util/SafeObjectInput.java	javax.swing.border
-com/microproject/util/SafeObjectInput.java	javax.swing.event
-com/microproject/util/SafeObjectInput.java	javax.swing.table
-com/microproject/util/SafeObjectInput.java	javax.swing.tree
-com/microproject/util/SafeObjectInput.java	javax.swing.undo

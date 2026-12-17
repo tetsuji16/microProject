@@ -63,8 +63,6 @@ public abstract class PrintDocument implements Pageable{
 	protected PrintService[] realPrintServices;
 	protected PrintService printService;
 	protected PDFPrintService pdfPrintService;
-	//protected DocPrintJob printJob;;
-	//protected PrinterJob job;
 	protected PrintPreviewFrame printPreview;
 	protected PrintSettings printSettings;
 
@@ -202,7 +200,6 @@ public abstract class PrintDocument implements Pageable{
 
 
 	public void setPrintService(PrintService printService,boolean useDefautSettings) {
-		//boolean pageFormatAlreadyExists=true;
 		this.printService = printService;
 		if (useDefautSettings&&printSettings!=null&&pageFormat!=null){
 			ExtendedPageFormat newPageFormat=printSettings.getPageFormat();
@@ -217,16 +214,11 @@ public abstract class PrintDocument implements Pageable{
 				}else{
 					pageFormat=(ExtendedPageFormat)printSettings.getPageFormat().clone();
 				}
-				//pageFormatAlreadyExists=false;
 			}catch (Exception e) {logger.log(Level.WARNING, "Failed to initialize page format", e);}
 		}
 		if (pageFormat==null){
 			pageFormat=new ExtendedPageFormat();
-			//pageFormatAlreadyExists=false;
 		}
-//		if (!pageFormatAlreadyExists){
-//			pageFormat.setOrientation(PageFormat.LANDSCAPE);
-//		}
 
 		if (printSettings.isEmpty()){
 			printSettings.setPdfService(printService instanceof PDFPrintService);

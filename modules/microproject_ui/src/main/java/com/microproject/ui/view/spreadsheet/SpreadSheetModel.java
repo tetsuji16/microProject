@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.function.Function;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -30,7 +31,6 @@ import java.util.function.Consumer;
 import javax.swing.undo.AbstractUndoableEdit;
 
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
@@ -41,7 +41,6 @@ import com.microproject.datatype.Duration;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
 import com.microproject.node.ProjectSummaryRow;
@@ -52,7 +51,6 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.Project;
 import com.microproject.util.ClassUtils;
-import com.microproject.util.Environment;
 
 import org.netbeans.swing.outline.OutlineModel;
 import org.netbeans.swing.outline.RowModel;
@@ -72,7 +70,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	/**
 	 * 
 	 */
-	public SpreadSheetModel(NodeModelCache cache, SpreadSheetColumnModel colModel, CellStyle cellStyle, ActionList actionList) {
+	public SpreadSheetModel(NodeModelCache cache, SpreadSheetColumnModel colModel, CellStyle cellStyle, Function<Object, String> actionList) {
 		super(cache, colModel, cellStyle, actionList);
 	}
 
@@ -103,7 +101,6 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 
 	public Field getFieldInColumn(int col) {
 		return SpreadSheetUtils.getFieldInColumn(col,colModel);
-		//return colModel.getFieldInColumn(col);
 	}
 
 	public Field getFieldInViewColumn(int viewColumn) {

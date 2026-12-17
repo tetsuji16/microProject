@@ -201,6 +201,20 @@ public class CollaborationSession {
 		return false;
 	}
 
+	/**
+	 * Sidecar paths of stopped sessions whose close work or last metadata poll has not finished yet.
+	 * Until then the session may still hold a file beside its project, which on Windows keeps the
+	 * folder from being deleted. Sessions of open projects are not listed.
+	 */
+	public static java.util.List<String> stoppedSessionsStillHoldingFiles() {
+		java.util.List<String> pending = new java.util.ArrayList<>();
+		for (CollaborationSession owner : OPEN_SIDECAR_OWNERS) {
+			if (owner.stopped && !owner.releaseSelectedSidecarIfSettled())
+				pending.add(owner.getSidecarFileName());
+		}
+		return pending;
+	}
+
 	private boolean releaseSelectedSidecarIfSettled() {
 		if (!sidecarFinalizerFinished
 				&& (!stopFinalizationAbandoned || operationGateToken.get() != null || lockManager.hasPendingOperations()))

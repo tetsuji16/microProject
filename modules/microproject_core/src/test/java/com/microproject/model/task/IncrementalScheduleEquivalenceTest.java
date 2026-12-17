@@ -460,4 +460,64 @@ class IncrementalScheduleEquivalenceTest {
 			project.dispose();
 		}
 	}
+
+	/** #2437: an FS chain that runs back up the row order across summaries is updated by one duration edit. */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void durationEditPropagatesAlongAnFsChainAgainstTheRowOrderAcrossSummaries(boolean mergeIntoB1) throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("cross-summary", undoController), undoController);
+		project.initialize(false, false);
+		long start = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		Node aNode = project.createLocalTaskNode(null);
+		NormalTask a1 = (NormalTask) project.createLocalTaskNode(aNode).getImpl();
+		NormalTask a2 = (NormalTask) project.createLocalTaskNode(aNode).getImpl();
+		Node bNode = project.createLocalTaskNode(null);
+		NormalTask b1 = (NormalTask) project.createLocalTaskNode(bNode).getImpl();
+		NormalTask b2 = (NormalTask) project.createLocalTaskNode(bNode).getImpl();
+		NormalTask a = (NormalTask) aNode.getImpl(), b = (NormalTask) bNode.getImpl();
+		for (NormalTask task : List.of(a1, a2, b1, b2))
+			task.setDuration(2 * day());
+		b2.setDuration(5 * day());
+		List<NormalTask[]> links = new ArrayList<>();
+		links.add(new NormalTask[] { b2, a1 });
+		links.add(new NormalTask[] { a1, a2 });
+		links.add(new NormalTask[] { a2, b1 });
+		if (mergeIntoB1)
+			links.add(new NormalTask[] { b2, b1 });
+		for (NormalTask[] link : links)
+			DependencyService.getInstance().newDependency(link[0], link[1], DependencyType.FS, 0L, this);
+		project.recalculate();
+		undoController.discardAllEdits();
+
+		setDuration(b2, 8 * day());
+		for (NormalTask[] link : links)
+			assertTrue(link[1].getStart() >= link[0].getEnd(), "successor starts at "
+				+ Instant.ofEpochMilli(link[1].getStart()) + " before its predecessor ends at " + Instant.ofEpochMilli(link[0].getEnd()));
+		assertTrue(a.getEnd() >= a2.getEnd() && b.getEnd() >= b1.getEnd(), "summaries cover their children");
+		List<Long> incremental = dates(project, a, b, a1, a2, b1, b2);
+		project.recalculate();
+		assertEquals(incremental, dates(project, a, b, a1, a2, b1, b2), "no manual recalculation is needed");
+		project.recalculate();
+		assertEquals(incremental, dates(project, a, b, a1, a2, b1, b2));
+
+		undoController.undo();
+		List<Long> undone = dates(project, a, b, a1, a2, b1, b2);
+		project.recalculate();
+		assertEquals(undone, dates(project, a, b, a1, a2, b1, b2), "Undo also needs no manual recalculation");
+		undoController.redo();
+		assertEquals(incremental, dates(project, a, b, a1, a2, b1, b2));
+	}
+
+	private static List<Long> dates(Project project, NormalTask... tasks) {
+		List<Long> dates = new ArrayList<>();
+		dates.add(project.getEnd());
+		for (NormalTask task : tasks) {
+			dates.add(task.getStart());
+			dates.add(task.getEnd());
+		}
+		return dates;
+	}
 }

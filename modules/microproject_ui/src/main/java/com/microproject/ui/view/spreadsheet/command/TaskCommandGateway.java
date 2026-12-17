@@ -887,6 +887,9 @@ public final class TaskCommandGateway {
 
 	private static TaskCommandResult applyTaskField(SpreadSheetModel model, Node node, Field field,
 			Object value, Object source, MutationProgress progress) throws FieldParseException {
+		// A document can become read-only after the editor or multi-cell target was resolved.
+		if (model.getCache().getModel().getDataFactory() instanceof Project project && project.isReadOnly())
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
 		validateResourceNames(node, field, value);
 		progress.markApplied();
 		model.getCache().getModel().setFieldValue(field, node, source, value, model.getFieldContext(), NodeModel.NORMAL);
@@ -1032,7 +1035,11 @@ public final class TaskCommandGateway {
 		if (!(sheet.getModel() instanceof SpreadSheetModel sheetModel) || sheetModel.getCache() == null
 				|| !(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-paste-requires-project-model");
-		return withProjectMutation(project, progress -> executePasteInProject(sheet, intent, sheetModel, project, progress));
+		return project.runPasteModelCommand(markApplied ->
+			executePasteInProject(sheet, intent, sheetModel, project, new MutationProgress(markApplied)),
+			result -> result.status() == TaskCommandResult.Status.CHANGED,
+			result -> result.status() == TaskCommandResult.Status.CHANGED ? result
+				: TaskCommandResult.of(TaskCommandResult.Status.CHANGED));
 	}
 
 	private static TaskCommandResult executePasteInProject(SpreadSheet sheet, TaskPasteIntent intent,
@@ -1073,8 +1080,7 @@ public final class TaskCommandGateway {
 		Node anchor = selectedNodes.isEmpty() ? null : selectedNodes.getFirst();
 		Node parent = anchor == null ? null : (Node) anchor.getParent();
 		int position = anchor == null || parent == null ? 0 : ((com.microproject.node.NodeBridge) parent).getIndex(anchor);
-		progress.markApplied();
-		boolean pasted = sheetModel.getCache().pasteNodes(parent, new ArrayList<>(intent.copiedRoots()), position);
+		boolean pasted = sheetModel.getCache().pasteNodes(parent, new ArrayList<>(intent.copiedRoots()), position, progress::markApplied);
 		List<Long> affectedTaskIds = pasted ? project.getTaskList().stream()
 			.filter(task -> !tasksBeforePaste.contains(task)).map(Task::getUniqueId).distinct().toList() : List.of();
 		return new TaskCommandResult(pasted ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED,
@@ -1112,7 +1118,7 @@ public final class TaskCommandGateway {
 		if (node == null || node.isVoid() || !(node.getImpl() instanceof Task task)
 				|| !(node.getImpl() instanceof Schedule schedule))
 			return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "task-not-editable");
-		if (task.isReadOnly())
+		if (task.isReadOnly() || task instanceof NormalTask normal && normal.hasHistoricalFlatSchedule())
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "task-read-only");
 		if (schedule.getStart() != intent.expectedScheduleStart()
 				|| schedule.getEnd() != intent.expectedScheduleEnd()
@@ -1298,6 +1304,13 @@ public final class TaskCommandGateway {
 		CollaborationSession session = owner == null ? null : owner.getCollaborationSession();
 		if (session == null)
 			return createLinks(service, tasks, eventSource, project, progress, before, mode);
+		// A repeated link on editable rows in this document cannot change the graph.
+		// Do not borrow a peer's task lease merely to acknowledge an existing chain.
+		// Keep the selected-row filtering and explicit linked-marker policies unchanged.
+		if (mode == LinkMode.SELECTED_TASKS && tasks.stream().allMatch(task ->
+				task.getProject() == project && task.getOwningProject() == project && !task.isReadOnly())
+				&& adjacentLinksToCreate(tasks) == 0)
+			return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 		try {
 			return session.runWithTaskEditLocks(tasks, () -> {
 				try {

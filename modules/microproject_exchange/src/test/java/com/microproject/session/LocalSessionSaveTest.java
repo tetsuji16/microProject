@@ -8,6 +8,9 @@ package com.microproject.session;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -18,7 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -298,12 +303,15 @@ class LocalSessionSaveTest {
 		Project project = namedProject("Original before latest edit");
 		project.createScriptedTask().setName("Earlier task revision");
 		Path original = tempDirectory.resolve("before.mpo");
-		saveAndAwait(session, project, original, false);
+		var initialJobDone = new CountDownLatch(1);
+		saveAndAwait(session, project, original, false, initialJobDone);
+		assertTrue(initialJobDone.await(15, TimeUnit.SECONDS), "the initial writer must release its reservation");
 		var identity = project.getOpenedFileIdentity();
 		assertNotNull(identity);
 		var confirmed = new AtomicReference<Boolean>();
 		var success = new AtomicBoolean();
 		var rejection = new AtomicBoolean();
+		var rejectionDelivered = new CountDownLatch(1);
 		Path alternate = tempDirectory.resolve("different.mpo");
 		try (AutoCloseable writer = replaceMpoImporter(() -> new MpoFileImporter() {
 			@Override
@@ -328,12 +336,15 @@ class LocalSessionSaveTest {
 			options.setSaveAs(true);
 			options.setFileName(alternate.toString());
 			options.setPostSaving(ignored -> success.set(true));
-			options.setUnconfirmedSave(value -> rejection.set(value == project && SwingUtilities.isEventDispatchThread()));
+			options.setUnconfirmedSave(value -> {
+				rejection.set(value == project && SwingUtilities.isEventDispatchThread());
+				rejectionDelivered.countDown();
+			});
 			Job save = session.getSaveProjectJob(Collections.singletonList(project), options);
 			save.addCompletionRunnable(jobDone::countDown);
 			save.execute();
 			assertTrue(jobDone.await(15, TimeUnit.SECONDS), "the save job must complete even when binding is not confirmed");
-			SwingUtilities.invokeAndWait(() -> { }); // Job completion may precede its queued EDT result.
+			assertTrue(rejectionDelivered.await(15, TimeUnit.SECONDS), "the unconfirmed-save callback must actually run");
 		}
 		assertFalse(success.get(), "an unconfirmed file binding must not run post-save success actions");
 		assertTrue(rejection.get(), "the exact project receives terminal binding rejection on EDT");
@@ -767,13 +778,108 @@ class LocalSessionSaveTest {
 			factory.openProject(options);
 
 			assertTrue(completed.await(15, TimeUnit.SECONDS));
-			assertNull(result.get(), "an open of Beta may not recover the unrelated Alpha model");
+			Project beta = assertInstanceOf(Project.class, result.get(), "Beta must open as its own document");
+			assertNotSame(project, beta, "an open of Beta may not recover the unrelated Alpha model");
+			assertNotEquals(id, beta.getUniqueId(), "Beta gets a runtime ID that Alpha does not carry");
+			assertSame(beta, factory.findFromId(beta.getUniqueId()));
+			assertEquals(OpenProjectFileIdentity.capture(second.toString()), beta.getOpenedFileIdentity());
 			assertEquals("Alpha already open", factory.findFromId(id).getName());
 			assertEquals(OpenProjectFileIdentity.capture(first.toString()), project.getOpenedFileIdentity());
 			assertEquals(first.toString(), project.getFileName());
 		} finally {
 			session.setJobQueue(previous);
 		}
+	}
+
+	/** Issue #2226: Save As leaves the original's runtime ID on the copy; reopening the original must not show the copy. */
+	@Test
+	void originalOpensAsItsOwnDocumentWhileTheSaveAsCopyStaysOpen() throws Exception {
+		var session = SessionFactory.getInstance().getLocalSession();
+		JobQueue previous = session.getJobQueue();
+		session.setJobQueue(new JobQueue("save-as-then-open-original", false));
+		try {
+			Path original = tempDirectory.resolve("original.mpo");
+			Path copy = tempDirectory.resolve("copy.mpo");
+			Project seed = namedProject("Plan");
+			seed.createScriptedTask().setName("Original task");
+			saveAndAwait(session, seed, original, false);
+			byte[] originalBytes = Files.readAllBytes(original);
+			ProjectFactory factory = ProjectFactory.createInstance();
+
+			Project edited = openAndAwait(factory, localOpen(session, original));
+			assertNotNull(edited, "the original must open");
+			long originalRuntimeId = edited.getUniqueId();
+			String originalDocumentId = edited.getDocumentId();
+			assertNotNull(originalDocumentId);
+			edited.createScriptedTask().setName("Copy-only edit");
+			edited.setDirty(true);
+			SaveOptions saveAs = new SaveOptions();
+			saveAs.setLocal(true);
+			saveAs.setSaveAs(true);
+			saveAs.setFileName(copy.toString());
+			saveAs.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+			CountDownLatch saved = new CountDownLatch(1);
+			saveAs.setPostSaving(value -> saved.countDown());
+			Job saveAsJob = factory.getSaveProjectJob(edited, saveAs);
+			assertNotNull(saveAsJob, "Save As to an unused path must be admitted");
+			saveAsJob.execute();
+			assertTrue(saved.await(15, TimeUnit.SECONDS), "Save As did not finish");
+			SwingUtilities.invokeAndWait(() -> { });
+			assertEquals(OpenProjectFileIdentity.capture(copy.toString()), edited.getOpenedFileIdentity());
+			assertEquals(originalRuntimeId, edited.getUniqueId(), "the copy keeps its runtime ID");
+			assertArrayEquals(originalBytes, Files.readAllBytes(original), "Save As must not touch the original");
+
+			settle(session);
+			Project reopened = openAndAwait(factory, localOpen(session, original));
+			assertNotNull(reopened, "the original must open while the copy stays open");
+			assertNotSame(edited, reopened, "the original may not show the copy");
+			assertNotEquals(originalRuntimeId, reopened.getUniqueId());
+			assertEquals(OpenProjectFileIdentity.capture(original.toString()), reopened.getOpenedFileIdentity());
+			assertEquals(List.of("Original task"), taskNames(reopened));
+			assertEquals(originalDocumentId, reopened.getDocumentId(), "the persisted document ID is read unchanged");
+			assertFalse(reopened.needsSaving(), "opening the original must not dirty it");
+			assertEquals(List.of("Original task", "Copy-only edit"), taskNames(edited));
+			assertEquals(OpenProjectFileIdentity.capture(copy.toString()), edited.getOpenedFileIdentity());
+			assertFalse(edited.needsSaving(), "the copy's saved state must not change");
+			byte[] copyBytes = Files.readAllBytes(copy);
+
+			settle(session);
+			assertSame(reopened, openAndAwait(factory, localOpen(session, original)), "the original window is reused");
+			settle(session);
+			assertSame(edited, openAndAwait(factory, localOpen(session, copy)), "the copy window is reused");
+			assertArrayEquals(originalBytes, Files.readAllBytes(original), "opening may not rewrite the original");
+			assertArrayEquals(copyBytes, Files.readAllBytes(copy), "opening may not rewrite the copy");
+		} finally {
+			session.setJobQueue(previous);
+		}
+	}
+
+	/** An open reports its result before it releases the file's open admission; let it finish. */
+	private static void settle(LocalSession session) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+		do {
+			SwingUtilities.invokeAndWait(() -> { });
+			if (!session.getJobQueue().hasExecutingJobs()) return;
+			Thread.sleep(20);
+		} while (System.nanoTime() < deadline);
+		throw new AssertionError("the open jobs did not finish");
+	}
+
+	private static LoadOptions localOpen(LocalSession session, Path file) {
+		var options = new LoadOptions();
+		options.setLocal(true);
+		options.setFileName(file.toString());
+		options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(file.toString());
+		options.setRequestedFileIdentity(identity);
+		options.setId(session.registerProjectFile(file.toString(), identity));
+		return options;
+	}
+
+	private static List<String> taskNames(Project project) {
+		List<String> names = new ArrayList<>();
+		project.getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+		return names;
 	}
 
 	@Test
@@ -1049,6 +1155,11 @@ class LocalSessionSaveTest {
 
 	private static void saveAndAwait(LocalSession session, Project project, Path destination, boolean saveAs)
 			throws Exception {
+		saveAndAwait(session, project, destination, saveAs, null);
+	}
+
+	private static void saveAndAwait(LocalSession session, Project project, Path destination, boolean saveAs,
+			CountDownLatch terminal) throws Exception {
 		CountDownLatch completed = new CountDownLatch(1);
 		AtomicBoolean callbackOnEdt = new AtomicBoolean();
 		AtomicBoolean fileVisibleToCallback = new AtomicBoolean();
@@ -1065,9 +1176,19 @@ class LocalSessionSaveTest {
 		});
 
 		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
+		// Post-saving acknowledges the file on the EDT, but the write lease is
+		// released in an earlier terminal action. Wait for that release before
+		// callers submit their next save, even when it targets another file.
+		CountDownLatch jobTerminated = terminal == null ? new CountDownLatch(1) : terminal;
+		job.addCompletionRunnable(jobTerminated::countDown);
 		job.execute();
 
+		// The EDT callback and terminal action can be observed in either order.
+		// Keep one timeout budget and require both before submitting another save.
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
 		assertTrue(completed.await(15, TimeUnit.SECONDS), "save completion callback did not run");
+		assertTrue(jobTerminated.await(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS),
+			"save job did not terminate");
 		assertTrue(callbackOnEdt.get(), "save completion must run on the event dispatch thread");
 		assertTrue(fileVisibleToCallback.get(), "saved file must exist before completion is reported");
 	}

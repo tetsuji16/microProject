@@ -63,13 +63,18 @@ public final class EditSupport {
 		return !(edit instanceof ReplayPreflight guard) || guard.permitsReplay(undo);
 	}
 
-	private static final class GuardedCommandEdit extends CompoundEdit implements ReplayPreflight {
+	private static final class GuardedCommandEdit extends CompoundEdit implements ReplayPreflight, UndoEditTargets.Targeted {
 		private static final long serialVersionUID = 1L;
 		private final ReplayPreflight singleGuard;
 
 		private GuardedCommandEdit(List<UndoableEdit> originalChildren) {
 			singleGuard = originalChildren.size() == 1 && originalChildren.getFirst() instanceof ReplayPreflight guard
 				? guard : null;
+		}
+
+		@Override
+		public java.util.Collection<?> editTargets() {
+			return UndoEditTargets.union(new ArrayList<>(edits));
 		}
 
 		@Override

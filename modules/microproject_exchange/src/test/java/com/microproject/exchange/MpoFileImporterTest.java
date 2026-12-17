@@ -166,6 +166,145 @@ class MpoFileImporterTest {
 		assertUntouchedOnRefusal(b, file);
 	}
 
+	/** Issue #2374: a reloaded FS link to an unopened document keeps the successor where the link put it. */
+	@Test
+	void externalFinishToStartLinkKeepsItsSuccessorThroughReloadAndRecalculate(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long projectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(projectStart);
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 3_600_000L, this);
+		b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertTrue(targetStart > foreignFinish, "the link must place the target after the foreign finish");
+		Path file = dir.resolve("B.mpo");
+		for (int pass = 0; pass < 2; pass++) {
+			saveExternalModel(b, file);
+			b = load(file.toFile());
+			b.setMaster(true);
+			Task reloaded = findByName(b, "Target");
+			Task placeholder = b.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+			String evidence = "pass " + pass + ": placeholder " + java.time.Instant.ofEpochMilli(placeholder.getStart())
+				+ ".." + java.time.Instant.ofEpochMilli(placeholder.getEnd()) + ", target "
+				+ java.time.Instant.ofEpochMilli(reloaded.getStart()) + ".." + java.time.Instant.ofEpochMilli(reloaded.getEnd());
+			assertEquals(targetStart, reloaded.getStart(), "reload keeps the saved schedule; " + evidence);
+			b.recalculate();
+			evidence += " -> after recalculate target " + java.time.Instant.ofEpochMilli(reloaded.getStart());
+			assertEquals(foreignStart, placeholder.getStart(), evidence);
+			assertEquals(foreignFinish, placeholder.getEnd(), evidence);
+			assertEquals(targetStart, reloaded.getStart(), "recalculation may not move the FS successor earlier; " + evidence);
+			assertEquals(targetFinish, reloaded.getEnd(), evidence);
+		}
+	}
+
+	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(longs = { 0L, 3_600_000L, -3_600_000L })
+	void externalPredecessorBeforeTheProjectStartKeepsTheSuccessorAtTheStartThroughReload(long lag,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long foreignProjectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long projectStart = java.time.Instant.parse("2030-07-01T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(foreignProjectStart);
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(2 * day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(3 * day);
+		a.recalculate();
+		b.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, lag, this);
+		b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertTrue(foreignFinish < projectStart, "the predecessor finishes before the successor's project starts");
+		assertEquals(projectStart, targetStart, "the project start bounds the successor before saving");
+		Path file = dir.resolve("B.mpo");
+		for (int pass = 0; pass < 2; pass++) {
+			saveExternalModel(b, file);
+			b = load(file.toFile());
+			b.setMaster(true);
+			Task reloaded = findByName(b, "Target");
+			Task placeholder = b.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+			assertEquals(projectStart, b.getStartDate(), "pass " + pass);
+			for (int recalculation = 1; recalculation <= 2; recalculation++) {
+				b.recalculate();
+				String evidence = "pass " + pass + ", recalculation " + recalculation + ": target "
+					+ java.time.Instant.ofEpochMilli(reloaded.getStart()) + ".." + java.time.Instant.ofEpochMilli(reloaded.getEnd());
+				assertEquals(foreignStart, placeholder.getStart(), evidence);
+				assertEquals(foreignFinish, placeholder.getEnd(), evidence);
+				assertEquals(targetStart, reloaded.getStart(), "the successor may not move before the project start; " + evidence);
+				assertEquals(targetFinish, reloaded.getEnd(), evidence);
+				assertEquals(1, reloaded.getPredecessorList().size(), "the external link is kept; " + evidence);
+				Dependency link = (Dependency) reloaded.getPredecessorList().iterator().next();
+				assertEquals(DependencyType.Kind.FS, link.getDependencyKind(), evidence);
+				assertEquals(lag, link.getLag(), evidence);
+			}
+		}
+	}
+
+	/** Issue #2454 control: an external predecessor finishing after the project start still moves the successor later. */
+	@Test
+	void externalPredecessorAfterTheProjectStartStillDelaysTheSuccessorThroughReload(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long projectStart = java.time.Instant.parse("2030-07-01T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setStartDate(java.time.Instant.parse("2030-07-08T08:00:00Z").toEpochMilli());
+		b.setStartDate(projectStart);
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a);
+		NormalTask target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		b.recalculate();
+		long targetStart = target.getStart();
+		assertTrue(targetStart >= foreign.getEnd(), "the successor waits for the later predecessor");
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(b, file);
+		b = load(file.toFile());
+		b.recalculate();
+		b.recalculate();
+		assertEquals(targetStart, findByName(b, "Target").getStart());
+	}
+
 	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
 		var dir = file.getParent();
 		byte[] before = Files.readAllBytes(file);
@@ -679,6 +818,100 @@ class MpoFileImporterTest {
 		assertTrue(assigned.hasRealAssignments());
 		assertEquals(16L * hour, assigned.getActualWork(null));
 		assertEquals(16L * hour, assigned.getRemainingWork(null));
+	}
+
+	@Test
+	void mpoRoundTripPreservesSubSecondDependencyLagAndRecalculatedStart(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project project = projectForRoundTrip();
+		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
+		project.setStartDate(mondayEight);
+		NormalTask predecessor = (NormalTask) firstTask(project);
+		NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		predecessor.setName("Subsecond lag predecessor");
+		successor.setName("Subsecond lag successor");
+		long oneDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		predecessor.setDuration(oneDay);
+		successor.setDuration(oneDay);
+		long exactLag = 3_600_420L;
+		Dependency dependency = DependencyService.getInstance().newDependency(
+			predecessor, successor, DependencyType.FS, exactLag, this);
+		assertEquals(exactLag, dependency.getLag());
+		project.recalculate();
+		assignPositiveUniqueIds(project);
+		long predecessorId = predecessor.getUniqueId();
+		long successorId = successor.getUniqueId();
+		long expectedSuccessorStart = successor.getStart();
+
+		Path original = dir.resolve("dependency-lag.mpo");
+		saveToPath(project, original);
+		Project reopened = load(original.toFile());
+		reopened.recalculate();
+		assertExactLagAndSuccessorStart(reopened, predecessorId, successorId, exactLag, expectedSuccessorStart);
+
+		long overwrittenLag = 3_605_580L;
+		changeDependencyLag(reopened, predecessorId, successorId, overwrittenLag);
+		reopened.recalculate();
+		long overwrittenStart = ((Task) reopened.findByUniqueId(successorId)).getStart();
+		saveToPath(reopened, original);
+		Project overwritten = load(original.toFile());
+		overwritten.recalculate();
+		assertExactLagAndSuccessorStart(overwritten, predecessorId, successorId, overwrittenLag, overwrittenStart);
+
+		Path saveAs = dir.resolve("dependency-lag-save-as.mpo");
+		saveToPath(overwritten, saveAs);
+		Project copied = load(saveAs.toFile());
+		copied.recalculate();
+		assertExactLagAndSuccessorStart(copied, predecessorId, successorId, overwrittenLag, overwrittenStart);
+	}
+
+	private static void saveToPath(Project project, Path path) throws Exception {
+		MpoFileImporter writer = new MpoFileImporter();
+		writer.setFileName(path.toString());
+		writer.setProject(project);
+		writer.exportFile();
+	}
+
+	private static void assertExactLagAndSuccessorStart(Project project, long predecessorId, long successorId,
+			long expectedLag, long expectedSuccessorStart) {
+		NormalTask predecessor = (NormalTask) project.findByUniqueId(predecessorId);
+		NormalTask successor = (NormalTask) project.findByUniqueId(successorId);
+		assertNotNull(predecessor);
+		assertNotNull(successor);
+		Dependency dependency = (Dependency) predecessor.getSuccessorList().iterator().next();
+		assertEquals(expectedLag, dependency.getLag());
+		assertEquals(expectedSuccessorStart, successor.getStart());
+	}
+
+	@Test
+	void mpoRoundTripPreservesNegativeAndElapsedSubsecondDependencyLags(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long[] lags = {-3_600_420L, com.microproject.datatype.Duration.setAsElapsed(3_600_420L)};
+		for (int index = 0; index < lags.length; index++) {
+			Project project = projectForRoundTrip();
+			project.setStartDate(mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8));
+			NormalTask predecessor = (NormalTask) firstTask(project);
+			NormalTask successor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(duration);
+			successor.setDuration(duration);
+			Dependency dependency = DependencyService.getInstance().newDependency(
+				predecessor, successor, DependencyType.FS, lags[index], this);
+			project.recalculate();
+			assignPositiveUniqueIds(project);
+			long predecessorId = predecessor.getUniqueId();
+			long successorId = successor.getUniqueId();
+			long expectedStart = successor.getStart();
+			Path file = dir.resolve("lag-case-" + index + ".mpo");
+			saveToPath(project, file);
+			Project reopened = load(file.toFile());
+			try {
+				reopened.recalculate();
+				assertExactLagAndSuccessorStart(reopened, predecessorId, successorId, lags[index], expectedStart);
+			} finally {
+				project.dispose();
+				reopened.dispose();
+			}
+		}
 	}
 
 	@Test
@@ -3166,7 +3399,7 @@ class MpoFileImporterTest {
 	void mpoSidecarAndManifestBytesStayIdenticalToTheJackson2Writer() throws Exception {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
 		assertEquals("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-			+ "<manifest format=\"mpof\" formatVersion=\"1.0\" projectEntry=\"content.xml\""
+			+ "<manifest format=\"mpof\" formatVersion=\"2.0\" projectEntry=\"content.xml\""
 			+ " projectSha256=\"4fd24be83f7dd636f6e2e8f456dfa559f1ca9c7346e1d10a5358db346b1300b9\"/>\n",
 			MpoManifest.manifestFor(projectXml));
 
@@ -3821,6 +4054,41 @@ class MpoFileImporterTest {
 		new ResourceLevelingService().clear(reopened);
 		assertArrayEquals(beforeLeveling, new long[] {restored.getStart(), restored.getEnd(), restored.getDuration()},
 			"clear after MPO reload restores the pre-leveling dates");
+	}
+
+	@Test
+	void fixedDurationAssignmentWorkEditSurvivesMpoReload() throws Exception {
+		// Issue #2487: revised work on a fixed-duration assignment without actuals changes its units,
+		// keeps the task dates, and stays after MPO save and reload.
+		Project project = projectForRoundTrip();
+		long hour = 60L * 60L * 1000L;
+		NormalTask task = (NormalTask) firstTask(project);
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.FIXED_DURATION.code());
+		task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		Resource resource = project.getResourcePool().newResourceInstance();
+		resource.setName("Dev");
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		project.recalculate();
+		assertEquals(8L * hour, assignment.getWork(null));
+		long start = task.getStart();
+		long end = task.getEnd();
+
+		assignment.setWork(3L * hour, null);
+		project.recalculate();
+		assertEquals(3L * hour, assignment.getWork(null), "the edit must change the assignment work");
+		assertEquals(start, task.getStart());
+		assertEquals(end, task.getEnd());
+		assignPositiveUniqueIds(project);
+		long taskId = task.getUniqueId();
+
+		Project reopened = loadFromBytes(saveProjectBytes(project));
+		reopened.recalculate();
+		NormalTask restored = (NormalTask) reopened.findByUniqueId(taskId);
+		assertNotNull(restored);
+		Assignment restoredAssignment = (Assignment) restored.getAssignments().iterator().next();
+		assertEquals(3L * hour, restoredAssignment.getWork(null), "MPO reload must keep the revised work");
+		assertEquals(start, restored.getStart());
+		assertEquals(end, restored.getEnd());
 	}
 
 	@Test
@@ -4672,6 +4940,57 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void openingAMasterKeepsAChildPathTypedInsideTaskTextOfTheEmbeddedChild() throws Exception {
+		File childFile = File.createTempFile("mpo-text-child-", ".mpo");
+		childFile.deleteOnExit();
+		String childPath = childFile.getAbsolutePath();
+		String name = "Verify archive " + childPath + " (release note)";
+		String notes = "See " + childPath.replace('\\', '/') + " before release";
+		String text1 = "[" + new File(childPath).toURI() + "]";
+		Project child = projectForRoundTrip();
+		child.setFileName(childPath);
+		com.microproject.model.task.Task childTask = firstTask(child);
+		childTask.setName(name);
+		childTask.setNotes(notes);
+		childTask.setCustomText(0, text1);
+		try (java.io.FileOutputStream output = new java.io.FileOutputStream(childFile)) {
+			new MpoFileImporter().saveProject(child, output);
+		}
+		byte[] childBytes = java.nio.file.Files.readAllBytes(childFile.toPath());
+
+		Project master = projectForRoundTrip();
+		master.setMaster(true);
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setReferenceId("00000000-0000-0000-0000-000000002448");
+		reference.setName("Embedded child");
+		reference.setSubprojectFile(childPath);
+		master.connectTask(reference);
+		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
+		ByteArrayOutputStream archive = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(master, archive);
+		byte[] masterBytes = archive.toByteArray();
+
+		Project reopened = loadFromBytes(masterBytes);
+		DefaultSubProj restored = null;
+		for (java.util.Iterator<?> tasks = reopened.getTaskOutlineIterator(); tasks.hasNext();) {
+			Object task = tasks.next();
+			if (task instanceof DefaultSubProj value) { restored = value; break; }
+		}
+		org.junit.jupiter.api.Assertions.assertNotNull(restored);
+		File extracted = new File(restored.getSubprojectFile());
+		assertTrue(extracted.isFile());
+		org.junit.jupiter.api.Assertions.assertNotEquals(childFile.getCanonicalPath(), extracted.getCanonicalPath(),
+				"the reference itself still resolves to the extracted archive member");
+		Project extractedChild = load(extracted);
+		com.microproject.model.task.Task restoredTask = firstTask(extractedChild);
+		assertEquals(name, restoredTask.getName());
+		assertEquals(notes, restoredTask.getNotes());
+		assertEquals(text1, restoredTask.getCustomText(0));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(childBytes, java.nio.file.Files.readAllBytes(childFile.toPath()));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(masterBytes, archive.toByteArray());
+	}
+
+	@Test
 	void masterMpoPersistsLinkedChildReplacementFromUpdatedChildFile() throws Exception {
 		File childFile = File.createTempFile("mpo-replaced-child-", ".mpo");
 		childFile.deleteOnExit();
@@ -5179,24 +5498,24 @@ class MpoFileImporterTest {
 	@Test
 	void manifestRejectsUnsupportedVersion() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String unsupported = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"2.0\"");
+		String unsupported = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"3.0\"");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(unsupported, projectXml));
 	}
 
 	@Test
 	void manifestReportsAnUnsupportedMajorVersionExplicitly() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String newerMajor = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"2.3\"");
+		String newerMajor = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"3.0\"");
 		IOException failure = assertThrows(IOException.class, () -> MpoManifest.validateManifest(newerMajor, projectXml));
-		org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("Unsupported MPOF format version 2.3"), failure.getMessage());
+		org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("Unsupported MPOF format version 3.0"), failure.getMessage());
 	}
 
 	@Test
 	void manifestRejectsMissingOrMalformedFormatVersion() {
 		byte[] projectXml = "<Project/>".getBytes(StandardCharsets.UTF_8);
-		String missing = MpoManifest.manifestFor(projectXml).replace(" formatVersion=\"1.0\"", "");
+		String missing = MpoManifest.manifestFor(projectXml).replace(" formatVersion=\"2.0\"", "");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(missing, projectXml));
-		String malformed = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"1.0\"", "formatVersion=\"1\"");
+		String malformed = MpoManifest.manifestFor(projectXml).replace("formatVersion=\"2.0\"", "formatVersion=\"1\"");
 		assertThrows(IOException.class, () -> MpoManifest.validateManifest(malformed, projectXml));
 	}
 
@@ -5209,8 +5528,8 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(project, generated);
 		Map<String, byte[]> entries = readEntries(generated.toByteArray());
 		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8);
-		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"1.0\""), manifest);
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.replace("formatVersion=\"1.0\"", "formatVersion=\"1.7\"").getBytes(StandardCharsets.UTF_8));
+		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"2.0\""), manifest);
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, manifest.replace("formatVersion=\"2.0\"", "formatVersion=\"2.7\"").getBytes(StandardCharsets.UTF_8));
 
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
@@ -5220,8 +5539,8 @@ class MpoFileImporterTest {
 		ByteArrayOutputStream resaved = new ByteArrayOutputStream();
 		new MpoFileImporter().saveProject(reopened, resaved);
 		String upgraded = new String(readEntries(resaved.toByteArray()).get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8);
-		org.junit.jupiter.api.Assertions.assertTrue(upgraded.contains("formatVersion=\"1.0\""), upgraded);
-		org.junit.jupiter.api.Assertions.assertFalse(upgraded.contains("formatVersion=\"1.7\""), upgraded);
+		org.junit.jupiter.api.Assertions.assertTrue(upgraded.contains("formatVersion=\"2.0\""), upgraded);
+		org.junit.jupiter.api.Assertions.assertFalse(upgraded.contains("formatVersion=\"2.7\""), upgraded);
 	}
 
 	@Test
@@ -5231,14 +5550,14 @@ class MpoFileImporterTest {
 		new MpoFileImporter().saveProject(project, generated);
 		Map<String, byte[]> entries = readEntries(generated.toByteArray());
 		String meta = new String(entries.get("meta.xml"), StandardCharsets.UTF_8);
-		byte[] minorMeta = meta.replace("formatVersion=\"1.0\"", "formatVersion=\"1.4\"").getBytes(StandardCharsets.UTF_8);
+		byte[] minorMeta = meta.replace("formatVersion=\"2.0\"", "formatVersion=\"2.4\"").getBytes(StandardCharsets.UTF_8);
 		entries.put("meta.xml", minorMeta);
 		updateManifestChecksum(entries, "meta.xml", minorMeta);
 		MpoFileImporter reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		org.junit.jupiter.api.Assertions.assertNotNull(load(reader, new ByteArrayInputStream(zip(entries).toByteArray())));
 
-		byte[] majorMeta = meta.replace("formatVersion=\"1.0\"", "formatVersion=\"9.0\"").getBytes(StandardCharsets.UTF_8);
+		byte[] majorMeta = meta.replace("formatVersion=\"2.0\"", "formatVersion=\"9.0\"").getBytes(StandardCharsets.UTF_8);
 		entries.put("meta.xml", majorMeta);
 		updateManifestChecksum(entries, "meta.xml", majorMeta);
 		MpoFileImporter rejecting = new MpoFileImporter();
@@ -5258,7 +5577,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(currentXml.contains("<LevelingDelay>"), currentXml);
 		String legacyXml = currentXml.replaceFirst("<LevelingDelay>\\d+</LevelingDelay>", "<LevelingDelay>10800000</LevelingDelay>");
 		entries.put(MpoFileImporter.PROJECT_ENTRY, legacyXml.getBytes(StandardCharsets.UTF_8));
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).replace("formatVersion=\"2.0\"", "formatVersion=\"1.0\"").getBytes(StandardCharsets.UTF_8));
 		String legacyMeta = new String(entries.get(MpoFileImporter.META_ENTRY), StandardCharsets.UTF_8)
 				.replace(" levelingDelayUnit=\"minutes\"", "");
 		entries.put(MpoFileImporter.META_ENTRY, legacyMeta.getBytes(StandardCharsets.UTF_8));
@@ -5292,7 +5611,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(currentXml.contains("<LevelingDelay>1200</LevelingDelay>"), currentXml);
 		String legacyXml = currentXml.replace("<LevelingDelay>1200</LevelingDelay>", "<LevelingDelay>7200000</LevelingDelay>");
 		entries.put(MpoFileImporter.PROJECT_ENTRY, legacyXml.getBytes(StandardCharsets.UTF_8));
-		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).getBytes(StandardCharsets.UTF_8));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, MpoManifest.manifestFor(entries.get(MpoFileImporter.PROJECT_ENTRY)).replace("formatVersion=\"2.0\"", "formatVersion=\"1.0\"").getBytes(StandardCharsets.UTF_8));
 		String legacyMeta = new String(entries.get(MpoFileImporter.META_ENTRY), StandardCharsets.UTF_8)
 			.replace(" levelingDelayUnit=\"minutes\"", "");
 		entries.put(MpoFileImporter.META_ENTRY, legacyMeta.getBytes(StandardCharsets.UTF_8));
@@ -6226,7 +6545,7 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertTrue(new String(entries.get("meta.xml"), StandardCharsets.UTF_8).contains("<meta "));
 		String manifest = new String(entries.get("META-INF/manifest.xml"), StandardCharsets.UTF_8);
 		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("format=\"mpof\""));
-		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"1.0\""));
+		org.junit.jupiter.api.Assertions.assertTrue(manifest.contains("formatVersion=\"2.0\""));
 	}
 
 	@Test
@@ -7611,17 +7930,48 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void taskSheetCostSurvivesNativeSaveAndReopen(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var project = projectForRoundTrip();
+		var task = firstTask(project);
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var cost = com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.customCost1");
+		cost.setText(task, "1234.50001", context);
+		assertEquals(1234.50001D, task.getCustomCost(0));
+		String displayed = cost.getText(task, context);
+		task.setCustomCost(9, -0.00001D);
+		Path file = dir.resolve("cost.mpo");
+		for (int i = 0; i < 2; i++) {
+			saveExternalModel(project, file);
+			project = load(file.toFile());
+			task = firstTask(project);
+			assertEquals(displayed, cost.getText(task, context));
+			assertEquals(1234.50001D, task.getCustomCost(0));
+			assertEquals(-0.00001D, task.getCustomCost(9));
+		}
+		task.setCustomCost(0, 0.0D);
+		task.setCustomCost(9, 0.0D);
+		saveExternalModel(project, file);
+		assertFalse(readEntries(Files.readAllBytes(file)).containsKey(MpoFileImporter.TASK_EXACT_VALUES_ENTRY));
+		assertEquals(0.0D, firstTask(load(file.toFile())).getCustomCost(0));
+	}
+
+	@Test
 	void exactCustomValuesYieldToAnEditedSnapshotValue() throws Exception {
 		Project original = projectForRoundTrip();
 		Task task = firstTask(original);
 		task.setCustomNumber(0, 0.125D);
+		task.setCustomCost(0, 1234.50001D);
 		task.setCustomDuration(0, 3600420L);
 		Map<String, byte[]> entries = readEntries(saveProjectBytes(original));
 		String xml = new String(entries.get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
 		assertTrue(xml.contains("<Value>0.12</Value>"), "the snapshot keeps its rounded MSPDI form");
-		// Another program changed Number1 in content.xml and kept the exact-values entry unread.
+		assertTrue(xml.contains("<Value>123450</Value>"), "the snapshot keeps the rounded cost in cents");
+		// Another program changed Number1 and Cost1 in content.xml and kept the exact-values entry unread.
 		Task reloaded = firstTask(loadFromBytes(nativeFixtureWithContent(entries,
-			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>"))));
+			xml.replace("<Value>0.12</Value>", "<Value>7.5</Value>")
+				.replace("<Value>123450</Value>", "<Value>123450.01</Value>"))));
+		assertEquals(1234.5001D, reloaded.getCustomCost(0));
 		assertEquals(7.5D, reloaded.getCustomNumber(0));
 		assertEquals(3600420L, com.microproject.datatype.Duration.millis(reloaded.getCustomDuration(0)));
 	}

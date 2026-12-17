@@ -68,7 +68,7 @@ public class MpxAssignmentConverter {
 		}
 		boolean customWorkContour = MpxjApi.hasCustomWorkContour(mpxAssignment);
 		int workContourType = customWorkContour ? 0 : MpxjApi.workContourId(mpxAssignment);
-		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour
+		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour || state.isNativeMpoSnapshot()
 			? state.getRawMspdiAssignmentWork(mpxAssignment.getUniqueID() == null ? null
 				: Long.valueOf(mpxAssignment.getUniqueID().longValue())) : null;
 		boolean hasSourceRemainingWork = rawWork != null ? rawWork.remainingWork() != null
@@ -83,6 +83,12 @@ public class MpxAssignmentConverter {
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
 		assignment.setTaskAndResource(task, resource);
+		boolean restoreNativeStandardActualPrefix = state.isNativeMpoSnapshot() && !customWorkContour
+			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
+			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED.code()
+			&& task instanceof com.microproject.model.task.NormalTask normalTask
+			&& normalTask.getSchedulingType() == com.microproject.schedule.SchedulingType.Kind.FIXED_WORK.code()
+			&& sourceActualWork > 0L && sourceActualWork < sourceWork && sourceRemainingWork > 0L;
 		assignment.setNotes(mpxAssignment.getNotes());
 		// Import current schedule values here; scalar baseline slots are imported
 		// separately by importBaselines after this current assignment is attached.
@@ -121,8 +127,10 @@ public class MpxAssignmentConverter {
 			assignment.setActualFinish(toLong(mpxAssignment.getActualFinish()));
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
-		assignment.setActualWork(sourceActualWork, null);
-		assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
+		if (!restoreNativeStandardActualPrefix) {
+			assignment.setActualWork(sourceActualWork, null);
+			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
+		}
 		// Apply the source contour after progress setters, which may intentionally
 			// convert a standard profile to a personal one. Do not call setWork again:
 			// that setter represents a user scheduling edit and may convert an imported
@@ -145,6 +153,17 @@ public class MpxAssignmentConverter {
 					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
+		if (restoreNativeStandardActualPrefix) {
+			// On a standard shaped contour, setting RemainingWork after ActualWork
+			// converts the prefix to a personal contour. Reinstalling the standard
+			// contour then reinterprets Stop and changes the saved ActualWork. Work
+			// already determines RemainingWork, so restore the prefix only after the
+			// final contour and bounds are in place.
+			if (rawWork != null && rawWork.stop() != null)
+				assignment.setStop(rawWork.stop().longValue());
+			else
+				assignment.setActualWork(sourceActualWork, null);
+		}
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
 	}

@@ -51,6 +51,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -176,8 +177,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
-		GanttView view = (GanttView) document.getActiveTopView();
-		GanttInteractor interactor = view.getGantt().getInteractor();
+		// The document re-activates its Gantt view from a queued EDT task after it is shown; read the view
+		// on the EDT once that has run instead of racing the switch from the test thread.
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> document.getActiveTopView() instanceof GanttView),
+			"the shown document did not keep the Gantt view active");
+		GanttView[] activeView = new GanttView[1];
+		GanttInteractor[] activeInteractor = new GanttInteractor[1];
+		SwingUtilities.invokeAndWait(() -> {
+			activeView[0] = (GanttView) document.getActiveTopView();
+			activeInteractor[0] = activeView[0].getGantt().getInteractor();
+		});
+		GanttView view = activeView[0];
+		GanttInteractor interactor = activeInteractor[0];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		projectWindow.toFront();
@@ -260,6 +271,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
 			"the Task Split command did not start Split mode");
+		// #2133: at this window width the Split command sits in a collapsed ribbon group. The group closes
+		// after its command runs, so the first Escape belongs to Split mode.
+		GuiAcceptanceSupport.await(
+			() -> onEdtValue(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+			"the collapsed ribbon group stayed open after its command");
+		assertTrue(onEdtValue(interactor::isSplitMode), "closing the collapsed ribbon group must keep Split mode");
 	}
 
 	private void assertSplitCursor(GanttInteractor interactor, boolean expectedSplit, String when) throws Exception {
@@ -733,6 +750,112 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(expectedGanttY, ganttY[0], "zoom changed the non-target Gantt vertical viewport position");
 	}
 
+	// Fixed dates for the Standard calendar, independent of the scheduling code. In this
+	// fixture SF ends at the prior workday's close, with no working time until A starts.
+	@ParameterizedTest(name = "{0}: task table edits update both Gantt bars")
+	@CsvSource({ "FS,15,16,18", "SS,10,10,12", "FF,12,15,17", "SF,9,9,11" })
+	void robotTaskTableEditsRecalculateLinkedBars(DependencyType.Kind kind, int afterStart,
+			int afterDuration, int afterFinish) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		long monday = utc("2026-06-08T08:00:00Z");
+		Fixture f = createFixture(kind.code(), true, false, monday, monday);
+		Robot robot = showLinkedTable(f);
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.start", "2026/06/10");
+		assertLinkedSchedule(f, kind, 10, 12, afterStart);
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.duration", "4");
+		assertLinkedSchedule(f, kind, 10, 15, afterDuration);
+		// A Finish immediately after Duration keeps four working days and moves Start.
+		editLinkedCell(robot, f.sheet, f.predecessor, "Field.finish", "2026/06/17");
+		assertLinkedSchedule(f, kind, 12, 17, afterFinish);
+	}
+
+	@Test
+	void robotPredecessorCellReplacesLinkAndLagWithoutLeavingStaleDates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Fixture f = createFixture(DependencyType.FS, true, false, utc("2026-06-08T08:00:00Z"),
+			utc("2026-06-10T08:00:00Z"));
+		Robot robot = showLinkedTable(f);
+		record Edit(DependencyType.Kind kind, String lag, int successorDay) { }
+		for (Edit edit : List.of(new Edit(DependencyType.Kind.SS, "", 10), new Edit(DependencyType.Kind.FF, "", 12),
+				new Edit(DependencyType.Kind.SF, "", 9), new Edit(DependencyType.Kind.FS, "", 15),
+				new Edit(DependencyType.Kind.FS, "-1d", 12), new Edit(DependencyType.Kind.FS, "+1d", 16))) {
+			editLinkedCell(robot, f.sheet, f.successor, "Field.predecessors", "1" + edit.kind.name() + edit.lag);
+			assertLinkedSchedule(f, edit.kind, 10, 12, edit.successorDay);
+		}
+	}
+
+	private Robot showLinkedTable(Fixture f) throws Exception {
+		showChainFixture(f);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot);
+		return robot;
+	}
+
+	private static void editLinkedCell(Robot robot, SpreadSheet sheet, NormalTask task, String field, String value)
+			throws Exception {
+		int row = findTaskRow(sheet, task.getName());
+		int column = findColumn(sheet, field);
+		SwingUtilities.invokeAndWait(() -> sheet.scrollRectToVisible(sheet.getCellRect(row, column, true)));
+		robot.waitForIdle();
+		clickCell(robot, sheet, row, column);
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> sheet.getEditingRow() == row && sheet.getEditingColumn() == column,
+			"F2 did not edit " + field);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (char c : value.toCharArray()) {
+			int key = c == '+' ? KeyEvent.VK_ADD : KeyEvent.getExtendedKeyCodeForChar(c);
+			robot.keyPress(key);
+			robot.keyRelease(key);
+		}
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), field + " did not commit " + value);
+		robot.waitForIdle();
+	}
+
+	private void assertLinkedSchedule(Fixture f, DependencyType.Kind kind, int start, int finish, int successor)
+			throws Exception {
+		assertJuneDates(f.predecessor, start, finish);
+		assertJuneDates(f.successor, successor, successor);
+		assertEquals(1, f.successor.getPredecessorList().size());
+		Dependency link = (Dependency) f.successor.getPredecessorList().iterator().next();
+		assertEquals(kind, link.getDependencyKind());
+		assertEquals(f.predecessor, link.getPredecessor());
+		for (NormalTask task : List.of(f.predecessor, f.successor)) {
+			assertRenderedTableSchedule(f, task, null, null);
+			assertRenderedBarMatchesTask(f, task);
+		}
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		MpoFileImporter importer = new MpoFileImporter();
+		assertTrue(importer.saveProject(f.project, saved));
+		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		reopened.recalculate();
+		for (NormalTask task : List.of(f.predecessor, f.successor)) {
+			NormalTask restored = reopened.getTaskList().stream().map(NormalTask.class::cast)
+				.filter(t -> t.getUniqueId() == task.getUniqueId()).findFirst().orElseThrow();
+			assertEquals(task.getStart(), restored.getStart(), "MPO start: " + task.getName());
+			assertEquals(task.getEnd(), restored.getEnd(), "MPO finish: " + task.getName());
+			if (task == f.successor) {
+				assertEquals(1, restored.getPredecessorList().size());
+				Dependency restoredLink = (Dependency) restored.getPredecessorList().iterator().next();
+				assertEquals(kind, restoredLink.getDependencyKind());
+				assertEquals(link.getLag(), restoredLink.getLag());
+			}
+		}
+	}
+
+	private static void assertJuneDates(NormalTask task, int start, int finish) {
+		assertEquals(java.time.LocalDate.of(2026, 6, start).atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+			task.getStart(), "Start: " + task.getName());
+		assertEquals(java.time.LocalDate.of(2026, 6, finish).atTime(17, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+			task.getEnd(), "Finish: " + task.getName());
+	}
+
 	@Test
 	void robotDragMovesBarAndRecalculatesFsSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -843,8 +966,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(dependencyType, true, false,
 			DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 10).getTimeInMillis());
-		fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
-		fixture.project.recalculate();
+		// Gantt views from earlier tests repaint on the EDT while they listen to schedule events, so the
+		// fixture is rescheduled there too.
+		SwingUtilities.invokeAndWait(() -> {
+			fixture.successor.setDuration(10L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+			fixture.project.recalculate();
+		});
 		long originalStart = fixture.successor.getStart();
 		long originalEnd = fixture.successor.getEnd();
 		long duration = fixture.successor.getDuration();
@@ -1026,11 +1153,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 		for (int step = 1; step <= 10; step++)
 			robot.mouseMove(startX + (endX - startX) * step / 10, startY + (endY - startY) * step / 10);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-		GuiAcceptanceSupport.await(() -> !fixture.successor.getPredecessorList().isEmpty(),
-			"Gantt bar-to-bar drag did not create a dependency");
-		GuiAcceptanceSupport.await(() -> fixture.cache.getEdgesSize() == 1,
-			"Gantt projection did not publish the newly created dependency edge");
-		var outcome = projectManager.getLastRibbonCommandResult();
+		// The command publishes its outcome at the end of the EDT action that creates the edge.
+		var published = new AtomicReference<com.microproject.ribbon.RibbonCommandResult>();
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> {
+			if (fixture.successor.getPredecessorList().isEmpty() || fixture.cache.getEdgesSize() != 1)
+				return false;
+			published.set(projectManager.getLastRibbonCommandResult());
+			return published.get() != null;
+		}), "Gantt drag did not publish its dependency, projected edge, and command outcome");
+		var outcome = published.get();
 		assertEquals("gantt.dependency.create", outcome.commandId());
 		assertEquals(com.microproject.ribbon.RibbonCommandResult.Status.CHANGED, outcome.status());
 		assertEquals(List.of(fixture.predecessor.getUniqueId(), fixture.successor.getUniqueId()),
@@ -1330,12 +1461,26 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long originalDuration = fixture.predecessor.getDurationMillis();
 		List<com.microproject.model.task.TaskSplitInterval> originalSplits = fixture.predecessor.getTaskSplitIntervals();
 		List<String> originalTaskIntervals = taskIntervals(fixture.predecessor);
+		// The persisted anchor is Wednesday midnight. Three standard workdays
+		// finish Friday at 17:00, with Thursday's 08:00–17:00 shift in between.
+		assertEquals(taskStart, originalStart, "the requested Wednesday start must be retained");
+		assertEquals(java.time.Instant.parse("2026-06-12T17:00:00Z").toEpochMilli(), originalEnd);
+		assertTrue(originalSplits.isEmpty(), "the three-day task must start unsplit");
 		long splitAt = originalStart + (originalEnd - originalStart) / 3L;
 		long resumeAt = fixture.predecessor.getEffectiveWorkCalendar().add(splitAt,
 			com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), false);
+		long gapStart = java.time.Instant.parse("2026-06-11T08:00:00Z").toEpochMilli();
+		long gapEnd = java.time.Instant.parse("2026-06-12T08:00:00Z").toEpochMilli();
+		long expectedSplitFinish = java.time.Instant.parse("2026-06-15T17:00:00Z").toEpochMilli();
 		assertTrue(splitAt > originalStart && resumeAt < originalEnd,
 			"split gesture must fit inside the original task: " + originalStart + ".." + originalEnd
 				+ " split=" + splitAt + " resume=" + resumeAt);
+		// Use the document splitter to reserve room for a physical drag. At 100% in
+		// English, the default table can leave less than the two auto-scroll margins.
+		SwingUtilities.invokeAndWait(() -> {
+			((GanttView) document.getActiveTopView()).setDividerLocation(0.5d);
+			projectWindow.validate();
+		});
 		showTaskBarInViewport(fixture, splitAt, resumeAt);
 		Point splitPoint = screenPointForTaskDate(fixture, splitAt);
 		Point resumePoint = screenPointForTaskDate(fixture, resumeAt);
@@ -1397,14 +1542,16 @@ class GanttBarDateDragGuiAcceptanceTest {
 				+ " taskIntervals=" + taskIntervals(fixture.predecessor), failure);
 		}
 		List<String> splitTaskIntervals = taskIntervals(fixture.predecessor);
-		long splitGapIncrease = totalSplitMillis(fixture.predecessor.getTaskSplitIntervals())
-			- totalSplitMillis(originalSplits);
-		long expectedSplitFinish = originalEnd + splitGapIncrease;
+		// Thu's eight working hours are interrupted; the displaced work ends on
+		// Monday, not Saturday (the result of adding the 24 elapsed gap hours).
+		assertEquals(List.of(new com.microproject.model.task.TaskSplitInterval(
+			gapStart - originalStart, gapEnd - originalStart)), fixture.predecessor.getTaskSplitIntervals(),
+			"the physical gesture must interrupt exactly the requested working day");
 		assertEquals(originalStart, fixture.predecessor.getStart(), "splitting must preserve the task start");
 		assertEquals(originalDuration, fixture.predecessor.getDurationMillis(),
 			"splitting must preserve active task duration");
 		assertEquals(expectedSplitFinish, fixture.predecessor.getEnd(),
-			"the task finish must extend by the added nonworking split gap");
+			"one working day displaced past Friday must finish on Monday at 17:00");
 		assertTrue(barBounds(fixture).width > 0, "the split task must remain rendered");
 		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
 		assertEquals(originalSplits, fixture.predecessor.getTaskSplitIntervals(), "Undo must remove the task split");
@@ -1979,10 +2126,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 		});
 	}
 
-	private long totalSplitMillis(List<com.microproject.model.task.TaskSplitInterval> intervals) {
-		return intervals.stream().mapToLong(interval -> interval.endOffset() - interval.startOffset()).sum();
-	}
-
 	private boolean gapStartsAtPixel(Fixture fixture, List<String> intervals, int screenX) throws Exception {
 		Long previousEnd = null;
 		for (String interval : intervals) {
@@ -2146,8 +2289,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 				int left = (int)Math.round(gantt.getCoord().toX(task.getStart()));
 				int right = (int)Math.round(gantt.getCoord().toX(task.getEnd()));
 				int top = (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-					+ node.getGanttShapeOffset());
-				int height = (int)Math.ceil(node.getGanttShapeHeight());
+					+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset());
+				int height = (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height());
 				Point location = gantt.getLocationOnScreen();
 				result[0] = new Rectangle(location.x + left, location.y + top,
 					Math.max(1, right - left), Math.max(1, height));
@@ -2309,7 +2452,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				throw new AssertionError("Gantt task is absent from its projection");
 			int x = (int)Math.round(gantt.getCoord().toX(date));
 			int y = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-				+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 			Point local = new Point(x, y);
 			Point screen = new Point(local);
 			SwingUtilities.convertPointToScreen(screen, gantt);
@@ -2349,8 +2492,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			int left = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getStart()));
 			int right = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getEnd()));
 			int top = target == null ? -1 : (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-				+ target.getGanttShapeOffset());
-			int height = target == null ? 0 : (int)Math.ceil(target.getGanttShapeHeight());
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).offset());
+			int height = target == null ? 0 : (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).height());
 			Rectangle renderedBounds = target == null ? new Rectangle() : new Rectangle(left, top,
 				Math.max(1, right - left), Math.max(1, height));
 			boolean taskHit = hitNode != null && hitNode.getNode().getImpl() == expectedTask;
@@ -2422,7 +2565,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				if (node.getNode().getImpl() == fixture.predecessor) {
 					barRowAndY[0] = row;
 					barRowAndY[1] = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-						+ node.getGanttShapeOffset() + 1);
+						+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + 1);
 					location[0] = gantt.getLocationOnScreen();
 					for (int x = 0; x < gantt.getWidth(); x++) {
 						GraphZone zone = gantt.getUI().getNodeAt(x, barRowAndY[1]);
@@ -2509,7 +2652,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 							&& node.getNode().getImpl() == task) {
 						int row = gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
 						int barY = (int) Math.round(((GanttUI) gantt.getUI()).getBarY(row)
-							+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+							+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 						int barCenter = (int) Math.round((gantt.getCoord().toX(task.getStart())
 							+ gantt.getCoord().toX(task.getEnd())) / 2.0d);
 						result[0] = new Rectangle(location.x + barCenter - 4,

@@ -105,6 +105,8 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 	public void close() throws Exception {
 		host.close();
 		if (savedFixtureDirectory != null) {
+			// The project saved here may still be finishing its close work on another thread.
+			com.microproject.ui.testsupport.GuiEnvironmentExtension.awaitClosedProjectFilesReleased();
 			try (var paths = Files.walk(savedFixtureDirectory)) {
 				for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
 			}
@@ -275,6 +277,9 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 			manager.addProjectFrame(pool);
 			manager.addProjectFrame(sharer);
 		});
+		// The pool can open in its own window. The fixture window is no longer pinned on top,
+		// so raise it again before the next ribbon click.
+		activateWindow();
 	}
 
 	void saveCurrentProject() throws Exception {

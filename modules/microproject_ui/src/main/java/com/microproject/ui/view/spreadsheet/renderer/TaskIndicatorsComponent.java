@@ -28,7 +28,6 @@ import javax.swing.JLabel;
 import com.microproject.ui.view.IconManager;
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
-import com.microproject.view.configuration.HasTaskIndicators;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.ScheduleDiagnosticsService;
 import com.microproject.model.task.SubProj;
@@ -64,12 +63,15 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 		return acceptTask(value);
 	}
 	public static boolean acceptTask(Object value){
-		return value instanceof HasTaskIndicators;
+		return adapt(value) != null;
+	}
+
+	private static NormalTask adapt(Object value) {
+		return value instanceof NormalTask model ? model : null;
 	}
 
 	
 	public void init() {
-		//empty = new JLabel("");
 		calendar = new JLabel(" ",IconManager.getIcon("indicator.calendar"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
 		calendar.setOpaque(false);
 		constraint = new JLabel(" ", IconManager.getIcon("indicator.constraint"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
@@ -99,7 +101,8 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 	
 	
 	public void setIndicators(Object value,JComponent label,StringBuilder text,boolean isSelected, boolean hasFocus){
-		HasTaskIndicators indicators = (HasTaskIndicators)value;
+		NormalTask indicators = adapt(value);
+		if (indicators == null) return;
 
 		if (indicators.getWorkCalendar() != null) {
 			setLook(calendar,isSelected,hasFocus);
@@ -132,7 +135,7 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 		if (indicators.isParentWithAssignments()) {
 			setLook(parentAssignment,isSelected,hasFocus);
 			label.add(parentAssignment);
-			appendMessage(text, Messages.format("Format.join", Messages.getString("TaskIndicatorsComponent.ThisParentTaskHasResources"), ((NormalTask)indicators).getResourceNames()) + "<br>"); //$NON-NLS-1$
+			appendMessage(text, Messages.format("Format.join", Messages.getString("TaskIndicatorsComponent.ThisParentTaskHasResources"), indicators.getResourceNames()) + "<br>"); //$NON-NLS-1$
 		}
 		
 		if (indicators instanceof Task) {

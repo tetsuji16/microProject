@@ -30,7 +30,7 @@ final class MpoExternalMerge {
 		java.util.List<EmbeddedProject> embeddedProjects = MpoEmbeddedProjects.readEmbeddedProjects(metadata.embeddedSources());
 		java.util.LinkedHashMap<String, byte[]> archiveEntries = new java.util.LinkedHashMap<>();
 		archiveEntries.put(MpoFileImporter.MIMETYPE_ENTRY, MpoFormatIdentifiers.WRITE_AND_READ_MIME_TYPE.getBytes(StandardCharsets.US_ASCII));
-		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml().getBytes(StandardCharsets.UTF_8));
+		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(capture.entries()).getBytes(StandardCharsets.UTF_8));
 		archiveEntries.put(MpoFileImporter.PROJECT_ENTRY, projectXml);
 		for (EmbeddedProject embedded : embeddedProjects)
 			archiveEntries.put(embedded.entryName(), embedded.contents());
@@ -76,7 +76,7 @@ final class MpoExternalMerge {
 		return new MpoArchiveSnapshot(archiveEntries,
 				new MpoArchiveSnapshot.MspProjection(documentId, metadata.name(),
 						new String(projectXml, StandardCharsets.UTF_8)),
-				new MpoArchiveSnapshot.MpofMetadata(MpoFileImporter.FORMAT_VERSION, documentId, embedded));
+				new MpoArchiveSnapshot.MpofMetadata(MpoFormatVersion.forArchive(archiveEntries).toString(), documentId, embedded));
 	}
 	static MpoOperationState workingOperationStateFor(Project project) throws IOException {
 		MpoOperationState current = project.findTransientDocumentState(MpoOperationState.class);
@@ -108,7 +108,7 @@ final class MpoExternalMerge {
 				.map(EmbeddedProjectReference::sourcePath).toList();
 		return new MpoArchiveSnapshot(entries,
 				new MpoArchiveSnapshot.MspProjection(documentId, "", new String(projectXml, StandardCharsets.UTF_8)),
-				new MpoArchiveSnapshot.MpofMetadata(MpoFileImporter.FORMAT_VERSION, documentId, embedded));
+				new MpoArchiveSnapshot.MpofMetadata(manifest.formatVersion(), documentId, embedded));
 	}
 	static MpoMergePlan planFor(MpoArchiveSnapshot snapshot,
 			java.util.List<MpoMergePlan.Operation> operations,

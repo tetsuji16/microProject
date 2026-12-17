@@ -194,6 +194,7 @@ public class MPXConverter {
 		// the project.  Writing both dates without it causes readers to assume a
 		// forward schedule and loses a finish-scheduled project's semantics.
 		projectHeader.setScheduleFrom(project.isForward() ? ScheduleFrom.START : ScheduleFrom.FINISH);
+		projectHeader.setNewTasksAreManual(project.isNewTasksManual());
 		projectHeader.setStartDate(toMpxDate(project.getStartDate()));
 		// In a native forward schedule the finish is a derived wall time, not an instant.
 		// Applying the host's offset can shift it on a DST Sunday, including on recovery.
@@ -202,8 +203,14 @@ public class MPXConverter {
 		// a header cannot establish a native declaration, and could become inverted.
 		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
 			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
-		projectHeader.setFinishDate(nativeForward
-			? MpxDates.fromModelWallTime(project.getFinishDate()) : toMpxDate(project.getFinishDate()));
+		// Standard MSPDI retains its existing calculated header. Native backward files
+		// must reopen with the stable scheduler input, not a roll-up of constrained tasks.
+		if (nativeMpoSnapshot && !project.isForward()) {
+			long finishInput = project.getFinishDate();
+			projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+		} else {
+			projectHeader.setFinishDate(nativeForward ? MpxDates.fromModelWallTime(project.getEnd()) : toMpxDate(project.getEnd()));
+		}
 		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
 		// using the current date.
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);

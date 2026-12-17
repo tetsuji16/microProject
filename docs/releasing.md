@@ -35,7 +35,7 @@ $capturedAt = Get-Date -AsUTC -Format o
 $stamp = Get-Date -AsUTC -Format yyyyMMddTHHmmssZ
 $snapshot = Join-Path $env:TEMP "gui-evidence-$runId-$stamp"
 New-Item -ItemType Directory -Force -Path $snapshot | Out-Null
-$artifactName = "gui-audit-evidence-$runId" # Release runでは gui-acceptance-evidence-$runId に変更
+$artifactName = "gui-audit-evidence-$runId" # Release runでは gui-acceptance-evidence-$runId-<leg> に変更
 gh run download $runId --name $artifactName --dir $snapshot
 if ($LASTEXITCODE -ne 0) { throw "Could not download GUI evidence for run $runId." }
 [pscustomobject]@{ runId=$runId; headSha=$run.headSha; status=$run.status; conclusion=$run.conclusion; startedAt=$run.startedAt; completedAt=$run.updatedAt; capturedAt=$capturedAt; artifactPath=$snapshot } |
@@ -43,7 +43,7 @@ if ($LASTEXITCODE -ne 0) { throw "Could not download GUI evidence for run $runId
 Get-ChildItem $snapshot -Recurse -File | Select-Object FullName,LastWriteTime
 ```
 
-Release workflowのGUI artifact名は`gui-acceptance-evidence-$runId`、単独GUI workflowは`gui-audit-evidence-$runId`です。安定版では、日本語100%の全機能テストと英語100%の視覚テストを候補SHAで実行します。長時間の操作耐久テストは、同じ候補SHAを使う別のWindows runnerで並行に実行し、結果を同じrunの `gui-responsiveness-soak-<run_id>` に保存します。定期の全件監査は日本語100%の全機能テストに加えて、日本語125%と英語100%・125%の視覚テストを実行します。各実行の件数はworkflowのsummaryとJUnitで確認します。失敗・errorがゼロで、skipがある場合はゲートが許可した理由に該当することを確認します。公開候補の全件テストが落ちた場合は、対象メソッドを個別に通してから、新しい候補SHAで再実行してください。PR smokeや個別テストは対応する経路の証跡です。
+Release workflowのGUI artifact名は`gui-acceptance-evidence-$runId-<leg>`(legは`functional-1-of-4`〜`functional-4-of-4`と`visual`、beta smokeは`smoke`)、単独GUI workflowは`gui-audit-evidence-$runId`です。安定版では、日本語100%の全機能テストと英語100%の視覚テストを候補SHAで実行します。Release workflowはこのゲートを`windows-gui-gate.yml`で動かし、全機能テストをクラス単位で4つに分けて(`-PguiTestShard=k/4`)、視覚テストと合わせて5台のWindows runnerで並行に実行します(#2561)。分け方は`:microproject_ui:guiTestShardPlan -PguiTestExcludeResponsivenessSoak=true`で確認でき、4つ目は他の3つに入らないクラスをすべて実行します。どのlegも日本語IMEを準備してから実行し、ジョブログに各クラスの所要時間を表示します。リリースせずにゲートだけを確かめるときは`windows-gui-gate.yml`を手動で実行します。長時間の操作耐久テストは、同じ候補SHAを使う別のWindows runnerで並行に実行し、結果を同じrunの `gui-responsiveness-soak-<run_id>` に保存します。定期の全件監査は日本語100%の全機能テストに加えて、日本語125%と英語100%・125%の視覚テストを実行します。各実行の件数はworkflowのsummaryとJUnitで確認します。失敗・errorがゼロで、skipがある場合はゲートが許可した理由に該当することを確認します。公開候補の全件テストが落ちた場合は、対象メソッドを個別に通してから、新しい候補SHAで再実行してください。PR smokeや個別テストは対応する経路の証跡です。
 
 Windows runnerの表示領域は1024x768です。150%では約683x512 logical pixels、実用縦幅は約480pxです。既存calendar journeyは親dialogを650x480、子dialogを636x415に制約します。nested viewportでは20回の物理wheelで180pxしか動かず、必要な250pxに届かなかったため、bounded上限を40回にしています。解像度を変えず、物理経路・assertionをskipまたは弱めないでください。通常unit suiteにはmacOS F2 root shortcut ownershipとtimezone間のcalendar GMT変換の回帰テストも含まれます。
 

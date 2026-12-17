@@ -37,7 +37,6 @@ import javax.swing.SwingUtilities;
 
 import com.microproject.association.AssociationList;
 import com.microproject.association.Association;
-import com.microproject.association.InvalidAssociationException;
 import com.microproject.document.Document;
 import com.microproject.document.ObjectEvent;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -48,7 +47,6 @@ import com.microproject.node.hierarchy.NodeHierarchy;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
-import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.model.resource.Resource;
@@ -71,7 +69,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	protected DependencyCache edgeCache;
 	protected Document document;
 	private boolean closed;
-	private long bindingGeneration;
+	private volatile long bindingGeneration;
 	private long lastInstalledRevision = -1L;
 	private final CoalescedEdtDispatch<RefreshRequest> refreshDispatch =
 			new CoalescedEdtDispatch<>(ReferenceNodeModelCache::mergeRefresh, this::runRefresh);
@@ -198,8 +196,9 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 
 		edgeCache.updateVisibleElements(edgeChange);
 
-		nodeCache.fireEvents(this);
+		// Both projections are installed. Fence synchronous listener re-entry before notifying.
 		lastInstalledRevision = Math.max(lastInstalledRevision, revision);
+		nodeCache.fireEvents(this);
 
 	}
 	protected void updateVisibleElements(VisibleNodes nodes){
@@ -302,7 +301,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	    }
 		bindingGeneration++;
 		this.model=model;//new FilteredNodeModel(model);
-		//this.model.setFilter(filter);
 	    model.getHierarchy().addHierarchyListener(this);
 	    if (document!=null) document.addObjectListener(this);
 	    if (document!=null&&document instanceof Project) ((Project)document).addScheduleListener(this);
@@ -367,7 +365,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	
 	public GraphicDependency newGraphicDependency(GraphicNode preGNode,GraphicNode sucGNode,Dependency dep){
 		GraphicDependency gdep = new GraphicDependency(preGNode,sucGNode,dep);
-		//gdep.setType(depType);
 		edgeCache.insertElement(gdep,dep);
 		return gdep;
 	}
@@ -379,7 +376,6 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	}
 	public void modifyEdge(GraphicDependency dep,DependencyType.Kind type){
 		if (type!=null){
-			//dep.setType(type);
 		}
 	}
 	
@@ -447,9 +443,13 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	 * because its facts are not covered by the installed revision.
 	 */
 	private static RefreshRequest mergeRefresh(RefreshRequest pending, RefreshRequest request) {
+		// An old binding's unconditional legacy event must not bypass the new
+		// binding's revision fence, even if the older submission arrives last.
+		if (pending.generation() != request.generation())
+			return pending.generation() > request.generation() ? pending : request;
 		long eventRevision = pending.eventRevision() < 0 || request.eventRevision() < 0 ? -1L
 				: Math.max(pending.eventRevision(), request.eventRevision());
-		return new RefreshRequest(Math.max(pending.generation(), request.generation()), eventRevision,
+		return new RefreshRequest(request.generation(), eventRevision,
 				true, null);
 	}
 
@@ -472,9 +472,10 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 					change = null;
 					refreshSchedule = true;
 				}
+				// An unrelated object fact does not install a projection. A later fact in
+				// the same batch may still be the first one relevant to this cache.
 				if (change == null) update(refreshSchedule);
 				else if (applyObjectChange(change)) update(refreshSchedule);
-				lastInstalledRevision = Math.max(lastInstalledRevision, revision);
 			}
 		} else if (objectChange == null) {
 			update(reschedule);
@@ -506,14 +507,12 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 						removeEdge(edge);
 						return true;
 					}
-					//edgeCache.fireEdgesRemoved(this,new Object[]{edge});
 				} else { //update
 					GraphicDependency edge=edgeCache.getElement(dependency);
 					if (edge!=null){
 						modifyEdge(edge,dependency.getDependencyKind());
 						return true;
 					}
-					//edgeCache.fireEdgesUpdated(this,new Object[]{edge});
 				}
 			}
 		}else{

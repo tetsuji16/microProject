@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -70,7 +69,6 @@ public class FieldVerifier extends InputVerifier {
 	protected Exception exception = null;
 	protected boolean updating = false;
 	boolean testing = false;
-//	private EditSupport undoableEditSupport;
 	/**
 	 * @param value the value that should be compared against the current field state
 	 * 
@@ -86,7 +84,6 @@ public class FieldVerifier extends InputVerifier {
 		this.configuredContext = configuredContext;
 		setValue(value);
 		this.source = this;
-//		this.undoableEditSupport=undoableEditSupport;
 	}
 	
 	/**
@@ -109,7 +106,7 @@ public class FieldVerifier extends InputVerifier {
 
 	
 	public boolean verify(JComponent component) {
-		com.microproject.undo.UndoController.enterDialogEditScope(); // only edits made here belong to a dialog session
+		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
 			return verifyInScope(component);
 		} finally {
@@ -169,9 +166,26 @@ public class FieldVerifier extends InputVerifier {
 				return true;
 			}
 		}
-		if (newValue != null && value != null && newValue.toString().equals(value.toString()))
+		if (!"Field.taskCalendar".equals(field.getId()) && newValue != null && value != null
+			&& newValue.toString().equals(value.toString()))
 			return true;
 		
+		if (parentFieldDialog instanceof com.microproject.ui.dialog.ResourceInformationDialog resource
+				&& newValue instanceof String text) {
+			try {
+				if (resource.stageText(field,objectRef.getObject(),context,value,text)) { setValue(text); return true; }
+			} catch (FieldParseException invalid) {
+				exception=invalid;
+				component.setForeground(FlatUiSupport.errorForeground());
+				resource.setDirtyComponent(c); return false;
+			}
+		}
+		if (!com.microproject.ui.view.collaboration.CollaborationHelper.tryLockFieldTarget(objectRef, c, "edit")) {
+			// #2455: another editor holds the task. Show the model value again and change nothing.
+			ComponentFactory.updateValueOfComponent(c, field, objectRef);
+			setValue(ComponentFactory.getValueFromComponent(component, field));
+			return true;
+		}
 		exception = null;
 		List<FieldState> priorStates = captureFieldStates();
 		try {
@@ -184,7 +198,10 @@ public class FieldVerifier extends InputVerifier {
 					&& objectRef.getObject() instanceof Task task ? task : null;
 				int oldConstraintType = constraintTask == null ? 0 : constraintTask.getConstraintType();
 				long oldConstraintDate = constraintTask == null ? 0L : constraintTask.getConstraintDate();
-				field.setText(objectRef,newValue.toString(),context);
+				if ("Field.taskCalendar".equals(field.getId())
+					&& newValue instanceof com.microproject.model.calendar.WorkingCalendar calendar)
+					field.setValue(objectRef, source, calendar, context);
+				else field.setText(objectRef,newValue.toString(),context);
 				Object updatedValue = field.getValue(objectRef, context);
 				EditSupport undoableEditSupport = objectRef.getDataFactory().getUndoController().getEditSupport();
 				if (undoableEditSupport != null && !java.util.Objects.equals(oldValue, updatedValue)) {

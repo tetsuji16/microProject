@@ -70,7 +70,6 @@ public class UndoController extends UndoManager implements EditListener{
 			Environment.setBatchMode(true);
 			try (EditSupport.RecordingScope _ = editSupport.suppressRecording()) {
 				super.undo();
-//				undoManager.undo();
 			} finally {
 				Environment.setBatchMode(previousBatchMode);
 			}
@@ -82,12 +81,15 @@ public class UndoController extends UndoManager implements EditListener{
 			boolean previousBatchMode = Environment.isBatchMode();
 			Environment.setBatchMode(true);
 			try (EditSupport.RecordingScope _ = editSupport.suppressRecording()) {
-//				undoManager.redo();
 				super.redo();
 			} finally {
 				Environment.setBatchMode(previousBatchMode);
 			}
 		}
+	}
+	/** The step that the next Undo (or Redo) applies, without applying it; null when there is none. */
+	public synchronized UndoableEdit nextEdit(boolean undo) {
+		return undo ? editToBeUndone() : editToBeRedone();
 	}
 	public boolean canUndo() {
 		return !editSupport.hasPendingHistory() && super.canUndo();
@@ -120,12 +122,12 @@ public class UndoController extends UndoManager implements EditListener{
 		private final List<UndoableEdit> recorded = new ArrayList<>();
 		private boolean open = true;
 
-		private Session() {
-		}
+		private final Object source;
+		private Session(Object source) { this.source = source; }
 
 		@Override
 		public synchronized void editPosted(UndoableEdit edit) {
-			if (open && isDialogEditScope()) recorded.add(edit);
+			if (open && currentDialogEditSource() == source) recorded.add(edit);
 		}
 
 		public synchronized boolean hasEdits() {
@@ -178,24 +180,32 @@ public class UndoController extends UndoManager implements EditListener{
 		}
 	}
 
-	private static final ThreadLocal<int[]> DIALOG_EDIT_DEPTH = ThreadLocal.withInitial(() -> new int[1]);
+	private static final Object LEGACY_DIALOG_SOURCE = new Object();
+	private static final ThreadLocal<java.util.ArrayDeque<Object>> DIALOG_EDIT_SOURCES = new ThreadLocal<>();
 
-	/** Marks the current thread as applying an edit on behalf of an information dialog; pair with {@link #exitDialogEditScope()}. */
-	public static void enterDialogEditScope() {
-		DIALOG_EDIT_DEPTH.get()[0]++;
+	private static Object currentDialogEditSource() {
+		var sources = DIALOG_EDIT_SOURCES.get();
+		return sources == null ? null : sources.peek();
 	}
+	/** Marks a non-window edit group, e.g. a task form. */
+	public static void enterDialogEditScope() { enterDialogEditScope(null); }
 
+	/** Scope an individual mutation, not the lifespan of a modeless UI, to its own edit session. */
+	public static void enterDialogEditScope(Object source) {
+		var sources = DIALOG_EDIT_SOURCES.get();
+		if (sources == null) { sources = new java.util.ArrayDeque<>(); DIALOG_EDIT_SOURCES.set(sources); }
+		sources.push(source == null ? LEGACY_DIALOG_SOURCE : source);
+	}
 	public static void exitDialogEditScope() {
-		int[] depth = DIALOG_EDIT_DEPTH.get();
-		if (depth[0] > 0) depth[0]--;
+		var sources = DIALOG_EDIT_SOURCES.get();
+		if (sources == null) return;
+		sources.pop();
+		if (sources.isEmpty()) DIALOG_EDIT_SOURCES.remove();
 	}
-
-	static boolean isDialogEditScope() {
-		return DIALOG_EDIT_DEPTH.get()[0] > 0;
-	}
-
-	public Session beginSession() {
-		Session session = new Session();
+	static boolean isDialogEditScope() { return currentDialogEditSource() != null; }
+	public Session beginSession() { return beginSession(null); }
+	public Session beginSession(Object source) {
+		Session session = new Session(source == null ? LEGACY_DIALOG_SOURCE : source);
 		editSupport.addEditListener(session);
 		return session;
 	}

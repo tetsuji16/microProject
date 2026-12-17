@@ -78,11 +78,9 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 	 * @return Returns the origin.
 	 */
 	public long getOrigin() {
-		//adaptOrigin(getLargeStart(),true);
 		return origin;
 	}
     public long getEnd() {
-		//adaptEnd(getLargeEnd(),true);
         return end;
     }
 	/*public long getFloorOrigin() {
@@ -140,7 +138,6 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 		Calendar calendar=DateTime.calendarInstance();
 		calendar.setTimeInMillis(getProjectStart());
 		calendar.add(Calendar.DAY_OF_MONTH,-3);
-		//CalendarUtil.roundTime(calendar);
 		return calendar;
 		
 	}
@@ -149,7 +146,6 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 		Calendar calendar=DateTime.calendarInstance();
 		calendar.setTimeInMillis(getProjectEnd());
 		calendar.add(Calendar.DAY_OF_MONTH,30);
-		//CalendarUtil.roundTime(calendar);
 		return calendar;
 	}
 
@@ -301,10 +297,6 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 		return new TimeIterator(toTime(x1),toTime(x2),timescaleManager.getScale(),getOrigin(),largeScale);
 	}
 
-//	public TimeIterator getTimeIteratorFromDates(long start, long end){
-//		return new TimeIterator(start,end,timescaleManager.getScale(),getOrigin());
-//	}
-	
 	public TimeIterator getProjectTimeIterator(){
 		return new TimeIterator(getOrigin(),getEnd(),timescaleManager.getScale(),getOrigin());
 	}

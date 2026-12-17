@@ -26,7 +26,6 @@ package com.microproject.ui.view.chart;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.function.Consumer;
 import java.util.List;
 
 import org.jfree.data.xy.AbstractXYDataset;
@@ -44,7 +43,6 @@ import com.microproject.algorithm.buffer.NonGroupedCalculatedValues;
 import com.microproject.algorithm.buffer.SeriesCallback;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.field.Field;
-import com.microproject.options.CalendarOption;
 import com.microproject.model.availability.DatedResourceCapacity;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasAssignments;
@@ -61,7 +59,6 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.Project;
 import com.microproject.timescale.TimeInterval;
 import com.microproject.timescale.TimeIterator;
-import com.microproject.util.Environment;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -154,7 +151,6 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 				TimeInterval interval=timeIterator.next();
 				c.set(k,interval.getStart1(),interval.getEnd1(),0.0,null);
 			}
-				//return calculatedValues; 
 			for (Object obj : otherProjectItems) {
 				ResourceImpl resource;
 				if (obj instanceof Assignment assignment)

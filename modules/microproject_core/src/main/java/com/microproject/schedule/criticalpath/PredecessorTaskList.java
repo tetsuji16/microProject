@@ -23,17 +23,23 @@
  *******************************************************************************/
 package com.microproject.schedule.criticalpath;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
+import com.microproject.association.Association;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyGraph;
 import com.microproject.configuration.CircularDependencyException;
 
@@ -106,6 +112,7 @@ public class PredecessorTaskList {
 		// add child tasks
 		for (Task task : ((SubProj)subproject).getSubproject().getTaskList())
 			arrangeSingleTask(task);
+		list = repairOrder(list);
 		
 		// put back sentinels
 		list.addFirst(startSentinel);
@@ -191,9 +198,22 @@ public class PredecessorTaskList {
 	    	if (task.isReverseScheduled())
 				numberOfReverseScheduledTasks++;
 		}
+		list = repairOrder(list);
 		return true;
 	}
 	
+	Runnable captureOrderRollback() {
+		var order = new LinkedList<>(list);
+		boolean marker = markerStatus;
+		int count = calculationStateCount.get(), reverse = numberOfReverseScheduledTasks;
+		return () -> {
+			list = order;
+			markerStatus = marker;
+			numberOfReverseScheduledTasks = reverse;
+			calculationStateCount.set(count);
+		};
+	}
+
 	void rearrangeAll() {
 		LinkedList<TaskReference> oldList = list;
 		// store off sentinels to put them back later
@@ -202,14 +222,137 @@ public class PredecessorTaskList {
 		list = new LinkedList<>();
 			
 		toggleMarkerStatus();
+		// The marker is stored on the task. A linked document's list may have set it
+		// to the same value, which would drop this document's own task (#2443).
+		for (TaskReference taskReference : oldList)
+			taskReference.getTask().setMarkerStatus(!markerStatus);
 		for (TaskReference taskReference : oldList) {
 			Task task = taskReference.getTask();
 			arrangeSingleTask(task);
 		}
+		list = repairOrder(list);
 		list.addFirst(startSentinel);
 		list.addLast(endSentinel);
  	}
 	
+	/**
+	 * Returns the references in an order where every predecessor's finish comes before its
+	 * successor's start and every summary's begin and end enclose its children (#2437).
+	 * The recursive arrangement can place a successor too early when a link chain leaves a
+	 * summary and comes back into it. Keeps the given order wherever it is already valid,
+	 * and keeps it unchanged when the links form a cycle.
+	 */
+	static LinkedList<TaskReference> repairOrder(LinkedList<TaskReference> arranged) {
+		int size = arranged.size();
+		if (size < 2)
+			return arranged;
+		Map<Task, Positions> positions = new IdentityHashMap<>();
+		List<TaskReference> references = new ArrayList<>(size);
+		for (TaskReference reference : arranged) {
+			Positions task = positions.computeIfAbsent(reference.getTask(), ignored -> new Positions());
+			int next = references.size();
+			switch (reference.getKind()) {
+				case PARENT_BEGIN -> {
+					if (task.begin >= 0)
+						continue;
+					task.begin = next;
+				}
+				case PARENT_END -> {
+					if (task.end >= 0)
+						continue;
+					task.end = next;
+				}
+				case CHILD -> {
+					if (task.child >= 0)
+						continue;
+					task.child = next;
+				}
+			}
+			references.add(reference);
+		}
+		// The stable repair always emits this exact order if every constraint points
+		// forward. Avoid building the graph and queue for that common case.
+		if (visitOrderConstraints(references, positions, (from, to) -> from < to))
+			return references.size() == size ? arranged : new LinkedList<>(references);
+
+		int uniqueSize = references.size();
+		List<List<Integer>> successors = new ArrayList<>(uniqueSize);
+		for (int i = 0; i < uniqueSize; i++)
+			successors.add(new ArrayList<>(2));
+		int[] incoming = new int[uniqueSize];
+		visitOrderConstraints(references, positions, (from, to) -> {
+			successors.get(from).add(to);
+			incoming[to]++;
+			return true;
+		});
+
+		PriorityQueue<Integer> ready = new PriorityQueue<>();
+		for (int i = 0; i < uniqueSize; i++)
+			if (incoming[i] == 0)
+				ready.add(i);
+		LinkedList<TaskReference> ordered = new LinkedList<>();
+		while (!ready.isEmpty()) {
+			int next = ready.poll();
+			ordered.add(references.get(next));
+			for (int successor : successors.get(next))
+				if (--incoming[successor] == 0)
+					ready.add(successor);
+		}
+		return ordered.size() == uniqueSize ? ordered : arranged;
+	}
+
+	private static boolean visitOrderConstraints(List<TaskReference> references, Map<Task, Positions> positions,
+			OrderConstraintVisitor visitor) {
+		for (TaskReference reference : references) {
+			if (reference.getKind() == TaskReference.Kind.PARENT_END)
+				continue;
+			Task task = reference.getTask();
+			Positions own = positions.get(task);
+			int start = own.start();
+			Positions parent = positions.get(task.getWbsParentTask());
+			if (parent != null && parent.begin >= 0 && parent.end >= 0
+					&& (!visitConstraint(parent.begin, start, visitor)
+						|| !visitConstraint(own.finish(), parent.end, visitor)))
+				return false;
+			if (reference.getKind() == TaskReference.Kind.PARENT_BEGIN
+					&& !visitConstraint(own.begin, own.end, visitor))
+				return false;
+			for (Association association : task.getPredecessorList()) {
+				if (!(association instanceof Dependency dependency) || dependency.isDisabled()
+						|| !(dependency.getPredecessor() instanceof Task predecessor))
+					continue;
+				Positions predecessorPositions = positions.get(predecessor);
+				if (predecessorPositions != null
+						&& !visitConstraint(predecessorPositions.finish(), start, visitor))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean visitConstraint(int from, int to, OrderConstraintVisitor visitor) {
+		return from < 0 || to < 0 || from == to || visitor.test(from, to);
+	}
+
+	@FunctionalInterface
+	private interface OrderConstraintVisitor {
+		boolean test(int from, int to);
+	}
+
+	private static final class Positions {
+		private int begin = -1;
+		private int end = -1;
+		private int child = -1;
+
+		private int start() {
+			return begin >= 0 ? begin : child;
+		}
+
+		private int finish() {
+			return end >= 0 ? end : child;
+		}
+	}
+
 	boolean hasReverseScheduledTasks() {
 		return (numberOfReverseScheduledTasks > 0);
 	}

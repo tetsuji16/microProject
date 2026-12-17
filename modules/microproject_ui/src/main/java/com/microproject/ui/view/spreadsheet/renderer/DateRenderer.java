@@ -24,23 +24,38 @@
 package com.microproject.ui.view.spreadsheet.renderer;
 
 import java.awt.Component;
+import java.text.DateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Date;
-
+import java.util.Locale;
 import javax.swing.JTable;
-
 import com.microproject.options.EditOption;
+import com.microproject.ui.util.AlternativeCalendarDisplay;
 
+/** Secondary calendar text belongs to the renderer, never to the editable cell or clipboard value. */
 public class DateRenderer extends SimpleRenderer {
-	public DateRenderer() {
-		super(); // format will be usedtor stub
+	@Override
+	public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+			boolean focused, int row, int column) {
+		String tooltip = null;
+		if (value instanceof Date date) {
+			DateFormat format = EditOption.getInstance().getDateFormat();
+			String primary = format.format(date);
+			Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+			// Use the primary formatter's project-clock day, not the host clock day at that instant.
+			value = primary;
+			if (AlternativeCalendarDisplay.hasAlternateCalendar(locale)) {
+				LocalDate day = LocalDate.ofInstant(Instant.ofEpochMilli(date.getTime()), format.getTimeZone().toZoneId());
+				String secondary = AlternativeCalendarDisplay.companionDate(day, locale);
+				if (!secondary.isEmpty()) {
+					value = primary + " (" + secondary + ")";
+					tooltip = AlternativeCalendarDisplay.dayTooltip(day, locale);
+				}
+			}
+		}
+		Component result = super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+		setToolTipText(tooltip); // renderers are reused across rows, including empty cells
+		return result;
 	}
-
-    public Component getTableCellRendererComponent(JTable table, Object value,
-            boolean isSelected, boolean isEnabled, int row, int col) {
-        if (value instanceof Date date)
-            value = EditOption.getInstance().getDateFormat().format(date);
-        return super.getTableCellRendererComponent(table, value, isSelected, isEnabled, row, col);
-    }
-
 }
-

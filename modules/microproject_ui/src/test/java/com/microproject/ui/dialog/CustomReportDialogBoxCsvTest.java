@@ -42,6 +42,25 @@ import com.microproject.reports.model.ReportModel;
 class CustomReportDialogBoxCsvTest {
 	private static final long HOUR = 60L * 60L * 1000L;
 	@Test
+	void taskInformationEarnedValueStarterUsesTaskRowsAndRespectsTheProjection() {
+		var project = newProject();
+		var expected = java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(i -> "EVM task " + i).toList();
+		assertTrue(CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "", false, 0, 0, 0).isEmpty());
+		expected.forEach(name -> task(project, name));
+		var fields = CustomReportDialogBox.earnedValueCostFields();
+		assertFalse(fields.isEmpty(), "must read the configured Task Information preset");
+		assertTrue(CustomReportDialogBox.reportFields().containsAll(fields));
+		assertTrue(fields.stream().map(Field::getId).toList()
+			.containsAll(List.of("Field.name", "Field.bcws", "Field.bcwp", "Field.cv", "Field.bac", "Field.eac")));
+		var tasks = CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "", false, 0, 0, 0);
+		assertEquals(expected, tasks.stream().map(Task::getName).toList());
+		assertTrue(CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "excluded by this condition", false, 0, 0, 0).isEmpty());
+	}
+
+	@Test
 	void earnedValueFieldsAreAvailableAsOptionalReportColumns() {
 		List<String> availableIds = CustomReportDialogBox.reportFields().stream().map(Field::getId).toList();
 		assertTrue(availableIds.containsAll(List.of("Field.bcws", "Field.bcwp", "Field.acwp", "Field.cv",
@@ -197,6 +216,33 @@ class CustomReportDialogBoxCsvTest {
 		assertEquals(16D, dataset.getValue("Work", "Project").doubleValue(), 0.000001D);
 		assertEquals(6D, dataset.getValue("Actual Work", "Project").doubleValue(), 0.000001D);
 		assertEquals(10D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
+	}
+
+	/** #2451: the "Name contains" condition is saved with a preset; a preset without one clears it. */
+	@Test
+	void presetNameConditionIsSavedAndALegacyPresetHasNone() throws Exception {
+		Project project = newProject();
+		NormalTask alpha = task(project, "Alpha design");
+		NormalTask beta = task(project, "Beta review");
+		Map<String, String> saved = new LinkedHashMap<>();
+		saved.put("columns", "Field.name");
+		saved.put("summary", "false");
+		saved.put(CustomReportDialogBox.NAME_CONTAINS, "Alpha");
+		Map<String, String> loaded = CustomReportDialogBox.decodePreset(CustomReportDialogBox.encodePreset(saved));
+		assertEquals("Alpha", CustomReportDialogBox.presetNameCondition(loaded));
+		String applied = CustomReportDialogBox.presetNameCondition(loaded);
+		List<String> rows = List.of(alpha, beta).stream()
+			.filter(task -> CustomReportDialogBox.matchesName(task, applied)).map(Task::getName).toList();
+		assertEquals(List.of("Alpha design"), rows);
+		Map<String, String> legacy = new LinkedHashMap<>(saved);
+		legacy.remove(CustomReportDialogBox.NAME_CONTAINS);
+		String legacyCondition = CustomReportDialogBox.presetNameCondition(
+			CustomReportDialogBox.decodePreset(CustomReportDialogBox.encodePreset(legacy)));
+		assertEquals("", legacyCondition, "a preset without a condition does not add one");
+		assertTrue(CustomReportDialogBox.matchesName(alpha, legacyCondition));
+		assertTrue(CustomReportDialogBox.matchesName(beta, legacyCondition));
+		assertTrue(CustomReportDialogBox.matchesName(alpha, "  ALPHA "), "trimmed and case-insensitive as before");
+		assertFalse(CustomReportDialogBox.matchesName(beta, "Alpha"));
 	}
 
 	private Project newProject() {

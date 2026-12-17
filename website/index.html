@@ -146,9 +146,6 @@
       background: #fff; border: 1px solid rgba(255, 255, 255, 0.25); border-bottom: 0;
       box-shadow: 0 -10px 80px rgba(91, 140, 255, 0.35), 0 40px 120px rgba(0, 0, 0, 0.4);
     }
-    .shot-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: #eef2f8; border-bottom: 1px solid var(--line); }
-    .shot-bar i { width: 11px; height: 11px; border-radius: 50%; background: #d4dbe7; }
-    .shot-bar span { margin-left: 8px; font-size: 12px; color: var(--muted); }
     .shot img { width: 100%; height: auto; }
 
     /* ---------- Sections ---------- */
@@ -157,6 +154,9 @@
     .sec-head { max-width: 760px; margin: 0 auto 48px; text-align: center; }
     .sec-head h2 { margin: 10px 0 0; font-size: clamp(28px, 4vw, 42px); line-height: 1.2; letter-spacing: -0.02em; }
     .sec-head p { margin: 16px 0 0; color: var(--muted); font-size: 17px; }
+
+    .demo-note { margin: 0 auto; max-width: 820px; text-align: center; color: var(--muted); font-size: 14px; }
+    .demo-player { display: block; width: 100%; max-width: 960px; height: auto; aspect-ratio: 16 / 9; margin: 0 auto 18px; border-radius: 16px; background: #0e1823; }
 
     .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 56px; }
     .fact { padding: 20px 22px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(13, 27, 62, 0.05); }
@@ -290,13 +290,30 @@
         <p class="lead">microProject は、タスク表と Gantt チャートを並べて編集できるデスクトップアプリです。WBS、依存関係、リソース、進捗を同じタイムラインで確かめながら、計画を立てて更新できます。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://github.com/tetsuji16/microProject/releases/latest/download/microProject-latest.msi"><svg class="heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Windows 版をダウンロード</a>
+          <a class="btn btn-ghost" href="#demo">操作デモを見る（43秒）</a>
           <a class="btn btn-ghost" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>開発を支援する</a>
         </div>
         <p class="hero-note">無料（MIT ライセンス）· Java ランタイム同梱 · アカウント登録不要 · <a href="#download">Linux / macOS 版</a></p>
         <div class="shot">
-          <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>商業ビル建設の計画 — タスク表と Gantt</span></div>
           <img src="images/site-gantt-ja.png" width="1264" height="811" alt="microProject で商業ビル建設の計画を開いた画面。左にタスク表、右に依存関係でつながった Gantt チャートが並んでいる。">
         </div>
+      </div>
+    </section>
+
+    <section class="block" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="kicker">操作デモ</div>
+          <h2 id="demo-title">microProject を43秒で見る</h2>
+          <p>タスクの期間を変え、依存するタスクの日程がガントチャートでどう動くかを確認。最後に CCPM のバッファ状況を開きます。</p>
+        </div>
+        <video class="demo-player" controls playsinline preload="none" width="960" height="540" poster="images/microproject-demo-ja-poster.jpg" aria-labelledby="demo-title">
+          <source src="images/microproject-demo-ja-narrated.mp4" type="video/mp4">
+          <track kind="captions" src="images/microproject-demo-ja-narrated.vtt" srclang="ja" label="日本語字幕">
+          <a href="images/microproject-demo-ja-narrated.mp4">紹介動画（MP4）を開く</a>
+        </video>
+        <p class="demo-note">実際の操作画面と、デモ用サンプルからアプリが描画したグラフを収録。日本語ナレーション・字幕・BGM付き。</p>
+        <p class="demo-note">動画のグラフを試す：<a href="images/microproject-ccpm-demo-ja.mpo" download="microProject-CCPM-demo-ja.mpo">CCPMデモ用サンプルをダウンロード（MPO）</a></p>
       </div>
     </section>
 

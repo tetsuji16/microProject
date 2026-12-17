@@ -63,7 +63,6 @@ import com.microproject.persistence.data.ProjectData;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
-import com.microproject.util.Environment;
 import com.microproject.util.FilePathUtils;
 import com.microproject.util.OpenProjectFileIdentity;
 
@@ -570,6 +569,23 @@ public class LocalSession extends AbstractSession{
 			});
 		}
 
+		if (plans.size() > 1 && plans.stream().anyMatch(plan -> FileHelper.isMpoFile(plan.fileName()))) {
+			job.addRunnable(new JobRunnable("Local: preflight linked MPO save candidates") {
+				@Override public Object run() throws Exception {
+					for (SavePlan plan : plans) {
+						if (!FileHelper.isMpoFile(plan.fileName())) continue;
+						SessionImporter preflight = getImporter(MPO_PROJECT_IMPORTER);
+						preflight.setFileName(plan.fileName());
+						preflight.setProject(plan.project());
+						preflight.setReplaceDifferentDocument(!opt.isExportOnly() && opt.isSaveAs()
+							&& requestedFileName != null && plan.projectIndex() == 0);
+						preflight.preflightSaveCandidate();
+					}
+					return null;
+				}
+			});
+		}
+
 		for (SavePlan plan : plans) {
 			final Project project = plan.project();
 			final String fileName = plan.fileName();
@@ -734,6 +750,30 @@ public class LocalSession extends AbstractSession{
 		if (selectedFileName == null || !FileHelper.isFileNameAllowed(selectedFileName, false))
 			return -1L;
 		return registerCanonicalProjectPath(identity.path().toString());
+	}
+
+	/**
+	 * Registers a runtime-only ID for a verified local file whose canonical-path ID is
+	 * still carried by a different open document, such as the copy left by Save As.
+	 * The occupying document keeps its ID; this open gets the next ID that is neither
+	 * in use nor registered for another file. Nothing here is written to the file.
+	 */
+	public long registerDistinctProjectFile(OpenProjectFileIdentity identity, java.util.function.LongPredicate inUse) {
+		if (identity == null || inUse == null)
+			return -1L;
+		String canonicalPath = identity.path().toString();
+		long candidate = localProjectId(canonicalPath);
+		synchronized (descriptorFiles) {
+			for (int attempt = 0; attempt < 1_000_000; attempt++) {
+				candidate = candidate == Long.MAX_VALUE ? 1L : candidate + 1L;
+				String registered = descriptorFiles.get(Long.valueOf(candidate));
+				if ((registered == null || registered.equals(canonicalPath)) && !inUse.test(candidate)) {
+					descriptorFiles.put(Long.valueOf(candidate), canonicalPath);
+					return candidate;
+				}
+			}
+		}
+		return -1L;
 	}
 
 	private long registerCanonicalProjectPath(String canonicalPath) {

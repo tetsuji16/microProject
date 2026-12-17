@@ -70,7 +70,7 @@ class MpoXmlGenerationTest {
 	@Test
 	void metaIsASingleSelfClosedElementWithUnitAttributes() throws Exception {
 		String meta = MpoManifest.metaXml();
-		assertTrue(meta.startsWith(DECLARATION + "<meta formatVersion=\"1.0\" generator=\"microProject\" "), meta);
+		assertTrue(meta.startsWith(DECLARATION + "<meta formatVersion=\"2.0\" generator=\"microProject\" "), meta);
 		assertTrue(meta.endsWith("/>\n"), meta);
 		Element root = parse(meta).getDocumentElement();
 		assertEquals("meta", root.getTagName());
@@ -109,6 +109,22 @@ class MpoXmlGenerationTest {
 		assertEquals("projects/p1.mpo", ((Element) root.getElementsByTagName("C").item(0)).getAttribute("x"));
 		assertEquals("keep", root.getElementsByTagName("C").item(0).getTextContent());
 		assertEquals("unrelated", root.getElementsByTagName("D").item(0).getTextContent());
+	}
+
+	@Test
+	void rewriteLeavesAPathTypedInsideOtherTextAndKeepsTheCrossProjectTaskSuffix() throws Exception {
+		String xml = "<Project><Name>Verify archive C:\\work\\Other.mpo (release note)</Name>"
+			+ "<Notes>see c:/work/other.mpo</Notes><SubprojectName>C:\\work\\Other.mpo</SubprojectName>"
+			+ "<PredecessorLink><CrossProjectName>C:\\work\\Other.mpo\\12</CrossProjectName></PredecessorLink>"
+			+ "<Text1>C:\\work\\Other.mpo\\12</Text1></Project>";
+		byte[] rewritten = MpoEmbeddedProjects.rewriteEmbeddedXml(xml.getBytes(StandardCharsets.UTF_8),
+			Map.of("C:\\work\\Other.mpo", "projects/p1.mpo"));
+		Element root = parse(new String(rewritten, StandardCharsets.UTF_8)).getDocumentElement();
+		assertEquals("Verify archive C:\\work\\Other.mpo (release note)", root.getElementsByTagName("Name").item(0).getTextContent());
+		assertEquals("see c:/work/other.mpo", root.getElementsByTagName("Notes").item(0).getTextContent());
+		assertEquals("projects/p1.mpo", root.getElementsByTagName("SubprojectName").item(0).getTextContent());
+		assertEquals("projects/p1.mpo\\12", root.getElementsByTagName("CrossProjectName").item(0).getTextContent());
+		assertEquals("C:\\work\\Other.mpo\\12", root.getElementsByTagName("Text1").item(0).getTextContent());
 	}
 
 	@Test

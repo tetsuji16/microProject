@@ -7,6 +7,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -25,6 +26,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
+import javax.swing.AbstractButton;
+import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.report.ReportView;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.util.Environment;
 import java.util.concurrent.FutureTask;
 
 import javax.swing.JComboBox;
@@ -43,7 +52,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.reports.model.ReportModel;
-import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.report.ReportPreview;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.undo.DataFactoryUndoController;
@@ -55,6 +64,9 @@ class CustomReportPresetGuiAcceptanceTest {
 
 	@TempDir Path projects;
 	private CustomReportDialogBox dialog;
+	private MainRibbonFrame ribbonWindow;
+	private GraphicManager ribbonManager;
+	private Boolean previousRibbon;
 
 	@AfterEach
 	void closeDialog() throws Exception {
@@ -63,9 +75,85 @@ class CustomReportPresetGuiAcceptanceTest {
 				if (window.getOwner() == dialog && window.isShowing())
 					window.dispose();
 			}
-			if (dialog != null)
-				dialog.dispose();
+			if (ribbonManager != null) ribbonManager.cleanUp();
+			if (ribbonWindow != null) ribbonWindow.dispose();
+			if (dialog != null) dialog.dispose();
 		});
+		if (previousRibbon != null) Environment.setRibbonUI(previousRibbon);
+	}
+
+	@Test
+	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void reportAndCustomReportHaveDifferentRoutesAndEarnedValueRendersTheFiveSelectedTasks() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = fixture();
+		task(project, "Fifth EVM task", 8L, 0D);
+		project.markSaved();
+		SwingUtilities.invokeAndWait(() -> {
+			previousRibbon = Environment.isRibbonUI();
+			Environment.setRibbonUI(true);
+			ribbonWindow = new MainRibbonFrame("Custom report route", null);
+			ribbonManager = new GraphicManager(ribbonWindow);
+			ribbonWindow.setGraphicManager(ribbonManager);
+			ribbonManager.initView();
+			ribbonManager.addProjectFrame(project);
+			ribbonWindow.setBounds(40, 40, 1250, 750);
+			ribbonWindow.setVisible(true);
+		});
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ribbonWindow, ribbonWindow.getRootPane(), robot, true, "Report ribbon");
+		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(ribbonWindow,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportRibbonTask.title"));
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, tab);
+		GuiAcceptanceSupport.await(() -> tab.isSelected(), "Report ribbon tab did not activate");
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, ribbonWindow, "RibbonReport"));
+		GuiAcceptanceSupport.await(() -> ribbonManager.getCurrentFrame().getActiveTopView() instanceof ReportView,
+			"Report must open the built-in report dashboard");
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, ribbonWindow, "RibbonCustomReport"));
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(ribbonWindow.getOwnedWindows())
+			.anyMatch(window -> window instanceof CustomReportDialogBox && window.isShowing()),
+			"Custom Report must open the separate project-owned preset and template dialog");
+		dialog = onEdt(() -> java.util.Arrays.stream(ribbonWindow.getOwnedWindows()).filter(CustomReportDialogBox.class::isInstance)
+			.map(CustomReportDialogBox.class::cast).filter(Window::isShowing).findFirst().orElseThrow());
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getRootPane(), robot, true, "Custom Report");
+		clickEarnedValue(robot);
+		assertEquals(List.of("Alpha due", "Beta due", "Done", "Fifth EVM task", "Future"), onEdt(this::earnedValueTaskNames));
+		assertTrue(onEdt(() -> displayedPreview(dialog)), "the Task Information preset must be painted as a page, not only reflected in the selection");
+		assertTrue(project.getCustomReportPresets().isEmpty(), "applying a starter never saves a definition implicitly");
+		assertFalse(project.needsSaving(), "preview must not dirty the project");
+
+		typeNameCondition("none of these tasks");
+		clickEarnedValue(robot);
+		assertEquals(List.of(), onEdt(this::earnedValueTaskNames), "the starter may not bypass the active filter");
+		SwingUtilities.invokeAndWait(ribbonManager::cleanUp);
+		ribbonManager = null;
+		assertFalse(onEdt(dialog::isDisplayable), "closing the document must dispose its report window");
+		SwingUtilities.invokeAndWait(ribbonWindow::dispose);
+		ribbonWindow = null;
+
+		var undo = new DataFactoryUndoController();
+		Project empty = Project.createProject(ResourcePool.createRourcePool("empty report", undo), undo);
+		empty.initialize(false, false);
+		open(empty);
+		clickEarnedValue(robot);
+		assertEquals(List.of(), onEdt(this::earnedValueTaskNames), "an empty document must not acquire synthetic task rows");
+	}
+
+	private void clickEarnedValue(Robot robot) throws Exception {
+		var button = GuiAcceptanceSupport.findShowingButtonByText(dialog,
+			com.microproject.i18n.Messages.getString("Spreadsheet.Task.earnedValueCostIndicators"));
+		CriticalChainStatusDialogGuiAcceptanceTest.click(robot, button);
+		robot.waitForIdle();
+	}
+
+	private List<String> earnedValueTaskNames() throws Exception {
+		var model = report();
+		assertEquals(CustomReportDialogBox.earnedValueCostFields().stream().map(com.microproject.field.Field::getId).collect(java.util.stream.Collectors.toSet()),
+			model.columns().stream().map(com.microproject.field.Field::getId).collect(java.util.stream.Collectors.toSet()));
+		int column = java.util.stream.IntStream.range(0, model.columns().size())
+			.filter(i -> model.columns().get(i).getId().equals("Field.name")).findFirst().orElseThrow();
+		return model.rows().stream().map(row -> String.valueOf(row.get(column))).sorted().toList();
 	}
 
 	@Test
@@ -101,6 +189,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		String badPreset = CustomReportDialogBox.encodePreset(Map.of("template", "chart", "columns", "",
 			"filterId", "future-filter", "groupId", "none", "filter", "All tasks", "group", "None", "summary", "true"));
 		project.getCustomReportPresets().put("Unsupported", badPreset);
+		project.markSaved();
 		open(project);
 		selectPreset(robot, PRESET);
 		click(robot, dialog, "report.load");
@@ -118,6 +207,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertSame(previous, onEdt(this::report), "no partial commit or preview regeneration on an invalid filter");
 		assertOverdueGroups();
 		assertEquals(badPreset, project.getCustomReportPresets().get("Unsupported"));
+		assertFalse(onEdt(project::needsSaving), "loading a preset must not mark the project edited");
 
 		click(robot, dialog, "report.saveAs");
 		GuiAcceptanceSupport.await(() -> isShowingDialog("report.savePreset"), "the preset name dialog did not open");
@@ -126,6 +216,7 @@ class CustomReportPresetGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> getSavedPreset(project) != null, "Save as did not store the named preset");
+		assertTrue(onEdt(project::needsSaving), "saving only a report preset must make the MPO eligible for save-on-close");
 		String encoded = getSavedPreset(project);
 		Map<String, String> values = CustomReportDialogBox.decodePreset(encoded);
 		assertEquals("late", values.get("filterId"));
@@ -155,6 +246,97 @@ class CustomReportPresetGuiAcceptanceTest {
 		assertOverdueGroups();
 		assertEquals(persisted, reopened.getCustomReportPresets(), "loading a preset must not rewrite it");
 		assertArrayEquals(original, Files.readAllBytes(archive), "reopening and loading a preset must not rewrite the MPO");
+		SwingUtilities.invokeAndWait(reopened::markSaved);
+		click(robot, dialog, "report.delete");
+		assertTrue(onEdt(reopened::needsSaving), "deleting a preset must make the MPO eligible for save-on-close");
+		assertFalse(onEdt(() -> reopened.getCustomReportPresets().containsKey("a")));
+		SwingUtilities.invokeAndWait(dialog::dispose);
+
+		writer.setProject(reopened);
+		writer.exportFile();
+		MpoFileImporter afterDelete = new MpoFileImporter();
+		afterDelete.setProjectFactory(ProjectFactory.getInstance());
+		afterDelete.setFileName(archive.toString());
+		afterDelete.importFile();
+		assertEquals(Map.of(PRESET, legacyPreset("Late", "Status"), "Unsupported", badPreset),
+			afterDelete.getProject().getCustomReportPresets(), "a removed preset stays gone after MPO reopen");
+	}
+
+	/** #2451: a preset keeps its "Name contains" condition and applies it whatever the dialog showed. */
+	@Test
+	void robotSavedNameConditionSelectsTheSameRowsAfterAnotherConditionWasTyped() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Robot robot = new GuiRobot();
+		Project project = fixture();
+		project.getCustomReportPresets().put(PRESET, legacyPreset("Late", "Status"));
+		open(project);
+		selectPreset(robot, PRESET);
+		click(robot, dialog, "report.load");
+		assertOverdueGroups();
+		typeNameCondition("Alpha");
+		click(robot, dialog, "report.generate");
+		GuiAcceptanceSupport.await(() -> rowNamesNow().size() == 1, "the typed condition did not filter the preview");
+		List<String> savedRows = onEdt(this::rowNames);
+		assertEquals(List.of("Alpha due"), savedRows);
+
+		click(robot, dialog, "report.saveAs");
+		GuiAcceptanceSupport.await(() -> isShowingDialog("report.savePreset"), "the preset name dialog did not open");
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> getSavedPreset(project) != null, "Save as did not store the named preset");
+		assertEquals("Alpha", CustomReportDialogBox.decodePreset(getSavedPreset(project)).get(CustomReportDialogBox.NAME_CONTAINS));
+
+		for (String typed : new String[] { "Beta", "", "Done" }) {
+			typeNameCondition(typed);
+			selectPreset(robot, "a");
+			click(robot, dialog, "report.load");
+			GuiAcceptanceSupport.await(() -> "Alpha".equals(nameConditionText()), "loading did not restore the condition");
+			assertEquals(savedRows, onEdt(this::rowNames), "rows after typing \"" + typed + "\" and loading");
+		}
+
+		// A preset saved before the condition was stored has none: loading it clears the typed text.
+		typeNameCondition("Beta");
+		selectPreset(robot, PRESET);
+		click(robot, dialog, "report.load");
+		GuiAcceptanceSupport.await(() -> nameConditionText().isEmpty(), "loading a legacy preset kept the typed condition");
+		assertOverdueGroups();
+	}
+
+	private void typeNameCondition(String text) throws Exception {
+		SwingUtilities.invokeAndWait(() -> nameConditionField().setText(text));
+		SwingUtilities.invokeAndWait(() -> { });
+	}
+
+	private String nameConditionText() {
+		try {
+			return onEdt(() -> nameConditionField().getText());
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private javax.swing.JTextField nameConditionField() {
+		try {
+			var field = CustomReportDialogBox.class.getDeclaredField("contains");
+			field.setAccessible(true);
+			return (javax.swing.JTextField) field.get(dialog);
+		} catch (ReflectiveOperationException error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private List<String> rowNamesNow() {
+		try {
+			return onEdt(this::rowNames);
+		} catch (Exception error) {
+			throw new AssertionError(error);
+		}
+	}
+
+	private List<String> rowNames() throws ReflectiveOperationException {
+		return report().rows().stream().map(row -> String.valueOf(row.getLast())).toList();
 	}
 
 	private static String getSavedPreset(Project project) {

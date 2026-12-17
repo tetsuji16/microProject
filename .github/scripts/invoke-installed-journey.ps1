@@ -8,7 +8,8 @@ param(
   [Parameter(Mandatory)][string] $SavedPath,
   [string] $LegacySourcePath = '',
   [string] $MsiProductVersion = '',
-  [int] $CommandTimeoutSeconds = 60
+  [int] $CommandTimeoutSeconds = 60,
+  [string] $FirstSavedSha256 = ''
 )
 
 Set-StrictMode -Version Latest
@@ -77,6 +78,24 @@ public static class LegacyMpoNativeDialog {
   public static int WindowPid(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd,out pid); return (int)pid; }
   public static IntPtr ForegroundFocus() { IntPtr foreground=GetForegroundWindow(); uint pid; uint tid=GetWindowThreadProcessId(foreground,out pid); var info=new GUITHREADINFO(); info.cbSize=Marshal.SizeOf(info); return GetGUIThreadInfo(tid,ref info)?info.focus:IntPtr.Zero; }
   public static Rectangle Bounds(IntPtr hwnd) { RECT r; return GetWindowRect(hwnd,out r)?Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom):Rectangle.Empty; }
+  [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
+  [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+  public static bool ReadyForInput(IntPtr picker, IntPtr edit, int expectedPid) {
+    return GetForegroundWindow()==picker && WindowPid(picker)==expectedPid &&
+      WindowPid(edit)==expectedPid && IsChild(picker,edit) && IsWindowEnabled(picker) &&
+      IsWindowVisible(edit) && IsWindowEnabled(edit);
+  }
+  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {
+    if (!ReadyForInput(picker,edit,expectedPid)) return false;
+    Rectangle r=Bounds(edit);
+    if (r.IsEmpty) return false;
+    var p=new POINT { X=r.Left+r.Width/2, Y=r.Top+r.Height/2 };
+    if (WindowFromPoint(p)!=edit || !SetCursorPos(p.X,p.Y) ||
+        WindowFromPoint(p)!=edit || !ReadyForInput(picker,edit,expectedPid)) return false;
+    mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+    return true;
+  }
   public static void Click(IntPtr hwnd) { Rectangle r=Bounds(hwnd); if(r.IsEmpty) throw new InvalidOperationException("Control has no screen bounds"); SetCursorPos(r.Left+r.Width/2,r.Top+r.Height/2); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
   [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
   [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
@@ -221,10 +240,29 @@ function Invoke-NativeFilePicker {
     Start-Sleep -Milliseconds 50
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
-  [LegacyMpoNativeDialog]::Click($edit.Handle)
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
+  $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+  $clicked = $false
+  do {
+    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)) {
+      throw "The owned '$Purpose' filename control is no longer ready; refusing keyboard input."
+    }
+    if ([LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { break }
+    if (-not $clicked) {
+      $clicked = [LegacyMpoNativeDialog]::TryClickPickerEdit($picker.Handle, $edit.Handle, $ProcessId)
+    }
+    Start-Sleep -Milliseconds 50
+  } while ([DateTime]::UtcNow -lt $focusDeadline)
+  $requireFilenameFocus = {
+    $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -or $actualFocus -ne $edit.Handle) {
+      throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
+    }
+  }
+  & $requireFilenameFocus
   Set-Clipboard -Value $Path
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^a')
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^v')
   $entered = $null
   $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -237,10 +275,7 @@ function Invoke-NativeFilePicker {
     $observedFieldText = if ($null -eq $entered) { '<missing>' } else { $entered.Text }
     throw "Keyboard paste did not populate the verified filename field; observed '$observedFieldText'."
   }
-  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -or
-      [LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) {
-    throw 'The native dialog lost focus before Enter; refusing to send input to another window.'
-  }
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   $pickerDeadline = [DateTime]::UtcNow.AddSeconds(15)
   while ([DateTime]::UtcNow -lt $pickerDeadline) {
@@ -252,23 +287,6 @@ function Invoke-NativeFilePicker {
     throw "Native '$Purpose' dialog remained visible after physical filename paste and Enter."
   }
   $script:steps.Add([ordered]@{ step = "native dialog: $Purpose"; observed = "title '$($picker.Title)', path '$Path'"; passed = $true })
-}
-
-function Read-MpoMeta([string] $Path) {
-  $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
-  try {
-    $names = @($zip.Entries | ForEach-Object { $_.FullName })
-    $entry = $zip.GetEntry('meta.xml')
-    if ($null -eq $entry) { throw "$Path has no meta.xml entry." }
-    $reader = [System.IO.StreamReader]::new($entry.Open(), [System.Text.Encoding]::UTF8)
-    try { $xml = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
-    return [ordered]@{
-      entries = $names
-      formatVersion = $xml.meta.formatVersion
-      generator = $xml.meta.generator
-      applicationVersion = $xml.meta.applicationVersion
-    }
-  } finally { $zip.Dispose() }
 }
 
 function Wait-SavedMpo {
@@ -309,6 +327,7 @@ function Stop-ApplicationWindow {
     try { $null = Send-ProbeCommand @('dump', 'exit-blocked') 15 } catch { }
     throw 'The application did not exit after its main window was closed.'
   }
+  Assert-JourneyNormalExit $requested $closing.ExitCode
   $script:steps.Add([ordered]@{
     step = 'application exit by closing the main window'
     observed = "CloseMainWindow=$requested; PID $ProcessId exited with code $($closing.ExitCode)"
@@ -364,6 +383,12 @@ try {
   if ($ready.zoneId -cne 'Asia/Tokyo') { throw "Installed JVM default zone must be Asia/Tokyo; found '$($ready.zoneId)'." }
   Add-Fact 'target JVM' "PID $ProcessId, zone $($ready.zoneId), Windows zone $((Get-TimeZone).Id), $($process.Path)"
 
+  if ($Phase -eq 'second') {
+    # The first process's successful Save As is the baseline, never what we find at restart.
+    $observed = Get-JourneySavedDigest -Path $SavedPath -FirstSavedSha256 $FirstSavedSha256
+    Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
+  }
+
   if ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
@@ -371,7 +396,6 @@ try {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $LegacySourcePath -Purpose 'Open legacy MPO'
     } else {
-      $savedBefore = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved copy'
     }
@@ -408,7 +432,8 @@ try {
       $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Save As to a different path'
       $meta = Wait-SavedMpo $SavedPath
-      Add-Check 'saved copy MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'saved copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'saved copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       Add-Check 'saved copy writer' 'microProject' $meta.generator
       Add-Check 'saved copy applicationVersion equals the installed MSI product version (legacy original is 0.0.23)' $MsiProductVersion $meta.applicationVersion
       if ($meta.applicationVersion -ceq '0.0.23' -or [string]::IsNullOrWhiteSpace($meta.applicationVersion)) {
@@ -426,9 +451,10 @@ try {
       $ccpm = Send-ProbeCommand @('ccpm') 120
       Test-Ccpm $ccpm 'after reopen,' $LegacyExpected.ccpmTasks $LegacyExpected.ccpmBuffer
       $meta = Read-MpoMeta $SavedPath
-      Add-Check 'reopened saved copy MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'reopened saved copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened saved copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       $savedAfter = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
-      Add-Check 'saved copy SHA-256 after reopen' $savedBefore $savedAfter
+      Add-Check 'saved copy SHA-256 after reopen' $FirstSavedSha256 $savedAfter
       Add-ShaRecord 'after reopen'
     }
   } else {
@@ -468,7 +494,8 @@ try {
       $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Save As new project'
       $meta = Wait-SavedMpo $SavedPath
-      Add-Check 'saved new project MPO format version' '1.0' $meta.formatVersion
+      Add-Check 'saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       Add-Check 'saved new project writer' 'microProject' $meta.generator
       Add-Check 'saved new project applicationVersion equals the installed MSI product version' $MsiProductVersion $meta.applicationVersion
       if ([string]::IsNullOrWhiteSpace($meta.applicationVersion)) { throw 'Saved new project has no applicationVersion.' }
@@ -477,7 +504,6 @@ try {
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
     } else {
-      $savedBefore = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
       $snapshot = Send-ProbeCommand (@('await-rows') + $names) 90
@@ -493,8 +519,9 @@ try {
       $ccpm = Send-ProbeCommand @('ccpm') 120
       Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer
       $meta = Read-MpoMeta $SavedPath
-      Add-Check 'reopened saved new project MPO format version' '1.0' $meta.formatVersion
-      Add-Check 'saved new project SHA-256 after reopen' $savedBefore (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+      Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
+      Add-Check 'saved new project SHA-256 after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
     }
   }
 

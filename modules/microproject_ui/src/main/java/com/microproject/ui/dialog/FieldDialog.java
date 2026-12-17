@@ -126,7 +126,9 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			document = project;
 		else if (target instanceof BelongsToDocument belongsToDocument)
 			document = belongsToDocument.getDocument();
-		return document instanceof Project project ? project.getUndoController() : null;
+		// Both owners post information edits to their own data-factory history:
+		// tasks belong to Project; Resource.getDocument() returns its ResourcePool.
+		return document instanceof com.microproject.node.model.NodeModelDataFactory factory ? factory.getUndoController() : null;
 	}
 
 	private void beginEditSession() {
@@ -134,7 +136,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			return;
 		sessionController = findUndoController();
 		if (sessionController != null)
-			editSession = sessionController.beginSession();
+			editSession = sessionController.beginSession(this);
 	}
 
 	/** Ends the edit session: the edits are merged into one undo step, or undone when not accepted. */
@@ -225,7 +227,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 		}
 	}
 
-	public void setCollection(Collection nodeList) {
+	public void setCollection(Collection<?> nodeList) {
 		collection.clear();
 		NodeSelections.extractObjectsOfClassFromNodeList(collection,nodeList,objectClass);
 	}

@@ -30,7 +30,6 @@ import java.io.ObjectOutputStream;
 import java.util.Collection;
 import java.util.Date;
 import java.util.function.Consumer;
-import java.util.Iterator;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -59,10 +58,8 @@ import com.microproject.schedule.IntervalConsumer;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.IntervalRole;
-import com.microproject.view.configuration.HasIndicators;
-import com.microproject.view.configuration.HasTaskIndicators;
+import com.microproject.field.IndicatorSource;
 import com.microproject.node.Node;
-import com.microproject.node.model.NodeModel;
 import com.microproject.node.summaries.DeepChildWalker;
 import com.microproject.options.CalculationOption;
 import com.microproject.options.CalendarOption;
@@ -117,7 +114,7 @@ import com.microproject.util.Environment;
 public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		SchedulingFields, HasAssignments, EarnedValueValues,
 		EarnedValueFields, TimeDistributedFields, UsageDetailFields, BaselineScheduleFields,
-		HasTaskIndicators {
+		IndicatorSource {
 	private static final Logger logger = Logger.getLogger(NormalTask.class.getName());
 	static final long serialVersionUID = 273898992929L;
 
@@ -281,7 +278,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (!hasRealAssignments()) {
 				duration = Duration.millis(getRawDuration());
 			} else if (assignments.size() == 1) {
-				duration = ((Assignment)assignments.getFirst()).getDurationMillis();
+				Assignment row = (Assignment) assignments.getFirst();
+				// Historical flat totals do not define a daily working-time contour.
+				duration = row.hasHistoricalFlatWork() ? Duration.millis(getRawDuration()) : row.getDurationMillis();
 			} else {
 				long end = 0;
 				// get the latest ending assignment
@@ -346,6 +345,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * @param duration
 	 */
 	public void setDuration(long duration) {
+		requireEditableSchedule();
 		Project project = getProject();
 		if (project == null) {
 			applyDuration(duration);
@@ -609,6 +609,32 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		}
 	}
 
+	/** The authenticated historical schedule has no editable allocation behind its totals. */
+	public boolean hasHistoricalFlatSchedule() {
+		if (snapshots == null || getCurrentSnapshot() == null) return false;
+		var rows = getAssignments();
+		return rows != null && rows.size() == 1 && rows.getFirst() instanceof Assignment row && row.hasHistoricalFlatWork();
+	}
+
+	@Override
+	public boolean isAssignable() {
+		return super.isAssignable() && !hasHistoricalFlatSchedule();
+	}
+
+	// Reject low-level edits before modifying any progress overrides, task
+	// dates or links. Field editors and commands check eligibility up front.
+	private void requireEditableSchedule() {
+		if (hasHistoricalFlatSchedule())
+			throw new IllegalStateException(Messages.getString("HistoricalFlat.protectedSchedule"));
+	}
+
+	/** Preserve descriptive edits; changes that can move the recorded work are not representable. */
+	public boolean isReadOnly(com.microproject.field.Field field) {
+		if (!hasHistoricalFlatSchedule()) return false;
+		String id = field == null ? null : field.getId();
+		return id == null || !("Field.name".equals(id) || "Field.notes".equals(id) || id.startsWith("Field.text"));
+	}
+
 	public boolean hasRealAssignments() {
 		return (null == findAssignment(ResourceImpl.getUnassignedInstance()));
 	}
@@ -648,8 +674,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return ass;
 	}
 	public void addAssignment(Assignment assignment) {
+		requireEditableSchedule();
 		importedUnassignedWork = null;
-		//project.beginUndoUpdate();
 		boolean recalculateDuration = !assignment.isDefault()
 				&& assignment.isInitialized() && assignment.isLabor();
 		Assignment defaultAssignment = findAssignment(ResourceImpl
@@ -703,7 +729,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			}
 		}
 		setDirty(true);
-		//project.endUndoUpdate();
 
 	}
 
@@ -712,8 +737,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * @param assignment
 	 */
 	public void removeAssignment(Assignment assignment) {
+		requireEditableSchedule();
 		importedUnassignedWork = null;
-		//project.beginUndoUpdate();
 		boolean recalculateDuration = !assignment.isDefault()
 				&& assignment.isInitialized(); // && assignment.isLabor();
 		// Get details of current assignments before change
@@ -738,7 +763,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			}
 		}
 		setDirty(true);
-		//project.endUndoUpdate();
 
 	}
 
@@ -1103,9 +1127,27 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	private void setResourceText(String text, AssignmentFormat format) throws FieldParseException {
+		if (hasHistoricalFlatSchedule())
+			throw new FieldParseException(Messages.getString("HistoricalFlat.protectedSchedule"));
 		// The setter owns validation even when reached without a Task Sheet preview.
 		format.validateInitialRecordedWork(text);
-		getAssignments().setAssociations(text, format);
+		var edits = getProject() == null || getProject().getUndoController() == null ? null
+			: getProject().getUndoController().getEditSupport();
+		if (edits == null) {
+			getAssignments().setAssociations(text, format);
+			return;
+		}
+		// Replacing several assignments resizes the ones that stay; their own
+		// connect/remove edits do not restore that.  Bracket the change with exact
+		// snapshots so one Undo and one Redo return the whole allocation (#2399).
+		edits.beginUpdate();
+		try {
+			edits.postEdit(AllocationSnapshotEdit.before(this, this));
+			getAssignments().setAssociations(text, format);
+			edits.postFinalEdit(AllocationSnapshotEdit.after(this, this));
+		} finally {
+			edits.endUpdate();
+		}
 	}
 
 	public double getUnits() {
@@ -1151,6 +1193,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setWork(long work) {
+		requireEditableSchedule();
 		importedUnassignedWork = null;
 		work = Duration.millis(work);
 		if (hasLaborAssignment() && work < 60000) {
@@ -1171,8 +1214,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return TaskAssignmentRollup.mostLoadedLaborUnits(getAssignments());
 	}
 	public void adjustRemainingDuration(long newDuration, boolean doChildren) {
-//~~		setRawDuration(newDuration); // keep units
-//hk		long newRemainingDuration = Duration.millis(newDuration) - getActualDuration(); // assignments dont treqt
 		long newRemainingDuration = Duration.millis(newDuration); // - getActualDuration(); // assignments dont treqt
 													// units
 		for (Association association : getAssignments())
@@ -1277,6 +1318,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * @param stop
 	 */
 	public void setStop(long stop) {
+		requireEditableSchedule();
 		if (stop == getStop())
 			return;
 		stop = DateTime.closestDate(stop);
@@ -1295,6 +1337,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * @param resume
 	 */
 	public void setResume(long resume) {
+		requireEditableSchedule();
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
 			assignment.setResume(resume);
@@ -1316,7 +1359,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 																// change finish
 			setActualDuration(duration);
 		}
-//		scheduleWindow.setStop(stop);
 	}
 
 	/***************************************************************************
@@ -1673,6 +1715,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 
 	public void setPercentComplete(double percentComplete) {
+		requireEditableSchedule();
 		if (percentComplete > 1.0) {
 			logger.warning("percent complete more than 100%");
 			percentComplete = 1.0;
@@ -1762,6 +1805,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setPercentWorkComplete(double percentWorkComplete) {
+		requireEditableSchedule();
 		if (percentWorkComplete < 0)
 			percentWorkComplete = 0;
 		if (percentWorkComplete > 1)
@@ -2405,6 +2449,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 
 	public void setEnd(long end) {
+		requireEditableSchedule();
  		long start = getStart();
  		if (start == 0) { // if the end date is entered on a new line creating the task need to set the start correctly
  			start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(),true);
@@ -2430,6 +2475,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 
 	public void setActualStart(long actualStart) {
+		requireEditableSchedule();
 		actualStart = getEffectiveWorkCalendar().adjustInsideCalendar(actualStart, false);
 		if (actualStart == getActualStart())
 			return;
@@ -2566,6 +2612,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public void setActualWork(long actualWork, FieldContext context) {
+		requireEditableSchedule();
 		double durationPercentComplete = getPercentComplete();
 
 		if (FieldContext.hasInterval(context)) {
@@ -2667,7 +2714,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return false;
 	}
 
-	public HasIndicators getIndicators() {
+	@Override
+	public IndicatorSource getIndicators() {
 		return this;
 	}
 
@@ -2774,6 +2822,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskSnapshotBackup snapshotBackup=TaskSnapshotBackup.backup(snapshot,/*snapshotId!=null*/true);
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
+		backup.estimated = estimated;
+		backup.durationDisplayUnit = durationDisplayUnit;
+		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
 		initializeSplitProvenance();
 		backup.manualTaskSplitIntervals = new ArrayList<>(manualTaskSplitIntervals);
@@ -2810,6 +2861,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			estimated = b.estimated;
+			durationDisplayUnit = b.durationDisplayUnit;
+			snapshot.setDurationDisplayUnit(b.snapshotDurationDisplayUnit);
 			importedPercentComplete = b.importedPercentComplete;
 			importedPercentWorkComplete = b.importedPercentWorkComplete;
 			percentWorkCompleteOverride = b.percentWorkCompleteOverride;

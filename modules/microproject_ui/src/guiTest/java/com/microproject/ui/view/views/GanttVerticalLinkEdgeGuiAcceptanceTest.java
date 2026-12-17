@@ -190,6 +190,9 @@ class GanttVerticalLinkEdgeGuiAcceptanceTest {
 				int x = end.x + (jitter && step < 10 ? step % 2 : 0);
 				int y = start.y + (end.y - start.y) * step / 10;
 				robot.mouseMove(x, y);
+				// Windows coalesces queued mouse moves while the chart repaints the link preview.
+				// Let each step be delivered before the next, as a slow hand drag would be.
+				robot.waitForIdle();
 			}
 			await(() -> MouseInfo.getPointerInfo().getLocation().equals(end), "Robot missed destination row");
 		} finally {
@@ -313,7 +316,7 @@ class GanttVerticalLinkEdgeGuiAcceptanceTest {
 					node.getNode().getImpl() == task) {
 				int row = gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
 				int barY = (int) Math.ceil(((GanttUI) gantt.getUI()).getBarY(row)
-					+ node.getGanttShapeOffset()) + 1;
+					+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset()) + 1;
 				var hit = gantt.getUI().getNodeAt(x, barY);
 				if (hit == null || hit.getObject() != node ||
 						hit.getZoneId() == GanttUI.PROGRESS_BAR_ZONE_ID) continue;

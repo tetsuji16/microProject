@@ -30,15 +30,23 @@ fun retiredMainPackage(sourceFile: File): String? {
     return declaration.takeIf { name -> retired.any { name == it || name.startsWith("$it.") } }
 }
 
-fun corePresentationReferences(sourceFile: File, sourceRoot: File): Set<String> {
+fun presentationReferences(sourceFile: File, sourceRoot: File, presentationType: Regex): Set<String> {
     val relativePath = sourceFile.relativeTo(sourceRoot).invariantSeparatorsPath
-    val presentationType = Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt|com\\.microproject\\.(?:view\\.configuration|print|dialog))(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
     return sourceFile.readLines().flatMap { line ->
         presentationType.findAll(line.substringBefore("//")).map { match ->
             "$relativePath\t${match.value}"
         }.toList()
     }.toSet()
 }
+
+fun corePresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
+    presentationReferences(sourceFile, sourceRoot,
+        Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt|com\\.microproject\\.(?:view\\.configuration|print|dialog))(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
+
+/** Swing and AWT references in an adapter module (exchange, reports); UI packages are rejected by the module graph. */
+fun adapterPresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
+    presentationReferences(sourceFile, sourceRoot,
+        Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt)(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
 
 data class CorePresentationDebt(
     val references: Set<String>,
@@ -68,16 +76,21 @@ fun corePresentationDebt(debtFile: File): CorePresentationDebt {
     return CorePresentationDebt(references, undocumented)
 }
 
-fun corePresentationBoundaryViolations(actual: Set<String>, allowed: Set<String>): List<String> {
+fun corePresentationBoundaryViolations(
+    actual: Set<String>,
+    allowed: Set<String>,
+    scope: String = "core",
+    ledger: String = "docs/architecture/core-presentation-debt.txt",
+): List<String> {
     val newReferences = actual - allowed
     val removedReferences = allowed - actual
     return buildList {
         if (newReferences.isNotEmpty()) {
-            add("New core presentation references:")
+            add("New $scope presentation references:")
             addAll(newReferences.sorted().map { "  + $it" })
         }
         if (removedReferences.isNotEmpty()) {
-            add("Remove migrated references from docs/architecture/core-presentation-debt.txt:")
+            add("Remove migrated references from $ledger:")
             addAll(removedReferences.sorted().map { "  - $it" })
         }
     }
@@ -259,7 +272,7 @@ fun legacyNameReference(path: String, line: String, properties: Boolean): String
 
 plugins {
     base
-    id("com.github.spotbugs") version "6.4.8" apply false
+    id("com.github.spotbugs") version "6.5.15" apply false
 }
 
 group = "com.microproject"
@@ -537,6 +550,28 @@ tasks.register("verifyArchitectureBoundaries") {
                 presentationViolations.joinToString("\n")
         }
 
+        // exchange and reports are adapters: Swing/AWT stays frozen at the references
+        // recorded in their ledgers (#1875).
+        listOf(
+            Triple("exchange", "modules/microproject_exchange/src/main/java", "docs/architecture/exchange-presentation-debt.txt"),
+            Triple("reports", "modules/microproject_reports/src/main/java", "docs/architecture/reports-presentation-debt.txt"),
+        ).forEach { (scope, sourcePath, ledgerPath) ->
+            val sourceRoot = layout.projectDirectory.dir(sourcePath).asFile
+            val ledger = corePresentationDebt(layout.projectDirectory.file(ledgerPath).asFile)
+            require(ledger.undocumented.isEmpty()) {
+                "Every $scope presentation debt entry needs a preceding '# reason:' line:\n" +
+                    ledger.undocumented.sorted().joinToString("\n") { "  $it" }
+            }
+            val actual = fileTree(sourceRoot) { include("**/*.java") }
+                .flatMap { sourceFile -> adapterPresentationReferences(sourceFile, sourceRoot) }
+                .toSet()
+            val violations = corePresentationBoundaryViolations(actual, ledger.references, scope, ledgerPath)
+            require(violations.isEmpty()) {
+                "The $scope module must not gain Swing/AWT references; move the code to the UI or record a reviewed reason in $ledgerPath:\n" +
+                    violations.joinToString("\n")
+            }
+        }
+
         // A legacy class-name key is persisted in old POD options.  Keep this
         // compatibility adapter narrow and explicit; all other legacy FQNs are
         // still rejected, including new reflection/package leaks.
@@ -723,6 +758,27 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             val presentationViolations = corePresentationBoundaryViolations(presentationReferences, emptySet())
             require(presentationViolations.any { it.contains("javax.swing.JButton") }) {
                 "Architecture fixture must reject a new Swing dependency in core."
+            }
+
+            listOf("exchange", "reports").forEach { scope ->
+                val adapterFixture = fixtureRoot.resolve("NewAdapterSwingDependency.java")
+                adapterFixture.writeText(
+                    "package com.microproject.$scope;\n" +
+                        "class NewAdapterSwingDependency { Runnable r = () -> javax.swing.SwingUtilities.invokeLater(() -> {}); java.awt.Color c; }\n"
+                )
+                val adapterViolations = corePresentationBoundaryViolations(
+                    adapterPresentationReferences(adapterFixture, fixtureRoot), emptySet(), scope,
+                    "docs/architecture/$scope-presentation-debt.txt")
+                require(adapterViolations.firstOrNull() == "New $scope presentation references:" &&
+                    adapterViolations.any { it.contains("javax.swing.SwingUtilities.invokeLater") } &&
+                    adapterViolations.any { it.contains("java.awt.Color") }) {
+                    "Architecture fixture must reject a new Swing/AWT dependency in $scope."
+                }
+                val uiFixture = fixtureRoot.resolve("UiPackageOnly.java")
+                uiFixture.writeText("package com.microproject.$scope;\nclass UiPackageOnly { String printName = \"com.microproject.print\"; }\n")
+                require(adapterPresentationReferences(uiFixture, fixtureRoot).isEmpty()) {
+                    "The adapter Swing/AWT gate must only match javax.swing and java.awt."
+                }
             }
 
             val debtFixture = fixtureRoot.resolve("core-presentation-debt.txt")
