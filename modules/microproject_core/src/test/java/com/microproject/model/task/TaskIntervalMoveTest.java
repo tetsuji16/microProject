@@ -141,18 +141,6 @@ class TaskIntervalMoveTest {
 	}
 
 	@Test
-	void changingOnlyTheFinishMovesTheAssignmentsInsteadOfTheTask() {
-		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
-
-		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false, false,
-			() -> start, calendar);
-
-		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
-		assertEquals(start, plan.start());
-		assertEquals(requestedFinish, plan.end());
-	}
-
-	@Test
 	void anAssignmentDrivenBarRequestedAtItsCurrentSpanNeedsNoUpdate() {
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, finish, bar, start, finish, false, false,
 			() -> start, calendar);
@@ -265,6 +253,8 @@ class TaskIntervalMoveTest {
 			finish, false, false, () -> start, calendar);
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
+		assertEquals(start, plan.start(), "finish resize must not apply the conflicting requested start");
+		assertEquals(requestedFinish, plan.end(), "finish resize must move the end to the requested date");
 	}
 
 	@Test
