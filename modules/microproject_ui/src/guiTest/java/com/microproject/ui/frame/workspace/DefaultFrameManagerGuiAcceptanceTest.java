@@ -181,9 +181,10 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		Rectangle primaryBounds = window.getBounds();
-		boolean[] windowClosingReached = new boolean[1];
+		java.util.concurrent.atomic.AtomicBoolean windowClosingReached = new java.util.concurrent.atomic.AtomicBoolean();
+		boolean windows = System.getProperty("os.name", "").startsWith("Windows");
 		SwingUtilities.invokeAndWait(() -> window.addWindowListener(new WindowAdapter() {
-			@Override public void windowClosing(WindowEvent event) { windowClosingReached[0] = true; }
+			@Override public void windowClosing(WindowEvent event) { windowClosingReached.set(true); }
 		}));
 		SwingUtilities.invokeAndWait(() -> {
 			window.toFront();
@@ -191,8 +192,21 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		});
 		GuiAcceptanceSupport.await(window::isActive,
 			"original primary window did not become active before its physical close route");
-		WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
 		try {
+			if (windows) {
+				// Exercise the system close independently of title-button hit testing.
+				robot.keyPress(KeyEvent.VK_ALT);
+				try {
+					robot.keyPress(KeyEvent.VK_F4);
+					robot.keyRelease(KeyEvent.VK_F4);
+				} finally {
+					robot.keyRelease(KeyEvent.VK_ALT);
+				}
+			} else {
+				WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
+			}
+			GuiAcceptanceSupport.await(windowClosingReached::get,
+				"the original primary did not receive WINDOW_CLOSING from the physical close route");
 			GuiAcceptanceSupport.await(() -> desktopWindowManager.getIndependentWindowCount() == 1
 					&& !desktopWindowManager.getAllFrames().contains(frames[0])
 					&& desktopWindowManager.getIndependentWindow(frames[2]) != null
@@ -231,7 +245,8 @@ class DefaultFrameManagerGuiAcceptanceTest {
 					+ "; primaryBounds=" + primaryBounds
 					+ "; screen=" + window.getGraphicsConfiguration().getBounds()
 					+ "; defaultTransform=" + window.getGraphicsConfiguration().getDefaultTransform()
-					+ "; physical windowClosing reached JFrame=" + windowClosingReached[0]
+					+ "; close route=" + (windows ? "Windows Alt+F4" : "native Close button")
+					+ "; physical windowClosing reached JFrame=" + windowClosingReached.get()
 					+ "; promotion predicates={independentWindowCount==1:" + (desktopWindowManager.getIndependentWindowCount() == 1)
 					+ ", originalRemoved:" + !desktopWindowManager.getAllFrames().contains(frames[0])
 					+ ", secondaryMapping:" + (secondary != null)
