@@ -98,7 +98,18 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 					assertNotNull(button, binding.commandId() + " must be visible in the ribbon");
 					assertEquals(binding.iconKey(), fixture.onEdt(
 						() -> button.getClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY)));
-					assertIntegratedInk(fixture.onEdt(button::getIcon), binding.commandId(), dark, surface);
+					Icon actual = fixture.onEdt(button::getIcon);
+					assertNotNull(actual, binding.commandId() + " must have a ribbon icon");
+					Icon resolved = IconManager.getRibbonIcon(binding.iconKey(),
+						Math.round(actual.getIconWidth() / com.formdev.flatlaf.util.UIScale.getUserScaleFactor()),
+						Math.round(actual.getIconHeight() / com.formdev.flatlaf.util.UIScale.getUserScaleFactor()));
+					System.out.printf("Ribbon %s dark=%s enabled=%s selected=%s icon=%s %dx%d ink=#%06x expectedSizeInk=%s surface=#%06x%n",
+						binding.commandId(), dark, fixture.onEdt(button::isEnabled), fixture.onEdt(button::isSelected),
+						actual.getClass().getSimpleName(), actual.getIconWidth(), actual.getIconHeight(),
+						dominantInk(actual).getRGB() & 0xffffff,
+						resolved == null ? "unresolved" : String.format("#%06x", dominantInk(resolved).getRGB() & 0xffffff),
+						surface.getRGB() & 0xffffff);
+					assertIntegratedInk(actual, binding.commandId(), dark, surface);
 				}
 				for (String key : INTEGRATED_INK_KEYS) {
 					for (int size : new int[] {16, 20, 32}) {
@@ -118,7 +129,8 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		assertNotNull(icon, label + " must resolve");
 		Color ink = dominantInk(icon);
 		assertTrue(matchesInk(new Color(ANALYSIS_TEAL_INK), ink, 4) != dark,
-			label + " must retain the family ink only on the light ribbon");
+			String.format("%s must retain family ink #%06x only on the light ribbon (actual=#%06x, dark=%s, %dx%d)",
+				label, ANALYSIS_TEAL_INK, ink.getRGB() & 0xffffff, dark, icon.getIconWidth(), icon.getIconHeight()));
 		double ratio = contrast(ink, surface);
 		assertTrue(ratio >= MINIMUM_CONTRAST,
 			label + " contrast " + ratio + " must be at least " + MINIMUM_CONTRAST + " (dark=" + dark + ")");
