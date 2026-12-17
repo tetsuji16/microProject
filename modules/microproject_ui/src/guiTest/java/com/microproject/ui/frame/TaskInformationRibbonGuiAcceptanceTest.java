@@ -5649,13 +5649,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private record TaskModeContext(Robot robot, SpreadSheet sheet, Rectangle cell, NormalTask task) {}
 
+	@Test
+	void automaticTaskModeShortcutRoundTripsThroughUndoAndMpo() throws Exception {
+		runTaskModePhysicalRoute("automatic shortcut", false, context -> {
+			GuiPhysicalRouteAdapter.assertRootPaneBinding(window.getRootPane(),
+				javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+				"TaskModeAutomatic");
+			press(context.robot(), KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_A);
+			return null;
+		});
+	}
+
 	private void runTaskModePhysicalRoute(String routeName, TaskModeRoute route) throws Exception {
+		runTaskModePhysicalRoute(routeName, true, route);
+	}
+
+	private void runTaskModePhysicalRoute(String routeName, boolean manual, TaskModeRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task Mode Robot coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
+		task.setManuallyScheduled(!manual);
 		Project project = task.getOwningProject();
 		showProject(project);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
@@ -5670,15 +5686,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		click(robot, cell);
 		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == rowForTask(sheet, task),
 				"Task Mode selection was not established");
-		GuiCommandAcceptanceFixture.verifyMutation("TaskModeManual", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
-			() -> manager.getCurrentFrame().getLastTaskCommandResult(), task::isManuallyScheduled,
+		GuiCommandAcceptanceFixture.verifyMutation(manual ? "TaskModeManual" : "TaskModeAutomatic", () -> route.run(new TaskModeContext(robot, sheet, cell, task)),
+			() -> manager.getCurrentFrame().getLastTaskCommandResult(), () -> task.isManuallyScheduled() == manual,
 			() -> rowForTask(sheet, task) >= 0, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z); return null; },
-			() -> !task.isManuallyScheduled(), () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
-			task::isManuallyScheduled, () -> {
+			() -> task.isManuallyScheduled() != manual, () -> { press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y); return null; },
+			() -> task.isManuallyScheduled() == manual, () -> {
 				ByteArrayOutputStream saved = new ByteArrayOutputStream();
 				if (!new MpoFileImporter().saveProject(project, saved)) return false;
 				Project reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
-				return taskNamed(reloaded, task.getName()).isManuallyScheduled();
+				return taskNamed(reloaded, task.getName()).isManuallyScheduled() == manual;
 			});
 	}
 
@@ -9349,14 +9365,18 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int sourceRow = rowForTask(sheet, source);
 		clickUntilSelected(robot, window, sheet, sourceRow, nameColumn(sheet));
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> sheet.isColumnFullySelected(nameColumn(sheet)),
+			"Ctrl+Space must select the active field's column");
+		// Restore the source active field before selecting its row.
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
+		press(robot, KeyEvent.VK_SHIFT, KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(() -> sheet.isRowHeaderSelectionActive() && sheet.isRowFullySelected(sourceRow),
-			"Ctrl+Space did not dispatch through the root pane to select the active task row");
-		// The source cell was clicked moments ago; a second click inside the double-click interval
-		// would open Task Information instead of restoring ordinary row selection.
+			"Shift+Space must select the active task row through the root pane");
 		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 		click(robot, cellOnScreen(sheet, sourceRow, nameColumn(sheet)));
 		GuiAcceptanceSupport.await(() -> !sheet.isRowHeaderSelectionActive() && sheetHasOnlySelectedTask(sheet, source),
-			"a physical task-name click did not restore ordinary row selection after Ctrl+Space");
+			"a physical task-name click did not restore ordinary row selection after Shift+Space");
 		AbstractButton painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(painter.isEnabled(), "Format Painter must be enabled for one editable task source");
 		dismissTaskRibbonOverflow(robot, painter, () -> sheetHasOnlySelectedTask(sheet, source),
