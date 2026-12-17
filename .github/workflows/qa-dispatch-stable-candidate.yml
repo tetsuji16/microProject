@@ -30,7 +30,7 @@ jobs:
           test "$master" = "$EXPECTED_MASTER"
           test "$stable" = "$EXPECTED_PREVIOUS_STABLE"
           check_green() {
-            gh api "repos/$repo/actions/runs/$1" | jq -e --arg sha "$EXPECTED_MASTER" '(.head_sha == $sha) and (.status == "completed") and (.conclusion == "success")' >/dev/null
+            gh api "repos/$repo/actions/runs/$1" | jq -e --arg sha "${2:-$EXPECTED_MASTER}" '(.head_sha == $sha) and (.status == "completed") and (.conclusion == "success")' >/dev/null
           }
           check_scope() {
             test "$(gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length)" = 0
@@ -42,7 +42,7 @@ jobs:
           }
           check_green 49997771668
           check_green 49997771724
-          check_green 49997844077
+          check_green 49997844077 74c0a27230541d01ccd704d26d55a9c1cf499a6e
           check_scope
           test "$(gh api -X GET "repos/$repo/actions/workflows/release-and-pages.yml/runs" -f head_sha="$EXPECTED_MASTER" -f branch="$ref" --jq .total_count)" = 0
           gh api --method PATCH "repos/$repo/git/refs/heads/$ref" -f sha="$EXPECTED_MASTER" -F force=false --jq .object.sha | grep -Fx "$EXPECTED_MASTER"
