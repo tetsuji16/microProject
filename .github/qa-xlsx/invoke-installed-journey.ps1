@@ -279,8 +279,10 @@ function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
     throw 'Overwrite target was not the private seeded workbook.'
   }
   $until = [DateTime]::UtcNow.AddSeconds(12)
+  $lastPrompt = 'no owned foreground confirmation'
   do {
-    $owned = @([LegacyMpoNativeDialog]::Dialogs($ProcessId) | Where-Object {
+    $dialogs = @([LegacyMpoNativeDialog]::Dialogs($ProcessId))
+    $owned = @($dialogs | Where-Object {
       $_.Visible -and $_.Enabled -and $_.Owner -eq $PickerHandle -and $_.OwnerPid -eq $ProcessId -and
       $_.Title -eq 'Confirm Save As' -and $_.Handle -eq [LegacyMpoNativeDialog]::GetForegroundWindow() })
     if ($owned.Count -eq 1) {
@@ -290,10 +292,25 @@ function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
       $labels = @($controls | ForEach-Object { $_.Text }) -join '|'
       $needle = [IO.Path]::GetFileNameWithoutExtension($Target)
       if (-not $labels.Contains($needle) -or $labels -notmatch 'replace') {
-        throw 'Overwrite prompt did not identify the expected temporary workbook.'
+        # DirectUI can paint task-dialog labels without a Static HWND. Read
+        # only this verified prompt's accessible names; never invoke via UIA.
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
+        $prompt = [Windows.Automation.AutomationElement]::FromHandle($owned[0].Handle)
+        if ($null -ne $prompt -and $prompt.Current.ProcessId -eq $ProcessId) {
+          $desc = $prompt.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+          $labels += '|' + (@($desc | Where-Object { $_.Current.ProcessId -eq $ProcessId -and -not $_.Current.IsOffscreen } |
+            ForEach-Object { $_.Current.Name }) -join '|')
+        }
+      }
+      $lastPrompt = $labels
+      if (-not $labels.Contains($needle) -or $labels -notmatch 'replace') {
+        Start-Sleep -Milliseconds 120
+        continue
       }
       $yes = @($controls | Where-Object { $_.ClassName -eq 'Button' -and $_.Id -eq 6 -and
         $_.Text.Replace('&','') -eq 'Yes' -and [LegacyMpoNativeDialog]::WindowPid($_.Handle) -eq $ProcessId })
+      if ($yes.Count -eq 0) { Start-Sleep -Milliseconds 120; continue }
       if ($yes.Count -ne 1 -or $owned[0].Handle -ne [LegacyMpoNativeDialog]::GetForegroundWindow()) { throw 'Unverified overwrite control' }
       [LegacyMpoNativeDialog]::Click($yes[0].Handle)
       Add-Fact 'Confirmed overwrite of private seeded workbook' $Target
@@ -301,7 +318,8 @@ function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
     }
     Start-Sleep -Milliseconds 120
   } while ([DateTime]::UtcNow -lt $until)
-  throw 'Expected the controlled native overwrite prompt.'
+  $titles = @($dialogs | Where-Object { $_.Visible } | ForEach-Object { "$($_.Title) owner=$($_.Owner) hwnd=$($_.Handle)" }) -join '; '
+  throw "Expected controlled native overwrite prompt: $lastPrompt; owned dialogs: $titles"
 }
 
 function Invoke-NativeFilePicker {
@@ -333,7 +351,7 @@ function Invoke-NativeFilePicker {
       if (([DateTime]::UtcNow - $stableSince).TotalMilliseconds -ge 900) { break }
     } else {
       $stableSince = $null
-      if ($fg -eq $picker.Owner -and [LegacyMpoNativeDialog]::WindowPid($fg) -eq $ProcessId -and
+      if (($fg -eq $picker.Owner -or $fg -eq [IntPtr]::new($WindowHandle)) -and [LegacyMpoNativeDialog]::WindowPid($fg) -eq $ProcessId -and
           [LegacyMpoNativeDialog]::WindowPid($picker.Handle) -eq $ProcessId) {
         [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
       }
@@ -382,7 +400,7 @@ function Invoke-NativeFilePicker {
   if ($Purpose -eq 'Replace seeded XLSX') { Confirm-PrivateOverwrite $picker.Handle $Path }
   $pickerDeadline = [DateTime]::UtcNow.AddSeconds(15)
   while ([DateTime]::UtcNow -lt $pickerDeadline) {
-    $stillOpen = @([LegacyMpoNativeDialog]::Dialogs($ProcessId) | Where-Object { $_.Handle -eq $picker.Handle -and $_.Visible -and $_.Enabled })
+    $stillOpen = @([LegacyMpoNativeDialog]::Dialogs($ProcessId) | Where-Object { $_.Handle -eq $picker.Handle -and $_.Visible })
     if ($stillOpen.Count -eq 0) { break }
     Start-Sleep -Milliseconds 100
   }
