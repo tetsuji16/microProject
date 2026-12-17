@@ -1,5 +1,5 @@
 diff --git a/.github/scripts/invoke-installed-journey.ps1 b/.github/scripts/invoke-installed-journey.ps1
-index 210bd21..edf59a4 100644
+index 210bd21..c0bb010 100644
 --- a/.github/scripts/invoke-installed-journey.ps1
 +++ b/.github/scripts/invoke-installed-journey.ps1
 @@ -1,5 +1,5 @@
@@ -106,7 +106,7 @@ index 210bd21..edf59a4 100644
  function Stop-ApplicationWindow {
    $closing = Get-Process -Id $ProcessId -ErrorAction Stop
    $null = $closing.Handle
-@@ -389,7 +463,100 @@ try {
+@@ -389,7 +463,134 @@ try {
      Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
    }
  
@@ -203,34 +203,99 @@ index 210bd21..edf59a4 100644
 +      Add-Fact 'standard MSPDI raw XML SHA-256' (Get-FileHash -LiteralPath $xmlPath -Algorithm SHA256).Hash
 +      Add-BackwardHash 'after fresh-process recalc and standard MSPDI export'
 +      Add-Check 'existing saved MPO unchanged after standard export' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
++      # Confirm the direction on the same reopened document via the real checkbox and OK.
++      $toggle = Send-ProbeCommand @('backward-toggle-direction') 90
++      Add-Check 'direction toggle bound document' ([IO.Path]::GetFullPath($openPath)) ([IO.Path]::GetFullPath($toggle.boundPath))
++      Add-Check 'direction checkbox after physical click' 'forward' $toggle.afterClick
++      Add-Check 'direction edit accepted with actual OK result' '0' $toggle.dialogResult
++      Add-Check 'mapped direction after physical OK' 'forward' $toggle.afterOk
++      $forward = Send-ProbeCommand @('backward-info') 90
++      $forwardSheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
++      Add-Check 'Project Information visible direction after opening again' 'forward' $forward.forwardSelected
++      Add-Check 'Project Information model direction after opening again' 'forward' $forward.modelDirection
++      Add-Check 'Project Information forward start' '2030-06-17T08:00:00' $forward.startEditorValue
++      $names = @('Backward QA T1', 'Backward QA T2', 'Backward QA T3')
++      $constraintDays = @('2030-06-17', '2030-06-24', '2030-07-01')
++      for ($i = 0; $i -lt $names.Count; $i++) {
++        $name = $names[$i]
++        $task = @($forward.schedule | Where-Object { $_.name -ceq $name })
++        Add-Check "forward: unique $name" '1' $task.Count
++        Add-Check "forward: $name keeps SNLT" 'SNLT' $task[0].constraintKind
++        Add-Check "forward: $name keeps constraint date" "$($constraintDays[$i])T08:00:00" $task[0].constraintDate
++        Add-Check "forward: $name recalculated start" '2030-06-17T08:00:00' $task[0].start
++        Add-Check "forward: $name recalculated finish" '2030-06-17T10:00:00' $task[0].finish
++        $row = Get-TaskRow $forwardSheet $name
++        Add-Check "forward: $name visible start" '2030-06-17' $row.startDate
++        Add-Check "forward: $name visible finish" '2030-06-17' $row.finishDate
++      }
++      # Clear the dirty state in a separate disposable copy, never in either backward file.
++      $forwardCopy = Join-Path (Split-Path -Path $SavedPath -Parent) 'direction-forward-disposable.mpo'
++      if (Test-Path -LiteralPath $forwardCopy) { throw 'The disposable direction test Save As target is not fresh.' }
++      $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
++      Invoke-NativeFilePicker -Path $forwardCopy -Purpose 'Save As disposable forward plan'
++      $forwardMeta = Wait-SavedMpo $forwardCopy
++      Add-Check 'disposable forward copy is readable MPO' $ExpectedSavedMpoFormatVersion $forwardMeta.formatVersion
++      Add-BackwardHash 'after direction test and separate Save As'
++      Add-Check 'saved backward MPO unchanged after direction test' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
 +    }
 +  } elseif ($Case -eq 'legacy') {
      if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
      Add-ShaRecord 'before open'
      if ($Phase -eq 'first') {
 diff --git a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
-index 8ea2e5e..8c2bb02 100644
+index 8ea2e5e..a1a351d 100644
 --- a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
 +++ b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
-@@ -121,6 +121,11 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -121,6 +121,12 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  			case "link" -> link(args.get(0), args.get(1), result);
  			case "backstage" -> backstage(args.get(0), args.get(1), result);
  			case "ccpm" -> ccpm(result);
 +			case "backward-info" -> backwardInfo(null, false, result);
 +			case "backward-standard-mspdi" -> backwardInfo(null, true, result);
 +			case "backward-edit-finish" -> backwardInfo(args.get(0), false, result);
++			case "backward-toggle-direction" -> toggleBackwardDirection(result);
 +			case "backward-history" -> backwardHistory(args.get(0), result);
 +			case "backward-recalculate" -> projectRibbonCommand("RibbonRecalculate", result);
  			case "dependencies" -> dependencies(result);
  			case "create-project" -> createProject(args.get(0), args.get(1), result);
  			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
-@@ -445,22 +450,148 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -445,22 +451,180 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		result.put("command", commandId);
  	}
  
 -	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
 -	private void ccpm(Map<String, Object> result) throws Exception {
 +	/** Physically opens Project Information and reads its visible controls and bound document. */
++	private void toggleBackwardDirection(Map<String, Object> result) throws Exception {
++		backstage("info", "RibbonBackstageProjectInformation", result);
++		Window dialog = awaitValue("Project Information for direction change", 20, () -> {
++			for (Window window : Window.getWindows())
++				if (window.isShowing() && window.getClass().getName().endsWith(".ProjectInformationDialog")) return window;
++			return null;
++		});
++		javax.swing.JCheckBox forward = (javax.swing.JCheckBox) onEdt(() -> {
++			List<?> maps = (List<?>) declaredField(dialog, "maps");
++			return call(maps.get(0), "existingComponent", "Field.forward");
++		});
++		Object project = onEdt(() -> call(dialog, "getObject"));
++		if (forward == null || !onEdt(() -> forward.isShowing() && forward.isEnabled()))
++			throw new IllegalStateException("Project Information direction switch is not available");
++		if (onEdt(forward::isSelected) || onEdt(() -> Boolean.TRUE.equals(call(project, "isForward"))))
++			throw new IllegalStateException("Expected backward mode before the physical direction toggle");
++		result.put("boundPath", onEdt(() -> String.valueOf(call(project, "getFileName"))));
++		activate(dialog);
++		click(forward);
++		awaitValue("actual direction checkbox clicked", 10, () -> forward.isSelected() ? Boolean.TRUE : null);
++		result.put("afterClick", onEdt(forward::isSelected) ? "forward" : "backward");
++		AbstractButton ok = (AbstractButton) onEdt(() -> declaredField(dialog, "ok"));
++		if (ok == null || !onEdt(() -> ok.isShowing() && ok.isEnabled()))
++			throw new IllegalStateException("Project Information OK is not available");
++		click(ok);
++		awaitValue("Project Information closed via OK", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
++		result.put("dialogResult", onEdt(() -> call(dialog, "getDialogResult")));
++		result.put("afterOk", onEdt(() -> Boolean.TRUE.equals(call(project, "isForward"))) ? "forward" : "backward");
++	}
++
 +	private void backwardInfo(String editFinish, boolean exportStandardMspdi, Map<String, Object> result) throws Exception {
 +		backstage("info", "RibbonBackstageProjectInformation", result);
 +		Window dialog = awaitValue("Project Information", 20, () -> {
@@ -291,7 +356,9 @@ index 8ea2e5e..8c2bb02 100644
 +				String name = String.valueOf(call(task, "getName"));
 +				if (!name.matches("Backward QA T[123]")) continue;
 +				tasks.add(Map.of("name", name, "start", wireDate(((Number) call(task, "getStart")).longValue()),
-+					"finish", wireDate(((Number) call(task, "getEnd")).longValue())));
++					"finish", wireDate(((Number) call(task, "getEnd")).longValue()),
++					"constraintKind", ((Enum<?>) call(task, "getConstraintTypeKind")).name(),
++					"constraintDate", wireDate(((Number) call(task, "getConstraintDate")).longValue())));
 +			}
 +			result.put("schedule", tasks);
 +			result.put("calculationState", call(call(project, "getSchedulingAlgorithm"), "getCalculationStateCount"));
@@ -379,7 +446,7 @@ index 8ea2e5e..8c2bb02 100644
  			}
  			return null;
  		});
-@@ -468,11 +599,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -468,11 +632,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		if (route[0] != null) {
  			result.put("route", "ribbon group popup click, then command click");
  			click((Component) route[0]);
@@ -398,7 +465,7 @@ index 8ea2e5e..8c2bb02 100644
  		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
  			for (Window window : Window.getWindows())
  				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
-@@ -681,11 +818,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -681,11 +851,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  	}
  
  	private static Object declaredField(Object target, String name) {
