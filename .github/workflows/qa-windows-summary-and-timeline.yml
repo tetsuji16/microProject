@@ -1,4 +1,4 @@
-name: QA Windows clipboard calendar ownership
+name: QA Windows Redo fixture and CCPM journey
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-clipboard-calendar-current
+  group: qa-windows-medium-focused-journeys
   cancel-in-progress: false
 jobs:
   focused:
@@ -15,13 +15,25 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
-          - name: clipboard-calendar-current
-            revision: '481b91f370d3881ace7abcc1ce71191154599fb4'
-            filter: 'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest.robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation'
+          - name: redo-control
+            revision: 'aafcc35b40bf7ac2b21aeb430224b57cbb135777'
+            suite: redo
+            locale: en
+          - name: redo-fixture
+            revision: '61406e7fb8ec8b4178794d2ab178fee5387980cb'
+            suite: redo
+            locale: en
+          - name: ccpm-journey-ja
+            revision: '808141624051d1e7e6851505e5bca20617825f51'
+            suite: gui
             locale: ja
-            scale: '1.0'
+          - name: ccpm-journey-en
+            revision: '808141624051d1e7e6851505e5bca20617825f51'
+            suite: gui
+            locale: en
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -34,23 +46,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           cache-read-only: true
-      - name: Exact Windows physical focused check
+      - name: Verify checkout
         shell: pwsh
         env:
           EXPECTED_HEAD: ${{ matrix.revision }}
-          TEST_FILTER: ${{ matrix.filter }}
-          TEST_LOCALE: ${{ matrix.locale }}
-          TEST_SCALE: ${{ matrix.scale }}
         run: |
-          $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale $env:TEST_LOCALE -Scale $env:TEST_SCALE
-          if ($LASTEXITCODE -ne 0) { throw "Focused physical test failed: $LASTEXITCODE" }
+      - name: Run live ownership Redo fixture
+        if: matrix.suite == 'redo'
+        shell: pwsh
+        run: |
+          .\gradlew.bat --no-daemon :microproject_ui:test --tests '*AutoRecoveryQueueAdmissionTest.crossDocumentAddHistoryRequiresTheSameLiveOwners'
+          if ($LASTEXITCODE -ne 0) { throw "Focused Redo fixture failed: $LASTEXITCODE" }
+      - name: Run exact CCPM GUI journey
+        if: matrix.suite == 'gui'
+        shell: pwsh
+        env:
+          TEST_LOCALE: ${{ matrix.locale }}
+          TZ: ${{ matrix.locale == 'ja' && 'Asia/Tokyo' || 'UTC' }}
+          JAVA_TOOL_OPTIONS: -Duser.timezone=${{ matrix.locale == 'ja' && 'Asia/Tokyo' || 'UTC' }}
+        run: |
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.dialog.ResourceLevelingDialogGuiAcceptanceTest.physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments' -Locale $env:TEST_LOCALE -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw "Physical CCPM journey failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: windows-${{ matrix.name }}
           path: |
+            modules/microproject_ui/build/test-results/test/
             modules/microproject_ui/build/test-results/guiTest/
             modules/microproject_ui/build/reports/guiTest-artifacts/
           retention-days: 7
