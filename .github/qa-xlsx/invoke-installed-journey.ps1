@@ -310,6 +310,17 @@ function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
       }
       $yes = @($controls | Where-Object { $_.ClassName -eq 'Button' -and $_.Id -eq 6 -and
         $_.Text.Replace('&','') -eq 'Yes' -and [LegacyMpoNativeDialog]::WindowPid($_.Handle) -eq $ProcessId })
+      # Hosted Windows DirectUI uses two id-zero CtrlNotifySink buttons.
+      # Require the full expected workbook filename, replacement question,
+      # and the exact observed pair. Never use button position or default.
+      if ($yes.Count -eq 0 -and $labels.Contains([IO.Path]::GetFileName($Target) + ' already exists.') -and
+          $labels.Contains('Do you want to replace it?')) {
+        $pair = @($controls | Where-Object { $_.ClassName -eq 'Button' -and $_.Id -eq 0 -and
+          $_.ParentClass -eq 'CtrlNotifySink' -and [LegacyMpoNativeDialog]::WindowPid($_.Handle) -eq $ProcessId })
+        if ($pair.Count -eq 2 -and @($pair | Where-Object { $_.Text -ceq '&No' }).Count -eq 1) {
+          $yes = @($pair | Where-Object { $_.Text -ceq '&Yes' })
+        }
+      }
       if ($yes.Count -eq 0) { Start-Sleep -Milliseconds 120; continue }
       if ($yes.Count -ne 1 -or $owned[0].Handle -ne [LegacyMpoNativeDialog]::GetForegroundWindow()) { throw 'Unverified overwrite control' }
       [LegacyMpoNativeDialog]::Click($yes[0].Handle)
