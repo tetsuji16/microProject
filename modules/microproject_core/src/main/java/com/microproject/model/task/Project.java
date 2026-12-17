@@ -1967,7 +1967,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 	@FunctionalInterface
 	public interface ExternalTaskRefresh {
-		void finish(List<Node> changes, boolean restoreClean);
+		boolean finish(List<Node> changes, boolean restoreClean);
 	}
 
 	/** Capture the project-local fact range before applying an external row update. */
@@ -1979,16 +1979,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return (changes, restoreClean) -> {
 			if (!getMutationState().hasActiveScopeForCurrentThread())
 				throw new IllegalStateException("External refresh requires an active model command");
-			if (changes.isEmpty()) { durations.finish(); return; }
 			Node[] rows = changes.stream().filter(java.util.Objects::nonNull).toArray(Node[]::new);
-			if (rows.length > 0)
-				nodesChanged(new HierarchyEvent(getTaskOutline().getHierarchy(), HierarchyEvent.NODES_CHANGED, rows), false);
-			if (durations.finish() == 0) recalculate();
+			if (!schedulingAlgorithm.tryReconcileExternalRefresh(() -> {
+				if (rows.length > 0)
+					nodesChanged(new HierarchyEvent(getTaskOutline().getHierarchy(), HierarchyEvent.NODES_CHANGED, rows), false);
+				if (durations.finish() == 0 && !changes.isEmpty()) recalculate();
+			})) return false;
+			if (changes.isEmpty()) return true;
 			// The complete WBS/schedule has been reconciled. Only public observers remain.
 			objectEventManager.markReconciledAfter(objects, schedulingAlgorithm);
 			List<Long> ids = java.util.Arrays.stream(rows).map(row -> ((Task) row.getImpl()).getUniqueId()).toList();
 			scheduleEventManager.reconcileAfter(schedules, schedulingAlgorithm, this, ids);
 			if (restoreClean) clearGroupDirtyCoordinated();
+			return true;
 		};
 	}
 

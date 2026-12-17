@@ -532,7 +532,7 @@ public class ProjectMergeService {
 						}
 						afterExternalTaskUpdateApplied(i + 1);
 					}
-					refresh.finish(changedNodes, !wasDirty);
+					if (!refresh.finish(changedNodes, !wasDirty)) throw new ExternalRefreshDeferred();
 					Environment.setImporting(wasImporting);
 				} catch (RuntimeException | Error failure) {
 					Throwable rollbackFailure = null;
@@ -540,8 +540,12 @@ public class ProjectMergeService {
 						try { values.restore(!untouchedPredecessors.contains(values.task())); }
 						catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
 					}
-					try { projectSnapshot.restore(target, this); }
-					catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
+					try {
+						// No reconciliation ran when scheduling became suspended.
+						// Restoring by recalc would enqueue work into the other batch.
+						if (failure instanceof ExternalRefreshDeferred) projectSnapshot.restoreExact(target, this);
+						else projectSnapshot.restore(target, this);
+					} catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
 					for (Map.Entry<Task, Integer> entry : calculationStateSnapshots.entrySet()) {
 						try { entry.getKey().setCalculationStateCount(entry.getValue().intValue()); }
 						catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
@@ -551,10 +555,19 @@ public class ProjectMergeService {
 				}
 				return Boolean.valueOf(result.updatedTaskCount > 0);
 			}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+		} catch (ExternalRefreshDeferred deferred) {
+			if (deferred.getSuppressed().length != 0) throw deferred;
+			result.updatedTaskCount = 0;
+			result.loadStatus = LoadStatus.TRANSIENT_FAILURE;
+			result.loadFailure = new IOException("The schedule transaction opened during refresh");
 		} finally {
 			Environment.setImporting(wasImporting);
 		}
 		return result;
+	}
+
+	private static final class ExternalRefreshDeferred extends RuntimeException {
+		private static final long serialVersionUID = 1L;
 	}
 
 	private static Throwable appendRollbackFailure(Throwable current, Throwable next) {

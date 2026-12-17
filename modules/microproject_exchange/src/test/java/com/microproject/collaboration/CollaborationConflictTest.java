@@ -1236,6 +1236,80 @@ class CollaborationConflictTest {
 	}
 
 	@Test
+	void externalRefreshMustNotPublishThroughLegacyScheduleBeginAfterEntry() throws Exception {
+		var service = new ProjectMergeService();
+		File original = createWorkbook("A", "B", 1.0, 1.0, true);
+		var target = service.loadExternalProject(original.getAbsolutePath());
+		File changed = createWorkbook("A1", "B1", 2.0, 1.0, true);
+		var first = target.getTaskList().getFirst();
+		long before = target.getMutationState().revision();
+		var second = target.getTaskList().get(1);
+		target.recalculate();
+		assertSame(first, firstPredecessor(second).getPredecessor());
+		long oldEnd = first.getEnd();
+		long oldSuccessor = second.getStart();
+		var control = service.loadExternalProject(original.getAbsolutePath());
+		control.recalculate();
+		assertFalse(service.applyExternalTaskUpdates(control, changed.getAbsolutePath(), Set.of()).hasLoadFailure());
+		long expectedSuccessor = control.getTaskList().get(1).getStart();
+		assertTrue(expectedSuccessor > oldSuccessor);
+		target.setGroupDirty(false);
+		var changedRow = new java.util.concurrent.CountDownLatch(1);
+		var transactionOpen = new java.util.concurrent.CountDownLatch(1);
+		var endTransaction = new java.util.concurrent.CountDownLatch(1);
+		var start = new java.util.concurrent.FutureTask<Void>(() -> {
+			assertTrue(changedRow.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			int tx = target.fireMultipleTransaction(0, true);
+			try {
+				transactionOpen.countDown();
+				assertTrue(endTransaction.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			} finally {
+				target.fireMultipleTransaction(tx, false);
+			}
+			return null;
+		});
+		var starter = Thread.ofPlatform().daemon().start(start);
+		List<String> observed = new ArrayList<>();
+		target.addScheduleListener(event -> observed.add(event.getPublicationRevision() + ":" + first.getName()
+			+ ":" + first.getEnd() + ":" + second.getStart()));
+		try {
+			var refresh = new ProjectMergeService() {
+				@Override void afterExternalTaskUpdateApplied(int count) {
+					if (count != 1) return;
+					changedRow.countDown();
+					try { assertTrue(transactionOpen.await(5, java.util.concurrent.TimeUnit.SECONDS)); }
+					catch (InterruptedException failure) { throw new AssertionError(failure); }
+				}
+			};
+			var result = refresh.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+			String evidence = "oldEnd=" + oldEnd + ", liveEnd=" + first.getEnd() + ", revision=" + before
+				+ " to " + target.getMutationState().revision() + ", observer=" + observed
+				+ ", oldSuccessor=" + oldSuccessor + ", normalCompletedSuccessor=" + expectedSuccessor;
+			System.out.println(evidence);
+			assertTrue(result.hasLoadFailure(), evidence);
+			assertEquals(ProjectMergeService.LoadStatus.TRANSIENT_FAILURE, result.getLoadStatus());
+			assertEquals(0, result.getUpdatedTaskCount());
+			assertEquals("A", first.getName());
+			assertEquals(oldEnd, first.getEnd());
+			assertEquals(oldSuccessor, second.getStart());
+			assertEquals(before, target.getMutationState().revision());
+			assertFalse(target.isGroupDirty());
+			assertTrue(observed.isEmpty());
+		} finally {
+			endTransaction.countDown();
+			start.get(5, java.util.concurrent.TimeUnit.SECONDS);
+			starter.join();
+		}
+		observed.clear();
+		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertFalse(retry.hasLoadFailure());
+		assertEquals(2, retry.getUpdatedTaskCount());
+		assertTrue(observed.getFirst().startsWith((before + 1) + ":A1:"));
+		assertTrue(first.getEnd() > oldEnd);
+		assertEquals(expectedSuccessor, second.getStart());
+	}
+
+	@Test
 	void externalRefreshDefersWithoutPublicationWhileLegacyScheduleBatchIsOpen() throws Exception {
 		var service = new ProjectMergeService();
 		var target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
@@ -1606,6 +1680,11 @@ class CollaborationConflictTest {
 
 	private File createWorkbook(String firstTaskName, String secondTaskName,
 			Double firstDurationDays, Double secondDurationDays) throws Exception {
+		return createWorkbook(firstTaskName, secondTaskName, firstDurationDays, secondDurationDays, false);
+	}
+
+	private File createWorkbook(String firstTaskName, String secondTaskName,
+			Double firstDurationDays, Double secondDurationDays, boolean link) throws Exception {
 		File file = Files.createTempFile(tempDir, "collaboration", ".xlsx").toFile();
 
 		ProjectFile project = new ProjectFile();
@@ -1629,6 +1708,8 @@ class CollaborationConflictTest {
 		second.setStart(com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(monday));
 		if (secondDurationDays != null)
 			second.setDuration(org.mpxj.Duration.getInstance(secondDurationDays.doubleValue(), org.mpxj.TimeUnit.DAYS));
+		if (link) second.addPredecessor(new org.mpxj.Relation.Builder().predecessorTask(first)
+			.successorTask(second).type(org.mpxj.RelationType.FINISH_START));
 
 		ProjectWriter writer = ProjectWriterFactory.forFile(file.getAbsolutePath());
 		writer.write(project, file);
