@@ -1,0 +1,60 @@
+name: QA Windows Task Form
+on:
+  push:
+    branches: ['qa/windows-task-form-2678']
+    paths: ['.github/workflows/qa-windows-task-form.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qa-windows-task-form
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/windows-task-form-2678'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: task-form-2678
+            revision: '6ae76536ed94f58729c2849fa235361cd475c73c'
+            scale: '1.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Exact Windows GUI journeys
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ matrix.revision }}
+          NAME: ${{ matrix.name }}
+          SCALE: ${{ matrix.scale }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          $filter = 'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.robotTaskFormReadsCurrentSelectionWithoutReplacingOtherDetailsPanes'
+          foreach ($locale in @('ja','en')) {
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $filter -Locale $locale -Scale $env:SCALE
+            $result = $LASTEXITCODE
+            $dir = "qa-gui-evidence/$locale"
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            foreach ($file in @('modules/microproject_ui/build/test-results/guiTest','modules/microproject_ui/build/reports/guiTest-artifacts')) {
+              if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $dir -Recurse }
+            }
+            if ($result -ne 0) { throw "Focused coverage for $locale failed: $result" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-${{ matrix.name }}
+          path: qa-gui-evidence/
+          retention-days: 7
