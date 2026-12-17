@@ -114,16 +114,12 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		// In FlatLaf full-window-content mode the draggable caption is the
 		// document-title component marked as titleBarCaption, not an arbitrary
 		// point over the interactive search box.
-		Point start = title[0].getLocationOnScreen();
-		start.translate(Math.max(4, title[0].getWidth() / 2), Math.max(4, title[0].getHeight() / 2));
 		Point before = frame.getLocation();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(25);
 		robot.waitForIdle();
-		robot.mouseMove(start.x, start.y);
-		robot.waitForIdle();
+		Point start = awaitOwnedNativeCaptionPoint(frame, title[0], robot);
 		WindowAcceptanceAssertions.logNativeInputState("before caption drag", title[0]);
-		logNativeProbe(frame, "caption", start);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		// Hold and move in small steps, as a person drags: Windows starts the native move
 		// only after it has handled the caption press, which waits for FlatLaf's hit test
@@ -216,7 +212,29 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		WindowAcceptanceAssertions.assertWithinUsableWorkArea(frame, "resized primary native window before close");
 	}
 
-	private static void logNativeProbe(Frame frame, String stage, Point requested) throws Exception {
+	/** Wait for the original label center, then sample only inside the title label (not controls). */
+	private static Point awaitOwnedNativeCaptionPoint(Frame frame, JLabel title, Robot robot) throws Exception {
+		final double[][] points = { { .5, .5 }, { .25, .5 }, { .75, .5 }, { .5, .3 }, { .5, .7 } };
+		for (int pass = 0; pass < 4; pass++) {
+			for (int index = 0; index < (pass < 2 ? 1 : points.length); index++) {
+				double[] fraction = points[index];
+				var screen = new java.util.concurrent.atomic.AtomicReference<Point>();
+				SwingUtilities.invokeAndWait(() -> {
+					Point origin = title.getLocationOnScreen();
+					origin.translate((int) (title.getWidth() * fraction[0]), (int) (title.getHeight() * fraction[1]));
+					screen.set(origin);
+				});
+				Point point = screen.get();
+				robot.mouseMove(point.x, point.y);
+				robot.waitForIdle();
+				robot.delay(100);
+				if (logNativeProbe(frame, "caption-pass-" + pass + "-point-" + index, point) == 2) return point;
+			}
+		}
+		throw new AssertionError("No point inside the document title label was owned by this HWND as HTCAPTION");
+	}
+
+	private static int logNativeProbe(Frame frame, String stage, Point requested) throws Exception {
 		var hwnd = new java.util.concurrent.atomic.AtomicLong();
 		SwingUtilities.invokeAndWait(() -> {
 			try {
@@ -236,7 +254,7 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		System.out.println("[WINDOW_NCHITTEST] stage=" + stage + " hwnd=0x" + Long.toHexString(hwnd.get())
 			+ " requested=" + requested + " monitor=" + frame.getGraphicsConfiguration().getBounds()
 			+ " transform=" + frame.getGraphicsConfiguration().getDefaultTransform() + " insets=" + frame.getInsets());
-		if (hwnd.get() == 0) return;
+		if (hwnd.get() == 0) return -1;
 		// Optional read-only Win32 diagnostics; physical Robot and strict outcome checks remain authoritative.
 		try (var arena = java.lang.foreign.Arena.ofConfined()) {
 			var user32 = java.lang.foreign.SymbolLookup.libraryLookup("user32.dll", arena);
@@ -262,10 +280,12 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 			System.out.println("[WINDOW_NCHITTEST] stage=" + stage + " nativeCursor=[" + x + "," + y
 				+ "] owner=0x" + Long.toHexString(owner.address()) + " sameOwner=" + (owner.address() == hwnd.get())
 				+ " result=" + (ok == 0 ? "unavailable" : Long.toString(result.get(i64, 0))));
+			return ok != 0 && owner.address() == hwnd.get() ? (int) result.get(i64, 0) : -1;
 		} catch (Throwable unavailable) {
 			if (unavailable instanceof VirtualMachineError fatal) throw fatal;
 			if (unavailable instanceof ThreadDeath fatal) throw fatal;
 			System.out.println("[WINDOW_NCHITTEST] probe unavailable: " + unavailable);
+			return -1;
 		}
 	}
 
