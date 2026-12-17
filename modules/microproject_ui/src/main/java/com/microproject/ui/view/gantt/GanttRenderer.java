@@ -397,6 +397,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return transform instanceof CommonTransform && ((CommonTransform) transform).isShowAssignments();
 	}
 
+	void paintTaskCapsuleTrack(Graphics2D g2, Rectangle2D bounds, Color taskColor, Color accentColor,
+			double progressRatio, boolean hasIndividualColor) {
+		// A chosen middle color styles the task bar, not the progress overlay.
+		Color track = progressRatio < 1.0d && !hasIndividualColor
+				? palette.getProgressTrackColor(taskColor) : taskColor;
+		paintCapsuleBar(g2, bounds, track, accentColor, true);
+	}
+
 	private void paintCapsuleBar(Graphics2D g2, Rectangle2D bounds, Color fillColor, Color accentColor, boolean backgroundLayer) {
 		if (g2 == null || bounds == null)
 			return;
@@ -764,13 +772,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				}else if (g2 != null){
 					double progressRatio = intervalProgressRatio;
 					Color progressFillColor = resolveProgressFillColor(node);
-					Color progressTrackColor = (GanttBarSupport.shouldUseModernCapsuleBar(format) && progressRatio < 1.0d)
-							? palette.getProgressTrackColor(statusColor)
-							: statusColor;
-					if (format != null && "Bar.summary".equals(format.getId()))
+					if ("Bar.summary".equals(format.getId()))
 						paintSummaryBar(g2, summaryBounds, statusColor, progressFillColor, accentColor, progressRatio);
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
-						paintCapsuleBar(g2, barBounds, progressTrackColor, accentColor, true);
+						paintTaskCapsuleTrack(g2, barBounds, statusColor, accentColor, progressRatio,
+								getIndividualBarFormat(node, format).getMiddleRgb() != null);
 					else
 						drawConfiguredShape(format.getMiddle(), g2, width, height, x, y, statusColor, accentColor, barBounds, true);
 

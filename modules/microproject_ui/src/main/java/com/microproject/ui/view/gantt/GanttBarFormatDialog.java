@@ -51,6 +51,8 @@ final class GanttBarFormatDialog {
 	}
 
 	static void show(Component parent, Gantt gantt, Task task) {
+		if (gantt.getProject().isReadOnly())
+			return;
 		BarFormat original = gantt.getBarFormat(task);
 		// Automatic fields must preview the same palette colors as the bar that
 		// opened this dialog.  Do not fall back to the editor's generic blue.

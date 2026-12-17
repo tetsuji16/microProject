@@ -157,9 +157,16 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		CriticalChainBufferChartPanel chart = findComponent(dialog, CriticalChainBufferChartPanel.class);
 		assertNotNull(chart);
 		CriticalChainBufferHistory history = fixture.findTransientDocumentState(CriticalChainBufferHistory.class);
-		int before = chart.activeObservationCount();
-		assertTrue(before > 0, "the dialog must contain an active observation");
+		assertTrue(chart.activeObservationCount() > 0, "the dialog must contain an active observation");
 		CriticalChainBufferHistory.Point point = history.points().getLast();
+		// A second observer recorded the same values. Both IDs share one marker.
+		var earlier = new CriticalChainBufferHistory.Point(point.observedAt().minusNanos(1),
+			"other", "other", point.progressPercent(), point.consumptionPercent(), point.zone(), point.baselineId());
+		SwingUtilities.invokeAndWait(() -> {
+			history.add(earlier);
+			chart.reloadHistory();
+		});
+		int before = chart.activeObservationCount();
 		Rectangle marker = new Rectangle();
 		SwingUtilities.invokeAndWait(() -> {
 			java.awt.Point center = chart.screenPointForObservation(point.observationId());
@@ -167,7 +174,6 @@ class CcpmSampleProgressGuiAcceptanceTest {
 			marker.setBounds(center.x - 5, center.y - 5, 10, 10);
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(35);
-		SwingUtilities.invokeAndWait(() -> { chart.requestFocusInWindow(); chart.revalidate(); chart.repaint(); });
 		robot.waitForIdle();
 		robot.mouseMove(marker.x + 5, marker.y + 5); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
@@ -178,6 +184,14 @@ class CcpmSampleProgressGuiAcceptanceTest {
 			+ (chart.selectedPoint() == null ? "null" : chart.selectedPoint().observationId())
 			+ ", enabled=" + findButton(dialog, UsabilityStrings.text("ccpm.retractObservation")).isEnabled()
 			+ ", edt=" + SwingUtilities.isEventDispatchThread());
+		GuiAcceptanceSupport.await(() -> chart.isFocusOwner() && point.equals(chart.selectedPoint()),
+			"marker click must focus the chart and select the most recent observation");
+		robot.keyPress(KeyEvent.VK_LEFT); robot.keyRelease(KeyEvent.VK_LEFT);
+		GuiAcceptanceSupport.await(() -> earlier.equals(chart.selectedPoint()), "Left did not select the overlapping observation");
+		robot.keyPress(KeyEvent.VK_RIGHT); robot.keyRelease(KeyEvent.VK_RIGHT);
+		GuiAcceptanceSupport.await(() -> point.equals(chart.selectedPoint()), "Right did not restore the latest observation");
+		assertEquals(before, history.points().size());
+		assertTrue(history.retractions().isEmpty());
 		AbstractButton retract = findButton(dialog, UsabilityStrings.text("ccpm.retractObservation"));
 		Rectangle retractBounds = onScreen(retract);
 		robot.mouseMove(retractBounds.x + retractBounds.width / 2, retractBounds.y + retractBounds.height / 2);
@@ -194,6 +208,7 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		robot.mouseMove(okBounds.x + okBounds.width / 2, okBounds.y + okBounds.height / 2); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		GuiAcceptanceSupport.await(() -> chart.activeObservationCount() == before - 1 && history.retractions().size() == 1,
 			"physical retraction did not remove the active point and add its audit record");
+		assertEquals(point.observationId(), history.retractions().getFirst().observationId());
 		robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(KeyEvent.VK_Z); robot.keyRelease(KeyEvent.VK_Z); robot.keyRelease(KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> chart.activeObservationCount() == before && history.retractions().isEmpty(), "Ctrl+Z did not restore the observation");
 		robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(KeyEvent.VK_Y); robot.keyRelease(KeyEvent.VK_Y); robot.keyRelease(KeyEvent.VK_CONTROL);

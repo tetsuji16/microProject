@@ -149,8 +149,11 @@ public class GanttPopupMenu extends GraphPopupMenu{
 				? ganttInteractor.getSelectedTask()
 				: null;
 		if (selectedTask != null && interactor.getGraph() instanceof Gantt gantt) {
-			add(createFillColorMenu(gantt, selectedTask));
-			add(new AbstractAction(Messages.getString("Gantt.FormatBar.title")) {
+			boolean canFormat = !gantt.getProject().isReadOnly();
+			JMenu colorMenu = createFillColorMenu(gantt, selectedTask);
+			colorMenu.setEnabled(canFormat);
+			add(colorMenu);
+			JMenuItem formatItem = add(new AbstractAction(Messages.getString("Gantt.FormatBar.title")) {
 				private static final long serialVersionUID = 1L;
 
 				@Override
@@ -158,6 +161,7 @@ public class GanttPopupMenu extends GraphPopupMenu{
 					GanttBarFormatDialog.show(gantt, gantt, selectedTask);
 				}
 			});
+			formatItem.setEnabled(canFormat);
 			addSeparator();
 		}
 			JMenuItem splitMode = add(new SplitModeMenuAction());
