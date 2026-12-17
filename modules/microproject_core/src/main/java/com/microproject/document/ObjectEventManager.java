@@ -89,7 +89,7 @@ public class ObjectEventManager {
                 if (event == null) throw new IllegalStateException("Could not allocate an object event");
                 event.setField(facts.field);
                 event.setPublicationRevision(publicationRevision);
-                dispatch(event);
+                dispatch(event, facts.reconciledBy);
             } catch (Throwable current) {
                 if (failure == null) failure = current;
                 else failure.addSuppressed(current);
@@ -113,13 +113,22 @@ public class ObjectEventManager {
             return publish;
         }
 
+        public boolean needsScheduling(ObjectEvent.Listener scheduler) {
+            return events.stream().anyMatch(f -> scheduler == null || f.reconciledBy != scheduler);
+        }
+
         public boolean hasEvents() {
             return !events.isEmpty();
         }
     }
 
     private record EventFacts(Object source, Object object, int eventType,
-        NodeUndoInfo info, Field field) { }
+        NodeUndoInfo info, Field field, ObjectEvent.Listener reconciledBy) { }
+
+    /** A complete pre-commit recalculation already consumed these facts for this scheduler only. */
+    public void markReconciledAfter(int checkpoint, ObjectEvent.Listener scheduler) {
+        batch.rewriteAfter(checkpoint, f -> new EventFacts(f.source, f.object, f.eventType, f.info, f.field, scheduler));
+    }
 
     // This methods allows classes to register for ObjectEvents
     public void addListener(ObjectEvent.Listener listener) {
@@ -179,12 +188,12 @@ public class ObjectEventManager {
     
     public void fire(ObjectEvent evt) {
         boolean deferred = batch.tryDefer(() -> new EventFacts(evt.getSource(), evt.getObject(), evt.getType(),
-            evt.getInfo(), evt.getField()));
-        if (!deferred) dispatch(evt);
+            evt.getInfo(), evt.getField(), null));
+        if (!deferred) dispatch(evt, null);
     }
 
-    private void dispatch(ObjectEvent evt) {
+    private void dispatch(ObjectEvent evt, ObjectEvent.Listener reconciledBy) {
         for (ObjectEvent.Listener listener : listeners.snapshot())
-            listener.objectChanged(evt);
+            if (listener != reconciledBy) listener.objectChanged(evt);
     }
 }
