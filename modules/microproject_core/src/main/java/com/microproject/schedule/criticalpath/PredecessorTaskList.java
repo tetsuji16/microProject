@@ -234,49 +234,48 @@ public class PredecessorTaskList {
 		int size = arranged.size();
 		if (size < 2)
 			return arranged;
-		Map<Task, TaskReference> begins = new IdentityHashMap<>(), ends = new IdentityHashMap<>(), children = new IdentityHashMap<>();
-		// The recursive arrangement can list a task twice; one reference of each kind is enough.
+		Map<Task, Positions> positions = new IdentityHashMap<>();
 		List<TaskReference> references = new ArrayList<>(size);
-		Map<TaskReference, Integer> index = new IdentityHashMap<>();
 		for (TaskReference reference : arranged) {
-			Map<Task, TaskReference> byKind = switch (reference.getKind()) {
-				case PARENT_BEGIN -> begins;
-				case PARENT_END -> ends;
-				case CHILD -> children;
-			};
-			if (byKind.putIfAbsent(reference.getTask(), reference) != null)
-				continue;
-			index.put(reference, references.size());
+			Positions task = positions.computeIfAbsent(reference.getTask(), ignored -> new Positions());
+			int next = references.size();
+			switch (reference.getKind()) {
+				case PARENT_BEGIN -> {
+					if (task.begin >= 0)
+						continue;
+					task.begin = next;
+				}
+				case PARENT_END -> {
+					if (task.end >= 0)
+						continue;
+					task.end = next;
+				}
+				case CHILD -> {
+					if (task.child >= 0)
+						continue;
+					task.child = next;
+				}
+			}
 			references.add(reference);
 		}
-		size = references.size();
-		List<List<Integer>> successors = new ArrayList<>(size);
-		for (int i = 0; i < size; i++)
+		// The stable repair always emits this exact order if every constraint points
+		// forward. Avoid building the graph and queue for that common case.
+		if (visitOrderConstraints(references, positions, (from, to) -> from < to))
+			return references.size() == size ? arranged : new LinkedList<>(references);
+
+		int uniqueSize = references.size();
+		List<List<Integer>> successors = new ArrayList<>(uniqueSize);
+		for (int i = 0; i < uniqueSize; i++)
 			successors.add(new ArrayList<>(2));
-		int[] incoming = new int[size];
-		for (TaskReference reference : references) {
-			if (reference.getKind() == TaskReference.Kind.PARENT_END)
-				continue;
-			Task task = reference.getTask();
-			TaskReference start = start(task, begins, children);
-			Task parent = task.getWbsParentTask();
-			if (parent != null && begins.containsKey(parent) && ends.containsKey(parent)) {
-				edge(begins.get(parent), start, index, successors, incoming);
-				edge(finish(task, ends, children), ends.get(parent), index, successors, incoming);
-			}
-			if (reference.getKind() == TaskReference.Kind.PARENT_BEGIN && ends.containsKey(task))
-				edge(reference, ends.get(task), index, successors, incoming);
-			for (Association association : task.getPredecessorList()) {
-				if (!(association instanceof Dependency dependency) || dependency.isDisabled()
-						|| !(dependency.getPredecessor() instanceof Task predecessor))
-					continue;
-				TaskReference predecessorFinish = finish(predecessor, ends, children);
-				if (predecessorFinish != null && predecessorFinish != start)
-					edge(predecessorFinish, start, index, successors, incoming);
-			}
-		}
+		int[] incoming = new int[uniqueSize];
+		visitOrderConstraints(references, positions, (from, to) -> {
+			successors.get(from).add(to);
+			incoming[to]++;
+			return true;
+		});
+
 		PriorityQueue<Integer> ready = new PriorityQueue<>();
-		for (int i = 0; i < size; i++)
+		for (int i = 0; i < uniqueSize; i++)
 			if (incoming[i] == 0)
 				ready.add(i);
 		LinkedList<TaskReference> ordered = new LinkedList<>();
@@ -287,25 +286,59 @@ public class PredecessorTaskList {
 				if (--incoming[successor] == 0)
 					ready.add(successor);
 		}
-		return ordered.size() == size ? ordered : arranged;
+		return ordered.size() == uniqueSize ? ordered : arranged;
 	}
 
-	private static TaskReference start(Task task, Map<Task, TaskReference> begins, Map<Task, TaskReference> children) {
-		TaskReference begin = begins.get(task);
-		return begin != null ? begin : children.get(task);
+	private static boolean visitOrderConstraints(List<TaskReference> references, Map<Task, Positions> positions,
+			OrderConstraintVisitor visitor) {
+		for (TaskReference reference : references) {
+			if (reference.getKind() == TaskReference.Kind.PARENT_END)
+				continue;
+			Task task = reference.getTask();
+			Positions own = positions.get(task);
+			int start = own.start();
+			Positions parent = positions.get(task.getWbsParentTask());
+			if (parent != null && parent.begin >= 0 && parent.end >= 0
+					&& (!visitConstraint(parent.begin, start, visitor)
+						|| !visitConstraint(own.finish(), parent.end, visitor)))
+				return false;
+			if (reference.getKind() == TaskReference.Kind.PARENT_BEGIN
+					&& !visitConstraint(own.begin, own.end, visitor))
+				return false;
+			for (Association association : task.getPredecessorList()) {
+				if (!(association instanceof Dependency dependency) || dependency.isDisabled()
+						|| !(dependency.getPredecessor() instanceof Task predecessor))
+					continue;
+				Positions predecessorPositions = positions.get(predecessor);
+				if (predecessorPositions != null
+						&& !visitConstraint(predecessorPositions.finish(), start, visitor))
+					return false;
+			}
+		}
+		return true;
 	}
 
-	private static TaskReference finish(Task task, Map<Task, TaskReference> ends, Map<Task, TaskReference> children) {
-		TaskReference end = ends.get(task);
-		return end != null ? end : children.get(task);
+	private static boolean visitConstraint(int from, int to, OrderConstraintVisitor visitor) {
+		return from < 0 || to < 0 || from == to || visitor.test(from, to);
 	}
 
-	private static void edge(TaskReference from, TaskReference to, Map<TaskReference, Integer> index,
-			List<List<Integer>> successors, int[] incoming) {
-		if (from == null || to == null || from == to)
-			return;
-		successors.get(index.get(from)).add(index.get(to));
-		incoming[index.get(to)]++;
+	@FunctionalInterface
+	private interface OrderConstraintVisitor {
+		boolean test(int from, int to);
+	}
+
+	private static final class Positions {
+		private int begin = -1;
+		private int end = -1;
+		private int child = -1;
+
+		private int start() {
+			return begin >= 0 ? begin : child;
+		}
+
+		private int finish() {
+			return end >= 0 ? end : child;
+		}
 	}
 
 	boolean hasReverseScheduledTasks() {

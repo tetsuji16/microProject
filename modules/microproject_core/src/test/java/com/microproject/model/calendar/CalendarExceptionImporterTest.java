@@ -26,15 +26,22 @@ package com.microproject.model.calendar;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Set;
+import java.util.List;
+import java.util.ArrayList;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class CalendarExceptionImporterTest {
 	@Test
@@ -45,6 +52,50 @@ class CalendarExceptionImporterTest {
 				2026-01-01,New Year
 				2/11/2026,National Foundation Day
 				""")));
+	}
+
+	@Test
+	void importsExcelCsvFromUtf8FileWithBomAndQuotedMultilineDescription(@TempDir Path directory) throws Exception {
+		Path file = directory.resolve("holidays.csv");
+		Files.writeString(file, "\uFEFF  \"Start Date\" , holiday\r\n"
+			+ "  # explanatory row,ignored\r\n"
+			+ "\r\n"
+			+ " ,2026-03-09\r\n"
+			+ "\"2026/3/9\",\"祝日, with \"\"quotes\"\"\r\nsecond line\"\r\n"
+			+ "3/10/2026,Holiday\r\n"
+			+ "2026-03-09,Duplicate\r\n");
+		WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
+		try (var reader = Files.newBufferedReader(file)) {
+			var dates = CalendarExceptionImporter.readNonWorkingDates(reader);
+			assertEquals(List.of(LocalDate.of(2026, 3, 9), LocalDate.of(2026, 3, 10)), new ArrayList<>(dates));
+			assertEquals(2, CalendarExceptionImporter.applyNonWorkingDates(calendar, dates));
+		}
+		assertEquals(2, calendar.getExceptionDays().length);
+		assertEquals(gmtMidnight(LocalDate.of(2026, 3, 9)), calendar.getExceptionDays()[0].getStart());
+		assertEquals(gmtMidnight(LocalDate.of(2026, 3, 10)), calendar.getExceptionDays()[1].getStart());
+		assertTrue(CalendarService.getInstance().getDay(calendar, gmtMidnight(LocalDate.of(2026, 3, 11))).isWorking());
+	}
+
+	@Test
+	void malformedQuotedRecordRejectsTheWholeFileWithoutStagingValidEarlierDates(@TempDir Path directory) throws Exception {
+		Path file = directory.resolve("invalid.csv");
+		Files.writeString(file, "Date,Name\n2026-03-09,Fine\n\n2026-03-10,\"unclosed\ntext");
+		WorkingCalendar calendar = CalendarService.getInstance().getDefaultInstance().makeScratchCopy();
+		IOException error = assertThrows(IOException.class, () -> {
+			try (var reader = Files.newBufferedReader(file)) {
+				CalendarExceptionImporter.applyNonWorkingDates(calendar, CalendarExceptionImporter.readNonWorkingDates(reader));
+			}
+		});
+		assertTrue(error.getMessage().contains("line 4"), error::getMessage);
+		assertEquals(0, calendar.getExceptionDays().length);
+		assertTrue(CalendarService.getInstance().getDay(calendar, gmtMidnight(LocalDate.of(2026, 3, 9))).isWorking());
+	}
+
+	@Test
+	void invalidDateReportsPhysicalStartingLineAfterMultilineDescriptions() {
+		IOException error = assertThrows(IOException.class, () -> CalendarExceptionImporter.readNonWorkingDates(
+			new StringReader("Date,Name\n2026-03-09,\"first\nsecond\"\n\nwrong,Name\n")));
+		assertTrue(error.getMessage().contains("line 5"), error::getMessage);
 	}
 
 	@Test
