@@ -182,7 +182,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		robot.setAutoDelay(40);
 		Rectangle primaryBounds = window.getBounds();
 		java.util.concurrent.atomic.AtomicBoolean windowClosingReached = new java.util.concurrent.atomic.AtomicBoolean();
-		boolean windows = System.getProperty("os.name", "").startsWith("Windows");
+		boolean windowsCloseRoute = System.getProperty("os.name", "").startsWith("Windows");
 		SwingUtilities.invokeAndWait(() -> window.addWindowListener(new WindowAdapter() {
 			@Override public void windowClosing(WindowEvent event) { windowClosingReached.set(true); }
 		}));
@@ -193,7 +193,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(window::isActive,
 			"original primary window did not become active before its physical close route");
 		try {
-			if (windows) {
+			if (windowsCloseRoute) {
 				// Exercise the system close independently of title-button hit testing.
 				robot.keyPress(KeyEvent.VK_ALT);
 				try {
@@ -245,7 +245,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 					+ "; primaryBounds=" + primaryBounds
 					+ "; screen=" + window.getGraphicsConfiguration().getBounds()
 					+ "; defaultTransform=" + window.getGraphicsConfiguration().getDefaultTransform()
-					+ "; close route=" + (windows ? "Windows Alt+F4" : "native Close button")
+					+ "; close route=" + (windowsCloseRoute ? "Windows Alt+F4" : "native Close button")
 					+ "; physical windowClosing reached JFrame=" + windowClosingReached.get()
 					+ "; promotion predicates={independentWindowCount==1:" + (desktopWindowManager.getIndependentWindowCount() == 1)
 					+ ", originalRemoved:" + !desktopWindowManager.getAllFrames().contains(frames[0])
