@@ -75,6 +75,55 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		new InkIconKey("ribbon.ccpmNetwork", ANALYSIS_TEAL_INK, 2),
 		new InkIconKey("ribbon.ccpmVisibility", ANALYSIS_TEAL_INK, 2));
 
+	private record CommandBinding(String commandId, String iconKey) { }
+	private static final List<CommandBinding> INTEGRATED_COMMANDS = List.of(
+		new CommandBinding("RibbonLink", "ribbon.link"),
+		new CommandBinding("RibbonTimeline", "view.timeline"));
+	private static final List<String> INTEGRATED_INK_KEYS = List.of(
+		"ribbon.link", "ribbon.unlink", "ribbon.respectLinks",
+		"view.gantt", "view.trackingGantt", "view.network", "view.timeline", "view.taskCalendar");
+
+	@Test
+	void integratedDependencyAndViewIconsBindAndStayLegible() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		boolean originalDark = FlatUiSupport.isDarkTheme();
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			for (boolean dark : List.of(false, true)) {
+				ThemeManager.applyTheme(dark);
+				fixture.robot.waitForIdle();
+				assertTrue(FlatUiSupport.isDarkTheme() == dark, "the requested theme must be active");
+				Color surface = MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (var binding : INTEGRATED_COMMANDS) {
+					AbstractButton button = fixture.showCommand(binding.commandId());
+					assertNotNull(button, binding.commandId() + " must be visible in the ribbon");
+					assertEquals(binding.iconKey(), fixture.onEdt(
+						() -> button.getClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY)));
+					assertIntegratedInk(fixture.onEdt(button::getIcon), binding.commandId(), dark, surface);
+				}
+				for (String key : INTEGRATED_INK_KEYS) {
+					for (int size : new int[] {16, 20, 32}) {
+						if ("view.gantt".equals(key) && size != 20) continue;
+						assertIntegratedInk(IconManager.getRibbonIcon(key, size, size),
+							key + " at " + size + " px", dark, surface);
+					}
+				}
+				capture(fixture, dark ? "dark-dependency-and-view" : "light-dependency-and-view");
+			}
+		} finally {
+			ThemeManager.applyTheme(originalDark);
+		}
+	}
+
+	private static void assertIntegratedInk(Icon icon, String label, boolean dark, Color surface) {
+		assertNotNull(icon, label + " must resolve");
+		Color ink = dominantInk(icon);
+		assertTrue(matchesInk(new Color(ANALYSIS_TEAL_INK), ink, 4) != dark,
+			label + " must retain the family ink only on the light ribbon");
+		double ratio = contrast(ink, surface);
+		assertTrue(ratio >= MINIMUM_CONTRAST,
+			label + " contrast " + ratio + " must be at least " + MINIMUM_CONTRAST + " (dark=" + dark + ")");
+	}
+
 	@Test
 	void fixedInkRibbonIconsStayLegibleInBothThemes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
