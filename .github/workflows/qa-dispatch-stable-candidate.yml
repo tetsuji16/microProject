@@ -1,0 +1,54 @@
+name: Dispatch verified stable candidate
+on:
+  push:
+    branches: [qa/dispatch-stable-8a5d4553]
+    paths: ['.github/workflows/qa-dispatch-stable-candidate.yml']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: qa/dispatch-stable-8a5d4553
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: ${{ github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/dispatch-stable-8a5d4553' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pin the checked master and dispatch the normal Release gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MASTER: '8a5d45530d59b34624a2440dddd69b8e81f5a0ce'
+          EXPECTED_PREVIOUS_STABLE: '290c4733575148dc84ad8a47f326754a82f83525'
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          ref="release/stable-0.1.0"
+          master=$(gh api "repos/$repo/git/ref/heads/master" --jq .object.sha)
+          stable=$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha)
+          test "$master" = "$EXPECTED_MASTER"
+          test "$stable" = "$EXPECTED_PREVIOUS_STABLE"
+          check_green() {
+            gh api "repos/$repo/actions/runs/$1" | jq -e --arg sha "$EXPECTED_MASTER" '(.head_sha == $sha) and (.status == "completed") and (.conclusion == "success")' >/dev/null
+          }
+          check_scope() {
+            test "$(gh api "repos/$repo/issues?state=open&labels=bug&per_page=1" --jq length)" = 0
+            test "$(gh api -X GET search/issues -f q="repo:$repo is:issue is:open label:bug" --jq .total_count)" = 0
+            opens=$(gh api --paginate -X GET "repos/$repo/pulls" -f state=open -f per_page=100 --jq '.[].number')
+            for n in $opens; do
+              case "$n" in 2669|2668|2652|2651|2649|2646|2645|2637|2634|2633|2632|2631|2630|2629|2614) ;; *) echo "An unreviewed pull request appeared: #$n" >&2; return 1 ;; esac
+            done
+          }
+          check_green 49997771668
+          check_green 49997771724
+          check_green 49997844077
+          check_scope
+          test "$(gh api -X GET "repos/$repo/actions/workflows/release-and-pages.yml/runs" -f head_sha="$EXPECTED_MASTER" -f branch="$ref" --jq .total_count)" = 0
+          gh api --method PATCH "repos/$repo/git/refs/heads/$ref" -f sha="$EXPECTED_MASTER" -F force=false --jq .object.sha | grep -Fx "$EXPECTED_MASTER"
+          test "$(gh api "repos/$repo/git/ref/heads/master" --jq .object.sha)" = "$EXPECTED_MASTER"
+          test "$(gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha)" = "$EXPECTED_MASTER"
+          check_scope
+          gh workflow run release-and-pages.yml --repo "$repo" --ref "$ref" \
+            -f release_channel=stable -f gui_suite=full -f build_unix_packages=true \
+            -f 'waive_open_work_reason=The repository owner approved deferring unrelated pull requests and the remaining architecture work for this 0.1 release only. No open bug-labeled issues; no CI, Windows full GUI, soak, or exact staged MSI/ZIP checks waived.'
