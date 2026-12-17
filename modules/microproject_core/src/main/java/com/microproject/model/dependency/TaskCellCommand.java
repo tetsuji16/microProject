@@ -29,7 +29,7 @@ public final class TaskCellCommand extends AbstractUndoableEdit implements EditS
 	private final Field field;
 	private final FieldContext context;
 	private final DataFactoryUndoController history;
-	private boolean acknowledging;
+	private DataFactoryUndoController.CellStep acknowledging;
 	private record Paste(TaskCellLinkPlan links, String before, String after, Field nameField) {
 		boolean renamed() { return nameField != null && !java.util.Objects.equals(before, after); }
 	}
@@ -119,12 +119,12 @@ public final class TaskCellCommand extends AbstractUndoableEdit implements EditS
 	@Override public String getPresentationName() { return field.getName(); }
 
 	@Override public void undo() {
-		if (!acknowledging) throw new CannotUndoException();
+		if (acknowledging == null || !acknowledging.undoing()) throw new CannotUndoException();
 		super.undo();
 	}
 
 	@Override public void redo() {
-		if (!acknowledging) throw new CannotRedoException();
+		if (acknowledging == null || acknowledging.undoing()) throw new CannotRedoException();
 		super.redo();
 	}
 
@@ -134,10 +134,18 @@ public final class TaskCellCommand extends AbstractUndoableEdit implements EditS
 
 	@Override public void replay(DataFactoryUndoController.CellStep step) {
 		execute(step.undoing(),false,() -> step.current(history,this),() -> {
-			acknowledging = true;
-			try { step.advance(); } finally { acknowledging = false; }
+			acknowledge(step);
 		});
 	}
+
+	private void acknowledge(DataFactoryUndoController.CellStep step) {
+		if (acknowledging != null) throw new IllegalStateException("Nested dependency history receipt");
+		acknowledging = step;
+		try { step.advance(); }
+		finally { clearAcknowledgement(); }
+	}
+
+	private void clearAcknowledgement() { acknowledging = null; }
 
 	private boolean ready(boolean undo, boolean initial, BooleanSupplier current) {
 		if (history == null || history != plan.project().getUndoController()
