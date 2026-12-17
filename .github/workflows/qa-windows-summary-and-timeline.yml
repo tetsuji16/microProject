@@ -1,4 +1,4 @@
-name: QA Windows Aqua rendering and report print preview
+name: QA Windows named custom report views
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-aqua-and-report-preview
+  group: qa-windows-custom-report-views
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,9 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: aqua-diagnostic
-            revision: '08a0c08ae6e7301617837668edafb16e6ba52076'
-            scale: '1.25'
           - name: report-print-preview
             revision: '50d0d7ef5dfb94db6901f929c0980bfd998961c9'
             scale: '1.0'
@@ -47,7 +44,7 @@ jobs:
           $filters = if ($env:NAME -eq 'aqua-diagnostic') {
             @('com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest')
           } else {
-            @('com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute','*CustomReport*','*ReportView*')
+            @('com.microproject.ui.dialog.CustomReportBlankGuiAcceptanceTest','com.microproject.ui.dialog.CustomReportDialogBoxChooserGuiAcceptanceTest','com.microproject.ui.dialog.CustomReportPresetGuiAcceptanceTest','com.microproject.ui.report.ReportViewEarnedValueGuiAcceptanceTest')
           }
           $count = 0
           foreach ($filter in @($filters)) {
