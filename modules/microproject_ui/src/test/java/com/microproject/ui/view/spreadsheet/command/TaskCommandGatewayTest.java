@@ -785,10 +785,18 @@ class TaskCommandGatewayTest {
 			try {
 				assertEquals(TaskCommandResult.Status.NO_CHANGE,
 					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "Before", this).status());
-				assertEquals(TaskCommandResult.Status.REJECTED,
-					TaskCommandGateway.execute(f.model(), intent, this).status());
-				assertEquals(TaskCommandResult.Status.REJECTED,
-					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this).status());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Before", "Before"), this).status());
+				assertEquals(TaskCommandResult.Status.STALE_VALUE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Outdated", "After"), this).status());
+				var stableKeyRejection = TaskCommandGateway.execute(f.model(), intent, this);
+				assertEquals(TaskCommandResult.Status.REJECTED, stableKeyRejection.status());
+				assertEquals("document-read-only", stableKeyRejection.reason());
+				var resolvedRejection = TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this);
+				assertEquals(TaskCommandResult.Status.REJECTED, resolvedRejection.status());
+				assertEquals("document-read-only", resolvedRejection.reason());
 			} finally {
 				f.project().removeObjectListener(listener);
 			}
@@ -797,6 +805,12 @@ class TaskCommandGatewayTest {
 			assertEquals(revision, f.project().getMutationState().revision());
 			assertEquals(before, undo.getUndoPresentationName());
 			assertEquals(dirty, f.project().isDirty());
+
+			f.project().setReadOnly(false);
+			assertEquals(TaskCommandResult.Status.CHANGED,
+				TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this).status());
+			assertEquals("After", f.task().getName());
+			assertEquals(revision + 1, f.project().getMutationState().revision());
 			return null;
 		});
 		SwingUtilities.invokeAndWait(run);
