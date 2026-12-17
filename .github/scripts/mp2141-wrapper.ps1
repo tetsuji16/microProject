@@ -56,6 +56,39 @@ try {
  $s = Replace-One ([IO.File]::ReadAllText($journey)) "'create-project', `$NewProjectName, `$NewProjectStart" "'create-project', 'QA2141 Zulu document', `$NewProjectStart"
  [IO.File]::WriteAllText($modifiedJourney,$s)
  $s = Replace-One ([IO.File]::ReadAllText($helper)) $anchor ($anchor + "`n" + $hook)
+ $beforeCleanup = @'
+  } finally {
+    if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -eq 5) {
+'@
+ $preserve = @'
+  } catch {
+    $qaPrimaryFailure = $_
+    throw
+  } finally {
+    try {
+    if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -eq 5) {
+'@
+ $cleanupEnd = @'
+  }
+
+  Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
+'@
+ $safeCleanupEnd = @'
+    } catch {
+      if ($null -eq $qaPrimaryFailure) { throw }
+      Write-Warning "Secondary MSI cleanup failure (primary failure retained): $_"
+      try { $_ | Out-String | Set-Content -LiteralPath (Join-Path $evidence '2141-secondary-cleanup-error.txt') -Encoding utf8 } catch { Write-Warning "Could not save secondary cleanup evidence: $_" }
+    }
+  }
+
+  Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
+'@
+ # Initialize before the owned try, including install failures.
+ $installTry = "  try {`n    Invoke-MsiExec @('/i',"
+ $s = $s.Replace("`r`n","`n")
+ $s = Replace-One $s $installTry ("  `$qaPrimaryFailure = `$null`n" + $installTry)
+ $s = Replace-One $s $beforeCleanup $preserve
+ $s = Replace-One $s $cleanupEnd $safeCleanupEnd
  [IO.File]::WriteAllText($modifiedHelper,$s)
  foreach ($p in @($witness,$modifiedHelper,$modifiedJourney,$PSCommandPath)) { Assert-Parsed $p }
  & $modifiedHelper @testArgs
