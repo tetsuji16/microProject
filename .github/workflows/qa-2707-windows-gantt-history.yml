@@ -1,0 +1,40 @@
+name: QA 2707 no-click Gantt history
+on:
+  push:
+    branches: [qa/2707-windows-gantt-history]
+permissions:
+  contents: read
+jobs:
+  physical-history:
+    if: github.repository == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1f126a6956712786c380d4f14c5ad62fda040a38
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Run real keys without mouse on exact candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne '1f126a6956712786c380d4f14c5ad62fda040a38') { throw 'Unexpected candidate commit.' }
+          tzutil /s 'Tokyo Standard Time'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not set the disposable runner to JST.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $filter = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest.robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing'
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter $filter -Locale ja -Scale '1.0'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-gantt-history-${{ github.run_id }}
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+          if-no-files-found: warn
