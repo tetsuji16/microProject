@@ -58,6 +58,7 @@ import javax.swing.border.EmptyBorder;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
@@ -823,13 +824,15 @@ final class OfficeChromePanel extends JPanel {
 			Graphics2D g2 = (Graphics2D) g.create();
 			try {
 				FlatUiSupport.enableAntialiasing(g2);
-				Color track = isSelected() ? accentColor() : FlatUiSupport.switchTrackBackground();
+				boolean themedSelected = isSelected() && isEnabled() && !FlatUiSupport.isWindowsHighContrast();
+				Color track = themedSelected ? FlatUiSupport.switchTrackSelectedBackground()
+					: isSelected() ? accentColor() : FlatUiSupport.switchTrackBackground();
 				g2.setColor(track);
 				g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 18, 18));
 				int knobDiameter = 14;
 				int x = isSelected() ? getWidth() - knobDiameter - 3 : 3;
 				int y = (getHeight() - knobDiameter) / 2;
-				g2.setColor(Color.WHITE);
+				g2.setColor(themedSelected && !ColorLuminance.isDark(track) ? Color.BLACK : Color.WHITE);
 				g2.fillOval(x, y, knobDiameter, knobDiameter);
 				g2.setColor(new Color(0, 0, 0, 32));
 				g2.drawOval(x, y, knobDiameter, knobDiameter);

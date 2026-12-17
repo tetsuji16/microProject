@@ -24,6 +24,7 @@
 package com.microproject.ui.theme;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -54,6 +55,32 @@ class MicroProjectThemeTest {
 		assertEquals(MicroProjectTheme.tokens().ribbonSearchPreferredWidth(), ((Integer) UIManager.get("MicroProject.ribbonSearchPreferredWidth")).intValue());
 		assertEquals(MicroProjectTheme.tokens().ribbonLargeButtonHeight(), ((Integer) UIManager.get("MicroProject.ribbonLargeButtonHeight")).intValue());
 		assertEquals(48, MicroProjectTheme.tokens().ribbonChromeHeight(), "current Office ribbon title row height");
+	}
+
+	@Test
+	void sliderUsesTheAquaValueAccentWithoutOverwritingDisabledOrContrastDefaults() {
+		String[] activeKeys = { "Slider.trackValueColor", "Slider.thumbColor",
+			"Slider.hoverThumbColor", "Slider.pressedThumbColor" };
+		Color disabledTrack = UIManager.getColor("Slider.disabledTrackColor");
+		Color disabledThumb = UIManager.getColor("Slider.disabledThumbColor");
+		try {
+			for (boolean dark : new boolean[] { false, true }) {
+				if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+				Color expected = UIManager.getColor("MicroProject.switchTrackSelectedBackground");
+				MicroProjectTheme.installSliderAccent(dark, expected, false);
+				assertEquals(expected, UIManager.getColor(activeKeys[0]));
+				assertEquals(expected, UIManager.getColor(activeKeys[1]));
+				assertNotEquals(expected, UIManager.getColor(activeKeys[2]));
+				assertNotEquals(expected, UIManager.getColor(activeKeys[3]));
+				MicroProjectTheme.installSliderAccent(dark, expected, true);
+				for (String key : activeKeys)
+					assertEquals(UIManager.getLookAndFeelDefaults().getColor(key), UIManager.getColor(key), key);
+			}
+			assertEquals(disabledTrack, UIManager.getColor("Slider.disabledTrackColor"));
+			assertEquals(disabledThumb, UIManager.getColor("Slider.disabledThumbColor"));
+		} finally {
+			MicroProjectTheme.installLight();
+		}
 	}
 
 	@Test
