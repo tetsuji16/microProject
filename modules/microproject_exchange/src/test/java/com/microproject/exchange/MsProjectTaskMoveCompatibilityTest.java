@@ -28,13 +28,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.List;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
@@ -119,24 +121,32 @@ public class MsProjectTaskMoveCompatibilityTest {
 	}
 
 	@Test
-	public void fileExportLeavesNoTemporarySiblingAfterSuccessfulReplace() throws Exception {
+	public void fileExportReplacesContentsWithReadablePlanAndLeavesNoTemporarySibling(@TempDir Path directory) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("temp-lifecycle", undo), undo);
 		project.initialize(false, false);
 		task(project, "Exported task");
-		File target = Files.createTempFile("microproject-temp-lifecycle-", ".xml").toFile();
+		Path target = directory.resolve("plan.xml");
+		Files.writeString(target, "old contents");
 		try {
 			MicrosoftImporter exporter = new MicrosoftImporter();
-			exporter.setFileName(target.getAbsolutePath());
+			exporter.setFileName(target.toString());
 			exporter.setProject(project);
 			exporter.exportFile();
-			assertTrue(target.isFile());
-			try (var siblings = Files.list(target.toPath().getParent())) {
-				assertTrue(siblings.noneMatch(path -> path.getFileName().toString().startsWith(target.getName() + ".")
-						&& path.getFileName().toString().endsWith(".tmp")));
+
+			var factory = DocumentBuilderFactory.newInstance();
+			factory.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+			factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
+			factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+			var xml = factory.newDocumentBuilder().parse(target.toFile());
+			NodeList tasks = xml.getElementsByTagName("Task");
+			assertEquals(1, tasks.getLength(), "replacement must contain the exported task");
+			assertEquals("Exported task", childText((Element) tasks.item(0), "Name"));
+			try (var siblings = Files.list(directory)) {
+				assertEquals(List.of(target), siblings.toList(), "the export must leave only the target file");
 			}
 		} finally {
-			Files.deleteIfExists(target.toPath());
+			project.dispose();
 		}
 	}
 
