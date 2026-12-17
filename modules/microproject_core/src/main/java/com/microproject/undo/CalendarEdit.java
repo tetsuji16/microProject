@@ -62,21 +62,12 @@ public class CalendarEdit extends AbstractUndoableEdit {
 	/** Calendar state to commit on redo. */
 	protected WorkingCalendar newValue;
 
-	private final boolean taskScoped;
-	private transient WeakReference<Project> taskDocument;
-
 	/**
 	 * @param dest calendar that receives the change
 	 * @param newValue calendar whose values are committed by redo
 	 */
 	public CalendarEdit(WorkingCalendar dest, WorkingCalendar newValue) {
-		this(dest, newValue, null);
-	}
-
-	public CalendarEdit(WorkingCalendar dest, WorkingCalendar newValue, Project taskDocument) {
 		super();
-		taskScoped = taskDocument != null;
-		this.taskDocument = taskScoped ? new WeakReference<>(taskDocument) : null;
 		this.dest = dest;
 		this.newValue = newValue.makeScratchCopy();
 		this.oldValue = dest.makeScratchCopy();
@@ -106,14 +97,32 @@ public class CalendarEdit extends AbstractUndoableEdit {
 		super.undo();
 	}
 
-	private boolean apply(WorkingCalendar value) {
-		var service = CalendarService.getInstance();
-		if (!taskScoped) {
-			service.commitCalendar(dest, value);
-			return true;
+	/** Creates in-memory Undo for a calendar owned by a live task document. */
+	public static CalendarEdit forTaskCalendar(WorkingCalendar dest, WorkingCalendar newValue, Project document) {
+		return new TaskCalendarEdit(dest, newValue, java.util.Objects.requireNonNull(document));
+	}
+
+	boolean apply(WorkingCalendar value) {
+		CalendarService.getInstance().commitCalendar(dest, value);
+		return true;
+	}
+
+	private static final class TaskCalendarEdit extends CalendarEdit {
+		private static final long serialVersionUID = 1L;
+		private final transient WeakReference<Project> documentRef;
+
+		private TaskCalendarEdit(WorkingCalendar dest, WorkingCalendar newValue, Project document) {
+			super(dest, newValue);
+			documentRef = new WeakReference<>(document);
 		}
-		Project document = taskDocument == null ? null : taskDocument.get();
-		return document != null && service.commitTaskCalendars(document, Map.of(dest, value), null);
+
+		@Override
+		boolean apply(WorkingCalendar value) {
+			// No live document after deserialization: never fall back to global mutation.
+			Project document = documentRef == null ? null : documentRef.get();
+			return document != null
+				&& CalendarService.getInstance().commitTaskCalendars(document, Map.of(dest, value), null);
+		}
 	}
 
 	@Override

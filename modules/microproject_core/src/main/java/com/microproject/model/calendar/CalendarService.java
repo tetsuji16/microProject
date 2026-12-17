@@ -429,7 +429,9 @@ public class CalendarService {
 		List<CalendarEdit> calendarEdits = new ArrayList<>();
 		if (editSupport != null)
 			for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries)
-				calendarEdits.add(new CalendarEdit(entry.getKey(), entry.getValue(), taskDocument));
+				calendarEdits.add(taskDocument == null
+					? new CalendarEdit(entry.getKey(), entry.getValue())
+					: CalendarEdit.forTaskCalendar(entry.getKey(), entry.getValue(), taskDocument));
 		EditSupport.Activation undoActivation = editSupport == null ? null : editSupport.beginCommand();
 		EditSupport.Checkpoint undoCheckpoint = undoActivation == null ? null
 			: editSupport.checkpoint(undoActivation.group());

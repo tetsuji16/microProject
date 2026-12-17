@@ -209,6 +209,28 @@ class TaskClipboardCalendarIsolationTest {
 			assertEquals(0L, work(pasted, FRI));
 			assertEquals(newEnd, pasted.getEnd());
 			destination.getUndoController().undo();
+
+			// Edit the donor through the normal calendar service and prove that its
+			// scheduling changes do not leak into the already-pasted task.
+			source.setStart(futureFriday);
+			original.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.MSO, futureFriday);
+			original.getCurrentSchedule().setStart(futureFriday);
+			original.setDuration(16 * HOUR);
+			source.recalculate();
+			long originalEnd = original.getEnd();
+			long pastedStart = pasted.getStart(), pastedDuration = pasted.getDuration();
+			var sourceStage = base.makeScratchCopy();
+			WorkDay donorSaturday = new WorkDay(saturday.getTimeInMillis(), saturday.getTimeInMillis(), "Donor Saturday");
+			donorSaturday.setWorkingHours(hours);
+			sourceStage.addOrReplaceException(donorSaturday);
+			service.commitCalendar(base, sourceStage);
+			source.recalculate();
+			destination.recalculate();
+			assertEquals(48 * HOUR, originalEnd - original.getEnd(), "donor finish moves to Saturday");
+			assertEquals(pastedStart, pasted.getStart());
+			assertEquals(oldEnd, pasted.getEnd());
+			assertEquals(pastedDuration, pasted.getDuration());
+
 			destination.getUndoController().undo();
 			assertNull(destination.getTaskModel().search(pasted));
 			assertFalse(service.commitTaskCalendars(destination, java.util.Map.of(copiedBase, stage), null));
