@@ -50,7 +50,6 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.reports.model.ReportLayout;
 import com.microproject.reports.model.ReportModel;
-import com.microproject.reports.render.ReportPreview;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;

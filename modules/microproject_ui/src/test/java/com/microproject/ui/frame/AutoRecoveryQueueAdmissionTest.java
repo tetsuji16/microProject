@@ -470,6 +470,12 @@ final class AutoRecoveryQueueAdmissionTest {
 					exerciseSavedHistory(mode, f, ui, factory, firstFrame, secondFrame, before, after, sink);
 					return;
 				}
+				if (mode.equals("history-cycle-redo")) {
+					// This case tests cycle rejection, not polling contention. Keep both
+					// sessions registered so foreground authorization still checks the live owners.
+					stopScheduledPolling(firstSession);
+					stopScheduledPolling(secondSession);
+				}
 				if (mode.startsWith("history-")) {
 					exerciseHistory(mode, f, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
 						secondSession, source, sink, firstBytes, secondBytes);

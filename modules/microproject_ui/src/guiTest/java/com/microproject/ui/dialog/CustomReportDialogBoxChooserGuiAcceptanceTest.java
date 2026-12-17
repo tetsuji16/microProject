@@ -43,7 +43,7 @@ import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.field.Field;
 import com.microproject.reports.model.ReportModel;
-import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.report.ReportPreview;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.util.UiServices;

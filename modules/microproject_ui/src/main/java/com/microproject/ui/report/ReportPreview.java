@@ -2,7 +2,7 @@
  * MIT License
  * Copyright (c) 2026 microProject
  *******************************************************************************/
-package com.microproject.reports.render;
+package com.microproject.ui.report;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -20,6 +20,7 @@ import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 
 import com.microproject.reports.adapter.ReportViewer;
+import com.microproject.reports.render.ReportPrintable;
 
 /** Scrollable page preview for report Pageable content. */
 public final class ReportPreview extends JPanel {
