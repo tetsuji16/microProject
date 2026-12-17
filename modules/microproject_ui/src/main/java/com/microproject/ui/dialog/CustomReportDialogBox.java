@@ -69,6 +69,9 @@ import org.jfree.data.gantt.TaskSeries;
 import org.jfree.data.gantt.TaskSeriesCollection;
 
 import com.microproject.configuration.Configuration;
+import com.microproject.configuration.Dictionary;
+import com.microproject.i18n.Messages;
+import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.datatype.Money;
@@ -120,6 +123,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			return TABLE;
 		}
 	}
+	private static final String EARNED_VALUE_COST_PRESET = "Spreadsheet.Task.earnedValueCostIndicators";
 	private final Project project;
 	private final Consumer<ReportModel> printReport;
 	private final List<Field> fields;
@@ -167,7 +171,20 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		add(buildSettings(), BorderLayout.NORTH);
 		previewCards.add(new JPanel(), "table");
 		previewCards.add(chartPreview, "chart");
-		JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(columns), previewCards);
+		JPanel columnPicker = new JPanel(new BorderLayout(4, 4));
+		columnPicker.add(new JScrollPane(columns), BorderLayout.CENTER);
+		JButton earnedValue = new JButton(Messages.getString(EARNED_VALUE_COST_PRESET));
+		earnedValue.setName(EARNED_VALUE_COST_PRESET);
+		earnedValue.setEnabled(!earnedValueCostFields().isEmpty());
+		earnedValue.addActionListener(event -> {
+			selectedTemplate = ReportTemplate.TABLE;
+			var earned = earnedValueCostFields();
+			columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size())
+				.filter(index -> earned.contains(fields.get(index))).toArray());
+			generate();
+		});
+		columnPicker.add(earnedValue, BorderLayout.SOUTH);
+		JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, columnPicker, previewCards);
 		split.setResizeWeight(0.2D); add(split, BorderLayout.CENTER);
 		add(buildButtons(), BorderLayout.SOUTH);
 		preview.setAutoCreateRowSorter(true); preview.setRowHeight(Math.max(22, preview.getRowHeight()));
@@ -202,6 +219,9 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		JButton load = new JButton(t("report.load")); load.addActionListener(event -> loadPreset());
 		JButton save = new JButton(t("report.saveAs")); save.addActionListener(event -> savePreset());
 		JButton delete = new JButton(t("report.delete")); delete.addActionListener(event -> deletePreset());
+		create.setEnabled(!project.isReadOnly());
+		save.setEnabled(!project.isReadOnly());
+		delete.setEnabled(!project.isReadOnly());
 		row1.add(create); row1.add(load); row1.add(save); row1.add(delete);
 		JPanel filterRow = new JPanel(); filterRow.add(new JLabel(t("report.filter"))); filterRow.add(filter);
 		filterRow.add(new JLabel(t("report.nameContains"))); filterRow.add(contains); filterRow.add(includeSummary);
@@ -228,9 +248,16 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		List<Field> taskFields = Configuration.getInstance().getFieldDictionary().getTaskFields();
 		List<Field> result = new ArrayList<>(standard.size() + taskFields.size());
 		for (String id : standard) { Field field = Configuration.getFieldFromId(id); if (field != null) result.add(field); }
+		for (Field field : earnedValueCostFields())
+			if (!result.contains(field)) result.add(field);
 		taskFields.stream().filter(Field::isCustom)
 			.sorted(Comparator.comparing(Field::getName)).forEach(result::add);
 		return List.copyOf(result);
+	}
+
+	static List<Field> earnedValueCostFields() {
+		var preset = Dictionary.get("taskSpreadsheet", Messages.getString(EARNED_VALUE_COST_PRESET));
+		return preset instanceof SpreadSheetFieldArray fields ? List.copyOf(fields) : List.of();
 	}
 
 	private void selectDefaults() {
@@ -401,14 +428,18 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	}
 
 	private List<Task> filteredTasks() {
-		List<Task> result = new ArrayList<>(); String text = contains.getText();
-		long lower = ((Date) from.getValue()).getTime(), upper = ((Date) to.getValue()).getTime();
-		Filter selected = (Filter) filter.getSelectedItem();
-		long statusDate = effectiveStatusDate();
+		return matchingTasks(project, (Filter) filter.getSelectedItem(), includeSummary.isSelected(),
+			contains.getText(), useDateRange.isSelected(), ((Date) from.getValue()).getTime(),
+			((Date) to.getValue()).getTime(), effectiveStatusDate());
+	}
+
+	static List<Task> matchingTasks(Project project, Filter selected, boolean includeSummary, String text,
+			boolean dateRange, long lower, long upper, long statusDate) {
+		List<Task> result = new ArrayList<>();
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
-			if (!includeSummary.isSelected() && task.isSummary()) continue;
+			if (!includeSummary && task.isSummary()) continue;
 			if (!matchesName(task, text)) continue;
-			if (useDateRange.isSelected() && (task.getStart() < lower || task.getStart() > upper)) continue;
+			if (dateRange && (task.getStart() < lower || task.getStart() > upper)) continue;
 			boolean accepted = switch (selected) {
 			case ALL -> true;
 			case INCOMPLETE -> !task.isComplete();
@@ -440,6 +471,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private String safeText(Field field, Task task) { try { String value = field.getText(task, null); return value == null ? "" : value; } catch (RuntimeException error) { return ""; } }
 
 	private void savePreset() {
+		if (project.isReadOnly()) return;
 		String name = JOptionPane.showInputDialog(this, t("report.presetName"), t("report.savePreset"), JOptionPane.PLAIN_MESSAGE);
 		if (name == null || name.isBlank()) return;
 		String displayName = name.trim();
@@ -447,6 +479,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		refreshPresetNames(); presets.setSelectedItem(displayName);
 	}
 	private void createTemplatePreset() {
+		if (project.isReadOnly()) return;
 		ReportTemplate template = (ReportTemplate) JOptionPane.showInputDialog(this, t("report.templatePrompt"),
 			t("report.new"), JOptionPane.PLAIN_MESSAGE, null, ReportTemplate.values(), ReportTemplate.TABLE);
 		if (template == null) return;
@@ -513,6 +546,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String sortId = values.getOrDefault("sort", ""); fields.stream().filter(field -> field.getId().equals(sortId)).findFirst().ifPresent(sort::setSelectedItem); generate();
 	}
 	private void deletePreset() {
+		if (project.isReadOnly()) return;
 		String name = (String) presets.getSelectedItem();
 		if (name != null) {
 			project.removeCustomReportPreset(name);

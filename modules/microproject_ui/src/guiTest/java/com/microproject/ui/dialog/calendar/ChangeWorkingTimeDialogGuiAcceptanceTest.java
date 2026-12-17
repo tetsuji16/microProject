@@ -816,6 +816,131 @@ class ChangeWorkingTimeDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotEditsCopiedCalendarAndSwitchesSameNameInTaskInformation() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop required for task calendar acceptance");
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("private-task-calendar", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		pool.addProject(project);
+		var service = CalendarService.getInstance();
+		var global = service.getDefaultInstance();
+		var local = WorkingCalendar.copyTaskCalendarDefinitions(java.util.List.of(global), project).get(global);
+		var task = project.createScriptedTask();
+		task.setName("Private calendar acceptance");
+		task.setWorkCalendar(local);
+		project.recalculate();
+		assertTrue(local != global && local.getName().equals(global.getName()));
+		SwingUtilities.invokeAndWait(() -> {
+			frame = new MainRibbonFrame("Private calendar acceptance", null);
+			var manager = new GraphicManager(frame);
+			((MainRibbonFrame) frame).setGraphicManager(manager);
+			manager.initView();
+			manager.addProjectFrame(project);
+			frame.setSize(1000, 650);
+			frame.setVisible(true);
+			frame.toFront();
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		for (boolean accept : new boolean[] { false, true }) {
+			SwingUtilities.invokeAndWait(() -> {
+				dialog = ChangeWorkingTimeDialogBox.getInstance(frame, project, local, null, false, undo);
+				SwingUtilities.invokeLater(dialog::doModal);
+			});
+			GuiAcceptanceSupport.await(() -> dialog.isShowing(), "Private calendar editor did not open");
+			assertTrue(dialog.calendarType.getSelectedItem() == local);
+			assertEquals(1, dialog.calendarType.getItemCount());
+			assertTrue(dialog.nonWorking.isEnabled());
+			long selected = selectDisplayedWorkingDate(robot, local);
+			click(robot, dialog.nonWorking);
+			GuiAcceptanceSupport.await(() -> !service.getDay(dialog.getScratchCalendar(), selected).isWorking(),
+				"Holiday was not staged");
+			assertTrue(service.getDay(local, selected).isWorking());
+			click(robot, accept ? okButton(dialog) : cancelButton(dialog));
+			GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Working time dialog did not close");
+			assertEquals(accept, dialog.isCalendarCommitted());
+			assertEquals(!accept, service.getDay(local, selected).isWorking());
+			assertTrue(service.getDay(global, selected).isWorking());
+		}
+
+		com.microproject.ui.dialog.TaskInformationDialog[] information =
+			new com.microproject.ui.dialog.TaskInformationDialog[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var info = com.microproject.ui.dialog.TaskInformationDialog.getInstance(frame, task, false);
+			information[0] = info;
+			info.pack();
+			info.setLocationRelativeTo(frame);
+			info.setAutoRequestFocus(true);
+			info.setVisible(true);
+			info.toFront();
+			info.updateAll();
+		});
+		var info = information[0];
+		try {
+			GuiAcceptanceSupport.await(info::isActive, "Task Information did not become the active window");
+			String advanced = Messages.getString("TaskInformationDialog.Advanced");
+			var tabs = allComponents(info).stream().filter(JTabbedPane.class::isInstance)
+				.map(JTabbedPane.class::cast).filter(t -> t.indexOfTab(advanced) >= 0).findFirst().orElseThrow();
+			clickTab(robot, tabs, tabs.indexOfTab(advanced));
+			robot.waitForIdle();
+			var picker = allComponents(info).stream().filter(c -> c instanceof JComboBox<?> combo
+				&& combo.isShowing() && combo.getSelectedItem() == local)
+				.map(c -> (JComboBox<?>) c).findFirst().orElseThrow();
+			var arrow = java.util.Arrays.stream(picker.getComponents())
+				.filter(c -> c instanceof javax.swing.JButton && c.isShowing())
+				.map(javax.swing.JButton.class::cast).findFirst().orElseThrow();
+			scrollTaskCalendarArrow(robot, arrow);
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(info.isActive(), "Task Information lost activation before the calendar click");
+				Point origin = arrow.getLocationOnScreen();
+				var targetBounds = new Rectangle(origin, arrow.getSize());
+				var usable = new Rectangle(info.getGraphicsConfiguration().getBounds());
+				var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(info.getGraphicsConfiguration());
+				usable.x += insets.left;
+				usable.y += insets.top;
+				usable.width -= insets.left + insets.right;
+				usable.height -= insets.top + insets.bottom;
+				assertTrue(usable.contains(targetBounds), "Calendar arrow is outside the usable display: " + targetBounds);
+				var center = new Point(arrow.getWidth() / 2, arrow.getHeight() / 2);
+				assertTrue(arrow.getVisibleRect().contains(center), "Calendar arrow center is clipped");
+			});
+			clickComponent(robot, arrow);
+			GuiAcceptanceSupport.await(picker::isPopupVisible, "Calendar popup did not open");
+			assertTrue(task.getTaskCalendar() == local, "Opening the popup must not substitute a namesake");
+			var clickPoint = new Point[1];
+			SwingUtilities.invokeAndWait(() -> {
+				var child = picker.getAccessibleContext().getAccessibleChild(0);
+				assertTrue(child instanceof javax.swing.plaf.basic.ComboPopup, "Calendar popup has no Swing item list");
+				var list = ((javax.swing.plaf.basic.ComboPopup) child).getList();
+				assertTrue(list.isShowing(), "Calendar popup item list is not showing");
+				int target = -1;
+				for (int i = 0; i < list.getModel().getSize(); i++)
+					if (list.getModel().getElementAt(i) == global) target = i;
+				assertTrue(target >= 0, "The registered namesake must be present by identity in the visible popup");
+				var cell = list.getCellBounds(target, target);
+				var visible = cell.intersection(list.getVisibleRect());
+				assertFalse(visible.isEmpty(), "The registered calendar row is clipped in the popup");
+				var center = new Point(visible.x + visible.width / 2, visible.y + visible.height / 2);
+				assertEquals(target, list.locationToIndex(center), "Robot target must hit the registered namesake row");
+				SwingUtilities.convertPointToScreen(center, list);
+				clickPoint[0] = center;
+				logCalendarSelection("before row click target=" + target, picker, list, task, global);
+				picker.addActionListener(e -> logCalendarSelection("row click action", picker, list, task, global));
+			});
+			robot.mouseMove(clickPoint[0].x, clickPoint[0].y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			robot.waitForIdle();
+			assertTrue(picker.getSelectedItem() == global, "Physical row click must select the exact registered calendar");
+			GuiAcceptanceSupport.await(() -> task.getTaskCalendar() == global,
+				"Same-name selection did not assign the registered calendar by identity");
+		} finally {
+			SwingUtilities.invokeAndWait(info::dispose);
+		}
+	}
+
+	@Test
 	void robotSelectsDisplayedDateMarksNonWorkingAndCommits() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -983,6 +1108,53 @@ class ChangeWorkingTimeDialogGuiAcceptanceTest {
 		robot.mouseMove(center[0].x, center[0].y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+	}
+
+	private static void logCalendarSelection(String step, JComboBox<?> picker, JList<?> list,
+			com.microproject.model.task.NormalTask task, WorkingCalendar global) {
+		var verifier = picker.getInputVerifier();
+		var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		System.out.printf("CALENDAR_SELECTION %s popup=%s comboIndex=%d selectedIsGlobal=%s listIndex=%d listIsGlobal=%s modelIsGlobal=%s revision=%d dirty=%s focus=%s verifier=%s%n",
+			step, picker.isPopupVisible(), picker.getSelectedIndex(), picker.getSelectedItem() == global,
+			list == null ? -1 : list.getSelectedIndex(), list != null && list.getSelectedValue() == global,
+			task.getTaskCalendar() == global, task.getProject().getMutationState().revision(), task.getProject().isDirty(),
+			focus == null ? "-" : focus.getClass().getSimpleName(),
+			verifier == null ? "-" : verifier.getClass().getSimpleName());
+	}
+
+	private static void scrollTaskCalendarArrow(Robot robot, javax.swing.JButton arrow) throws Exception {
+		// The inner Advanced panel scrolls even when the outer tab viewport does not.
+		int[] previousBar = {-1};
+		for (int step = 0; step < 14; step++) {
+			boolean[] reachable = {false};
+			Point[] wheel = new Point[1];
+			int[] direction = new int[1];
+			SwingUtilities.invokeAndWait(() -> {
+				var center = new Point(arrow.getWidth() / 2, arrow.getHeight() / 2);
+				reachable[0] = arrow.getVisibleRect().contains(center);
+				if (reachable[0]) return;
+				var scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, arrow);
+				var viewport = scroll.getViewport();
+				var bar = scroll.getVerticalScrollBar();
+				assertTrue(bar.isShowing() && !bar.getVisibleRect().isEmpty(), "Advanced inner scrollbar is unavailable");
+				assertTrue(bar.getValue() != previousBar[0], "Physical wheel did not move the Advanced inner scrollbar");
+				previousBar[0] = bar.getValue();
+				var target = SwingUtilities.convertPoint(arrow, center, viewport);
+				direction[0] = target.y < 0 ? -1 : 1;
+				var barVisible = bar.getVisibleRect();
+				var origin = bar.getLocationOnScreen();
+				wheel[0] = new Point(origin.x + barVisible.x + barVisible.width / 2,
+					origin.y + barVisible.y + barVisible.height / 2);
+				System.out.printf("CALENDAR_INNER_SCROLL step-position=%s target=%s extent=%s bar=%d%n",
+					viewport.getViewPosition(), target, viewport.getExtentSize(), bar.getValue());
+			});
+			if (reachable[0]) return;
+			robot.mouseMove(wheel[0].x, wheel[0].y);
+			// The Windows small-screen fixture moved only 3 px per detent.
+			robot.mouseWheel(direction[0] * 12);
+			robot.waitForIdle();
+		}
+		throw new AssertionError("Advanced calendar arrow remained clipped after physical scrolling");
 	}
 
 	private static void clickComponent(Robot robot, Component component) throws Exception {

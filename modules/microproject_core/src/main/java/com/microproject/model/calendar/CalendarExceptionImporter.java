@@ -25,6 +25,8 @@ package com.microproject.model.calendar;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -36,8 +38,16 @@ import java.util.Set;
 
 import com.microproject.util.DateTime;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+
 /** Imports public-holiday and leave dates as Microsoft Project calendar exceptions. */
 public final class CalendarExceptionImporter {
+	private static final CSVFormat HOLIDAY_CSV = CSVFormat.RFC4180.builder()
+		.setIgnoreSurroundingSpaces(true)
+		.setIgnoreEmptyLines(false)
+		.get();
+
 	private static final DateTimeFormatter[] CSV_DATE_FORMATS = {
 		DateTimeFormatter.ISO_LOCAL_DATE,
 		DateTimeFormatter.ofPattern("uuuu/M/d", Locale.ROOT),
@@ -82,16 +92,27 @@ public final class CalendarExceptionImporter {
 
 	private static Set<LocalDate> readCsv(String content) throws IOException {
 		Set<LocalDate> dates = new LinkedHashSet<>();
-		int lineNumber = 0;
-		for (String line : content.split("\\R")) {
-			lineNumber++;
-			String value = firstCsvValue(line);
-			if (value.isEmpty() || value.startsWith("#") || isHeader(value))
-				continue;
-			try {
-				dates.add(parseCsvDate(value));
-			} catch (DateTimeParseException exception) {
-				throw new IOException("Invalid calendar date on CSV line " + lineNumber + ": " + value, exception);
+		// The dialog reads UTF-8. Files exported by spreadsheet tools may begin with a BOM.
+		String csv = content.startsWith("\uFEFF") ? content.substring(1) : content;
+		try (CSVParser parser = HOLIDAY_CSV.parse(new StringReader(csv))) {
+			var records = parser.iterator();
+			while (true) {
+				long lineNumber = parser.getCurrentLineNumber() + 1;
+				String value;
+				try {
+					if (!records.hasNext())
+						break;
+					value = records.next().get(0).trim();
+				} catch (UncheckedIOException failure) {
+					throw new IOException("Invalid calendar CSV record beginning on line " + lineNumber, failure.getCause());
+				}
+				if (value.isEmpty() || value.startsWith("#") || isHeader(value))
+					continue;
+				try {
+					dates.add(parseCsvDate(value));
+				} catch (DateTimeParseException exception) {
+					throw new IOException("Invalid calendar date on CSV line " + lineNumber + ": " + value, exception);
+				}
 			}
 		}
 		return dates;
@@ -154,16 +175,6 @@ public final class CalendarExceptionImporter {
 			}
 		}
 		throw new DateTimeParseException("Unsupported date", value, 0);
-	}
-
-	private static String firstCsvValue(String line) {
-		String value = line.trim();
-		if (value.startsWith("\"") && value.length() > 1) {
-			int closingQuote = value.indexOf('\"', 1);
-			return (closingQuote < 0 ? value.substring(1) : value.substring(1, closingQuote)).trim();
-		}
-		int separator = value.indexOf(',');
-		return (separator < 0 ? value : value.substring(0, separator)).trim();
 	}
 
 	private static boolean isHeader(String value) {

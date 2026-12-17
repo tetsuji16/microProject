@@ -256,6 +256,56 @@ class GanttWheelZoomTest {
 		});
 	}
 
+	@Test
+	void wheelAnchorUsesOnlyVisibleIntervalsAndRetainsFractionalEdges() {
+		onEdt(() -> {
+			Gantt gantt = newGantt();
+			Project project = gantt.getProject();
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Clipped task");
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "wheel-edge", null);
+			try {
+				cache.update();
+				gantt.setCache(cache);
+				long start = task.getStart();
+				double millisPerPixel = (task.getEnd() - start) / 10.0;
+				assertTrue(millisPerPixel > 0);
+				// Project a real task onto exactly ten pixels, independent of the current scale and zone.
+				class TestScale extends CoordinatesConverter {
+					double edgeX;
+					TestScale(Project owner) { super(owner); }
+					@Override public double toX(double t) { return (t - start) / millisPerPixel + edgeX; }
+					@Override public double toTime(double x) { return start + (x - edgeX) * millisPerPixel; }
+				}
+				var scale = new TestScale(project);
+				gantt.setCoord(scale);
+				var visible = new java.awt.Rectangle(100, 0, 100, 60);
+				scale.edgeX = 90;
+				assertEquals(scale.toTime(110), gantt.wheelZoomDate(visible, 110), "touching left only");
+				scale.edgeX = 90.25;
+				assertEquals(task.getEnd(), gantt.wheelZoomDate(visible, 110), "fractional finish");
+				scale.edgeX = 199.75;
+				assertEquals(start, gantt.wheelZoomDate(visible, 110), "fractional start");
+				scale.edgeX = 200;
+				assertEquals(scale.toTime(110), gantt.wheelZoomDate(visible, 110), "touching right only");
+				scale.edgeX = 130;
+				assertEquals(start, gantt.wheelZoomDate(visible, 115), "visible row");
+				visible.y = 200;
+				assertEquals(scale.toTime(115), gantt.wheelZoomDate(visible, 115), "row outside viewport");
+				visible.y = 0;
+				scale.edgeX = 1.0e10;
+				assertEquals(scale.toTime(115), gantt.wheelZoomDate(visible, 115), "beyond integer range");
+			} finally {
+				gantt.cleanUp();
+				cache.close();
+				reference.close();
+			}
+		});
+	}
+
 	private record ZoomFixture(Gantt gantt, CoordinatesConverter coord, JScrollPane pane, int viewX) { }
 
 	/** A wide chart (range extended both ways) scrolled to {@code x}, wired to a synchronizer. */

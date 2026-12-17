@@ -57,6 +57,7 @@ import com.microproject.ui.view.spreadsheet.editor.SpinEditor;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.field.Field;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
@@ -173,7 +174,9 @@ public class ComponentFactory {
 			if (DateTime.getZeroDate().equals(value))
 				value = null;
 			((ExtDateField)component).setValue((value==null)?null:value);
-		} else if (component instanceof JComboBox)
+		} else if (component instanceof TaskCalendarCombo calendars)
+			calendars.refresh(value);
+		else if (component instanceof JComboBox)
 			((JComboBox)component).setSelectedItem(value);
 		else if (component instanceof JSpinner&&value!=null) {
 			((JSpinner)component).setValue(value);
@@ -203,6 +206,42 @@ public class ComponentFactory {
 		super();
 	}
 
+	// The task's current calendar may not be a global option. Keep its object,
+	// not its display name, even when another definition has the same name.
+	private static final class TaskCalendarCombo extends JComboBox<Object> {
+		private final Field field;
+		private WorkingCalendar local;
+
+		TaskCalendarCombo(Field field) {
+			this.field = field;
+			setRenderer(new javax.swing.DefaultListCellRenderer() {
+				@Override public Component getListCellRendererComponent(javax.swing.JList<?> list,
+						Object item, int index, boolean selected, boolean focus) {
+					super.getListCellRendererComponent(list, item, index, selected, focus);
+					if (item != null && item == local)
+						setText(item + " (" + field.getName() + " #" + local.getUniqueId() + ")");
+					return this;
+				}
+			});
+		}
+
+		void refresh(Object current) {
+			FieldVerifier verifier = getInputVerifier() instanceof FieldVerifier v ? v : null;
+			boolean updating = verifier != null && verifier.isUpdating();
+			if (verifier != null) verifier.setUpdating(true);
+			try {
+				var model = new DefaultComboBoxModel<Object>(field.getOptions(null));
+				local = current instanceof WorkingCalendar calendar && model.getIndexOf(calendar) < 0
+					? calendar : null;
+				if (local != null) model.addElement(local);
+				model.setSelectedItem(current);
+				setModel(model);
+			} finally {
+				if (verifier != null) verifier.setUpdating(updating);
+			}
+		}
+	}
+
 	private static JComponent componentFor(final Field field, Object value, boolean readOnly) {
 		return componentFor(field, value, readOnly, null);
 	}
@@ -227,7 +266,9 @@ public class ComponentFactory {
 		} else if (field.getLookupTypes() != null) {
 			component = new LookupField(null);
 		} else if (field.hasOptions()) {
-			final JComboBox combo = new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
+			final JComboBox combo = "Field.taskCalendar".equals(field.getId())
+				? new TaskCalendarCombo(field)
+				: new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
 			
 			combo.addActionListener(new FieldVerifier.VerifierListener());
 			component = combo;
@@ -245,7 +286,9 @@ public class ComponentFactory {
 					}
 
 					public void mousePressed(MouseEvent arg0) {
-						combo.setModel(new DefaultComboBoxModel(field.getOptions(null)));
+						if (combo instanceof TaskCalendarCombo calendars)
+							calendars.refresh(calendars.getSelectedItem());
+						else combo.setModel(new DefaultComboBoxModel(field.getOptions(null)));
 						combo.showPopup();
 					}
 
@@ -423,7 +466,8 @@ public class ComponentFactory {
 
 	/** Creates field controls with a context dedicated to their local edit lifecycle. */
 	public static JComponent componentFor(Field field, ObjectRef objectRef, int flag, FieldContext editContext) {
-		Object value = getFieldValue(field,objectRef);
+		Object value = "Field.taskCalendar".equals(field.getId()) ? field.getValue(objectRef, context)
+			: getFieldValue(field,objectRef);
 		
 		boolean readOnly = (flag & READ_ONLY) != 0;
 		boolean sometimesReadOnly = (flag & SOMETIMES_READ_ONLY) != 0;

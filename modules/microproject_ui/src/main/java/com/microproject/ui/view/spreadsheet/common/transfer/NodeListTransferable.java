@@ -129,6 +129,18 @@ public class NodeListTransferable implements Transferable {
 				: selectionToString(spreadSheet, rows, cols);
 	}
 
+	// The native clipboard wraps Transferable. Carry the source with the local
+	// Vector payload instead; the text flavors never contain document objects.
+	static final class TaskRows extends java.util.Vector<Node> {
+		private static final long serialVersionUID = 1L;
+		final transient Project source;
+
+		TaskRows(Project source, List<Node> rows) {
+			super(rows);
+			this.source = source;
+		}
+	}
+
 	private List<Node> copyNodes(List<Node> nodes) {
 		return move ? nodeModel.copyForMove(nodes,NodeModel.SILENT) : nodeModel.copy(nodes,NodeModel.SILENT);
 	}
@@ -150,7 +162,8 @@ public class NodeListTransferable implements Transferable {
 			throws UnsupportedFlavorException, IOException {
 		if (!flavorSet.contains(flavor)) throw new UnsupportedFlavorException(flavor);
 		if (nodeListDataFlavor.equals(flavor)){
-			return copyNodes(nodeList);
+			List<Node> rows = copyNodes(nodeList);
+			return nodeModel.getDataFactory() instanceof Project source ? new TaskRows(source, rows) : rows;
 		}else if (DataFlavor.stringFlavor.equals(flavor))
 		    return stringData;
 		else if (DataFlavor.getTextPlainUnicodeFlavor().equals(flavor))
