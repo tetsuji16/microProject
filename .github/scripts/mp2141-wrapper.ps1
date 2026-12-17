@@ -11,6 +11,10 @@ function Assert-Parsed([string]$Path) {
  if (@($parseErrors).Count) { throw ($parseErrors -join "`n") }
 }
 function Replace-One([string]$Content,[string]$Old,[string]$New) {
+ # Git checkout may produce CRLF, including PowerShell here-string values.
+ $Content = $Content.Replace("`r`n","`n")
+ $Old = $Old.Replace("`r`n","`n")
+ $New = $New.Replace("`r`n","`n")
  if ([regex]::Matches($Content,[regex]::Escape($Old)).Count -ne 1) { throw "Unexpected source anchor: $Old" }
  $Content.Replace($Old,$New)
 }
