@@ -547,9 +547,16 @@ try {
       $after = Send-ProbeCommand @('xlsx-state',$firstLabel,$rows) 125
       Add-Check 'no schedule change on successful export' $state.schedule $after.schedule
     } else {
+      $clean = $state
+      Add-Check 'before edit: clean document' $false $clean.needsSaving
+      Add-Check 'before edit: committed task name' $firstLabel $clean.committedTaskName
       $null = Send-ProbeCommand @('edit', $firstLabel, 'Field.name', $changedLabel)
       $state = Send-ProbeCommand @('xlsx-state',$changedLabel,$rows) 125
-      Add-Check 'visible edit has unsaved changes' $true $state.dirty
+      Add-Check 'edited same live document' $clean.documentIdentity $state.documentIdentity
+      Add-Check 'committed task name in Gantt model' $changedLabel $state.committedTaskName
+      Add-Fact 'project-only dirty flag after task edit' $state.projectOnlyDirty
+      Add-Check 'visible edit marks group dirty' $true $state.groupDirty
+      Add-Check 'visible edit needs saving on close' $true $state.needsSaving
       Add-Check 'edit retains original binding' $inputFile $state.binding
       $expected = if ($Case -eq 'ccpm') {
         'XLSX cannot save CCPM settings, a CCPM baseline, or buffer history. The destination was not changed. Save as MPO to keep this information.'
@@ -569,7 +576,11 @@ try {
         $alert = Send-ProbeCommand @('xlsx-error',$expected) 130
         Add-Check "$kind : displayed refusal and MPO guidance" $expected $alert.message
         $after = Send-ProbeCommand @('xlsx-state',$changedLabel,$rows) 125
-        Add-Check "$kind : still dirty" $true $after.dirty
+        Add-Check "$kind : same document" $state.documentIdentity $after.documentIdentity
+        Add-Check "$kind : committed task name" $changedLabel $after.committedTaskName
+        Add-Fact "$kind : project-only dirty flag" $after.projectOnlyDirty
+        Add-Check "$kind : still group dirty" $true $after.groupDirty
+        Add-Check "$kind : still needs saving on close" $true $after.needsSaving
         Add-Check "$kind : original file binding" $state.binding $after.binding
         Add-Check "$kind : edits, dates, assignments unchanged" $state.schedule $after.schedule
         if ($Case -eq 'ccpm') { Add-Check "$kind : CCPM setting" '0.42' $after.fraction }

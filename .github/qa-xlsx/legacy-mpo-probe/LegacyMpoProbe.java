@@ -423,7 +423,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
     private void xlsxState(String name, int count, Map<String,Object> result) throws Exception {
         Map<String,Object> observed = awaitValue("active Gantt " + name, 100, () -> {
             var table = findTaskSheet();
-            if (table == null || rowOf(table, name) < 0) return null;
+            if (table == null || table.isEditing() || rowOf(table, name) < 0) return null;
             Object task = ganttTask(name);
             if (task == null) return null;
             Object document = call(task, "getProject");
@@ -456,7 +456,13 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
             out.put("sample", schedule.subList(0, Math.min(4, count)));
             byte[] bytes = String.join("\n", schedule).getBytes(StandardCharsets.UTF_8);
             out.put("schedule", java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
-            out.put("dirty", call(document, "isDirty"));
+            // LocalProjectClose tests Project.needsSaving(), which includes group
+            // changes from child task edits even when project-only fields are clean.
+            out.put("projectOnlyDirty", call(document, "isDirty"));
+            out.put("groupDirty", call(document, "isGroupDirty"));
+            out.put("needsSaving", call(document, "needsSaving"));
+            out.put("documentIdentity", System.identityHashCode(document));
+            out.put("committedTaskName", call(task, "getName"));
             out.put("binding", String.valueOf(call(document, "getFileName")));
             out.put("locale", java.util.Locale.getDefault().toLanguageTag());
             return out;
