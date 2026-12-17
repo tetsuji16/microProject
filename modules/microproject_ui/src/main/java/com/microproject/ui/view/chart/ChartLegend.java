@@ -302,8 +302,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		group.add(cost);
 		group.add(work);
 
-		// by default, always select first item
-		chartInfo.setTraces(new Object[] {fields[0]});
+		// The initial list selection predates the listener. Publish it just like a user edit.
+		chartInfo.setTraces(workTraces.getSelectedValuesList().toArray());
 	}
 
 

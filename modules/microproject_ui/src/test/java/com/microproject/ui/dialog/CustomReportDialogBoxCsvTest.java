@@ -42,6 +42,25 @@ import com.microproject.reports.model.ReportModel;
 class CustomReportDialogBoxCsvTest {
 	private static final long HOUR = 60L * 60L * 1000L;
 	@Test
+	void taskInformationEarnedValueStarterUsesTaskRowsAndRespectsTheProjection() {
+		var project = newProject();
+		var expected = java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(i -> "EVM task " + i).toList();
+		assertTrue(CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "", false, 0, 0, 0).isEmpty());
+		expected.forEach(name -> task(project, name));
+		var fields = CustomReportDialogBox.earnedValueCostFields();
+		assertFalse(fields.isEmpty(), "must read the configured Task Information preset");
+		assertTrue(CustomReportDialogBox.reportFields().containsAll(fields));
+		assertTrue(fields.stream().map(Field::getId).toList()
+			.containsAll(List.of("Field.name", "Field.bcws", "Field.bcwp", "Field.cv", "Field.bac", "Field.eac")));
+		var tasks = CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "", false, 0, 0, 0);
+		assertEquals(expected, tasks.stream().map(Task::getName).toList());
+		assertTrue(CustomReportDialogBox.matchingTasks(project, ReportPresetChoices.Filter.ALL,
+			false, "excluded by this condition", false, 0, 0, 0).isEmpty());
+	}
+
+	@Test
 	void earnedValueFieldsAreAvailableAsOptionalReportColumns() {
 		List<String> availableIds = CustomReportDialogBox.reportFields().stream().map(Field::getId).toList();
 		assertTrue(availableIds.containsAll(List.of("Field.bcws", "Field.bcwp", "Field.acwp", "Field.cv",
