@@ -99,9 +99,12 @@ function ShellOpen([string]$Path) {
  if ($null -eq $item) { throw 'Explorer item not found.' }
  $item.InvokeVerb('open')
 }
-function SameFrame($Left, $Right) {
+function SameWindowIdentity($Left, $Right) {
  return ($Left.Window.Handle -eq $Right.Window.Handle -and $Left.Process.Id -eq $Right.Process.Id -and
-         $Left.Process.StartTime.Ticks -eq $Right.Process.StartTime.Ticks -and $Left.Window.Caption -ceq $Right.Window.Caption)
+         $Left.Process.StartTime.Ticks -eq $Right.Process.StartTime.Ticks -and $Left.Process.SessionId -eq $Right.Process.SessionId -and $Left.Process.Path -ieq $Right.Process.Path)
+}
+function SameFrame($Left, $Right) {
+ return ((SameWindowIdentity $Left $Right) -and $Left.Window.Caption -ceq $Right.Window.Caption)
 }
 function CaptureUnexpected {
  # Never capture the desktop. Print only a revalidated installed-app HWND.
@@ -185,12 +188,22 @@ function CloseOne($Target, $Keep) {
  $clock = [Diagnostics.Stopwatch]::StartNew()
  $posted = $false
  $ready = 0
+ $sawBlankFrame = $false
  do {
   $windows = @(OwnedWindows)
   $frame = $null
   $survivor = $null
   foreach ($o in $windows) {
    if (SameFrame $o $Target) { $frame = $o }
+   elseif ($posted -and $o.Window.Caption -ceq 'microProject' -and (SameWindowIdentity $o $Target)) {
+    # The document can detach before its top-level frame is disposed. This is
+    # neither a modal nor exit evidence; wait for exact process and HWND exit.
+    $frame = $o
+    if (-not $sawBlankFrame) {
+     Write-Stage (EvidenceRow 'post-close-empty-frame' $o)
+     $sawBlankFrame = $true
+    }
+   }
    elseif ($null -ne $Keep -and (SameFrame $o $Keep)) { $survivor = $o }
    else { throw "Unexpected installed window: $($o.Window.Caption)" }
   }
