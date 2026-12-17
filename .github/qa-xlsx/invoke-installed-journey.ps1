@@ -321,12 +321,27 @@ function Invoke-NativeFilePicker {
   $edits = @(Select-LegacyFilenameEdit $script:children)
   if ($edits.Count -ne 1) { throw "Expected one native filename edit (ID 0x480 or ComboBoxEx32 ID 0x47c); found $($edits.Count)." }
   $edit = $edits[0]
-  [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
-  $foregroundDeadline = [DateTime]::UtcNow.AddSeconds(5)
-  while ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -and [DateTime]::UtcNow -lt $foregroundDeadline) {
-    Start-Sleep -Milliseconds 50
-  }
-  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
+  # After Welcome closes, Swing may briefly return foreground to the frame.
+  # Accept only this picker or its exact application frame as the foreground
+  # during that transition. Require continuous ownership before typing.
+  $foregroundDeadline = [DateTime]::UtcNow.AddSeconds(8)
+  $stableSince = $null
+  do {
+    $fg = [LegacyMpoNativeDialog]::GetForegroundWindow()
+    if ($fg -eq $picker.Handle) {
+      if ($null -eq $stableSince) { $stableSince = [DateTime]::UtcNow }
+      if (([DateTime]::UtcNow - $stableSince).TotalMilliseconds -ge 900) { break }
+    } else {
+      $stableSince = $null
+      if ($fg -eq $picker.Owner -and [LegacyMpoNativeDialog]::WindowPid($fg) -eq $ProcessId -and
+          [LegacyMpoNativeDialog]::WindowPid($picker.Handle) -eq $ProcessId) {
+        [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
+      }
+    }
+    Start-Sleep -Milliseconds 75
+  } while ([DateTime]::UtcNow -lt $foregroundDeadline)
+  if ($null -eq $stableSince -or ([DateTime]::UtcNow - $stableSince).TotalMilliseconds -lt 900 -or
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not settle in foreground." }
   if ($Path.EndsWith('.xlsx') -and $Purpose -ne 'Open project') { Select-ExcelType $picker.Handle }
   # Changing the filter can recreate controls and moves focus off the edit.
   # Re-resolve the same field and let the asynchronous mouse click settle.
@@ -343,8 +358,11 @@ function Invoke-NativeFilePicker {
   if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle -or
       [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
   Set-Clipboard -Value $Path
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  [System.Windows.Forms.SendKeys]::SendWait('^v')
+  foreach ($chord in @('^a','^v')) {
+    if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -or
+        [LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'Lost picker before filename entry.' }
+    [System.Windows.Forms.SendKeys]::SendWait($chord)
+  }
   $entered = $null
   $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
   while ([DateTime]::UtcNow -lt $pasteDeadline) {
