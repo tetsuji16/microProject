@@ -138,8 +138,15 @@ public final class TaskInspectorPanel extends JPanel {
 		for (Object value : selected.getPredecessorList()) {
 			Dependency dependency = (Dependency) value;
 			Task predecessor = (Task) dependency.getPredecessor();
-			JButton link = new JButton(format("TaskInspector.PredecessorValue", predecessor.getName(),
+			String identity = isAmbiguous(selected, predecessor) ? identity(selected, predecessor) : null;
+			String shown = identity == null ? predecessor.getName() : predecessor.getName() + " (" + identity + ")";
+			JButton link = new JButton(format("TaskInspector.PredecessorValue", shown,
 				dependency.getDependencyKind(), formatDuration(selected, dependency.getLeadValue())));
+			if (identity != null) {
+				String full = predecessor.getName() + " (" + identity + ")";
+				link.setToolTipText(full);
+				link.getAccessibleContext().setAccessibleName(full);
+			}
 			link.setHorizontalAlignment(SwingConstants.LEADING);
 			link.addActionListener(event -> navigate.accept(predecessor));
 			rows.add(link);
@@ -147,6 +154,43 @@ public final class TaskInspectorPanel extends JPanel {
 		if (rows.getComponentCount() == 0)
 			rows.add(new JLabel(Messages.getString("TaskInspector.None")));
 		return rows;
+	}
+
+	/** True when the predecessor's name alone cannot identify it: it lives in another document or shares its name with another task. */
+	private static boolean isAmbiguous(Task selected, Task predecessor) {
+		if (predecessor.isExternal() || predecessor.getOwningProject() != selected.getOwningProject()) return true;
+		String name = predecessor.getName();
+		if (name == null) return false;
+		for (Object other : selected.getPredecessorList()) {
+			Task candidate = (Task) ((Dependency) other).getPredecessor();
+			if (candidate != predecessor && name.equals(candidate.getName())) return true;
+		}
+		var project = predecessor.getOwningProject();
+		if (project != null && project.getTaskList() != null) {
+			for (Task candidate : project.getTaskList())
+				if (candidate != predecessor && name.equals(candidate.getName())) return true;
+		}
+		return false;
+	}
+
+	/** Task ID, WBS number and the full ancestor path (plus the document for another file). */
+	private static String identity(Task selected, Task predecessor) {
+		StringBuilder path = new StringBuilder();
+		for (Task parent = predecessor.getWbsParentTask(); parent != null; parent = parent.getWbsParentTask()) {
+			if (parent.getName() == null || parent.getName().isEmpty()) continue;
+			if (path.length() > 0) path.insert(0, " › ");
+			path.insert(0, parent.getName());
+		}
+		String wbs = predecessor.getWbs() == null ? "" : predecessor.getWbs();
+		String text = format("TaskInspector.PredecessorIdentity", predecessor.getId(), wbs,
+			path.length() == 0 ? Messages.getString("TaskInspector.TopLevel") : path.toString());
+		String document = null;
+		if (predecessor.isExternal()) document = predecessor.getExternalProjectFile();
+		else if (predecessor.getOwningProject() != selected.getOwningProject() && predecessor.getOwningProject() != null)
+			document = predecessor.getOwningProject().getName();
+		if (document != null && !document.isEmpty())
+			text += ", " + format("TaskInspector.PredecessorDocument", document);
+		return text;
 	}
 
 	private String subtasks(Task selected) {
