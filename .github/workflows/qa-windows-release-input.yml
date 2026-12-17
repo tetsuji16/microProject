@@ -1,0 +1,60 @@
+name: Windows release input regression QA
+on:
+  push:
+    branches: ['qa/windows-release-input-8a5d4553']
+    paths: ['.github/workflows/qa-windows-release-input.yml']
+permissions:
+  contents: read
+jobs:
+  focus:
+    if: github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/windows-release-input-8a5d4553'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en]
+    env:
+      EXPECTED_HEAD: 'c3f5bbd35c75999c480fe29a2fd0d2cce47fb72d'
+      QA_LOCALE: ${{ matrix.locale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.EXPECTED_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Verify physical Windows input routes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Wrong source for this QA test' }
+          $cases = [ordered]@{
+            caption = 'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
+            promotion = 'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'
+            subproject = 'com.microproject.ui.view.views.MasterSubprojectMpoGuiAcceptanceTest.realMpoChildIsVisibleInPersistedReadOnlyMasterGantt'
+            captionRepeat = 'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
+          }
+          $failed = @()
+          foreach ($key in $cases.Keys) {
+            pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $cases[$key] -Locale $env:QA_LOCALE -Scale 1.0
+            $exitCode = $LASTEXITCODE
+            $dir = "qa-release-evidence/$key"
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            foreach ($folder in @('modules/microproject_ui/build/test-results/guiTest','modules/microproject_ui/build/reports/guiTest-artifacts')) {
+              if (Test-Path -LiteralPath $folder) { Copy-Item -LiteralPath $folder -Destination $dir -Recurse }
+            }
+            if ($exitCode -ne 0) { $failed += $key }
+          }
+          if ($failed.Count) { throw "Failed exact focused QA cases: $($failed -join ', ')" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-release-input-${{ matrix.locale }}
+          path: qa-release-evidence/
+          retention-days: 7
