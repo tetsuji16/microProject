@@ -1,4 +1,4 @@
-name: QA Windows report preview and preserved task shortcuts
+name: QA Windows timeline callout undo
 on:
   push:
     branches: ['qa/windows-summary-and-timeline-953f0242']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-windows-report-preview-preserved-shortcuts
+  group: qa-windows-timeline-callout-undo
   cancel-in-progress: false
 jobs:
   focused:
@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: report-print-preview
-            revision: '82ec8d47ab6064db885591353e4b3d43694a3405'
+          - name: timeline-callout-undo
+            revision: '9b6fe2cb3aa02aec21a4edfa77ad04204e4e71d0'
             scale: '1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,7 +41,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          $filters = @('com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute','com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.automaticTaskModeShortcutRoundTripsThroughUndoAndMpo','com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.formatPainterCopiesTaskTextStyleOnceOrContinuouslyWithUndoAndMpoReload')
+          $filters = @('com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelineAndTeamPlannerFormatTabsActOnTheirViews')
           $count = 0
           foreach ($filter in @($filters)) {
             $count++
