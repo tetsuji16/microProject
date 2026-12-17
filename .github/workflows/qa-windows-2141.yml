@@ -13,11 +13,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 35
     env:
-      CANDIDATE_SHA: 4dedc528b631328ee951cd58b65f53351a4d1f4a
+      CANDIDATE_SHA: 8a5d45530d59b34624a2440dddd69b8e81f5a0ce
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 4dedc528b631328ee951cd58b65f53351a4d1f4a
+          ref: 8a5d45530d59b34624a2440dddd69b8e81f5a0ce
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

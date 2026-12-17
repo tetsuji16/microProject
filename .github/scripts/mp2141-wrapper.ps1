@@ -3,7 +3,7 @@ $testArgs = $PSBoundParameters
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Requires GitHub-hosted Windows x64.' }
-$pin = '4dedc528b631328ee951cd58b65f53351a4d1f4a'
+$pin = '8a5d45530d59b34624a2440dddd69b8e81f5a0ce'
 if ($env:CANDIDATE_SHA -cne $pin -or (git -C (Join-Path $PSScriptRoot '../..') rev-parse HEAD) -cne $pin) { throw 'Wrong QA source.' }
 function Assert-Parsed([string]$Path) {
  $tokens = $null; $parseErrors = $null
