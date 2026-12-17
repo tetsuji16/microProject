@@ -45,9 +45,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 	private record CommandIcon(String commandId, int lightInk, boolean needsSelectedTask) { }
 	private static final int LIGHT_SURFACE_INK = 0x212121;
 	private static final int BRAND_NAVY_INK = 0x1F3B73;
+	private static final int ANALYSIS_TEAL_INK = 0x005A57;
 	private static final int BRAND_GREEN_INK = 0x2F6B53;
 	/** An icon key and the ink its asset deliberately uses on a light ribbon. */
-	private record InkIconKey(String iconKey, int lightInk) { }
+	private record InkIconKey(String iconKey, int lightInk, int antialiasTolerance) {
+		InkIconKey(String iconKey, int lightInk) { this(iconKey, lightInk, 0); }
+	}
 	private static final List<CommandIcon> RIBBON_COMMANDS = List.of(
 		new CommandIcon("RibbonTaskInformation", LIGHT_SURFACE_INK, false),
 		new CommandIcon("RibbonResourceInformation", LIGHT_SURFACE_INK, false),
@@ -65,7 +68,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		new InkIconKey("ribbon.underline", BRAND_NAVY_INK),
 		new InkIconKey("ribbon.alignLeft", BRAND_GREEN_INK),
 		new InkIconKey("ribbon.alignCenter", BRAND_GREEN_INK),
-		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK));
+		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK),
+		new InkIconKey("ribbon.ccpmSettings", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmClear", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmBuffer", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmNetwork", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmVisibility", ANALYSIS_TEAL_INK, 2));
 
 	@Test
 	void fixedInkRibbonIconsStayLegibleInBothThemes() throws Exception {
@@ -119,7 +127,7 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 				assertNotNull(sizedIcon, theme + " " + iconKey + " at " + size + " px must resolve");
 				Color sizedInk = dominantInk(sizedIcon);
 				if (!dark)
-					assertEquals(new Color(entry.lightInk()), sizedInk,
+					assertTrue(matchesInk(new Color(entry.lightInk()), sizedInk, entry.antialiasTolerance()),
 							theme + " " + iconKey + " at " + size + " px must keep its light ink");
 				double sizedContrast = contrast(sizedInk, surface);
 				assertTrue(sizedContrast >= MINIMUM_CONTRAST, theme + " " + iconKey + " at " + size
@@ -139,6 +147,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		double cardContrast = contrast(dominantInk(cardIcon), surface);
 		assertTrue(cardContrast >= MINIMUM_CONTRAST, theme + " Backstage information card icon contrast " + cardContrast
 			+ " is below " + MINIMUM_CONTRAST);
+	}
+
+	private static boolean matchesInk(Color expected, Color actual, int tolerance) {
+		return Math.abs(expected.getRed() - actual.getRed()) <= tolerance
+			&& Math.abs(expected.getGreen() - actual.getGreen()) <= tolerance
+			&& Math.abs(expected.getBlue() - actual.getBlue()) <= tolerance;
 	}
 
 	private static Color dominantInk(Icon icon) {
