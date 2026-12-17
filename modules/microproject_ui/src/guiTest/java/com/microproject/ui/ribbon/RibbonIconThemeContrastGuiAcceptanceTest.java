@@ -78,7 +78,8 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 	private record CommandBinding(String commandId, String iconKey) { }
 	private static final List<CommandBinding> INTEGRATED_COMMANDS = List.of(
 		new CommandBinding("RibbonLink", "ribbon.link"),
-		new CommandBinding("RibbonTimeline", "view.timeline"));
+		// RibbonTimeline deliberately uses a native-style checkbox, not the SVG glyph.
+		new CommandBinding("RibbonTrackingGantt", "view.trackingGantt"));
 	private static final List<String> INTEGRATED_INK_KEYS = List.of(
 		"ribbon.link", "ribbon.unlink", "ribbon.respectLinks",
 		"view.gantt", "view.trackingGantt", "view.network", "view.timeline", "view.taskCalendar");
