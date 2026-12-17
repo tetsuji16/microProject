@@ -147,7 +147,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	public static final String SCROLL_NEXT_PROPERTY = "MicroProject.ribbonScrollNext";
 	public static final String TAB_OVERFLOW_PROPERTY = "MicroProject.ribbonTabOverflow";
 	private static final int BAND_GAP = 8;
-	private static final int SURFACE_HORIZONTAL_INSET = 16;
 	private static final int SURFACE_TOP_INSET = 0;
 	private static final int SURFACE_BOTTOM_INSET = 6;
 	private static final int BAND_ROW_HORIZONTAL_INSET = 8;
@@ -2092,13 +2091,15 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// padding made the ribbon look tall even when every band contained only
 		// inline commands.
 		shell.setBorder(BorderFactory.createEmptyBorder(1, BAND_ROW_HORIZONTAL_INSET, 2, BAND_ROW_HORIZONTAL_INSET));
+		// Align the outer rounded panel with the tab strip, independent of button/group padding.
+		int outerInset = theme.horizontalInset();
 		JPanel surfaceInset = new JPanel(new BorderLayout());
 		surfaceInset.setOpaque(false);
 		surfaceInset.setBorder(BorderFactory.createEmptyBorder(
 			SURFACE_TOP_INSET,
-			SURFACE_HORIZONTAL_INSET,
+			outerInset,
 			SURFACE_BOTTOM_INSET,
-			SURFACE_HORIZONTAL_INSET));
+			outerInset));
 
 		JPanel bandRow = new OfficeRibbonSurfacePanel();
 		bandRow.setLayout(new GridBagLayout());
@@ -2107,7 +2108,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// here repeated the same 8px on both sides, while the width calculation
 		// accounted for only one layer. Keep the row flush inside its shell.
 		bandRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
-		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), SURFACE_HORIZONTAL_INSET,
+		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), outerInset,
 			BAND_ROW_HORIZONTAL_INSET);
 
 		int tallestContent = 0;
