@@ -856,6 +856,103 @@ class GanttBarDateDragGuiAcceptanceTest {
 			task.getEnd(), "Finish: " + task.getName());
 	}
 
+	@ParameterizedTest(name = "physical {0} then keyboard history without another click")
+	@ValueSource(strings = { "move", "finish", "link" })
+	void robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing(String gesture) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		long origin = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis();
+		Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, origin);
+		DocumentFrame document = showRibbonFixture(fixture, "Gantt keyboard history");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		activateGantt(robot);
+		long initialStart = readHistoryState(fixture.predecessor::getStart);
+		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
+		long initialSuccessor = readHistoryState(fixture.successor::getStart);
+		long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		SwingUtilities.invokeAndWait(() -> {
+			var view = (GanttView) document.getActiveTopView();
+			if (view.canZoomOut()) view.zoomOut();
+		});
+		showTaskBarInViewport(fixture, initialStart, initialEnd + 3L * 86_400_000L);
+		Rectangle bar = barBounds(fixture, fixture.predecessor);
+		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
+		robot.waitForIdle();
+		java.awt.Color fill = robot.getPixelColor(center.x, center.y);
+		if (gesture.equals("move"))
+			assertFalse(fill.equals(robot.getPixelColor(center.x, center.y + gantt.getRowHeight() * 2)),
+				"the tested bar center must not sample the background");
+		if (gesture.equals("link")) {
+			Rectangle destination = barBounds(fixture, fixture.successor);
+			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
+		} else if (gesture.equals("finish")) {
+			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
+			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
+			drag(robot, handle, screenPointForTaskDate(fixture, later));
+		} else {
+			int delta = (int) Math.round(gantt.getCoord().toW(3L * 86_400_000L));
+			dragWholeBar(robot, fixture.predecessor, center, new Point(center.x + delta, center.y));
+		}
+
+		var controller = document.getUndoController();
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller != null && controller.canUndo()
+			&& (gesture.equals("link") ? !fixture.successor.getPredecessorList().isEmpty()
+				: fixture.predecessor.getEnd() > initialEnd)), "gesture did not commit an undoable edit: " + gesture);
+		long editedStart = readHistoryState(fixture.predecessor::getStart);
+		long editedEnd = readHistoryState(fixture.predecessor::getEnd);
+		long editedSuccessor = readHistoryState(fixture.successor::getStart);
+		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "drag");
+		sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller.canRedo()
+			&& fixture.predecessor.getStart() == initialStart && fixture.predecessor.getEnd() == initialEnd
+			&& fixture.successor.getStart() == initialSuccessor), "one Ctrl+Z must work without a mouse click: "
+				+ gesture + " focus=" + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+		assertEquals(gesture.equals("link") ? 0 : 1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
+		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Undo");
+		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
+			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
+			&& fixture.successor.getStart() == editedSuccessor), "one Ctrl+Y must work without a mouse click: " + gesture);
+		assertEquals(1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
+		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Redo");
+		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
+			"the pointer must remain fixed through both keyboard operations");
+	}
+
+	private void assertHistoryBarPaint(Robot robot, Fixture fixture, java.awt.Color fill, String step) throws Exception {
+		// Drag auto-scroll can move the viewport independently of Undo. Sample the expected date
+		// center in the live viewport, not a fixed desktop pixel captured before dragging.
+		Rectangle bounds = barBounds(fixture, fixture.predecessor);
+		Point pixel = new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		assertScreenPointInGanttViewport(fixture, pixel, step);
+		robot.waitForIdle();
+		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+		int distance = Math.abs(fill.getRed() - observed.getRed()) + Math.abs(fill.getGreen() - observed.getGreen())
+			+ Math.abs(fill.getBlue() - observed.getBlue());
+		assertTrue(distance <= 18, step + " must paint the bar at its model date without extra input:"
+			+ " expected=" + fill + " observed=" + observed + " at=" + pixel);
+	}
+
+	private static <T> T readHistoryState(java.util.function.Supplier<T> supplier) throws Exception {
+		var result = new AtomicReference<T>();
+		SwingUtilities.invokeAndWait(() -> result.set(supplier.get()));
+		return result.get();
+	}
+
+	private static void sendPhysicalHistoryKey(Robot robot, int key) {
+		int modifier = com.microproject.util.Environment.isMac() ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.keyRelease(modifier);
+		robot.waitForIdle();
+	}
+
 	@Test
 	void robotDragMovesBarAndRecalculatesFsSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
