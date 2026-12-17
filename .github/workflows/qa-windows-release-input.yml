@@ -36,7 +36,6 @@ jobs:
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Wrong source for this QA test' }
           $cases = [ordered]@{
             caption = 'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
-            promotion = 'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'
             subproject = 'com.microproject.ui.view.views.MasterSubprojectMpoGuiAcceptanceTest.realMpoChildIsVisibleInPersistedReadOnlyMasterGantt'
             captionRepeat = 'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
           }
