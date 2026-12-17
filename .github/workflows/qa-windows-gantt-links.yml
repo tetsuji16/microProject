@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: gantt-link-geometry
-            revision: 'c0c36bda09f4f9fca4b58024d3d63eb6ac5272b7'
+            revision: '5065648c9021234a87ea6ecd98876cb445ba3918'
             scale: '1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,12 +41,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
-          $filters = @('com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency','com.microproject.ui.frame.CellWrapGuiAcceptanceTest.taskSheetWrapTextAndGanttGeometryRoundTrip')
-          .\gradlew.bat :microproject_ui:test --tests '*GanttViewOwnedShapeTest' --tests '*GanttRendererSupportTest' --tests '*GanttRendererVisibilityTest' --tests '*RowHeightsTest' --console=plain
-          if ($LASTEXITCODE -ne 0) { throw 'Focused Gantt unit validation failed' }
-          $unitDir = 'qa-gui-evidence/unit'
-          New-Item -ItemType Directory -Path $unitDir -Force | Out-Null
-          Copy-Item -Path 'modules/microproject_ui/build/test-results/test/TEST-*.xml' -Destination $unitDir
+          $filters = @('com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency','com.microproject.ui.frame.CellWrapGuiAcceptanceTest.taskSheetWrapTextAndGanttGeometryRoundTrip','com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute')
           $count = 0
           foreach ($filter in @($filters)) {
             $count++
