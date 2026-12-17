@@ -130,6 +130,18 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 	/** GUI-MSP-OPEN-05: the real Windows native chooser returns both selected MPO files without replacing an open project. */
 	@Test
 	void nativeFileOpenChooserSelectsTwoProjectsAndKeepsExistingProject() throws Exception {
+		nativeFileOpenFixtures(false);
+	}
+
+	@Test
+	@org.junit.jupiter.api.Timeout(240)
+	void nativeSavedMpoFirstResourceTabKeepsTheRibbonAndWorkAreaHeight() throws Exception {
+		assertTrue(!GraphicsEnvironment.isHeadless() && FlatNativeWindowsLibrary.isLoaded(),
+			"the focused Windows acceptance must run, not skip or replace its native chooser");
+		nativeFileOpenFixtures(true);
+	}
+
+	private void nativeFileOpenFixtures(boolean verifyRibbonGeometry) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Assumptions.assumeTrue(FlatNativeWindowsLibrary.isLoaded(), "The real Windows native chooser requires FlatLaf's Windows native library.");
 		previousChooser = UiServices.getFileChooserProvider();
@@ -247,6 +259,143 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(this::usesSeparateDesktopWindows,
 			"the two selected projects were not presented in separate desktop windows");
 		assertEquals(3, frames.getAllFrames().size(), "the existing project must remain open alongside both selected projects");
+		if (verifyRibbonGeometry) {
+			DocumentFrame saved = SwingUiDispatcher.callAndWait(() -> manager.findFrameForProjectFile(firstFile.toString()));
+			assertTrue(saved != null && saved.isShowing(), "the saved MPO must be showing in its own app window");
+			SwingUtilities.invokeAndWait(() -> window.setAlwaysOnTop(false));
+			verifyFirstResourceAndFreshDocument(robot, saved);
+		}
+	}
+
+	private record RibbonGeometry(int width, int ribbonHeight, int workspaceTop) {}
+
+	private void verifyFirstResourceAndFreshDocument(Robot robot, DocumentFrame saved) throws Exception {
+		var savedWindow = SwingUiDispatcher.callAndWait(() -> (javax.swing.JFrame) SwingUtilities.getWindowAncestor(saved));
+		activateGeometryWindow(robot, savedWindow);
+		RibbonGeometry originalFirst = geometry(savedWindow, saved);
+		geometryNote("saved-first-before", originalFirst);
+		clickGeometryTab(robot, savedWindow, "Resource");
+		assertSameGeometry("saved-first-resource", originalFirst, savedWindow, saved);
+		clickGeometryTab(robot, savedWindow, "Task");
+		assertSameGeometry("saved-return-task", originalFirst, savedWindow, saved);
+		clickGeometryTab(robot, savedWindow, "Resource");
+		assertSameGeometry("saved-repeat-resource", originalFirst, savedWindow, saved);
+		capture(robot, "saved-first-repeat-resource.png");
+
+		var initialFrames = SwingUiDispatcher.callAndWait(() ->
+			new java.util.HashSet<>(manager.getFrameManager().getDocumentFrames()));
+		clickGeometryTab(robot, savedWindow, "File");
+		click(robot, awaitNamed(savedWindow, "officeBackstageNav-new", "File did not expose New"));
+		click(robot, awaitNamed(savedWindow, "officeBackstageCommand-RibbonNewProject", "New did not expose its command"));
+		var modal = new AtomicReference<com.microproject.ui.dialog.ProjectDialog>();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate instanceof com.microproject.ui.dialog.ProjectDialog dialog && dialog.isShowing()) {
+					modal.set(dialog);
+					return true;
+				}
+			}
+			return false;
+		}), "real File > New did not display project information");
+		var field = com.microproject.ui.dialog.ProjectDialog.class.getDeclaredField("name");
+		field.setAccessible(true);
+		click(robot, (javax.swing.JTextField) field.get(modal.get()));
+		String projectName = "Ribbon height fresh";
+		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(projectName), null);
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+		robot.keyPress(java.awt.event.KeyEvent.VK_V);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_V);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
+		assertEquals(projectName, SwingUiDispatcher.callAndWait(() -> {
+			try { return ((javax.swing.JTextField) field.get(modal.get())).getText(); }
+			catch (IllegalAccessException failure) { throw new AssertionError(failure); }
+		}), "physical text input must select the new project's name");
+		click(robot, findByTextOnEdt(modal.get(), com.microproject.i18n.Messages.getString("ButtonText.OK")));
+		var freshRef = new AtomicReference<DocumentFrame>();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+			manager.getFrameManager().getDocumentFrames().stream()
+				.filter(doc -> !initialFrames.contains(doc) && doc.getProject() != null
+					&& projectName.equals(doc.getProject().getName()) && doc.isShowing())
+				.findFirst().map(doc -> { freshRef.set(doc); return true; }).orElse(false)),
+			"the fresh project from the real New dialog is not showing");
+		DocumentFrame fresh = freshRef.get();
+		var freshWindow = SwingUiDispatcher.callAndWait(() -> (javax.swing.JFrame) SwingUtilities.getWindowAncestor(fresh));
+		var usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		int comparableWidth = Math.min(1200, usable.width - 44);
+		assertTrue(comparableWidth >= 900, "not enough real viewport width for the comparison: " + usable);
+
+		// Normalize only after observing the saved window's first Resource click, so
+		// this test cannot hide a first-layout failure by forcing width/viewport caches first.
+		SwingUtilities.invokeAndWait(() -> {
+			for (javax.swing.JFrame target : java.util.List.of(savedWindow, freshWindow)) {
+				target.setExtendedState(java.awt.Frame.NORMAL);
+				target.setBounds(usable.x + 16, usable.y + 16, comparableWidth, Math.min(620, usable.height - 36));
+			}
+		});
+		activateGeometryWindow(robot, freshWindow);
+		clickGeometryTab(robot, freshWindow, "Task");
+		RibbonGeometry freshTask = geometry(freshWindow, fresh);
+		geometryNote("fresh-task", freshTask);
+		clickGeometryTab(robot, freshWindow, "Resource");
+		assertSameGeometry("fresh-first-resource", freshTask, freshWindow, fresh);
+		capture(robot, "fresh-resource-normalized.png");
+
+		activateGeometryWindow(robot, savedWindow);
+		clickGeometryTab(robot, savedWindow, "Task");
+		assertSameGeometry("saved-task-same-width-as-fresh", freshTask, savedWindow, saved);
+		clickGeometryTab(robot, savedWindow, "Resource");
+		assertSameGeometry("saved-resource-same-width-as-fresh", freshTask, savedWindow, saved);
+		capture(robot, "saved-resource-normalized.png");
+	}
+
+	private static void activateGeometryWindow(Robot robot, javax.swing.JFrame target) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			target.toFront();
+			target.requestFocus();
+		});
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(target::isActive),
+			"intended geometry window did not become active: " + target.getTitle());
+	}
+
+	private static void clickGeometryTab(Robot robot, javax.swing.JFrame owner, String name) throws Exception {
+		Component target = awaitNamed(owner, "microProjectRibbonTab-" + name + "RibbonTask",
+			"visible ribbon tab missing: " + name);
+		click(robot, target);
+		if (!"File".equals(name)) GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+			target instanceof javax.swing.JToggleButton toggle && toggle.isSelected()
+				&& owner.isActive()), "physical click did not select " + name + " in the intended window");
+	}
+
+	private static RibbonGeometry geometry(javax.swing.JFrame owner, DocumentFrame document) {
+		return SwingUiDispatcher.callAndWait(() -> {
+			Component chrome = findByName(owner, "officeChromePanel");
+			assertTrue(chrome != null && chrome.isShowing() && document.isShowing(),
+				"both the live ribbon and document must be visible");
+			Component band = findByName(chrome, "microProjectRibbonTabBody");
+			assertTrue(band != null && band.isShowing() && band.getHeight() > 0, "the expanded command surface must remain visible");
+			var workspaceTop = SwingUtilities.convertPoint(document, 0, 0, owner.getContentPane()).y;
+			assertTrue(chrome.getHeight() > 100 && workspaceTop >= chrome.getHeight(),
+				"expected a laid-out ribbon above the document");
+			return new RibbonGeometry(chrome.getWidth(), chrome.getHeight(), workspaceTop);
+		});
+	}
+
+	private static void geometryNote(String stage, RibbonGeometry geometry) {
+		System.out.printf("RIBBON-2708 %s width=%d ribbon=%d workspaceTop=%d%n",
+			stage, geometry.width(), geometry.ribbonHeight(), geometry.workspaceTop());
+	}
+
+	private static void assertSameGeometry(String stage, RibbonGeometry expected,
+		javax.swing.JFrame owner, DocumentFrame document) {
+		RibbonGeometry actual = geometry(owner, document);
+		geometryNote(stage, actual);
+		assertEquals(expected.width(), actual.width(), stage + ": test viewport unexpectedly differs");
+		assertEquals(expected.ribbonHeight(), actual.ribbonHeight(), stage + ": ribbon changed height");
+		assertEquals(expected.workspaceTop(), actual.workspaceTop(), stage + ": document moved vertically");
 	}
 
 	private void activateMainWindow(Robot robot) throws Exception {
