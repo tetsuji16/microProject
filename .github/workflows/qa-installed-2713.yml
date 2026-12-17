@@ -177,6 +177,7 @@ jobs:
           New-Item -ItemType Directory -Path $artifactRoot | Out-Null
           Copy-Item -LiteralPath $manifestFile -Destination $artifactRoot
           $evidence = Join-Path $artifactRoot 'journey'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
           & $script -DistributionMsiPath $msi -ExpectedMsiSha256 $msiSha -ZipPath $zip -ExpectedUiJar $referenceJar -EvidenceDirectory $evidence
           $summary = Get-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Raw | ConvertFrom-Json
           if ($summary.PSObject.Properties.Name -cnotcontains 'backward' -or $summary.PSObject.Properties.Name.Count -ne 1) {
