@@ -1,5 +1,5 @@
 diff --git a/.github/scripts/invoke-installed-journey.ps1 b/.github/scripts/invoke-installed-journey.ps1
-index 210bd21..c114764 100644
+index 210bd21..66f9d07 100644
 --- a/.github/scripts/invoke-installed-journey.ps1
 +++ b/.github/scripts/invoke-installed-journey.ps1
 @@ -1,5 +1,5 @@
@@ -71,8 +71,8 @@ index 210bd21..c114764 100644
 +  Add-Check "$Stage Project Information visible direction" 'backward' $Info.forwardSelected
 +  Add-Check "$Stage model direction" 'backward' $Info.modelDirection
 +  Add-Check "$Stage Project Information visible start day" '2030-06-17' $Info.startDay
-+  Add-Check "$Stage Project Information visible finish day" $FinishDay $Info.finishDay
 +  Add-Fact "$Stage Project Information displayed text" "'$($Info.startText)' -> '$($Info.finishText)'"
++  Add-Check "$Stage Project Information visible finish day" $FinishDay $Info.finishDay
 +  Add-Check "$Stage Project Information start editor value" '2030-06-17T08:00:00' $Info.startEditorValue
 +  Add-Check "$Stage Project Information editable finish value" "${FinishDay}T17:00:00" $Info.finishEditorValue
 +  $names = @('Backward QA T1', 'Backward QA T2', 'Backward QA T3')
@@ -106,7 +106,7 @@ index 210bd21..c114764 100644
  function Stop-ApplicationWindow {
    $closing = Get-Process -Id $ProcessId -ErrorAction Stop
    $null = $closing.Handle
-@@ -389,7 +463,57 @@ try {
+@@ -389,7 +463,62 @@ try {
      Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
    }
  
@@ -127,8 +127,13 @@ index 210bd21..c114764 100644
 +    Add-BackwardHash 'after open'
 +
 +    if ($Phase -eq 'first') {
-+      $edit = Send-ProbeCommand @('backward-edit-finish', '08/07/2030') 90
-+      Add-Check 'finish physically typed' '08/07/2030' $edit.typedFinish
++      $edit = Send-ProbeCommand @('backward-edit-finish', '8/7/30') 90
++      Add-Fact 'finish edit before typing' ($edit.editBefore | ConvertTo-Json -Compress)
++      Add-Fact 'finish edit after typing' ($edit.editTyped | ConvertTo-Json -Compress)
++      Add-Fact 'finish edit after physical Tab' ($edit.editAfterTab | ConvertTo-Json -Compress)
++      Add-Fact 'finish edit after physical OK' ($edit.editAfterOk | ConvertTo-Json -Compress)
++      Add-Check 'finish physically typed' '8/7/30' $edit.typedFinish
++      Add-Check 'Project Information accepted with actual OK result' 0 $edit.editAfterOk.dialogResult
 +      $null = Read-BackwardStage $openPath 'after finish edit' '2030-08-07'
 +      $null = Send-ProbeCommand @('backward-history', 'undo')
 +      $null = Read-BackwardStage $openPath 'after Undo finish edit' '2030-07-31'
@@ -145,8 +150,8 @@ index 210bd21..c114764 100644
 +      }
 +      # Restore the initial boundary through the same public dialog before the
 +      # unchanged Save As / fresh-process baseline. Never write to the original.
-+      $restore = Send-ProbeCommand @('backward-edit-finish', '07/31/2030') 90
-+      Add-Check 'original finish physically retyped' '07/31/2030' $restore.typedFinish
++      $restore = Send-ProbeCommand @('backward-edit-finish', '7/31/30') 90
++      Add-Check 'original finish physically retyped' '7/31/30' $restore.typedFinish
 +      $null = Read-BackwardStage $openPath 'after restoring finish' '2030-07-31'
 +      if (Test-Path -LiteralPath $SavedPath) { throw 'The backward test Save As target is not fresh.' }
 +      $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
@@ -166,7 +171,7 @@ index 210bd21..c114764 100644
      Add-ShaRecord 'before open'
      if ($Phase -eq 'first') {
 diff --git a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
-index 8ea2e5e..41ce1d6 100644
+index 8ea2e5e..c240b71 100644
 --- a/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
 +++ b/.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java
 @@ -121,6 +121,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
@@ -180,7 +185,7 @@ index 8ea2e5e..41ce1d6 100644
  			case "dependencies" -> dependencies(result);
  			case "create-project" -> createProject(args.get(0), args.get(1), result);
  			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
-@@ -445,22 +449,116 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -445,22 +449,135 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		result.put("command", commandId);
  	}
  
@@ -196,11 +201,13 @@ index 8ea2e5e..41ce1d6 100644
 +			return null;
 +		});
 +		if (editFinish != null) {
-+			JTextComponent editor = onEdt(() -> {
++			Object finish = onEdt(() -> {
 +				List<?> maps = (List<?>) declaredField(dialog, "maps");
-+				Object finish = call(maps.get(0), "existingComponent", "Field.finishDate");
-+				return (JTextComponent) call(finish, "getFormattedTextField");
++				return call(maps.get(0), "existingComponent", "Field.finishDate");
 +			});
++			Object project = onEdt(() -> call(dialog, "getObject"));
++			JTextComponent editor = (JTextComponent) onEdt(() -> call(finish, "getFormattedTextField"));
++			result.put("editBefore", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
 +			if (!onEdt(() -> editor.isShowing() && editor.isEnabled() && editor.isEditable()))
 +				throw new IllegalStateException("Project Information finish date is not editable");
 +			activate(dialog);
@@ -211,12 +218,16 @@ index 8ea2e5e..41ce1d6 100644
 +			result.put("typedFinish", onEdt(editor::getText));
 +			if (!editFinish.equals(result.get("typedFinish")))
 +				throw new IllegalStateException("Finish text did not arrive unchanged: " + result.get("typedFinish"));
++			result.put("editTyped", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
 +			key(KeyEvent.VK_TAB);
++			robot.waitForIdle();
++			result.put("editAfterTab", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
 +			AbstractButton ok = (AbstractButton) onEdt(() -> declaredField(dialog, "ok"));
 +			if (ok == null || !onEdt(() -> ok.isShowing() && ok.isEnabled()))
 +				throw new IllegalStateException("Project Information OK is not available");
 +			click(ok);
 +			awaitValue("Project Information closed via OK", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
++			result.put("editAfterOk", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
 +			return;
 +		}
 +		onEdt(() -> {
@@ -251,6 +262,19 @@ index 8ea2e5e..41ce1d6 100644
 +		if (cancel == null || !onEdt(cancel::isShowing)) throw new IllegalStateException("Project Information Cancel is not visible");
 +		click(cancel);
 +		awaitValue("Project Information closed via Cancel", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
++	}
++
++	private static Map<String, Object> readBackwardFinishEdit(Window dialog, JTextComponent editor,
++			Object field, Object project) throws Exception {
++		Map<String, Object> state = new LinkedHashMap<>();
++		state.put("text", editor.getText());
++		state.put("editorFocused", editor.isFocusOwner());
++		state.put("dialogShowing", dialog.isShowing());
++		state.put("dialogResult", call(dialog, "getDialogResult"));
++		Object date = call(field, "getDateValue");
++		state.put("editorDate", date instanceof java.util.Date d ? wireDate(d.getTime()) : null);
++		state.put("boundModelFinish", wireDate(((Number) call(project, "getFinishDate")).longValue()));
++		return state;
 +	}
 +
 +	private static void readProjectDate(Map<String, Object> result, String prefix, Component field) throws Exception {
@@ -303,7 +327,7 @@ index 8ea2e5e..41ce1d6 100644
  			}
  			return null;
  		});
-@@ -468,11 +566,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -468,11 +585,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  		if (route[0] != null) {
  			result.put("route", "ribbon group popup click, then command click");
  			click((Component) route[0]);
@@ -322,7 +346,7 @@ index 8ea2e5e..41ce1d6 100644
  		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
  			for (Window window : Window.getWindows())
  				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
-@@ -681,11 +785,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
+@@ -681,11 +804,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
  	}
  
  	private static Object declaredField(Object target, String name) {
