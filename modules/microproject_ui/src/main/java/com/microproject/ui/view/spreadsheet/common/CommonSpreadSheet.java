@@ -91,6 +91,7 @@ import com.microproject.ui.view.spreadsheet.editor.DateEditor;
 import com.microproject.ui.view.spreadsheet.editor.KeyboardFocusable;
 import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
 import com.microproject.ui.view.spreadsheet.editor.YesNoComboBoxEditor;
+import com.microproject.ui.view.spreadsheet.editor.DependencySuggestionSupport;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.ui.view.spreadsheet.selection.SpreadSheetSelectionModel;
@@ -1056,6 +1057,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			public void actionPerformed(ActionEvent e) {
 				if (ImeTextInputSupport.isCompositionActive(component))
 					return; // Enter confirms the IME composition, not the cell
+				if (component instanceof javax.swing.JTextField text && DependencySuggestionSupport.acceptSelection(text))
+					return; // Enter adopted the highlighted dependency candidate; the next Enter commits the cell
 				CellEditor editor = getCellEditor();
 				if (editor == null)
 					return;
