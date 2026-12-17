@@ -1,7 +1,7 @@
 name: QA 2337 exact distribution legacy journey
 on:
   push:
-    branches: [qa/windows-candidate-2337-v1364-retry]
+    branches: [qa/windows-candidate-2337-v1364-guard]
 permissions:
   contents: read
   actions: read
@@ -89,6 +89,9 @@ jobs:
                 IsWindowEnabled(picker), IsWindowVisible(edit), IsWindowEnabled(edit));
             }
           '@
+          $old = $old.Replace("`r`n","`n")
+          $replacement = $replacement.Replace("`r`n","`n")
+          $diag = $diag.Replace("`r`n","`n")
           $anchor2 = '  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {'
           if ([regex]::Matches($j, [regex]::Escape($old)).Count -ne 1 -or [regex]::Matches($j, [regex]::Escape($anchor2)).Count -ne 1) { throw 'Unexpected pinned dialog guard.' }
           $j = $j.Replace($old,$replacement).Replace($anchor2, $diag + "`n" + $anchor2)
