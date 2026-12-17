@@ -4058,7 +4058,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(true, 1, false))
+			if (isDocumentActive() && getCurrentFrame().canScrollToTask()
+					&& getCurrentFrame().hasTaskSelection(true, 1, false))
 				getCurrentFrame().doScrollToTask();
 		}
 	}
@@ -6500,7 +6501,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				: activeView instanceof GanttView ganttView && ganttView.canZoomToProject();
 		getMenuManager().setActionEnabled(ACTION_ZOOM_ENTIRE_PROJECT, canZoomProject);
 		getMenuManager().refreshRibbonDropDown(RIBBON_TIMESCALE_ID);
-		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TODAY, activeView instanceof GanttView);
+		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TODAY,
+				activeView instanceof GanttView ganttView && ganttView.canScrollChart());
 
 	}
 

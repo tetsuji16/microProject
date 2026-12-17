@@ -345,7 +345,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private void showPreview(String card) {
 		previewCards.removeAll();
 		previewCards.add(reportModel == null ? new JPanel()
-			: new com.microproject.reports.render.ReportPreview(new ReportPrintable(reportModel)), "table");
+			: new com.microproject.ui.report.ReportPreview(new ReportPrintable(reportModel)), "table");
 		previewCards.add(chartPreview, "chart");
 		((CardLayout)previewCards.getLayout()).show(previewCards, card);
 		previewCards.revalidate(); previewCards.repaint();
