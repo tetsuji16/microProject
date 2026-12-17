@@ -971,12 +971,18 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	/** Centres the current system date in the chart; selection and model data are untouched. */
 	public boolean scrollToToday() {
+		if (!canScrollChart()) return false;
 		cancelInitialProjectFit();
 		return gantt != null && gantt.scrollToDate(System.currentTimeMillis());
 	}
 
+	/** Task Sheet reuses this view but hides the chart and its time axis. */
+	public boolean canScrollChart() {
+		return !isTaskSheet();
+	}
+
 	public boolean canScrollToTask() {
-		return true;
+		return canScrollChart();
 	}
 	public boolean canZoomToSelectedTasks() {
 		return spreadSheet != null && SelectedTasksTimescaleZoom.canZoom(spreadSheet.getSelectedNodesImpl());
@@ -997,6 +1003,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return SelectedTasksTimescaleZoom.visibleRange(coord, ganttScrollPane);
 	}
 	public void scrollToTask() {
+		if (!canScrollChart()) return;
 		cancelInitialProjectFit();
 		List<Object> impls = spreadSheet.getSelectedNodesImpl();
 		if (impls.isEmpty() || !(impls.get(0) instanceof HasStartAndEnd interval)) {
