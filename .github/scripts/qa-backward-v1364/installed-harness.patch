@@ -48,7 +48,18 @@
    [string] $MsiProductVersion = '',
    [int] $CommandTimeoutSeconds = 60,
    [string] $FirstSavedSha256 = ''
-@@ -318,6 +320,67 @@
+@@ -166,7 +168,9 @@
+     if ((Get-Process -Id $ProcessId -ErrorAction SilentlyContinue).HasExited) { throw "Candidate JVM exited during probe command '$($Lines[0])'." }
+     Start-Sleep -Milliseconds 150
+   }
+-  $result = Get-Content -LiteralPath $resultPath -Raw -Encoding utf8 | ConvertFrom-Json
++  # The probe already emits invariant civil timestamps. Keep them as JSON strings;
++  # PowerShell's default ISO parsing recasts them as regional DateTime text.
++  $result = Get-Content -LiteralPath $resultPath -Raw -Encoding utf8 | ConvertFrom-Json -DateKind String
+   if ([int]$result.pid -ne $ProcessId) { throw "Probe result for '$($Lines[0])' came from unexpected PID $($result.pid)." }
+   if ($null -ne $result.PSObject.Properties['error']) { throw "In-process probe failed during '$($Lines[0])': $($result.error)" }
+   return $result
+@@ -318,6 +322,67 @@
    if ($script:softFailures.Count -gt 0) { throw ("Expected values are not fixed yet:`n" + ($script:softFailures -join "`n")) }
  }
  
@@ -90,9 +101,9 @@
 +  Add-Check "$Stage model direction" 'backward' $Info.modelDirection
 +  Add-Check "$Stage Project Information visible start day" '2030-06-17' $Info.startDay
 +  Add-Check "$Stage Project Information visible finish day" '2030-07-31' $Info.finishDay
++  Add-Fact "$Stage Project Information displayed text" "'$($Info.startText)' -> '$($Info.finishText)'"
 +  Add-Check "$Stage Project Information start editor value" '2030-06-17T08:00:00' $Info.startEditorValue
 +  Add-Check "$Stage Project Information editable finish value" '2030-07-31T17:00:00' $Info.finishEditorValue
-+  Add-Fact "$Stage Project Information displayed text" "'$($Info.startText)' -> '$($Info.finishText)'"
 +  $names = @('Backward QA T1', 'Backward QA T2', 'Backward QA T3')
 +  $days = @('2030-06-17', '2030-06-24', '2030-07-01')
 +  for ($i = 0; $i -lt $names.Count; $i++) {
@@ -116,7 +127,7 @@
  function Stop-ApplicationWindow {
    $closing = Get-Process -Id $ProcessId -ErrorAction Stop
    $null = $closing.Handle
-@@ -389,7 +452,36 @@
+@@ -389,7 +454,36 @@
      Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
    }
  
