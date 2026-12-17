@@ -58,6 +58,8 @@ $hook = @'
 foreach ($p in @($modifiedHelper,$modifiedJourney)) { if (Test-Path -LiteralPath $p) { throw "Scratch path exists: $p" } }
 try {
  $s = Replace-One ([IO.File]::ReadAllText($journey)) "'create-project', `$NewProjectName, `$NewProjectStart" "'create-project', 'QA2141 Zulu document', `$NewProjectStart"
+ # The stock helper has already loaded its native-dialog type in this PowerShell session.
+ $s = $s.Replace('LegacyMpoNativeDialog','Qa2141FixtureNativeDialog')
  [IO.File]::WriteAllText($modifiedJourney,$s)
  $s = Replace-One ([IO.File]::ReadAllText($helper)) $anchor ($anchor + "`n" + $hook)
  $beforeCleanup = @'
