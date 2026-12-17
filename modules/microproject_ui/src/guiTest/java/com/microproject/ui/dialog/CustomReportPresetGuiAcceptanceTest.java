@@ -52,7 +52,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.reports.model.ReportModel;
-import com.microproject.reports.render.ReportPreview;
+import com.microproject.ui.report.ReportPreview;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.undo.DataFactoryUndoController;
