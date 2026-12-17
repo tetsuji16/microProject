@@ -170,6 +170,45 @@ jobs:
           for ($i = 3; $i -ge 0; $i--) {
             $j = $j.Insert($guards[$i].Index + $guard.Length, " '$($stages[$i])'")
           }
+          $pasteStart = "  & `$requireFilenameFocus 'before-clipboard'"
+          $pasteEnd = "  & `$requireFilenameFocus 'before-enter'"
+          $firstPaste = $j.IndexOf($pasteStart, [StringComparison]::Ordinal)
+          $lastPaste = $j.IndexOf($pasteEnd, [StringComparison]::Ordinal)
+          if ($firstPaste -lt 0 -or $lastPaste -le $firstPaste -or
+              $j.LastIndexOf($pasteStart, [StringComparison]::Ordinal) -ne $firstPaste -or
+              $j.LastIndexOf($pasteEnd, [StringComparison]::Ordinal) -ne $lastPaste) { throw 'Expected one bounded native filename paste block.' }
+          $nativePaste = @'
+            & $requireFilenameFocus 'before-initial-text-read'
+            $initialEdit = [LegacyMpoNativeDialog]::Children($picker.Handle) | Where-Object { $_.Handle -eq $edit.Handle } | Select-Object -First 1
+            if ($null -eq $initialEdit) { throw 'Exact filename control disappeared before input.' }
+            $initialText = $initialEdit.Text
+            $entered = $null
+            for ($pasteAttempt = 1; $pasteAttempt -le 2; $pasteAttempt++) {
+              & $requireFilenameFocus "before-clipboard-$pasteAttempt"
+              Set-Clipboard -Value $Path
+              if ((Get-Clipboard -Raw) -cne $Path) { throw 'Clipboard readback did not equal the exact fixture path.' }
+              & $requireFilenameFocus "before-select-all-$pasteAttempt"
+              [System.Windows.Forms.SendKeys]::SendWait('^a')
+              & $requireFilenameFocus "before-paste-$pasteAttempt"
+              [System.Windows.Forms.SendKeys]::SendWait('^v')
+              $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
+              while ([DateTime]::UtcNow -lt $pasteDeadline) {
+                $entered = [LegacyMpoNativeDialog]::Children($picker.Handle) | Where-Object { $_.Handle -eq $edit.Handle } | Select-Object -First 1
+                if ($null -ne $entered -and ($entered.Text -eq $Path -or $entered.Text -eq [IO.Path]::GetFileName($Path))) { break }
+                Start-Sleep -Milliseconds 100
+              }
+              if ($null -ne $entered -and ($entered.Text -eq $Path -or $entered.Text -eq [IO.Path]::GetFileName($Path))) { break }
+              if ($pasteAttempt -eq 1 -and $null -ne $entered -and $entered.Text -ceq $initialText) {
+                & $requireFilenameFocus 'before-single-paste-retry'
+                Write-Host "QA native '$Purpose' verified the filename edit retained the initial text; retrying the physical paste once."
+                continue
+              }
+              $observedFieldText = if ($null -eq $entered) { '<missing>' } else { $entered.Text }
+              throw "Keyboard paste did not populate the verified filename field; observed '$observedFieldText'."
+            }
+          '@
+          $nativePaste = $nativePaste.Replace("`r`n", "`n")
+          $j = $j.Substring(0, $firstPaste) + $nativePaste + "`n" + $j.Substring($lastPaste)
           [IO.File]::WriteAllText($journey,$j)
           git diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Invalid QA overlay.' }
