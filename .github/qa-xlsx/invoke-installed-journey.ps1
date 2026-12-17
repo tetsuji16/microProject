@@ -67,6 +67,26 @@ public static class LegacyMpoNativeDialog {
   [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] private static extern IntPtr ComboState(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+  public static int ComboValue(IntPtr h,uint message,int index) {
+    IntPtr value;
+    if (ComboState(h,message,(IntPtr)index,IntPtr.Zero,2,1000,out value)==IntPtr.Zero)
+      throw new InvalidOperationException("ComboBox query timed out");
+    return value.ToInt32();
+  }
+  public static string[] ComboItems(IntPtr h) {
+    int count=ComboValue(h,0x146,0); // CB_GETCOUNT
+    if(count<1 || count>64) throw new InvalidOperationException("Unexpected filter count: "+count);
+    var items=new string[count];
+    for (int i=0;i<count;i++) {
+      int len=ComboValue(h,0x149,i); // CB_GETLBTEXTLEN
+      if(len<1 || len>2047) throw new InvalidOperationException("Invalid filter length");
+      var b=new StringBuilder(2048); IntPtr result;
+      if(SendMessageTimeout(h,0x148,(IntPtr)i,b,2,1000,out result)==IntPtr.Zero || result.ToInt32()<1)
+        throw new InvalidOperationException("File filter unavailable");
+      items[i]=b.ToString();
+    }
+    return items;
+  }
   public static bool IsDropped(IntPtr hwnd) {
     IntPtr value;
     if (ComboState(hwnd, 0x0157, IntPtr.Zero, IntPtr.Zero, 2, 1000, out value) == IntPtr.Zero)
@@ -208,7 +228,7 @@ function Add-ShaRecord([string] $Stage) {
 
 
 
-function Select-ExcelType([IntPtr] $PickerHandle, [IntPtr] $FilenameHandle) {
+function Select-ExcelType([IntPtr] $PickerHandle) {
   # The real common picker exposes two id-0 FloatNotifySink/ComboBox pairs
   # on the hosted runner. Only the file type has a wildcard extension.
   $owned = [LegacyMpoNativeDialog]::Children($PickerHandle)
@@ -218,38 +238,39 @@ function Select-ExcelType([IntPtr] $PickerHandle, [IntPtr] $FilenameHandle) {
   if ($types.Count -ne 1) { throw 'Expected one owned document type ComboBox with extension text.' }
   $handle = $types[0].Handle
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Picker lost foreground.' }
-  # In the Windows common picker F4 is an address-bar command, not a
-  # combo command. Tab from the named filename edit without dropping a list.
-  [LegacyMpoNativeDialog]::Click($FilenameHandle)
-  Start-Sleep -Milliseconds 100
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $FilenameHandle -or
-      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Filename did not receive focus for Tab.' }
-  [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+  $items = [LegacyMpoNativeDialog]::ComboItems($handle)
+  Add-Fact 'Native Save As filters' ($items -join ' | ')
+  $indices = @(0..($items.Length-1) | Where-Object { $items[$_] -eq 'Excel Workbook (*.xlsx)' })
+  if ($indices.Count -ne 1) { throw 'Expected one exact Excel-only filter.' }
+  $index = $indices[0]
+  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Picker lost foreground.' }
+  [LegacyMpoNativeDialog]::Click($handle)
   $until = [DateTime]::UtcNow.AddSeconds(4)
-  while ([DateTime]::UtcNow -lt $until -and [LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle) {
+  while ([DateTime]::UtcNow -lt $until -and -not [LegacyMpoNativeDialog]::IsDropped($handle)) {
     Start-Sleep -Milliseconds 70
   }
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle -or
-      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Type combo did not receive focus.' }
-  $seen = @()
-  for ($i=0; $i -lt 10; $i++) {
+  # A click opens the exact native dropdown. Do not press F4 (address bar)
+  # or Tab (filename autocomplete). Verify the real selection before Enter.
+  for ($i=0; $i -le $index; $i++) {
     if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle -or
         [LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle -or
-        [LegacyMpoNativeDialog]::IsDropped($handle)) { throw 'Cannot continue: native type combo not focused and collapsed.' }
+        -not [LegacyMpoNativeDialog]::IsDropped($handle)) { throw 'Type dropdown not active.' }
     $key = if ($i -eq 0) { '{HOME}' } else { '{DOWN}' }
     [System.Windows.Forms.SendKeys]::SendWait($key)
-    Start-Sleep -Milliseconds 240
-    $childrenNow = @([LegacyMpoNativeDialog]::Children($PickerHandle))
-    $script:children = $childrenNow
-    $chosen = @($childrenNow | Where-Object { $_.Handle -eq $handle -and $_.ClassName -eq 'ComboBox' })
-    if ($chosen.Count -ne 1) { throw 'File type combo was replaced during keyboard selection.' }
-    $seen += $chosen[0].Text
-    if ($chosen[0].Text -match '\*\.xlsx\b') {
-      Add-Fact 'Verified native Excel file type' ($seen -join ' -> ')
-      return
-    }
+    Start-Sleep -Milliseconds 150
   }
-  throw "Excel not present in verified picker: $($seen -join '; ')"
+  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle -or
+      [LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle -or
+      -not [LegacyMpoNativeDialog]::IsDropped($handle) -or
+      [LegacyMpoNativeDialog]::ComboValue($handle,0x147,0) -ne $index) { throw 'Excel was not selected in the open type dropdown.' }
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Start-Sleep -Milliseconds 400
+  $script:children = @([LegacyMpoNativeDialog]::Children($PickerHandle))
+  $chosen = @($script:children | Where-Object { $_.Handle -eq $handle -and $_.ClassName -eq 'ComboBox' })
+  if ($chosen.Count -ne 1 -or $chosen[0].Text -ne $items[$index] -or
+      [LegacyMpoNativeDialog]::IsDropped($handle) -or
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Save As did not commit the selected Excel filter.' }
+  Add-Fact 'Verified native Excel file type' $chosen[0].Text
 }
 
 function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
@@ -306,7 +327,7 @@ function Invoke-NativeFilePicker {
     Start-Sleep -Milliseconds 50
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
-  if ($Path.EndsWith('.xlsx')) { Select-ExcelType $picker.Handle $edit.Handle }
+  if ($Path.EndsWith('.xlsx') -and $Purpose -ne 'Open project') { Select-ExcelType $picker.Handle }
   [LegacyMpoNativeDialog]::Click($edit.Handle)
   if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
   Set-Clipboard -Value $Path
