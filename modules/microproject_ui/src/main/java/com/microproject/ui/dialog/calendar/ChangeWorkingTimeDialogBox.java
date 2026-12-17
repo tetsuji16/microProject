@@ -146,6 +146,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     WorkingCalendar editedCalendar;
     boolean restrict;
 	private Project project;
+	// A task copy must not enter the global editor, even if the document closes
+	// or becomes read-only while the dialog is open.
+	private final WorkingCalendar taskCopy;
     /**
      * True while the scratch copy ({@code form}) holds edits not yet committed back to
      * {@code editedCalendar}. Per the MS Project "Change Working Time" spec (issue #353)
@@ -160,7 +163,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
     private void setEditable(boolean editable) {
     	notEditable.setVisible(!editable);
-    	caution.setVisible(editable);
+		caution.setVisible(editable && taskCopy == null);
     	sdCalendar.setEnabled(editable);
     	unknownWorkingTime.setEnabled(editable);
     	defaultWorkingTime.setEnabled(editable);
@@ -187,6 +190,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		super(owner, Messages.getString("ChangeWorkingTimeDialogBox.ChangeWorkingTime"), true); //$NON-NLS-1$
 		this.documentCalendars = documentCalendars;
 		this.project=project;
+		taskCopy = cal != null && cal.isTaskCopyFor(project) ? cal : null;
 		this.restrict = restrict;
 		this.undoController = undoController;
 		ProjectFactory projectFactory = GraphicManager.getInstance(this).getProjectFactory();
@@ -228,6 +232,12 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		}
 	}
 	private void fillInCalendarNames() {
+		if (taskCopy != null) {
+			// Edit only the selected private assignment. No global bases or resource
+			// calendars can be staged in this transaction.
+			calendarType.setModel(new DefaultComboBoxModel(new Object[] { taskCopy }));
+			return;
+		}
 		CalendarService service = CalendarService.getInstance();
 		List<WorkingCalendar> baseCalendars = service.getBaseCalendars();
 		int capacity = baseCalendars.size() + projectCalendars.size()
@@ -375,12 +385,14 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		    	}
 		    }});
 
-		calendarType.setEnabled(!restrict);
+		calendarType.setEnabled(!restrict && taskCopy == null);
 		setEditable(isCalEditable(form.getCalendar()));
-		newCalendar.setVisible(!restrict);
+		newCalendar.setVisible(!restrict && taskCopy == null);
 	}
 
 	private boolean isCalEditable(WorkingCalendar cal) {
+		if (taskCopy != null)
+			return CalendarService.getInstance().canEditTaskCalendar(project, taskCopy);
 	    // form.getCalendar() is a scratch copy, so compare the original selected
 	    // calendar as well; otherwise project calendars become falsely read-only.
 	    boolean editable = projectCalendars.contains(cal) || projectCalendars.contains(editedCalendar)
@@ -453,7 +465,16 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		if (stagedCalendars.isEmpty()) return true;
 		CalendarService service = CalendarService.getInstance();
 		EditSupport editSupport = undoController == null ? null : undoController.getEditSupport();
-		service.commitCalendars(stagedCalendars, editSupport);
+		if (taskCopy != null) {
+			if (stagedCalendars.size() != 1 || !stagedCalendars.containsKey(taskCopy)) return false;
+			if (taskCopy.hasSameDefinition(stagedCalendars.get(taskCopy))) {
+				stagedCalendars.clear();
+				return true;
+			}
+			if (!service.commitTaskCalendars(project, stagedCalendars, editSupport)) return false;
+		} else {
+			service.commitCalendars(stagedCalendars, editSupport);
+		}
 		stagedCalendars.clear();
 		committed = true;
 		return true;
