@@ -78,7 +78,7 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 			usable.y += screenInsets.top;
 			usable.width -= screenInsets.left + screenInsets.right;
 			usable.height -= screenInsets.top + screenInsets.bottom;
-			int width = Math.min(1200, usable.width - 24);
+			int width = Math.min(1200, usable.width - 96);
 			if (width < 480 || usable.height < 360)
 				throw new IllegalStateException("Native caption fixture needs a usable desktop of at least 480x360: " + usable);
 			frame.setSize(width, 240);
@@ -123,6 +123,7 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		robot.mouseMove(start.x, start.y);
 		robot.waitForIdle();
 		WindowAcceptanceAssertions.logNativeInputState("before caption drag", title[0]);
+		logNativeProbe(frame, "caption", start);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		// Hold and move in small steps, as a person drags: Windows starts the native move
 		// only after it has handled the caption press, which waits for FlatLaf's hit test
@@ -130,7 +131,7 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
 		// Keep the saved restore bounds valid: the desktop window manager clamps a
 		// restore rectangle that a larger drag would move beyond the usable work area.
-		for (int step = 1; step <= 5; step++)
+		for (int step = 1; step <= 12; step++)
 			robot.mouseMove(start.x + 2 * step, start.y + 2 * step);
 		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
@@ -180,7 +181,7 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		WindowAcceptanceAssertions.assertWithinUsableWorkArea(frame, "restored primary native window");
 
 		Rectangle beforeResize = frame.getBounds();
-		int edgeX = beforeResize.x + beforeResize.width - 1;
+		int edgeX = beforeResize.x + beforeResize.width - Math.max(1, frame.getInsets().right / 2);
 		int edgeY = beforeResize.y + beforeResize.height / 2;
 		robot.mouseMove(edgeX, edgeY);
 		robot.waitForIdle();
@@ -200,14 +201,72 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 			+ ",graphicsConfiguration=" + resizeConfiguration + ",screenBounds=" + resizeScreen
 			+ ",usableBounds=" + usableBounds + ",target=" + new Point(edgeX, edgeY)
 			+ ",actualCursor=" + actualCursor);
+		logNativeProbe(frame, "right-edge", new Point(edgeX, edgeY));
+		WindowAcceptanceAssertions.logNativeInputState("before resize drag", title[0]);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-		robot.mouseMove(edgeX - 60, edgeY);
+		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		for (int step = 1; step <= 12; step++) robot.mouseMove(edgeX - 5 * step, edgeY);
+		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+		WindowAcceptanceAssertions.logNativeInputState("after resize drag", title[0]);
 		GuiAcceptanceSupport.await(() -> frame.getWidth() < beforeResize.width,
 			"physical right-edge drag did not resize the native window: before=" + beforeResize
 				+ ", after=" + frame.getBounds());
 		WindowAcceptanceAssertions.assertWithinUsableWorkArea(frame, "resized primary native window before close");
+	}
+
+	private static void logNativeProbe(Frame frame, String stage, Point requested) throws Exception {
+		var hwnd = new java.util.concurrent.atomic.AtomicLong();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				Class<?> borderType = Class.forName("com.formdev.flatlaf.ui.FlatWindowsNativeWindowBorder");
+				var instance = borderType.getDeclaredField("instance");
+				var windows = borderType.getDeclaredField("windowsMap");
+				instance.setAccessible(true);
+				windows.setAccessible(true);
+				Object proc = ((java.util.Map<?, ?>) windows.get(instance.get(null))).get(frame);
+				var hwndField = proc.getClass().getDeclaredField("hwnd");
+				hwndField.setAccessible(true);
+				hwnd.set(hwndField.getLong(proc));
+			} catch (ReflectiveOperationException | RuntimeException failure) {
+				System.out.println("[WINDOW_NCHITTEST] FlatLaf HWND unavailable: " + failure);
+			}
+		});
+		System.out.println("[WINDOW_NCHITTEST] stage=" + stage + " hwnd=0x" + Long.toHexString(hwnd.get())
+			+ " requested=" + requested + " monitor=" + frame.getGraphicsConfiguration().getBounds()
+			+ " transform=" + frame.getGraphicsConfiguration().getDefaultTransform() + " insets=" + frame.getInsets());
+		if (hwnd.get() == 0) return;
+		// Optional read-only Win32 diagnostics; physical Robot and strict outcome checks remain authoritative.
+		try (var arena = java.lang.foreign.Arena.ofConfined()) {
+			var user32 = java.lang.foreign.SymbolLookup.libraryLookup("user32.dll", arena);
+			var linker = java.lang.foreign.Linker.nativeLinker();
+			var i32 = java.lang.foreign.ValueLayout.JAVA_INT;
+			var i64 = java.lang.foreign.ValueLayout.JAVA_LONG;
+			var ptr = java.lang.foreign.ValueLayout.ADDRESS;
+			var pos = linker.downcallHandle(user32.find("GetCursorPos").orElseThrow(),
+				java.lang.foreign.FunctionDescriptor.of(i32, ptr));
+			var at = linker.downcallHandle(user32.find("WindowFromPoint").orElseThrow(),
+				java.lang.foreign.FunctionDescriptor.of(ptr, i64)); // Win64 POINT (two int32s) by value
+			var hit = linker.downcallHandle(user32.find("SendMessageTimeoutW").orElseThrow(),
+				java.lang.foreign.FunctionDescriptor.of(i64, ptr, i32, i64, i64, i32, i32, ptr));
+			var point = arena.allocate(i64);
+			if ((int) pos.invokeExact(point) == 0) throw new IllegalStateException("GetCursorPos failed");
+			int x = point.get(i32, 0);
+			int y = point.get(i32, 4);
+			var owner = (java.lang.foreign.MemorySegment) at.invokeExact(point.get(i64, 0L));
+			var result = arena.allocate(i64);
+			long screen = (x & 0xffffL) | ((y & 0xffffL) << 16);
+			long ok = (long) hit.invokeExact(java.lang.foreign.MemorySegment.ofAddress(hwnd.get()),
+				0x0084, 0L, screen, 2, 500, result); // WM_NCHITTEST, SMTO_ABORTIFHUNG
+			System.out.println("[WINDOW_NCHITTEST] stage=" + stage + " nativeCursor=[" + x + "," + y
+				+ "] owner=0x" + Long.toHexString(owner.address()) + " sameOwner=" + (owner.address() == hwnd.get())
+				+ " result=" + (ok == 0 ? "unavailable" : Long.toString(result.get(i64, 0))));
+		} catch (Throwable unavailable) {
+			if (unavailable instanceof VirtualMachineError fatal) throw fatal;
+			if (unavailable instanceof ThreadDeath fatal) throw fatal;
+			System.out.println("[WINDOW_NCHITTEST] probe unavailable: " + unavailable);
+		}
 	}
 
 	private static boolean isMaximized(MainRibbonFrame target) {
