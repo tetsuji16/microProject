@@ -202,6 +202,18 @@ public class PredecessorTaskList {
 		return true;
 	}
 	
+	Runnable captureOrderRollback() {
+		var order = new LinkedList<>(list);
+		boolean marker = markerStatus;
+		int count = calculationStateCount.get(), reverse = numberOfReverseScheduledTasks;
+		return () -> {
+			list = order;
+			markerStatus = marker;
+			numberOfReverseScheduledTasks = reverse;
+			calculationStateCount.set(count);
+		};
+	}
+
 	void rearrangeAll() {
 		LinkedList<TaskReference> oldList = list;
 		// store off sentinels to put them back later

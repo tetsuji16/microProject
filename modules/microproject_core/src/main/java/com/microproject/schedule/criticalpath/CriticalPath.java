@@ -523,6 +523,92 @@ public class CriticalPath implements SchedulingAlgorithm {
 		return true;
 	}
 
+	/**
+	 * One ordinary local dependency edit. Only the scheduler consumes its model facts
+	 * before commit. A failed calculation must not advance a prepared Undo cursor.
+	 */
+	public boolean tryAtomicLinkEdit(java.util.function.Consumer<Runnable> edit) {
+		if (!project.getMutationState().hasActiveScopeForCurrentThread() || project.getSchedulingAlgorithm() != this)
+			throw new IllegalStateException("Link calculation outside the owning mutation");
+		return tryReconcileExternalRefresh(() -> {
+			if (calculationInProgress || needsReset || !deferredDependencyInvalidationSeeds.isEmpty()
+					|| !deferredTaskOrderRebuild.isEmpty())
+				throw new IllegalStateException("Scheduler is busy");
+			var objects = project.getObjectEventManager();
+			int checkpoint = objects.pendingEventCount();
+			Runnable restore = captureLinkRollback();
+			try {
+				edit.accept(() -> {
+					// Reuse the real final-end pass; never start a transaction on external listeners.
+					multipleTransaction(MultipleTransaction.getInstance(project, 0, true, 1));
+					objects.replayForScheduling(checkpoint, this);
+					multipleTransaction(MultipleTransaction.getInstance(project, 0, false, 0));
+					objects.markReconciledAfter(checkpoint, this);
+				});
+			} catch (RuntimeException | Error failure) {
+				try { restore.run(); }
+				catch (Throwable secondary) { failure.addSuppressed(secondary); }
+				throw failure;
+			}
+		});
+	}
+
+	// ProjectTaskSnapshot handles the task details, not the engine's transient caches.
+	private Runnable captureLinkRollback() {
+		var order = predecessorTaskList.captureOrderRollback();
+		var oldContext = context;
+		long earliest = earliestStart, latest = latestFinish, boundary = lateDateFirstBoundary;
+		long start = project.getStart(), end = project.getEnd();
+		boolean changed = criticalPathJustChanged, dirty = lateDatesDirty;
+		boolean affects = lateDateAffectsCriticalPath, reverse = lateDateHasReverseScheduledTasks;
+		var begin = lateDateBeginSentinel;
+		var finish = lateDateEndSentinel;
+		var seed = lateDateStartTask;
+		var kind = lateDateAssignedScheduleType;
+		var starts = List.copyOf(startSentinel.getSuccessorList());
+		var ends = List.copyOf(finishSentinel.getPredecessorList());
+		var caches = new ArrayList<Runnable>();
+		var tasks = new ArrayList<Task>(project.getTaskList());
+		tasks.add(startSentinel);
+		tasks.add(finishSentinel);
+		for (Task task : tasks) {
+			caches.add(task.captureSchedulingRollback());
+			for (var association : task == finishSentinel ? ends : task.getSuccessorList()) {
+				var edge = (Dependency) association;
+				long early = edge.getDate(true), late = edge.getDate(false);
+				caches.add(() -> { edge.setDate(true, early); edge.setDate(false, late); });
+			}
+		}
+		return () -> {
+			suspendUpdates = needsReset = deferredFullCalculation = false;
+			deferredCalculationTask = null;
+			deferredDependencyInvalidationSeeds.clear();
+			deferredTaskOrderSet.clear();
+			deferredTaskOrderRebuild.clear();
+			order.run();
+			context = oldContext;
+			earliestStart = earliest;
+			latestFinish = latest;
+			lateDateFirstBoundary = boundary;
+			criticalPathJustChanged = changed;
+			lateDatesDirty = dirty;
+			lateDateAffectsCriticalPath = affects;
+			lateDateHasReverseScheduledTasks = reverse;
+			lateDateBeginSentinel = begin;
+			lateDateEndSentinel = finish;
+			lateDateStartTask = seed;
+			lateDateAssignedScheduleType = kind;
+			project.setStart(start);
+			project.setEnd(end);
+			startSentinel.getSuccessorList().getList().clear();
+			startSentinel.getSuccessorList().getList().addAll(starts);
+			finishSentinel.getPredecessorList().getList().clear();
+			finishSentinel.getPredecessorList().getList().addAll(ends);
+			rebuildBoundaryDependencyIndexes();
+			caches.forEach(Runnable::run);
+		};
+	}
+
 	public synchronized void calculate(boolean update) {
 		calculate(update,null);
 	}
