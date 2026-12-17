@@ -66,6 +66,13 @@ public static class LegacyMpoNativeDialog {
   [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] private static extern IntPtr ComboState(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+  public static bool IsDropped(IntPtr hwnd) {
+    IntPtr value;
+    if (ComboState(hwnd, 0x0157, IntPtr.Zero, IntPtr.Zero, 2, 1000, out value) == IntPtr.Zero)
+      throw new InvalidOperationException("Timed out reading the type dropdown state.");
+    return value != IntPtr.Zero;
+  }
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hwnd);
   [StructLayout(LayoutKind.Sequential)] private struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr active,focus,capture,menuOwner,moveSize,caret; public RECT caretRect; }
@@ -200,63 +207,49 @@ function Add-ShaRecord([string] $Stage) {
 }
 
 
+
 function Select-ExcelType([IntPtr] $PickerHandle) {
-  # Vista common dialogs may host the file-type control under DirectUIHWND.
-  # Inspect only this app's already-verified picker. Match by actual extension;
-  # never assume the position of Excel or act on an unverified control.
-  Add-Type -AssemblyName UIAutomationClient
-  Add-Type -AssemblyName UIAutomationTypes
-  $root = [Windows.Automation.AutomationElement]::FromHandle($PickerHandle)
-  $byCombo = [Windows.Automation.PropertyCondition]::new(
-      [Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)
-  $scope = [Windows.Automation.TreeScope]::Descendants
-  $controls = @($root.FindAll($scope, $byCombo))
-  $candidates = @()
-  foreach ($control in $controls) {
-    if ($control.Current.IsOffscreen -or -not $control.Current.IsEnabled) { continue }
-    $value = $null
-    if ($control.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and
-        $value.Current.Value -match '\*\.(mpo|xlsx|xml)\b') {
-      $candidates += $control
-    } elseif ($control.Current.Name -match '(?i)^(save as type|files of type|ファイルの種類)') {
-      $candidates += $control
+  # The real common picker exposes two id-0 FloatNotifySink/ComboBox pairs
+  # on the hosted runner. Only the file type has a wildcard extension.
+  $owned = [LegacyMpoNativeDialog]::Children($PickerHandle)
+  $types = @($owned | Where-Object {
+    $_.ClassName -eq 'ComboBox' -and $_.ParentClass -eq 'FloatNotifySink' -and
+    $_.Text -match '\*\.(mpo|xlsx|xml)\b' -and [LegacyMpoNativeDialog]::WindowPid($_.Handle) -eq $ProcessId })
+  if ($types.Count -ne 1) { throw 'Expected one owned document type ComboBox with extension text.' }
+  $handle = $types[0].Handle
+  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Picker lost foreground.' }
+  [LegacyMpoNativeDialog]::Click($handle)
+  $until = [DateTime]::UtcNow.AddSeconds(4)
+  while ([DateTime]::UtcNow -lt $until -and [LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle) {
+    Start-Sleep -Milliseconds 70
+  }
+  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle -or
+      [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Type combo did not receive focus.' }
+  # Close a dropdown without submitting the dialog. On the collapsed combo
+  # Home/Down commits each ordinary type selection through the native UI.
+  if ([LegacyMpoNativeDialog]::IsDropped($handle)) {
+    [System.Windows.Forms.SendKeys]::SendWait('{F4}')
+    Start-Sleep -Milliseconds 180
+  }
+  $seen = @()
+  for ($i=0; $i -lt 10; $i++) {
+    if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle -or
+        [LegacyMpoNativeDialog]::ForegroundFocus() -ne $handle -or
+        [LegacyMpoNativeDialog]::IsDropped($handle)) { throw 'Cannot continue: native type combo not focused and collapsed.' }
+    $key = if ($i -eq 0) { '{HOME}' } else { '{DOWN}' }
+    [System.Windows.Forms.SendKeys]::SendWait($key)
+    Start-Sleep -Milliseconds 240
+    $childrenNow = @([LegacyMpoNativeDialog]::Children($PickerHandle))
+    $script:children = $childrenNow
+    $chosen = @($childrenNow | Where-Object { $_.Handle -eq $handle -and $_.ClassName -eq 'ComboBox' })
+    if ($chosen.Count -ne 1) { throw 'File type combo was replaced during keyboard selection.' }
+    $seen += $chosen[0].Text
+    if ($chosen[0].Text -match '\*\.xlsx\b') {
+      Add-Fact 'Verified native Excel file type' ($seen -join ' -> ')
+      return
     }
   }
-  if ($candidates.Count -ne 1) {
-    throw "Could not identify the unique file type combo: $(@($controls | ForEach-Object { $_.Current.Name }) -join '; ')"
-  }
-  $combo = $candidates[0]
-  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $PickerHandle) { throw 'Picker lost foreground' }
-  $combo.SetFocus()
-  $drop = $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-  if ($drop.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Expanded) { $drop.Expand() }
-  $byItem = [Windows.Automation.PropertyCondition]::new(
-      [Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
-  $until = [DateTime]::UtcNow.AddSeconds(6)
-  do {
-    $matching = @($combo.FindAll($scope,$byItem) | Where-Object { $_.Current.Name -match '\*\.xlsx\b' })
-    if ($matching.Count -eq 1) { break }
-    Start-Sleep -Milliseconds 100
-  } while ([DateTime]::UtcNow -lt $until)
-  if ($matching.Count -ne 1) { throw 'Excel Workbook option not found in owned file-type dropdown.' }
-  $choice = $matching[0]
-  $title = $choice.Current.Name
-  $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  if ($drop.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded) { $drop.Collapse() }
-  $checked = $false
-  $until = [DateTime]::UtcNow.AddSeconds(5)
-  do {
-    $value = $null; $selection = $null
-    if ($combo.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and
-        $value.Current.Value -match '\*\.xlsx\b') { $checked = $true; break }
-    if ($combo.TryGetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern,[ref]$selection) -and
-        @($selection.Current.GetSelection() | Where-Object { $_.Current.Name -match '\*\.xlsx\b' }).Count -eq 1) {
-      $checked = $true; break
-    }
-    Start-Sleep -Milliseconds 100
-  } while ([DateTime]::UtcNow -lt $until)
-  if (-not $checked) { throw 'The Excel choice did not become the selected file type.' }
-  Add-Fact 'Verified native Excel file type' $title
+  throw "Excel not present in verified picker: $($seen -join '; ')"
 }
 
 function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
@@ -270,15 +263,18 @@ function Confirm-PrivateOverwrite([IntPtr] $PickerHandle,[string] $Target) {
       $_.Visible -and $_.Enabled -and $_.Owner -eq $PickerHandle -and $_.OwnerPid -eq $ProcessId -and
       $_.Title -eq 'Confirm Save As' -and $_.Handle -eq [LegacyMpoNativeDialog]::GetForegroundWindow() })
     if ($owned.Count -eq 1) {
-      $native = [Windows.Automation.AutomationElement]::FromHandle($owned[0].Handle)
-      $all = @($native.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition))
-      $labels = @($all | ForEach-Object { $_.Current.Name }) -join '|'
-      if (-not $labels.Contains([IO.Path]::GetFileName($Target)) -or $labels -notmatch 'replace') {
+
+      $controls = @([LegacyMpoNativeDialog]::Children($owned[0].Handle))
+      $script:children = $controls
+      $labels = @($controls | ForEach-Object { $_.Text }) -join '|'
+      $needle = [IO.Path]::GetFileNameWithoutExtension($Target)
+      if (-not $labels.Contains($needle) -or $labels -notmatch 'replace') {
         throw 'Overwrite prompt did not identify the expected temporary workbook.'
       }
-      $yes = @($all | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq 'Yes' })
+      $yes = @($controls | Where-Object { $_.ClassName -eq 'Button' -and $_.Id -eq 6 -and
+        $_.Text.Replace('&','') -eq 'Yes' -and [LegacyMpoNativeDialog]::WindowPid($_.Handle) -eq $ProcessId })
       if ($yes.Count -ne 1 -or $owned[0].Handle -ne [LegacyMpoNativeDialog]::GetForegroundWindow()) { throw 'Unverified overwrite control' }
-      $yes[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      [LegacyMpoNativeDialog]::Click($yes[0].Handle)
       Add-Fact 'Confirmed overwrite of private seeded workbook' $Target
       return
     }
