@@ -57,12 +57,14 @@ function Test-2719State([string] $stage,[string] $date,[string] $pct,[string] $l
   Add-Check "$stage one dependency" 1 $deps.Count
   Add-Check "$stage predecessor" 'Planning' $deps[0].predecessor
   Add-Check "$stage link type" 'FS' $deps[0].kind
-  if ($link -ceq 'zero') { Add-Check "$stage no lag" '0' $deps[0].lag }
-  else {
-    # The exact next-working-day schedule above disambiguates the raw, encoded lag.
-    if ([long]$deps[0].lag -eq 0) { throw "$stage unexpectedly retains zero lag." }
-    Add-Fact "$stage raw one-day lag" $deps[0].lag
-  }
+  # Encoded duration stores six unit/flags bits at positions 57..62.
+  # A wrong lag by a minute can land on the same displayed day: check it numerically too.
+  $rawLag = [long]$deps[0].lag
+  if ($rawLag -lt 0) { throw "$stage unexpected negative lag: $rawLag" }
+  $millis = $rawLag -band (([long]1 -shl 57) - 1)
+  $expectedMillis = if ($link -ceq 'zero') { 0 } else { 28800000 }
+  Add-Check "$stage dependency working milliseconds" $expectedMillis $millis
+  Add-Fact "$stage encoded lag" $rawLag
 }
 
 function Invoke-Canonical2719 {

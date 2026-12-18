@@ -220,6 +220,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	private void observeKnownLock(Window frame) throws Exception {
 		long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
 		while (System.nanoTime() < until) {
+			final Dialog[] warningDialog = new Dialog[1];
 			Point point = onEdt(() -> {
 				Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
 				if (!(active instanceof Dialog d) || !d.isShowing()) return null;
@@ -240,12 +241,25 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 				}
 				if (!exact || buttons.size() != 1 || !"OK".equalsIgnoreCase(buttons.get(0).getText()))
 					throw new IllegalStateException("Unexpected modal; no click sent: " + d.getTitle());
+				warningDialog[0] = d;
 				AbstractButton button = buttons.get(0);
 				Point at = button.getLocationOnScreen(); at.translate(button.getWidth()/2, button.getHeight()/2);
 				return at;
 			});
 			if (point != null) {
 				dumpWindows("known-2718-lock-before-ack");
+				// A stale screen coordinate must never acknowledge another dialog.
+				boolean stillOverOk = onEdt(() -> {
+					Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+					if (!(active instanceof Dialog dlg) || !dlg.isModal() || !dlg.isActive()) return false;
+					Window owner = dlg.getOwner(); while (owner != null && owner != frame) owner = owner.getOwner();
+					if (owner == null) return false;
+					Point hit = new Point(point); SwingUtilities.convertPointFromScreen(hit, dlg);
+					Component target = SwingUtilities.getDeepestComponentAt(dlg, hit.x, hit.y);
+					return target instanceof javax.swing.JButton button && button.isShowing() && button.isEnabled()
+						&& "OK".equalsIgnoreCase(button.getText()) && dlg == warningDialog[0];
+				});
+				if (!stillOverOk) throw new IllegalStateException("Known lock dialog changed before acknowledgement; no click sent");
 				clickAt(point);
 				knownLockWarning = true;
 				return;
