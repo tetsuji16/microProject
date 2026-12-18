@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ca18fb03e286601ab9991e5deed2878dfd4b2115
+          ref: 476143d1a350e84b77dd4e5c3ca9ca1ef96f2fd1
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -24,7 +24,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD).Trim() -cne 'ca18fb03e286601ab9991e5deed2878dfd4b2115') { throw 'Unexpected checkout.' }
+          if ((git rev-parse HEAD).Trim() -cne '476143d1a350e84b77dd4e5c3ca9ca1ef96f2fd1') { throw 'Unexpected checkout.' }
           .\gradlew.bat :microproject_ui:test --tests '*TaskTableDependencyCellEditorTest' "-Duser.timezone=Asia/Tokyo" --console=plain
           if ($LASTEXITCODE -ne 0) { throw 'Focused unit tests failed.' }
           .\gradlew.bat installDist --console=plain
