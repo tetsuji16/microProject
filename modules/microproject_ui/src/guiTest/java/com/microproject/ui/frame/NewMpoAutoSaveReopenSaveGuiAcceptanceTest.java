@@ -145,16 +145,23 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		pressCtrl(robot, KeyEvent.VK_S);
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !third.needsSaving() || conflictCopy(mpo) != null
 			|| visibleDialog() != null), "the final Ctrl+S did not finish");
-		assertEquals(null, conflictCopy(mpo), "the normal save wrote a recovery copy instead of the MPO");
-		assertEquals(null, visibleDialogText(), "the normal save showed a dialog");
-		assertFalse(onEdt(third::needsSaving), "the project must be saved");
-
-		// The original MPO holds 50% and the successor date.
+		// Read the outcome before asserting, so a failure says what the original MPO kept.
+		Path copy = conflictCopy(mpo);
+		String dialog = visibleDialogText();
 		Project reloaded;
 		try (var in = Files.newInputStream(mpo)) { reloaded = new MpoFileImporter().loadProject(in); }
-		assertEquals(0.5d, task(reloaded, "Planning").getPercentWorkComplete(), 1e-9);
-		assertEquals(DAY, lag(reloaded));
-		assertEquals(laggedStart, task(reloaded, "Implementation").getStart());
+		double percent = task(reloaded, "Planning").getPercentWorkComplete();
+		long reloadedLag = lag(reloaded);
+		long successorStart = task(reloaded, "Implementation").getStart();
+		String outcome = "original MPO percent=" + percent + ", lag=" + reloadedLag + "ms (want " + DAY
+			+ "), successor start " + (successorStart == laggedStart ? "kept" : "not kept")
+			+ "; recovery copy=" + (copy == null ? "none" : copy.getFileName()) + "; dialog=" + dialog;
+		assertEquals(null, copy, "the normal save wrote a recovery copy instead of the MPO: " + outcome);
+		assertEquals(null, dialog, "the normal save showed a dialog: " + outcome);
+		assertFalse(onEdt(third::needsSaving), "the project must be saved: " + outcome);
+		assertEquals(0.5d, percent, 1e-9, outcome);
+		assertEquals(DAY, reloadedLag, outcome);
+		assertEquals(laggedStart, successorStart, outcome);
 	}
 
 	@AfterEach
