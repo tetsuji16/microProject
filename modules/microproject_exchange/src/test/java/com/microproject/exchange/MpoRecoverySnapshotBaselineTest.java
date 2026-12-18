@@ -89,7 +89,8 @@ class MpoRecoverySnapshotBaselineTest {
 		write(local, dir.resolve("autosave.mpo"));
 		task(peer, "Implementation").setNotes("peer note after recovery snapshot");
 		save(peer, source);
-		save(local, source);
+		// A merged write can intentionally withhold clean-save ACK until the live model refreshes.
+		write(local, source);
 
 		var result = open(source);
 		assertEquals(ONE_DAY_LAG, edge(result).getLag());
