@@ -1846,8 +1846,23 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         return newNode;
 	}
 
+    private transient TableCellEditor committingEditor;
+
+    @Override
+    public void editingStopped(javax.swing.event.ChangeEvent event) {
+        TableCellEditor previous = committingEditor;
+        committingEditor = getCellEditor();
+        try {
+            super.editingStopped(event);
+        } finally {
+            committingEditor = previous;
+        }
+    }
+
     public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-    	if (isEditing()){
+        // JTable keeps its widget installed until the synchronous model write returns.
+        // Reopening that widget here would acquire the task's editing lease a second time.
+        if (isEditing() && getCellEditor() != committingEditor){
     		int row=getEditingRow();
     		int col=getEditingColumn();
     		TableCellEditor editor=getCellEditor();
