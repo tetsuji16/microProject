@@ -141,8 +141,11 @@ class TaskDateDependencyGuiAcceptanceTest {
 			assertTrue(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
 			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
 			assertEquals(DependencyType.FS, fixture.dependency.getDependencyType());
+			assertFalse(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
 			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
 			assertEquals(DependencyType.SS, fixture.dependency.getDependencyType());
+			assertTrue(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
+			assertFalse(warningSeen.get(), "undo and redo must not produce a lock-busy warning");
 			Project reloaded = saveAndReloadMpo(fixture.project);
 			NormalTask successor = taskByName(reloaded, "GUI successor");
 			assertEquals(DependencyType.SS, ((Dependency) successor.getPredecessorList().get(0)).getDependencyType());
