@@ -385,6 +385,9 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			parts.draftOperations, parts.taskIdentities, parts.projectXml, parts.extensions.entries);
 		historicalTasks(parts.extensions.entries.get(HISTORICAL_FLAT_ENTRY), parts.projectXml);
 		MpoNativeOrigin.discardStale(parts.extensions.entries, manifest, parts.projectXml);
+		if (!manifest.checksums().containsKey(MpoCivilFinishDay.ENTRY)
+				|| !MpoCivilFinishDay.matchesProjection(parts.extensions.entries.get(MpoCivilFinishDay.ENTRY), parts.projectXml))
+			parts.extensions.entries.remove(MpoCivilFinishDay.ENTRY);
 		if (parts.operations != null && parts.draftOperations != null)
 			throw new IOException("MPOF contains both current and draft operation logs");
 		byte[] operations = parts.operations == null ? parts.draftOperations : parts.operations;

@@ -21,9 +21,12 @@ final class MpoCivilFinishDay {
 
 	static void restore(Project project, byte[] bytes, byte[] xml) {
 		project.restoreCivilFinishDay(null);
+		if (matchesProjection(bytes, xml)) project.restoreCivilFinishDay(readDeclaration(bytes));
+	}
+
+	static boolean matchesProjection(byte[] bytes, byte[] xml) {
 		String[] parts = split(bytes);
-		if (parts == null || !digest(xml).equals(parts[0])) return;
-		project.restoreCivilFinishDay(readDeclaration(bytes));
+		return parts != null && digest(xml).equals(parts[0]) && readDeclaration(bytes) != null;
 	}
 
 	/** Compare declarations semantically; unrelated XML changes can refresh only the witness. */
