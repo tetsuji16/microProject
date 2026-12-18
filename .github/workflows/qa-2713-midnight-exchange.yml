@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ecca84607d886574bf80d52c1589683c708261fa
+          ref: cbd945ee9670e9c6fd580953219fc53d38e58a2d
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -27,7 +27,7 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
         run: |
-          if ((git rev-parse HEAD).Trim() -cne 'ecca84607d886574bf80d52c1589683c708261fa') { throw 'Unexpected source SHA' }
+          if ((git rev-parse HEAD).Trim() -cne 'cbd945ee9670e9c6fd580953219fc53d38e58a2d') { throw 'Unexpected source SHA' }
           .\gradlew.bat :microproject_exchange:test --tests 'com.microproject.exchange.MpoFileImporterTest.civilFinish*' '-PtestTimeZone=Asia/Tokyo' --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Gradle exited $LASTEXITCODE" }
           $suite = ([xml](Get-Content -Raw 'modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoFileImporterTest.xml')).testsuite
