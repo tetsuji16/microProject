@@ -7065,6 +7065,33 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void civilFinishFingerprintIgnoresSerializerClockButNotAnActualEdit() throws Exception {
+		Project original = projectForRoundTrip();
+		var marker = midnightFinish(original);
+		var meta = new MpoDocumentMetadata("civil-clock-test", 1L, "clock", null, 0L, 0L, Map.of(),
+			original.getProgressLineSettings());
+		var first = "<Project><CurrentDate>2030-08-01T09:00:00</CurrentDate><Name>A</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		var later = "<Project><CurrentDate>2030-08-01T09:00:01</CurrentDate><Name>A</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		var renamed = "<Project><CurrentDate>2030-08-01T09:00:01</CurrentDate><Name>B</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		byte[] firstMarker = MpoCivilFinishDay.capture(original, first);
+		byte[] laterMarker = MpoCivilFinishDay.capture(original, later);
+		assertFalse(java.util.Arrays.equals(firstMarker, laterMarker), "archive witnesses must reflect exact XML");
+		byte[] settings = new byte[0];
+		String capture = MpoFileImporter.fingerprint(first, Map.of(MpoCivilFinishDay.ENTRY, firstMarker), meta, settings);
+		assertEquals(capture, MpoFileImporter.fingerprint(later, Map.of(MpoCivilFinishDay.ENTRY, laterMarker), meta, settings));
+		assertNotEquals(capture, MpoFileImporter.fingerprint(renamed,
+			Map.of(MpoCivilFinishDay.ENTRY, MpoCivilFinishDay.capture(original, renamed)), meta, settings));
+		original.setFinishDate(marker.anchor());
+		assertEquals(marker.anchor(), original.getFinishDate());
+		assertNull(original.getCivilFinishDay());
+		assertNotEquals(capture, MpoFileImporter.fingerprint(later, Map.of(), meta, settings),
+			"changing a date-only midnight to explicit midnight is a real edit");
+	}
+
+	@Test
 	void civilFinishSidecarDiscardsLegacyWriterWitnessAfterContentChanges() throws Exception {
 		var original = projectForRoundTrip();
 		midnightFinish(original);

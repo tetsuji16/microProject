@@ -1318,7 +1318,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	}
 
 	/** The journal and the independently acknowledged Gantt annotation are not scheduling edits. */
-	private static String fingerprint(byte[] projectXml, java.util.Map<String, byte[]> entries,
+	static String fingerprint(byte[] projectXml, java.util.Map<String, byte[]> entries,
 			MpoDocumentMetadata metadata, byte[] modelSettings) {
 		try {
 			MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -1330,7 +1330,11 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				digest.update((byte) 0);
 				digest.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
 				digest.update((byte) 0);
-				digest.update(SETTINGS_ENTRY.equals(entry.getKey()) ? modelSettings : entry.getValue());
+				// Archive authenticity witnesses retain the literal serialized XML. In the
+				// live-model receipt, compare the semantic civil value instead, so its archive
+				// witness cannot reintroduce a CurrentDate stamp normalized just above.
+				digest.update(SETTINGS_ENTRY.equals(entry.getKey()) ? modelSettings
+					: comparableSidecar(entry.getKey(), entry.getValue()));
 			}
 			return java.util.HexFormat.of().formatHex(digest.digest());
 		} catch (NoSuchAlgorithmException exception) {
