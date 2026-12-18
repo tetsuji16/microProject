@@ -76,6 +76,83 @@ class MpoRecoverySnapshotBaselineTest {
 		assertArrayEquals(preserved, Files.readAllBytes(source));
 	}
 
+	@Test void snapshotAndUnrelatedPeerTaskEditPreserveLagAndCivilMidnight() throws Exception {
+		Path source = dir.resolve("combined.mpo");
+		var authored = created();
+		link(authored, 0L);
+		var marker = useMidnightFinish(authored);
+		save(authored, source);
+		var local = open(source);
+		var peer = open(source);
+		assertEquals(marker, local.getCivilFinishDay());
+		setLag(local, ONE_DAY_LAG);
+		write(local, dir.resolve("autosave.mpo"));
+		task(peer, "Implementation").setNotes("peer note after recovery snapshot");
+		save(peer, source);
+		// A merged write can intentionally withhold clean-save ACK until the live model refreshes.
+		write(local, source);
+
+		var result = open(source);
+		assertEquals(ONE_DAY_LAG, edge(result).getLag());
+		assertEquals("peer note after recovery snapshot", task(result, "Implementation").getNotes());
+		assertEquals(marker.anchor(), result.getFinishDate());
+		assertEquals(marker, result.getCivilFinishDay());
+		try (var files = Files.list(dir)) {
+			assertTrue(files.noneMatch(path -> path.getFileName().toString().contains(".conflict-")));
+		}
+	}
+
+	@Test void snapshotCannotAuthorizeOverwritingPeerFinishOrLag() throws Exception {
+		Path source = dir.resolve("combined-conflict.mpo");
+		var authored = created();
+		link(authored, 0L);
+		var marker = useMidnightFinish(authored);
+		save(authored, source);
+		var local = open(source);
+		var peer = open(source);
+		setLag(local, ONE_DAY_LAG);
+		var recoverySnapshot = dir.resolve("combined-autosave.mpo");
+		write(local, recoverySnapshot);
+		assertEquals(marker, open(recoverySnapshot).getCivilFinishDay());
+		setLag(peer, 2L * ONE_DAY_LAG);
+		long peerFinish = marker.anchor() + 17L * 3_600_000;
+		peer.setFinishDate(peerFinish);
+		assertEquals(peerFinish, peer.getFinishDate());
+		save(peer, source);
+		byte[] canonical = Files.readAllBytes(source);
+
+		var failure = assertThrows(MpoConflictRecoveryException.class, () -> save(local, source));
+		assertTrue(Files.isRegularFile(failure.recoveryCopy()));
+		assertTrue(failure.conflicts().stream().anyMatch(conflict ->
+			("mpo-sidecar:" + MpoCivilFinishDay.ENTRY).equals(conflict.entityId())));
+		assertArrayEquals(canonical, Files.readAllBytes(source));
+		var shared = open(source);
+		assertEquals(2L * ONE_DAY_LAG, edge(shared).getLag());
+		assertEquals(peerFinish, shared.getFinishDate());
+		assertEquals(null, shared.getCivilFinishDay());
+		var recovered = open(failure.recoveryCopy());
+		assertEquals(ONE_DAY_LAG, edge(recovered).getLag());
+		assertEquals(marker.anchor(), recovered.getFinishDate());
+		assertEquals(marker, recovered.getCivilFinishDay());
+	}
+
+	private static Project.CivilFinishDay useMidnightFinish(Project project) throws Exception {
+		var day = java.time.LocalDate.parse("2030-08-07");
+		var zone = java.time.ZoneOffset.UTC; // Project schedule encodes its wall clock in UTC millis.
+		var calendar = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
+		var exception = new com.microproject.model.calendar.WorkDay(day.atStartOfDay(zone).toInstant().toEpochMilli());
+		var lateShift = new com.microproject.model.calendar.WorkingHours();
+		lateShift.setInterval(0, 18 * 3_600_000, 0);
+		exception.setWorkingHours(lateShift);
+		calendar.addOrReplaceException(exception);
+		project.setWorkCalendar(calendar);
+		project.setForward(false);
+		var marker = new Project.CivilFinishDay(day, zone, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli());
+		project.setFinishDate(marker.anchor(), marker);
+		assertEquals(marker.anchor(), project.getFinishDate());
+		return marker;
+	}
+
 	private Project created() throws Exception {
 		var history = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("repro", history), history);
