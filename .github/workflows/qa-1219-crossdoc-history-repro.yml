@@ -1,0 +1,39 @@
+name: Windows cross-document history reproduction (no publication)
+on:
+  push:
+    branches: ['qa/1219-minimal-fixes-windows']
+    paths: ['.github/workflows/qa-1219-crossdoc-history-repro.yml']
+permissions:
+  contents: read
+jobs:
+  windows-build:
+    name: Windows JDK25 clean build and full unit tests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ca06a878a4b97d253b65d78d6e563b52f50c36ad
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Confirm exact candidate source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'ca06a878a4b97d253b65d78d6e563b52f50c36ad') { throw 'Wrong source' }
+          git log -1 --format='%H %T'
+      - name: Exercise original cross-document history cases with unchanged assertions
+        shell: pwsh
+        run: .\gradlew.bat :microproject_ui:test --tests '*AutoRecoveryQueueAdmissionTest.crossDocumentAddHistoryRequiresTheSameLiveOwners' --console=plain '-PtestTimeZone=Asia/Tokyo'
+      - name: Upload named raw receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: crossdoc-history-windows
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.AutoRecoveryQueueAdmissionTest.xml
+          if-no-files-found: error
