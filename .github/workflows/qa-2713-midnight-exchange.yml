@@ -1,0 +1,43 @@
+name: QA civil finish MPO compatibility
+on:
+  push:
+    branches: ['qa/2713-midnight-windows']
+    paths: ['.github/workflows/qa-2713-midnight-exchange.yml']
+permissions:
+  contents: read
+jobs:
+  exchange:
+    if: github.ref == 'refs/heads/qa/2713-midnight-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ecca84607d886574bf80d52c1589683c708261fa
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Native MPO roundtrip, legitimate conflict and legacy writer
+        shell: pwsh
+        env:
+          JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'ecca84607d886574bf80d52c1589683c708261fa') { throw 'Unexpected source SHA' }
+          .\gradlew.bat :microproject_exchange:test --tests 'com.microproject.exchange.MpoFileImporterTest.civilFinish*' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Gradle exited $LASTEXITCODE" }
+          $suite = ([xml](Get-Content -Raw 'modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoFileImporterTest.xml')).testsuite
+          if ([int]$suite.tests -ne 3 -or ([int]$suite.failures + [int]$suite.errors + [int]$suite.skipped) -ne 0) { throw 'Expected exactly three successful MPO tests' }
+          foreach ($case in @('civilFinishMpoPreservesChosenDayWithoutChangingTheExclusiveMidnight','civilFinishMpoPreservesIndependentEditsAndRefusesPeerFinishChange','civilFinishSidecarDiscardsLegacyWriterWitnessAfterContentChanges')) {
+            if (-not (@($suite.testcase | ForEach-Object { $_.name }) -like "$case*")) { throw "Missing $case" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-2713-midnight-mpo-evidence
+          retention-days: 7
+          path: modules/microproject_exchange/build/test-results/test/TEST-*.xml
