@@ -770,9 +770,20 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() == null && Files.isRegularFile(savedCopy),
 				"selected MPO copy was not written");
 		} catch (AssertionError failure) {
+			String postApproveState;
+			try {
+				postApproveState = saveAsChooserDiagnostics(saveDialog, finalApproveButton);
+			} catch (Exception | AssertionError diagnosticFailure) {
+				// Swing can dispose and detach the chooser before we inspect it.
+				// Keep the original assertion, even if observation itself fails.
+				failure.addSuppressed(diagnosticFailure);
+				if (diagnosticFailure instanceof InterruptedException) Thread.currentThread().interrupt();
+				postApproveState = "unavailable: " + diagnosticFailure;
+			}
 			throw new AssertionError(failure.getMessage() + "\nPre-approve chooser state:\n" + preApproveState
 				+ "\nApprove action fired=" + approveActionFired.get()
-				+ "\nPost-approve chooser state:\n" + saveAsChooserDiagnostics(saveDialog, finalApproveButton)
+				+ "\nExpected MPO exists=" + Files.isRegularFile(savedCopy)
+				+ "\nPost-approve chooser state:\n" + postApproveState
 				+ "\n" + saveWindowTrace.snapshot(), failure);
 		}
 		GuiAcceptanceSupport.await(() -> savedCopy.toString().equals(project.getFileName()) && !project.needsSaving(),
