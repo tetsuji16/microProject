@@ -1077,12 +1077,37 @@ class TaskTableDependencyCellEditorTest {
 		return null;
 	}
 
+	@Test
+	void dependencyCommitDoesNotReopenItsEditorDuringSynchronousRefresh() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.type(f.b, "Field.predecessors", Long.toString(f.a.getId()));
+				assertNull(f.sheet.getLastException());
+				assertNotNull(f.edge());
+				assertEquals(0, f.sheet.restartsDuringCommit,
+					"refresh must not restart the editor while its value is being committed");
+			}
+		});
+	}
+
+	private static final class TrackingSheet extends SpreadSheet {
+		private boolean committing;
+		private int restartsDuringCommit;
+		@Override public void editingStopped(ChangeEvent event) {
+			committing = true;
+			try { super.editingStopped(event); } finally { committing = false; }
+		}
+		@Override public boolean editCellAt(int row, int column, java.util.EventObject event) {
+			if (committing) restartsDuringCommit++;
+			return super.editCellAt(row, column, event);
+		}
+	}
 	private static final class Fixture implements AutoCloseable {
 		final DataFactoryUndoController undo;
 		final Project project;
 		final NormalTask a, b, c;
 		final NodeModelCache cache;
-		final SpreadSheet sheet = new SpreadSheet();
+		final TrackingSheet sheet = new TrackingSheet();
 		final SpreadSheetModel model;
 		final AtomicReference<TaskCommandResult.Status> outcome = new AtomicReference<>();
 

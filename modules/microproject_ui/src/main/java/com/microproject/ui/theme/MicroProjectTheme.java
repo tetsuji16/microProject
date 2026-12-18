@@ -23,9 +23,14 @@
  *******************************************************************************/
 package com.microproject.ui.theme;
 
+import java.awt.Color;
+
 import javax.swing.BorderFactory;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
+
+import com.microproject.ui.util.ColorLuminance;
+import com.microproject.ui.util.FlatUiSupport;
 
 /**
  * Installs microProject semantic defaults on top of FlatLaf.
@@ -156,7 +161,20 @@ public final class MicroProjectTheme {
 		UIManager.put("MicroProject.chromeButtonActiveBackground", color(dark, 0xE6F4F2, 0x263D3D));
 		UIManager.put("MicroProject.chromeButtonHoverBackground", color(dark, 0xECECEC, 0x35393F));
 		UIManager.put("MicroProject.switchTrackBackground", color(dark, 0xC6CBD1, 0x555B64));
-}
+		// Value controls use the brighter brand tint; command icons can stay neutral.
+		Color valueAccent = dark ? tokens.accentColor() : new Color(0x128178);
+		UIManager.put("MicroProject.switchTrackSelectedBackground", valueAccent);
+		installSliderAccent(dark, valueAccent, FlatUiSupport.isWindowsHighContrast());
+	}
+
+	static void installSliderAccent(boolean dark, Color accent, boolean highContrast) {
+		Color interaction = dark ? Color.WHITE : Color.BLACK;
+		// Null removes our override and exposes the Look-and-Feel's existing defaults.
+		UIManager.put("Slider.trackValueColor", highContrast ? null : accent);
+		UIManager.put("Slider.thumbColor", highContrast ? null : accent);
+		UIManager.put("Slider.hoverThumbColor", highContrast ? null : ColorLuminance.mix(accent, interaction, 0.08f));
+		UIManager.put("Slider.pressedThumbColor", highContrast ? null : ColorLuminance.mix(accent, interaction, 0.13f));
+	}
 
 	public static MicroProjectThemeTokens tokens() {
 		return currentTokens;

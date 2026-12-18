@@ -1849,8 +1849,21 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         return newNode;
 	}
 
+	private boolean committingCellEditor;
+
+	@Override
+	public void editingStopped(javax.swing.event.ChangeEvent event) {
+		boolean wasCommitting = committingCellEditor;
+		committingCellEditor = true;
+		try {
+			super.editingStopped(event);
+		} finally {
+			committingCellEditor = wasCommitting;
+		}
+	}
+
     public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-    	if (isEditing()){
+		if (isEditing() && !committingCellEditor){
     		int row=getEditingRow();
     		int col=getEditingColumn();
     		TableCellEditor editor=getCellEditor();
