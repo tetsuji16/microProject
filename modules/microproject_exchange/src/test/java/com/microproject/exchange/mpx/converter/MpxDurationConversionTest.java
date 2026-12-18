@@ -24,81 +24,93 @@
 package com.microproject.exchange.mpx.converter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import org.mpxj.Duration;
+import com.microproject.datatype.Duration;
+import com.microproject.exchange.normalize.ExternalDuration;
 import org.mpxj.TimeUnit;
+import org.mpxj.TimeUnitDefaultsContainer;
 
 /**
- * Locks the MPXJ TimeUnit value mapping used by MpxTaskConverter / MpxAssignmentConverter
- * (see issue #155). MPXJ TimeUnit is 0-based: MINUTES=0, HOURS=1, DAYS=2, WEEKS=3,
- * MONTHS=4, PERCENT=5, YEARS=6, ELAPSED_*=7..13, NULL=14.
+ * Locks the external-duration conversion that MPXJ imports go through (see issues #155 and #2600).
+ * Elapsed units are wall-clock: a month is 30 days and a year 365 days. Working units follow the
+ * source project's declared defaults.
  */
 public class MpxDurationConversionTest {
 
-	@Test
-	public void minutesPerUnitMapsAllNonElapsedUnits() {
-		assertEquals(1.0, MpxUtils.minutesPerUnit(TimeUnit.MINUTES.getValue()), 0.0001);
-		assertEquals(60.0, MpxUtils.minutesPerUnit(TimeUnit.HOURS.getValue()), 0.0001);
-		assertEquals(1440.0, MpxUtils.minutesPerUnit(TimeUnit.DAYS.getValue()), 0.0001);
-		assertEquals(10080.0, MpxUtils.minutesPerUnit(TimeUnit.WEEKS.getValue()), 0.0001);
-		assertEquals(43200.0, MpxUtils.minutesPerUnit(TimeUnit.MONTHS.getValue()), 0.0001);
-		assertEquals(518400.0, MpxUtils.minutesPerUnit(TimeUnit.YEARS.getValue()), 0.0001);
+	private static final long MINUTE = 60_000L;
+	private static final TimeUnitDefaultsContainer DEFAULTS = MpxUtils.timeUnitDefaults(null);
+
+	private static long millis(double amount, TimeUnit unit) {
+		return ExternalDuration.toMillis(org.mpxj.Duration.getInstance(amount, unit), DEFAULTS);
 	}
 
 	@Test
-	public void elapsedUnitsUseSameMultipliersAsNonElapsed() {
-		assertEquals(1.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_MINUTES.getValue()), 0.0001);
-		assertEquals(60.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_HOURS.getValue()), 0.0001);
-		assertEquals(1440.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_DAYS.getValue()), 0.0001);
-		assertEquals(10080.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_WEEKS.getValue()), 0.0001);
-		assertEquals(43200.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_MONTHS.getValue()), 0.0001);
-		assertEquals(518400.0, MpxUtils.minutesPerUnit(TimeUnit.ELAPSED_YEARS.getValue()), 0.0001);
+	public void elapsedUnitsUseWallClockLengths() {
+		assertEquals(Duration.setAsElapsed(1L * MINUTE), millis(1, TimeUnit.ELAPSED_MINUTES));
+		assertEquals(Duration.setAsElapsed(60L * MINUTE), millis(1, TimeUnit.ELAPSED_HOURS));
+		assertEquals(Duration.setAsElapsed(1440L * MINUTE), millis(1, TimeUnit.ELAPSED_DAYS));
+		assertEquals(Duration.setAsElapsed(10080L * MINUTE), millis(1, TimeUnit.ELAPSED_WEEKS));
+		assertEquals(Duration.setAsElapsed(43200L * MINUTE), millis(1, TimeUnit.ELAPSED_MONTHS));
+		assertEquals(Duration.setAsElapsed(525600L * MINUTE), millis(1, TimeUnit.ELAPSED_YEARS));
 	}
 
 	@Test
-	public void percentAndUnknownUnitsDoNotIndexOutOfBounds() {
-		// must not throw ArrayIndexOutOfBoundsException (see issue #155)
-		assertEquals(1.0, MpxUtils.minutesPerUnit(TimeUnit.PERCENT.getValue()), 0.0001);
-		// unknown/out-of-range values (e.g. a legacy NULL sentinel) fall back to minutes
-		assertEquals(1.0, MpxUtils.minutesPerUnit(14), 0.0001);
+	public void workingUnitsFollowTheDeclaredDefaults() {
+		assertEquals(2L * 60L * MINUTE, millis(2, TimeUnit.HOURS));
+		assertEquals(2L * 480L * MINUTE, millis(2, TimeUnit.DAYS));
+		assertEquals(2400L * MINUTE, millis(1, TimeUnit.WEEKS));
 	}
 
 	@Test
-	public void toMillisConvertsHoursAndDaysCorrectly() {
-		Duration twoHours = Duration.getInstance(2, TimeUnit.HOURS);
-		assertEquals(2L * 60L * 60L * 1000L, MpxUtils.toMillis(twoHours));
-
-		Duration twoDays = Duration.getInstance(2, TimeUnit.DAYS);
-		assertEquals(2L * 24L * 60L * 60L * 1000L, MpxUtils.toMillis(twoDays));
-
-		Duration twoElapsedHours = Duration.getInstance(2, TimeUnit.ELAPSED_HOURS);
-		assertEquals(2L * 60L * 60L * 1000L, MpxUtils.toMillis(twoElapsedHours));
+	public void fixedLengthsApplyWhenNoDefaultsAreKnown() {
+		ExternalDuration twoDays = ExternalDuration.of(2, ExternalDuration.Unit.DAYS, false);
+		assertEquals(2L * 1440L * MINUTE, twoDays.toMillis(null));
 	}
 
 	@Test
-	public void toMillisHandlesNull() {
-		assertEquals(0L, MpxUtils.toMillis(null));
+	public void nullDurationIsZero() {
+		assertEquals(0L, ExternalDuration.toMillis(null, DEFAULTS));
+		assertEquals(0L, ExternalDuration.toDelayMillis(null, DEFAULTS));
+		assertEquals(0L, ExternalDuration.toProjectDuration(null, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS));
 	}
 
 	@Test
 	public void everyMpxTimeUnitConvertsWithoutOutOfBounds() {
-		// Regression for issue #155: the old minutesPerUnit[] array was indexed
-		// by TimeUnit.getValue() and threw ArrayIndexOutOfBoundsException for
-		// every elapsed unit (values >= 7). No TimeUnit value may throw.
+		// Regression for issue #155: no TimeUnit value may throw or produce a negative result.
 		for (TimeUnit unit : TimeUnit.values()) {
-			long millis = MpxUtils.toMillis(Duration.getInstance(1, unit));
-			org.junit.jupiter.api.Assertions.assertTrue(millis >= 0L,
-					"unit " + unit + " (value=" + unit.getValue() + ") produced invalid result " + millis);
+			if (unit == TimeUnit.PERCENT || unit == TimeUnit.ELAPSED_PERCENT)
+				continue;
+			long value = millis(1, unit);
+			assertTrue(Duration.millis(value) >= 0L,
+					"unit " + unit + " (value=" + unit.getValue() + ") produced invalid result " + value);
 		}
 	}
 
 	@Test
-	public void elapsedUnitsConvertWithNonElapsedMultipliers() {
-		assertEquals(1440L * 60000L, MpxUtils.toMillis(Duration.getInstance(1, TimeUnit.ELAPSED_DAYS)));
-		assertEquals(10080L * 60000L, MpxUtils.toMillis(Duration.getInstance(1, TimeUnit.ELAPSED_WEEKS)));
-		assertEquals(43200L * 60000L, MpxUtils.toMillis(Duration.getInstance(1, TimeUnit.ELAPSED_MONTHS)));
-		assertEquals(518400L * 60000L, MpxUtils.toMillis(Duration.getInstance(1, TimeUnit.ELAPSED_YEARS)));
+	public void percentIsRejectedAsATimeSpanAndIgnoredAsADelay() {
+		org.mpxj.Duration percent = org.mpxj.Duration.getInstance(50, TimeUnit.PERCENT);
+		assertThrows(IllegalArgumentException.class, () -> ExternalDuration.toMillis(percent, DEFAULTS));
+		assertEquals(0L, ExternalDuration.toDelayMillis(percent, DEFAULTS));
+	}
+
+	@Test
+	public void millisRoundTripThroughMinutesKeepsTheElapsedFlag() {
+		org.mpxj.Duration working = ExternalDuration.ofMillis(90L * MINUTE, false).toMpxj();
+		assertEquals(TimeUnit.MINUTES, working.getUnits());
+		assertEquals(90.0, working.getDuration(), 0.0001);
+		org.mpxj.Duration elapsed = ExternalDuration.ofMillis(90L * MINUTE, true).toMpxj();
+		assertEquals(TimeUnit.ELAPSED_MINUTES, elapsed.getUnits());
+	}
+
+	@Test
+	public void unitsMapToProjectUnitsAndBack() {
+		for (TimeUnit unit : TimeUnit.values()) {
+			ExternalDuration value = ExternalDuration.fromMpxj(org.mpxj.Duration.getInstance(3, unit));
+			assertEquals(MpxUtils.toMpxTimeUnit(value.projectTimeUnit()), value.toMpxj().getUnits(), "unit " + unit);
+		}
 	}
 }
