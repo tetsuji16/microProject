@@ -1,0 +1,125 @@
+name: QA installed auto-recovery before save
+on:
+  push:
+    branches: ['qa/1219-installed-autorecovery']
+    paths: ['.github/workflows/qa-1219-installed-autorecovery.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-1219-installed-autorecovery
+  cancel-in-progress: true
+
+jobs:
+  installed-launch-smoke:
+    if: github.ref == 'refs/heads/qa/1219-installed-autorecovery' && github.event.repository.full_name == 'tetsuji16/microProject'
+    name: Install and launch Windows candidate
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE_SHA: 48fb69d02ce4e149a5848a66280ae93088695dc4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 48fb69d02ce4e149a5848a66280ae93088695dc4
+          persist-credentials: false
+      - name: Test candidate process ownership checks
+        shell: pwsh
+        run: |
+          .\.github\scripts\test-windows-candidate-msi-identity.ps1
+          .\.github\scripts\test-installed-journey-persistence.ps1
+          .\.github\scripts\test-windows-candidate-window-ownership.ps1
+          .\.github\scripts\test-legacy-mpo-controls.ps1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Install the release WiX toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          "$($env:USERPROFILE)\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          wix --version
+
+      - name: Build nonpublishing candidate using the release packaging tasks
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($env:CANDIDATE_SHA -notmatch '^[0-9a-f]{40}$' -or $head -cne $env:CANDIDATE_SHA) {
+            throw "Expected candidate source $env:CANDIDATE_SHA, got $head."
+          }
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $head | Set-Content -LiteralPath (Join-Path $evidence 'source-sha.txt')
+          $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
+          if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
+          $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Candidate packaging failed ($LASTEXITCODE)." }
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw 'Missing exact candidate MSI' }
+          $zip = Get-Item -LiteralPath "docs/downloads/microProject-$version-app-image.zip"
+          "msi=$((Get-FileHash -LiteralPath $msi[0].FullName).Hash)" >> $env:GITHUB_OUTPUT
+          "zip=$((Get-FileHash -LiteralPath $zip.FullName).Hash)" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Obtain pinned test harness after product packaging
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f455335ed72cbea8d02d7b2f55cad7670a130e59
+          path: harness-src
+          persist-credentials: false
+      - name: Verify actual MSI installation and portable ZIP launch
+        shell: pwsh
+        env:
+          CANDIDATE_VERSION: ${{ steps.package.outputs.version }}
+          MP_QA_2719_FULL: '1'
+          PINNED_MSI: ${{ steps.package.outputs.msi }}
+          PINNED_ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:CANDIDATE_VERSION
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw "Expected one candidate MSI, found $($msi.Count)." }
+          $testArgs = @{
+            MsiPath = $msi[0].FullName
+            ZipPath = "docs/downloads/microProject-$version-app-image.zip"
+            ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
+            EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          }
+          if ((git -C harness-src rev-parse HEAD).Trim() -cne 'f455335ed72cbea8d02d7b2f55cad7670a130e59') { throw 'Wrong QA source' }
+          foreach ($rel in @('.github/scripts/canonical-2719-journey.ps1','.github/scripts/invoke-installed-journey.ps1','.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java','.github/scripts/test-windows-candidate-packages.ps1')) {
+            Copy-Item -LiteralPath (Join-Path harness-src $rel) -Destination $rel -Force
+          }
+          $mh = [IO.File]::Open($msi[0].FullName, 'Open', 'Read', 'Read')
+          try {
+            $zh = [IO.File]::Open((Get-Item -LiteralPath $testArgs.ZipPath).FullName, 'Open', 'Read', 'Read')
+            try {
+              if ((Get-FileHash -InputStream $mh).Hash -cne $env:PINNED_MSI -or (Get-FileHash -InputStream $zh).Hash -cne $env:PINNED_ZIP) { throw 'Packaged bytes changed before installation' }
+              [ordered]@{productSource=$env:CANDIDATE_SHA;harnessSource='f455335ed72cbea8d02d7b2f55cad7670a130e59';msi=$env:PINNED_MSI;zip=$env:PINNED_ZIP;scope='nonpublishing candidate'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $testArgs.EvidenceDirectory 'pinned-candidate.json')
+              .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
+              if ((Get-FileHash -LiteralPath $msi[0].FullName).Hash -cne $env:PINNED_MSI -or (Get-FileHash -LiteralPath $testArgs.ZipPath).Hash -cne $env:PINNED_ZIP) { throw 'Packaged bytes changed during test' }
+            } finally { $zh.Dispose() }
+          } finally { $mh.Dispose() }
+
+      - name: Upload candidate evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-candidate-evidence-48fb69d02ce4e149a5848a66280ae93088695dc4
+          path: ${{ runner.temp }}/windows-candidate-evidence/
+          if-no-files-found: warn
+          retention-days: 7
