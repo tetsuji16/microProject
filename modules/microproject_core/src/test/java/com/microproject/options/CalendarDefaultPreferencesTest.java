@@ -55,26 +55,35 @@ class CalendarDefaultPreferencesTest {
 	}
 
 	private void child(Path preferences, String mode, String zone) throws Exception {
-		Path log = temp.resolve(mode + ".log");
-		String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-		var command = new ProcessBuilder(java, "-Djava.awt.headless=true", "-Duser.timezone=" + zone,
+		Path log = temp.resolve(mode + ".stdout");
+		Path err = temp.resolve(mode + ".stderr");
+		String launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+		var command = new ProcessBuilder(launcher, "-Djava.awt.headless=true", "-Duser.timezone=" + zone,
 			"-Duser.home=" + preferences, "-Djava.util.prefs.PreferencesFactory=" + FilePreferencesFactory.class.getName(),
 			"-D" + FilePreferencesFactory.ROOT_PROPERTY + "=" + preferences,
 			"-cp", testClasspath(), CalendarDefaultPreferencesTest.class.getName(), mode);
 		command.environment().remove("JAVA_TOOL_OPTIONS");
-		command.redirectErrorStream(true).redirectOutput(log.toFile());
+		command.redirectOutput(log.toFile()).redirectError(err.toFile());
 		Process child = command.start();
 		try {
-			assertTrue(child.waitFor(35, TimeUnit.SECONDS), () -> "preference child did not exit: " + mode);
-			assertEquals(0, child.exitValue(), () -> readLog(log));
-			assertTrue(readLog(log).contains("CALENDAR_DEFAULTS_CHILD_OK " + mode));
+			var evidence = (java.util.function.Supplier<String>) () -> "mode=" + mode + ", zone=" + zone
+				+ ", java=" + System.getProperty("java.runtime.version") + ", child=" + (child.isAlive() ? "running" : child.exitValue())
+				+ "\nstdout: " + describe(log) + "\nstderr: " + describe(err);
+			assertTrue(child.waitFor(35, TimeUnit.SECONDS), evidence);
+			assertEquals(0, child.exitValue(), evidence);
+			assertTrue(Files.readString(log, java.nio.charset.StandardCharsets.ISO_8859_1).lines()
+				.anyMatch(("CALENDAR_DEFAULTS_CHILD_OK " + mode)::equals), evidence);
 		} finally {
 			if (child.isAlive()) child.destroyForcibly();
 		}
 	}
 
-	private static String readLog(Path path) {
-		try { return Files.readString(path); }
+	private static String describe(Path path) {
+		try {
+			byte[] bytes = Files.readAllBytes(path);
+			return new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+				+ "\nraw(base64)=" + java.util.Base64.getEncoder().encodeToString(bytes);
+		}
 		catch (Exception failure) { return failure.toString(); }
 	}
 
