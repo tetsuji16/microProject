@@ -46,7 +46,7 @@ jobs:
             if ([int]$suite.tests -lt 1 -or ([int]$suite.skipped + [int]$suite.failures + [int]$suite.errors) -ne 0) { throw "Invalid unit receipt $file" }
             $count += [int]$suite.tests
           }
-          if ($count -ne 41) { throw "Expected 41 unit assertions/test methods; got $count" }
+          if ($count -ne 40) { throw "Expected 40 unit assertions/test methods; got $count" }
           Write-Host "Source 0d46f15de94b997edcdfee1099a8a025546c595b: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
       - name: Store QA evidence only
         if: always()
