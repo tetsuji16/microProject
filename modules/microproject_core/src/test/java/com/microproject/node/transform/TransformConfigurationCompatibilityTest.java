@@ -103,6 +103,24 @@ class TransformConfigurationCompatibilityTest {
 		assertTrue(id.isHidden());
 	}
 
+    @Test
+    void highlightDateRangeCannotChangeOrdinaryFilterOrAnotherHighlight() throws Exception {
+        var factory = TransformList.getInstance("user_filters").getFactory("Filter.DateRange");
+        var ordinary = factory.getTransform();
+        var first = factory.newIndependentTransform();
+        var second = factory.newIndependentTransform();
+        var start = first.getParameters().get(0);
+        Object original = ordinary.getParameter(start.getId());
+        Object originalPrompt = ordinary.getParameters().get(0).getValue();
+        start.setValue(42L);
+        first.setParameter(start);
+        assertEquals(42L, first.getParameter(start.getId()));
+        assertEquals(original, ordinary.getParameter(start.getId()));
+        assertEquals(originalPrompt, ordinary.getParameters().get(0).getValue());
+        assertNull(second.getParameter(start.getId()));
+        assertNull(second.getParameters().get(0).getValue());
+    }
+
 	@Test
 	void transformParameterKeepsHeterogeneousValues() {
 		TransformParameter parameter = new TransformParameter();

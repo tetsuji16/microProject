@@ -2184,6 +2184,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		TransformAction sortTransform = new SortOrderAction();
 		TransformAction groupTransform = new TransformAction(TransformComboBoxModel.GROUPER);
 		actionsMap.addHandler(ACTION_FILTER, filterTransform);
+        actionsMap.addHandler("ChooseTaskHighlight", new MenuActionsMap.DocumentMenuAction() {
+            @Override public void actionPerformed(ActionEvent e) {
+                var source = new TransformDropDownSource();
+                var choices = source.choices(RIBBON_HIGHLIGHT_ID);
+                if (choices.isEmpty()) return;
+                JComboBox<String> picker = new JComboBox<>(choices.toArray(String[]::new));
+                picker.setSelectedItem(source.currentValue(RIBBON_HIGHLIGHT_ID));
+                if (PopupDialogSupport.showConfirmDialog(getFrame(), picker, getMenuManager().getString("RibbonHighlight.text"),
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION)
+                    source.select(RIBBON_HIGHLIGHT_ID, picker.getSelectedIndex());
+            }
+        });
 		actionsMap.addHandler(ACTION_CHOOSE_FILTER, filterTransform);
 		actionsMap.addHandler(ACTION_SORT, sortTransform);
 		actionsMap.addHandler(ACTION_CHOOSE_SORT, sortTransform);
@@ -4515,6 +4527,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
+    private static final String RIBBON_HIGHLIGHT_ID = "RibbonHighlight";
+
+    private SpreadSheet activeHighlightSheet() {
+        DocumentFrame frame = getCurrentFrame();
+        if (frame == null || !(frame.getActiveTopView() instanceof GanttView view)) return null;
+        String id = frame.getTopViewId();
+        return ACTION_TASK_SHEET.equals(id) || ACTION_GANTT.equals(id) || ACTION_TRACKING_GANTT.equals(id)
+                ? view.getSpreadSheet() : null;
+    }
+
 	private static final String RIBBON_FILTER_ID = "RibbonChooseFilter";
 	private static final String RIBBON_GROUP_ID = "RibbonChooseGroup";
 	private static final String RIBBON_FONT_NAME_ID = "RibbonFontName";
@@ -4523,6 +4545,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
 	private void refreshTransformDropDowns() {
+		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
 	}
@@ -4594,13 +4617,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 
 		private TransformComboBoxModel model(String commandId) {
-			int type = RIBBON_FILTER_ID.equals(commandId) ? TransformComboBoxModel.FILTER
+			boolean highlight = RIBBON_HIGHLIGHT_ID.equals(commandId);
+            if (highlight && activeHighlightSheet() == null) return null;
+			int type = (highlight || RIBBON_FILTER_ID.equals(commandId)) ? TransformComboBoxModel.FILTER
 					: RIBBON_GROUP_ID.equals(commandId) ? TransformComboBoxModel.GROUPER : 0;
 			DocumentFrame frame = getCurrentFrame();
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				com.microproject.node.transform.ViewConfiguration.getView(highlight ? ACTION_GANTT : frame.getTopViewId());
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -4610,6 +4635,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		@Override
 		public String currentValue(String commandId) {
+            if (RIBBON_HIGHLIGHT_ID.equals(commandId)) {
+                SpreadSheet sheet = activeHighlightSheet();
+                var options = model(commandId);
+                for (int i = 0; options != null && i < options.getSize(); i++) {
+                    var factory = options.getElementAt(i);
+                    if (factory.getId().equals(sheet.getTaskHighlightId())) return highlightLabel(factory);
+                }
+                return null;
+            }
 			if (RIBBON_TIMESCALE_ID.equals(commandId)) {
 				com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
 				if (planner != null)
@@ -4632,6 +4666,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return model == null || model.getSelectedItem() == null ? null : model.getSelectedItem().toString();
 		}
 
+        private String highlightLabel(com.microproject.node.transform.CommonTransformFactory factory) {
+            return com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID.equals(factory.getId())
+                    ? getMenuManager().getString("RibbonHighlight.none") : factory.toString();
+        }
+
 		@Override
 		public List<String> choices(String commandId) {
 			if (RIBBON_TIMESCALE_ID.equals(commandId))
@@ -4645,7 +4684,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			TransformComboBoxModel model = model(commandId);
 			List<String> names = new ArrayList<>();
 			for (int index = 0; model != null && index < model.getSize(); index++)
-				names.add(model.getElementAt(index).toString());
+				names.add(RIBBON_HIGHLIGHT_ID.equals(commandId) ? highlightLabel(model.getElementAt(index)) : model.getElementAt(index).toString());
 			return names;
 		}
 
@@ -4685,7 +4724,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (model == null || index < 0 || index >= model.getSize())
 				return;
 			setMeAsLastGraphicManager();
-			CommonSpreadSheet spreadSheet = getCurrentFrame().getTopSpreadSheet();
+			if (RIBBON_HIGHLIGHT_ID.equals(commandId)) {
+                var sheet = activeHighlightSheet();
+                var factory = model.getElementAt(index);
+                String id = factory.getId();
+                try {
+                    var filter = (com.microproject.node.transform.filtering.NodeFilter)factory.newIndependentTransform();
+                    if (filter != null) {
+                        filter.askForParameters();
+                        if (filter.getParameters() != null && filter.getParameters().stream()
+                                .anyMatch(p -> filter.getParameter(p.getId()) == null)) return;
+                    } else if (!com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID.equals(id)) return;
+                    if (sheet != null && sheet == activeHighlightSheet()) sheet.setTaskHighlight(id, filter);
+                    getMenuManager().refreshRibbonDropDown(commandId);
+                } catch (com.microproject.field.InvalidFormulaException ex) {
+                    logger.log(Level.WARNING, "Unable to create task highlight " + id, ex);
+                }
+                return;
+            }
+            CommonSpreadSheet spreadSheet = getCurrentFrame().getTopSpreadSheet();
 			if (spreadSheet != null) {
 				if (spreadSheet.isEditing())
 					spreadSheet.getCellEditor().stopCellEditing();
@@ -6457,6 +6514,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					&& frame.canScrollToTask());
 		boolean hasDocument = getCurrentFrame() != null;
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_FILTER, hasDocument);
+		getMenuManager().setActionEnabled("ChooseTaskHighlight", activeHighlightSheet() != null);
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_SORT, hasDocument);
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_GROUP, hasDocument);
 		refreshTransformDropDowns();

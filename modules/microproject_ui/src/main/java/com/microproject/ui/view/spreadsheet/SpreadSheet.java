@@ -327,6 +327,49 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				&& !model.getNode(convertRowIndexToModel(row)).isVoid();
 	}
 
+    private static final java.awt.Color HIGHLIGHT_TINT = new java.awt.Color(255, 192, 0, 62);
+    private static final java.awt.Color HIGHLIGHT_EDGE = new java.awt.Color(155, 99, 0);
+    // Presentation state belongs to this sheet, not the project or its shared row projection.
+    private com.microproject.node.transform.filtering.NodeFilter taskHighlight;
+    private String taskHighlightId = com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID;
+
+    public String getTaskHighlightId() { return taskHighlightId; }
+
+    public void setTaskHighlight(String id, com.microproject.node.transform.filtering.NodeFilter filter) {
+        taskHighlight = filter;
+        taskHighlightId = id;
+        repaint();
+    }
+
+    @Override
+    protected void paintComponent(java.awt.Graphics g) {
+        super.paintComponent(g);
+        if (taskHighlight == null || getRowCount() == 0 || getColumnCount() == 0 || isPaintingForPrint()) return;
+        java.awt.Rectangle clip = g.getClipBounds();
+        if (clip == null) clip = getVisibleRect();
+        if (clip.isEmpty()) return;
+        int first = rowAtPoint(new java.awt.Point(0, clip.y));
+        if (first < 0) return;
+        int last = rowAtPoint(new java.awt.Point(0, clip.y + clip.height - 1));
+        if (last < 0) last = getRowCount() - 1;
+        int edgeX = getVisibleRect().x;
+        java.awt.Graphics overlay = g.create();
+        try {
+            for (int row = first; row <= last; row++) {
+                Node node = getNodeAtViewRow(row); // current projection, never a remembered row index
+                if (node == null || !(node.getImpl() instanceof Task) || !taskHighlight.test(node)) continue;
+                java.awt.Rectangle bounds = getCellRect(row, 0, true);
+                // Translucent tint retains cell formatting, plus a distinct rule even on selected cells.
+                overlay.setColor(HIGHLIGHT_TINT);
+                overlay.fillRect(clip.x, bounds.y, clip.width, bounds.height);
+                overlay.setColor(HIGHLIGHT_EDGE);
+                overlay.fillRect(edgeX, bounds.y, 3, bounds.height);
+            }
+        } finally {
+            overlay.dispose();
+        }
+    }
+
 	int measureWrappedCell(int row, int column) {
 		if (!isRealWrapRow(row)) return 0;
 		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);

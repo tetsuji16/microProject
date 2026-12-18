@@ -114,6 +114,20 @@ public abstract class CommonTransformFactory extends CommonTransform{
     }
     
     
+    /** A separate instance for view decorations: parameter prompts must never change a live row filter. */
+    public CommonTransform newIndependentTransform() throws InvalidFormulaException {
+        CommonTransform result = getTransform();
+        if (result == null || getParameters() == null) return result;
+        result.setParameters(null);
+        result.setParametersMap(null);
+        for (TransformParameter template : getParameters()) {
+            TransformParameter copy = new TransformParameter();
+            copy.setId(template.getId());
+            result.addParameter(copy);
+        }
+        return result;
+    }
+
 	protected void setProperties(CommonTransform t) throws InvalidFormulaException{
 	    t.setShowEmptyLines(isShowEmptyLines());
 	    t.setShowEndEmptyLines(isShowEndEmptyLines());
