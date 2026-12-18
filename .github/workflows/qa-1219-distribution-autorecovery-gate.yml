@@ -18,11 +18,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      CANDIDATE_SHA: 7cfad5868c220186ff40a7ac81d733991f6fa3f8
+      CANDIDATE_SHA: 909dbeaee40a5bf12fc959dce3dfa589095479ce
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 7cfad5868c220186ff40a7ac81d733991f6fa3f8
+          ref: 909dbeaee40a5bf12fc959dce3dfa589095479ce
           persist-credentials: false
       - name: Test candidate process ownership checks
         shell: pwsh
@@ -136,7 +136,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-candidate-evidence-7cfad5868c220186ff40a7ac81d733991f6fa3f8
+          name: windows-candidate-evidence-909dbeaee40a5bf12fc959dce3dfa589095479ce
           path: ${{ runner.temp }}/windows-candidate-evidence/
           if-no-files-found: warn
           retention-days: 7
