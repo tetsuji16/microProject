@@ -1,0 +1,56 @@
+name: QA 2686 Windows recurring intervals
+on:
+  push:
+    branches: ['qa/2686-recurring-interval-windows']
+    paths: ['.github/workflows/qa-2686-recurring-interval.yml']
+permissions:
+  contents: read
+jobs:
+  targeted-windows:
+    if: github.ref == 'refs/heads/qa/2686-recurring-interval-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9fc73ca3564126c23a237dbbd5fc164add1754f6
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Verify model, insertion, Undo and MPO round trip; exercise Japanese dialog
+        shell: pwsh
+        env:
+          JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne '9fc73ca3564126c23a237dbbd5fc164add1754f6') { throw 'Wrong candidate checkout' }
+          .\gradlew.bat :microproject_core:test --tests '*RecurringTaskGeneratorTest' --tests '*RecurringTaskSpecTest' :microproject_ui:test --tests '*RecurringTaskInsertionServiceTest' --tests '*RecurringTaskDialogTest' installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'Targeted build or tests failed' }
+          $cls = 'com.microproject.ui.dialog.RecurringTaskDialogGuiAcceptanceTest'
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $cls -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'GUI tests failed' }
+          $expected = @{'RecurringTaskSpecTest'=3; 'RecurringTaskGeneratorTest'=11; 'RecurringTaskInsertionServiceTest'=5; 'RecurringTaskDialogTest'=5; 'RecurringTaskDialogGuiAcceptanceTest'=3}
+          foreach ($key in $expected.Keys) {
+            $dir = if ($key -eq 'RecurringTaskDialogGuiAcceptanceTest') { 'modules/microproject_ui/build/test-results/guiTest' } elseif ($key -in @('RecurringTaskSpecTest','RecurringTaskGeneratorTest')) { 'modules/microproject_core/build/test-results/test' } else { 'modules/microproject_ui/build/test-results/test' }
+            $xml = @(Get-ChildItem -LiteralPath $dir -File -Filter "TEST-*.$key.xml")
+            if ($xml.Count -ne 1) { throw "Missing or duplicate XML for $key" }
+            $cases = @(([xml](Get-Content -LiteralPath $xml[0].FullName -Raw)).SelectNodes('//testcase'))
+            if ($cases.Count -ne $expected[$key] -or @($cases | Where-Object { $_.SelectSingleNode('skipped|failure|error') }).Count -ne 0) { throw "Unexpected count, failures or skips: $key" }
+            Write-Host "VERIFIED $key = $($cases.Count)"
+          }
+      - name: Upload focused evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recurring-interval-windows-evidence
+          if-no-files-found: error
+          path: |
+            modules/microproject_core/build/test-results/test/TEST-*RecurringTask*.xml
+            modules/microproject_ui/build/test-results/test/TEST-*RecurringTask*.xml
+            modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/reports/guiTest-artifacts
