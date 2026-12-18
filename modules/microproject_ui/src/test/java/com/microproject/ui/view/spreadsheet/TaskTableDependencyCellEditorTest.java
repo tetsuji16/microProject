@@ -557,6 +557,43 @@ class TaskTableDependencyCellEditorTest {
 	}
 
 	@Test
+	void projectionRefreshDuringPredecessorCommitDoesNotReopenItsEditor() throws Exception {
+		edt(() -> {
+			class ObservedSheet extends SpreadSheet {
+				int editStarts;
+				@Override public boolean editCellAt(int row, int column, java.util.EventObject event) {
+					editStarts++;
+					return super.editCellAt(row, column, event);
+				}
+				@Override public void setValueAt(Object value, int row, int column) {
+					super.setValueAt(value, row, column);
+					// Deterministically deliver a projection refresh before JTable removes the editor.
+					graphicNodesCompositeEvent(null);
+				}
+			}
+			var sheet = new ObservedSheet();
+			try (Fixture f = new Fixture(null, sheet)) {
+				f.open(f.b, "Field.predecessors");
+				int opened = sheet.editStarts;
+				sheet.graphicNodesCompositeEvent(null);
+				assertEquals(opened + 1, sheet.editStarts, "ordinary refresh still restores the editor");
+				var text = textField(sheet.getEditorComponent());
+				assertNotNull(text);
+				text.setText(Long.toString(f.a.getId()));
+				assertTrue(sheet.getCellEditor().stopCellEditing());
+				assertEquals(opened + 1, sheet.editStarts, "commit must not request a second edit lease");
+				assertFalse(sheet.isEditing());
+				assertNotNull(f.edge());
+				f.undo.undo();
+				assertNull(f.edge());
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertNotNull(f.edge());
+			}
+		});
+	}
+
+	@Test
 	void staleOpenEditorCannotReplaceAnExactLagThatChangedBehindItsUnchangedDisplay() throws Exception {
 		edt(() -> {
 			try (Fixture f = new Fixture()) {
@@ -884,13 +921,16 @@ class TaskTableDependencyCellEditorTest {
 		final Project project;
 		final NormalTask a, b, c;
 		final NodeModelCache cache;
-		final SpreadSheet sheet = new SpreadSheet();
+		final SpreadSheet sheet;
 		final SpreadSheetModel model;
 		final AtomicReference<TaskCommandResult.Status> outcome = new AtomicReference<>();
 
 		Fixture() { this(null); }
 
-		Fixture(Project reopened) {
+		Fixture(Project reopened) { this(reopened, new SpreadSheet()); }
+
+		Fixture(Project reopened, SpreadSheet sheet) {
+			this.sheet = sheet;
 			if (reopened == null) {
 				undo = new DataFactoryUndoController();
 				ResourcePool pool = ResourcePool.createRourcePool("direct dependency editor", undo);
