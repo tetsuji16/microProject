@@ -131,7 +131,7 @@ public class MpoFileImporter extends FileImporter {
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
 		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
-		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY);
+		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	// This historical MSPDI snapshot contains contradictory calendar definitions.
 	// Identify the payload read from the validated ZIP, not its path or title.
@@ -589,6 +589,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		MpoCivilFinishDay.restore(project, entries.get(MpoCivilFinishDay.ENTRY), projectXml);
 		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoSidecarJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
@@ -1225,6 +1226,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		var annotation = project.getGanttAnnotationState();
 		byte[] origin = MpoNativeOrigin.encode(project, projectXml);
 		if (origin != null) entries.put(MpoNativeOrigin.ENTRY, origin);
+		byte[] civilFinish = MpoCivilFinishDay.capture(project, projectXml);
+		if (civilFinish != null) entries.put(MpoCivilFinishDay.ENTRY, civilFinish);
 		boolean newTasksManual = project.isNewTasksManual();
 		byte[] modelSettings = MpoManifest.settingsXml(settings, baseline, progress, null, newTasksManual).getBytes(StandardCharsets.UTF_8);
 		entries.put(SETTINGS_ENTRY, annotation.current() == null ? modelSettings
@@ -1286,7 +1289,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
 					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
 					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
-					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())) continue;
+					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())
+					|| MpoCivilFinishDay.ENTRY.equals(extension.getKey())) continue;
 			// This sidecar is regenerated from the current transient document state above.
 			// Never let bytes retained from an older archive override a move or a clear.
 			if (PERT_MANUAL_POSITIONS_ENTRY.equals(extension.getKey())) continue;
@@ -1626,7 +1630,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				// copy must describe the captured local project, not revive the remote slot.
 				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
 					|| MpoProjectFields.ENTRY.equals(entry.getKey())
-					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())) continue;
+					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
+					|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
 			}
 		}
