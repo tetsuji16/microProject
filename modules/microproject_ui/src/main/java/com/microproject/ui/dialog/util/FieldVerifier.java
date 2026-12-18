@@ -315,7 +315,15 @@ public class FieldVerifier extends InputVerifier {
 
 	private boolean isWorkingTimeField(Object newValue) {
 		return newValue instanceof java.util.Date && field.isDate() && (field.isStartValue() || field.isEndValue())
-				&& !(objectRef != null && objectRef.getObject() instanceof com.microproject.model.task.Project);
+				&& (!(objectRef != null && objectRef.getObject() instanceof com.microproject.model.task.Project)
+					|| backwardFinishDayProject() != null);
+	}
+
+	private com.microproject.model.task.Project backwardFinishDayProject() {
+		return "Field.finishDate".equals(field.getId()) && objectRef != null
+				&& objectRef.getObject() instanceof com.microproject.model.task.Project project
+				&& !project.isForward() && !com.microproject.options.CalendarOption.getInstance().isShowTimeInDates()
+			? project : null;
 	}
 
 	private static boolean isMidnight(java.util.Date date) {
@@ -336,6 +344,27 @@ public class FieldVerifier extends InputVerifier {
 		long time = ((java.util.Date) newValue).getTime();
 		if (time == com.microproject.util.DateTime.getZeroDate().getTime())
 			return newValue; // a cleared date stays the zero-date sentinel
+		com.microproject.model.task.Project backwardFinishProject = backwardFinishDayProject();
+		if (backwardFinishProject != null) {
+			// A civil finish day denotes its last working instant, not the midnight at its start.
+			// Do not replace the project calendar with the application's default working hours.
+			long nextDay = com.microproject.util.DateTime.midnightNextDay(time);
+			var calendar = backwardFinishProject.getEffectiveWorkCalendar();
+			long end = calendar.adjustInsideCalendar(nextDay, true);
+			if (end == nextDay) {
+				// Midnight is the exclusive end of the civil day. For a date-only
+				// entry, prefer the configured finish clock when it is valid on
+				// the chosen day rather than silently displaying the next date.
+				var option = backwardFinishProject.getCalendarOption();
+				if (option == null)
+					option = com.microproject.options.CalendarOption.getDefaultInstance();
+				long configured = option.makeValidEnd(time, true);
+				long adjusted = calendar.adjustInsideCalendar(configured, true);
+				if (adjusted >= time && adjusted < nextDay)
+					end = adjusted;
+			}
+			return new java.util.Date(end);
+		}
 		com.microproject.options.CalendarOption options = com.microproject.options.CalendarOption.getInstance();
 		return new java.util.Date(field.isEndValue() ? options.makeValidEnd(time, false) : options.makeValidStart(time, false));
 	}
