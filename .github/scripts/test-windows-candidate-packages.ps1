@@ -214,6 +214,9 @@ if (-not $evidence.StartsWith($safeParent, [StringComparison]::OrdinalIgnoreCase
   throw 'Candidate evidence must be under RUNNER_TEMP.'
 }
 $mode = $PSCmdlet.ParameterSetName
+if ($mode -eq 'Distribution' -and ($env:MP_QA_2719_FULL -ceq '1' -or $env:MP_QA_2719 -ceq '1')) {
+  throw 'Experimental 2719 environment flags cannot alter Distribution verification.'
+}
 if ($RequireCanonicalAutoRecovery -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
   throw 'The installed AutoRecovery gate requires an independently pinned portable ZIP SHA-256.'
 }
@@ -269,7 +272,6 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     }
   }
   if ($env:MP_QA_2719_FULL -ceq '1') {
-    if ($identity.mode -eq 'Distribution') { throw 'Experimental 2719 QA cannot replace distribution validation.' }
     $caseOrder += 'canonical2719'
   }
   if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
@@ -350,6 +352,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
           $journeyArguments.FirstSavedSha256 = $record.details.savedSha256
         }
         if ($case -eq 'legacy') { $journeyArguments.LegacySourcePath = $legacyFixture }
+        # This parameter is granted only after the exact source, pinned MSI and
+        # portable ZIP preflight has succeeded. Built-candidate opt-in stays separate.
+        if ($case -eq 'canonical2719' -and $identity.mode -eq 'Distribution' -and $RequireCanonicalAutoRecovery) {
+          $journeyArguments.VerifiedDistributionCanonicalAutoRecovery = $true
+        }
         $journey = {
           param($candidate, $handle)
           $null = & $journeyScript -ProcessId $candidate.Id -WindowHandle $handle.ToInt64() @journeyArguments
