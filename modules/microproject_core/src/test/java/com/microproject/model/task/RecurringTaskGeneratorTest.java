@@ -174,6 +174,64 @@ class RecurringTaskGeneratorTest {
 				new LinkedHashSet<Integer>()));
 	}
 
+	@Test
+	void biweeklyMondayWednesdaySkipsOffWeeks() {
+		List<RecurringTaskGenerator.Occurrence> occurrences = RecurringTaskGenerator.generateOccurrences(
+			intervalSpec(RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
+				0L, 4, 2, Calendar.MONDAY, Calendar.WEDNESDAY), defaultCalendar());
+
+		assertEquals(4, occurrences.size());
+		assertEquals(start(2030, Calendar.JUNE, 3), occurrences.get(0).getStart());
+		assertEquals(start(2030, Calendar.JUNE, 5), occurrences.get(1).getStart());
+		assertEquals(start(2030, Calendar.JUNE, 17), occurrences.get(2).getStart());
+		assertEquals(start(2030, Calendar.JUNE, 19), occurrences.get(3).getStart());
+	}
+
+	@Test
+	void biweeklyEndDateIncludesBoundaryOccurrence() {
+		List<RecurringTaskGenerator.Occurrence> occurrences = RecurringTaskGenerator.generateOccurrences(
+			intervalSpec(RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_BY_DATE,
+				end(2030, Calendar.JUNE, 17), 0, 2, Calendar.MONDAY, Calendar.WEDNESDAY), defaultCalendar());
+
+		assertEquals(3, occurrences.size());
+		assertEquals(start(2030, Calendar.JUNE, 17), occurrences.get(2).getStart());
+	}
+
+	@Test
+	void everyThreeDaysAndEveryTwoMonths() {
+		List<RecurringTaskGenerator.Occurrence> days = RecurringTaskGenerator.generateOccurrences(
+			intervalSpec(RecurringTaskSpec.PatternType.DAILY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
+				0L, 3, 3), defaultCalendar());
+		assertEquals(start(2030, Calendar.JUNE, 3), days.get(0).getStart());
+		assertEquals(start(2030, Calendar.JUNE, 6), days.get(1).getStart());
+		assertEquals(start(2030, Calendar.JUNE, 10), days.get(2).getStart());
+
+		List<RecurringTaskGenerator.Occurrence> months = RecurringTaskGenerator.generateOccurrences(
+			intervalSpec(RecurringTaskSpec.PatternType.MONTHLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
+				0L, 3, 2), defaultCalendar());
+		assertEquals(start(2030, Calendar.JUNE, 3), months.get(0).getStart());
+		assertEquals(start(2030, Calendar.AUGUST, 5), months.get(1).getStart());
+		assertEquals(start(2030, Calendar.OCTOBER, 3), months.get(2).getStart());
+	}
+
+	@Test
+	void rejectsNonPositiveInterval() {
+		assertThrows(IllegalArgumentException.class, () -> intervalSpec(RecurringTaskSpec.PatternType.DAILY,
+			RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 3, 0));
+		assertThrows(IllegalArgumentException.class, () -> intervalSpec(RecurringTaskSpec.PatternType.DAILY,
+			RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 3, -1));
+	}
+
+	private RecurringTaskSpec intervalSpec(RecurringTaskSpec.PatternType type, RecurringTaskSpec.RangeType range,
+			long endDate, int count, int interval, int... weekdays) {
+		LinkedHashSet<Integer> days = new LinkedHashSet<Integer>();
+		for (int day : weekdays)
+			days.add(Integer.valueOf(day));
+		return new RecurringTaskSpec("Interval", start(2030, Calendar.JUNE, 3),
+			Duration.setAsEstimated(CalendarOption.getInstance().getMillisPerDay(), true),
+			type, range, endDate, count, days, null, interval);
+	}
+
 	private WorkCalendar defaultCalendar() {
 		return CalendarService.getInstance().getDefaultInstance();
 	}

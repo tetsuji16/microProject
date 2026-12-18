@@ -73,6 +73,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	private final ExtDateField startDateField = ComponentFactory.createDateField();
 	private final JTextField durationField = new JTextField();
 	private final JComboBox<PatternOption> patternBox = new JComboBox<PatternOption>();
+	private final JTextField intervalField = new JTextField("1");
 	private final JComboBox<CalendarChoice> calendarBox = new JComboBox<CalendarChoice>();
 	private final JCheckBox[] weekdayBoxes = new JCheckBox[7];
 	private final JRadioButton endByDateButton = new JRadioButton(Messages.getString("RecurringTaskDialog.EndByDate"));
@@ -133,7 +134,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	public JComponent createContentPanel() {
 		FormLayout layout = new FormLayout(
 			"max(70dlu;pref), 3dlu, 180dlu:grow",
-			FlatUiSupport.preferredFormRows(8));
+			FlatUiSupport.preferredFormRows(9));
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		builder.append(Messages.getString("RecurringTaskDialog.Name"), nameField);
@@ -143,6 +144,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		builder.append(Messages.getString("RecurringTaskDialog.Duration"), durationField);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Pattern"), patternBox);
+		builder.nextLine(2);
+		builder.append(Messages.getString("RecurringTaskDialog.Interval"), intervalField);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Calendar"), calendarBox);
 		builder.nextLine(2);
@@ -261,7 +264,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			endByDateButton.isSelected(),
 			endDateField.getDateValue(),
 			((Number) occurrenceSpinner.getValue()).intValue(),
-			readCalendarId());
+			readCalendarId(),
+				intervalField.getText());
 	}
 
 	private Long readCalendarId() {
@@ -293,6 +297,9 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		Duration duration = parseDuration(input.durationText, durationDefaults);
 		if (duration == null)
 			return ValidationResult.error("RecurringTaskDialog.ErrorDuration");
+		int interval = parseInterval(input.intervalText);
+		if (interval <= 0)
+			return ValidationResult.error("RecurringTaskDialog.ErrorInterval");
 		if (input.patternType == RecurringTaskSpec.PatternType.WEEKLY && input.weeklyDays.isEmpty())
 			return ValidationResult.error("RecurringTaskDialog.ErrorWeekdays");
 
@@ -311,9 +318,22 @@ public final class RecurringTaskDialog extends AbstractDialog {
 				range.getEndDate(),
 				range.getOccurrences(),
 				input.weeklyDays,
-					input.calendarId));
+					input.calendarId,
+					interval));
 		} catch (IllegalArgumentException e) {
 			return ValidationResult.error(mapSpecValidationError(e.getMessage()));
+		}
+	}
+
+	/** @return the positive interval, or 0 when the text is empty, not an integer, or not positive */
+	private static int parseInterval(String text) {
+		if (text == null)
+			return 0;
+		try {
+			int value = Integer.parseInt(text.trim());
+			return value > 0 ? value : 0;
+		} catch (NumberFormatException e) {
+			return 0;
 		}
 	}
 
@@ -389,6 +409,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		private final Date endDate;
 		private final int occurrences;
 		private final Long calendarId;
+		private final String intervalText;
 
 		SpecInput(
 			String name,
@@ -412,6 +433,20 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			Date endDate,
 			int occurrences,
 			Long calendarId) {
+			this(name, startDate, durationText, patternType, weeklyDays, endByDate, endDate, occurrences, calendarId, "1");
+		}
+
+		SpecInput(
+			String name,
+			Date startDate,
+			String durationText,
+			RecurringTaskSpec.PatternType patternType,
+			Set<Integer> weeklyDays,
+			boolean endByDate,
+			Date endDate,
+			int occurrences,
+			Long calendarId,
+			String intervalText) {
 			this.name = name == null ? "" : name;
 			this.startDate = startDate;
 			this.durationText = durationText;
@@ -423,6 +458,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			this.endDate = endDate;
 			this.occurrences = occurrences;
 			this.calendarId = calendarId;
+			this.intervalText = intervalText;
 		}
 	}
 

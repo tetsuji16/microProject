@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.microproject.model.calendar.WorkCalendar;
@@ -67,13 +68,14 @@ public final class RecurringTaskGenerator {
 		GregorianCalendar cursor = DateTime.calendarInstance();
 		cursor.setTimeInMillis(normalizedStart);
 		int targetDayOfMonth = cursor.get(Calendar.DAY_OF_MONTH);
+		long firstWeek = weekNumber(cursor);
 		long endBoundary = resolveEndBoundary(spec);
 		int generationAttempts = 0;
 
 		while (!reachedRangeLimit(spec, occurrences.size(), cursor.getTimeInMillis(), endBoundary)) {
 			if (++generationAttempts > MAX_GENERATION_ATTEMPTS)
 				throw new IllegalStateException("Recurring task generation exceeded safety limit");
-			Long candidate = nextCandidate(spec, cursor, normalizedStart, targetDayOfMonth);
+			Long candidate = nextCandidate(spec, cursor, normalizedStart, targetDayOfMonth, firstWeek);
 			if (candidate == null)
 				continue;
 			long adjustedStart = calendar.adjustInsideCalendar(candidate.longValue(), false);
@@ -118,34 +120,38 @@ public final class RecurringTaskGenerator {
 		RecurringTaskSpec spec,
 		GregorianCalendar cursor,
 		long normalizedStart,
-		int targetDayOfMonth) {
+		int targetDayOfMonth,
+		long firstWeek) {
 		switch (spec.getPatternType()) {
 		case DAILY:
-			return nextDailyCandidate(cursor);
+			return nextDailyCandidate(cursor, spec.getInterval());
 		case WEEKLY:
-			return nextWeeklyCandidate(spec, cursor, normalizedStart);
+			return nextWeeklyCandidate(spec, cursor, normalizedStart, firstWeek);
 		case MONTHLY:
-			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth);
+			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth, spec.getInterval());
 		default:
 			throw new IllegalArgumentException("Unsupported pattern type " + spec.getPatternType());
 		}
 	}
 
-	private static Long nextDailyCandidate(GregorianCalendar cursor) {
+	private static Long nextDailyCandidate(GregorianCalendar cursor, int interval) {
 		long daily = cursor.getTimeInMillis();
-		cursor.add(Calendar.DAY_OF_MONTH, 1);
+		cursor.add(Calendar.DAY_OF_MONTH, interval);
 		return Long.valueOf(daily);
 	}
 
 	private static Long nextWeeklyCandidate(
 		RecurringTaskSpec spec,
 		GregorianCalendar cursor,
-		long normalizedStart) {
+		long normalizedStart,
+		long firstWeek) {
 		while (true) {
 			long weekly = cursor.getTimeInMillis();
 			int dayOfWeek = cursor.get(Calendar.DAY_OF_WEEK);
+			// #2686: only every interval-th calendar week, counted from the week that holds the start date.
+			boolean activeWeek = (weekNumber(cursor) - firstWeek) % spec.getInterval() == 0;
 			cursor.add(Calendar.DAY_OF_MONTH, 1);
-			if (weekly >= normalizedStart && spec.getWeeklyDays().contains(Integer.valueOf(dayOfWeek)))
+			if (activeWeek && weekly >= normalizedStart && spec.getWeeklyDays().contains(Integer.valueOf(dayOfWeek)))
 				return Long.valueOf(weekly);
 		}
 	}
@@ -153,11 +159,12 @@ public final class RecurringTaskGenerator {
 	private static Long nextMonthlyCandidate(
 		GregorianCalendar cursor,
 		long normalizedStart,
-		int targetDayOfMonth) {
+		int targetDayOfMonth,
+		int interval) {
 		while (true) {
 			GregorianCalendar candidate = createMonthlyCandidate(cursor);
 			int maxDay = candidate.getActualMaximum(Calendar.DAY_OF_MONTH);
-			cursor.add(Calendar.MONTH, 1);
+			cursor.add(Calendar.MONTH, interval);
 			cursor.set(Calendar.DAY_OF_MONTH, 1);
 			if (targetDayOfMonth > maxDay)
 				continue;
@@ -166,6 +173,14 @@ public final class RecurringTaskGenerator {
 			if (monthly >= normalizedStart)
 				return Long.valueOf(monthly);
 		}
+	}
+
+	/** Index of the calendar week (first day per the calendar's locale) holding the cursor day. */
+	private static long weekNumber(GregorianCalendar cursor) {
+		long epochDay = LocalDate.of(cursor.get(Calendar.YEAR), cursor.get(Calendar.MONTH) + 1,
+			cursor.get(Calendar.DAY_OF_MONTH)).toEpochDay();
+		long offset = Math.floorMod(cursor.get(Calendar.DAY_OF_WEEK) - cursor.getFirstDayOfWeek(), 7);
+		return Math.floorDiv(epochDay - offset, 7L);
 	}
 
 	private static GregorianCalendar createMonthlyCandidate(GregorianCalendar cursor) {
