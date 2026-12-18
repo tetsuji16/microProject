@@ -1,0 +1,60 @@
+name: QA Windows report and resource dialog isolation
+on:
+  push:
+    branches: ['qa/master-smoke-route-isolation']
+    paths: ['.github/workflows/qa-master-smoke-routes.yml']
+permissions:
+  contents: read
+jobs:
+  targeted-windows:
+    if: github.ref == 'refs/heads/qa/master-smoke-route-isolation' && github.event.repository.full_name == 'tetsuji16/microProject'
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [report, resource]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0d13d654c1115de86ec7110073ef4662c6acdfc8
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Test the original Japanese 100% path in isolation
+        shell: pwsh
+        env:
+          QA_ROUTE: ${{ matrix.route }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = (git rev-parse HEAD).Trim()
+          if ($sha -cne '0d13d654c1115de86ec7110073ef4662c6acdfc8') { throw 'Unexpected app/test checkout.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed.' }
+          $prefix = 'com.microproject.ui.dialog.'
+          $suiteClass = if ($env:QA_ROUTE -eq 'report') { $prefix + 'CustomReportPresetGuiAcceptanceTest' } else { $prefix + 'ResourceIntervalTableKeyboardGuiAcceptanceTest' }
+          $methods = if ($env:QA_ROUTE -eq 'report') {
+            @('reportAndCustomReportHaveDifferentRoutesAndEarnedValueRendersTheFiveSelectedTasks')
+          } else { @('physicalKeyboardRefusesTheFirstAvailabilityRow', 'physicalKeyboardRefusesTheFirstCostRateRow') }
+          foreach ($method in $methods) {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter "$suiteClass.$method" -Locale ja -Scale '1.0'
+            if ($LASTEXITCODE -ne 0) { throw "Targeted GUI failed: $method" }
+            $result = "modules/microproject_ui/build/test-results/guiTest/TEST-$suiteClass.xml"
+            $cases = @(([xml](Get-Content -LiteralPath $result -Raw)).SelectNodes('//testcase'))
+            if ($cases.Count -ne 1 -or $cases[0].name -notmatch [regex]::Escape($method) -or $cases[0].SelectSingleNode('skipped|failure|error')) {
+              throw "Missing passing physical receipt: $method"
+            }
+            Copy-Item -LiteralPath $result -Destination "modules/microproject_ui/build/reports/guiTest-artifacts/verified-$method.xml"
+          }
+      - name: Upload exact targeted GUI results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-smoke-isolation-${{ matrix.route }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
