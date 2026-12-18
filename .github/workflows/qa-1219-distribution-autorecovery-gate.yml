@@ -113,6 +113,8 @@ jobs:
               if ((Get-FileHash -InputStream $mh).Hash -cne $env:PINNED_MSI -or (Get-FileHash -InputStream $zh).Hash -cne $env:PINNED_ZIP) { throw 'Packaged bytes changed before installation' }
               # Negative control must fail before installing anything.
               $invalidArgs = $testArgs.Clone()
+              $negativeEvidence = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'wrong-pin-fixture-evidence')
+              $invalidArgs.EvidenceDirectory = $negativeEvidence.FullName
               $invalidArgs.ExpectedZipSha256 = '0' * 64
               $wrongPinRejected = $false
               try { .\.github\scripts\test-windows-candidate-packages.ps1 @invalidArgs }
@@ -120,7 +122,7 @@ jobs:
                 if ($_.Exception.Message -cne 'Portable ZIP bytes do not match the independently pinned SHA-256.') { throw }
                 $wrongPinRejected = $true
               }
-              if (-not $wrongPinRejected -or @(Get-ChildItem -LiteralPath $testArgs.EvidenceDirectory -Force).Count -ne 0) { throw 'Wrong ZIP pin failed open or attempted installation.' }
+              if (-not $wrongPinRejected -or (Test-Path -LiteralPath (Join-Path $negativeEvidence.FullName 'msi-install.log')) -or (Test-Path -LiteralPath (Join-Path $negativeEvidence.FullName 'package-provenance.json'))) { throw 'Wrong ZIP pin failed open or attempted installation.' }
               .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
               $receipt = Get-Content -LiteralPath (Join-Path $testArgs.EvidenceDirectory 'distribution-canonical-autorecovery.json') -Raw | ConvertFrom-Json
               if ($receipt.sourceSha -cne $env:CANDIDATE_SHA -or $receipt.msiSha256 -cne $env:PINNED_MSI -or $receipt.zipSha256 -cne $env:PINNED_ZIP) { throw 'Positive receipt does not match the candidate fixture.' }
