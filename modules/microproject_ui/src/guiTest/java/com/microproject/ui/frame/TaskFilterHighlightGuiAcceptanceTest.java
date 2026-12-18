@@ -90,6 +90,7 @@ class TaskFilterHighlightGuiAcceptanceTest {
         tab(robot, "ViewRibbonTask");
         String incomplete = com.microproject.i18n.Messages.getString("Filter.IncompleteTasks");
         choose(robot, "RibbonHighlight", incomplete);
+        awaitMark(robot,sheet,b,true); awaitMark(robot,sheet,a,false); awaitMark(robot,sheet,c,false);
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(original, List.of(row(sheet,a),row(sheet,b),row(sheet,c)));
             for (NormalTask task : List.of(a,b,c)) {
@@ -103,23 +104,22 @@ class TaskFilterHighlightGuiAcceptanceTest {
             assertEquals(names, undo.getUndoNames(100));
             assertEquals(false, project.isDirty());
             assertEquals(finishes,List.of(a.getEnd(), b.getEnd(), c.getEnd()));
-            assertPaint(sheet,a,false); assertPaint(sheet,b,true); assertPaint(sheet,c,false);
             transform.setTaskSortSpec(new com.microproject.node.transform.sorting.TaskSortSpec(
                 List.of(new com.microproject.node.transform.sorting.TaskSortSpec.Key("Sorter.Name", true)), false));
         });
         GuiAcceptanceSupport.await(() -> row(sheet,b) < row(sheet,c) && row(sheet,c) < row(sheet,a), "sort must relocate the matching task");
+        awaitMark(robot,sheet,b,true); awaitMark(robot,sheet,a,false); awaitMark(robot,sheet,c,false);
         SwingUtilities.invokeAndWait(() -> {
-            assertPaint(sheet,a,false); assertPaint(sheet,b,true); assertPaint(sheet,c,false);
             sheet.changeSelection(row(sheet,b), 1, false, false);
         });
         tab(robot, "TaskRibbonTask");
         click(robot, GuiPhysicalRouteAdapter.visibleButton(robot, window.getRibbonPanel(), "RibbonPercentComplete100"));
         GuiAcceptanceSupport.await(() -> b.getPercentComplete() == 1, "progress edit must commit");
-        SwingUtilities.invokeAndWait(() -> assertPaint(sheet,b,false));
+        awaitMark(robot,sheet,b,false);
         robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(KeyEvent.VK_Z);
         robot.keyRelease(KeyEvent.VK_Z); robot.keyRelease(KeyEvent.VK_CONTROL);
         GuiAcceptanceSupport.await(() -> b.getPercentComplete() == 0, "Undo must restore progress");
-        SwingUtilities.invokeAndWait(() -> assertPaint(sheet,b,true));
+        awaitMark(robot,sheet,b,true);
         tab(robot, "ViewRibbonTask");
         choose(robot, "RibbonChooseFilter", incomplete);
         GuiAcceptanceSupport.await(() -> row(sheet,b) >= 0 && row(sheet,a) < 0 && row(sheet,c) < 0, "ordinary filter must hide nonmatches");
@@ -127,14 +127,14 @@ class TaskFilterHighlightGuiAcceptanceTest {
         choose(robot, "RibbonHighlight", java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("RibbonHighlight.none"));
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(-1,row(sheet,a)); assertEquals(-1,row(sheet,c));
-            assertPaint(sheet,b,false);
         });
+        awaitMark(robot,sheet,b,false);
         // The Task Sheet shares the grid but has its own ribbon view identifier.
         click(robot, GuiPhysicalRouteAdapter.visibleButton(robot,window.getRibbonPanel(),"RibbonTaskSheet"));
         GuiAcceptanceSupport.await(() -> frame.getGanttView().isTaskSheet(), "Task Sheet route did not activate");
         tab(robot, "ViewRibbonTask");
         choose(robot,"RibbonHighlight",incomplete);
-        SwingUtilities.invokeAndWait(() -> assertPaint(frame.getActiveSpreadSheet(),b,true));
+        awaitMark(robot,frame.getActiveSpreadSheet(),b,true);
     }
 
     private static NormalTask task(Project project, String name, double progress) {
@@ -162,14 +162,20 @@ class TaskFilterHighlightGuiAcceptanceTest {
         click(robot,item);
     }
 
-    private static void assertPaint(SpreadSheet sheet, NormalTask task, boolean marked) {
-        int row = row(sheet,task);
-        var bounds = sheet.getCellRect(row,0,true);
-        var img = new java.awt.image.BufferedImage(4,bounds.height,java.awt.image.BufferedImage.TYPE_INT_RGB);
-        var g = img.createGraphics();
-        try { g.translate(-sheet.getVisibleRect().x,-bounds.y); sheet.paint(g); }
-        finally { g.dispose(); }
-        assertEquals(marked, img.getRGB(1,bounds.height/2) == new java.awt.Color(155,99,0).getRGB(),task.getName());
+    /** Sample what the user actually sees, without asking Swing to repaint the component. */
+    private static void awaitMark(Robot robot, SpreadSheet sheet, NormalTask task, boolean marked) throws Exception {
+        var point = new Point[1];
+        SwingUtilities.invokeAndWait(() -> {
+            int row = row(sheet,task);
+            if (row < 0) throw new AssertionError("Task not visible: " + task.getName());
+            var bounds = sheet.getCellRect(row,0,true);
+            Point inSheet = new Point(sheet.getVisibleRect().x + 1, bounds.y + bounds.height / 2);
+            if (!sheet.getVisibleRect().contains(inSheet)) throw new AssertionError("Task outside viewport: " + task.getName());
+            SwingUtilities.convertPointToScreen(inSheet, sheet);
+            point[0] = inSheet;
+        });
+        GuiAcceptanceSupport.await(() -> marked == (new java.awt.Color(155,99,0).equals(
+                robot.getPixelColor(point[0].x,point[0].y))), "screen highlight for " + task.getName() + " must be " + marked);
     }
 
 	private static int row(SpreadSheet sheet, NormalTask task) {
