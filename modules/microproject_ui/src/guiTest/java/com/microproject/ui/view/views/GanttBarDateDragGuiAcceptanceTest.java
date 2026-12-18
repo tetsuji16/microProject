@@ -784,6 +784,61 @@ class GanttBarDateDragGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void physicalTaskTableDurationPasteUpdatesLinkedBarAndHistoryWithoutRefocus() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		long monday = utc("2026-06-08T08:00:00Z");
+		Fixture f = createFixture(DependencyType.FS, true, false, monday, monday);
+		Robot robot = showLinkedTable(f);
+		assertJuneDates(f.predecessor, 8, 10);
+		assertJuneDates(f.successor, 11, 11);
+
+		int row = findTaskRow(f.sheet, f.predecessor.getName());
+		int column = findColumn(f.sheet, "Field.duration");
+		SwingUtilities.invokeAndWait(() -> f.sheet.scrollRectToVisible(f.sheet.getCellRect(row, column, true)));
+		clickCell(robot, f.sheet, row, column);
+		robot.waitForIdle();
+		assertFalse(onEdtValue(() -> f.sheet.isEditing()), "Paste must exercise the non-editing table route");
+		Rectangle successorBar = barBounds(f, f.successor);
+		Point previous = screenPointForTaskDate(f, utc("2026-06-11T12:00:00Z"));
+		Point later = screenPointForTaskDate(f, utc("2026-06-12T12:00:00Z"));
+		previous.y = later.y = successorBar.y + successorBar.height / 2;
+		assertScreenPointInGanttViewport(f, previous, "original successor");
+		assertScreenPointInGanttViewport(f, later, "successor after paste");
+		java.awt.Color fill = robot.getPixelColor(previous.x, previous.y);
+		assertFalse(fill.equals(robot.getPixelColor(later.x, later.y)), "control: successor is not yet painted on June 12");
+
+		var clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+		var savedClipboard = clipboard.getContents(null);
+		try {
+			clipboard.setContents(new java.awt.datatransfer.StringSelection("4"), null);
+			sendPhysicalHistoryKey(robot, KeyEvent.VK_V);
+			Point pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+			expectPasteBar(robot, f, previous, later, fill, 12, "Paste");
+			sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
+			expectPasteBar(robot, f, later, previous, fill, 11, "Undo");
+			sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
+			expectPasteBar(robot, f, previous, later, fill, 12, "Redo");
+			assertEquals(pointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
+				"Paste and both history operations need no intervening mouse gesture");
+		} finally {
+			clipboard.setContents(savedClipboard == null ? new java.awt.datatransfer.StringSelection("") : savedClipboard, null);
+		}
+		assertLinkedSchedule(f, DependencyType.Kind.FS, 8, 11, 12);
+	}
+
+	private static void expectPasteBar(Robot robot, Fixture f, Point absent, Point present,
+			java.awt.Color fill, int successorDay, String phase) throws Exception {
+		long expected = java.time.LocalDate.of(2026, 6, successorDay).atTime(8, 0)
+			.toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> f.successor.getStart() == expected),
+			phase + ": FS successor must move before any refresh gesture");
+		GuiAcceptanceSupport.await(() -> fill.equals(robot.getPixelColor(present.x, present.y))
+			&& !fill.equals(robot.getPixelColor(absent.x, absent.y)),
+			phase + ": visible successor paint must move and leave no stale bar");
+		assertJuneDates(f.successor, successorDay, successorDay);
+	}
+
 	private Robot showLinkedTable(Fixture f) throws Exception {
 		showChainFixture(f);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
