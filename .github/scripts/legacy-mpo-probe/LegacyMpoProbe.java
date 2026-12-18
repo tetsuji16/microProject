@@ -142,8 +142,12 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 
 	/** Invoke the same EDT callback used by the recovery timer; observe publication off the EDT. */
 	private void snapshotAfterLag2719(Path canonical, Map<String, Object> result) throws Exception {
-		if (!"1".equals(System.getenv("MP_QA_2719_FULL"))) throw new IllegalStateException("Recovery QA not enabled");
+		final String verifiedTarget = System.getProperty("microproject.legacyProbe.distributionAutoRecoveryTarget", "");
+		final boolean candidateOptIn = "1".equals(System.getenv("MP_QA_2719_FULL"));
+		if (verifiedTarget.isEmpty() && !candidateOptIn) throw new IllegalStateException("Recovery QA not enabled");
 		final Path target = canonical.toRealPath();
+		if (!verifiedTarget.isEmpty() && !Files.isSameFile(target, Path.of(verifiedTarget)))
+			throw new IllegalStateException("Recovery QA target does not match the verified launch authorization");
 		final Object[] identity = onEdt(() -> {
 			JTable sheet = findTaskSheet();
 			if (sheet == null || !sheet.isShowing()) throw new IllegalStateException("Target task sheet not visible");
