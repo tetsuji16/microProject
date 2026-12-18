@@ -1,0 +1,467 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.ui.frame;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Robot;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+import javax.swing.AbstractButton;
+import javax.swing.JDialog;
+import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
+import javax.swing.text.JTextComponent;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.application.AutoRecoveryStore;
+import com.microproject.configuration.Configuration;
+import com.microproject.configuration.Init;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.job.JobQueue;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
+import com.microproject.session.SessionFactory;
+import com.microproject.ui.dialog.ProjectDialog;
+import com.microproject.ui.ribbon.RibbonDisplayMode;
+import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.util.SwingUiDispatcher;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
+import com.microproject.util.Alert;
+import com.microproject.util.Environment;
+import com.microproject.util.UiDispatch;
+import com.microproject.util.UiServices;
+import com.microproject.view.configuration.CellStyles;
+
+/**
+ * Issue #2719: the reporter's steps on a newly created MPO, with the automatic recovery
+ * snapshot taken between the lag edit and the final Ctrl+S, must still save normally.
+ */
+class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
+	private static final long DAY = 8L * 3_600_000L;
+	@TempDir Path files;
+	private MainRibbonFrame window;
+	private GraphicManager manager;
+	private boolean previousRibbon;
+	private boolean previousNewLook;
+	private boolean previousClientSide;
+	private UiServices.FileChooserProvider previousChooser;
+	private JobQueue previousJobQueue;
+	private RibbonDisplayMode previousRibbonMode;
+	private boolean environmentCaptured;
+
+	@Test
+	void autoSaveBetweenLagEditAndCtrlSKeepsTheSaveNormal() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Path mpo = files.resolve("repro.mpo");
+		createWindow("microProject — #2719 new MPO autosave acceptance");
+		installChooser(mpo);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+
+		// 1. A new project, not a copy of an earlier MPO: two tasks, then the first Ctrl+S.
+		Project created = onEdt(() -> {
+			var options = new HashMap<String, Object>();
+			options.put("updateViewClosure", (java.util.function.Consumer<Object>) form -> {
+				((ProjectDialog.Form) form).setName("repro");
+				((ProjectDialog.Form) form).setLocal(true);
+			});
+			assertTrue(manager.doNewProjectNoDialog(options), "the New Project route did not create a project");
+			return manager.getCurrentFrame().getProject();
+		});
+		DocumentFrame frame = awaitFrame(created);
+		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
+		editCell(robot, sheet, 0, "Field.name", "Planning");
+		editCell(robot, sheet, 0, "Field.duration", "3");
+		editCell(robot, sheet, 1, "Field.name", "Implementation");
+		editCell(robot, sheet, 1, "Field.duration", "1");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> task(created, "Implementation") != null),
+			"the second task was not created from the sheet");
+		pressCtrl(robot, KeyEvent.VK_S);
+		awaitSaved(created, mpo);
+		closeProject(robot, created);
+
+		// 2. Reopen, set predecessor 1, Ctrl+S, close and reopen.
+		Project second = openThroughBackstage(robot, mpo);
+		sheet = onEdt(() -> manager.getFrameForProject(second).getTopSpreadSheet());
+		editCell(robot, sheet, rowOf(sheet, second, "Implementation"), "Field.predecessors", "1");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> dependency(second) != null),
+			"predecessor 1 did not link the tasks");
+		pressCtrl(robot, KeyEvent.VK_S);
+		awaitSaved(second, mpo);
+		closeProject(robot, second);
+
+		// 3. Reopen, change the link to 1FS+1d, Ctrl+Z, Ctrl+Y.
+		Project third = openThroughBackstage(robot, mpo);
+		SpreadSheet thirdSheet = onEdt(() -> manager.getFrameForProject(third).getTopSpreadSheet());
+		editCell(robot, thirdSheet, rowOf(thirdSheet, third, "Implementation"), "Field.predecessors", "1FS+1d");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "1FS+1d did not set a one-day lag");
+		long laggedStart = onEdt(() -> task(third, "Implementation").getStart());
+		pressCtrl(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == 0L), "Ctrl+Z did not undo the lag");
+		pressCtrl(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "Ctrl+Y did not redo the lag");
+		assertEquals(laggedStart, (long) onEdt(() -> task(third, "Implementation").getStart()));
+
+		// 4. AutoSave fires while the lag is unsaved: the same call its timer makes.
+		autoSaveNow(third);
+
+		// 5. Percent work complete 50 on the first task, then Ctrl+S.
+		editCell(robot, thirdSheet, rowOf(thirdSheet, third, "Planning"), "Field.percentWorkComplete", "50");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> task(third, "Planning").getPercentWorkComplete() == 0.5d),
+			"50% work complete did not commit");
+		pressCtrl(robot, KeyEvent.VK_S);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !third.needsSaving() || conflictCopy(mpo) != null
+			|| visibleDialog() != null), "the final Ctrl+S did not finish");
+		assertEquals(null, conflictCopy(mpo), "the normal save wrote a recovery copy instead of the MPO");
+		assertEquals(null, visibleDialogText(), "the normal save showed a dialog");
+		assertFalse(onEdt(third::needsSaving), "the project must be saved");
+
+		// The original MPO holds 50% and the successor date.
+		Project reloaded;
+		try (var in = Files.newInputStream(mpo)) { reloaded = new MpoFileImporter().loadProject(in); }
+		assertEquals(0.5d, task(reloaded, "Planning").getPercentWorkComplete(), 1e-9);
+		assertEquals(DAY, lag(reloaded));
+		assertEquals(laggedStart, task(reloaded, "Implementation").getStart());
+	}
+
+	@AfterEach
+	void disposeApplication() throws Exception {
+		if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
+		if (window != null) SwingUtilities.invokeAndWait(() -> {
+			window.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+			window.dispose();
+		});
+		if (environmentCaptured) {
+			Alert.setPresenter(null);
+			Environment.setRibbonUI(previousRibbon);
+			Environment.setNewLook(previousNewLook);
+			Environment.setClientSide(previousClientSide);
+			UiServices.setFileChooserProvider(previousChooser);
+			SessionFactory.getInstance().setJobQueue(previousJobQueue);
+			RibbonDisplayPreferences.save(previousRibbonMode);
+			UiDispatch.setDispatcher(null);
+		}
+	}
+
+	private void createWindow(String title) throws Exception {
+		previousRibbon = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		previousJobQueue = SessionFactory.getInstance().getJobQueue();
+		previousRibbonMode = RibbonDisplayPreferences.load();
+		environmentCaptured = true;
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		UiDispatch.setDispatcher(new SwingUiDispatcher());
+		Alert.setPresenter(new SwingAlertPresenter());
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Init.initialize();
+		assertNotNull(CellStyles.getInstance());
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame(title, null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+			window.setSize(1400, 760);
+			window.setLocationByPlatform(true);
+			window.setVisible(true);
+		});
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(window::isShowing), "GUI acceptance window did not show");
+	}
+
+	private static void installChooser(Path mpo) {
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				return mpo.toString();
+			}
+			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+				return List.of(mpo.toString());
+			}
+		});
+	}
+
+	private DocumentFrame awaitFrame(Project project) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
+			DocumentFrame frame = manager.getFrameForProject(project);
+			return frame != null && frame.getTopSpreadSheet() != null && frame.getTopSpreadSheet().isShowing();
+		}), "the project window did not show its task sheet");
+		return onEdt(() -> manager.getFrameForProject(project));
+	}
+
+	private void awaitSaved(Project project, Path mpo) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !project.needsSaving() || visibleDialog() != null),
+			"Ctrl+S did not save the MPO");
+		assertEquals(null, visibleDialogText(), "Ctrl+S showed a dialog");
+		assertTrue(Files.isRegularFile(mpo));
+		assertEquals(mpo.toString(), onEdt(project::getFileName));
+	}
+
+	private Project openThroughBackstage(Robot robot, Path mpo) throws Exception {
+		clickFileTab(robot);
+		clickNamed(robot, "officeBackstageNav-open");
+		clickNamed(robot, "officeBackstageCommand-RibbonOpenProject");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
+			DocumentFrame frame = manager.findFrameForProjectFile(mpo.toString());
+			if (frame == null || frame.getProject() == null || frame.getTopSpreadSheet() == null) return false;
+			return task(frame.getProject(), "Implementation") != null && frame.getTopSpreadSheet().isShowing();
+		}), "File/Open did not show the saved MPO");
+		return onEdt(() -> manager.findFrameForProjectFile(mpo.toString()).getProject());
+	}
+
+	private void closeProject(Robot robot, Project project) throws Exception {
+		clickFileTab(robot);
+		clickNamed(robot, "officeBackstageNav-close");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.getFrameForProject(project) == null),
+			"File/Close did not close the saved project");
+	}
+
+	/** Runs the recovery snapshot that the AutoSave timer runs, and waits until it is published. */
+	private void autoSaveNow(Project project) throws Exception {
+		AutoRecoveryManager recovery = (AutoRecoveryManager) field(GraphicManager.class, manager, "autoRecoveryManager");
+		AutoRecoveryStore store = (AutoRecoveryStore) field(AutoRecoveryManager.class, recovery, "store");
+		boolean wasEnabled = onEdt(recovery::isEnabled);
+		int before = store.listRecoverable().size();
+		try {
+			if (!wasEnabled) SwingUtilities.invokeAndWait(() -> recovery.setEnabled(true));
+			else SwingUtilities.invokeAndWait(recovery::saveDirtyProjects);
+			GuiAcceptanceSupport.await(() -> {
+				try { return store.listRecoverable().size() > before; }
+				catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+			}, "the AutoSave recovery snapshot was not published");
+		} finally {
+			if (!wasEnabled) SwingUtilities.invokeAndWait(() -> recovery.setEnabled(false));
+		}
+		assertTrue(onEdt(project::needsSaving), "a recovery snapshot must not mark the MPO saved");
+	}
+
+	private static Object field(Class<?> type, Object owner, String name) throws Exception {
+		var field = type.getDeclaredField(name);
+		field.setAccessible(true);
+		return field.get(owner);
+	}
+
+	/** Selects the cell with the mouse, starts editing with F2, pastes the text and commits with Enter. */
+	private void editCell(Robot robot, SpreadSheet sheet, int row, String fieldId, String text) throws Exception {
+		int column = onEdt(() -> {
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			return sheet.convertColumnIndexToView(model.getModelColumnForField(Configuration.getFieldFromId(fieldId)));
+		});
+		assertTrue(column >= 0, fieldId + " is not shown in the task sheet");
+		activateWindow(robot);
+		Point point = onEdt(() -> {
+			Rectangle cell = sheet.getCellRect(row, column, true);
+			sheet.scrollRectToVisible(cell);
+			Rectangle visible = cell.intersection(sheet.getVisibleRect());
+			assertTrue(visible.width > 4 && visible.height > 4, fieldId + " cell is not visible");
+			Point origin = sheet.getLocationOnScreen();
+			return new Point(origin.x + visible.x + visible.width / 2, origin.y + visible.y + visible.height / 2);
+		});
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "select " + fieldId);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> sheet.getSelectedRow() == row
+			&& sheet.getSelectedColumn() == column), fieldId + " cell was not selected");
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> sheet.isEditing() && editorText(sheet) != null),
+			"F2 did not start editing " + fieldId);
+		SwingUtilities.invokeAndWait(() -> Toolkit.getDefaultToolkit().getSystemClipboard()
+			.setContents(new StringSelection(text), null));
+		pressCtrl(robot, KeyEvent.VK_A);
+		pressCtrl(robot, KeyEvent.VK_V);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> text.equals(editorText(sheet).getText())),
+			"the editor did not receive " + text + " for " + fieldId);
+		robot.keyPress(KeyEvent.VK_ENTER);
+		robot.keyRelease(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !sheet.isEditing()), fieldId + " edit did not commit");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "commit " + fieldId);
+	}
+
+	private static JTextComponent editorText(SpreadSheet sheet) {
+		Component editor = sheet.getEditorComponent();
+		if (editor instanceof NameCellComponent name) return name.getTextComponent() instanceof JTextComponent text ? text : null;
+		return firstText(editor);
+	}
+
+	private static JTextComponent firstText(Component component) {
+		if (component instanceof JTextComponent text) return text;
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) {
+				JTextComponent found = firstText(child);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
+	private static int rowOf(SpreadSheet sheet, Project project, String name) throws Exception {
+		return onEdt(() -> {
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				var node = model.getNodeForDisplayRow(row);
+				if (node != null && node.getImpl() instanceof Task task && name.equals(task.getName())) return row;
+			}
+			throw new AssertionError(name + " is not shown in " + project.getName());
+		});
+	}
+
+	private static NormalTask task(Project project, String name) {
+		for (Object value : project.getTaskList())
+			if (value instanceof NormalTask task && name.equals(task.getName())) return task;
+		return null;
+	}
+
+	private static Dependency dependency(Project project) {
+		NormalTask successor = task(project, "Implementation");
+		if (successor == null || successor.getPredecessorList().size() != 1) return null;
+		return (Dependency) successor.getPredecessorList().iterator().next();
+	}
+
+	private static long lag(Project project) {
+		Dependency dependency = dependency(project);
+		assertNotNull(dependency, "the tasks are not linked");
+		return com.microproject.datatype.Duration.millis(dependency.getLag());
+	}
+
+	private static Path conflictCopy(Path mpo) {
+		try (var listed = Files.list(mpo.getParent())) {
+			return listed.filter(path -> path.getFileName().toString().contains(".conflict-")).findFirst().orElse(null);
+		} catch (java.io.IOException failure) {
+			throw new java.io.UncheckedIOException(failure);
+		}
+	}
+
+	private static JDialog visibleDialog() {
+		for (Window candidate : Window.getWindows())
+			if (candidate instanceof JDialog dialog && dialog.isShowing() && dialog.isModal()) return dialog;
+		return null;
+	}
+
+	private static String visibleDialogText() throws Exception {
+		return onEdt(() -> {
+			JDialog dialog = visibleDialog();
+			if (dialog == null) return null;
+			StringBuilder text = new StringBuilder(String.valueOf(dialog.getTitle()));
+			collectText(dialog.getContentPane(), text);
+			return text.toString();
+		});
+	}
+
+	private static void collectText(Component component, StringBuilder text) {
+		if (component instanceof javax.swing.JLabel label && label.getText() != null) text.append(" | ").append(label.getText());
+		if (component instanceof JTextComponent area && area.getText() != null) text.append(" | ").append(area.getText());
+		if (component instanceof javax.swing.JOptionPane pane) text.append(" | ").append(pane.getMessage());
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) collectText(child, text);
+	}
+
+	private void clickFileTab(Robot robot) throws Exception {
+		Component tab = onEdt(() -> findText(window.getRibbonPanel(), "File", "ファイル"));
+		assertNotNull(tab, "File tab is missing");
+		click(robot, tab);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> named(window, "officeBackstageView") != null),
+			"File tab did not open Backstage");
+	}
+
+	private void clickNamed(Robot robot, String name) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> named(window, name) instanceof AbstractButton button
+			&& button.isShowing() && button.isEnabled()), "Backstage command is not visible and enabled: " + name);
+		click(robot, onEdt(() -> named(window, name)));
+	}
+
+	private void click(Robot robot, Component component) throws Exception {
+		activateWindow(robot);
+		Point point = onEdt(() -> {
+			Rectangle bounds = component.getBounds();
+			Point origin = component.getLocationOnScreen();
+			return new Point(origin.x + Math.max(2, bounds.width / 2), origin.y + Math.max(2, bounds.height / 2));
+		});
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "physical click " + component.getName());
+	}
+
+	private void activateWindow(Robot robot) throws Exception {
+		SwingUtilities.invokeAndWait(window::toFront);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(window::isActive), "application window did not activate");
+		robot.waitForIdle();
+	}
+
+	private static void pressCtrl(Robot robot, int key) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
+	}
+
+	private static Component named(Component root, String name) {
+		if (root == null) return null;
+		if (name.equals(root.getName())) return root;
+		if (root instanceof Container container)
+			for (Component child : container.getComponents()) {
+				Component found = named(child, name);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
+	private static Component findText(Component root, String... labels) {
+		if (root instanceof AbstractButton button && button.getText() != null
+				&& java.util.Arrays.stream(labels).anyMatch(label -> label.equalsIgnoreCase(button.getText().trim()))) return button;
+		if (root instanceof Container container)
+			for (Component child : container.getComponents()) {
+				Component found = findText(child, labels);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
+	private static boolean onEdtUnchecked(Callable<Boolean> action) {
+		try { return onEdt(action); }
+		catch (Exception failure) { throw new IllegalStateException("Could not inspect Swing state on EDT", failure); }
+	}
+
+	private static <T> T onEdt(Callable<T> action) throws Exception {
+		FutureTask<T> task = new FutureTask<>(action);
+		SwingUtilities.invokeLater(task);
+		return task.get(20, TimeUnit.SECONDS);
+	}
+}
