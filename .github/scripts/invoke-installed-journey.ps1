@@ -14,6 +14,11 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Selecting this dedicated QA branch for a manual dispatch opts in; other refs
+# retain the standard journey unless explicitly enabled by the QA caller.
+$qa2719 = $env:MP_QA_2719 -ceq '1' -or (
+  $env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and
+  $env:GITHUB_REF -ceq 'refs/heads/qa/2719-installed-canonical-save')
 $PSNativeCommandUseErrorActionPreference = $true
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
@@ -503,7 +508,7 @@ try {
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
-      if ($env:MP_QA_2719 -ceq '1') {
+      if ($qa2719) {
         $before = $script:extra['savedSha256']
         $link2 = Send-ProbeCommand @('link', $NewBuild, $NewDeliver) 90
         Add-Check 'ordinary save: new predecessor before save' $NewBuild $link2.dependencyPredecessor
@@ -538,7 +543,7 @@ try {
       Add-Check 'after reopen task sheet: Design finish' $NewExpected.editedDesignFinish (Get-TaskRow $snapshot $NewDesign).finishDate
       Add-Check 'after reopen task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
       Add-Check 'after reopen task sheet: Build predecessors' $NewExpected.buildPredecessorsDisplayed (Get-TaskRow $snapshot $NewBuild).predecessors
-      if ($env:MP_QA_2719 -ceq '1') {
+      if ($qa2719) {
         Add-Check 'ordinary save independent reopen: Deliver start' '2030-06-07' (Get-TaskRow $snapshot $NewDeliver).startDate
         Test-GanttDependency (Send-ProbeCommand @('dependencies')) 'ordinary save independent reopen,' $NewDeliver $NewBuild 'FS' '0'
       } else {
@@ -547,7 +552,7 @@ try {
       $dependencies = Send-ProbeCommand @('dependencies')
       Test-GanttDependency $dependencies 'after reopen,' $NewBuild $NewExpected.ganttDependencyPredecessor $NewExpected.ganttDependencyKind $NewExpected.ganttDependencyLag
       $ccpm = Send-ProbeCommand @('ccpm') 120
-      if ($env:MP_QA_2719 -ceq '1') { Test-Ccpm $ccpm 'after linked-chain reopen,' '3' '20h' } else { Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer }
+      if ($qa2719) { Test-Ccpm $ccpm 'after linked-chain reopen,' '3' '20h' } else { Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer }
       $meta = Read-MpoMeta $SavedPath
       Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
       Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
