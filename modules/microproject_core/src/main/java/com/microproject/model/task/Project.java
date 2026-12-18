@@ -632,6 +632,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** True only for an application-created model or a native document declaring an input. */
 	private transient Long nativeScheduleInput;
+
+	/** Native provenance for a date-only input ending at exact exclusive midnight. */
+	public record CivilFinishDay(java.time.LocalDate day, java.time.ZoneId zone, long anchor) {
+		public CivilFinishDay {
+			java.util.Objects.requireNonNull(day);
+			java.util.Objects.requireNonNull(zone);
+			if (day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() != anchor)
+				throw new IllegalArgumentException("Finish anchor is not the next civil midnight");
+		}
+	}
+
+	private transient CivilFinishDay civilFinishDay;
+
+	public CivilFinishDay getCivilFinishDay() {
+		CivilFinishDay marker = civilFinishDay;
+		return marker != null && !isForward() && getFinishDate() == marker.anchor() ? marker : null;
+	}
+
+	/** Restore optional native provenance only for the same backward scheduling anchor. */
+	public void restoreCivilFinishDay(CivilFinishDay value) {
+		civilFinishDay = value != null && !isForward() && getFinishDate() == value.anchor() ? value : null;
+	}
 	public Long getNativeScheduleInput() { return nativeScheduleInput; }
 	public void recordNativeScheduleInput(long input) { nativeScheduleInput = input; }
 
@@ -2554,6 +2576,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * @param date
 	 */
 	public void setEndConstraint(long date) {
+		if (civilFinishDay != null && civilFinishDay.anchor() != date) civilFinishDay = null;
 		schedulingAlgorithm.setEndConstraint(date);
 	}
 	/**
@@ -2591,6 +2614,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * @param forward The forward to set.
 	 */
 	public void setForward(boolean forward) {
+		if (forward) civilFinishDay = null;
 		if (forward == this.forward)
 			return;
 		this.forward = forward;
@@ -2845,6 +2869,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return !isForward() && schedulingAlgorithm != null ? schedulingAlgorithm.getEndConstraint() : getEnd();
 	}
 	public void setFinishDate(long finish) {
+		setFinishDate(finish, null);
+	}
+
+	public void setFinishDate(long finish, CivilFinishDay marker) {
+		if (marker != null && (isForward() || marker.anchor() != finish))
+			throw new IllegalArgumentException("Civil finish provenance does not match the backward finish");
 		finish = getEffectiveWorkCalendar().adjustInsideCalendar(finish,true);
 		long newFinish = finish;
 		runAtomicModelCommand(markApplied -> {
@@ -2854,6 +2884,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				markApplied.run();
 				setEnd(newFinish);
 				getSchedulingAlgorithm().setEndConstraint(newFinish);
+				restoreCivilFinishDay(marker);
 				recalculate();
 				return null;
 			} catch (RuntimeException | Error failure) {
@@ -3487,7 +3518,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 		private final long endConstraint;
 
-		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput) {
+		private final CivilFinishDay civilFinishDay;
+
+		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput,
+				CivilFinishDay civilFinishDay) {
+			this.civilFinishDay = civilFinishDay;
 			this.endConstraint = endConstraint;
 			this.nativeScheduleInput = nativeScheduleInput;
 			this.start = start;
@@ -4223,7 +4258,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		Object backupDetail() {
-			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput);
+			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput, getCivilFinishDay());
 		}
 
 		void restoreDetail(Object source, Object detail, boolean isChild) {
@@ -4235,6 +4270,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				getSchedulingAlgorithm().setStartConstraint(backup.start);
 				getSchedulingAlgorithm().setEndConstraint(backup.endConstraint);
 			}
+			restoreCivilFinishDay(backup.civilFinishDay);
 		}
 
 		RollupSpan calculateRollupSpan() {
