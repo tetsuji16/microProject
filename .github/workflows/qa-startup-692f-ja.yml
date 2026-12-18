@@ -49,3 +49,5 @@ jobs:
           path: |
             modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
             modules/microproject_ui/build/reports/guiTest-artifacts
+
+# One bounded diagnostic invocation; no deploy steps.
