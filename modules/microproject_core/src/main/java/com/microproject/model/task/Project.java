@@ -645,12 +645,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** Date payload retaining native provenance through the usual field undo history. */
 	public static final class FinishFieldValue extends java.util.Date {
+		@java.io.Serial
+		private static final long serialVersionUID = 1L;
+
 		private final transient CivilFinishDay civilDay;
 		public FinishFieldValue(long anchor, CivilFinishDay civilDay) {
 			super(anchor);
 			this.civilDay = civilDay;
 		}
 		public CivilFinishDay civilDay() { return civilDay; }
+
+		/** Keep the historical Date representation; the civil marker is an in-process edit receipt. */
+		@java.io.Serial
+		private Object writeReplace() { return new java.util.Date(getTime()); }
 	}
 
 	private transient CivilFinishDay civilFinishDay;
