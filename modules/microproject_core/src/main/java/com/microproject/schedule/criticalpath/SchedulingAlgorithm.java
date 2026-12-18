@@ -44,6 +44,12 @@ public interface SchedulingAlgorithm extends ObjectEvent.Listener, HasSentinels,
 	/** Finish constraint used to schedule backwards; independent of the task roll-up. */
 	long getEndConstraint();
 	public void calculate(boolean update);
+
+	/** Performs a pre-commit reconciliation only if calculation can run immediately. */
+	default boolean tryReconcileExternalRefresh(Runnable reconciliation) {
+		reconciliation.run();
+		return true;
+	}
 	/**
 	 * @param project
 	 */

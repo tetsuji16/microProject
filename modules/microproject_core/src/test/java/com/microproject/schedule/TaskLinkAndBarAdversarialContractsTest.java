@@ -56,12 +56,11 @@ class TaskLinkAndBarAdversarialContractsTest {
 	@TestFactory
 	Stream<DynamicTest> adversarialLinkCases() {
 		List<DynamicTest> tests = new ArrayList<>();
-		int[] types = { DependencyType.FS, DependencyType.SS, DependencyType.FF, DependencyType.SF };
-		for (int index = 0; index < types.length; index++) {
-			int type = types[index];
-			tests.add(DynamicTest.dynamicTest(id("LINK", index + 1), () -> rejectSelfLink(type)));
-			tests.add(DynamicTest.dynamicTest(id("LINK", index + 5), () -> rejectDuplicateLink(type)));
-		}
+		// Self-links are rejected by endpoint identity before the kind can affect scheduling.
+		tests.add(DynamicTest.dynamicTest(id("LINK", 1), this::rejectSelfLink));
+		// Duplicate links are keyed by endpoints. Cover same-kind and different-kind attempts.
+		tests.add(DynamicTest.dynamicTest(id("LINK", 5), () -> rejectDuplicateLink(DependencyType.FS)));
+		tests.add(DynamicTest.dynamicTest(id("LINK", 6), () -> rejectDuplicateLink(DependencyType.SF)));
 		for (int taskCount : new int[] { 2, 3, 4 })
 			tests.add(DynamicTest.dynamicTest(id("LINK-CYCLE", taskCount), () -> rejectCycle(taskCount)));
 		tests.add(DynamicTest.dynamicTest(id("LINK", 11), () -> rejectExternal(true)));
@@ -92,24 +91,28 @@ class TaskLinkAndBarAdversarialContractsTest {
 			DynamicTest.dynamicTest(id("BAR", 30), this::snetHelperMoveLeavesSnetAtTheMovedStartOverAFinishConstraint));
 	}
 
-	private void rejectSelfLink(int type) {
+	private void rejectSelfLink() {
 		Fixture f = fixture();
 		NormalTask task = task(f, "self", 1);
 		assertThrows(InvalidAssociationException.class,
-			() -> DependencyService.getInstance().newDependency(task, task, type, 0L, this));
+			() -> DependencyService.getInstance().newDependency(task, task, DependencyType.FS, 0L, this));
 		assertFalse(task.getPredecessorList().iterator().hasNext());
 		assertFalse(task.getSuccessorList().iterator().hasNext());
 	}
 
-	private void rejectDuplicateLink(int type) throws Exception {
+	private void rejectDuplicateLink(int attemptedType) throws Exception {
 		Fixture f = fixture();
 		NormalTask first = task(f, "first", 1);
 		NormalTask second = task(f, "second", 1);
-		Dependency original = DependencyService.getInstance().newDependency(first, second, type, 0L, this);
+		Dependency original = DependencyService.getInstance().newDependency(first, second, DependencyType.FS, 0L, this);
 		assertThrows(InvalidAssociationException.class,
-			() -> DependencyService.getInstance().newDependency(first, second, type, day(), this));
+			() -> DependencyService.getInstance().newDependency(first, second, attemptedType, day(), this));
 		assertSame(original, first.getSuccessorList().findRight(second));
+		assertSame(original, second.getPredecessorList().findLeft(first));
 		assertEquals(1, count(first.getSuccessorList().iterator()));
+		assertEquals(1, count(second.getPredecessorList().iterator()));
+		assertEquals(DependencyType.FS, original.getDependencyType());
+		assertEquals(0L, original.getLag());
 	}
 
 	private void rejectCycle(int taskCount) throws Exception {

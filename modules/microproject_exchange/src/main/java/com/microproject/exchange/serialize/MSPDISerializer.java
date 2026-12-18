@@ -550,9 +550,7 @@ public class MSPDISerializer {
 		ProjectFile data = serializeProject(project, false, !standaloneMspdi);
 		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		if (standaloneMspdi)
-			exportedAssignments.forEach((target, source) -> {
-				if (MspdiSplitWorkProjection.apply(target, source)) splitWork.add(target);
-			});
+			MspdiSplitWorkProjection.applyAll(exportedAssignments, splitWork);
 		if (job != null) job.setProgress(0.9f);
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();

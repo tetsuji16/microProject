@@ -220,7 +220,7 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 				+ " redoName=" + fixture.task.getProject().getUndoController().getRedoName()
 				+ " trace=" + List.copyOf(undoTrace)
 				+ " historyTrace=" + List.copyOf(undoHistoryTrace));
-		activate(fixture.entrySheet, robot);
+		// Do not click to restore focus: Redo must follow Undo through the same keyboard route.
 		physicalUndoRedo(robot, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> fixture.task.getEnd() == predecessorFinishAfterDurationTransaction,
 			"physical Ctrl+Y did not restore the predecessor finish");
