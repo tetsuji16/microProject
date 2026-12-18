@@ -1,0 +1,72 @@
+name: QA isolated PR 2714
+on:
+  push:
+    branches: ['qa/2714-isolated-final']
+    paths: ['.github/workflows/qa-2714-isolated-final.yml']
+permissions:
+  contents: read
+jobs:
+  physical:
+    if: github.ref == 'refs/heads/qa/2714-isolated-final' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - locale: ja
+            windows_zone: Tokyo Standard Time
+            jvm_zone: Asia/Tokyo
+          - locale: en
+            windows_zone: UTC
+            jvm_zone: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: da5055b7313358336832b3c739b06da2d5594308
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build and run named Windows physical tests
+        shell: pwsh
+        env:
+          JAVA_TOOL_OPTIONS: '-Duser.timezone=${{ matrix.jvm_zone }}'
+          EXPECTED_ZONE: '${{ matrix.windows_zone }}'
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'da5055b7313358336832b3c739b06da2d5594308') { throw 'Unexpected source SHA' }
+          tzutil /s "$env:EXPECTED_ZONE"
+          if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne $env:EXPECTED_ZONE) { throw 'Unexpected Windows local timezone' }
+          java -XshowSettings:properties -version 2>&1 | Select-String 'user.timezone'
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest.backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo' -Locale '${{ matrix.locale }}' -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw "GUI runner exited $LASTEXITCODE" }
+      - name: Verify all 7 named cases actually ran successfully
+        shell: pwsh
+        run: |
+          $suite = ([xml](Get-Content -Raw 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest.xml')).testsuite
+          $names = @($suite.testcase | ForEach-Object { $_.name })
+          $combined = $names -join [Environment]::NewLine
+          if ([int]$suite.tests -ne 7 -or $names.Count -ne 7 -or ([int]$suite.failures + [int]$suite.errors + [int]$suite.skipped) -ne 0) { throw 'Expected exactly 7 successful unskipped cases' }
+          foreach ($case in @('standard','short','explicit','continuous','explicit-midnight','evening','explicit-evening')) {
+            if ($combined -notmatch ('(?m)(^|[^-\w])' + [regex]::Escape($case) + '([^\w-]|$)')) { throw "Missing named case $case" }
+          }
+      - name: Verify exact MPO and serialized-undo controls
+        if: matrix.locale == 'ja'
+        shell: pwsh
+        run: |
+          & .\gradlew.bat --no-daemon :microproject_core:test --tests '*ProjectFinishFieldValueSerializationTest' :microproject_exchange:test --tests '*MpoFileImporterTest.civilFinish*' --tests '*MpoRecoverySnapshotBaselineTest'
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests exited $LASTEXITCODE" }
+      - name: Upload diagnostic test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2713-midnight-${{ matrix.locale }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
