@@ -788,8 +788,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 	void physicalTaskTableDurationPasteUpdatesLinkedBarAndHistoryWithoutRefocus() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		long monday = utc("2026-06-08T08:00:00Z");
-		Fixture f = createFixture(DependencyType.FS, true, false, monday, monday);
-		Robot robot = showLinkedTable(f);
+		Fixture setup = createFixture(DependencyType.FS, true, false, monday, monday);
+		DocumentFrame document = showRibbonFixture(setup, "Task table paste and keyboard history");
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		activateGantt(robot);
+		SpreadSheet actualSheet = (SpreadSheet) ((GanttView) document.getActiveTopView()).getSpreadSheet();
+		Fixture f = new Fixture(setup.project, setup.predecessor, setup.successor, setup.dependency, setup.cache,
+			setup.fridayFsFixture, actualSheet, setup.dependent, setup.summary, setup.childDependency);
 		assertJuneDates(f.predecessor, 8, 10);
 		assertJuneDates(f.successor, 11, 11);
 
