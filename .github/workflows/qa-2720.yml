@@ -1,0 +1,40 @@
+name: QA 2720 Windows Japanese calendar child
+on:
+  push:
+    branches: [qa/2720-windows-ja-receipt]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [0d13d654c1115de86ec7110073ef4662c6acdfc8, 558b64aa762e2af00d358d60388140035ed83a1e]
+    env:
+      JDK_JAVA_OPTIONS: -Duser.language=ja -Duser.country=JP -Duser.timezone=Asia/Tokyo -Dstdout.encoding=windows-31j -Dstderr.encoding=windows-31j
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Focused probe
+        run: .\gradlew.bat :microproject_core:test --tests "com.microproject.options.CalendarDefaultPreferencesTest" --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-${{ matrix.source }}
+          path: '**/build/test-results/test/*CalendarDefaultPreferencesTest*.xml'
+      - name: Clean build and install distribution
+        if: always()
+        run: .\gradlew.bat clean build installDist --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-${{ matrix.source }}
+          path: '**/build/test-results/test/*CalendarDefaultPreferencesTest*.xml'
