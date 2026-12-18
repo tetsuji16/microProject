@@ -46,6 +46,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.field.Field;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
 import com.microproject.options.CalendarOption;
@@ -98,6 +99,60 @@ class TaskDateDependencyGuiAcceptanceTest {
 		runRobotDateEdit(DependencyType.FS, 0L, "2026/06/13");
 	}
 
+	@Test
+	void physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Fixture fixture = createFixture(DependencyType.FS, 0L);
+		Path projectFile = directory.resolve("dependency-edit.mpo");
+		try (var output = Files.newOutputStream(projectFile)) {
+			assertTrue(new MpoFileImporter().saveProject(fixture.project, output));
+		}
+		CollaborationSession session = new CollaborationSession(fixture.project, projectFile.toString(), "gui editor");
+		boolean previousClientSide = Environment.isClientSide();
+		AtomicBoolean warningSeen = new AtomicBoolean();
+		Timer closer = scheduleWarningDismissal(warningSeen);
+		try {
+			fixture.project.setCollaborationSession(session);
+			fixture.project.getUndoController().clear();
+			Environment.setClientSide(true);
+			Alert.setPresenter(new SwingAlertPresenter());
+			showFixture(fixture);
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.setAutoDelay(45);
+			activate(fixture);
+			closer.start();
+			clickCell(robot, fixture.sheet, fixture.successorRow, fixture.predecessorsColumn);
+			key(robot, KeyEvent.VK_F2);
+			GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start predecessor editing");
+			selectAllInEditor(robot);
+			type(robot, Long.toString(fixture.predecessor.getId()));
+			robot.keyPress(KeyEvent.VK_SHIFT);
+			key(robot, KeyEvent.VK_S);
+			key(robot, KeyEvent.VK_S);
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+			key(robot, KeyEvent.VK_ENTER);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> fixture.dependency.getDependencyType() == DependencyType.SS,
+				"predecessor edit did not update the dependency");
+			robot.delay(250);
+			robot.waitForIdle();
+			assertFalse(warningSeen.get(), "successful edit must not produce a lock-busy warning");
+			assertTrue(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
+			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
+			assertEquals(DependencyType.FS, fixture.dependency.getDependencyType());
+			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
+			assertEquals(DependencyType.SS, fixture.dependency.getDependencyType());
+			Project reloaded = saveAndReloadMpo(fixture.project);
+			NormalTask successor = taskByName(reloaded, "GUI successor");
+			assertEquals(DependencyType.SS, ((Dependency) successor.getPredecessorList().get(0)).getDependencyType());
+		} finally {
+			closer.stop();
+			fixture.project.setCollaborationSession(null);
+			session.stop();
+			Environment.setClientSide(previousClientSide);
+		}
+	}
 	@Test
 	void robotAutomaticFinishEditKeepsModeAndUsesOneUndoEntry() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
