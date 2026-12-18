@@ -30,11 +30,35 @@ jobs:
         with:
           name: focused-${{ matrix.source }}
           path: '**/build/test-results/test/*CalendarDefaultPreferencesTest*.xml'
-      - name: Clean build and install distribution
+      - name: Explain baseline failure without changing its predicate
+        if: always() && matrix.source == '0d13d654c1115de86ec7110073ef4662c6acdfc8'
+        run: |
+          $path = 'modules/microproject_core/src/test/java/com/microproject/options/CalendarDefaultPreferencesTest.java'
+          $text = [IO.File]::ReadAllText($path)
+          $old = 'assertTrue(readLog(log).contains("CALENDAR_DEFAULTS_CHILD_OK " + mode));'
+          if (!$text.Contains($old)) { throw 'Did not find baseline assertion' }
+          $new = 'assertTrue(readLog(log).contains("CALENDAR_DEFAULTS_CHILD_OK " + mode), "mode=" + mode + " readLog=" + readLog(log) + " raw(base64)=" + java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(log)));'
+          $text = $text.Replace($old, $new).Replace('String java =', 'String launcher =').Replace('new ProcessBuilder(java,', 'new ProcessBuilder(launcher,')
+          [IO.File]::WriteAllText($path, $text)
+          .\gradlew.bat :microproject_core:test --tests "com.microproject.options.CalendarDefaultPreferencesTest" --console=plain
+      - name: Prove an invalid success line still fails
+        if: always() && matrix.source == '558b64aa762e2af00d358d60388140035ed83a1e'
+        run: |
+          $path = 'modules/microproject_core/src/test/java/com/microproject/options/CalendarDefaultPreferencesTest.java'
+          $text = [IO.File]::ReadAllText($path)
+          $old = 'System.out.println("CALENDAR_DEFAULTS_CHILD_OK " + mode);'
+          if (!$text.Contains($old)) { throw 'Did not find child marker' }
+          [IO.File]::WriteAllText($path, $text.Replace($old, 'System.out.println("CALENDAR_DEFAULTS_CHILD_OK " + mode + " invalid");'))
+          .\gradlew.bat :microproject_core:test --tests "com.microproject.options.CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite" --console=plain
+          if ($LASTEXITCODE -eq 0) { throw 'Invalid marker was accepted' }
+          $report = Get-Content -Raw 'modules/microproject_core/build/test-results/test/TEST-com.microproject.options.CalendarDefaultPreferencesTest.xml'
+          if (!$report.Contains('child=0') -or !$report.Contains('CALENDAR_DEFAULTS_CHILD_OK missing invalid')) { throw 'Failure did not prove receipt rejection' }
+          exit 0
+      - name: Print and retain diagnostic report
         if: always()
-        run: .\gradlew.bat clean build installDist --console=plain
+        run: Get-Content -Raw 'modules/microproject_core/build/test-results/test/TEST-com.microproject.options.CalendarDefaultPreferencesTest.xml'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: clean-${{ matrix.source }}
+          name: diagnostic-${{ matrix.source }}
           path: '**/build/test-results/test/*CalendarDefaultPreferencesTest*.xml'
