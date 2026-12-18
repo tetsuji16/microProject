@@ -1,0 +1,79 @@
+name: Windows F2 diagnostic (no publication)
+on:
+  push:
+    branches: ['qa/1219-minimal-fixes-windows']
+    paths: ['.github/workflows/qa-1219-f2-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  soak:
+    name: Trace physical F2 with original soak duration and thresholds
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d58df6f367de362ceb50745dbd0ac6eee9a3f1d5
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Confirm exact candidate source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'd58df6f367de362ceb50745dbd0ac6eee9a3f1d5') { throw 'Wrong source' }
+          git log -1 --format='%H %T'
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Run complete responsiveness soak
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -TestFilter com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest -Locale ja -Scale 1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate raw GUI evidence and print only F2 trace
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File)
+          if ($files.Count -lt 1) { throw 'No raw JUnit reports' }
+          foreach ($file in $files) {
+            [xml]$trace = Get-Content -LiteralPath $file.FullName -Raw
+            $lines = @(([string]$trace.testsuite.'system-out') -split '\r?\n' | Where-Object { $_ -match 'F2TRACE|SOAK MISS' })
+            if ($lines.Count -eq 0) { throw 'Missing F2 trace' }
+            $lines | Write-Host
+          }
+          $tests = 0; $skips = 0; $cases = @(); $classes = @()
+          foreach ($file in $files) {
+            [xml]$xml = Get-Content -LiteralPath $file.FullName -Raw
+            if ([int]$xml.testsuite.failures -ne 0 -or [int]$xml.testsuite.errors -ne 0) { throw "Red report: $($file.Name)" }
+            $tests += [int]$xml.testsuite.tests
+            $skips += [int]$xml.testsuite.skipped
+            $classes += [string]$xml.testsuite.name
+            $cases += @($xml.testsuite.testcase | Where-Object { $null -ne $_ -and $null -eq $_.skipped })
+          }
+          if ($tests -le $skips -or $cases.Count -ne ($tests - $skips)) { throw 'Empty or incomplete runnable evidence' }
+          if ($skips -ne 0 -or $classes.Count -ne 1 -or $classes[0] -cne 'com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest') { throw 'Wrong responsiveness soak coverage' }
+          Write-Host "RAW GUI EVIDENCE: $tests tests, $skips officially allowed skips (if any), $($files.Count) suites"
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload responsiveness soak evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-f2-trace-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+
