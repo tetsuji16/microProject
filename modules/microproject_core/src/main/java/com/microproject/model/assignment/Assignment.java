@@ -1388,7 +1388,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public boolean splitLevelingProjection(long from, long to) {
 		if (!levelingProjection)
 			throw new IllegalStateException("Not a detached leveling projection");
-		return detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+		if (isReadOnly()) return false; // preserve ScheduleService's assignment preflight
+		AssignmentDetail before = cloneDetail();
+		boolean changed = detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+		if (!changed) detail = before;
+		return changed;
 	}
 
 	public AssignmentLevelingSplitState getLevelingSplitState() {
@@ -2225,6 +2229,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			a.importedBaselineValues = importedBaselineValues == null
 				? null : new HashMap<>(importedBaselineValues);
 			a.detail=a.cloneDetail();
+			a.levelingProjection = false;
 			return a;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();
