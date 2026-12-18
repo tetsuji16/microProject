@@ -116,6 +116,16 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "welcome" -> welcome(args.get(0), result);
 			case "snapshot" -> snapshotInto(result);
 			case "await-rows" -> awaitRows(args, result);
+			case "edit-predecessor-2719" -> {
+				if (!"1".equals(args.get(1)) && !"1FS+1d".equals(args.get(1))) throw new IllegalArgumentException("Unexpected 2719 input");
+				knownLockWarning = false;
+				try {
+					watchKnownLock = true;
+					edit(args.get(0), "Field.predecessors", args.get(1), result);
+				} finally { watchKnownLock = false; }
+				result.put("knownLockWarning", knownLockWarning);
+			}
+			case "snapshot-after-lag-2719" -> snapshotAfterLag2719(Path.of(args.get(0)), result);
 			case "edit" -> edit(args.get(0), args.get(1), args.get(2), result);
 			case "add-task" -> addTask(Integer.parseInt(args.get(0)), args.get(1), result);
 			case "link" -> link(args.get(0), args.get(1), result);
@@ -128,6 +138,60 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		}
 		result.put("passed", true);
 		write("result.json", render(result));
+	}
+
+	/** Invoke the same EDT callback used by the recovery timer; observe publication off the EDT. */
+	private void snapshotAfterLag2719(Path canonical, Map<String, Object> result) throws Exception {
+		if (!"1".equals(System.getenv("MP_QA_2719_FULL"))) throw new IllegalStateException("Recovery QA not enabled");
+		final Path target = canonical.toRealPath();
+		final Object[] identity = onEdt(() -> {
+			JTable sheet = findTaskSheet();
+			if (sheet == null || !sheet.isShowing()) throw new IllegalStateException("Target task sheet not visible");
+			Class<?> gm = Class.forName("com.microproject.ui.frame.GraphicManager", true, sheet.getClass().getClassLoader());
+			Object manager = gm.getMethod("getInstance", Component.class).invoke(null, sheet);
+			Object frame = call(manager, "getCurrentFrame");
+			Object project = call(frame, "getProject");
+			if (!Files.isSameFile(target, Path.of((String)call(project, "getFileName"))) || !Boolean.TRUE.equals(call(project,"needsSaving")))
+				throw new IllegalStateException("Expected dirty canonical project before recovery");
+			var field = gm.getDeclaredField("autoRecoveryManager");
+			field.setAccessible(true);
+			Object recovery = field.get(manager);
+			var storeField = recovery.getClass().getDeclaredField("store");
+			storeField.setAccessible(true);
+			return new Object[]{project, recovery, storeField.get(recovery), ((Number)call(project, "getUniqueId")).longValue(), call(recovery, "isEnabled")};
+		});
+		Object project = identity[0], recovery = identity[1], store = identity[2];
+		long projectId = (Long)identity[3];
+		boolean enabled = (Boolean)identity[4];
+		java.util.Set<String> prior = new java.util.HashSet<>();
+		for (Object receipt : (List<?>)call(store, "listRecoverable"))
+			prior.add(call(receipt,"snapshot") + "|" + call(receipt,"savedAt"));
+		try {
+			onEdt(() -> { if (enabled) call(recovery,"saveDirtyProjects"); else call(recovery,"setEnabled",true); return null; });
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+			while (System.nanoTime() < deadline) {
+				for (Object receipt : (List<?>)call(store,"listRecoverable")) {
+					if (((Number)call(receipt,"projectId")).longValue() != projectId) continue;
+					Object original = call(receipt,"originalFileName");
+					if (!(original instanceof String file) || !Files.isSameFile(target, Path.of(file))) continue;
+					Path snapshot = ((Path)call(receipt,"snapshot")).toRealPath();
+					String savedAt = String.valueOf(call(receipt,"savedAt"));
+					if (prior.contains(snapshot + "|" + savedAt)) continue;
+					Path sandboxProfile = Path.of(System.getenv("LOCALAPPDATA")).toRealPath();
+					if (!snapshot.startsWith(sandboxProfile) || Files.isSameFile(target,snapshot) || Files.size(snapshot)==0)
+						throw new IllegalStateException("Unexpected recovery snapshot location");
+					if (!onEdt(() -> Boolean.TRUE.equals(call(project,"needsSaving"))))
+						throw new IllegalStateException("Recovery marked canonical saved");
+					result.put("canonical",target.toString()); result.put("snapshot",snapshot.toString());
+					result.put("projectId",projectId); result.put("savedAt",savedAt);
+					return;
+				}
+				Thread.sleep(150);
+			}
+			throw new IllegalStateException("No fresh published recovery for the dirty canonical project");
+		} finally {
+			if (!enabled) onEdt(() -> { call(recovery,"setEnabled",false); return null; });
+		}
 	}
 
 	/** Maximizes the application frame, then physically clicks one Welcome dialog button. */
@@ -204,6 +268,61 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	}
 
 	/** Types into one task-sheet cell exactly like a user: click, F2, select all, type, Enter. */
+	private boolean watchKnownLock, knownLockWarning;
+
+	/** Only acknowledge the exact already-reported same-process collaboration warning.
+	 * Never accept a recovery warning, file dialog, or an unrecognised modal. */
+	private void observeKnownLock(Window frame) throws Exception {
+		long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+		while (System.nanoTime() < until) {
+			final Dialog[] warningDialog = new Dialog[1];
+			Point point = onEdt(() -> {
+				Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+				if (!(active instanceof Dialog d) || !d.isShowing()) return null;
+				Window owner = d.getOwner();
+				while (owner != null && owner != frame) owner = owner.getOwner();
+				if (owner == null || !d.isModal() || !d.isActive()) throw new IllegalStateException("Unexpected active dialog ownership");
+				java.util.ArrayDeque<Component> components = new java.util.ArrayDeque<>();
+				components.add(d);
+				boolean exact = false;
+				List<AbstractButton> buttons = new ArrayList<>();
+				while (!components.isEmpty()) {
+					Component c = components.removeFirst();
+					if (!c.isShowing()) continue;
+					if (c instanceof Container container) for (Component child : container.getComponents()) components.add(child);
+					String text = c instanceof JLabel l ? l.getText() : c instanceof JTextComponent t ? t.getText() : null;
+					if ("Cannot edit because the collaboration lock is busy. Please try again.".equals(text)) exact = true;
+					if (c instanceof javax.swing.JButton button && button.isEnabled()) buttons.add(button);
+				}
+				if (!exact || buttons.size() != 1 || !"OK".equalsIgnoreCase(buttons.get(0).getText()))
+					throw new IllegalStateException("Unexpected modal; no click sent: " + d.getTitle());
+				warningDialog[0] = d;
+				AbstractButton button = buttons.get(0);
+				Point at = button.getLocationOnScreen(); at.translate(button.getWidth()/2, button.getHeight()/2);
+				return at;
+			});
+			if (point != null) {
+				dumpWindows("known-2718-lock-before-ack");
+				// A stale screen coordinate must never acknowledge another dialog.
+				boolean stillOverOk = onEdt(() -> {
+					Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+					if (!(active instanceof Dialog dlg) || !dlg.isModal() || !dlg.isActive()) return false;
+					Window owner = dlg.getOwner(); while (owner != null && owner != frame) owner = owner.getOwner();
+					if (owner == null) return false;
+					Point hit = new Point(point); SwingUtilities.convertPointFromScreen(hit, dlg);
+					Component target = SwingUtilities.getDeepestComponentAt(dlg, hit.x, hit.y);
+					return target instanceof javax.swing.JButton button && button.isShowing() && button.isEnabled()
+						&& "OK".equalsIgnoreCase(button.getText()) && dlg == warningDialog[0];
+				});
+				if (!stillOverOk) throw new IllegalStateException("Known lock dialog changed before acknowledgement; no click sent");
+				clickAt(point);
+				knownLockWarning = true;
+				return;
+			}
+			Thread.sleep(40);
+		}
+	}
+
 	private void enterCell(JTable sheet, int row, int column, String text) throws Exception {
 		Rectangle cell = awaitValue("task cell " + row + "," + column + " visible", 15, () -> {
 			sheet.scrollRectToVisible(sheet.getCellRect(row, column, false));
@@ -227,6 +346,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		ctrl(KeyEvent.VK_A);
 		typeText(text);
 		key(KeyEvent.VK_ENTER);
+		if (watchKnownLock) observeKnownLock(onEdt(() -> SwingUtilities.getWindowAncestor(sheet)));
 		awaitValue("task cell commit", 15, () -> !sheet.isEditing() ? Boolean.TRUE : null);
 	}
 
@@ -572,7 +692,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		if (table == null) return null;
 		int name = columnOf(table, "Field.name"), duration = columnOf(table, "Field.duration"),
 			start = columnOf(table, "Field.start"), finish = columnOf(table, "Field.finish"),
-			predecessors = columnOf(table, "Field.predecessors");
+			predecessors = columnOf(table, "Field.predecessors"), workPct = columnOf(table, "Field.percentWorkComplete");
 		List<Map<String, Object>> rows = new ArrayList<>();
 		for (int row = 0; row < table.getRowCount(); row++) {
 			String taskName = renderedText(table, row, name);
@@ -588,6 +708,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			entry.put("finish", finishText);
 			entry.put("finishDate", finish < 0 ? "" : canonicalDate(finishText));
 			entry.put("predecessors", predecessors < 0 ? "" : renderedText(table, row, predecessors));
+			entry.put("percentWorkComplete", workPct < 0 ? "" : renderedText(table, row, workPct));
 			rows.add(entry);
 		}
 		Map<String, Object> snapshot = new LinkedHashMap<>();
@@ -802,7 +923,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 
 	private void typeText(String text) {
 		for (char character : text.toCharArray()) {
-			int keyCode = KeyEvent.getExtendedKeyCodeForChar(Character.toLowerCase(character));
+			int keyCode = character == '+' ? KeyEvent.VK_ADD : KeyEvent.getExtendedKeyCodeForChar(Character.toLowerCase(character));
 			if (keyCode == KeyEvent.VK_UNDEFINED) throw new IllegalArgumentException("Cannot type '" + character + "'");
 			boolean shift = Character.isUpperCase(character);
 			if (shift) robot.keyPress(KeyEvent.VK_SHIFT);

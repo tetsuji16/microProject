@@ -258,6 +258,10 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
       throw 'The isolated legacy fixture does not match the checked-in source.'
     }
   }
+  if ($env:MP_QA_2719_FULL -ceq '1') {
+    if ($identity.mode -eq 'Distribution') { throw 'Experimental 2719 QA cannot replace distribution validation.' }
+    $caseOrder += 'canonical2719'
+  }
   & (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar
   if (-not (Test-Path -LiteralPath $probeJar -PathType Leaf)) { throw 'Legacy MPO probe was not built.' }
   $uiHash = (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash
@@ -317,7 +321,9 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     foreach ($case in $caseOrder) {
       $savedPath = Join-Path $journeyRoot "$case-saved-copy.mpo"
       $proofs = @{}
-      foreach ($phase in @('first', 'second')) {
+      $phases = if ($case -eq 'canonical2719') { @('first','second','third','fourth') } else { @('first','second') }
+      $previous = $null
+      foreach ($phase in $phases) {
         $route = "msi-installed-$case-$phase"
         $phaseProbe = Join-Path $probeDirectory $route
         New-Item -ItemType Directory -Path $phaseProbe | Out-Null
@@ -325,11 +331,10 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
           Case = $case; Phase = $phase; ProbeDirectory = $phaseProbe; EvidenceDirectory = $evidence
           SavedPath = $savedPath; MsiProductVersion = $msiVersion
         }
-        if ($phase -eq 'second') {
-          # First Invoke-PackagedLaunch has returned successfully, including application exit.
-          $record = Get-Content -LiteralPath (Join-Path $evidence "journey-$case-first.json") -Raw | ConvertFrom-Json
-          if ($record.case -cne $case -or $record.phase -cne 'first' -or $record.savedPath -cne $savedPath -or
-              $record.processId -ne $proofs['first'].windowPid) { throw 'First-phase saved copy receipt does not match this journey.' }
+        if ($null -ne $previous) {
+          $record = Get-Content -LiteralPath (Join-Path $evidence "journey-$case-$previous.json") -Raw | ConvertFrom-Json
+          if ($record.case -cne $case -or $record.phase -cne $previous -or $record.savedPath -cne $savedPath -or
+              -not $proofs[$previous].windowExitedBeforeCleanup -or $record.processId -ne $proofs[$previous].windowPid) { throw 'Prior saved copy receipt does not match this journey.' }
           $journeyArguments.FirstSavedSha256 = $record.details.savedSha256
         }
         if ($case -eq 'legacy') { $journeyArguments.LegacySourcePath = $legacyFixture }
@@ -338,6 +343,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
           $null = & $journeyScript -ProcessId $candidate.Id -WindowHandle $handle.ToInt64() @journeyArguments
         }.GetNewClosure()
         $proofs[$phase] = @(Invoke-PackagedLaunch $route $installed $uiHash $workspace $evidence $probeJar $phaseProbe $journey "msi-installed-$case")[-1]
+        if ($previous -and ($proofs[$previous].actualExecutable -ine $proofs[$phase].actualExecutable -or
+            ($proofs[$previous].windowPid -eq $proofs[$phase].windowPid -and $proofs[$previous].windowStartUtc -eq $proofs[$phase].windowStartUtc))) {
+          throw 'Restart did not launch a distinct process of the same installed executable.'
+        }
+        $previous = $phase
       }
       $first = $proofs['first']; $second = $proofs['second']
       if ($first.windowPid -eq $second.windowPid -and $first.windowStartUtc -eq $second.windowStartUtc) {
