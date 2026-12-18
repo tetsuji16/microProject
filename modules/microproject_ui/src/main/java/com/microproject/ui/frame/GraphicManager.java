@@ -4600,7 +4600,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, type);
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -5639,11 +5639,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getCurrentFrame().getGanttView();
 	}
 
+	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
+		if (frame == null) return null;
+		String viewId = frame.getTopViewId();
+		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
+		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
+				&& frame.getActiveTopView() instanceof GanttView gantt)
+			viewId = gantt.getViewName();
+		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+	}
+
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
 		if (!isDocumentActive())
 			return;
 		TransformComboBox combo = new TransformComboBox(getMenuManager(), actionId, type);
-		combo.setView(com.microproject.node.transform.ViewConfiguration.getView(getTopViewId()));
+		combo.setView(transformConfiguration(getCurrentFrame(), type));
 		if (combo.getItemCount() == 0)
 			return;
 		if (combo.getSelectedIndex() < 0)
