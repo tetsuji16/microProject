@@ -126,6 +126,13 @@ function Invoke-Canonical2719 {
     Add-Check 'snapshot successor ID' $originalEdge.successorUid $snapEdge.successorUid
     Add-Check 'snapshot before progress: one working day lag' 28800000 ([long]$snapEdge.lag -band (([long]1 -shl 57)-1))
     Add-Check 'canonical still lag-free after autosave' '0' ([string](Read-2719Lag $SavedPath).lag)
+    $script:extra.canonicalAutoRecovery = [ordered]@{
+      projectId = $auto.projectId; savedAt = $auto.savedAt
+      canonicalSha256 = Get-2719Hash
+      snapshotSha256 = (Get-FileHash -LiteralPath $auto.snapshot -Algorithm SHA256).Hash
+      canonicalLagMillis = [long]$originalEdge.lag
+      snapshotLagMillis = [long]$snapEdge.lag -band (([long]1 -shl 57)-1)
+    }
     Add-Fact 'published isolated autosave separate from canonical' "project $($auto.projectId); saved at $($auto.savedAt); sha256 $((Get-FileHash -LiteralPath $auto.snapshot).Hash)"
     $null = Send-ProbeCommand @('edit','Planning','Field.percentWorkComplete','50')
     Test-2719State 'work complete before save' '2026-12-24' '50' 'day'
@@ -134,5 +141,6 @@ function Invoke-Canonical2719 {
     Test-2719State 'final independent reopen' '2026-12-24' '50' 'day'
     Add-Check 'no rewrite on final open' $FirstSavedSha256 (Get-2719Hash)
     Add-Check 'no recovery after final open' 0 @(Record-2719Files 'reopened').Count
+    $script:extra.canonicalReopenedSha256 = Get-2719Hash
   }
 }

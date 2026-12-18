@@ -3,6 +3,8 @@ param(
   [Parameter(ParameterSetName = 'RebuiltCandidate', Position = 0)][string] $MsiPath,
   [Parameter(ParameterSetName = 'Distribution')][string] $DistributionMsiPath,
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedMsiSha256,
+  [Parameter(ParameterSetName = 'Distribution')][switch] $RequireCanonicalAutoRecovery,
+  [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedZipSha256,
   [Parameter(Mandatory, Position = 1)][string] $ZipPath,
   [Parameter(Mandatory, Position = 2)][string] $ExpectedUiJar,
   [Parameter(Mandatory, Position = 3)][string] $EvidenceDirectory
@@ -212,6 +214,9 @@ if (-not $evidence.StartsWith($safeParent, [StringComparison]::OrdinalIgnoreCase
   throw 'Candidate evidence must be under RUNNER_TEMP.'
 }
 $mode = $PSCmdlet.ParameterSetName
+if ($RequireCanonicalAutoRecovery -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
+  throw 'The installed AutoRecovery gate requires an independently pinned portable ZIP SHA-256.'
+}
 if ($mode -eq 'Distribution' -and @(Get-ChildItem -LiteralPath $evidence -Force).Count -ne 0) {
   throw 'Use a fresh, empty distribution evidence directory; never reuse an earlier journey result.'
 }
@@ -237,6 +242,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
   }
 
   $zip = Get-Item -LiteralPath $ZipPath
+  $zipLock = if ($RequireCanonicalAutoRecovery) { [IO.File]::Open($zip.FullName, 'Open', 'Read', 'Read') } else { $null }
+  try {
+  if ($RequireCanonicalAutoRecovery -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock)) -cne $ExpectedZipSha256) {
+    throw 'Portable ZIP bytes do not match the independently pinned SHA-256.'
+  }
   $installed = Join-Path $workspace 'msi-installed'
   $portable = Join-Path $workspace 'portable'
   $probeJar = Join-Path $workspace 'legacy-mpo-probe.jar'
@@ -262,6 +272,7 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     if ($identity.mode -eq 'Distribution') { throw 'Experimental 2719 QA cannot replace distribution validation.' }
     $caseOrder += 'canonical2719'
   }
+  if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
   & (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar
   if (-not (Test-Path -LiteralPath $probeJar -PathType Leaf)) { throw 'Legacy MPO probe was not built.' }
   $uiHash = (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash
@@ -301,6 +312,7 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     msiIdentityScope = if ($identity.mode -eq 'Distribution') { 'MSI bytes matched the independently supplied distribution SHA-256; UI journey and cleanup results are separate.' } else { 'Rebuilt candidate only; not proof of distribution MSI identity.' }
   } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'package-provenance.json')
 
+  $canonicalReceipt = $null
   try {
     Invoke-MsiExec @('/i', $msi.FullName, "INSTALLDIR=$installed") (Join-Path $evidence 'msi-install.log')
     if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -ne 5) {
@@ -349,6 +361,48 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
         }
         $previous = $phase
       }
+      if ($case -eq 'canonical2719' -and $RequireCanonicalAutoRecovery) {
+        $receipts = @{}
+        foreach ($p in $phases) {
+          $receipt = Get-Content -LiteralPath (Join-Path $evidence "journey-$case-$p.json") -Raw | ConvertFrom-Json
+          if ($receipt.case -cne $case -or $receipt.phase -cne $p -or $receipt.savedPath -cne $savedPath -or
+              $receipt.runnerTimeZone -cne 'Tokyo Standard Time' -or $receipt.msiProductVersion -cne $msiVersion -or
+              $receipt.executablePath -ine $proofs[$p].actualExecutable -or
+              $receipt.processId -ne $proofs[$p].windowPid -or -not $proofs[$p].windowExitedBeforeCleanup -or
+              @($receipt.steps).Count -eq 0 -or @($receipt.steps | Where-Object { $_.passed -ne $true }).Count -ne 0) {
+            throw "Incomplete installed AutoRecovery proof from phase $p."
+          }
+          $receipts[$p] = $receipt
+        }
+        $mid = $receipts['third'].details
+        $initial = $receipts['second'].details.savedSha256
+        $final = $mid.savedSha256
+        $ar = $mid.canonicalAutoRecovery
+        $end = $receipts['fourth']
+        if ($initial -cnotmatch '\A[0-9A-F]{64}\z' -or $final -cnotmatch '\A[0-9A-F]{64}\z' -or $final -ceq $initial -or
+            $ar.canonicalSha256 -cne $initial -or $ar.snapshotSha256 -cnotmatch '\A[0-9A-F]{64}\z' -or
+            $ar.snapshotSha256 -cin @($initial,$final) -or [long]$ar.projectId -eq 0 -or [long]$ar.canonicalLagMillis -ne 0 -or
+            [long]$ar.snapshotLagMillis -ne 28800000 -or $end.details.canonicalReopenedSha256 -cne $final -or
+            (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -cne $final) {
+          throw 'Incomplete hash-linked canonical AutoRecovery proof.'
+        }
+        $required = [ordered]@{
+          'final independent reopen Planning work complete' = '50%'
+          'final independent reopen Implementation start' = '2026-12-24'
+          'final independent reopen Implementation finish' = '2026-12-24'
+          'final independent reopen dependency working milliseconds' = '28800000'
+          'no recovery after final open' = '0'
+        }
+        foreach ($key in $required.Keys) {
+          $rows = @($end.steps | Where-Object { $_.step -ceq $key -and $_.passed -eq $true -and $_.observed -ceq $required[$key] })
+          if ($rows.Count -ne 1) { throw "Missing required final canonical AutoRecovery observation: $key." }
+        }
+        $canonicalReceipt = [ordered]@{
+          sourceSha = $env:CANDIDATE_SHA; msiSha256 = $identity.observedMsiSha256; zipSha256 = $ExpectedZipSha256
+          canonicalBefore = $initial; snapshot = $ar.snapshotSha256; canonicalAfterFreshReopen = $final
+          pidSequence = @($phases | ForEach-Object { $proofs[$_].windowPid })
+        }
+      }
       $first = $proofs['first']; $second = $proofs['second']
       if ($first.windowPid -eq $second.windowPid -and $first.windowStartUtc -eq $second.windowStartUtc) {
         throw "$case relaunch reused the first application process."
@@ -384,4 +438,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
 
   Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
   Invoke-PackagedLaunch 'portable-zip' $portable $uiHash $workspace $evidence
+  if ($RequireCanonicalAutoRecovery) {
+    if ($null -eq $canonicalReceipt -or (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -cne $ExpectedZipSha256) {
+      throw 'Distribution AutoRecovery proof or pinned ZIP is missing at completion.'
+    }
+    $canonicalReceipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'distribution-canonical-autorecovery.json') -Encoding utf8
+  }
+  } finally { if ($null -ne $zipLock) { $zipLock.Dispose() } }
 }
