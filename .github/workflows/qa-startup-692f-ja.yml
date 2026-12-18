@@ -1,0 +1,51 @@
+name: QA startup error diagnosis JA
+on:
+  push:
+    branches: ['qa/startup-692f-ja-bounded']
+    paths: ['.github/workflows/qa-startup-692f-ja.yml']
+permissions:
+  contents: read
+jobs:
+  startup:
+    if: github.ref == 'refs/heads/qa/startup-692f-ja-bounded' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 692f3f81d7098e83d7a6103735d51167d049a344
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Run only physical startup failure acceptance
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '692f3f81d7098e83d7a6103735d51167d049a344') { throw 'Unexpected source SHA' }
+          tzutil /s 'Tokyo Standard Time'
+          if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne 'Tokyo Standard Time') { throw 'Unexpected Windows zone' }
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualLauncherReportsARequiredConfigurationFailureWithoutPublishingAnOwner' -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw "GUI runner exited $LASTEXITCODE" }
+      - name: Verify named failure scenarios
+        shell: pwsh
+        run: |
+          $suite = ([xml](Get-Content -Raw 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.xml')).testsuite
+          $cases = @($suite.testcase | ForEach-Object { $_.name })
+          if ([int]$suite.tests -ne 5 -or $cases.Count -ne 5 -or ([int]$suite.failures + [int]$suite.errors + [int]$suite.skipped) -ne 0) { throw 'Expected five passing unskipped cases' }
+          foreach ($case in @('malformed','missing','wrong-root','empty-graphic','timeout')) {
+            if (($cases -join [Environment]::NewLine) -notmatch [regex]::Escape($case)) { throw "Missing $case" }
+          }
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-startup-ja-evidence
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
