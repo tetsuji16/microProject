@@ -1,0 +1,81 @@
+name: QA Gantt connector negative controls
+on:
+  push:
+    branches: ['qa/gantt-link-paint-history']
+    paths: ['.github/workflows/qa-gantt-link-negative.yml']
+permissions:
+  contents: read
+jobs:
+  targeted-windows:
+    if: github.ref == 'refs/heads/qa/gantt-link-paint-history' && github.event.repository.full_name == 'tetsuji16/microProject'
+    strategy:
+      fail-fast: false
+      matrix:
+        control: [omitted, stale]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 95483c9bb841875ead3a1a7dcc114f6b7fa12f36
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Substitute one captured screen strip for the negative control
+        shell: pwsh
+        env:
+          QA_CONTROL: ${{ matrix.control }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java'
+          $src = [IO.File]::ReadAllText($file)
+          $anchor = 'BufferedImage image = robot.createScreenCapture(probe.strip());'
+          if ([regex]::Matches($src, [regex]::Escape($anchor)).Count -ne 1) { throw 'Unexpected screenshot capture anchor.' }
+          $injection = if ($env:QA_CONTROL -eq 'omitted') {
+              'if ("before link".equals(step)) qaCapturedStrip = image; if ("link drag".equals(step)) image = java.util.Objects.requireNonNull(qaCapturedStrip);'
+          } elseif ($env:QA_CONTROL -eq 'stale') {
+              'if ("link drag".equals(step)) qaCapturedStrip = image; if ("Undo".equals(step)) image = java.util.Objects.requireNonNull(qaCapturedStrip);'
+          } else { throw 'Unknown negative control.' }
+          $src = $src.Replace('private void assertLinkPaint(', "private BufferedImage qaCapturedStrip;`n`tprivate void assertLinkPaint(")
+          $src = $src.Replace($anchor, ($anchor + "`n`t`t" + $injection))
+          [IO.File]::WriteAllText($file, $src)
+      - name: Require only the intended connector assertion to fail
+        shell: pwsh
+        env:
+          QA_CONTROL: ${{ matrix.control }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = (git rev-parse HEAD).Trim()
+          if ($sha -cne '95483c9bb841875ead3a1a7dcc114f6b7fa12f36') { throw 'Unexpected app/test checkout.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed.' }
+          $suiteClass = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          $method = 'robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing'
+          $failed = $false
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter "$suiteClass.$method" -Locale ja -Scale '1.0'
+            $failed = $LASTEXITCODE -ne 0
+          } catch { $failed = $true; Write-Host $_ }
+          if (-not $failed) { throw 'The intentionally wrong pixels were accepted.' }
+          $result = "modules/microproject_ui/build/test-results/guiTest/TEST-$suiteClass.xml"
+          $cases = @(([xml](Get-Content -LiteralPath $result -Raw)).SelectNodes('//testcase'))
+          $link = @($cases | Where-Object { $_.name -match '(?<![A-Za-z])link(?![A-Za-z])' })
+          $others = @($cases | Where-Object { $_.name -notmatch '(?<![A-Za-z])link(?![A-Za-z])' })
+          if ($cases.Count -ne 3 -or $link.Count -ne 1 -or $others.Count -ne 2 -or @($others | Where-Object { $_.SelectSingleNode('skipped|failure|error') }).Count -ne 0) { throw 'Unexpected results outside the Link control.' }
+          $failure = $link[0].SelectSingleNode('failure')
+          $expected = if ($env:QA_CONTROL -eq 'omitted') { 'link drag: dependency connector pixels must be painted' } else { 'Undo: dependency connector pixels must be absent' }
+          if ($null -eq $failure -or -not $failure.message.Contains($expected)) { throw "Wrong assertion: $($failure.message)" }
+          [ordered]@{ sourceSha = $sha; control = $env:QA_CONTROL; intendedFailure = $failure.message } |
+            ConvertTo-Json | Set-Content -LiteralPath 'modules/microproject_ui/build/test-results/guiTest/qa-gantt-link-control-proof.json'
+      - name: Upload exact targeted GUI results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-gantt-link-negative-${{ matrix.control }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
