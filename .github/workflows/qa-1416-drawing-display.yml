@@ -1,0 +1,61 @@
+name: QA 1416 Gantt drawing display
+on:
+  push:
+    branches: ['qa/1416-drawing-display-windows']
+    paths: ['.github/workflows/qa-1416-drawing-display.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/qa/1416-drawing-display-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c1d720d18c401cd68e4ef5f689b22c031d78c35c
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build and run Gantt rendering, PDF and drawing model tests
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'c1d720d18c401cd68e4ef5f689b22c031d78c35c') { throw 'Unexpected source SHA' }
+          .\gradlew.bat installDist :microproject_core:test --tests '*GanttDrawingsTest' :microproject_ui:test --tests '*GanttDrawingLayerTest' --tests '*PageablePdfWriterTest.ganttExportDoesNotStackJapaneseGlyphsWithOrWithoutHostCoverage' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Real Japanese Windows desktop, 100 percent
+        shell: pwsh
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.fileOpenPaintsTheSavedDrawingAtItsAnchoredScreenPosition' -Locale ja -Scale '1.0'
+      - name: Require exact named unskipped physical case and all three unit suites
+        shell: pwsh
+        run: |
+          $gui = [xml](Get-Content -Raw 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.xml')
+          $case = @($gui.testsuite.testcase)
+          if ([int]$gui.testsuite.tests -ne 1 -or $case.Count -ne 1 -or $case[0].name -notlike 'fileOpenPaintsTheSavedDrawingAtItsAnchoredScreenPosition*' -or ([int]$gui.testsuite.skipped + [int]$gui.testsuite.errors + [int]$gui.testsuite.failures) -ne 0) { throw 'Missing/failed/skipped physical test' }
+          $units = @(Get-ChildItem 'modules/*/build/test-results/test/TEST-*.xml')
+          if ($units.Count -ne 3) { throw "Unexpected unit suite count $($units.Count)" }
+          $count = 0
+          foreach ($file in $units) {
+            $suite = ([xml](Get-Content -Raw $file)).testsuite
+            if ([int]$suite.tests -lt 1 -or ([int]$suite.skipped + [int]$suite.failures + [int]$suite.errors) -ne 0) { throw "Invalid unit receipt $file" }
+            $count += [int]$suite.tests
+          }
+          if ($count -ne 9) { throw "Expected 9 unit test methods; got $count" }
+          Write-Host "Source c1d720d18c401cd68e4ef5f689b22c031d78c35c: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
+      - name: Store QA evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-1416-drawing-windows-ja
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            modules/*/build/test-results/test/TEST-*.xml
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
