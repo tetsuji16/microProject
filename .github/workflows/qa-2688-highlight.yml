@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 02f214010f615963d6abf7da0d8492ae2f18e2aa
+          ref: 50e764e234eab6aab386c23bf5bccbc4cfec4216
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -25,7 +25,7 @@ jobs:
       - name: Build and run task projection, command and parameter isolation tests
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne '02f214010f615963d6abf7da0d8492ae2f18e2aa') { throw 'Unexpected source SHA' }
+          if ((git rev-parse HEAD).Trim() -cne '50e764e234eab6aab386c23bf5bccbc4cfec4216') { throw 'Unexpected source SHA' }
           .\gradlew.bat installDist :microproject_core:test --tests '*TransformConfigurationCompatibilityTest' :microproject_ui:test --tests '*RibbonCommandCatalogTest' --tests '*MspRibbonOrderDiffTest' --tests '*MspRibbonSpecDiffTest' --tests '*MspRibbonControlKindDiffTest' --tests '*ViewNodeModelCacheHierarchyDependencyTest' '-PtestTimeZone=Asia/Tokyo' --console=plain
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Real Japanese Windows desktop, 100 percent
@@ -47,7 +47,7 @@ jobs:
             $count += [int]$suite.tests
           }
           if ($count -ne 41) { throw "Expected 41 unit assertions/test methods; got $count" }
-          Write-Host "Source 02f214010f615963d6abf7da0d8492ae2f18e2aa: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
+          Write-Host "Source 50e764e234eab6aab386c23bf5bccbc4cfec4216: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
       - name: Store QA evidence only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
