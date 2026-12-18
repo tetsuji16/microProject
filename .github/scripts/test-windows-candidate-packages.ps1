@@ -83,7 +83,7 @@ function Test-CandidateInstallLocation {
 function Invoke-PackagedLaunch {
   param([string] $Route, [string] $PackageRoot, [string] $UiHash, [string] $Workspace, [string] $Evidence,
         [string] $ProbeJar = '', [string] $ProbeDirectory = '', [scriptblock] $Journey = $null,
-        [string] $ScopeName = '')
+        [string] $ScopeName = '', [string] $VerifiedDistributionRecoveryTarget = '')
   $executable = (Get-Item -LiteralPath (Join-Path $PackageRoot 'microProject.exe')).FullName
   $exeHash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
   $uiJar = Join-Path $PackageRoot 'app\microproject_ui.jar'
@@ -105,10 +105,18 @@ function Invoke-PackagedLaunch {
   $start.Environment['APPDATA'] = $roaming
   $start.Environment['TEMP'] = $temp
   $start.Environment['TMP'] = $temp
+  if ($VerifiedDistributionRecoveryTarget -and (-not $ProbeJar -or $Route -cne 'msi-installed-canonical2719-third' -or
+      -not [IO.Path]::IsPathFullyQualified($VerifiedDistributionRecoveryTarget) -or $VerifiedDistributionRecoveryTarget.Contains('"') -or
+      -not (Test-Path -LiteralPath $VerifiedDistributionRecoveryTarget -PathType Leaf))) {
+    throw 'Distribution recovery authorization does not name the existing canonical target for phase three.'
+  }
   if ($ProbeJar) {
     # Inject only the test-side observer into the installed process; the MSI,
     # executable, packaged runtime and application JARs stay byte-for-byte intact.
     $start.Environment['JAVA_TOOL_OPTIONS'] = '"-Xbootclasspath/a:{0}" -Djavax.accessibility.assistive_technologies=LegacyMpoProbe "-Dmicroproject.legacyProbe.directory={1}"' -f $ProbeJar, $ProbeDirectory
+    if ($VerifiedDistributionRecoveryTarget) {
+      $start.Environment['JAVA_TOOL_OPTIONS'] += ' "-Dmicroproject.legacyProbe.distributionAutoRecoveryTarget={0}"' -f $VerifiedDistributionRecoveryTarget
+    }
   }
 
   $launcher = [System.Diagnostics.Process]::Start($start)
@@ -361,7 +369,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
           param($candidate, $handle)
           $null = & $journeyScript -ProcessId $candidate.Id -WindowHandle $handle.ToInt64() @journeyArguments
         }.GetNewClosure()
-        $proofs[$phase] = @(Invoke-PackagedLaunch $route $installed $uiHash $workspace $evidence $probeJar $phaseProbe $journey "msi-installed-$case")[-1]
+        $launchAuthorization = @{}
+        if ($phase -ceq 'third' -and $journeyArguments.ContainsKey('VerifiedDistributionCanonicalAutoRecovery')) {
+          $launchAuthorization.VerifiedDistributionRecoveryTarget = $savedPath
+        }
+        $proofs[$phase] = @(Invoke-PackagedLaunch $route $installed $uiHash $workspace $evidence $probeJar $phaseProbe $journey "msi-installed-$case" @launchAuthorization)[-1]
         if ($previous -and ($proofs[$previous].actualExecutable -ine $proofs[$phase].actualExecutable -or
             ($proofs[$previous].windowPid -eq $proofs[$phase].windowPid -and $proofs[$previous].windowStartUtc -eq $proofs[$phase].windowStartUtc))) {
           throw 'Restart did not launch a distinct process of the same installed executable.'
