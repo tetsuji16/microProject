@@ -40,6 +40,7 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | タスク追加→物理名前入力→MPO reload、削除→Undo/Redo | TaskInformationRibbonGuiAcceptanceTest の既存 Insert/Delete 旅程 |
 | Spreadsheet view cleanup→選択モデル listener / editor tracker detach | SpreadSheetCornerLifecycleTest: cleanup後の選択変更でCorner listenerがcallbackされない。SpreadSheetEditorTableTrackingTest: cleanup済みの編集テーブルが共有trackerから解除され、別テーブルの編集開始で選択が変更されない |
 | Gantt UI replacement→GraphInteractor detach | GraphInteractorLifecycleTest: `updateUI()` 反復後も現行 interactor のみが mouse/motion listener として残り、cleanup後は0件 |
+| #1416 保存済みガント図形の表示（編集は別途） | GanttDrawingLayerTest は実MPOの矩形・端点付き直線・テキストと異なる行高・プライバシーモード・印刷コピーを検証。GanttAnnotationWorkspaceGuiAcceptanceTest は物理 File→Save As→閉じる→Open 後の画面上の画素と原本不変、PageablePdfWriterTest は実PDFの図形テキストを照合する。 |
 | #414 Gantt wheel ownership | TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiersHaveOneScrollOwnerAndOneStep: 物理plain/Shift/Ctrl+wheelが縦/横/zoomの意図した状態だけを各1段変更し、表との縦同期を維持 |
 | #414 Gantt drag auto-scroll | GanttBarDateDragGuiAcceptanceTest.robotDragToChartEdgeAutoScrollsAndPersistsMovedTaskDate: 物理バー移動で表示端までドラッグし横スクロール、描画中のタスクバーと日付/model、Undo/Redo、MPO reloadを確認 |
 | [#403](https://github.com/tetsuji16/microProject/issues/403) P5 Gantt 予定編集の stale/no-op 契約 | TaskCommandGatewayTest.everyGanttScheduleOperationRejectsStaleAndNoOpGesturesBeforeMutation: MOVE / RESIZE_START / RESIZE_END / PROGRESS / SPLIT の各操作で、stale な projection・予定値・制約・作業区間と、描画済み値に一致する no-op を mutation 前に拒否し、revision・dirty・Undo・保留 event を変更しないことを確認 |

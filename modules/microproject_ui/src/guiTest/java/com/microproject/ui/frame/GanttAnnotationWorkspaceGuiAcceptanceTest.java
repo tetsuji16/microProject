@@ -71,6 +71,47 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		MenuActionConstants.ACTION_LABEL_TASK_NAME);
 
 	@Test
+	void fileOpenPaintsTheSavedDrawingAtItsAnchoredScreenPosition(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		Project original = project("Gantt drawing round trip");
+		NormalTask task = addTasks(original);
+		final int fill = 0xff15c863;
+		original.getGanttDrawings().add(original, com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE,
+			task.getUniqueId(), com.microproject.model.gantt.GanttDrawing.AnchorSide.START,
+			10, 5, 24, 15, 0xff000000, fill, "");
+		Path saved = temp.resolve("drawing.mpo");
+		try (GuiProjectWindow app = GuiProjectWindow.open(original)) {
+			UiServices.setFileChooserProvider((save, selected, owner) -> saved.toString());
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-saveAs");
+			clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(saved) && onEdt(() ->
+				saved.toString().equals(original.getFileName()) && !app.manager().getJobQueue().hasExecutingJobs()),
+				"native Save As did not finish");
+			byte[] bytes = Files.readAllBytes(saved);
+			close(app, original);
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-open");
+			clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> {
+				var frame = app.manager().findFrameForProjectFile(saved.toString());
+				return frame != null && frame == app.manager().getCurrentFrame()
+					&& frame.getProject() != original && !app.manager().getJobQueue().hasExecutingJobs();
+			}), "fresh document did not open");
+			var chart = onEdt(() -> app.manager().getCurrentFrame().getGanttView().getGantt());
+			Point expected = onEdt(() -> {
+				int x = (int)Math.round(chart.getCoord().toX(task.getStart())) + 16;
+				chart.scrollRectToVisible(new Rectangle(x - 3, 7, 8, 8));
+				Point origin = chart.getLocationOnScreen();
+				return new Point(origin.x + x, origin.y + 10);
+			});
+			GuiAcceptanceSupport.await(() -> app.robot().getPixelColor(expected.x, expected.y).getRGB() == fill,
+				"reopened saved drawing was not painted at the expected physical screen pixel");
+			assertArrayEquals(bytes, Files.readAllBytes(saved), "open and paint must not write the original MPO");
+		}
+	}
+
+	@Test
 	void popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
 		var settings = new GlobalPreferences();
