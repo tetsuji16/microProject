@@ -167,6 +167,54 @@ class RecurringTaskGeneratorTest {
 				new LinkedHashSet<Integer>()));
 	}
 
+	/** Documented recurrence intervals: https://support.microsoft.com/en-us/project/create-recurring-tasks */
+	@Test
+	void alternatingWeeksKeepEverySelectedWeekdayAndTheInclusiveEndDate() {
+		var days = java.util.Set.of(Calendar.MONDAY, Calendar.WEDNESDAY);
+		for (var range : RecurringTaskSpec.RangeType.values()) {
+			var spec = new RecurringTaskSpec("review", morning("2030-06-03"), 3_600_000L,
+				RecurringTaskSpec.PatternType.WEEKLY, 2, range, morning("2030-06-17"), 4, days);
+			var result = RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar(), Calendar.MONDAY);
+			var expected = range == RecurringTaskSpec.RangeType.END_BY_DATE
+				? List.of("03", "05", "17") : List.of("03", "05", "17", "19");
+			assertEquals(expected.stream().map(day -> morning("2030-06-" + day)).toList(),
+				result.stream().map(RecurringTaskGenerator.Occurrence::getStart).toList());
+			assertEquals(expected.stream().map(day -> instant("2030-06-" + day + "T09:00:00Z")).toList(),
+				result.stream().map(RecurringTaskGenerator.Occurrence::getFinish).toList());
+		}
+	}
+
+	@Test
+	void everyThirdDayUsesTheEnteredCalendarDateNotTheWeekendAdjustmentAsItsAnchor() {
+		var spec = new RecurringTaskSpec("daily", morning("2030-06-01"), 0, RecurringTaskSpec.PatternType.DAILY,
+			3, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0, 4, null);
+		assertEquals(List.of("03", "04", "07", "10").stream().map(day -> morning("2030-06-" + day)).toList(),
+			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar()).stream()
+				.map(RecurringTaskGenerator.Occurrence::getStart).toList());
+	}
+
+	@Test
+	void everyOtherMonthSkipsImpossibleDatesWithoutChangingPhase() {
+		var spec = new RecurringTaskSpec("monthly", morning("2030-01-31"), 0, RecurringTaskSpec.PatternType.MONTHLY,
+			2, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0, 5, null);
+		assertEquals(List.of("2030-01-31", "2030-04-01", "2030-05-31", "2030-07-31", "2031-01-31")
+			.stream().map(RecurringTaskGeneratorTest::morning).toList(),
+			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar()).stream()
+				.map(RecurringTaskGenerator.Occurrence::getStart).toList());
+	}
+
+	@Test
+	void startMidweekDoesNotTurnAWeekIntoSevenDaysFromTheFirstOccurrence() {
+		// Friday June 7 is inside the active Monday-based week; the following Monday is not.
+		var spec = new RecurringTaskSpec("weekly", morning("2030-06-06"), 0, RecurringTaskSpec.PatternType.WEEKLY,
+			2, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0, 3,
+			java.util.Set.of(Calendar.MONDAY, Calendar.FRIDAY));
+		assertEquals(List.of("2030-06-07", "2030-06-17", "2030-06-21").stream()
+			.map(RecurringTaskGeneratorTest::morning).toList(),
+			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar(), Calendar.MONDAY).stream()
+				.map(RecurringTaskGenerator.Occurrence::getStart).toList());
+	}
+
 	private static long morning(String date) {
 		return instant(date + "T08:00:00Z");
 	}

@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.options.CalendarOption;
 import com.microproject.util.DateTime;
 
 public final class RecurringTaskGenerator {
@@ -57,7 +58,13 @@ public final class RecurringTaskGenerator {
 	}
 
 	public static List<Occurrence> generateOccurrences(RecurringTaskSpec spec, WorkCalendar calendar) {
+		return generateOccurrences(spec, calendar, CalendarOption.getInstance().getWeekStartsOn());
+	}
+
+	public static List<Occurrence> generateOccurrences(RecurringTaskSpec spec, WorkCalendar calendar, int weekStartsOn) {
 		validateInputs(spec, calendar);
+		if (weekStartsOn < Calendar.SUNDAY || weekStartsOn > Calendar.SATURDAY)
+			throw new IllegalArgumentException("invalid first day of week");
 		long normalizedStart = calendar.adjustInsideCalendar(spec.getStart(), false);
 		int expectedOccurrences = spec.getRangeType() == RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES
 			? Math.min(spec.getOccurrenceCount(), MAX_GENERATION_ATTEMPTS)
@@ -65,17 +72,22 @@ public final class RecurringTaskGenerator {
 		ArrayList<Occurrence> occurrences = new ArrayList<>(expectedOccurrences);
 		HashSet<Long> seenStarts = new HashSet<>(expectedOccurrences * 4 / 3 + 1);
 		GregorianCalendar cursor = DateTime.calendarInstance();
-		cursor.setTimeInMillis(normalizedStart);
+		// Preserve single-period scheduling. For a spaced series, a weekend or holiday
+		// adjusts that occurrence, not the phase of all following calendar periods.
+		cursor.setTimeInMillis(spec.getInterval() == 1 ? normalizedStart : spec.getStart());
 		int targetDayOfMonth = cursor.get(Calendar.DAY_OF_MONTH);
 		long endBoundary = resolveEndBoundary(spec);
 		int generationAttempts = 0;
 
 		while (!reachedRangeLimit(spec, occurrences.size(), cursor.getTimeInMillis(), endBoundary)) {
-			if (++generationAttempts > MAX_GENERATION_ATTEMPTS)
-				throw new IllegalStateException("Recurring task generation exceeded safety limit");
-			Long candidate = nextCandidate(spec, cursor, normalizedStart, targetDayOfMonth);
+			long previous = cursor.getTimeInMillis();
+			Long candidate = nextCandidate(spec, cursor, targetDayOfMonth, weekStartsOn);
+			if (cursor.getTimeInMillis() <= previous)
+				throw new IllegalArgumentException("recurrence exceeds the supported date range");
 			if (candidate == null)
 				continue;
+			if (++generationAttempts > MAX_GENERATION_ATTEMPTS)
+				throw new IllegalStateException("Recurring task generation exceeded safety limit");
 			long adjustedStart = calendar.adjustInsideCalendar(candidate.longValue(), false);
 			if (adjustedStart < normalizedStart)
 				continue;
@@ -117,54 +129,30 @@ public final class RecurringTaskGenerator {
 	private static Long nextCandidate(
 		RecurringTaskSpec spec,
 		GregorianCalendar cursor,
-		long normalizedStart,
-		int targetDayOfMonth) {
+		int targetDayOfMonth,
+		int weekStartsOn) {
+		long candidate = cursor.getTimeInMillis();
 		switch (spec.getPatternType()) {
 		case DAILY:
-			return nextDailyCandidate(cursor);
+			cursor.add(Calendar.DAY_OF_MONTH, spec.getInterval());
+			return candidate;
 		case WEEKLY:
-			return nextWeeklyCandidate(spec, cursor, normalizedStart);
+			// Scan at most the seven weekdays of each active week; jump the inactive weeks.
+			int day = cursor.get(Calendar.DAY_OF_WEEK);
+			cursor.add(Calendar.DAY_OF_MONTH, 1);
+			if (cursor.get(Calendar.DAY_OF_WEEK) == weekStartsOn)
+				cursor.add(Calendar.WEEK_OF_YEAR, spec.getInterval() - 1);
+			return spec.getWeeklyDays().contains(day) ? candidate : null;
 		case MONTHLY:
-			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth);
+			GregorianCalendar month = createMonthlyCandidate(cursor);
+			cursor.set(Calendar.DAY_OF_MONTH, 1);
+			cursor.add(Calendar.MONTH, spec.getInterval());
+			if (targetDayOfMonth > month.getActualMaximum(Calendar.DAY_OF_MONTH))
+				return null;
+			month.set(Calendar.DAY_OF_MONTH, targetDayOfMonth);
+			return month.getTimeInMillis();
 		default:
 			throw new IllegalArgumentException("Unsupported pattern type " + spec.getPatternType());
-		}
-	}
-
-	private static Long nextDailyCandidate(GregorianCalendar cursor) {
-		long daily = cursor.getTimeInMillis();
-		cursor.add(Calendar.DAY_OF_MONTH, 1);
-		return Long.valueOf(daily);
-	}
-
-	private static Long nextWeeklyCandidate(
-		RecurringTaskSpec spec,
-		GregorianCalendar cursor,
-		long normalizedStart) {
-		while (true) {
-			long weekly = cursor.getTimeInMillis();
-			int dayOfWeek = cursor.get(Calendar.DAY_OF_WEEK);
-			cursor.add(Calendar.DAY_OF_MONTH, 1);
-			if (weekly >= normalizedStart && spec.getWeeklyDays().contains(Integer.valueOf(dayOfWeek)))
-				return Long.valueOf(weekly);
-		}
-	}
-
-	private static Long nextMonthlyCandidate(
-		GregorianCalendar cursor,
-		long normalizedStart,
-		int targetDayOfMonth) {
-		while (true) {
-			GregorianCalendar candidate = createMonthlyCandidate(cursor);
-			int maxDay = candidate.getActualMaximum(Calendar.DAY_OF_MONTH);
-			cursor.add(Calendar.MONTH, 1);
-			cursor.set(Calendar.DAY_OF_MONTH, 1);
-			if (targetDayOfMonth > maxDay)
-				continue;
-			candidate.set(Calendar.DAY_OF_MONTH, targetDayOfMonth);
-			long monthly = candidate.getTimeInMillis();
-			if (monthly >= normalizedStart)
-				return Long.valueOf(monthly);
 		}
 	}
 

@@ -39,6 +39,7 @@ public final class RecurringTaskSpec {
 		END_AFTER_OCCURRENCES
 	}
 
+	private final int interval;
 	private final String name;
 	private final long start;
 	private final long duration;
@@ -57,6 +58,14 @@ public final class RecurringTaskSpec {
 		long endDate,
 		int occurrenceCount,
 		Set<Integer> weeklyDays) {
+		this(name, start, duration, patternType, 1, rangeType, endDate, occurrenceCount, weeklyDays);
+	}
+
+	public RecurringTaskSpec(String name, long start, long duration, PatternType patternType, int interval,
+			RangeType rangeType, long endDate, int occurrenceCount, Set<Integer> weeklyDays) {
+		if (interval <= 0)
+			throw new IllegalArgumentException("interval must be positive");
+		this.interval = interval;
 		validate(patternType, rangeType, start, endDate, occurrenceCount, weeklyDays);
 		this.name = name;
 		this.start = start;
@@ -86,7 +95,8 @@ public final class RecurringTaskSpec {
 			throw new IllegalArgumentException("occurrenceCount must be positive");
 		if (rangeType == RangeType.END_BY_DATE && endDate < start)
 			throw new IllegalArgumentException("endDate must not be before start");
-		if (patternType == PatternType.WEEKLY && (weeklyDays == null || weeklyDays.isEmpty()))
+		if (patternType == PatternType.WEEKLY && (weeklyDays == null || weeklyDays.isEmpty()
+				|| weeklyDays.stream().anyMatch(day -> day == null || day < java.util.Calendar.SUNDAY || day > java.util.Calendar.SATURDAY)))
 			throw new IllegalArgumentException("weeklyDays must not be empty");
 	}
 
@@ -100,6 +110,10 @@ public final class RecurringTaskSpec {
 
 	public long getDuration() {
 		return duration;
+	}
+
+	public int getInterval() {
+		return interval;
 	}
 
 	public PatternType getPatternType() {

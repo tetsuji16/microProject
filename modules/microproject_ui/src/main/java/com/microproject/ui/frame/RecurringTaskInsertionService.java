@@ -36,6 +36,7 @@ import com.microproject.model.task.Project;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.model.task.RecurringTaskGenerator;
 import com.microproject.model.task.RecurringTaskSpec;
+import com.microproject.options.CalendarOption;
 
 final class RecurringTaskInsertionService {
 	void insertRecurringTasks(DocumentFrame frame, RecurringTaskSpec spec) {
@@ -50,12 +51,13 @@ final class RecurringTaskInsertionService {
 
 	Node insertRecurringTasks(Project project, NodeModel nodeModel, Node anchor, EditSupport editSupport, RecurringTaskSpec spec) {
 		SelectionAnchor selectionAnchor = SelectionAnchor.from(anchor);
+		CalendarOption options = project.getCalendarOption();
+		List<RecurringTaskGenerator.Occurrence> occurrences = RecurringTaskGenerator.generateOccurrences(spec,
+			project.getEffectiveWorkCalendar(), (options == null ? CalendarOption.getDefaultInstance() : options).getWeekStartsOn());
 		if (editSupport != null)
 			editSupport.beginUpdate();
 		try {
 			Node summaryNode = createSummaryNode(project, spec);
-			List<RecurringTaskGenerator.Occurrence> occurrences =
-				RecurringTaskGenerator.generateOccurrences(spec, project.getEffectiveWorkCalendar());
 			for (RecurringTaskGenerator.Occurrence occurrence : occurrences)
 				summaryNode.add(createOccurrenceNode(project, spec, occurrence));
 			// #2446: insert the summary and its occurrences as one tree through the model's paste path, which

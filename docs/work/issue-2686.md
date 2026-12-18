@@ -1,0 +1,7 @@
+# #2686: intervals for recurring tasks
+
+The interval describes calendar periods, not working periods. For N > 1 the entered start anchors the recurrence; a calendar adjustment affects only the occurrence that lands outside working time. In weekly patterns the project’s first weekday defines its week boundaries. In monthly patterns a month without the requested day is skipped without shifting the phase. A missing or non-positive integer cannot create a task. Existing callers default to interval 1. Creation, Undo/Redo and MPO persistence use the existing summary-and-children path; there is no new file format.
+
+The day/week/month interval and selectable weekdays are document-derived from [Create recurring tasks](https://support.microsoft.com/en-us/project/create-recurring-tasks); this is not a direct comparison with an installed copy of Microsoft Project.
+
+Verification: RecurringTaskGeneratorTest covers the fixed June 2030 Monday/Wednesday biweekly series, count versus inclusive end, start midweek, a weekend start and missing month days. RecurringTaskDialogTest checks malformed input and RecurringTaskDialogGuiAcceptanceTest physically enters the interval and creates the spec or cancels. RecurringTaskInsertionServiceTest checks the spaced child dates after insertion, recalculation, Undo/Redo and MPO save/reopen. Formal Windows GUI/build and eventual integration with #2687 are separate gates.

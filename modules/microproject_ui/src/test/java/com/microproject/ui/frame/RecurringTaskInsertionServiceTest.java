@@ -136,12 +136,14 @@ class RecurringTaskInsertionServiceTest {
 	/** #2446: occurrences are registered with the document and keep their dates through recalculation, Undo/Redo and MPO reload. */
 	@Test
 	void weeklyOccurrencesStayRegisteredAndKeepTheirDatesThroughRecalculationUndoAndMpoReload() throws Exception {
-		for (long hours : new long[] { 0L, 2L, 8L }) {
+		for (int[] variant : new int[][] { {0, 1}, {2, 1}, {8, 1}, {1, 2} }) {
+			long hours = variant[0];
+			int interval = variant[1];
 			Project project = createProject();
 			project.setStartDate(start(2026, Calendar.JUNE, 3));
 			NodeModel nodeModel = project.getTaskModel();
 			RecurringTaskSpec spec = new RecurringTaskSpec("Weekly review " + hours, start(2026, Calendar.JUNE, 15),
-				hours * 3_600_000L, RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
+				hours * 3_600_000L, RecurringTaskSpec.PatternType.WEEKLY, interval, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
 				0L, 3, Set.of(Integer.valueOf(Calendar.MONDAY)));
 			int before = project.getTaskList().size();
 
@@ -154,7 +156,9 @@ class RecurringTaskInsertionServiceTest {
 			assertEquals(3, occurrences.size());
 			assertEquals(before + 4, project.getTaskList().size(), "summary and occurrences are document tasks");
 			assertTrue(project.getTaskList().contains(summary));
-			long[] expected = { start(2026, Calendar.JUNE, 15), start(2026, Calendar.JUNE, 22), start(2026, Calendar.JUNE, 29) };
+			long[] expected = interval == 1
+				? new long[] { start(2026, Calendar.JUNE, 15), start(2026, Calendar.JUNE, 22), start(2026, Calendar.JUNE, 29) }
+				: new long[] { start(2026, Calendar.JUNE, 15), start(2026, Calendar.JUNE, 29), start(2026, Calendar.JULY, 13) };
 			for (int i = 0; i < 3; i++) {
 				assertTrue(project.getTaskList().contains(occurrences.get(i)));
 				assertSame(summary, occurrences.get(i).getWbsParentTask());

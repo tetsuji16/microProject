@@ -111,6 +111,18 @@ class RecurringTaskDialogTest {
 		assertEquals("RecurringTaskDialog.ErrorWeekdays", result.getErrorKey());
 	}
 
+	@Test
+	void rejectsInvalidIntervalWithoutReturningAnyCreationSpec() {
+		for (String invalid : new String[] { "", "  ", "0", "-1", "1.5", "two", "2147483648" }) {
+			var input = new RecurringTaskDialog.SpecInput("Review", date(2030, Calendar.JUNE, 3), "1h",
+				RecurringTaskSpec.PatternType.WEEKLY, invalid, java.util.Set.of(Calendar.MONDAY),
+				false, null, 4);
+			var result = RecurringTaskDialog.validateAndBuildSpec(input);
+			assertEquals("RecurringTaskDialog.ErrorInterval", result.getErrorKey(), invalid);
+			assertEquals(null, result.getSpec());
+		}
+	}
+
 	private Date date(int year, int month, int dayOfMonth) {
 		long value = CalendarOption.getInstance().makeValidStart(
 			DateTime.calendarInstance(year, month, dayOfMonth).getTimeInMillis(),

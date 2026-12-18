@@ -67,6 +67,8 @@ import com.microproject.util.DateTime;
 public final class RecurringTaskDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
 
+	private final JTextField intervalField = new JTextField("1", 4);
+	private final JLabel intervalUnit = new JLabel();
 	private final JTextField nameField = new JTextField();
 	private final ExtDateField startDateField = ComponentFactory.createDateField();
 	private final JTextField durationField = new JTextField();
@@ -90,6 +92,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 
 	private RecurringTaskDialog(Frame owner, Project project) {
 		super(owner, Messages.getString("RecurringTaskDialog.Title"), true);
+		nameField.setName("recurringName");
 		durationDefaults = project == null ? DurationDefaults.PRODUCT_DEFAULTS : project.getDurationDefaults();
 		long defaultDuration = Duration.setAsEstimated(Duration.getInstance(1.0D, TimeUnit.DAYS, durationDefaults), true);
 		durationField.setText(DurationFormat.getProjectInstance().format(new Duration(defaultDuration), durationDefaults));
@@ -126,7 +129,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	public JComponent createContentPanel() {
 		FormLayout layout = new FormLayout(
 			"max(70dlu;pref), 3dlu, 180dlu:grow",
-			FlatUiSupport.preferredFormRows(7));
+			FlatUiSupport.preferredFormRows(8));
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		builder.append(Messages.getString("RecurringTaskDialog.Name"), nameField);
@@ -134,6 +137,13 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		builder.append(Messages.getString("RecurringTaskDialog.Start"), startDateField);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Duration"), durationField);
+		builder.nextLine(2);
+		JPanel intervalPanel = new JPanel(new java.awt.BorderLayout(6, 0));
+		intervalField.setName("recurringInterval");
+		intervalField.getAccessibleContext().setAccessibleName(Messages.getString("RecurringTaskDialog.Interval"));
+		intervalPanel.add(intervalField, java.awt.BorderLayout.CENTER);
+		intervalPanel.add(intervalUnit, java.awt.BorderLayout.LINE_END);
+		builder.append(Messages.getString("RecurringTaskDialog.Interval"), intervalPanel);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Pattern"), patternBox);
 		builder.nextLine(2);
@@ -145,7 +155,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		JScrollPane scrollPane = new JScrollPane(builder.getPanel(),
 				JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 		scrollPane.setBorder(null);
-		scrollPane.setPreferredSize(new Dimension(520, 280));
+		scrollPane.setPreferredSize(new Dimension(520, 310));
 		scrollPane.setMinimumSize(new Dimension(420, 180));
 		return scrollPane;
 	}
@@ -233,6 +243,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		PatternOption option = (PatternOption) patternBox.getSelectedItem();
 		boolean weekly = option != null && option.type == RecurringTaskSpec.PatternType.WEEKLY;
 		boolean monthly = option != null && option.type == RecurringTaskSpec.PatternType.MONTHLY;
+		intervalUnit.setText(Messages.getString(weekly ? "RecurringTaskDialog.Weeks" :
+			monthly ? "RecurringTaskDialog.Months" : "RecurringTaskDialog.Days"));
 		for (JCheckBox box : weekdayBoxes)
 			box.setEnabled(weekly);
 		endDateField.setEnabled(endByDateButton.isSelected());
@@ -247,6 +259,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			startDateField.getDateValue(),
 			durationField.getText(),
 			option == null ? null : option.type,
+			intervalField.getText(),
 			readWeeklyDays(),
 			endByDateButton.isSelected(),
 			endDateField.getDateValue(),
@@ -272,6 +285,15 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		if (input.patternType == RecurringTaskSpec.PatternType.WEEKLY && input.weeklyDays.isEmpty())
 			return ValidationResult.error("RecurringTaskDialog.ErrorWeekdays");
 
+		int interval;
+		try {
+			interval = Integer.parseInt(input.intervalText.strip());
+		} catch (NumberFormatException ex) {
+			return ValidationResult.error("RecurringTaskDialog.ErrorInterval");
+		}
+		if (interval <= 0)
+			return ValidationResult.error("RecurringTaskDialog.ErrorInterval");
+
 		long start = CalendarOption.getInstance().makeValidStart(DateTime.gmt(input.startDate), true);
 		RangeSelection range = resolveRangeSelection(input, start);
 		if (!range.isValid())
@@ -283,6 +305,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 				start,
 				duration.getEncodedMillis(),
 				input.patternType,
+				interval,
 				range.getRangeType(),
 				range.getEndDate(),
 				range.getOccurrences(),
@@ -343,6 +366,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		private final String name;
 		private final Date startDate;
 		private final String durationText;
+		private final String intervalText;
 		private final RecurringTaskSpec.PatternType patternType;
 		private final Set<Integer> weeklyDays;
 		private final boolean endByDate;
@@ -358,6 +382,12 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			boolean endByDate,
 			Date endDate,
 			int occurrences) {
+			this(name, startDate, durationText, patternType, "1", weeklyDays, endByDate, endDate, occurrences);
+		}
+
+		SpecInput(String name, Date startDate, String durationText, RecurringTaskSpec.PatternType patternType,
+				String intervalText, Set<Integer> weeklyDays, boolean endByDate, Date endDate, int occurrences) {
+			this.intervalText = intervalText == null ? "" : intervalText;
 			this.name = name == null ? "" : name;
 			this.startDate = startDate;
 			this.durationText = durationText;

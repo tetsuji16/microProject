@@ -104,6 +104,60 @@ class RecurringTaskDialogGuiAcceptanceTest {
 		assertTrue(dialog.getDialogResult() != javax.swing.JOptionPane.OK_OPTION, "the dialog must not report OK");
 	}
 
+	@Test
+	void entersIntervalUsingTheDialogAndCreatesTheSpacedSpec() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		SwingUtilities.invokeAndWait(() -> {
+			dialog = RecurringTaskDialog.getInstance(null);
+			dialog.setAlwaysOnTop(true);
+			SwingUtilities.invokeLater(dialog::doModal);
+		});
+		GuiAcceptanceSupport.await(() -> dialog != null && dialog.isShowing(), "dialog not visible");
+		javax.swing.JTextField interval = onEdt(() ->
+			(javax.swing.JTextField) findNamed(dialog, "recurringInterval"));
+		var name = onEdt(() -> (javax.swing.JTextField) findNamed(dialog, "recurringName"));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		click(robot, name);
+		robot.keyPress(java.awt.event.KeyEvent.VK_R);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_R);
+		click(robot, interval);
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.keyPress(java.awt.event.KeyEvent.VK_3);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_3);
+		click(robot, onEdt(() -> findButton(dialog, Messages.getString("RecurringTaskDialog.Create"))));
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Create did not accept the form");
+		org.junit.jupiter.api.Assertions.assertEquals(3, dialog.getSpec().getInterval());
+	}
+
+	private static <T> T onEdt(java.util.concurrent.Callable<T> action) throws Exception {
+		var task = new java.util.concurrent.FutureTask<>(action);
+		SwingUtilities.invokeAndWait(task);
+		return task.get();
+	}
+
+	private static java.awt.Component findNamed(java.awt.Container root, String name) {
+		for (var child : root.getComponents()) {
+			if (name.equals(child.getName())) return child;
+			if (child instanceof java.awt.Container container) {
+				var result = findNamed(container, name);
+				if (result != null) return result;
+			}
+		}
+		return null;
+	}
+
+	private static void click(Robot robot, java.awt.Component component) throws Exception {
+		Rectangle bounds = onEdt(() -> new Rectangle(component.getLocationOnScreen(), component.getSize()));
+		robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+	}
+
 	private static JScrollPane findScrollPane(java.awt.Container root) {
 		for (java.awt.Component child : root.getComponents()) {
 			if (child instanceof JScrollPane pane)
