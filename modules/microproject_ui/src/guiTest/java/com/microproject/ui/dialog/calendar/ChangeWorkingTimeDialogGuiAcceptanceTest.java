@@ -161,8 +161,20 @@ class ChangeWorkingTimeDialogGuiAcceptanceTest {
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
+		var importActionObserved = new java.util.concurrent.atomic.AtomicBoolean();
+		SwingUtilities.invokeAndWait(() -> dialog.importNonWorkingDays.addActionListener(
+			event -> importActionObserved.set(true)));
 		click(robot, dialog.importNonWorkingDays);
-		GuiAcceptanceSupport.await(() -> visibleFileChooser() != null, "calendar import did not open the shared chooser");
+		try {
+			GuiAcceptanceSupport.await(() -> visibleFileChooser() != null, "calendar import did not open the shared chooser");
+		} catch (AssertionError failure) {
+			throw new AssertionError("Calendar import action observed=" + importActionObserved.get()
+				+ ", showing=" + dialog.isShowing() + ", active=" + dialog.isActive()
+				+ ", button enabled=" + dialog.importNonWorkingDays.isEnabled()
+				+ ", visible windows=" + java.util.Arrays.stream(Window.getWindows())
+					.filter(Window::isShowing).map(window -> window.getClass().getName() + ":" + window.getName()).toList(),
+				failure);
+		}
 		Window chooser = visibleFileChooser();
 		if (chooser instanceof JDialog chooserDialog)
 			assertEquals(importLabel, chooserDialog.getTitle(), "import chooser title must use the localized label");
