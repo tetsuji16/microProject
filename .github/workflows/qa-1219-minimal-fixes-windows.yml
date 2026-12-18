@@ -1,0 +1,73 @@
+name: Minimal Windows fixes integration (no publication)
+on:
+  push:
+    branches: ['qa/1219-minimal-fixes-windows']
+    paths: ['.github/workflows/qa-1219-minimal-fixes-windows.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/qa/1219-minimal-fixes-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 48fb69d02ce4e149a5848a66280ae93088695dc4
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build JDK25 and require single-user and genuine peer outcomes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne '48fb69d02ce4e149a5848a66280ae93088695dc4') { throw 'Wrong source' }
+          New-Item -ItemType Directory -Force 'build/focused-receipts' | Out-Null
+          .\gradlew.bat installDist :microproject_exchange:test --tests '*MpoRecoverySnapshotBaselineTest' :microproject_ui:test --tests '*TaskTableDependencyCellEditorTest.dependencyCommitDoesNotReopenItsEditorDuringSynchronousRefresh' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $specs = @(
+            @{module='microproject_exchange'; class='com.microproject.exchange.MpoRecoverySnapshotBaselineTest'; cases=@('snapshotBetweenLagEditAndSaveDoesNotTurnTheSaveIntoAConflict','snapshotDoesNotAuthorizeOverwritingAPeerLagChange')},
+            @{module='microproject_ui'; class='com.microproject.ui.view.spreadsheet.TaskTableDependencyCellEditorTest'; cases=@('dependencyCommitDoesNotReopenItsEditorDuringSynchronousRefresh')}
+          )
+          foreach ($s in $specs) {
+            $path = "modules/$($s.module)/build/test-results/test/TEST-$($s.class).xml"
+            $suite = ([xml](Get-Content -Raw $path)).testsuite
+            if ([int]$suite.tests -ne $s.cases.Count -or ([int]$suite.failures + [int]$suite.skipped + [int]$suite.errors) -ne 0) { throw "Unexpected unit receipt $path" }
+            foreach ($prefix in $s.cases) { if (@($suite.testcase | Where-Object { $_.name -like "$prefix*" }).Count -ne 1) { throw "Missing $prefix" } }
+            Copy-Item $path 'build/focused-receipts'
+            Write-Host "Verified $($s.cases -join ', ')"
+          }
+      - name: Exercise fresh MPO recovery, edit lock, and backward finish on Japanese Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cases = @(
+            @{class='com.microproject.ui.frame.NewMpoAutoSaveReopenSaveGuiAcceptanceTest'; method='autoSaveBetweenLagEditAndCtrlSKeepsTheSaveNormal'; count=1},
+            @{class='com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest'; method='physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock'; count=1},
+            @{class='com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest'; method='backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo'; count=5}
+          )
+          foreach ($s in $cases) {
+            $filter = "$($s.class).$($s.method)"
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter $filter -Locale ja -Scale '1.0'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $path = "modules/microproject_ui/build/test-results/guiTest/TEST-$($s.class).xml"
+            $suite = ([xml](Get-Content -Raw $path)).testsuite
+            if ([int]$suite.tests -ne $s.count -or @($suite.testcase).Count -ne $s.count -or ([int]$suite.failures + [int]$suite.skipped + [int]$suite.errors) -ne 0) { throw "Unexpected GUI receipt for $filter" }
+            Copy-Item $path 'build/focused-receipts'
+            Write-Host "Verified physical $filter ($($s.count), no skips) on 48fb69d02ce4e149a5848a66280ae93088695dc4"
+          }
+      - name: Upload focused XML and GUI evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: minimal-windows-fixes-focused-evidence
+          if-no-files-found: warn
+          path: |
+            build/focused-receipts
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
