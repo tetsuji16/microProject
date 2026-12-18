@@ -1,0 +1,50 @@
+name: QA 2722 Windows predecessor commit
+on:
+  push:
+    branches: ['qa/2722-windows-reentrancy']
+    paths: ['.github/workflows/qa-2722-windows.yml']
+permissions:
+  contents: read
+jobs:
+  targeted-windows:
+    if: github.ref == 'refs/heads/qa/2722-windows-reentrancy' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ca18fb03e286601ab9991e5deed2878dfd4b2115
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Test predecessor and collaboration editor contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne 'ca18fb03e286601ab9991e5deed2878dfd4b2115') { throw 'Unexpected checkout.' }
+          .\gradlew.bat :microproject_ui:test --tests '*TaskTableDependencyCellEditorTest' "-Duser.timezone=Asia/Tokyo" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'Focused unit tests failed.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed.' }
+          $suite = 'com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest'
+          $method = 'robotSharedPredecessorCommitDoesNotWarnAndSurvivesHistoryAndMpo'
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter "$suite.$method" -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Targeted GUI gate failed.' }
+          $result = "modules/microproject_ui/build/test-results/guiTest/TEST-$suite.xml"
+          $cases = @(([xml](Get-Content -LiteralPath $result -Raw)).SelectNodes('//testcase'))
+          if ($cases.Count -ne 1 -or $cases[0].name -notmatch [regex]::Escape($method) -or $cases[0].SelectSingleNode('skipped|failure|error')) {
+            throw 'Missing passing physical test for #2722.'
+          }
+      - name: Upload exact targeted GUI results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2722-windows-reentrancy
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/test-results/test
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
