@@ -490,12 +490,14 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	public void scheduleChanged(ScheduleEvent evt) {
 		var eventType = evt.getType();
-		if (eventType == ScheduleEvent.SCHEDULE) {
-			//gantt.updateSize(); //done throught cache
-			refreshTaskPath();
-			return;
-		}
-		if (eventType == ScheduleEvent.ACTUAL) {
+		if (eventType == ScheduleEvent.SCHEDULE || eventType == ScheduleEvent.ACTUAL) {
+			if (eventType == ScheduleEvent.SCHEDULE)
+				refreshTaskPath();
+			// Schedule replay can restore the bar geometry without changing the projected rows.
+			// In that case the row cache does not request a paint, and the old bar remains
+			// on screen until a pointer event. Invalidate the view on the schedule event.
+			if (gantt != null)
+				gantt.repaint();
 			return;
 		}
 		if (eventType == ScheduleEvent.BASELINE) {
