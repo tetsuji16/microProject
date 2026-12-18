@@ -1,0 +1,61 @@
+name: QA 2688 task filter highlight
+on:
+  push:
+    branches: ['qa/2688-highlight-windows']
+    paths: ['.github/workflows/qa-2688-highlight.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/qa/2688-highlight-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 02f214010f615963d6abf7da0d8492ae2f18e2aa
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build and run task projection, command and parameter isolation tests
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '02f214010f615963d6abf7da0d8492ae2f18e2aa') { throw 'Unexpected source SHA' }
+          .\gradlew.bat installDist :microproject_core:test --tests '*TransformConfigurationCompatibilityTest' :microproject_ui:test --tests '*RibbonCommandCatalogTest' --tests '*MspRibbonOrderDiffTest' --tests '*MspRibbonSpecDiffTest' --tests '*MspRibbonControlKindDiffTest' --tests '*ViewNodeModelCacheHierarchyDependencyTest' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Real Japanese Windows desktop, 100 percent
+        shell: pwsh
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.frame.TaskFilterHighlightGuiAcceptanceTest' -Locale ja -Scale '1.0'
+      - name: Require exact named unskipped physical case and all six unit suites
+        shell: pwsh
+        run: |
+          $gui = [xml](Get-Content -Raw 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.TaskFilterHighlightGuiAcceptanceTest.xml')
+          $case = @($gui.testsuite.testcase)
+          if ([int]$gui.testsuite.tests -ne 1 -or $case.Count -ne 1 -or $case[0].name -notlike 'physicalHighlightLeavesProjectionIntactAndTracksCurrentTaskAcrossSortAndUndo*' -or ([int]$gui.testsuite.skipped + [int]$gui.testsuite.errors + [int]$gui.testsuite.failures) -ne 0) { throw 'Missing/failed/skipped physical test' }
+          $units = @(Get-ChildItem 'modules/*/build/test-results/test/TEST-*.xml')
+          if ($units.Count -ne 6) { throw "Unexpected unit suite count $($units.Count)" }
+          $count = 0
+          foreach ($file in $units) {
+            $suite = ([xml](Get-Content -Raw $file)).testsuite
+            if ([int]$suite.tests -lt 1 -or ([int]$suite.skipped + [int]$suite.failures + [int]$suite.errors) -ne 0) { throw "Invalid unit receipt $file" }
+            $count += [int]$suite.tests
+          }
+          if ($count -ne 41) { throw "Expected 41 unit assertions/test methods; got $count" }
+          Write-Host "Source 02f214010f615963d6abf7da0d8492ae2f18e2aa: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
+      - name: Store QA evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2688-exact-windows-ja
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            modules/*/build/test-results/test/TEST-*.xml
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
