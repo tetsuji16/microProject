@@ -31,7 +31,6 @@ import java.awt.GridLayout;
 import java.nio.file.Path;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 import javax.swing.BorderFactory;
@@ -136,13 +135,25 @@ public final class WelcomeDialog extends AbstractDialog {
 		createProject = new JButton(Messages.getString("Text.createProject"),IconManager.getIcon("menu24.new"));
 		openProject = new JButton(Messages.getString("Text.openProject"),IconManager.getIcon("menu24.open"));
 		manageResources = new JButton(Messages.getString("Text.manageResources"),IconManager.getIcon("view.resources"));
-		recentProjects = new JList<>(recentStore.entries().toArray(RecentProjectStore.Entry[]::new));
-		recentProjects.setCellRenderer(recentProjectRenderer());
-		recentProjects.addMouseListener(new MouseAdapter() {
-			@Override public void mouseClicked(MouseEvent event) {
-				if (event.getClickCount() == 2) openSelectedRecentProject();
+		recentProjects = new JList<>(recentStore.entries().toArray(RecentProjectStore.Entry[]::new)) {
+			private static final long serialVersionUID = 1L;
+			private boolean startedWithMultiple;
+
+			@Override protected void processMouseEvent(MouseEvent event) {
+				if (event.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(event)
+						&& event.getClickCount() <= 1)
+					startedWithMultiple = getSelectedIndices().length > 1;
+				super.processMouseEvent(event);
+				if (event.getID() != MouseEvent.MOUSE_CLICKED || !SwingUtilities.isLeftMouseButton(event)
+						|| event.getClickCount() != 2 || startedWithMultiple
+						|| event.isControlDown() || event.isMetaDown() || event.isShiftDown())
+					return;
+				int row = locationToIndex(event.getPoint());
+				if (row >= 0 && row == getSelectedIndex() && getCellBounds(row, row).contains(event.getPoint()))
+					openSelectedRecentProject();
 			}
-		});
+		};
+		recentProjects.setCellRenderer(recentProjectRenderer());
 		recentProjects.getInputMap(JList.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "welcome.openRecent");
 		recentProjects.getActionMap().put("welcome.openRecent", new AbstractAction() {
 			private static final long serialVersionUID = 1L;
@@ -206,11 +217,11 @@ public final class WelcomeDialog extends AbstractDialog {
 		openRecent.addActionListener(event -> openSelectedRecentProject());
 		JButton pin = new JButton();
 		pin.addActionListener(event -> {
-			RecentProjectStore.Entry entry = recentProjects.getSelectedValue(); if (entry == null) return;
+			RecentProjectStore.Entry entry = singleSelectedRecentProject(); if (entry == null) return;
 			recentStore.setPinnedEntry(entry, !entry.pinned());
 			refreshRecentProjects();
 			restoreSelection(entry.resolvedPath()); // MSP keeps the same document selected across pin/unpin
-			updatePinButton(pin);
+			updateRecentButtons(openRecent, pin);
 		});
 		JButton remove = new JButton(UsabilityStrings.text("welcome.remove"));
 		remove.addActionListener(event -> {
@@ -218,11 +229,11 @@ public final class WelcomeDialog extends AbstractDialog {
 			if (!selectedEntries.isEmpty()) {
 				selectedEntries.forEach(recentStore::removeEntry);
 				refreshRecentProjects();
-				updatePinButton(pin);
+				updateRecentButtons(openRecent, pin);
 			}
 		});
-		recentProjects.addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) updatePinButton(pin); });
-		updatePinButton(pin);
+		recentProjects.addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) updateRecentButtons(openRecent, pin); });
+		updateRecentButtons(openRecent, pin);
 		recentButtons.add(openRecent); recentButtons.add(pin); recentButtons.add(remove); recent.add(recentButtons, BorderLayout.SOUTH); recent.setPreferredSize(new Dimension(560, 260));
 		builder.add(recent, BorderLayout.CENTER);
 		if (focusRecentProjects) SwingUtilities.invokeLater(() -> {
@@ -278,15 +289,20 @@ public final class WelcomeDialog extends AbstractDialog {
 	}
 
 	/** The pin button names the action on the current selection, like MSP's pin toggle. */
-	private void updatePinButton(JButton pin) {
-		RecentProjectStore.Entry entry = recentProjects.getSelectedValue();
+	private void updateRecentButtons(JButton open, JButton pin) {
+		RecentProjectStore.Entry entry = singleSelectedRecentProject();
+		open.setEnabled(entry != null);
 		pin.setEnabled(entry != null);
 		if (entry == null) { pin.setText(UsabilityStrings.text("welcome.pin")); return; }
 		pin.setText(UsabilityStrings.text(entry.pinned() ? "welcome.unpin" : "welcome.pin"));
 	}
 
+	private RecentProjectStore.Entry singleSelectedRecentProject() {
+		return recentProjects.getSelectedIndices().length == 1 ? recentProjects.getSelectedValue() : null;
+	}
+
 	private void openSelectedRecentProject() {
-		RecentProjectStore.Entry entry = recentProjects.getSelectedValue();
+		RecentProjectStore.Entry entry = singleSelectedRecentProject();
 		if (entry == null) return;
 		Path path = entry.availableOpenPath();
 		if (path == null) {
