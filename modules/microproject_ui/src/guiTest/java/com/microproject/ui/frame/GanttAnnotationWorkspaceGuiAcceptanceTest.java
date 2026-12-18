@@ -71,6 +71,72 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		MenuActionConstants.ACTION_LABEL_TASK_NAME);
 
 	@Test
+	void drawingToolDragPaintsShapesAndEscapeDoesNotCommit() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Draw on chart");
+		var task = addTasks(project);
+		try (var app = GuiProjectWindow.open(project)) {
+			var frame = app.manager().getCurrentFrame();
+			var chart = frame.getGanttView().getGantt();
+			Point taskPoint = onEdt(() -> {
+				var sheet = frame.getActiveSpreadSheet();
+				for (int i = 0; i < chart.getCache().getSize(); i++) {
+					if (!(chart.getCache().getElementAt(i) instanceof GraphicNode row) || row.getNode().getImpl() != task) continue;
+					var cell = sheet.getCellRect(i, 1, true);
+					var p = sheet.getLocationOnScreen();
+					p.translate(cell.x + cell.width / 2, cell.y + cell.height / 2);
+					return p;
+				}
+				throw new AssertionError("Task row missing");
+			});
+			app.robot().mouseMove(taskPoint.x, taskPoint.y);
+			app.robot().mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			app.robot().mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "task was not selected");
+			selectTab(app, "GanttChartFormat.contextualTitle");
+			long start = task.getStart(), end = task.getEnd();
+			for (int step = 0; step < 3; step++) {
+				boolean cancel = step == 0, text = step == 2;
+				clickRibbon(app, "RibbonGanttDrawings");
+				var dialog = onEdt(() -> java.util.Arrays.stream(Window.getWindows())
+					.filter(w -> w instanceof JDialog jd && w.isShowing() && menuText("RibbonGanttDrawings.text").equals(jd.getTitle()))
+					.map(JDialog.class::cast).findFirst().orElseThrow());
+				WindowAcceptanceAssertions.clickComponent(app.robot(), onEdt(() -> named(dialog, text ? "ganttDrawTextBox" : "ganttDrawRectangle")));
+				if (text) {
+					var field = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+						.filter(c -> "ganttDrawingText".equals(c.getName())).findFirst().orElseThrow());
+					WindowAcceptanceAssertions.clickComponent(app.robot(), field);
+					app.robot().keyPress(KeyEvent.VK_A); app.robot().keyRelease(KeyEvent.VK_A);
+					app.robot().keyPress(KeyEvent.VK_B); app.robot().keyRelease(KeyEvent.VK_B);
+				}
+				WindowAcceptanceAssertions.clickComponent(app.robot(), GuiAcceptanceSupport.findShowingButtonByText(dialog, UIManager.getString("OptionPane.okButtonText")));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing() && chart.isFocusOwner()), "chart was not armed");
+				Point a = onEdt(() -> { var p = chart.getLocationOnScreen(); var r = chart.getVisibleRect(); p.translate(r.x + (text ? 155 : 50), r.y + 80); return p; });
+				var robot = app.robot();
+				robot.mouseMove(a.x + 40, a.y + 18); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseMove(a.x, a.y);
+				if (cancel) {
+					robot.keyPress(KeyEvent.VK_ESCAPE); robot.keyRelease(KeyEvent.VK_ESCAPE);
+				}
+				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+				robot.waitForIdle();
+				if (cancel) assertTrue(project.findGanttDrawings() == null || project.findGanttDrawings().isEmpty());
+				else {
+					GuiAcceptanceSupport.await(() -> robot.getPixelColor(a.x + 20, a.y + 9).getRGB() == 0xff80ddd6, "drawn rectangle not painted");
+					var d = project.getGanttDrawings().getDrawings().getLast();
+					assertEquals(text ? "ab" : "", d.text());
+					assertEquals(text ? com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX
+						: com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE, d.kind());
+					assertEquals(40d, d.width());
+					assertEquals(18d, d.height());
+					assertEquals(task.getUniqueId(), d.anchorTaskUniqueId());
+				}
+			}
+			assertEquals(start, task.getStart()); assertEquals(end, task.getEnd());
+		}
+	}
+
+	@Test
 	void drawingRibbonAddsAndRemovesOnlyTheChosenRectangle() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		var project = project("Drawing controls");
