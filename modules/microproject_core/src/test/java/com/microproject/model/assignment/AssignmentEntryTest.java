@@ -24,11 +24,14 @@
 package com.microproject.model.assignment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.List;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.datatype.Rate;
@@ -40,47 +43,55 @@ import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
 
 class AssignmentEntryTest {
-	@Test
-	void setAssignmentsFromTaskListIgnoresNonTasksAndUnassignedTasks() throws Exception {
-		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
-		Project project = Project.createProject(resourcePool, undoController);
+	private final DataFactoryUndoController undoController = new DataFactoryUndoController();
+	private final ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
+	private final Project project = Project.createProject(resourcePool, undoController);
+
+	@BeforeEach
+	void initializeProject() {
 		project.initialize(false, false);
+	}
+
+	@Test
+	void setAssignmentsFromTaskListReplacesSelectionAndIgnoresUnassignedEntries() {
 		NormalTask assignedTask = createTask(project);
 		NormalTask unassignedTask = createTask(project);
 		ResourceImpl resource = resourcePool.newResourceInstance();
 		Assignment assignment = AssignmentService.getInstance().newAssignment(assignedTask, resource, 1.0d, 0L, this);
-		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(Arrays.asList(assignment)), project);
+		Assignment stale = AssignmentService.getInstance().newAssignment(createTask(project), resource, 1.0d, 0L, this);
+		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(List.of(stale)), project);
 
-		entry.setAssignmentsFromTaskList(Arrays.asList(assignedTask, "not a task", unassignedTask));
+		entry.setAssignmentsFromTaskList(List.of(assignedTask, "not a task", unassignedTask));
 
 		assertEquals(1, entry.getAssignmentCount());
+		assertSame(assignment, entry.assignments.getFirst());
+
+		entry.setAssignmentsFromTaskList(List.of("not a task", unassignedTask));
+
+		assertEquals(0, entry.getAssignmentCount());
+		assertFalse(entry.isAssigned());
 	}
 
 	@Test
-	void setRequestDemandTypeUpdatesEveryAssignment() {
-		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
-		Project project = Project.createProject(resourcePool, undoController);
-		project.initialize(false, false);
+	void setRequestDemandKindUpdatesEveryAssignment() {
 		NormalTask task = createTask(project);
 		ResourceImpl resource = resourcePool.newResourceInstance();
 		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1.0d, 0L, this);
-		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(Arrays.asList(assignment)), project);
+		Assignment second = AssignmentService.getInstance().newAssignment(createTask(project), resource, 1.0d, 0L, this);
+		assignment.setRequestDemandKind(RequestDemandType.Kind.NONE);
+		second.setRequestDemandKind(RequestDemandType.Kind.DEMAND);
+		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(List.of(assignment, second)), project);
 
 		entry.setRequestDemandKind(RequestDemandType.Kind.REQUEST);
 
 		assertEquals(RequestDemandType.Kind.REQUEST, entry.getRequestDemandKind());
 		assertEquals(RequestDemandType.Kind.REQUEST, assignment.getRequestDemandKind());
 		assertEquals(RequestDemandType.Kind.REQUEST.code(), assignment.getRequestDemandType());
+		assertEquals(RequestDemandType.Kind.REQUEST, second.getRequestDemandKind());
 	}
 
 	@Test
 	void legacyRequestDemandCodeRemainsReadableWithoutCoercion() {
-		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
-		Project project = Project.createProject(resourcePool, undoController);
-		project.initialize(false, false);
 		NormalTask task = createTask(project);
 		ResourceImpl resource = resourcePool.newResourceInstance();
 		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1.0d, 0L, this);
@@ -93,16 +104,12 @@ class AssignmentEntryTest {
 
 	@Test
 	void setRateUpdatesEveryAssignment() throws Exception {
-		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);
-		Project project = Project.createProject(resourcePool, undoController);
-		project.initialize(false, false);
 		NormalTask firstTask = createTask(project);
 		NormalTask secondTask = createTask(project);
 		ResourceImpl resource = resourcePool.newResourceInstance();
 		Assignment first = AssignmentService.getInstance().newAssignment(firstTask, resource, 1.0d, 0L, this);
 		Assignment second = AssignmentService.getInstance().newAssignment(secondTask, resource, 1.0d, 0L, this);
-		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(Arrays.asList(first, second)), project);
+		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(List.of(first, second)), project);
 		Rate rate = new Rate(0.5d, TimeUnit.HOURS);
 
 		entry.setRate(rate);

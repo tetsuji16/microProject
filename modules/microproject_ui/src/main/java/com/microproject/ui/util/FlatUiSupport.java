@@ -415,6 +415,15 @@ public final class FlatUiSupport {
 		return color(THEME_KEY_PREFIX + "chromeButtonHoverBackground", new Color(0xECECEC));
 	}
 
+	/** Let existing Windows contrast themes own their colours. */
+	public static boolean isWindowsHighContrast() {
+		return Boolean.TRUE.equals(java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("win.highContrast.on"));
+	}
+
+	public static Color switchTrackSelectedBackground() {
+		return color(THEME_KEY_PREFIX + "switchTrackSelectedBackground", accentColor());
+	}
+
 	public static Color switchTrackBackground() {
 		return color(THEME_KEY_PREFIX + "switchTrackBackground", new Color(0xC6CBD1));
 	}

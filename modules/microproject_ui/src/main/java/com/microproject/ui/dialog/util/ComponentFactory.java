@@ -407,6 +407,13 @@ public class ComponentFactory {
 		} else {
 			value = field.getValue(objectRef,context);
 		}
+		if ("Field.finishDate".equals(field.getId()) && component instanceof ExtDateField dateField
+				&& objectRef.getObject() instanceof com.microproject.model.task.Project project
+				&& !com.microproject.options.CalendarOption.getInstance().isShowTimeInDates()
+				&& project.getCivilFinishDay() != null) {
+			var zone = dateField.getDateFormat().getTimeZone().toZoneId();
+			value = Date.from(project.getCivilFinishDay().day().atStartOfDay(zone).toInstant());
+		}
 		if (!readOnly && field.isDate() && value != null) {
 			if (!(value instanceof Date)) {
 				logger.warning("bad date");
