@@ -7009,6 +7009,94 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void civilFinishMpoPreservesChosenDayWithoutChangingTheExclusiveMidnight() throws Exception {
+		var original = projectForRoundTrip();
+		var marker = midnightFinish(original);
+		var reopened = load(writeTempMpo(original));
+		assertEquals(marker.anchor(), reopened.getFinishDate());
+		assertEquals(marker, reopened.getCivilFinishDay());
+		reopened.setFinishDate(marker.anchor());
+		var explicit = load(writeTempMpo(reopened));
+		assertEquals(marker.anchor(), explicit.getFinishDate());
+		assertNull(explicit.getCivilFinishDay());
+	}
+
+	@Test
+	void civilFinishMpoPreservesIndependentEditsAndRefusesPeerFinishChange(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		var initial = projectForRoundTrip();
+		var marker = midnightFinish(initial);
+		firstTask(initial).setUniqueId(41L);
+		Task second = initial.createScriptedTask();
+		second.setName("Independent");
+		second.setUniqueId(43L);
+		var path = directory.resolve("civil-finish.mpo");
+		saveExternalModel(initial, path);
+		var local = load(path.toFile());
+		var remote = load(path.toFile());
+		local.findByUniqueId(41L).setNotes("local note");
+		remote.findByUniqueId(43L).setName("remote rename");
+		saveExternalModel(remote, path);
+		saveExternalModel(local, path);
+		var merged = load(path.toFile());
+		assertEquals(marker, merged.getCivilFinishDay());
+		assertEquals("local note", merged.findByUniqueId(41L).getNotes());
+		assertEquals("remote rename", merged.findByUniqueId(43L).getName());
+		var stale = load(path.toFile());
+		merged.setFinishDate(marker.anchor() + 24L * 3_600_000);
+		saveExternalModel(merged, path);
+		stale.findByUniqueId(41L).setNotes("late local note");
+		byte[] canonical = Files.readAllBytes(path);
+		long canonicalAnchor = merged.getFinishDate();
+		var conflict = assertThrows(MpoConflictRecoveryException.class, () -> saveExternalModel(stale, path));
+		assertFalse(conflict.conflicts().isEmpty(), "a competing finish is a named data conflict");
+		var recovery = conflict.recoveryCopy();
+		assertNotEquals(path.toAbsolutePath(), recovery.toAbsolutePath());
+		assertEquals(path.toAbsolutePath().getParent(), recovery.toAbsolutePath().getParent());
+		assertTrue(Files.isRegularFile(recovery), "the refused local edit must be recoverable");
+		assertArrayEquals(canonical, Files.readAllBytes(path), "canonical archive must be untouched");
+		var canonicalProject = load(path.toFile());
+		assertEquals(canonicalAnchor, canonicalProject.getFinishDate());
+		assertNull(canonicalProject.getCivilFinishDay());
+		var recovered = load(recovery.toFile());
+		assertEquals("late local note", recovered.findByUniqueId(41L).getNotes());
+		assertEquals(marker.anchor(), recovered.getFinishDate());
+		assertEquals(marker, recovered.getCivilFinishDay());
+	}
+
+	@Test
+	void civilFinishSidecarDiscardsLegacyWriterWitnessAfterContentChanges() throws Exception {
+		var original = projectForRoundTrip();
+		midnightFinish(original);
+		var before = "<untouched/>".getBytes(StandardCharsets.UTF_8);
+		var bytes = MpoCivilFinishDay.capture(original, before);
+		assertTrue(MpoCivilFinishDay.matchesProjection(bytes, before));
+		var changed = "<rewritten/>".getBytes(StandardCharsets.UTF_8);
+		assertFalse(MpoCivilFinishDay.matchesProjection(bytes, changed));
+		MpoCivilFinishDay.restore(original, bytes, changed);
+		assertNull(original.getCivilFinishDay());
+	}
+
+	private static Project.CivilFinishDay midnightFinish(Project project) throws Exception {
+		var zone = java.time.ZoneOffset.UTC; // project-model wall time, not the JVM zone
+		var day = java.time.LocalDate.parse("2030-08-07");
+		var anchor = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+		var calendar = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
+		var exception = new com.microproject.model.calendar.WorkDay(day.atStartOfDay(zone).toInstant().toEpochMilli());
+		var hours = new com.microproject.model.calendar.WorkingHours();
+		hours.setInterval(0, 18 * 3_600_000, 0);
+		exception.setWorkingHours(hours);
+		calendar.addOrReplaceException(exception);
+		project.setWorkCalendar(calendar);
+		project.setForward(false);
+		var marker = new Project.CivilFinishDay(day, zone, anchor);
+		project.setFinishDate(anchor, marker);
+		assertEquals(anchor, project.getFinishDate());
+		assertEquals(marker, project.getCivilFinishDay());
+		return marker;
+	}
+
+	@Test
 	void taskSchedulingModeSurvivesMpoRoundTrip() throws Exception {
 		Project original = projectForRoundTrip();
 		com.microproject.model.task.Task task = firstTask(original);
