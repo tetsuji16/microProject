@@ -219,10 +219,37 @@ final class StartupEntryProbe {
 			String expectedTitle = Locale.getDefault().getLanguage().equals("ja")
 				? "microProjectを起動できません" : "microProject could not start";
 			check(title.equals(expectedTitle), "fatal error dialog title is not localized");
-			await(() -> uncheckedEdt(() -> {
-				check(frame(loader) == null, "invalid required configuration published an owner before reporting failure");
-				return error(title) != null;
-			}), mode.equals("timeout") ? 36 : 12, "no terminal startup error");
+			try {
+				await(() -> uncheckedEdt(() -> {
+					check(frame(loader) == null, "invalid required configuration published an owner before reporting failure");
+					return error(title) != null;
+				}), mode.equals("timeout") ? 36 : 12, "no terminal startup error");
+			} catch (AssertionError terminalFailure) {
+				System.err.println("STARTUP_DIAGNOSTIC mode=" + mode + " locale="
+					+ Locale.getDefault() + " zone=" + java.time.ZoneId.systemDefault()
+					+ " headless=" + java.awt.GraphicsEnvironment.isHeadless() + " expected error title=" + title
+					+ " launch exception=" + unexpected.get() + " opens=" + loader.opens.get());
+				onEdt(() -> {
+					for (Window window : Window.getWindows()) {
+						String windowTitle = window instanceof JDialog dialog ? dialog.getTitle()
+							: window instanceof Frame frame ? frame.getTitle() : "";
+						System.err.println("STARTUP_WINDOW class=" + window.getClass().getName()
+							+ " displaying=" + window.isDisplayable() + " showing=" + window.isShowing()
+							+ " active=" + window.isActive() + " modal="
+							+ (window instanceof JDialog dialog && dialog.isModal()) + " title=" + windowTitle);
+					}
+					return null;
+				});
+				Thread.getAllStackTraces().forEach((thread, stack) -> {
+					String name = thread.getName();
+					if (name.startsWith("AWT-EventQueue") || name.equals("loadConfig") || name.equals("test-native-main")
+							|| name.equals("microproject-cold-start")) {
+						System.err.println("STARTUP_THREAD name=" + name + " state=" + thread.getState());
+						for (StackTraceElement location : stack) System.err.println("  " + location);
+					}
+				});
+				throw terminalFailure;
+			}
 			if (mode.equals("timeout")) {
 				loader.release.countDown();
 				loader.reader.get().join(8_000);
