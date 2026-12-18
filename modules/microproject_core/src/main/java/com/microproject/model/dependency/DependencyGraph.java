@@ -88,6 +88,45 @@ public final class DependencyGraph {
 	 * after walking only the smaller side of the graph.
 	 */
 	public static boolean precedes(Task source, Task target) {
+		return precedes(source, target, null);
+	}
+
+	/** Sparse read-only adjacency overlay. Keep the same summary/child edges as live cycle checks. */
+	static final class Proposal {
+		private final Map<Task,List<Association>> incoming = new IdentityHashMap<>();
+		private final Map<Task,List<Association>> outgoing = new IdentityHashMap<>();
+
+		void replace(Dependency edge, boolean add) {
+			Task from = (Task) edge.getPredecessor(), to = (Task) edge.getSuccessor();
+			var out = outgoing.computeIfAbsent(from, t -> new ArrayList<>(t.getSuccessorList()));
+			var in = incoming.computeIfAbsent(to, t -> new ArrayList<>(t.getPredecessorList()));
+			if (add) {
+				out.add(edge);
+				in.add(edge);
+			} else {
+				out.removeIf(e -> e == edge);
+				in.removeIf(e -> e == edge);
+			}
+		}
+
+		Dependency findEdge(Task from, Task to) {
+			for (var d : outgoing.getOrDefault(from,from.getSuccessorList()))
+				if (d.getRight() == to) return (Dependency) d;
+			return null;
+		}
+
+		boolean hasEdge(Task from, Task to) { return findEdge(from,to) != null; }
+
+		List<Dependency> edges(Task row, boolean predecessors) {
+			var edges = predecessors ? incoming.getOrDefault(row,row.getPredecessorList())
+				: outgoing.getOrDefault(row,row.getSuccessorList());
+			return edges.stream().map(Dependency.class::cast).toList();
+		}
+
+		boolean closesCycle(Task from, Task to) { return precedes(to, from, this); }
+	}
+
+	private static boolean precedes(Task source, Task target, Proposal proposal) {
 		if (source == target || source.isAncestorOrDescendent(target)) return true;
 		Set<Task> forward = Collections.newSetFromMap(new IdentityHashMap<>());
 		Set<Task> backward = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -100,13 +139,13 @@ public final class DependencyGraph {
 		while (!forwardPending.isEmpty() && !backwardPending.isEmpty()) {
 			if (forwardPending.size() <= backwardPending.size()) {
 				Task current = forwardPending.removeFirst();
-				for (Task next : successorCandidates(current, source)) {
+				for (Task next : successorCandidates(current, source, proposal)) {
 					if (backward.contains(next)) return true;
 					if (forward.add(next)) forwardPending.addLast(next);
 				}
 			} else {
 				Task current = backwardPending.removeFirst();
-				for (Task next : candidates(current, source)) {
+				for (Task next : candidates(current, source, proposal)) {
 					if (forward.contains(next)) return true;
 					if (backward.add(next)) backwardPending.addLast(next);
 				}
@@ -157,9 +196,9 @@ public final class DependencyGraph {
 	 * {@link #candidates(Task, Task)}, so the forward and backward searches in
 	 * {@link #precedes(Task, Task)} traverse the same edge set from opposite ends.
 	 */
-	private static List<Task> successorCandidates(Task task, Task other) {
+	private static List<Task> successorCandidates(Task task, Task other, Proposal proposal) {
 		List<Task> result = new ArrayList<>();
-		for (Association association : task.getSuccessorList()) {
+		for (Association association : proposal == null ? task.getSuccessorList() : proposal.outgoing.getOrDefault(task, task.getSuccessorList())) {
 			Dependency dependency = (Dependency) association;
 			if (dependency.isDisabled()) continue;
 			Task successor = (Task) dependency.getSuccessor();
@@ -179,8 +218,12 @@ public final class DependencyGraph {
 	}
 
 	private static List<Task> candidates(Task task, Task other) {
+		return candidates(task, other, null);
+	}
+
+	private static List<Task> candidates(Task task, Task other, Proposal proposal) {
 		List<Task> result = new ArrayList<>();
-		for (Association association : task.getPredecessorList()) {
+		for (Association association : proposal == null ? task.getPredecessorList() : proposal.incoming.getOrDefault(task, task.getPredecessorList())) {
 			Dependency dependency = (Dependency) association;
 			if (!dependency.isDisabled()) result.add((Task) dependency.getPredecessor());
 		}
@@ -189,7 +232,7 @@ public final class DependencyGraph {
 		Collection<Node> children = task.getWbsChildrenNodes();
 		if (children != null) for (Node childNode : children) {
 			if (!(childNode.getImpl() instanceof Task child)) continue;
-			for (Association association : child.getPredecessorList()) {
+			for (Association association : proposal == null ? child.getPredecessorList() : proposal.incoming.getOrDefault(child, child.getPredecessorList())) {
 				Dependency dependency = (Dependency) association;
 				if (dependency.isDisabled()) continue;
 				Task predecessor = (Task) dependency.getPredecessor();

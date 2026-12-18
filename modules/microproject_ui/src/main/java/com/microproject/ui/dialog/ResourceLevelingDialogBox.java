@@ -137,9 +137,50 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		if (!resourceList.isEmpty()) {
 			resources.setSelectionInterval(0, resourceList.size() - 1);
 		}
+		configureBufferEditor();
 		buildUi();
 		preview();
 		installPreviewInvalidation();
+	}
+
+	// The spinner model is not updated while the user types. Never silently revert
+	// an invalid edit to the previous percentage when focus moves to Preview.
+	private void configureBufferEditor() {
+		javax.swing.JFormattedTextField field = ((JSpinner.NumberEditor) bufferPercent.getEditor()).getTextField();
+		field.setFocusLostBehavior(javax.swing.JFormattedTextField.PERSIST);
+		// NumberFormat normally accepts a numeric prefix (e.g. "35x").
+		// Enter and the spinner arrows must validate the same whole input as Preview.
+		field.setFormatterFactory(new javax.swing.text.DefaultFormatterFactory(
+			new javax.swing.text.NumberFormatter(java.text.NumberFormat.getIntegerInstance()) {
+				@Override public Object stringToValue(String text) throws java.text.ParseException {
+					Integer value = parseBufferPercent(text);
+					if (value == null) throw new java.text.ParseException(text, 0);
+					return value;
+				}
+			}));
+		field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+			@Override public void insertUpdate(javax.swing.event.DocumentEvent e) { changed(); }
+			@Override public void removeUpdate(javax.swing.event.DocumentEvent e) { changed(); }
+			@Override public void changedUpdate(javax.swing.event.DocumentEvent e) { changed(); }
+
+			private void changed() {
+				// Formatting on focus changes can replace the entire document.
+				javax.swing.SwingUtilities.invokeLater(() -> {
+					if (currentPlan != null && !bufferPercent.getValue().equals(typedBufferPercent()))
+						invalidatePreview();
+				});
+			}
+		});
+	}
+
+	private Integer typedBufferPercent() {
+		return parseBufferPercent(((JSpinner.NumberEditor) bufferPercent.getEditor()).getTextField().getText());
+	}
+
+	private static Integer parseBufferPercent(String text) {
+		if (text == null || text.isEmpty() || text.length() > 3 || !text.chars().allMatch(Character::isDigit)) return null;
+		int percent = Integer.parseInt(text);
+		return percent <= 100 ? percent : null;
 	}
 
 	private void installPreviewInvalidation() {
@@ -253,6 +294,16 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void preview() {
+		Integer percent = typedBufferPercent();
+		if (percent == null) {
+			invalidatePreview();
+			status.setText(UsabilityStrings.text("ccpm.buffer") + " 0–100%");
+			javax.swing.JFormattedTextField field = ((JSpinner.NumberEditor) bufferPercent.getEditor()).getTextField();
+			field.requestFocusInWindow();
+			field.selectAll();
+			return;
+		}
+		bufferPercent.setValue(percent);
 		List<Resource> selected = resourceScope(resources.getSelectedValuesList());
 		workingSettings.setEnabled(ccpm.isSelected());
 		workingSettings.setBufferFraction(((Number) bufferPercent.getValue()).doubleValue() / 100D);
@@ -316,6 +367,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void apply() {
+		if (!bufferPercent.getValue().equals(typedBufferPercent())) {
+			invalidatePreview();
+			return;
+		}
 		if (isEmptyCcpmPlan()) {
 			showEmptyCcpmGuidance();
 			return;

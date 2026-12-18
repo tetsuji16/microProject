@@ -32,7 +32,7 @@ import com.microproject.model.dependency.DependencyType;
 /**
  *
  */
-public abstract class GanttLinkRouting extends LinkRouting implements Serializable {
+public abstract class GanttLinkRouting extends LinkRouting implements Serializable, Cloneable {
 	private static final long serialVersionUID = -8024273691619217078L;
 
 	public abstract void routePath(GeneralPath path,double x0,double y0,double x1,double y1,double y2,double y1floor,double y1ceil,DependencyType.Kind type);
@@ -40,6 +40,18 @@ public abstract class GanttLinkRouting extends LinkRouting implements Serializab
 		routePath(path, x0, y0, x1, y1, y2, y1floor, y1ceil, DependencyType.Kind.fromCode(type));
 	}
 	
+	/** Copy the routing strategy without retaining the last renderer's work buffer. */
+	public GanttLinkRouting detachedCopy() {
+		try {
+			var copy = (GanttLinkRouting) clone();
+			copy.path = null;
+			return copy;
+		} catch (CloneNotSupportedException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+
 	protected boolean verticalArrow=true;
 	public boolean isVerticalArrow() {
 		return verticalArrow;

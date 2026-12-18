@@ -1540,6 +1540,8 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		createWindow("microProject — File/Open cancellation acceptance (#398)");
+		// Application initialization may install its default chooser provider.
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
 		AtomicBoolean chooserCallStarted = new AtomicBoolean();
 		AtomicBoolean chooserCallReturned = new AtomicBoolean();
@@ -1556,7 +1558,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			}
 		});
 
-		createWindow("microProject — File/Open cancellation acceptance (#398)");
 		saveWindowTrace = new WindowTrace();
 		saveWindowTrace.open();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -2826,6 +2827,140 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			}
 		}
 		return false;
+	}
+
+	@Test
+	void robotRejectsCyclicTaskTablePasteAndUndoesValidReversal() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject - dependency paste acceptance");
+		SwingUtilities.invokeAndWait(() -> Alert.setPresenter(new SwingAlertPresenter()));
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("dependency-paste-gui", undo);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, undo);
+		project.setLocal(true);
+		project.setName("Dependency paste GUI");
+		var a = project.createScriptedTask();
+		a.setName("A");
+		var b = project.createScriptedTask();
+		b.setName("B");
+		project.recalculate();
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"Task Entry sheet did not become visible");
+		var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+		java.util.function.Supplier<List<?>> state = () -> List.of(a.getName(), b.getName(),
+			a.getStart(), a.getEnd(), b.getStart(), b.getEnd(), List.copyOf(a.getPredecessorList()),
+			List.copyOf(b.getPredecessorList()), List.copyOf(a.getSuccessorList()), List.copyOf(b.getSuccessorList()));
+		var before = new AtomicReference<List<?>>();
+		var revision = new java.util.concurrent.atomic.AtomicLong();
+		var dirty = new AtomicBoolean();
+		var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previous = clipboard.getContents(null);
+		try {
+			Runnable select = () -> {
+				int first = sheet.taskNodeToViewRow(project.getTaskModel().search(a));
+				int second = sheet.taskNodeToViewRow(project.getTaskModel().search(b));
+				assertEquals(first + 1, second);
+				assertTrue(first >= 0);
+				var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+				int name = -1, predecessors = -1;
+				for (int col = 0; col < sheet.getColumnCount(); col++) {
+					String id = model.getFieldInViewColumn(col).getId();
+					if ("Field.name".equals(id)) name = col;
+					if ("Field.predecessors".equals(id)) predecessors = col;
+				}
+				assertTrue(name >= 0 && predecessors >= 0);
+				sheet.setRowSelectionInterval(first, second);
+				sheet.setColumnSelectionInterval(name, name);
+				sheet.addColumnSelectionInterval(predecessors, predecessors);
+				sheet.requestFocusInWindow();
+				before.set(state.get());
+				revision.set(project.getMutationState().revision());
+				dirty.set(project.isDirty());
+			};
+			SwingUtilities.invokeAndWait(() -> { undo.clear(); select.run(); });
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "task sheet did not receive physical keyboard focus");
+			clipboard.setContents(new java.awt.datatransfer.StringSelection(
+				"First\t" + b.getId() + "\nSecond\t" + a.getId()), null);
+			assertEquals(null, visibleOptionDialog(), "No dialog should own focus before Ctrl+V");
+			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_V, false);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null,
+				"Cyclic clipboard input did not reach the real paste rejection alert");
+			Window rejection = visibleOptionDialog();
+			var dismiss = new AtomicReference<AbstractButton>();
+			SwingUtilities.invokeAndWait(() -> {
+				var pane = flatten(rejection).stream().filter(javax.swing.JOptionPane.class::isInstance)
+					.map(javax.swing.JOptionPane.class::cast).findFirst().orElseThrow();
+				assertEquals(Messages.getString("Message.invalidInput"), pane.getMessage());
+				dismiss.set(((JDialog) rejection).getRootPane().getDefaultButton());
+				assertNotNull(dismiss.get(), "Cyclic paste error has no default dismissal button");
+			});
+			click(robot, dismiss.get());
+			GuiAcceptanceSupport.await(() -> !rejection.isShowing(), "Cyclic paste error did not close");
+			activateWindowForRobot(robot);
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(before.get(), state.get());
+				assertEquals(revision.get(), project.getMutationState().revision());
+				assertEquals(dirty.get(), project.isDirty());
+				assertFalse(undo.canUndo());
+				assertFalse(undo.canRedo());
+				try { b.setPredecessors(Long.toString(a.getId())); }
+				catch (com.microproject.field.FieldParseException failure) { throw new AssertionError(failure); }
+				project.recalculate();
+				undo.clear();
+				select.run();
+			});
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "task sheet did not regain focus for valid reversal");
+			clipboard.setContents(new java.awt.datatransfer.StringSelection(
+				"First\t" + b.getId() + "\nSecond\t"), null);
+			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_V, false);
+			var reversed = new AtomicReference<List<?>>();
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals("First", a.getName(), () -> "Valid reversal result: " + manager.getLastRibbonCommandResult()
+					+ ", focus=" + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+					+ ", rows=" + java.util.Arrays.toString(sheet.getSelectedRows())
+					+ ", columns=" + java.util.Arrays.toString(sheet.getSelectedColumns()));
+				assertEquals("Second", b.getName());
+				assertNotNull(a.getPredecessorList().findLeft(b));
+				assertTrue(b.getPredecessorList().isEmpty());
+				assertTrue(a.getStart() >= b.getEnd());
+				assertEquals(revision.get() + 1, project.getMutationState().revision());
+				assertTrue(undo.canUndo());
+				reversed.set(state.get());
+			});
+			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_Z, false);
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(before.get(), state.get());
+				assertFalse(undo.canUndo());
+				assertTrue(undo.canRedo());
+			});
+			pressDependencyPasteShortcut(robot, java.awt.event.KeyEvent.VK_Y, false);
+			SwingUtilities.invokeAndWait(() -> assertEquals(reversed.get(), state.get()));
+		} finally {
+			if (previous != null) clipboard.setContents(previous, null);
+		}
+	}
+
+	private static void pressDependencyPasteShortcut(Robot robot, int key, boolean shift) {
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		if (shift) robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		if (shift) robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
 	}
 
 	private static void pressCtrlO(Robot robot) {
