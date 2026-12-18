@@ -313,6 +313,44 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !sheet.isEditing()), fieldId + " edit did not commit");
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "commit " + fieldId);
+		if ("Field.predecessors".equals(fieldId)) closeSeparateLockWarning();
+	}
+
+	/**
+	 * A committed predecessor edit can still show the false "collaboration lock is busy" warning
+	 * tracked separately in #2718. Close only that warning so this test reaches the save that #2719
+	 * is about; any other dialog stays open and fails the next save check.
+	 */
+	private static void closeSeparateLockWarning() throws Exception {
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+		while (System.nanoTime() < deadline) {
+			boolean closed = onEdt(() -> {
+				JDialog dialog = visibleDialog();
+				if (dialog == null) return false;
+				StringBuilder text = new StringBuilder();
+				collectText(dialog.getContentPane(), text);
+				if (!text.toString().contains("collaboration lock is busy")) return false;
+				javax.swing.JButton button = firstButton(dialog.getContentPane());
+				assertNotNull(button, "the lock warning has no button");
+				button.doClick();
+				return true;
+			});
+			if (closed) {
+				GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> visibleDialog() == null), "the lock warning did not close");
+				return;
+			}
+			Thread.sleep(50);
+		}
+	}
+
+	private static javax.swing.JButton firstButton(Component component) {
+		if (component instanceof javax.swing.JButton button) return button;
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) {
+				javax.swing.JButton found = firstButton(child);
+				if (found != null) return found;
+			}
+		return null;
 	}
 
 	private static JTextComponent editorText(SpreadSheet sheet) {
