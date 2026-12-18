@@ -242,10 +242,34 @@ function Invoke-NativeFilePicker {
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
   $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
   $clicked = $false
+  $stable = 0
   do {
-    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)) {
-      throw "The owned '$Purpose' filename control is no longer ready; refusing keyboard input."
+    # Revalidate the exact chooser and the exact control marker during
+    # initialization, before any click or keystroke. Never adopt replacements.
+    $dialogs = @([LegacyMpoNativeDialog]::Dialogs($ProcessId))
+    $script:extra["native picker $Purpose dialogs"] = @($dialogs | ForEach-Object {
+      [ordered]@{ handle = $_.Handle.ToInt64(); owner = $_.Owner.ToInt64()
+        visible = $_.Visible; enabled = $_.Enabled; title = $_.Title }
+    })
+    $matching = @($dialogs | Where-Object {
+      $_.Handle -eq $picker.Handle -and $_.Owner -eq $picker.Owner -and $_.OwnerPid -eq $ProcessId
+    })
+    $others = @($dialogs | Where-Object { $_.Handle -ne $picker.Handle -and $_.Visible })
+    if ($matching.Count -ne 1 -or $others.Count -gt 0) {
+      throw "The '$Purpose' chooser identity changed or another visible native dialog appeared; refusing input."
     }
+    $script:children = @([LegacyMpoNativeDialog]::Children($picker.Handle))
+    $confirmed = @(Select-LegacyFilenameEdit $script:children)
+    $ready = $matching[0].Visible -and $matching[0].Enabled -and $confirmed.Count -eq 1 -and
+      $confirmed[0].Handle -eq $edit.Handle -and $confirmed[0].Parent -eq $edit.Parent -and
+      [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)
+    if (-not $ready) {
+      $stable = 0
+      Start-Sleep -Milliseconds 75
+      continue
+    }
+    $stable++
+    if ($stable -lt 2) { Start-Sleep -Milliseconds 75; continue }
     if ([LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { break }
     if (-not $clicked) {
       $clicked = [LegacyMpoNativeDialog]::TryClickPickerEdit($picker.Handle, $edit.Handle, $ProcessId)
@@ -258,6 +282,7 @@ function Invoke-NativeFilePicker {
       throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
     }
   }
+  if ($stable -lt 2) { throw "The '$Purpose' chooser and filename marker did not stabilize; refusing input." }
   & $requireFilenameFocus
   Set-Clipboard -Value $Path
   & $requireFilenameFocus
