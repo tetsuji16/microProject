@@ -29,6 +29,7 @@ import java.awt.event.ActionListener;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 
 import javax.swing.InputVerifier;
@@ -227,6 +228,10 @@ public class FieldVerifier extends InputVerifier {
 						return true;
 					}
 					newValue = withDefaultWorkingTime(newValue);
+					if (parentFieldDialog instanceof com.microproject.ui.dialog.ProjectInformationDialog
+							&& "Field.finishDate".equals(field.getId()) && newValue instanceof Date finish
+							&& !(finish instanceof com.microproject.model.task.Project.FinishFieldValue))
+						newValue = new com.microproject.model.task.Project.FinishFieldValue(finish.getTime(), null);
 				}
 				if ("Field.constraintDate".equals(field.getId()) && newValue instanceof java.util.Date date
 						&& objectRef.getObject() instanceof Task task
@@ -236,6 +241,10 @@ public class FieldVerifier extends InputVerifier {
 				}
 				if (newValue != value){
 					Object oldValue=field.getValue(objectRef, context);
+					if (newValue instanceof com.microproject.model.task.Project.FinishFieldValue
+							&& oldValue instanceof Date previous
+							&& objectRef.getObject() instanceof com.microproject.model.task.Project project)
+						oldValue = new com.microproject.model.task.Project.FinishFieldValue(previous.getTime(), project.getCivilFinishDay());
 					Task constraintDateTask = "Field.constraintDate".equals(field.getId())
 						&& objectRef.getObject() instanceof Task task ? task : null;
 					int oldConstraintType = constraintDateTask == null ? 0 : constraintDateTask.getConstraintType();
@@ -271,6 +280,11 @@ public class FieldVerifier extends InputVerifier {
 		} catch (RuntimeException | Error failure) {
 			rollback(priorStates, failure);
 			throw failure;
+		}
+		if (newValue instanceof com.microproject.model.task.Project.FinishFieldValue
+				&& parentFieldDialog != null) {
+			ComponentFactory.updateValueOfComponent(component, field, objectRef);
+			return true;
 		}
 		setValue(newValue); // set to new value for next time
 		return true;
@@ -338,7 +352,7 @@ public class FieldVerifier extends InputVerifier {
 	}
 
 	/** A date picked with day precision takes the default start/finish time of the working day. */
-	private Object withDefaultWorkingTime(Object newValue) {
+	private Object withDefaultWorkingTime(Object newValue) throws FieldParseException {
 		if (!isWorkingTimeField(newValue) || !isMidnight((java.util.Date) newValue))
 			return newValue;
 		long time = ((java.util.Date) newValue).getTime();
@@ -351,6 +365,8 @@ public class FieldVerifier extends InputVerifier {
 			long nextDay = com.microproject.util.DateTime.midnightNextDay(time);
 			var calendar = backwardFinishProject.getEffectiveWorkCalendar();
 			long end = calendar.adjustInsideCalendar(nextDay, true);
+			if (end <= time)
+				throw new FieldParseException(field.syntaxErrorForField());
 			if (end == nextDay) {
 				// Midnight is the exclusive end of the civil day. For a date-only
 				// entry, prefer the configured finish clock when it is valid on
@@ -360,8 +376,14 @@ public class FieldVerifier extends InputVerifier {
 					option = com.microproject.options.CalendarOption.getDefaultInstance();
 				long configured = option.makeValidEnd(time, true);
 				long adjusted = calendar.adjustInsideCalendar(configured, true);
-				if (adjusted >= time && adjusted < nextDay)
+				if (adjusted > time && adjusted < nextDay)
 					end = adjusted;
+				else {
+					var zone = com.microproject.ui.util.DateFieldSupport.dateFormatFor(field).getTimeZone().toZoneId();
+					var day = java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate();
+					return new com.microproject.model.task.Project.FinishFieldValue(end,
+						new com.microproject.model.task.Project.CivilFinishDay(day, zone, end));
+				}
 			}
 			return new java.util.Date(end);
 		}

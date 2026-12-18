@@ -643,6 +643,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 	}
 
+	/** Date payload retaining native provenance through the usual field undo history. */
+	public static final class FinishFieldValue extends java.util.Date {
+		private final transient CivilFinishDay civilDay;
+		public FinishFieldValue(long anchor, CivilFinishDay civilDay) {
+			super(anchor);
+			this.civilDay = civilDay;
+		}
+		public CivilFinishDay civilDay() { return civilDay; }
+	}
+
 	private transient CivilFinishDay civilFinishDay;
 
 	public CivilFinishDay getCivilFinishDay() {
