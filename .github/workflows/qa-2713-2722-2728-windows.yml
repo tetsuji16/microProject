@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 09399290f34cb8aabce7de79c9bd0c96b40e7d2b
+          ref: f495816481ee60db227d21ffd7c2e38faeaa9ceb
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -27,14 +27,14 @@ jobs:
       - name: Verify native merge, recovery and editor guard units
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne '09399290f34cb8aabce7de79c9bd0c96b40e7d2b') { throw 'Unexpected source SHA' }
+          if ((git rev-parse HEAD).Trim() -cne 'f495816481ee60db227d21ffd7c2e38faeaa9ceb') { throw 'Unexpected source SHA' }
           tzutil /s "Tokyo Standard Time"
           if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne 'Tokyo Standard Time') { throw 'Unexpected Windows timezone' }
           .\gradlew.bat :microproject_exchange:test --tests '*MpoRecoverySnapshotBaselineTest' --tests '*MpoFileImporterTest.civilFinish*' :microproject_ui:test --tests '*TaskTableDependencyCellEditorTest' '-PtestTimeZone=Asia/Tokyo' --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Gradle exited $LASTEXITCODE" }
           $checks = @(
             @{ path='modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoRecoverySnapshotBaselineTest.xml'; count=4 }
-            @{ path='modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoFileImporterTest.xml'; count=3 }
+            @{ path='modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoFileImporterTest.xml'; count=4 }
             @{ path='modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.view.spreadsheet.TaskTableDependencyCellEditorTest.xml'; count=-1 }
           )
           foreach ($check in $checks) {
@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 09399290f34cb8aabce7de79c9bd0c96b40e7d2b
+          ref: f495816481ee60db227d21ffd7c2e38faeaa9ceb
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -87,7 +87,7 @@ jobs:
       - name: Verify physical Japanese Windows with JST
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne '09399290f34cb8aabce7de79c9bd0c96b40e7d2b') { throw 'Unexpected source SHA' }
+          if ((git rev-parse HEAD).Trim() -cne 'f495816481ee60db227d21ffd7c2e38faeaa9ceb') { throw 'Unexpected source SHA' }
           tzutil /s "Tokyo Standard Time"
           if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne 'Tokyo Standard Time') { throw 'Unexpected Windows timezone' }
           & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter '${{ matrix.klass }}.${{ matrix.method }}' -Locale ja -Scale '1.0'
