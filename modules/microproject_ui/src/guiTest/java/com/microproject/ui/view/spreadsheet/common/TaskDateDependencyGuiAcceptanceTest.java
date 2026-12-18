@@ -497,6 +497,57 @@ class TaskDateDependencyGuiAcceptanceTest {
 
 
 	@Test
+	void robotSharedPredecessorCommitDoesNotWarnAndSurvivesHistoryAndMpo(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop");
+		var seed = createFixture(DependencyType.SS, 0L, Calendar.JUNE, 8);
+		Path source = directory.resolve("shared.mpo");
+		var io = new MpoFileImporter();
+		try (var out = Files.newOutputStream(source)) {
+			assertTrue(io.saveProject(seed.project, out));
+		}
+		Project project;
+		try (var in = Files.newInputStream(source)) { project = io.loadProject(in); }
+		NormalTask predecessor = taskByName(project, "GUI predecessor");
+		NormalTask successor = taskByName(project, "GUI successor");
+		long original = successor.getStart();
+		try (var window = com.microproject.ui.testsupport.GuiProjectWindow.open(project)) {
+			var session = new com.microproject.collaboration.CollaborationSession(project, source.toString(), "local-editor");
+			project.setCollaborationSession(session);
+			var warned = new AtomicBoolean();
+			Timer closer = scheduleWarningDismissal(warned);
+			try {
+				session.start();
+				SwingUtilities.invokeAndWait(closer::start);
+				var sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
+				int row = findTaskRow(sheet, successor.getName());
+				int col = findColumn(sheet, "Field.predecessors");
+				String before = cellText(sheet, row, col);
+				editScheduleCell(window.robot(), sheet, row, "Field.predecessors", Long.toString(predecessor.getId()));
+				long moved = successor.getStart();
+				assertTrue(moved > original, "SS to FS must move the successor later");
+				String after = cellText(sheet, row, col);
+				assertNotEquals(before, after);
+				pressControl(window.robot(), KeyEvent.VK_Z);
+				assertEquals(original, successor.getStart());
+				assertEquals(before, cellText(sheet, row, col));
+				pressControl(window.robot(), KeyEvent.VK_Y);
+				assertEquals(moved, successor.getStart());
+				assertEquals(after, cellText(sheet, row, col));
+				assertFalse(warned.get(), "successful dependency edit/history must not raise a warning");
+				var reopened = fixtureForProject(saveAndReloadMpo(project));
+				assertEquals(moved, reopened.successor.getStart());
+				assertEquals(DependencyType.Kind.FS, reopened.dependency.getDependencyKind());
+				assertEquals(after, cellText(reopened.sheet, reopened.successorRow, reopened.predecessorsColumn));
+			} finally {
+				SwingUtilities.invokeAndWait(closer::stop);
+				session.stop();
+				project.setCollaborationSession(null);
+			}
+		}
+	}
+
+	@Test
 	void robotFinishHistoryRestoresScheduleForRedoAndReentry() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Fixture fixture = createFixture(DependencyType.FS, 0L, Calendar.JUNE, 8);
