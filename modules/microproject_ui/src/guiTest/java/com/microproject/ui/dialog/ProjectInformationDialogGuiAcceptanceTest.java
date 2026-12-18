@@ -21,6 +21,8 @@ import com.microproject.ui.layout.FormLayout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -44,6 +46,7 @@ class ProjectInformationDialogGuiAcceptanceTest {
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private RibbonDisplayMode previousRibbonDisplayMode;
+	private Boolean previousShowTimeInDates;
 
 	@AfterEach
 	void closeDialog() throws Exception {
@@ -54,6 +57,255 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
+		if (previousShowTimeInDates != null)
+			com.microproject.options.CalendarOption.getInstance().setShowTimeInDates(previousShowTimeInDates);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"standard", "short", "explicit", "continuous", "explicit-midnight"})
+	void backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo(String mode) throws Exception {
+		boolean showTime = mode.startsWith("explicit");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop required");
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		manager = StandaloneDesktopTestSupport.start(
+			() -> window = new MainRibbonFrame("microProject — Backward Finish Acceptance", null));
+		previousShowTimeInDates = com.microproject.options.CalendarOption.getInstance().isShowTimeInDates();
+		com.microproject.options.CalendarOption.getInstance().setShowTimeInDates(showTime);
+		java.time.Instant original = java.time.Instant.parse("2030-07-31T17:00:00Z");
+		java.time.Instant expected = java.time.Instant.parse("2030-08-07T" + switch (mode) {
+			case "short" -> "15:00:00Z";
+			case "explicit" -> "14:30:00Z";
+			case "continuous" -> "16:45:00Z";
+			case "explicit-midnight" -> "00:00:00Z";
+			default -> "17:00:00Z";
+		});
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("backward-finish-gui", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		SwingUtilities.invokeAndWait(() -> {
+			window.setGraphicManager(manager);
+			window.setAlwaysOnTop(true);
+			if (!window.isShowing()) {
+				window.setSize(1200, 700);
+				window.setLocationByPlatform(true);
+				window.setVisible(true);
+			}
+			project.initialize(false, false);
+			project.setName("Backward finish regression");
+			var calendarOption = com.microproject.options.CalendarOption.getInstance().copy();
+			calendarOption.setShowTimeInDates(showTime);
+			project.setCalendarOption(calendarOption);
+			configureFinishCalendar(project, mode);
+			project.setLocal(true);
+			project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+			var base = project.createScriptedTask();
+			base.setName("Backward QA Base");
+			base.setDuration(2 * 3_600_000L);
+			project.setForward(false);
+			project.setFinishDate(original.toEpochMilli());
+			project.recalculate();
+			for (String day : java.util.List.of("06-17", "06-24", "07-01")) {
+				var task = project.createScriptedTask();
+				task.setName("Backward QA " + day);
+				try {
+					com.microproject.model.task.TaskSheetScheduleWorkflow.apply(task, "Field.duration", 2 * 3_600_000L);
+					com.microproject.model.task.TaskSheetScheduleWorkflow.apply(task, "Field.start",
+						java.time.Instant.parse("2030-" + day + "T08:00:00Z").toEpochMilli());
+				} catch (Exception failure) {
+					throw new AssertionError(failure);
+				}
+			}
+			project.recalculate();
+			manager.addProjectFrame(project);
+			undo.clear();
+		});
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project, "backward fixture not activated");
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate());
+		assertBackwardConstrainedTasks(project);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		openBackwardProjectInformation(robot);
+		var date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
+		var editor = date.getFormattedTextField();
+		String edit = date.getDateFormat().format(java.util.Date.from(expected));
+		if (showTime && mode.endsWith("midnight")) {
+			assertTrue(edit.contains("12:00") || edit.contains("00:00"), "clock must actually be visible: " + edit);
+		}
+		if (showTime && !mode.endsWith("midnight")) {
+			assertTrue(edit.contains("2:30") || edit.contains("14:30"), "clock must actually be visible: " + edit);
+		}
+		if (showTime) pasteFinishText(robot, editor, edit);
+		else typeDate(robot, editor, edit);
+		press(robot, java.awt.event.KeyEvent.VK_TAB);
+		robot.waitForIdle();
+		long tabModel = project.getFinishDate();
+		long tabEditor = date.getDateValue().getTime();
+		String tabText = editor.getText();
+		click(robot, dialog.ok);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Project Information did not close after OK");
+		org.junit.jupiter.api.Assertions.assertEquals(javax.swing.JOptionPane.OK_OPTION, dialog.getDialogResult());
+		long okModel = project.getFinishDate();
+		System.out.println("Backward finish phases: input=" + edit + ", Tab=" + java.time.Instant.ofEpochMilli(tabModel)
+			+ ", editor=" + java.time.Instant.ofEpochMilli(tabEditor) + ", OK=" + java.time.Instant.ofEpochMilli(okModel));
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), tabModel, "Tab model finish"),
+			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), tabEditor, "Tab editor finish"),
+			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), okModel, "OK model finish"),
+			() -> org.junit.jupiter.api.Assertions.assertEquals(edit, tabText, "display must retain the selected civil date and precision"));
+		assertBackwardConstrainedTasks(project);
+		assertTrue(undo.canUndo(), "accepted finish edit must be undoable");
+		SwingUtilities.invokeAndWait(undo::undo);
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate());
+		org.junit.jupiter.api.Assertions.assertFalse(undo.canUndo(), "editing one field must own only one undo entry");
+		assertBackwardConstrainedTasks(project);
+		SwingUtilities.invokeAndWait(undo::redo);
+		org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), project.getFinishDate());
+		assertBackwardConstrainedTasks(project);
+
+		if (!mode.equals("standard"))
+			return; // only the standard fixture adds separate invalid-input and Cancel checks
+		// A second edit is first applied while the dialog is open. Physical Cancel
+		// must restore the accepted state and leave the existing history intact.
+		openBackwardProjectInformation(robot);
+		date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
+		editor = date.getFormattedTextField();
+		String cancelEdit = date.getDateFormat().format(java.util.Date.from(original));
+		typeDate(robot, editor, cancelEdit);
+		press(robot, java.awt.event.KeyEvent.VK_TAB);
+		robot.waitForIdle();
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate(),
+			"Cancel control must really apply its change before cancelling");
+		click(robot, dialog.cancel);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Project Information did not close after Cancel");
+		org.junit.jupiter.api.Assertions.assertEquals(javax.swing.JOptionPane.CANCEL_OPTION, dialog.getDialogResult());
+		org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), project.getFinishDate());
+		org.junit.jupiter.api.Assertions.assertFalse(undo.canRedo(), "Cancel must not leave a redo entry");
+		SwingUtilities.invokeAndWait(undo::undo);
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate());
+		org.junit.jupiter.api.Assertions.assertFalse(undo.canUndo(), "Cancel must retain only the pre-existing accepted edit");
+		assertBackwardConstrainedTasks(project);
+
+		// An invalid still-focused value must not be silently accepted by OK.
+		openBackwardProjectInformation(robot);
+		date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
+		editor = date.getFormattedTextField();
+		pasteFinishText(robot, editor, "invalid");
+		click(robot, dialog.ok);
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+			.anyMatch(w -> w instanceof javax.swing.JDialog && w != dialog && w.isShowing() && w.isActive()),
+			"invalid finish did not show a validation error");
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate(), "invalid text must not mutate the model");
+		assertTrue(dialog.isShowing(), "invalid input must not close the editor");
+		System.out.println("Invalid finish kept the committed model and Project Information open");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+			.noneMatch(w -> w instanceof javax.swing.JDialog && w != dialog && w.isShowing()),
+			"invalid-finish alert was not dismissed");
+		// Replace the bad value before closing to avoid asking the verifier again.
+		typeDate(robot, editor, date.getDateFormat().format(java.util.Date.from(original)));
+		click(robot, dialog.cancel);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Project Information did not close after correcting and cancelling");
+		org.junit.jupiter.api.Assertions.assertEquals(javax.swing.JOptionPane.CANCEL_OPTION, dialog.getDialogResult());
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate());
+		org.junit.jupiter.api.Assertions.assertEquals(original.toEpochMilli(), project.getFinishDate());
+		org.junit.jupiter.api.Assertions.assertFalse(undo.canUndo(), "invalid edit must not add history");
+		assertTrue(undo.canRedo(), "invalid edit must preserve existing redo");
+	}
+
+	private static void configureFinishCalendar(Project project, String mode) {
+		if (!java.util.Set.of("short", "continuous", "explicit-midnight").contains(mode))
+			return;
+		var custom = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
+		var days = mode.equals("explicit-midnight") ? java.util.List.of("06", "07") : java.util.List.of("07");
+		for (String day : days) {
+			var exception = new com.microproject.model.calendar.WorkDay(java.time.Instant.parse("2030-08-" + day + "T00:00:00Z").toEpochMilli());
+			var hours = new com.microproject.model.calendar.WorkingHours();
+			try {
+				if (mode.equals("short")) {
+					hours.setInterval(0, 8 * 3_600_000, 12 * 3_600_000);
+					hours.setInterval(1, 13 * 3_600_000, 15 * 3_600_000);
+				} else {
+					hours.setInterval(0, 0, 0);
+				}
+			} catch (com.microproject.model.calendar.WorkRangeException failure) {
+				throw new AssertionError(failure);
+			}
+			exception.setWorkingHours(hours);
+			custom.addOrReplaceException(exception);
+		}
+		project.setWorkCalendar(custom);
+		if (mode.equals("continuous"))
+			project.setDefaultTimes(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(16, 45));
+	}
+
+	private static void pasteFinishText(Robot robot, javax.swing.text.JTextComponent editor, String text) throws Exception {
+		click(robot, editor);
+		GuiAcceptanceSupport.await(editor::isFocusOwner, "project finish editor did not receive physical focus");
+		var clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previous = clipboard.getContents(null);
+		try {
+			clipboard.setContents(new java.awt.datatransfer.StringSelection(text), null);
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			try {
+				press(robot, java.awt.event.KeyEvent.VK_A);
+				press(robot, java.awt.event.KeyEvent.VK_V);
+			} finally {
+				robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			}
+			robot.waitForIdle();
+			org.junit.jupiter.api.Assertions.assertEquals(text, editor.getText());
+		} finally {
+			if (previous != null) clipboard.setContents(previous, null);
+		}
+	}
+
+	private void openBackwardProjectInformation(Robot robot) throws Exception {
+		click(robot, findTextButton(window.getRibbonPanel(), "File", "ファイル"));
+		GuiAcceptanceSupport.await(() -> namedComponent(window.getRootPane(), "officeBackstageNav-info") != null,
+			"File tab did not expose the Project Info destination");
+		click(robot, (Component) namedComponent(window.getRootPane(), "officeBackstageNav-info"));
+		GuiAcceptanceSupport.await(() -> namedComponent(window.getRootPane(), "officeBackstageCommand-RibbonBackstageProjectInformation") != null,
+			"Project Info destination did not expose its command");
+		click(robot, findCommandButton(window.getRootPane(), "RibbonBackstageProjectInformation"));
+		GuiAcceptanceSupport.await(() -> visibleDialog(ProjectInformationDialog.class) != null, "Project Information did not open");
+		dialog = visibleDialog(ProjectInformationDialog.class);
+		GuiAcceptanceSupport.await(dialog::isActive, "Project Information did not activate");
+	}
+
+	private static void assertBackwardConstrainedTasks(Project project) {
+		for (String day : java.util.List.of("06-17", "06-24", "07-01")) {
+			String name = "Backward QA " + day;
+			var task = project.getTaskList().stream().filter(x -> name.equals(x.getName())).findFirst().orElseThrow();
+			org.junit.jupiter.api.Assertions.assertEquals(java.time.Instant.parse("2030-" + day + "T08:00:00Z").toEpochMilli(),
+				task.getStart(), name + " start");
+			org.junit.jupiter.api.Assertions.assertEquals(java.time.Instant.parse("2030-" + day + "T10:00:00Z").toEpochMilli(),
+				task.getEnd(), name + " finish");
+		}
+	}
+
+	private static void typeDate(Robot robot, javax.swing.text.JTextComponent editor, String edit) throws Exception {
+		click(robot, editor);
+		GuiAcceptanceSupport.await(editor::isFocusOwner, "project finish editor did not receive physical focus");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		for (char ch : edit.toCharArray()) press(robot, java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch));
+		robot.waitForIdle();
+		org.junit.jupiter.api.Assertions.assertEquals(edit, editor.getText(), "raw date did not reach the editor");
+	}
+
+	private static void press(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
 	}
 
 	@Test
