@@ -5991,6 +5991,45 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void singleSessionReloadedDependencyLagChangeSavesWithoutConflict() throws Exception {
+		Project initial = projectForRoundTrip();
+		NormalTask predecessor = (NormalTask) firstTask(initial);
+		NormalTask successor = (NormalTask) initial.createLocalTaskNode(null).getImpl();
+		successor.setName("Successor");
+		assignPositiveUniqueIds(initial);
+		long predecessorId = predecessor.getUniqueId();
+		long successorId = successor.getUniqueId();
+		File shared = File.createTempFile("mpo-local-dependency", ".mpo");
+		try {
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setFileName(shared.getAbsolutePath());
+			writer.setProject(initial);
+			writer.exportFile();
+			Project first = load(shared);
+			DependencyService.getInstance().newDependency(first.findByUniqueId(predecessorId),
+				first.findByUniqueId(successorId), DependencyType.FS, 0L, null);
+			writer.setProject(first);
+			writer.exportFile();
+			Project second = load(shared);
+			Dependency dependency = (Dependency) second.findByUniqueId(predecessorId).getSuccessorList().iterator().next();
+			DependencyService.getInstance().setFields(dependency, 3600000L, DependencyType.Kind.FS, new Object());
+			second.getUndoController().undo();
+			assertEquals(0L, dependencyLag(second, predecessorId, successorId));
+			second.getUndoController().redo();
+			assertEquals(3600000L, dependencyLag(second, predecessorId, successorId));
+			second.findByUniqueId(predecessorId).setPercentComplete(0.5);
+			writer.setProject(second);
+			writer.exportFile();
+			Project reloaded = load(shared);
+			assertEquals(3600000L, dependencyLag(reloaded, predecessorId, successorId));
+			assertEquals(0.5, reloaded.findByUniqueId(predecessorId).getPercentComplete(), 0.0001);
+		} finally {
+			Files.deleteIfExists(Path.of(shared.getAbsolutePath() + ".lock"));
+			Files.deleteIfExists(shared.toPath());
+		}
+	}
+
+	@Test
 	void concurrentDependencyLagChangesShareRelationshipIdentityAndConflict() throws Exception {
 		Project initial = projectForRoundTrip();
 		NormalTask predecessor = (NormalTask) firstTask(initial);
