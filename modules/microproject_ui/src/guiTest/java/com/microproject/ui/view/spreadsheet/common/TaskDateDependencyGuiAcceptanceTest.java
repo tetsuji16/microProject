@@ -515,6 +515,16 @@ class TaskDateDependencyGuiAcceptanceTest {
 			var session = new com.microproject.collaboration.CollaborationSession(project, source.toString(), "local-editor");
 			project.setCollaborationSession(session);
 			var warned = new AtomicBoolean();
+			// Alert.warn(message, parent) emits this record even if the test desktop suppresses popups.
+			var alerts = java.util.logging.Logger.getLogger(Alert.class.getName());
+			var recorder = new java.util.logging.Handler() {
+				@Override public void publish(java.util.logging.LogRecord record) {
+					if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) warned.set(true);
+				}
+				@Override public void flush() { }
+				@Override public void close() { }
+			};
+			alerts.addHandler(recorder);
 			Timer closer = scheduleWarningDismissal(warned);
 			try {
 				session.start();
@@ -540,6 +550,7 @@ class TaskDateDependencyGuiAcceptanceTest {
 				assertEquals(DependencyType.Kind.FS, reopened.dependency.getDependencyKind());
 				assertEquals(after, cellText(reopened.sheet, reopened.successorRow, reopened.predecessorsColumn));
 			} finally {
+				alerts.removeHandler(recorder);
 				SwingUtilities.invokeAndWait(closer::stop);
 				session.stop();
 				project.setCollaborationSession(null);
