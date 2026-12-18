@@ -1021,7 +1021,11 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return false;
 		}
 
+		var finishInput = value instanceof com.microproject.model.task.Project.FinishFieldValue input
+			&& "Field.finishDate".equals(id) && object instanceof com.microproject.model.task.Project ? input : null;
 		if (value != null && value.equals(getValue(object, context))
+				&& (finishInput == null || java.util.Objects.equals(finishInput.civilDay(),
+					((com.microproject.model.task.Project) object).getCivilFinishDay()))
 				&& !TaskSheetScheduleWorkflow.needsTaskPercentRepair(object, id, context, value))
 			return false;
 
@@ -1046,6 +1050,13 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		// leaves a partial paste behind when a later cell is invalid.
 		if (FieldContext.isParseOnly(context))
 			return false;
+
+		if (finishInput != null) {
+			((com.microproject.model.task.Project) object).setFinishDate(finishInput.getTime(), finishInput.civilDay());
+			if (object instanceof DataObject dataObject && (context == null || !context.isNoDirty()))
+				dataObject.setDirty(true);
+			return true;
+		}
 
 		if (TaskSheetScheduleWorkflow.applyTaskPercentComplete(object, id, context, value)) {
 			if (object instanceof DataObject dataObject) {
