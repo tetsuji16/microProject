@@ -79,7 +79,7 @@ jobs:
       - name: Obtain pinned test harness after product packaging
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 35fc032af2eee13db97e9862e24cfd750684c56e
+          ref: b0d0272fc991fa1995cde8707ecf743c2ccc9876
           path: harness-src
           persist-credentials: false
       - name: Verify actual MSI installation and portable ZIP launch
@@ -102,7 +102,7 @@ jobs:
             ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
             EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
           }
-          if ((git -C harness-src rev-parse HEAD).Trim() -cne '35fc032af2eee13db97e9862e24cfd750684c56e') { throw 'Wrong QA source' }
+          if ((git -C harness-src rev-parse HEAD).Trim() -cne 'b0d0272fc991fa1995cde8707ecf743c2ccc9876') { throw 'Wrong QA source' }
           foreach ($rel in @('.github/scripts/canonical-2719-journey.ps1','.github/scripts/invoke-installed-journey.ps1','.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java','.github/scripts/test-windows-candidate-packages.ps1')) {
             Copy-Item -LiteralPath (Join-Path harness-src $rel) -Destination $rel -Force
           }
@@ -127,7 +127,7 @@ jobs:
               $receipt = Get-Content -LiteralPath (Join-Path $testArgs.EvidenceDirectory 'distribution-canonical-autorecovery.json') -Raw | ConvertFrom-Json
               if ($receipt.sourceSha -cne $env:CANDIDATE_SHA -or $receipt.msiSha256 -cne $env:PINNED_MSI -or $receipt.zipSha256 -cne $env:PINNED_ZIP) { throw 'Positive receipt does not match the candidate fixture.' }
               Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'qa-fixture-package-source-sha.txt') -Destination (Join-Path $testArgs.EvidenceDirectory 'source-sha.txt')
-              [ordered]@{ scope = 'nonpublishing fixture, not a formal staged release'; harness = '35fc032af2eee13db97e9862e24cfd750684c56e'; badZipPinRejectedBeforeInstall = $true } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $testArgs.EvidenceDirectory 'qa-fixture-only.json')
+              [ordered]@{ scope = 'nonpublishing fixture, not a formal staged release'; harness = 'b0d0272fc991fa1995cde8707ecf743c2ccc9876'; badZipPinRejectedBeforeInstall = $true } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $testArgs.EvidenceDirectory 'qa-fixture-only.json')
               if ((Get-FileHash -LiteralPath $msi[0].FullName).Hash -cne $env:PINNED_MSI -or (Get-FileHash -LiteralPath $testArgs.ZipPath).Hash -cne $env:PINNED_ZIP) { throw 'Packaged bytes changed during test' }
             } finally { $zh.Dispose() }
           } finally { $mh.Dispose() }
