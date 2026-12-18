@@ -1,6 +1,6 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('legacy', 'new')][string] $Case,
-  [Parameter(Mandatory)][ValidateSet('first', 'second')][string] $Phase,
+  [Parameter(Mandatory)][ValidateSet('legacy', 'new', 'canonical2719')][string] $Case,
+  [Parameter(Mandatory)][ValidateSet('first', 'second', 'third', 'fourth')][string] $Phase,
   [Parameter(Mandatory)][int] $ProcessId,
   [Parameter(Mandatory)][long] $WindowHandle,
   [Parameter(Mandatory)][string] $ProbeDirectory,
@@ -408,13 +408,17 @@ try {
   if ($ready.zoneId -cne 'Asia/Tokyo') { throw "Installed JVM default zone must be Asia/Tokyo; found '$($ready.zoneId)'." }
   Add-Fact 'target JVM' "PID $ProcessId, zone $($ready.zoneId), Windows zone $((Get-TimeZone).Id), $($process.Path)"
 
-  if ($Phase -eq 'second') {
-    # The first process's successful Save As is the baseline, never what we find at restart.
+  if ($Phase -ne 'first') {
+    # The preceding process's successful Save As is the baseline, never what we find at restart.
     $observed = Get-JourneySavedDigest -Path $SavedPath -FirstSavedSha256 $FirstSavedSha256
     Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
   }
 
-  if ($Case -eq 'legacy') {
+  if ($Case -eq 'canonical2719') {
+    if ($env:MP_QA_2719_FULL -cne '1') { throw 'Canonical QA route must be opted into.' }
+    . (Join-Path $PSScriptRoot 'canonical-2719-journey.ps1')
+    Invoke-Canonical2719
+  } elseif ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
     if ($Phase -eq 'first') {
@@ -585,7 +589,18 @@ try {
 } catch {
   $script:steps.Add([ordered]@{ step = 'journey failure'; observed = $_.Exception.Message; passed = $false })
   try { $null = Send-ProbeCommand @('dump', 'failure') 15 } catch { }
-  Save-FailureEvidence $_.Exception.Message
+  $reason = $_.Exception.Message
+  if ($Case -eq 'canonical2719') {
+    # Preserve only this synthetic test's canonical, conflict and sidecar files.
+    try {
+      $dest = Join-Path $evidence "2719-$Phase-failure-files"
+      $null = New-Item -ItemType Directory -Force -Path $dest
+      Get-ChildItem -LiteralPath (Split-Path -Parent $SavedPath) -File -Force |
+        Where-Object { $_.Name.StartsWith('canonical2719-saved-copy',[StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dest }
+    } catch { Write-Warning "Could not retain all fixture files: $_" }
+  }
+  Save-FailureEvidence $reason
   throw
 } finally {
   [ordered]@{

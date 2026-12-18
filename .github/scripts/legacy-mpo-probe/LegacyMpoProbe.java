@@ -116,6 +116,15 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "welcome" -> welcome(args.get(0), result);
 			case "snapshot" -> snapshotInto(result);
 			case "await-rows" -> awaitRows(args, result);
+			case "edit-predecessor-2719" -> {
+				if (!"1".equals(args.get(1)) && !"1FS+1d".equals(args.get(1))) throw new IllegalArgumentException("Unexpected 2719 input");
+				knownLockWarning = false;
+				try {
+					watchKnownLock = true;
+					edit(args.get(0), "Field.predecessors", args.get(1), result);
+				} finally { watchKnownLock = false; }
+				result.put("knownLockWarning", knownLockWarning);
+			}
 			case "edit" -> edit(args.get(0), args.get(1), args.get(2), result);
 			case "add-task" -> addTask(Integer.parseInt(args.get(0)), args.get(1), result);
 			case "link" -> link(args.get(0), args.get(1), result);
@@ -204,6 +213,47 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	}
 
 	/** Types into one task-sheet cell exactly like a user: click, F2, select all, type, Enter. */
+	private boolean watchKnownLock, knownLockWarning;
+
+	/** Only acknowledge the exact already-reported same-process collaboration warning.
+	 * Never accept a recovery warning, file dialog, or an unrecognised modal. */
+	private void observeKnownLock(Window frame) throws Exception {
+		long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+		while (System.nanoTime() < until) {
+			Point point = onEdt(() -> {
+				Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+				if (!(active instanceof Dialog d) || !d.isShowing()) return null;
+				Window owner = d.getOwner();
+				while (owner != null && owner != frame) owner = owner.getOwner();
+				if (owner == null || !d.isModal() || !d.isActive()) throw new IllegalStateException("Unexpected active dialog ownership");
+				java.util.ArrayDeque<Component> components = new java.util.ArrayDeque<>();
+				components.add(d);
+				boolean exact = false;
+				List<AbstractButton> buttons = new ArrayList<>();
+				while (!components.isEmpty()) {
+					Component c = components.removeFirst();
+					if (!c.isShowing()) continue;
+					if (c instanceof Container container) for (Component child : container.getComponents()) components.add(child);
+					String text = c instanceof JLabel l ? l.getText() : c instanceof JTextComponent t ? t.getText() : null;
+					if ("Cannot edit because the collaboration lock is busy. Please try again.".equals(text)) exact = true;
+					if (c instanceof javax.swing.JButton button && button.isEnabled()) buttons.add(button);
+				}
+				if (!exact || buttons.size() != 1 || !"OK".equalsIgnoreCase(buttons.get(0).getText()))
+					throw new IllegalStateException("Unexpected modal; no click sent: " + d.getTitle());
+				AbstractButton button = buttons.get(0);
+				Point at = button.getLocationOnScreen(); at.translate(button.getWidth()/2, button.getHeight()/2);
+				return at;
+			});
+			if (point != null) {
+				dumpWindows("known-2718-lock-before-ack");
+				clickAt(point);
+				knownLockWarning = true;
+				return;
+			}
+			Thread.sleep(40);
+		}
+	}
+
 	private void enterCell(JTable sheet, int row, int column, String text) throws Exception {
 		Rectangle cell = awaitValue("task cell " + row + "," + column + " visible", 15, () -> {
 			sheet.scrollRectToVisible(sheet.getCellRect(row, column, false));
@@ -227,6 +277,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		ctrl(KeyEvent.VK_A);
 		typeText(text);
 		key(KeyEvent.VK_ENTER);
+		if (watchKnownLock) observeKnownLock(onEdt(() -> SwingUtilities.getWindowAncestor(sheet)));
 		awaitValue("task cell commit", 15, () -> !sheet.isEditing() ? Boolean.TRUE : null);
 	}
 
@@ -572,7 +623,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		if (table == null) return null;
 		int name = columnOf(table, "Field.name"), duration = columnOf(table, "Field.duration"),
 			start = columnOf(table, "Field.start"), finish = columnOf(table, "Field.finish"),
-			predecessors = columnOf(table, "Field.predecessors");
+			predecessors = columnOf(table, "Field.predecessors"), workPct = columnOf(table, "Field.percentWorkComplete");
 		List<Map<String, Object>> rows = new ArrayList<>();
 		for (int row = 0; row < table.getRowCount(); row++) {
 			String taskName = renderedText(table, row, name);
@@ -588,6 +639,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			entry.put("finish", finishText);
 			entry.put("finishDate", finish < 0 ? "" : canonicalDate(finishText));
 			entry.put("predecessors", predecessors < 0 ? "" : renderedText(table, row, predecessors));
+			entry.put("percentWorkComplete", workPct < 0 ? "" : renderedText(table, row, workPct));
 			rows.add(entry);
 		}
 		Map<String, Object> snapshot = new LinkedHashMap<>();
@@ -802,7 +854,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 
 	private void typeText(String text) {
 		for (char character : text.toCharArray()) {
-			int keyCode = KeyEvent.getExtendedKeyCodeForChar(Character.toLowerCase(character));
+			int keyCode = character == '+' ? KeyEvent.VK_ADD : KeyEvent.getExtendedKeyCodeForChar(Character.toLowerCase(character));
 			if (keyCode == KeyEvent.VK_UNDEFINED) throw new IllegalArgumentException("Cannot type '" + character + "'");
 			boolean shift = Character.isUpperCase(character);
 			if (shift) robot.keyPress(KeyEvent.VK_SHIFT);
