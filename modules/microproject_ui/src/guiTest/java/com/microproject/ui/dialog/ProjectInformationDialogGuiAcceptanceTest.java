@@ -78,7 +78,10 @@ class ProjectInformationDialogGuiAcceptanceTest {
 			() -> window = new MainRibbonFrame("microProject — Backward Finish Acceptance", null));
 		previousShowTimeInDates = com.microproject.options.CalendarOption.getInstance().isShowTimeInDates();
 		com.microproject.options.CalendarOption.getInstance().setShowTimeInDates(showTime);
-		var zone = java.time.ZoneId.systemDefault();
+		// Model milliseconds encode the project wall clock in UTC, independent of the OS zone.
+		var zone = java.time.ZoneOffset.UTC;
+		System.out.println("Backward finish JVM zone=" + java.time.ZoneId.systemDefault()
+			+ ", model wall-time zone=" + zone);
 		boolean evening = mode.endsWith("evening");
 		boolean dateOnlyEvening = mode.equals("evening");
 		var selectedDay = java.time.LocalDate.parse("2030-08-07");
@@ -141,6 +144,8 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		openBackwardProjectInformation(robot);
 		var date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
 		var editor = date.getFormattedTextField();
+		org.junit.jupiter.api.Assertions.assertEquals(0, date.getDateFormat().getTimeZone()
+			.getOffset(expected.toEpochMilli()), "editor must format wall-clock millis without shifting them");
 		String edit = date.getDateFormat().format(java.util.Date.from(dateOnlyEvening ? selectedStart : expected));
 		if (showTime && (mode.endsWith("midnight") || evening)) {
 			assertTrue(edit.contains("12:00") || edit.contains("00:00"), "clock must actually be visible: " + edit);
@@ -245,7 +250,7 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		var custom = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
 		var days = mode.equals("explicit-midnight") ? java.util.List.of("06", "07") : java.util.List.of("07");
 		for (String day : days) {
-			var exception = new com.microproject.model.calendar.WorkDay(java.time.LocalDate.parse("2030-08-" + day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+			var exception = new com.microproject.model.calendar.WorkDay(java.time.LocalDate.parse("2030-08-" + day).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli());
 			var hours = new com.microproject.model.calendar.WorkingHours();
 			try {
 				if (mode.equals("short")) {

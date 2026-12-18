@@ -7046,8 +7046,22 @@ class MpoFileImporterTest {
 		merged.setFinishDate(marker.anchor() + 24L * 3_600_000);
 		saveExternalModel(merged, path);
 		stale.findByUniqueId(41L).setNotes("late local note");
-		assertUntouchedOnRefusal(stale, path);
-		assertNull(load(path.toFile()).getCivilFinishDay());
+		byte[] canonical = Files.readAllBytes(path);
+		long canonicalAnchor = merged.getFinishDate();
+		var conflict = assertThrows(MpoConflictRecoveryException.class, () -> saveExternalModel(stale, path));
+		assertFalse(conflict.conflicts().isEmpty(), "a competing finish is a named data conflict");
+		var recovery = conflict.recoveryCopy();
+		assertNotEquals(path.toAbsolutePath(), recovery.toAbsolutePath());
+		assertEquals(path.toAbsolutePath().getParent(), recovery.toAbsolutePath().getParent());
+		assertTrue(Files.isRegularFile(recovery), "the refused local edit must be recoverable");
+		assertArrayEquals(canonical, Files.readAllBytes(path), "canonical archive must be untouched");
+		var canonicalProject = load(path.toFile());
+		assertEquals(canonicalAnchor, canonicalProject.getFinishDate());
+		assertNull(canonicalProject.getCivilFinishDay());
+		var recovered = load(recovery.toFile());
+		assertEquals("late local note", recovered.findByUniqueId(41L).getNotes());
+		assertEquals(marker.anchor(), recovered.getFinishDate());
+		assertEquals(marker, recovered.getCivilFinishDay());
 	}
 
 	@Test
@@ -7064,7 +7078,7 @@ class MpoFileImporterTest {
 	}
 
 	private static Project.CivilFinishDay midnightFinish(Project project) throws Exception {
-		var zone = java.time.ZoneId.systemDefault();
+		var zone = java.time.ZoneOffset.UTC; // project-model wall time, not the JVM zone
 		var day = java.time.LocalDate.parse("2030-08-07");
 		var anchor = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
 		var calendar = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
