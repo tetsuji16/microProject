@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f0fd60ee8309dd4bdaef6e6b4dfb0aaaec022bbc
+          ref: ff5b9f60f0022e8db49c4b9145367bbcd0715fee
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -27,7 +27,7 @@ jobs:
       - name: Build and run task projection, command and parameter isolation tests
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne 'f0fd60ee8309dd4bdaef6e6b4dfb0aaaec022bbc') { throw 'Unexpected source SHA' }
+          if ((git rev-parse HEAD).Trim() -cne 'ff5b9f60f0022e8db49c4b9145367bbcd0715fee') { throw 'Unexpected source SHA' }
           .\gradlew.bat installDist :microproject_core:test --tests '*ResourceLevelingServiceTest' --tests '*ResourceLevelingPathReuseTest' '-PtestTimeZone=Asia/Tokyo' --console=plain
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Real Japanese Windows desktop, 100 percent
@@ -48,8 +48,8 @@ jobs:
             if ([int]$suite.tests -lt 1 -or ([int]$suite.skipped + [int]$suite.failures + [int]$suite.errors) -ne 0) { throw "Invalid unit receipt $file" }
             $count += [int]$suite.tests
           }
-          if ($count -ne 107) { throw "Expected 107 unit assertions/test methods; got $count" }
-          Write-Host "Source f0fd60ee8309dd4bdaef6e6b4dfb0aaaec022bbc: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
+          if ($count -ne 108) { throw "Expected 108 unit assertions/test methods; got $count" }
+          Write-Host "Source ff5b9f60f0022e8db49c4b9145367bbcd0715fee: $count unit tests and 1 physical Japanese UI case passed, zero skipped."
       - name: Store QA evidence only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
