@@ -265,6 +265,29 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 			return null;
 		}
 		String previous = onEdt(task::getName);
+		var manager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		java.awt.KeyEventDispatcher traceDispatch = event -> {
+			if (event.getKeyCode() == KeyEvent.VK_F2) {
+				System.out.println("F2TRACE dispatch " + event.getID() + " consumed=" + event.isConsumed()
+					+ " mods=" + event.getModifiersEx() + " " + traceState(sheet));
+				SwingUtilities.invokeLater(() -> System.out.println("F2TRACE after-event " + event.getID()
+					+ " consumed=" + event.isConsumed() + " " + traceState(sheet)));
+			}
+			return false;
+		};
+		java.beans.PropertyChangeListener traceEditor = event -> System.out.println("F2TRACE editor "
+			+ (event.getOldValue() == null ? "null" : event.getOldValue().getClass().getSimpleName())
+			+ " -> " + (event.getNewValue() == null ? "null" : event.getNewValue().getClass().getSimpleName())
+			+ " " + traceState(sheet));
+		onEdt(() -> {
+			System.out.println("F2TRACE pre intended=" + cell[0] + "," + cell[1] + " name="
+				+ sheet.isNameFieldColumn(cell[1]) + " previous=" + previous + " " + traceState(sheet));
+			sheet.addPropertyChangeListener("tableCellEditor", traceEditor);
+			manager.addKeyEventDispatcher(traceDispatch);
+			System.setProperty("microproject.qa.f2-trace", "true");
+			return null;
+		});
+		try {
 		robot.keyPress(KeyEvent.VK_F2);
 		robot.keyRelease(KeyEvent.VK_F2);
 		try {
@@ -300,6 +323,25 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 		assertTrue(rendered.contains(newName), "rendered cell value '" + rendered + "' does not show '" + newName + "'");
 		out[0] = task;
 		return previous;
+		} finally {
+			onEdt(() -> {
+				System.clearProperty("microproject.qa.f2-trace");
+				manager.removeKeyEventDispatcher(traceDispatch);
+				sheet.removePropertyChangeListener("tableCellEditor", traceEditor);
+				return null;
+			});
+		}
+	}
+
+	private static String traceState(SpreadSheet sheet) {
+		var manager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		var focus = manager.getFocusOwner();
+		var window = manager.getFocusedWindow();
+		return "sheet=" + System.identityHashCode(sheet) + " window=" + System.identityHashCode(window)
+			+ " focus=" + (focus == null ? "null" : focus.getClass().getSimpleName())
+			+ "#" + System.identityHashCode(focus) + " active=" + sheet.getSelection().getActiveRow()
+			+ "," + sheet.getCurrentViewColumn() + " selected=" + sheet.getSelectedRow() + "," + sheet.getSelectedColumn()
+			+ " editing=" + sheet.isEditing() + "/" + sheet.getEditingRow() + "," + sheet.getEditingColumn();
 	}
 
 	private void applyCcpm(Project project) {

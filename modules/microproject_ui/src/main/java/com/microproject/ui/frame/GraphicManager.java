@@ -7219,15 +7219,25 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		protected SpreadSheetDispatchAction(String name) { putValue(Action.NAME, name); }
 		@Override
 		public void actionPerformed(ActionEvent event) {
+			boolean trace = Boolean.getBoolean("microproject.qa.f2-trace") && "EditField".equals(getValue(Action.NAME));
+			if (trace) System.out.println("F2TRACE root-enter gm=" + System.identityHashCode(GraphicManager.this));
 			setMeAsLastGraphicManager();
-			if (!isDocumentActive())
+			if (!isDocumentActive()) {
+				if (trace) System.out.println("F2TRACE root ignored inactive document");
 				return;
+			}
 			DocumentFrame frame = getCurrentFrame();
-			if (frame == null)
+			if (frame == null) {
+				if (trace) System.out.println("F2TRACE root ignored missing document frame");
 				return;
+			}
 			SpreadSheet sheet = frame.getActiveSpreadSheet();
+			if (trace) System.out.println("F2TRACE root-target document=" + System.identityHashCode(frame)
+				+ " project=" + System.identityHashCode(frame.getProject()) + " sheet=" + System.identityHashCode(sheet)
+				+ " active=" + (sheet == null ? "null" : sheet.getSelection().getActiveRow() + "," + sheet.getCurrentViewColumn()));
 			if (sheet != null)
 				runOnSpreadSheet(sheet);
+			if (trace) System.out.println("F2TRACE root-return editing=" + (sheet != null && sheet.isEditing()));
 		}
 		protected abstract void runOnSpreadSheet(SpreadSheet sheet);
 	}

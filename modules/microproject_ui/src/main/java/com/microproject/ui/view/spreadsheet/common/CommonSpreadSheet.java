@@ -1365,11 +1365,16 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (column > 0 && model != null) {
 			var node = model.getNodeInRow(row);
 			if (node != null && !CollaborationHelper.tryLockObject(null, node, this, "edit")) {
+				if (Boolean.getBoolean("microproject.qa.f2-trace"))
+					System.out.println("F2TRACE lock-denied sheet=" + System.identityHashCode(this) + " row=" + row + " col=" + column);
 				return false;
     		}
 		}
 		editingGeneration++;
 		var editingStarted = super.editCellAt(row, column, e);
+		if (Boolean.getBoolean("microproject.qa.f2-trace"))
+			System.out.println("F2TRACE table-return sheet=" + System.identityHashCode(this) + " row=" + row + " col=" + column
+				+ " editable=" + isCellEditable(row, column) + " attached=" + editingStarted);
     	if (editingStarted && editorComp != null) {
     		configureEditorComponentAfterStart(row, column, e);
 		if (e instanceof StartEditEvent start && isYesNoListEditor())
