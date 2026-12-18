@@ -396,9 +396,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Alert.setPresenter(new SwingAlertPresenter());
 		AtomicReference<Path> openPath = new AtomicReference<>(mpp);
 		AtomicReference<Path> savePath = new AtomicReference<>();
+		var saveRequests = new java.util.concurrent.CopyOnWriteArrayList<String>();
 		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
 			@Override public String chooseFileName(boolean save, String suggested, Object parent) {
-				return (save ? savePath : openPath).get().toString();
+				String target = (save ? savePath : openPath).get().toString();
+				if (save) saveRequests.add("suggested=" + suggested + ", returned=" + target);
+				return target;
 			}
 			@Override public List<String> chooseFileNames(boolean save, String suggested, Object parent) {
 				return List.of(chooseFileName(save, suggested, parent));
@@ -450,8 +453,16 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 			savePath.set(mpo);
 			confirmSaveFromClose(robot);
-			GuiAcceptanceSupport.await(() -> Files.isRegularFile(mpo) && manager.getCurrentFrame() != frame,
-				"MPO save must finish and close the original frame");
+			try {
+				GuiAcceptanceSupport.await(() -> Files.isRegularFile(mpo) && manager.getCurrentFrame() != frame,
+					"MPO save must finish and close the original frame");
+			} catch (AssertionError failure) {
+				throw new AssertionError("Close/Save source=" + (imported ? "MPP" : "new")
+					+ ", MPO exists=" + Files.isRegularFile(mpo)
+					+ ", same frame=" + (manager.getCurrentFrame() == frame)
+					+ ", dirty=" + project.needsSaving() + ", associated=" + project.getFileName()
+					+ ", chooser requests=" + saveRequests, failure);
+			}
 			openPath.set(mpo);
 			activateWindowForRobot(robot);
 			clickBackstageOpenTile(robot);
