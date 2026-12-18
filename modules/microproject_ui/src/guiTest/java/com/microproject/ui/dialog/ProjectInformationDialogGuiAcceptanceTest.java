@@ -62,7 +62,7 @@ class ProjectInformationDialogGuiAcceptanceTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {"standard", "short", "explicit", "continuous", "explicit-midnight"})
+	@ValueSource(strings = {"standard", "short", "explicit", "continuous", "explicit-midnight", "evening", "explicit-evening"})
 	void backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo(String mode) throws Exception {
 		boolean showTime = mode.startsWith("explicit");
 		previousRibbonUi = Environment.isRibbonUI();
@@ -78,14 +78,19 @@ class ProjectInformationDialogGuiAcceptanceTest {
 			() -> window = new MainRibbonFrame("microProject — Backward Finish Acceptance", null));
 		previousShowTimeInDates = com.microproject.options.CalendarOption.getInstance().isShowTimeInDates();
 		com.microproject.options.CalendarOption.getInstance().setShowTimeInDates(showTime);
-		java.time.Instant original = java.time.Instant.parse("2030-07-31T17:00:00Z");
-		java.time.Instant expected = java.time.Instant.parse("2030-08-07T" + switch (mode) {
-			case "short" -> "15:00:00Z";
-			case "explicit" -> "14:30:00Z";
-			case "continuous" -> "16:45:00Z";
-			case "explicit-midnight" -> "00:00:00Z";
-			default -> "17:00:00Z";
-		});
+		var zone = java.time.ZoneId.systemDefault();
+		boolean evening = mode.endsWith("evening");
+		boolean dateOnlyEvening = mode.equals("evening");
+		var selectedDay = java.time.LocalDate.parse("2030-08-07");
+		var selectedStart = selectedDay.atStartOfDay(zone).toInstant();
+		java.time.Instant original = java.time.LocalDateTime.parse("2030-07-31T17:00:00").atZone(zone).toInstant();
+		java.time.Instant expected = java.time.LocalDateTime.parse((evening ? "2030-08-08T" : "2030-08-07T") + (switch (mode) {
+			case "short" -> "15:00:00";
+			case "explicit" -> "14:30:00";
+			case "continuous" -> "16:45:00";
+			case "explicit-midnight", "evening", "explicit-evening" -> "00:00:00";
+			default -> "17:00:00";
+		})).atZone(zone).toInstant();
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("backward-finish-gui", undo);
 		pool.setLocal(true);
@@ -136,11 +141,11 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		openBackwardProjectInformation(robot);
 		var date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
 		var editor = date.getFormattedTextField();
-		String edit = date.getDateFormat().format(java.util.Date.from(expected));
-		if (showTime && mode.endsWith("midnight")) {
+		String edit = date.getDateFormat().format(java.util.Date.from(dateOnlyEvening ? selectedStart : expected));
+		if (showTime && (mode.endsWith("midnight") || evening)) {
 			assertTrue(edit.contains("12:00") || edit.contains("00:00"), "clock must actually be visible: " + edit);
 		}
-		if (showTime && !mode.endsWith("midnight")) {
+		if (showTime && !mode.endsWith("midnight") && !evening) {
 			assertTrue(edit.contains("2:30") || edit.contains("14:30"), "clock must actually be visible: " + edit);
 		}
 		if (showTime) pasteFinishText(robot, editor, edit);
@@ -158,9 +163,11 @@ class ProjectInformationDialogGuiAcceptanceTest {
 			+ ", editor=" + java.time.Instant.ofEpochMilli(tabEditor) + ", OK=" + java.time.Instant.ofEpochMilli(okModel));
 		org.junit.jupiter.api.Assertions.assertAll(
 			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), tabModel, "Tab model finish"),
-			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), tabEditor, "Tab editor finish"),
+			() -> org.junit.jupiter.api.Assertions.assertEquals((dateOnlyEvening ? selectedStart : expected).toEpochMilli(), tabEditor, "Tab editor finish"),
 			() -> org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), okModel, "OK model finish"),
 			() -> org.junit.jupiter.api.Assertions.assertEquals(edit, tabText, "display must retain the selected civil date and precision"));
+		if (evening) org.junit.jupiter.api.Assertions.assertEquals(dateOnlyEvening ? selectedDay : null,
+			project.getCivilFinishDay() == null ? null : project.getCivilFinishDay().day());
 		assertBackwardConstrainedTasks(project);
 		assertTrue(undo.canUndo(), "accepted finish edit must be undoable");
 		SwingUtilities.invokeAndWait(undo::undo);
@@ -222,17 +229,19 @@ class ProjectInformationDialogGuiAcceptanceTest {
 	}
 
 	private static void configureFinishCalendar(Project project, String mode) {
-		if (!java.util.Set.of("short", "continuous", "explicit-midnight").contains(mode))
+		if (!java.util.Set.of("short", "continuous", "explicit-midnight", "evening", "explicit-evening").contains(mode))
 			return;
 		var custom = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
 		var days = mode.equals("explicit-midnight") ? java.util.List.of("06", "07") : java.util.List.of("07");
 		for (String day : days) {
-			var exception = new com.microproject.model.calendar.WorkDay(java.time.Instant.parse("2030-08-" + day + "T00:00:00Z").toEpochMilli());
+			var exception = new com.microproject.model.calendar.WorkDay(java.time.LocalDate.parse("2030-08-" + day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
 			var hours = new com.microproject.model.calendar.WorkingHours();
 			try {
 				if (mode.equals("short")) {
 					hours.setInterval(0, 8 * 3_600_000, 12 * 3_600_000);
 					hours.setInterval(1, 13 * 3_600_000, 15 * 3_600_000);
+				} else if (mode.endsWith("evening")) {
+					hours.setInterval(0, 18 * 3_600_000, 0);
 				} else {
 					hours.setInterval(0, 0, 0);
 				}
