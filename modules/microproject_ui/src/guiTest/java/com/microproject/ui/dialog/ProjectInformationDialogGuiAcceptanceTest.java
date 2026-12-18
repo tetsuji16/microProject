@@ -176,6 +176,8 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		assertBackwardConstrainedTasks(project);
 		SwingUtilities.invokeAndWait(undo::redo);
 		org.junit.jupiter.api.Assertions.assertEquals(expected.toEpochMilli(), project.getFinishDate());
+		if (dateOnlyEvening)
+			org.junit.jupiter.api.Assertions.assertEquals(selectedDay, project.getCivilFinishDay().day(), "Redo must restore entered date provenance");
 		assertBackwardConstrainedTasks(project);
 
 		if (!mode.equals("standard"))
@@ -205,7 +207,16 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		openBackwardProjectInformation(robot);
 		date = (com.microproject.ui.dialog.util.ExtDateField) dialog.maps.get(0).existingComponent("Field.finishDate");
 		editor = date.getFormattedTextField();
-		pasteFinishText(robot, editor, "invalid");
+		var closedDay = java.time.LocalDate.parse("2030-08-10");
+		long closedStart = closedDay.atStartOfDay(zone).toInstant().toEpochMilli();
+		long closedEnd = closedDay.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+		if (dateOnlyEvening) {
+			assertTrue(project.getEffectiveWorkCalendar().adjustInsideCalendar(closedEnd, true) <= closedStart,
+				"fixture must have independently confirmed no working time on this day");
+			pasteFinishText(robot, editor, date.getDateFormat().format(new java.util.Date(closedStart)));
+		} else {
+			pasteFinishText(robot, editor, "invalid");
+		}
 		click(robot, dialog.ok);
 		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
 			.anyMatch(w -> w instanceof javax.swing.JDialog && w != dialog && w.isShowing() && w.isActive()),
