@@ -1374,6 +1374,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return changed;
 	}
 
+	/** Copies scheduling inputs while reserving split mutations for the detached projection. */
+	public Assignment copyForLevelingProjection() {
+		Assignment projection = (Assignment) clone();
+		projection.levelingProjection = true;
+		return projection;
+	}
+
+	private transient boolean levelingProjection;
+
+	/** Splits only the projection's contour and never recalculates its live owning task. */
+	public boolean splitLevelingProjection(long from, long to) {
+		if (!levelingProjection)
+			throw new IllegalStateException("Not a detached leveling projection");
+		return detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+	}
+
 	public AssignmentLevelingSplitState getLevelingSplitState() {
 		return detail.getLevelingSplitState();
 	}
