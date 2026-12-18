@@ -1,0 +1,57 @@
+name: QA 2707 targeted Windows Gantt history
+on:
+  push:
+    branches: ['qa/2707-vacated-paint-windows']
+    paths: ['.github/workflows/qa-2707-gantt-history.yml']
+permissions:
+  contents: read
+jobs:
+  targeted-windows:
+    if: github.ref == 'refs/heads/qa/2707-vacated-paint-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9d668e42ae9ec0ef377c44abd481ff8edb3e9192
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build and run exact Japanese physical Gantt history cases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = (git rev-parse HEAD).Trim()
+          if ($sha -cne '9d668e42ae9ec0ef377c44abd481ff8edb3e9192') { throw 'Unexpected app/test checkout.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed.' }
+          $suiteClass = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          $method = 'robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing'
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter "$suiteClass.$method" -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Targeted GUI gate failed.' }
+          $results = @(Get-ChildItem -LiteralPath 'modules/microproject_ui/build/test-results/guiTest' -Recurse -File -Filter 'TEST-*.xml')
+          $cases = @($results | ForEach-Object { ([xml](Get-Content -LiteralPath $_.FullName -Raw)).SelectNodes('//testcase') })
+          if ($cases.Count -ne 3 -or @($cases | Where-Object { $_.classname -cne $suiteClass -or $_.SelectSingleNode('skipped|failure|error') }).Count -ne 0) {
+            throw 'Expected exactly three passing, non-skipped target-class Robot invocations.'
+          }
+          foreach ($gesture in @('move', 'finish', 'link')) {
+            if (@($cases | Where-Object { $_.name -match ('(?<![A-Za-z])' + $gesture + '(?![A-Za-z])') }).Count -ne 1) {
+              throw "Missing or duplicate physical gesture: $gesture"
+            }
+          }
+          [ordered]@{ sourceSha = $sha; locale = 'ja'; scale = '1.0'; cases = @($cases | ForEach-Object { $_.name }) } |
+            ConvertTo-Json | Set-Content -LiteralPath 'modules/microproject_ui/build/test-results/guiTest/qa-2707-proof.json'
+      - name: Upload exact targeted GUI results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2707-targeted-windows-gantt
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
