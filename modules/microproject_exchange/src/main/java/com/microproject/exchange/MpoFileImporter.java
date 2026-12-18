@@ -1470,6 +1470,14 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
 				byte[] remote = external.extensions().entries.get(key);
 				byte[] current = captured.entries().get(key);
+				if (MpoCivilFinishDay.ENTRY.equals(key)) {
+					var localMarker = MpoCivilFinishDay.readDeclaration(current);
+					var baseMarker = MpoCivilFinishDay.readDeclaration(base);
+					var remoteMarker = MpoCivilFinishDay.readDeclaration(remote);
+					if (!Objects.equals(localMarker, remoteMarker) && !Objects.equals(baseMarker, remoteMarker))
+						allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + key, "civil finish day", java.util.List.of()));
+					continue;
+				}
 				if (!java.util.Arrays.equals(current, remote) && (MpoProjectNotes.ENTRY.equals(key)
 					? !MpoSidecarReceipts.knowsNotes(project, target.toPath(), remote) : !java.util.Arrays.equals(base, remote))) {
 					String entity = "mpo-sidecar:" + key;

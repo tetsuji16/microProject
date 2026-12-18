@@ -21,15 +21,27 @@ final class MpoCivilFinishDay {
 
 	static void restore(Project project, byte[] bytes, byte[] xml) {
 		project.restoreCivilFinishDay(null);
-		if (bytes == null || bytes.length > 512) return;
-		String[] parts = new String(bytes, StandardCharsets.UTF_8).split("\n", -1);
-		if (parts.length != 4 || !digest(xml).equals(parts[0])) return;
+		String[] parts = split(bytes);
+		if (parts == null || !digest(xml).equals(parts[0])) return;
+		project.restoreCivilFinishDay(readDeclaration(bytes));
+	}
+
+	/** Compare declarations semantically; unrelated XML changes can refresh only the witness. */
+	static Project.CivilFinishDay readDeclaration(byte[] bytes) {
+		String[] parts = split(bytes);
+		if (parts == null) return null;
 		try {
-			project.restoreCivilFinishDay(new Project.CivilFinishDay(LocalDate.parse(parts[1]),
-				ZoneId.of(parts[2]), Long.parseLong(parts[3])));
+			return new Project.CivilFinishDay(LocalDate.parse(parts[1]),
+				ZoneId.of(parts[2]), Long.parseLong(parts[3]));
 		} catch (java.time.DateTimeException | IllegalArgumentException malformed) {
-			// Optional presentation metadata never makes the schedule unreadable.
+			return null;
 		}
+	}
+
+	private static String[] split(byte[] bytes) {
+		if (bytes == null || bytes.length > 512) return null;
+		String[] parts = new String(bytes, StandardCharsets.UTF_8).split("\n", -1);
+		return parts.length == 4 && parts[0].matches("[0-9a-f]{64}") ? parts : null;
 	}
 
 	private static String digest(byte[] xml) {
