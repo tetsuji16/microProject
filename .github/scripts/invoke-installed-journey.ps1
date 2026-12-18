@@ -9,7 +9,8 @@ param(
   [string] $LegacySourcePath = '',
   [string] $MsiProductVersion = '',
   [int] $CommandTimeoutSeconds = 60,
-  [string] $FirstSavedSha256 = ''
+  [string] $FirstSavedSha256 = '',
+  [switch] $VerifiedDistributionCanonicalAutoRecovery
 )
 
 Set-StrictMode -Version Latest
@@ -415,7 +416,9 @@ try {
   }
 
   if ($Case -eq 'canonical2719') {
-    if ($env:MP_QA_2719_FULL -cne '1') { throw 'Canonical QA route must be opted into.' }
+    if (-not $VerifiedDistributionCanonicalAutoRecovery -and $env:MP_QA_2719_FULL -cne '1') {
+      throw 'Canonical QA route must be opted into.'
+    }
     . (Join-Path $PSScriptRoot 'canonical-2719-journey.ps1')
     Invoke-Canonical2719
   } elseif ($Case -eq 'legacy') {
