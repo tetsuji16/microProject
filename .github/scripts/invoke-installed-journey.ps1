@@ -503,6 +503,31 @@ try {
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        $before = $script:extra['savedSha256']
+        $link2 = Send-ProbeCommand @('link', $NewBuild, $NewDeliver) 90
+        Add-Check 'ordinary save: new predecessor before save' $NewBuild $link2.dependencyPredecessor
+        $null = Wait-Snapshot { param($s) (Get-TaskRow $s $NewDeliver).startDate -ceq '2030-06-07' }
+        Test-PendingFailures
+        $hwnd = [IntPtr]::new($WindowHandle)
+        $process.Refresh()
+        if ($process.HasExited -or $process.MainWindowHandle -ne $hwnd -or
+          [LegacyMpoNativeDialog]::WindowPid($hwnd) -ne $ProcessId -or
+          [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $hwnd) { throw 'Refusing Ctrl+S outside the verified foreground application.' }
+        [System.Windows.Forms.SendKeys]::SendWait('^s')
+        $deadline = [DateTime]::UtcNow.AddSeconds(45)
+        $after = $before
+        do {
+          Start-Sleep -Milliseconds 200
+          try {
+            $null = Read-MpoMeta $SavedPath
+            $after = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+          } catch [IO.IOException] { continue }
+        } while ($after -ceq $before -and [DateTime]::UtcNow -lt $deadline)
+        if ($after -ceq $before) { throw 'Ctrl+S did not replace the same saved MPO before deadline.' }
+        Add-Fact 'ordinary save: before SHA-256' $before
+        $script:extra['savedSha256'] = $after
+      }
     } else {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
@@ -513,11 +538,16 @@ try {
       Add-Check 'after reopen task sheet: Design finish' $NewExpected.editedDesignFinish (Get-TaskRow $snapshot $NewDesign).finishDate
       Add-Check 'after reopen task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
       Add-Check 'after reopen task sheet: Build predecessors' $NewExpected.buildPredecessorsDisplayed (Get-TaskRow $snapshot $NewBuild).predecessors
-      Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        Add-Check 'ordinary save independent reopen: Deliver start' '2030-06-07' (Get-TaskRow $snapshot $NewDeliver).startDate
+        Test-GanttDependency (Send-ProbeCommand @('dependencies')) 'ordinary save independent reopen,' $NewDeliver $NewBuild 'FS' '0'
+      } else {
+        Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      }
       $dependencies = Send-ProbeCommand @('dependencies')
       Test-GanttDependency $dependencies 'after reopen,' $NewBuild $NewExpected.ganttDependencyPredecessor $NewExpected.ganttDependencyKind $NewExpected.ganttDependencyLag
       $ccpm = Send-ProbeCommand @('ccpm') 120
-      Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer
+      if ($env:MP_QA_2719 -ceq '1') { Test-Ccpm $ccpm 'after linked-chain reopen,' '3' '20h' } else { Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer }
       $meta = Read-MpoMeta $SavedPath
       Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
       Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
