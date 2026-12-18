@@ -334,6 +334,14 @@ public final class CriticalChainService {
 			&& left.isLevelManuallyScheduledTasks() == right.isLevelManuallyScheduledTasks();
 	}
 
+	/** True when XLSX cannot preserve the project's current CCPM annotations. Does not create settings. */
+	public boolean hasMpoOnlyState(Project project) {
+		Settings settings = findSettings(project);
+		if ((settings != null && !sameSettings(settings, new Settings())) || findBaseline(project) != null) return true;
+		CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return history != null && (!history.points().isEmpty() || !history.retractions().isEmpty());
+	}
+
 	/** Restores the mpo-only reference used to measure later schedule slippage. */
 	public void restoreBaseline(Project project, Baseline baseline) {
 		Objects.requireNonNull(project, "project");

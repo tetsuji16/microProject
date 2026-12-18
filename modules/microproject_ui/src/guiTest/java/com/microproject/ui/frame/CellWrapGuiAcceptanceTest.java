@@ -425,7 +425,7 @@ class CellWrapGuiAcceptanceTest {
 		var dependencies = params.getCache().getVisibleDependencies().getIterator();
 		assertTrue(dependencies.hasNext(), "the detached chart fixture has a link");
 		var link = (com.microproject.ui.view.model.cache.GraphicDependency) dependencies.next();
-		var path = link.getPath().getPathIterator(null);
+		var path = ((com.microproject.ui.export.svg.GanttSVGRenderer) renderer).copyPaintedLinkPath(link).getPathIterator(null);
 		double[] xy = new double[6];
 		assertFalse(path.isDone(), "offline painting must route the link");
 		path.currentSegment(xy);

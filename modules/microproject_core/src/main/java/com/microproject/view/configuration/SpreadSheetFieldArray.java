@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
+import com.microproject.formula.TextFormula;
+
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.util.ArrayList;
@@ -282,32 +284,24 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
     public void setActionListId(String actionListId) {
         this.actionListId = actionListId;
     }
-    public ActionList getActionList(){
+    public TextFormula getActionList(){
         ActionLists actionLists=ActionLists.getInstance();
         if (actionLists == null) {
-            return new ActionList() {
-                public String getList(Object nodeModel) {
-                    return null;
-                }
-            };
+            return nodeModel -> null;
         }
         if (actionListId==null||actionListId.length()==0)
             return safeDefaultActionList(actionLists);
-        ActionList actionList=actionLists.getActionList(actionListId);
+        TextFormula actionList=actionLists.getActionList(actionListId);
         if (actionList==null) actionList=safeDefaultActionList(actionLists);
         return actionList;
     }
 
-    private ActionList safeDefaultActionList(ActionLists actionLists) {
-        ActionList defaultActionList = actionLists.getDefaultActionList();
+    private TextFormula safeDefaultActionList(ActionLists actionLists) {
+        TextFormula defaultActionList = actionLists.getDefaultActionList();
         if (defaultActionList != null) {
             return defaultActionList;
         }
-        return new ActionList() {
-            public String getList(Object nodeModel) {
-                return null;
-            }
-        };
+        return nodeModel -> null;
     }
 
 	/**
