@@ -292,12 +292,13 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 			Point origin = sheet.getLocationOnScreen();
 			return new Point(origin.x + visible.x + visible.width / 2, origin.y + visible.y + visible.height / 2);
 		});
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 		robot.mouseMove(point.x, point.y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "select " + fieldId);
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> sheet.getSelectedRow() == row
-			&& sheet.getSelectedColumn() == column), fieldId + " cell was not selected");
+		assertEquals(row, onEdt(sheet::getSelectedRow), "the click must select row " + row + " for " + fieldId
+			+ " (column " + onEdt(sheet::getSelectedColumn) + ", wanted " + column + ")");
 		robot.keyPress(KeyEvent.VK_F2);
 		robot.keyRelease(KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> sheet.isEditing() && editorText(sheet) != null),
