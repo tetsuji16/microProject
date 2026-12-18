@@ -276,6 +276,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_GRIDLINES               = "Gridlines";
 	public static final String ACTION_TEXT_STYLES             = "TextStyles";
 	public static final String ACTION_BAR_STYLES              = "BarStyles";
+	public static final String ACTION_DRAWINGS = "GanttDrawings";
 	public static final String ACTION_LAYOUT                  = "Layout";
 
 	public static final String ACTION_CHANGE_WORKING_TIME     = "ChangeWorkingTime";
