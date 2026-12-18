@@ -1,0 +1,279 @@
+name: Windows release-quality candidate checks (no publication)
+on:
+  push:
+    branches: ['qa/1219-minimal-fixes-windows']
+    paths: ['.github/workflows/qa-1219-release-quality-windows.yml']
+permissions:
+  contents: read
+jobs:
+  plan:
+    name: Plan GUI acceptance legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    steps:
+      - name: Choose legs
+        id: legs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suite = 'full'
+          if ($suite -notin @('smoke', 'full')) { throw "Unsupported GUI gate suite: $suite" }
+          if ($suite -eq 'full') {
+            $shardCount = 4
+            $legs = @(1..$shardCount | ForEach-Object {
+              [ordered]@{ leg = "functional-$_-of-$shardCount"; part = 'functional'; shard = $_; shard_count = $shardCount }
+            })
+            $legs += [ordered]@{ leg = 'visual'; part = 'visual'; shard = 0; shard_count = 0 }
+          } else {
+            $legs = @([ordered]@{ leg = $suite; part = 'all'; shard = 0; shard_count = 0 })
+          }
+          $legsJson = ConvertTo-Json -InputObject @($legs) -Compress
+          Write-Host "GUI gate suite=$suite legs=$legsJson"
+          "legs=$legsJson" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  gate:
+    needs: plan
+    name: Windows GUI acceptance (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 48fb69d02ce4e149a5848a66280ae93088695dc4
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Confirm exact candidate source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '48fb69d02ce4e149a5848a66280ae93088695dc4') { throw 'Wrong source' }
+          git log -1 --format='%H %T'
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Run official stable GUI leg
+        shell: pwsh
+        timeout-minutes: 95
+        run: |
+          $argsForGate = @('-Suite','full','-Part','${{ matrix.part }}', '-StableReleaseGate')
+          if (${{ matrix.shard_count }} -gt 0) { $argsForGate += @('-Shard','${{ matrix.shard }}','-ShardCount','${{ matrix.shard_count }}') }
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 @argsForGate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate raw GUI evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File)
+          if ($files.Count -lt 1) { throw 'No raw JUnit reports' }
+          $tests = 0; $skips = 0; $cases = @(); $classes = @()
+          foreach ($file in $files) {
+            [xml]$xml = Get-Content -LiteralPath $file.FullName -Raw
+            if ([int]$xml.testsuite.failures -ne 0 -or [int]$xml.testsuite.errors -ne 0) { throw "Red report: $($file.Name)" }
+            $tests += [int]$xml.testsuite.tests
+            $skips += [int]$xml.testsuite.skipped
+            $classes += [string]$xml.testsuite.name
+            $cases += @($xml.testsuite.testcase | Where-Object { $null -ne $_ -and $null -eq $_.skipped })
+          }
+          if ($tests -le $skips -or $cases.Count -ne ($tests - $skips)) { throw 'Empty or incomplete runnable evidence' }
+          if ('${{ matrix.part }}' -eq 'visual') {
+            $expectedClasses = @(
+          'com.microproject.ui.dialog.ProjectDialogGuiAcceptanceTest',
+            'com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest',
+            'com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest',
+            'com.microproject.ui.dialog.BaselineDialogGuiAcceptanceTest',
+            'com.microproject.ui.dialog.ResourceMappingDialogGuiAcceptanceTest',
+            'com.microproject.ui.view.spreadsheet.TaskInformationGuiAcceptanceTest',
+            'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest',
+            'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest',
+            'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest',
+            'com.microproject.ui.dialog.FlatLafLegacyDialogRefreshGuiAcceptanceTest',
+            'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest',
+            'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest'
+              'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest'
+            )
+            foreach ($name in $expectedClasses) { if ($classes -cnotcontains $name) { throw "Missing visual class: $name" } }
+            $expectedMethods = @(
+          'physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute',
+            'physicalProjectDetailsReportShowsProjectWorkAndCostAndExportsTheSameValues',
+            'physicalWhoDoesWhatReportShowsResourceGroupsTasksAndWorkTotalsWithoutMutatingProject',
+            'robotOpensIssue590DialogsWithoutClippedText',
+            'robotClickOnTaskPropertiesInformationOpensTaskInformation',
+            'usageDetailViewRouteConstructsWithoutRuntimeFailure',
+            'physicalSelectedTasksZoomFitsBothSeparatedGanttTasksWithoutChangingModelOrUndo',
+            'robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow',
+            'robotCalendarOptionsRibbonRouteOpensUsableDialog',
+            'robotChangeWorkingTimeProjectRibbonRouteOpensAndCancels',
+            'robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix',
+            'robotCalendarCommandSwitchesTheTopViewToCalendar',
+            'robotNetworkAndWbsRibbonRoutesRenderTheirDedicatedViews',
+            'calendarDependencyMarkerOpensTheLinkDialogAndCanRemoveTheLink',
+            'timesheetRouteConstructsItsDedicatedSpreadsheet',
+            'statusDateRibbonRouteUsesSharedMutationFixture',
+            'physicalTaskInspectorFollowsSelectionAndNavigatesOnlyVisiblePredecessors',
+            'physicalIncompleteTaskFilterPreservesDomainAndSelectsVisibleTaskByStableId',
+            'physicalTaskSortSupportsAscendingStartAndDescendingFinishForViewAndOutline',
+            'physicalTaskRowHeaderDragReordersStableTasksAndSurvivesUndoAndReload',
+            'secondaryDocumentWindowUsesTheSameRibbonShell'
+            )
+            foreach ($method in $expectedMethods) {
+              if (-not ($cases | Where-Object { $_.classname -ceq 'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest' -and ($_.name -ceq $method -or $_.name -like "$method(*") })) { throw "Missing passing visual method: $method" }
+            }
+          }
+          Write-Host "RAW GUI EVIDENCE: $tests tests, $skips officially allowed skips (if any), $($files.Count) suites"
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $diagnostics = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
+          Get-Process java,javaw -ErrorAction SilentlyContinue |
+            Select-Object Id,ProcessName,CPU,StartTime,Path |
+            Out-File (Join-Path $diagnostics 'java-processes.txt')
+           $jcmd = Join-Path $env:JAVA_HOME 'bin/jcmd.exe'
+           if (-not (Test-Path -LiteralPath $jcmd)) { $jcmd = 'jcmd' }
+           Get-Process java,javaw -ErrorAction SilentlyContinue | ForEach-Object {
+             $dump = Join-Path $diagnostics ("thread-dump-$($_.Id).txt")
+             & $jcmd $_.Id Thread.print 2>&1 | Out-File $dump
+           }
+          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match 'java|microProject' } |
+            Select-Object ProcessId,ParentProcessId,Name,CommandLine |
+            Out-File (Join-Path $diagnostics 'java-command-lines.txt')
+
+      - name: Upload GUI acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-acceptance-evidence-${{ github.run_id }}-${{ matrix.leg }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+
+  soak:
+    name: Windows complete responsiveness soak
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 48fb69d02ce4e149a5848a66280ae93088695dc4
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Confirm exact candidate source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '48fb69d02ce4e149a5848a66280ae93088695dc4') { throw 'Wrong source' }
+          git log -1 --format='%H %T'
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Run complete responsiveness soak
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -TestFilter com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest -Locale ja -Scale 1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate raw GUI evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File)
+          if ($files.Count -lt 1) { throw 'No raw JUnit reports' }
+          $tests = 0; $skips = 0; $cases = @(); $classes = @()
+          foreach ($file in $files) {
+            [xml]$xml = Get-Content -LiteralPath $file.FullName -Raw
+            if ([int]$xml.testsuite.failures -ne 0 -or [int]$xml.testsuite.errors -ne 0) { throw "Red report: $($file.Name)" }
+            $tests += [int]$xml.testsuite.tests
+            $skips += [int]$xml.testsuite.skipped
+            $classes += [string]$xml.testsuite.name
+            $cases += @($xml.testsuite.testcase | Where-Object { $null -ne $_ -and $null -eq $_.skipped })
+          }
+          if ($tests -le $skips -or $cases.Count -ne ($tests - $skips)) { throw 'Empty or incomplete runnable evidence' }
+          if ($skips -ne 0 -or $classes.Count -ne 1 -or $classes[0] -cne 'com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest') { throw 'Wrong responsiveness soak coverage' }
+          Write-Host "RAW GUI EVIDENCE: $tests tests, $skips officially allowed skips (if any), $($files.Count) suites"
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload responsiveness soak evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-responsiveness-soak-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+
+  windows-build:
+    name: Windows JDK25 clean build and full unit tests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 48fb69d02ce4e149a5848a66280ae93088695dc4
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Confirm exact candidate source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '48fb69d02ce4e149a5848a66280ae93088695dc4') { throw 'Wrong source' }
+          git log -1 --format='%H %T'
+      - name: Clean build, tests and development install (JST)
+        shell: pwsh
+        run: .\gradlew.bat clean build installDist --console=plain '-PtestTimeZone=Asia/Tokyo'
+      - name: Verify generated development launcher parity
+        shell: bash
+        run: python scripts/verify_development_launchers.py --bash "$(command -v bash)"
+      - name: Require and count Windows build JUnit evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem modules -Recurse -Filter 'TEST-*.xml' -File | Where-Object { $_.FullName -match '[\\/]build[\\/]test-results[\\/]test[\\/]' })
+          $total = 0; $skips = 0
+          foreach ($f in $files) {
+            [xml]$x = Get-Content -LiteralPath $f.FullName -Raw
+            if ([int]$x.testsuite.failures -ne 0 -or [int]$x.testsuite.errors -ne 0) { throw "Red report: $($f.Name)" }
+            $total += [int]$x.testsuite.tests
+            $skips += [int]$x.testsuite.skipped
+          }
+          if ($total -le $skips) { throw 'Missing Windows unit test results' }
+          Write-Host "RAW BUILD EVIDENCE: $total test invocations, $skips skips, $($files.Count) suites"
+      - name: Upload Windows unit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-unit-evidence-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/**/build/reports/tests/test
+            modules/**/build/test-results/test
