@@ -124,6 +124,7 @@ import com.microproject.model.time.MutableInterval;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
+import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 /**
  * Class representing resource assignments
