@@ -513,7 +513,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			baseline.taskCellWrapFields = MpoSidecarJson.taskCellWrapFields(layout);
 		}
 		MpoSidecarReceipts.remember(project, parts.sourcePath, project.getDocumentId(),
-			extensions.entries.get(MpoProjectNotes.ENTRY), project.getProgressLineSettings());
+			extensions.entries.get(MpoProjectNotes.ENTRY), project.getProgressLineSettings(),
+			sidecarReceiptEntries(extensions.entries), MpoSidecarJson.taskCellWrapFields(layout));
 		MpoNativeOrigin.remember(project, parts.sourcePath, origin, parts.projectXml,
 			standalone ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 		MpoEmbeddedProjects.restoreEmbeddedProjectReferences(project, manifestData, extensions.entries, embeddedProjectFailures);
@@ -828,7 +829,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
 		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
 		MpoSidecarReceipts.remember(project, target.toPath(), output.metadata().documentId(),
-			output.entries().get(MpoProjectNotes.ENTRY), output.metadata().progressLines());
+			output.entries().get(MpoProjectNotes.ENTRY), output.metadata().progressLines(),
+			sidecarReceiptEntries(output.entries()), MpoSidecarJson.taskCellWrapFields(output.entries().get(LAYOUT_ENTRY)));
 		MpoNativeOrigin.remember(project, target.toPath(), output.entries().get(MpoNativeOrigin.ENTRY), output.serialized().xml(), links);
 		// Serialization can take seconds, so the full comparison stays off the EDT.
 		verifyLiveModelUnchanged(target, captured);
@@ -1425,6 +1427,23 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		return result;
 	}
 
+	/** Sidecars whose file baseline is kept per path; notes keep their own digest receipt. */
+	private static java.util.Map<String, byte[]> sidecarReceiptEntries(java.util.Map<String, byte[]> entries) {
+		java.util.Map<String, byte[]> result = new java.util.LinkedHashMap<>();
+		for (String key : ACTIVE_SIDECAR_BASELINES)
+			if (!MpoProjectNotes.ENTRY.equals(key)) result.put(key, entries.get(key));
+		return result;
+	}
+
+	private boolean knowsRemoteSidecar(MpoExtensions baselineExtensions, File target, String key, byte[] remote) {
+		if (MpoProjectNotes.ENTRY.equals(key)) return MpoSidecarReceipts.knowsNotes(project, target.toPath(), remote);
+		Boolean known = MpoSidecarReceipts.knowsSidecar(project, target.toPath(), key, remote);
+		if (known != null) return known;
+		// A stream or unresolvable path has no receipt; keep the document-wide baseline there.
+		byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
+		return java.util.Arrays.equals(base, remote);
+	}
+
 	private MpoMergePreparation prepareExternalMerge(File target, MpoCapture captured, MpoOperationState local, String links) throws IOException {
 		ExternalMpo external = MpoExternalMerge.externalOperations(target);
 		// An explicit Save As over another document replaces it; there is nothing to merge.
@@ -1461,21 +1480,23 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (!MpoNativeOrigin.canWrite(project, target.toPath(), nativeLocal, nativeRemote, external.rawBoundary()))
 				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + MpoNativeOrigin.ENTRY,
 					"native project origin", java.util.List.of()));
+			// The baseline is what this owner last read or wrote at this target. A recovery
+			// snapshot or Save As writes another file and must not move it (#2719).
 			MpoExtensions baselineExtensions = project.findTransientDocumentState(MpoExtensions.class);
 			for (String key : ACTIVE_SIDECAR_BASELINES) {
-				byte[] base = baselineExtensions == null ? null : baselineExtensions.entries.get(key);
 				byte[] remote = external.extensions().entries.get(key);
 				byte[] current = captured.entries().get(key);
-				if (!java.util.Arrays.equals(current, remote) && (MpoProjectNotes.ENTRY.equals(key)
-					? !MpoSidecarReceipts.knowsNotes(project, target.toPath(), remote) : !java.util.Arrays.equals(base, remote))) {
+				if (!java.util.Arrays.equals(current, remote) && !knowsRemoteSidecar(baselineExtensions, target, key, remote)) {
 					String entity = "mpo-sidecar:" + key;
 					allConflicts.add(new OperationLog.Conflict(entity, "sidecar", java.util.List.of()));
 				}
 			}
-			var baseTaskWraps = baselineExtensions == null ? java.util.Set.of() : baselineExtensions.taskCellWrapFields;
 			var remoteTaskWraps = external.extensions().taskCellWrapFields;
 			var currentTaskWraps = MpoSidecarJson.taskCellWrapFields(captured.entries().get(LAYOUT_ENTRY));
-			if (!baseTaskWraps.equals(remoteTaskWraps) && !currentTaskWraps.equals(remoteTaskWraps)) {
+			Boolean knownTaskWraps = MpoSidecarReceipts.knowsTaskCellWraps(project, target.toPath(), remoteTaskWraps);
+			if (knownTaskWraps == null) knownTaskWraps = (baselineExtensions == null ? java.util.Set.of()
+				: baselineExtensions.taskCellWrapFields).equals(remoteTaskWraps);
+			if (!knownTaskWraps && !currentTaskWraps.equals(remoteTaskWraps)) {
 				allConflicts.add(new OperationLog.Conflict("mpo-sidecar:" + LAYOUT_ENTRY + "#wrapCell",
 						"sidecar", java.util.List.of()));
 			}
