@@ -886,8 +886,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 			assertFalse(fill.equals(robot.getPixelColor(center.x, center.y + gantt.getRowHeight() * 2)),
 				"the tested bar center must not sample the background");
 		long extensionProbeDate = 0;
+		LinkPaintProbe linkPaint = null;
 		if (gesture.equals("link")) {
 			Rectangle destination = barBounds(fixture, fixture.successor);
+			linkPaint = createLinkPaintProbe(center, destination);
+			assertLinkPaint(robot, linkPaint, false, "before link");
 			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
 		} else if (gesture.equals("finish")) {
 			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
@@ -908,6 +911,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long editedEnd = readHistoryState(fixture.predecessor::getEnd);
 		long editedSuccessor = readHistoryState(fixture.successor::getStart);
 		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "drag");
 		if (gesture.equals("finish")) {
 			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
@@ -922,6 +926,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(gesture.equals("link") ? 0 : 1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Undo");
 		if (gesture.equals("finish"))
 			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "Undo");
@@ -932,11 +937,50 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Redo");
 		if (gesture.equals("finish"))
 			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "Redo");
 		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
 			"the pointer must remain fixed through both keyboard operations");
+	}
+
+	private record LinkPaintProbe(javax.swing.JViewport viewport, Point viewPosition, Rectangle strip,
+			java.awt.Color color) { }
+
+	private LinkPaintProbe createLinkPaintProbe(Point predecessor, Rectangle successor)
+			throws Exception {
+		var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt);
+		assertTrue(viewport != null, "the Gantt link probe needs the live viewport");
+		Rectangle visible = viewportScreenBounds(viewport);
+		int successorCenter = successor.y + successor.height / 2;
+		assertTrue(successorCenter - predecessor.y >= 16, "the bars must leave room for the connector probe");
+		int middle = (predecessor.y + successorCenter) / 2;
+		// Neither bar, endpoint nor pointer is in this strip. A real connector must cross it
+		// to join the two rows, whether its arrow enters the successor from above or the side.
+		Rectangle strip = new Rectangle(visible.x + 8, middle - 2, visible.width - 16, 5);
+		assertTrue(visible.contains(strip), "the connector strip must be visible");
+		var color = readHistoryState(() -> ((GanttUI) gantt.getUI()).getGanttRenderer().getPalette().getDependencyLinkColor());
+		return new LinkPaintProbe(viewport, viewportViewPosition(viewport), strip, color);
+	}
+
+	private void assertLinkPaint(Robot robot, LinkPaintProbe probe, boolean expected, String step) throws Exception {
+		assertEquals(probe.viewPosition(), viewportViewPosition(probe.viewport()),
+			step + ": the connector probe must sample the same chart coordinates");
+		robot.waitForIdle();
+		BufferedImage image = robot.createScreenCapture(probe.strip());
+		int rowsWithInk = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if (matchesHistoryBarFill(probe.color(), new java.awt.Color(image.getRGB(x, y)))) {
+					rowsWithInk++;
+					break;
+				}
+			}
+		}
+		assertTrue(expected ? rowsWithInk >= 3 : rowsWithInk == 0,
+			step + ": dependency connector pixels must " + (expected ? "be painted" : "be absent")
+				+ " without extra input; rows with connector ink=" + rowsWithInk + " strip=" + probe.strip());
 	}
 
 	private void assertHistoryBarPaint(Robot robot, Fixture fixture, java.awt.Color fill, String step) throws Exception {
