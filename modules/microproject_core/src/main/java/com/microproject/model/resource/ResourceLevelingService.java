@@ -1082,8 +1082,8 @@ public final class ResourceLevelingService {
 					&& blocker != null && blocker.start() > start && blocker.end() < end
 					&& !task.isMilestone() && !task.inProgress()) {
 					virtualAssignment = scratch.virtualAssignments.computeIfAbsent(assignment,
-						ignored -> (Assignment) assignment.clone());
-					if (ScheduleService.getInstance().splitForLeveling(this, virtualAssignment, blocker.start(), blocker.end())) {
+						Assignment::copyForLevelingProjection);
+					if (virtualAssignment.splitLevelingProjection(blocker.start(), blocker.end())) {
 						scratch.workProfiles.remove(assignment);
 						pathKey = null;
 						AssignmentSplit split = new AssignmentSplit(assignment, blocker.start(), blocker.end(), resource.getName());
