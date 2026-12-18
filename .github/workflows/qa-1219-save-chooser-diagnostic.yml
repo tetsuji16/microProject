@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e07602f2f6395c62e096b53d358d27ed8f72f7d6
+          ref: 897dfe38d045848c37352e4f53db6be032aedf7e
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -25,7 +25,7 @@ jobs:
       - name: Build exact diagnostic source
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne 'e07602f2f6395c62e096b53d358d27ed8f72f7d6') { throw 'Wrong source' }
+          if ((git rev-parse HEAD).Trim() -cne '897dfe38d045848c37352e4f53db6be032aedf7e') { throw 'Wrong source' }
           .\gradlew.bat installDist --console=plain
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Repeat the complete Windows visual gate with unmasked diagnostics
@@ -33,10 +33,10 @@ jobs:
         run: |
           & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -Suite full -Part visual -StableReleaseGate
           if ($LASTEXITCODE -ne 0) {
-            Get-ChildItem modules/microproject_ui/build -Recurse -Filter '*RibbonExternalCommandGuiAcceptanceTest*.xml' -File |
+            Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File |
               ForEach-Object {
                 [xml]$result = Get-Content -LiteralPath $_.FullName -Raw
-                $result.testsuite.testcase | Where-Object { $_.name -like 'robotSavesImportedMppAsMpo*' -and $_.failure } |
+                $result.testsuite.testcase | Where-Object { $_.failure } |
                   ForEach-Object { Write-Host $_.failure.InnerText }
               }
             exit 1
@@ -48,5 +48,6 @@ jobs:
           path: |
             modules/microproject_ui/build/reports/tests/guiTest
             modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
           if-no-files-found: warn
           retention-days: 7
