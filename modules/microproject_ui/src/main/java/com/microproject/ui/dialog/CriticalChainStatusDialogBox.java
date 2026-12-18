@@ -35,6 +35,7 @@ import com.microproject.ui.view.views.CriticalChainGraphPanel;
 import com.microproject.model.task.Project;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.ObservationTimeDisplay;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.PhysicalButtonRoute;
@@ -407,7 +408,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		JTextField reason = new JTextField(28);
 		JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
 		form.add(new JLabel(UsabilityStrings.text("ccpm.observationTime")));
-		form.add(new JLabel(DateTimeFormatter.ISO_INSTANT.format(point.observedAt())));
+		form.add(new JLabel(ObservationTimeDisplay.format(point.observedAt())));
 		form.add(new JLabel(UsabilityStrings.text("ccpm.observationValues")));
 		form.add(new JLabel(Math.round(point.progressPercent()) + "% / " + Math.round(point.consumptionPercent()) + "% (" + point.zone() + ")"));
 		form.add(new JLabel(UsabilityStrings.text("ccpm.retractionReason")));

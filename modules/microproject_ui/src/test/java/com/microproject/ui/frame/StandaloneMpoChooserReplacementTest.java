@@ -1202,7 +1202,9 @@ final class StandaloneMpoChooserReplacementTest {
 			pair.assertUnchanged();
 		}
 		void settle(java.util.function.BooleanSupplier state) throws Exception {
-			await(state);
+			// Chooser attachment and queued local close mutate the portfolio on the EDT.
+			// A barrier after an off-EDT read cannot protect the traversal itself.
+			await(() -> SwingUiDispatcher.callAndWait(state::getAsBoolean));
 			await(() -> !queue.hasExecutingJobs());
 		}
 		Project writeSeed(Path file, String name, String task) throws Exception {

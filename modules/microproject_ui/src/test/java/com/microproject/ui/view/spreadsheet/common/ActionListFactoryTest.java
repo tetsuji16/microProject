@@ -34,8 +34,8 @@ class ActionListFactoryTest {
                     String commands = expected.get(index++);
                     var formula = catalog.getActionList(factory.getId());
                     assertSame(formula, catalog.getActionList(factory.getId()));
-                    assertEquals(commands, factory.create().getList(model), factory.getId());
-                    assertEquals(commands, formula.getList(model), factory.getId());
+                    assertEquals(commands, factory.create().apply(model), factory.getId());
+                    assertEquals(commands, formula.apply(model), factory.getId());
                     assertArrayEquals(commands.split(","), new ActionList(formula).commands(model));
                 }
             }

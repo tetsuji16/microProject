@@ -934,6 +934,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @return The functor to use to calculate cost
 	 */
 	private AssignmentFieldFunctor cost(SelectFrom clause, boolean all) {
+		return cost(clause, all, false);
+	}
+
+	private AssignmentFieldFunctor cost(SelectFrom clause, boolean all, boolean overtimeOnly) {
 		if (detail.getCostContour().isPersonal()) { // in the case where a cost contour has already been saved, use it
 			ContourBucketIntervalGenerator costContour = contourGeneratorInstance(COST);
 			// A personal cost contour stores absolute cost; overtime is already represented there.
@@ -944,21 +948,44 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			boolean prorated = isProratedCost();
 			// if prorated, or if calculating a total, then treat as prorated
 			if (all || prorated) {
-				ContourBucketIntervalGenerator workContour = contourGeneratorInstance(WORK);
-			CollectionIntervalGenerator costRate = CollectionIntervalGenerator.getInstance(detail.getResource().getCostRateTable(detail.getCostRateIndexKind()).getList());
-				clause.from(costRate).from(workContour);
-				// Note that the getStart() parameter implies cost per use is applied at start
-				CostFunctor costF = CostFunctor.getInstance(this, getEffectiveWorkCalendar(), workContour, detail.calcOvertimeUnits(), costRate, getStart(),prorated);
-				clause.select(costF);
-				return costF;
+				return costBreakdown(clause, prorated);
 			} else { // accrue start or end
 				Accrual.Kind accrueAt = Accrual.Kind.fromCodeOrNull(detail.getResource().getAccrueAt());
 				long triggerDate = accrueAt == Accrual.Kind.START ? getStart() : getFinish();// use start or end
-				AssignmentFieldFunctor constantCost = ValueAtInstant.getInstance(triggerDate, calcAll(COST));
+				double total = overtimeOnly ? totalRatedOvertimeCost() : calcAll(COST);
+				AssignmentFieldFunctor constantCost = ValueAtInstant.getInstance(triggerDate, total);
 				clause.select(constantCost).from(InstantIntervalGenerator.getInstance(triggerDate)); // just one instant
 				return constantCost;
 			}
 		}
+	}
+
+	// The same contour/rate intersection backs total cost and its overtime component.
+	private CostFunctor costBreakdown(SelectFrom clause, boolean prorated) {
+		ContourBucketIntervalGenerator workContour = contourGeneratorInstance(WORK);
+		CollectionIntervalGenerator costRate = CollectionIntervalGenerator.getInstance(
+			detail.getResource().getCostRateTable(detail.getCostRateIndexKind()).getList());
+		clause.from(costRate).from(workContour);
+		CostFunctor result = CostFunctor.getInstance(this, getEffectiveWorkCalendar(), workContour,
+			detail.calcOvertimeUnits(), costRate, getStart(), prorated);
+		clause.select(result);
+		return result;
+	}
+
+	private double totalRatedOvertimeCost() {
+		SelectFrom clause = SelectFrom.getInstance();
+		CostFunctor total = costBreakdown(clause, false);
+		Query.getInstance().selectFrom(clause).execute();
+		return total.getOvertimeValue();
+	}
+
+	/** Rated overtime remaining under the same accrual rules as total and actual cost. */
+	public double getRemainingOvertimeCost() {
+		// A personal cost contour only stores absolute amounts, not an overtime breakdown.
+		if (!isLabor() || !hasOvertimeWork() || detail.getCostContour().isPersonal()) return 0D;
+		long start = FieldContext.start(null);
+		long end = FieldContext.end(null);
+		return cost(start, end, true) - actualCost(start, end, true);
 	}
 
 	public boolean isProratedCost() {
@@ -1593,14 +1620,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public double cost(long start, long end) {
-		if (!isInRange(start,end))
+		return cost(start, end, false);
+	}
+
+	private double cost(long start, long end, boolean overtimeOnly) {
+		if (!isInRange(start, end))
 			return NO_VALUE_DOUBLE;
-		Query query = Query.getInstance();
-		SelectFrom clause = SelectFrom.getInstance().whereInRange(start,end);
-		query.selectFrom(clause)
-			.action(cost(clause,false))
-			.execute();
-		return ((DoubleValue)query.getActionVisitor()).getValue();
+		return evaluateCost(SelectFrom.getInstance().whereInRange(start, end), overtimeOnly);
+	}
+
+	private double evaluateCost(SelectFrom clause, boolean overtimeOnly) {
+		AssignmentFieldFunctor component = cost(clause, false, overtimeOnly);
+		Query.getInstance().selectFrom(clause).action(component).execute();
+		// Prorated amounts come from each rated work interval. Non-prorated amounts
+		// use the same ValueAtInstant/window evaluation for either component.
+		return overtimeOnly && component instanceof CostFunctor breakdown
+			? breakdown.getOvertimeValue() : component.getValue();
 	}
 
 	public long work(long start, long end) {
@@ -1618,15 +1653,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 	public double actualCost(long start, long end) {
-		if (!isInRange(start,end))
-			return NO_VALUE_DOUBLE;
+		return actualCost(start, end, false);
+	}
 
-		Query query = Query.getInstance();
-		SelectFrom clause = SelectFrom.getInstance().whereInRange(Math.max(start,detail.getStart()),Math.min(end,getStop()));
-		query.selectFrom(clause)
-			.action(cost(clause,false))
-			.execute();
-		return ((DoubleValue)query.getActionVisitor()).getValue();
+	private double actualCost(long start, long end, boolean overtimeOnly) {
+		if (!isInRange(start, end))
+			return NO_VALUE_DOUBLE;
+		return evaluateCost(SelectFrom.getInstance().whereInRange(
+			Math.max(start, detail.getStart()), Math.min(end, getStop())), overtimeOnly);
 	}
 
 	public long actualWork(long start, long end) {

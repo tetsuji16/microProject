@@ -27,6 +27,8 @@ import java.util.ArrayList;
 
 public class TaskBackup {
 	TaskSnapshotBackup snapshot;
+	boolean estimated;
+	int durationDisplayUnit, snapshotDurationDisplayUnit;
 	Long importedUnassignedWork;
 	Double importedPercentComplete, importedPercentWorkComplete;
 	double percentWorkCompleteOverride;
@@ -46,6 +48,9 @@ public class TaskBackup {
 				details.add(((com.microproject.model.assignment.AssignmentDetail) detail).backupDetail());
 			copy.snapshot = new TaskSnapshotBackup(snapshot.getCurrentSchedule(), details);
 		}
+		copy.estimated = estimated;
+		copy.durationDisplayUnit = durationDisplayUnit;
+		copy.snapshotDurationDisplayUnit = snapshotDurationDisplayUnit;
 		copy.importedUnassignedWork = importedUnassignedWork;
 		copy.importedPercentComplete = importedPercentComplete;
 		copy.importedPercentWorkComplete = importedPercentWorkComplete;

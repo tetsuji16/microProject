@@ -45,9 +45,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 	private record CommandIcon(String commandId, int lightInk, boolean needsSelectedTask) { }
 	private static final int LIGHT_SURFACE_INK = 0x212121;
 	private static final int BRAND_NAVY_INK = 0x1F3B73;
+	private static final int ANALYSIS_TEAL_INK = 0x005A57;
 	private static final int BRAND_GREEN_INK = 0x2F6B53;
 	/** An icon key and the ink its asset deliberately uses on a light ribbon. */
-	private record InkIconKey(String iconKey, int lightInk) { }
+	private record InkIconKey(String iconKey, int lightInk, int antialiasTolerance) {
+		InkIconKey(String iconKey, int lightInk) { this(iconKey, lightInk, 0); }
+	}
 	private static final List<CommandIcon> RIBBON_COMMANDS = List.of(
 		new CommandIcon("RibbonTaskInformation", LIGHT_SURFACE_INK, false),
 		new CommandIcon("RibbonResourceInformation", LIGHT_SURFACE_INK, false),
@@ -65,7 +68,74 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		new InkIconKey("ribbon.underline", BRAND_NAVY_INK),
 		new InkIconKey("ribbon.alignLeft", BRAND_GREEN_INK),
 		new InkIconKey("ribbon.alignCenter", BRAND_GREEN_INK),
-		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK));
+		new InkIconKey("ribbon.alignRight", BRAND_GREEN_INK),
+		new InkIconKey("ribbon.ccpmSettings", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmClear", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmBuffer", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmNetwork", ANALYSIS_TEAL_INK, 2),
+		new InkIconKey("ribbon.ccpmVisibility", ANALYSIS_TEAL_INK, 2));
+
+	private record CommandBinding(String commandId, String iconKey) { }
+	private static final List<CommandBinding> INTEGRATED_COMMANDS = List.of(
+		new CommandBinding("RibbonLink", "ribbon.link"),
+		// RibbonTimeline deliberately uses a native-style checkbox, not the SVG glyph.
+		new CommandBinding("RibbonTrackingGantt", "view.trackingGantt"));
+	private static final List<String> INTEGRATED_INK_KEYS = List.of(
+		"ribbon.link", "ribbon.unlink", "ribbon.respectLinks",
+		"view.gantt", "view.trackingGantt", "view.network", "view.timeline", "view.taskCalendar");
+
+	@Test
+	void integratedDependencyAndViewIconsBindAndStayLegible() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		boolean originalDark = FlatUiSupport.isDarkTheme();
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			for (boolean dark : List.of(false, true)) {
+				ThemeManager.applyTheme(dark);
+				fixture.robot.waitForIdle();
+				assertTrue(FlatUiSupport.isDarkTheme() == dark, "the requested theme must be active");
+				Color surface = MicroProjectTheme.tokens().ribbonSurfaceBackground();
+				for (var binding : INTEGRATED_COMMANDS) {
+					AbstractButton button = fixture.showCommand(binding.commandId());
+					assertNotNull(button, binding.commandId() + " must be visible in the ribbon");
+					assertEquals(binding.iconKey(), fixture.onEdt(
+						() -> button.getClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY)));
+					Icon actual = fixture.onEdt(button::getIcon);
+					assertNotNull(actual, binding.commandId() + " must have a ribbon icon");
+					Icon resolved = IconManager.getRibbonIcon(binding.iconKey(),
+						Math.round(actual.getIconWidth() / com.formdev.flatlaf.util.UIScale.getUserScaleFactor()),
+						Math.round(actual.getIconHeight() / com.formdev.flatlaf.util.UIScale.getUserScaleFactor()));
+					System.out.printf("Ribbon %s dark=%s enabled=%s selected=%s icon=%s %dx%d ink=#%06x expectedSizeInk=%s surface=#%06x%n",
+						binding.commandId(), dark, fixture.onEdt(button::isEnabled), fixture.onEdt(button::isSelected),
+						actual.getClass().getSimpleName(), actual.getIconWidth(), actual.getIconHeight(),
+						dominantInk(actual).getRGB() & 0xffffff,
+						resolved == null ? "unresolved" : String.format("#%06x", dominantInk(resolved).getRGB() & 0xffffff),
+						surface.getRGB() & 0xffffff);
+					assertIntegratedInk(actual, binding.commandId(), dark, surface);
+				}
+				for (String key : INTEGRATED_INK_KEYS) {
+					for (int size : new int[] {16, 20, 32}) {
+						if ("view.gantt".equals(key) && size != 20) continue;
+						assertIntegratedInk(IconManager.getRibbonIcon(key, size, size),
+							key + " at " + size + " px", dark, surface);
+					}
+				}
+				capture(fixture, dark ? "dark-dependency-and-view" : "light-dependency-and-view");
+			}
+		} finally {
+			ThemeManager.applyTheme(originalDark);
+		}
+	}
+
+	private static void assertIntegratedInk(Icon icon, String label, boolean dark, Color surface) {
+		assertNotNull(icon, label + " must resolve");
+		Color ink = dominantInk(icon);
+		assertTrue(matchesInk(new Color(ANALYSIS_TEAL_INK), ink, 4) != dark,
+			String.format("%s must retain family ink #%06x only on the light ribbon (actual=#%06x, dark=%s, %dx%d)",
+				label, ANALYSIS_TEAL_INK, ink.getRGB() & 0xffffff, dark, icon.getIconWidth(), icon.getIconHeight()));
+		double ratio = contrast(ink, surface);
+		assertTrue(ratio >= MINIMUM_CONTRAST,
+			label + " contrast " + ratio + " must be at least " + MINIMUM_CONTRAST + " (dark=" + dark + ")");
+	}
 
 	@Test
 	void fixedInkRibbonIconsStayLegibleInBothThemes() throws Exception {
@@ -119,7 +189,7 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 				assertNotNull(sizedIcon, theme + " " + iconKey + " at " + size + " px must resolve");
 				Color sizedInk = dominantInk(sizedIcon);
 				if (!dark)
-					assertEquals(new Color(entry.lightInk()), sizedInk,
+					assertTrue(matchesInk(new Color(entry.lightInk()), sizedInk, entry.antialiasTolerance()),
 							theme + " " + iconKey + " at " + size + " px must keep its light ink");
 				double sizedContrast = contrast(sizedInk, surface);
 				assertTrue(sizedContrast >= MINIMUM_CONTRAST, theme + " " + iconKey + " at " + size
@@ -139,6 +209,12 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 		double cardContrast = contrast(dominantInk(cardIcon), surface);
 		assertTrue(cardContrast >= MINIMUM_CONTRAST, theme + " Backstage information card icon contrast " + cardContrast
 			+ " is below " + MINIMUM_CONTRAST);
+	}
+
+	private static boolean matchesInk(Color expected, Color actual, int tolerance) {
+		return Math.abs(expected.getRed() - actual.getRed()) <= tolerance
+			&& Math.abs(expected.getGreen() - actual.getGreen()) <= tolerance
+			&& Math.abs(expected.getBlue() - actual.getBlue()) <= tolerance;
 	}
 
 	private static Color dominantInk(Icon icon) {

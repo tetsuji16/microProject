@@ -69,7 +69,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	protected DependencyCache edgeCache;
 	protected Document document;
 	private boolean closed;
-	private long bindingGeneration;
+	private volatile long bindingGeneration;
 	private long lastInstalledRevision = -1L;
 	private final CoalescedEdtDispatch<RefreshRequest> refreshDispatch =
 			new CoalescedEdtDispatch<>(ReferenceNodeModelCache::mergeRefresh, this::runRefresh);
@@ -443,9 +443,13 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	 * because its facts are not covered by the installed revision.
 	 */
 	private static RefreshRequest mergeRefresh(RefreshRequest pending, RefreshRequest request) {
+		// An old binding's unconditional legacy event must not bypass the new
+		// binding's revision fence, even if the older submission arrives last.
+		if (pending.generation() != request.generation())
+			return pending.generation() > request.generation() ? pending : request;
 		long eventRevision = pending.eventRevision() < 0 || request.eventRevision() < 0 ? -1L
 				: Math.max(pending.eventRevision(), request.eventRevision());
-		return new RefreshRequest(Math.max(pending.generation(), request.generation()), eventRevision,
+		return new RefreshRequest(request.generation(), eventRevision,
 				true, null);
 	}
 

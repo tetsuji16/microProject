@@ -21,17 +21,13 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.view.configuration;
+package com.microproject.formula;
 
 import java.util.function.Function;
 
-/** Compatibility bridge for the configured Groovy formulas. */
+/** Reifiable target for compiled expressions returning text for a context object. */
 @FunctionalInterface
-public interface ActionList extends Function<Object, String> {
-    String getList(Object nodeModel);
-
+public interface TextFormula extends Function<Object, String> {
     @Override
-    default String apply(Object nodeModel) {
-        return getList(nodeModel);
-    }
+    String apply(Object context);
 }
