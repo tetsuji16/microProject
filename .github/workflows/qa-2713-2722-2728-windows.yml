@@ -1,0 +1,104 @@
+name: QA combined native finish and AutoRecovery
+on:
+  push:
+    branches: ['qa/2713-2722-2728-windows']
+    paths: ['.github/workflows/qa-2713-2722-2728-windows.yml']
+permissions:
+  contents: read
+jobs:
+  unit:
+    if: github.ref == 'refs/heads/qa/2713-2722-2728-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 09399290f34cb8aabce7de79c9bd0c96b40e7d2b
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Verify native merge, recovery and editor guard units
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '09399290f34cb8aabce7de79c9bd0c96b40e7d2b') { throw 'Unexpected source SHA' }
+          tzutil /s "Tokyo Standard Time"
+          if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne 'Tokyo Standard Time') { throw 'Unexpected Windows timezone' }
+          .\gradlew.bat :microproject_exchange:test --tests '*MpoRecoverySnapshotBaselineTest' --tests '*MpoFileImporterTest.civilFinish*' :microproject_ui:test --tests '*TaskTableDependencyCellEditorTest' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Gradle exited $LASTEXITCODE" }
+          $checks = @(
+            @{ path='modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoRecoverySnapshotBaselineTest.xml'; count=4 }
+            @{ path='modules/microproject_exchange/build/test-results/test/TEST-com.microproject.exchange.MpoFileImporterTest.xml'; count=3 }
+            @{ path='modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.view.spreadsheet.TaskTableDependencyCellEditorTest.xml'; count=-1 }
+          )
+          foreach ($check in $checks) {
+            $s = ([xml](Get-Content -Raw $check.path)).testsuite
+            if ([int]$s.tests -lt 1 -or ($check.count -ge 0 -and [int]$s.tests -ne $check.count) -or ([int]$s.failures+[int]$s.errors+[int]$s.skipped) -ne 0) { throw "Invalid test receipt $($check.path)" }
+            Write-Host "$($s.name): $($s.tests) passed"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-2713-2722-2728-units
+          retention-days: 7
+          path: |
+            modules/microproject_exchange/build/test-results/test/TEST-*.xml
+            modules/microproject_ui/build/test-results/test/TEST-*.xml
+  physical:
+    if: github.ref == 'refs/heads/qa/2713-2722-2728-windows' && github.event.repository.full_name == 'tetsuji16/microProject'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      JAVA_TOOL_OPTIONS: '-Duser.timezone=Asia/Tokyo'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: autosave
+            klass: com.microproject.ui.frame.NewMpoAutoSaveReopenSaveGuiAcceptanceTest
+            method: autoSaveBetweenLagEditAndCtrlSKeepsTheSaveNormal
+            tests: 1
+          - name: editor
+            klass: com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest
+            method: physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock
+            tests: 1
+          - name: finish
+            klass: com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest
+            method: backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo
+            tests: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 09399290f34cb8aabce7de79c9bd0c96b40e7d2b
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Verify physical Japanese Windows with JST
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '09399290f34cb8aabce7de79c9bd0c96b40e7d2b') { throw 'Unexpected source SHA' }
+          tzutil /s "Tokyo Standard Time"
+          if ($LASTEXITCODE -ne 0 -or (tzutil /g) -cne 'Tokyo Standard Time') { throw 'Unexpected Windows timezone' }
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter '${{ matrix.klass }}.${{ matrix.method }}' -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw "GUI runner exited $LASTEXITCODE" }
+          $s = ([xml](Get-Content -Raw 'modules/microproject_ui/build/test-results/guiTest/TEST-${{ matrix.klass }}.xml')).testsuite
+          if ([int]$s.tests -ne ${{ matrix.tests }} -or ([int]$s.failures+[int]$s.errors+[int]$s.skipped) -ne 0) { throw 'Invalid physical test receipt' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-2713-2722-2728-${{ matrix.name }}
+          retention-days: 7
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+            modules/microproject_ui/build/reports/guiTest-artifacts
