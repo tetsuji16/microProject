@@ -214,9 +214,9 @@ public final class WelcomeDialog extends AbstractDialog {
 		});
 		JButton remove = new JButton(UsabilityStrings.text("welcome.remove"));
 		remove.addActionListener(event -> {
-			RecentProjectStore.Entry entry = recentProjects.getSelectedValue();
-			if (entry != null) {
-				recentStore.removeEntry(entry);
+			var selectedEntries = recentProjects.getSelectedValuesList();
+			if (!selectedEntries.isEmpty()) {
+				selectedEntries.forEach(recentStore::removeEntry);
 				refreshRecentProjects();
 				updatePinButton(pin);
 			}
