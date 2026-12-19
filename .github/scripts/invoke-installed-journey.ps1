@@ -550,6 +550,9 @@ try {
       Add-BackwardHash 'after Save As'
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
     } else {
+      $meta = Read-MpoMeta $SavedPath
+      Add-Check 'reopened backward copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened backward copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
       Add-Check 'backward copy SHA-256 after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $previous = $info
       for ($recalc = 1; $recalc -le 2; $recalc++) {
