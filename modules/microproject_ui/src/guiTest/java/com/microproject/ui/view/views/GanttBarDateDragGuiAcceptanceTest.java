@@ -2857,6 +2857,128 @@ class GanttBarDateDragGuiAcceptanceTest {
 		javax.imageio.ImageIO.write(image, "png", directory.resolve(fileName).toFile());
 	}
 
+	@Test
+	void robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "desktop required");
+		var date = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);
+		setStandardTime(date, 8);
+		Fixture f = createFixture(DependencyType.FS, true, false, date.getTimeInMillis());
+		DocumentFrame doc = showRibbonFixture(f, "Task Table and Gantt physical selection colors");
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(50);
+		activateGantt(robot);
+		SpreadSheet sheet = readHistoryState(() -> ((GanttView) doc.getActiveTopView()).getSpreadSheet());
+		int row = readHistoryState(() -> findTaskRow(sheet, f.predecessor.getName()));
+		int other = readHistoryState(() -> findTaskRow(sheet, f.successor.getName()));
+		int col = readHistoryState(() -> findColumn(sheet, "Field.name"));
+		clickCell(robot, sheet, row, col);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(row, col) && !sheet.isEditing()), "physical cell selection");
+		int duration = readHistoryState(() -> findColumn(sheet, "Field.duration"));
+		logInsertFocusPixels(robot, sheet, row, col, duration, "01-existing-selected");
+		clickCell(robot, sheet, other, col);
+		qaPress(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), "last task must edit before the real Enter");
+		robot.keyPress(KeyEvent.VK_CONTROL); qaPress(robot,KeyEvent.VK_A); robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (int key : new int[] {68,79,67,85,77,69,78,84,65,84,73,79,78}) qaPress(robot,key);
+		qaPress(robot,KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing()
+			&& f.successor.getName().equalsIgnoreCase("documentation")), "actual Enter must store Documentation");
+		logInsertFocusPixels(robot, sheet, other + 1, col, duration, "02-after-Enter-no-click");
+		int blank = other + 1;
+		assertTrue(readHistoryState(() -> blank < sheet.getRowCount()), "first insert row must be physically present");
+		clickCell(robot,sheet,blank,col);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank,col)), "insert Name cell must be physically selected");
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "03-empty-insert-selected");
+		qaPress(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), "empty Name cell must edit");
+		for (int key : new int[] {78,69,87,84,65,83,75}) qaPress(robot,key);
+		qaPress(robot,KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing() && f.project.getTaskList().stream()
+			.anyMatch(task -> task.getName().equalsIgnoreCase("newtask"))), "editing placeholder must create actual task");
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "04-new-task-after-Enter");
+		logInsertFocusPixels(robot, sheet, blank + 1, col, duration, "05-next-empty-no-click");
+		clickCell(robot,sheet,blank,col);
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "06-new-task-selected");
+		Point chart = physicalChartProbe(sheet,blank,col);
+		robot.mouseMove(chart.x,chart.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> gantt.isFocusOwner() && sheet.isRowSelected(blank)),
+			"chart focus should preserve selected real task");
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "07-chart-focused-real-task");
+	}
+
+	private void qaPress(Robot robot,int key) {
+		robot.keyPress(key);robot.keyRelease(key);robot.waitForIdle();
+	}
+
+	private void logInsertFocusPixels(Robot robot, SpreadSheet sheet, int row, int col, int next, String stage) throws Exception {
+		robot.waitForIdle();
+		assertTrue(readHistoryState(() -> row >= 0 && row < sheet.getRowCount()), "screen row must exist " + row);
+		Point a = physicalSheetProbe(sheet,row,col), b = physicalSheetProbe(sheet,row,next), c = physicalChartProbe(sheet,row,col);
+		Point header = readHistoryState(() -> {
+			var container = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class,sheet);
+			var vp = container == null ? null : container.getRowHeader();
+			if (vp == null || !vp.isShowing()) return null;
+			Point p=vp.getLocationOnScreen(); return new Point(p.x+3,a.y);
+		});
+		var cache = readHistoryState(() -> gantt.getModel().getCache().getVisibleNodes().getProjectionIndex());
+		String node = readHistoryState(() -> row < cache.size()
+			? String.valueOf(cache.nodeAt(row).getNode().getImpl()) : "outside projection");
+		System.out.println("INSERT-PIXELS " + stage + " name=" + robot.getPixelColor(a.x,a.y)
+			+ " duration=" + robot.getPixelColor(b.x,b.y) + " chart=" + robot.getPixelColor(c.x,c.y)
+			+ " rowHeader=" + (header == null ? "unavailable" : robot.getPixelColor(header.x,header.y))
+			+ " points=" + a + "/" + b + "/" + c + "/" + header + " row=" + row + " projection=" + node
+			+ " selection=" + readHistoryState(() -> java.util.Arrays.toString(sheet.getSelectedRows()) + "/"
+				+ java.util.Arrays.toString(sheet.getSelectedColumns()) + " leadCol=" + sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex()));
+		capture(robot,"insert-" + stage + ".png");
+		var highlight = com.microproject.ui.util.FlatUiSupport.spreadsheetRangeSelectionBackground();
+		var name = robot.getPixelColor(a.x,a.y);
+		var duration = robot.getPixelColor(b.x,b.y);
+		var chart = robot.getPixelColor(c.x,c.y);
+		if (stage.equals("04-new-task-after-Enter")) {
+			assertFalse(highlight.equals(name), "Enter must advance beyond the newly committed task");
+			assertFalse(highlight.equals(chart), "the no-longer-selected task must lose its band");
+			return;
+		}
+		assertEquals(highlight, name, "left Name selection must remain visible");
+		if (stage.equals("02-after-Enter-no-click") || stage.equals("03-empty-insert-selected")
+				|| stage.equals("05-next-empty-no-click")) {
+			assertTrue(readHistoryState(() -> cache.nodeAt(row).isVoid() && sheet.isCellSelected(row,col)
+				&& sheet.getSelectedColumnCount() == 1), "an empty insert row must select only its Name cell");
+			assertFalse(highlight.equals(duration), "other cells on the left must remain unselected");
+			Point control = physicalChartProbe(sheet,row - 1,col);
+			assertEquals(robot.getPixelColor(control.x,control.y), chart,
+				"blank insert row must not paint a calendar selection band");
+		} else {
+			assertTrue(readHistoryState(() -> !cache.nodeAt(row).isVoid() && sheet.isRowSelected(row)),
+				"the selected row must contain a real task");
+			assertEquals(highlight, duration, "real-task selection still spans the task table row");
+			assertEquals(highlight, chart, "real-task selection still spans the calendar row");
+		}
+
+	}
+
+	private Point physicalSheetProbe(SpreadSheet sheet, int row, int col) throws Exception {
+		return readHistoryState(() -> {
+			Rectangle r = sheet.getCellRect(row, col, false);
+			Point p = sheet.getLocationOnScreen();
+			p.translate(r.x + r.width - 10, r.y + r.height / 2);
+			return p;
+		});
+	}
+
+	private Point physicalChartProbe(SpreadSheet sheet, int row, int col) throws Exception {
+		Point table = physicalSheetProbe(sheet, row, col);
+		javax.swing.JViewport vp = readHistoryState(() -> (javax.swing.JViewport)
+			SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));
+		Rectangle r = viewportScreenBounds(vp);
+		Point p = new Point(r.x + r.width - 26, table.y);
+		assertTrue(r.contains(p), "chart sample must be physically inside viewport " + r + " " + p);
+		return p;
+	}
+
 	private Fixture createFixture(int dependencyType) throws Exception {
 		return createFixture(dependencyType, true);
 	}
