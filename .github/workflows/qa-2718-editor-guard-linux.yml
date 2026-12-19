@@ -1,0 +1,68 @@
+name: QA 2718 deterministic editor guard (Linux)
+on:
+  push:
+    branches: ['qa/2718-deterministic-linux-controls-1219']
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [fixed, old-blob]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '5131a44b993d7938094fb1acd7ecee710f96b81d'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Validate synchronous editor restart detector
+        shell: bash
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Tokyo
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '5131a44b993d7938094fb1acd7ecee710f96b81d'
+          class=com.microproject.ui.view.spreadsheet.TaskTableDependencyCellEditorTest
+          file=modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/CommonSpreadSheet.java
+          if test "$FIXTURE" = old-blob; then
+            git fetch --no-tags origin 6e5b2b1dd938d710b7d8f7ef7b3cee6acc05568e
+            test "$(git rev-parse "FETCH_HEAD:$file")" = '6399f68175159f58e1758fc2c91964d9fe08d7f1'
+            git checkout FETCH_HEAD -- "$file"
+            test "$(git diff HEAD --name-only)" = "$file"
+          fi
+          status=0
+          bash ./gradlew :microproject_ui:test --max-workers=1 --console=plain --tests "$class.dependencyCommitDoesNotReopenItsEditorDuringSynchronousRefresh" || status=$?
+          python3 - "$FIXTURE" "$status" "modules/microproject_ui/build/test-results/test/TEST-$class.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          fixture, status, path = sys.argv[1:]
+          result = ET.parse(path).getroot()
+          cases = result.findall("testcase")
+          assert len(cases) == 1 and result.attrib["skipped"] == "0", result.attrib
+          if fixture == "fixed":
+              assert status == "0" and result.attrib["failures"] == "0", result.attrib
+          else:
+              failure = cases[0].find("failure")
+              assert status != "0" and failure is not None, "pre-fix unexpectedly passed"
+              message = failure.attrib["message"]
+              assert "refresh must not restart the editor" in message and "expected: <0> but was: <2>" in message, message
+              print(message)
+          PY
+      - name: Preserve exact isolated unit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2718-editor-guard-${{ matrix.fixture }}
+          path: modules/microproject_ui/build/test-results/test/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 2
