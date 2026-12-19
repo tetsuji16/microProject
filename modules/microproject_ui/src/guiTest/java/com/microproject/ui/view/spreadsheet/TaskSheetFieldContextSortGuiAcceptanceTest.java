@@ -45,6 +45,8 @@ import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.dialog.BaselineDialog;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.common.SpreadSheetRowHeader;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
@@ -53,8 +55,8 @@ import com.microproject.undo.DataFactoryUndoController;
 /**
  * Issue #2736: after the task table is switched to the Tracking table, a sort or a collapse that
  * removes rows must not throw inside Swing, and the row header must keep one row per task-table row.
- * Every step is the input a person uses: the right-click table menu on the sheet corner, the View
- * ribbon's Sort gallery and the outline triangle in the Name cell.
+ * Every step is the input a person uses: the right-click table menu on the sheet corner, Project >
+ * Save Baseline, the View ribbon's Sort gallery and the outline triangle in the Name cell.
  */
 class TaskSheetFieldContextSortGuiAcceptanceTest {
 	/**
@@ -114,10 +116,6 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> sheet.isShowing() && taskNames(sheet).size() == taskRows,
 			"the task sheet did not show all " + taskRows + " tasks");
 		assertRowHeaderAligned(sheet, "the opened task sheet");
-		List<String> tableEvents = new CopyOnWriteArrayList<>();
-		SwingUtilities.invokeAndWait(() -> sheet.getModel().addTableModelListener(event -> tableEvents.add(
-			event.getType() + ":" + event.getFirstRow() + ".." + event.getLastRow())));
-		System.out.println("[ISSUE2736] opened " + headerState(sheet));
 
 		// 1. Right-click the sheet corner and choose the Tracking table.
 		String tracking = Messages.getString("Spreadsheet.Task.tracking");
@@ -130,10 +128,18 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("switching to the " + tracking + " table");
 		assertRowHeaderAligned(sheet, "the " + tracking + " table");
-		System.out.println("[ISSUE2736] tracking " + headerState(sheet));
-		tableEvents.clear();
 
-		// 2. View > Sort > Priority reverses the summaries around the unchanged middle summary.
+		// 2. Project > Save Baseline: the tracking view gets room for baseline bars, and the row header
+		//    then keeps a height for each row.
+		saveBaseline(robot);
+		GuiAcceptanceSupport.await(() -> headerKeepsRowHeights(sheet),
+			"saving a baseline did not give the row header a height per row: " + headerState(sheet));
+		settle(robot);
+		assertNoFailures("saving a baseline");
+		assertRowHeaderAligned(sheet, "saving a baseline");
+
+		// 3. View > Sort > Priority reverses the summaries around the unchanged middle summary. The sort
+		//    also drops the blank rows below the last task, so rows go away in three separate blocks.
 		List<String> original = taskNames(sheet);
 		quickSort(robot, "RibbonSortPriority");
 		GuiAcceptanceSupport.await(() -> summaryName(SUMMARIES).equals(firstName(sheet)),
@@ -141,12 +147,10 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("the Priority sort");
 		assertRowHeaderAligned(sheet, "the Priority sort");
-		System.out.println("[ISSUE2736] priority-sort " + headerState(sheet) + " events=" + tableEvents);
-		tableEvents.clear();
 		assertEquals(summaryName((SUMMARIES + 1) / 2), taskNames(sheet).get(((SUMMARIES - 1) / 2) * (CHILDREN_PER_SUMMARY + 1)),
 			"the middle summary must keep its row, so the sort moves two separate blocks of rows");
 
-		// 3. Collapse the first summary with its outline triangle: its children's rows go away.
+		// 4. Collapse the first summary with its outline triangle: its children's rows go away.
 		int rowsBefore = onEdt(sheet::getRowCount);
 		clickOutlineIcon(robot, sheet, 0);
 		GuiAcceptanceSupport.await(() -> onEdt(sheet::getRowCount) == rowsBefore - CHILDREN_PER_SUMMARY,
@@ -154,10 +158,8 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("collapsing a summary after the sort");
 		assertRowHeaderAligned(sheet, "collapsing a summary after the sort");
-		System.out.println("[ISSUE2736] collapse " + headerState(sheet) + " events=" + tableEvents);
-		tableEvents.clear();
 
-		// 4. Expand it again and sort back by ID: the outline returns to its original order.
+		// 5. Expand it again and sort back by ID: the outline returns to its original order.
 		clickOutlineIcon(robot, sheet, 0);
 		GuiAcceptanceSupport.await(() -> onEdt(sheet::getRowCount) == rowsBefore,
 			"expanding the first summary did not restore its child rows");
@@ -167,20 +169,51 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("the ID sort");
 		assertRowHeaderAligned(sheet, "the ID sort");
-		System.out.println("[ISSUE2736] id-sort " + headerState(sheet) + " events=" + tableEvents);
-		throw new AssertionError("diagnostic run: print the row header state");
 	}
 
 	/**
-	 * Whether the row header keeps a height per row: a JTable with per-row heights reports 0 for the
-	 * row just past its end, and its uniform row height otherwise.
+	 * Whether the row header keeps a height per row. A JTable with per-row heights reports 0 for the
+	 * row just past its end, and its uniform row height otherwise. Only then does a removal fired with
+	 * stale row numbers reach Swing's per-row height table.
 	 */
+	private static boolean headerKeepsRowHeights(SpreadSheet sheet) {
+		return onEdt(() -> {
+			SpreadSheetRowHeader header = sheet.getRowHeader();
+			return !sheet.hasMeasuredRowHeights() && header.getRowHeight(header.getRowCount()) == 0;
+		});
+	}
+
 	private static String headerState(SpreadSheet sheet) {
 		return onEdt(() -> {
 			SpreadSheetRowHeader header = sheet.getRowHeader();
 			return "rows=" + sheet.getRowCount() + " headerRows=" + header.getRowCount()
 				+ " headerPerRowHeights=" + (header.getRowHeight(header.getRowCount()) == 0)
 				+ " measured=" + sheet.hasMeasuredRowHeights();
+		});
+	}
+
+	private void saveBaseline(Robot robot) throws Exception {
+		String projectTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ProjectRibbonTask.title");
+		click(robot, GuiAcceptanceSupport.findShowingButtonByText(appWindow.window(), projectTab));
+		AbstractButton save = RibbonGuiSupport.findVisibleOrExpand(robot, appWindow.window().getRibbonPanel(), "RibbonSaveBaseline");
+		click(robot, save);
+		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() != null, "Project > Save Baseline did not open its dialog");
+		BaselineDialog dialog = visibleBaselineDialog();
+		String ok = Messages.getString("ButtonText.OK");
+		AbstractButton okButton = onEdt(() -> {
+			for (Component component : flatten(dialog))
+				if (component instanceof AbstractButton button && button.isShowing() && ok.equals(button.getText())) return button;
+			return null;
+		});
+		click(robot, okButton);
+		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() == null, "the Save Baseline dialog did not close on OK");
+	}
+
+	private static BaselineDialog visibleBaselineDialog() {
+		return onEdt(() -> {
+			for (Window window : Window.getWindows())
+				if (window instanceof BaselineDialog dialog && dialog.isShowing()) return dialog;
+			return null;
 		});
 	}
 
