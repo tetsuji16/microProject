@@ -83,6 +83,8 @@ jobs:
               var candidate = mpo.loadProject(new ByteArrayInputStream(source));
               var settings = service.settings(candidate);
               settings.setEnabled(true);
+              settings.setLevelAssignments(false);
+              settings.setAllowTaskSplits(false);
               service.apply(candidate, null, settings);
               assertNotNull(service.findBaseline(candidate));
               assertDates(candidate, "2030-06-03", "2030-06-04");
