@@ -1,0 +1,78 @@
+name: QA Windows task dates before and after independent locale oracle
+on:
+  push:
+    branches: ['qa/run-dependency-date-locales-warmed-1219']
+permissions:
+  contents: read
+jobs:
+  dependency-date:
+    name: Windows ${{ matrix.lane }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: base-en-utc, locale: en, zone: 'UTC', ref: 722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f}
+          - {lane: base-ja-jst, locale: ja, zone: 'Tokyo Standard Time', ref: 722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f}
+          - {lane: patch-en-utc, locale: en, zone: 'UTC', ref: ebacc454b6a0a5a26de7e2ffeec4459ce7845b49}
+          - {lane: patch-ja-jst, locale: ja, zone: 'Tokyo Standard Time', ref: ebacc454b6a0a5a26de7e2ffeec4459ce7845b49}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build fresh installDist before starting GUI watchdog
+        timeout-minutes: 14
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\gradlew.bat installDist --console=plain
+      - name: Run all task-date and dependency cases, not a minimal filter
+        timeout-minutes: 18
+        shell: pwsh
+        env:
+          QA_REF: ${{ matrix.ref }}
+          QA_LOCALE: ${{ matrix.locale }}
+          QA_ZONE: ${{ matrix.zone }}
+          QA_LANE: ${{ matrix.lane }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -cne $env:QA_REF) { throw "Wrong source: $head" }
+          Set-TimeZone -Id $env:QA_ZONE
+          if ((Get-TimeZone).Id -cne $env:QA_ZONE) { throw 'Wrong Windows timezone.' }
+          New-Item -ItemType Directory -Path qa-results | Out-Null
+          [ordered]@{source=$head; locale=$env:QA_LOCALE; zone=(Get-TimeZone).Id; scale='1.0'; java=(java --version | Select-Object -First 1)} |
+            ConvertTo-Json | Set-Content -Path qa-results/inputs.json
+          $selector = 'com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest'
+          & pwsh -NoProfile -NonInteractive -File .\.github\scripts\run-gui-acceptance.ps1 -TestFilter $selector -Locale $env:QA_LOCALE -Scale '1.0' | Out-Host
+          $exitCode = $LASTEXITCODE
+          $xml = Get-ChildItem -Path modules/microproject_ui/build -Recurse -Filter "TEST-$selector.xml" -File | Select-Object -First 1
+          if (-not $xml) { throw "Missing test XML; GUI exit $exitCode" }
+          Copy-Item $xml.FullName qa-results/junit.xml
+          [xml]$j = Get-Content $xml.FullName -Raw
+          $stats = [ordered]@{tests=[int]$j.testsuite.tests; failures=[int]$j.testsuite.failures; errors=[int]$j.testsuite.errors; skips=[int]$j.testsuite.skipped; exitCode=$exitCode}
+          $stats | ConvertTo-Json | Set-Content -Path qa-results/summary.json
+          if ($stats.tests -ne 41 -or $stats.skips -ne 0 -or $stats.errors -ne 0) { throw "Invalid test census: $($stats | ConvertTo-Json -Compress)" }
+          $expectedFailures = if ($env:QA_LANE -ceq 'base-en-utc') { 28 } else { 0 }
+          if ($stats.failures -ne $expectedFailures -or ($exitCode -eq 0) -ne ($expectedFailures -eq 0)) {
+            throw "Unexpected result for $env:QA_LANE : $($stats | ConvertTo-Json -Compress)"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: dependency-dates-${{ matrix.lane }}
+          path: |
+            qa-results/
+            modules/microproject_ui/build/reports/guiTest-artifacts/
+          retention-days: 7
