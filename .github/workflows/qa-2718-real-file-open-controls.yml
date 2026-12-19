@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 68d419407a2d5ddd8a6064108c23066ccacd9179
+          ref: e3e8d0a60b486a3ab1f4e339e73b2d33a2edb53b
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -32,7 +32,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((git rev-parse HEAD).Trim() -cne '68d419407a2d5ddd8a6064108c23066ccacd9179') { throw 'Wrong fixed test source' }
+          if ((git rev-parse HEAD).Trim() -cne 'e3e8d0a60b486a3ab1f4e339e73b2d33a2edb53b') { throw 'Wrong fixed test source' }
           if ($env:FIXTURE -eq 'old-blob') {
             $file = 'modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/CommonSpreadSheet.java'
           git fetch --no-tags origin '6e5b2b1dd938d710b7d8f7ef7b3cee6acc05568e'
