@@ -1,0 +1,73 @@
+name: Isolated Windows XLSX fixture oracle
+on:
+  push:
+    branches: ['qa/run-xlsx-fixture-oracle-1219']
+permissions:
+  contents: read
+jobs:
+  xlsx-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9bfc4c7bc7c2c4c78a943f02f5f93d2347fb192f
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Test the tracked XLSX fixture under JST
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne '9bfc4c7bc7c2c4c78a943f02f5f93d2347fb192f') { throw 'Source SHA mismatch.' }
+          New-Item -ItemType Directory -Path qa-results
+          .\gradlew.bat :microproject_exchange:test --tests 'test.com.microproject.exchange.XlsxSupportTest.fixedConstructionXlsxCanBeReadSavedAndReadAgain' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          $exit = $LASTEXITCODE
+          $xml = Get-ChildItem -Recurse -File -Filter 'TEST-*XlsxSupportTest.xml' | Select-Object -First 1
+          if (-not $xml) { throw "No test XML, Gradle exit $exit" }
+          Copy-Item $xml.FullName qa-results/positive.xml
+          [xml] $r = Get-Content -Raw $xml.FullName
+          if ($exit -ne 0 -or $r.testsuite.tests -ne '1' -or $r.testsuite.failures -ne '0' -or $r.testsuite.errors -ne '0' -or $r.testsuite.skipped -ne '0') { throw 'Positive fixture did not pass exactly once.' }
+      - name: Shift only the contract task start in the runner copy
+        shell: python
+        run: |
+          from pathlib import Path
+          import io, re, zipfile
+          path = Path('samples/Commercial construction project plan.xlsx')
+          old = b'&lt;Start>2000-01-03T08:00:00&lt;/Start>'
+          new = b'&lt;Start>2000-01-04T08:00:00&lt;/Start>'
+          result = io.BytesIO()
+          with zipfile.ZipFile(path) as source, zipfile.ZipFile(result, 'w') as dest:
+              for info in source.infolist():
+                  d = source.read(info)
+                  if info.filename == 'xl/sharedStrings.xml':
+                      start = d.index(b'&lt;Name>Receive notice to proceed and sign contract&lt;/Name>')
+                      end = d.index(b'&lt;/Task>', start)
+                      task = d[start:end]
+                      assert task.count(old) == 1
+                      d = d[:start] + task.replace(old, new) + d[end:]
+                  dest.writestr(info, d)
+          path.write_bytes(result.getvalue())
+      - name: Require the date oracle to reject the shifted task for the expected reason
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          .\gradlew.bat :microproject_exchange:test --rerun --tests 'test.com.microproject.exchange.XlsxSupportTest.fixedConstructionXlsxCanBeReadSavedAndReadAgain' '-PtestTimeZone=Asia/Tokyo' --console=plain
+          $code = $LASTEXITCODE
+          $xml = Get-ChildItem -Recurse -File -Filter 'TEST-*XlsxSupportTest.xml' | Select-Object -First 1
+          if (-not $xml) { throw 'Expected test XML for the negative control.' }
+          Copy-Item $xml.FullName qa-results/negative.xml
+          [xml] $r = Get-Content -Raw $xml.FullName
+          $m = [string]$r.testsuite.testcase.failure.message
+          if ($code -eq 0 -or $r.testsuite.tests -ne '1' -or $r.testsuite.failures -ne '1' -or $r.testsuite.errors -ne '0' -or $r.testsuite.skipped -ne '0' -or $m -notmatch 'expected: <2000-01-03T08:00> but was: <2000-01-04T08:00>') { throw "Unexpected result: $m" }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-xlsx-fixture-jst-negative-control
+          path: qa-results/*.xml
+          retention-days: 7
