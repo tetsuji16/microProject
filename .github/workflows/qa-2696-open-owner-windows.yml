@@ -32,7 +32,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $probe=@'
-          param([int]$AppPid,[string]$Main,[string]$Secondary)
+          param([int]$AppPid,[string]$Main,[string]$Secondary,[string]$Mode)
           $ErrorActionPreference='Stop'
           [Console]::OutputEncoding = [text.encoding]::UTF8
           $raw=Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/invoke-installed-journey.ps1')
@@ -40,6 +40,13 @@ jobs:
           if(!$match.Success){throw 'cannot load existing native dialog helper'}
           $source=$match.Groups[1].Value.Replace('private static string Text(IntPtr h)', 'public static string Text(IntPtr h)')
           Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing
+          if($Mode -eq 'front') {
+            $handle=[LegacyMpoNativeDialog]::GetForegroundWindow()
+            $title=[LegacyMpoNativeDialog]::Text($handle)
+            Write-Output ('PREKEY hwnd={0}; title={1}' -f $handle,$title)
+            if([LegacyMpoNativeDialog]::WindowPid($handle) -ne $AppPid -or $title -cne $Secondary){exit 2}
+            exit 0
+          }
           $deadline=[DateTime]::UtcNow.AddSeconds(15)
           do {
             $front=[LegacyMpoNativeDialog]::GetForegroundWindow()
@@ -84,11 +91,23 @@ jobs:
           		GuiAcceptanceSupport.await(() -> secondary.get().isActive(), "Secondary must have real focus before Ctrl+O");
           		System.out.println("OPEN_OWNER_FOCUS primary=" + mainTitle.get() + " secondary=" + secondaryTitle.get());
           		Robot keys = new Robot();
+          		var front = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File", System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()), mainTitle.get(), secondaryTitle.get(), "front").redirectErrorStream(true).start();
+          		assertTrue(front.waitFor(20, java.util.concurrent.TimeUnit.SECONDS), "foreground probe timeout");
+          		String frontEvidence = new String(front.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+          		System.out.println(frontEvidence);
+          		assertEquals(0, front.exitValue(), frontEvidence);
+          		java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(event -> {
+          			if (event.getKeyCode() == java.awt.event.KeyEvent.VK_O || event.getKeyCode() == java.awt.event.KeyEvent.VK_CONTROL) {
+          				var root = event.getComponent() == null ? null : SwingUtilities.getWindowAncestor(event.getComponent());
+          				System.out.println("OPEN_KEY " + event.getID() + " key=" + event.getKeyCode() + " window=" + (root instanceof java.awt.Frame f ? f.getTitle() : root));
+          			}
+          			return false;
+          		});
           		keys.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
           		keys.keyPress(java.awt.event.KeyEvent.VK_O);
           		keys.keyRelease(java.awt.event.KeyEvent.VK_O);
           		keys.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-          		var probe = new ProcessBuilder("powershell.exe", "-NoProfile", "-File",
+          		var probe = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File",
           			System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()),
           			mainTitle.get(), secondaryTitle.get()).redirectErrorStream(true).start();
           		try {
