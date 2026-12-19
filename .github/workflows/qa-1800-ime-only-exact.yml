@@ -1,0 +1,88 @@
+name: QA 1800 exact physical Japanese IME
+on:
+  push:
+    branches: [qa/1800-ime-only-exact]
+    paths: ['.github/workflows/qa-1800-ime-only-exact.yml']
+permissions:
+  contents: read
+jobs:
+  ime:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      EXACT_SOURCE: 178667186510008dabf21e5227d4ae6796605e0d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 178667186510008dabf21e5227d4ae6796605e0d
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Verify exact candidate and release policy without publishing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if ((git rev-parse HEAD).Trim() -cne $env:EXACT_SOURCE) {throw 'Unexpected source SHA'}
+          python -m unittest discover -s scripts/tests
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          $invalid=pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -JapaneseImeOnly -Locale en 2>&1 | Out-String
+          if($LASTEXITCODE -eq 0 -or $invalid -notmatch 'runs both Japanese IME journeys together at Japanese 100%'){throw 'IME harness accepted invalid locale or rejected for wrong reason'}
+          Write-Host 'IME-only policy correctly rejected an incompatible locale before setup.'
+      - name: Build fresh desktop install and check Gradle exclusion policy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          .\gradlew.bat :microproject_ui:guiTest --dry-run -PguiTestSuite=full -PguiTestExcludeJapaneseIme=true --console=plain
+          if($LASTEXITCODE -ne 0){throw 'expected stable-full exclusion dry-run success'}
+          $bad=.\gradlew.bat :microproject_ui:guiTest --dry-run -PguiTestSuite=smoke -PguiTestExcludeJapaneseIme=true --console=plain 2>&1 | Out-String
+          if($LASTEXITCODE -eq 0 -or $bad -notmatch 'guiTestExcludeJapaneseIme applies only to guiTestSuite=full'){throw 'smoke exclusion was not rejected for its specific policy'}
+          Write-Host 'Gradle correctly rejected exclusion from smoke.'
+          $logs='modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          "nonpublishing run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$env:EXACT_SOURCE" | Set-Content -Encoding utf8 (Join-Path $logs 'japanese-ime-candidate.txt')
+      - name: Run genuine Japanese IME-only harness
+        shell: pwsh
+        timeout-minutes: 55
+        run: |
+          $start=Get-Date
+          .\.github\scripts\run-gui-acceptance.ps1 -JapaneseImeOnly
+          Write-Host "JapaneseImeOnly total elapsed: $((Get-Date)-$start)"
+      - name: Match exactly two raw IME receipts and real reconversion marker
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -Recurse)
+          if($xml.Count -ne 1 -or $xml[0].Name -notmatch 'CanonicalProjectWindowGuiAcceptanceTest'){throw 'Expected only one exact IME test class report'}
+          [xml]$receipt=Get-Content -Raw $xml[0]
+          if([int]$receipt.testsuite.tests -ne 2 -or [int]$receipt.testsuite.skipped -ne 0 -or [int]$receipt.testsuite.failures -ne 0 -or [int]$receipt.testsuite.errors -ne 0){throw 'IME count or outcome mismatch'}
+          $names=@($receipt.testsuite.testcase | ForEach-Object { $_.name -replace '\(.*$','' } | Sort-Object)
+          $expected=@('robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes','robotTypesANewJapaneseTaskNameAndSurvivesMpoReload')
+          if (($names -join ',') -cne ($expected -join ',')){throw 'non-IME or missing required test in XML'}
+          $logs='modules/microproject_ui/build/reports/guiTest-artifacts'
+          $reconverted=@(Get-ChildItem $logs -Filter 'ime-reconversion.txt' -Recurse)
+          $newInput=@(Get-ChildItem $logs -Filter 'ime-new-input.txt' -Recurse)
+          if($reconverted.Count -ne 1 -or $newInput.Count -ne 1){throw 'Missing or ambiguous physical input artifacts'}
+          if((Get-Content -Raw $reconverted[0]) -cnotmatch '\Areconverted: \S' -or [string]::IsNullOrWhiteSpace((Get-Content -Raw $newInput[0]))){throw 'Genuine reconversion/new input evidence absent'}
+          Write-Host "Physical IME verified: $($names -join ', ')"
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-1800-ime-evidence
+          if-no-files-found: warn
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
