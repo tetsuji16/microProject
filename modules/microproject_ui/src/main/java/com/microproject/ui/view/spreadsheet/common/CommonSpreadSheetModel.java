@@ -99,29 +99,46 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
         }
     }
 
-    private void fireIntervalEvents(int type, List<CacheInterval> intervals) {
+    /**
+     * Fires one table event per merged interval.  A removal's intervals are row numbers
+     * of the list before the removal, so they are fired from the bottom up: each
+     * deletion then leaves the rows of the intervals above it where they were.  Fired
+     * top-down, a later interval would name rows that have already moved up, and a
+     * listener that keeps per-row state (the row header's row heights) would delete
+     * the wrong rows or read past its end (#2736).
+     */
+    static void fireIntervalEvents(int type, List<CacheInterval> intervals, IntervalSink sink) {
         if (intervals == null || intervals.isEmpty()) {
             return;
         }
-        intervals.sort(Comparator.comparingInt(CacheInterval::getStart).thenComparingInt(CacheInterval::getEnd));
+        List<CacheInterval> sorted = new ArrayList<>(intervals);
+        sorted.sort(Comparator.comparingInt(CacheInterval::getStart).thenComparingInt(CacheInterval::getEnd));
 
-        int start = -1;
-        int end = -1;
-        for (CacheInterval interval : intervals) {
-            if (start == -1) {
-                start = interval.getStart();
-                end = interval.getEnd();
-                continue;
+        List<int[]> merged = new ArrayList<>();
+        for (CacheInterval interval : sorted) {
+            int[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            if (last != null && interval.getStart() <= last[1] + 1) {
+                last[1] = Math.max(last[1], interval.getEnd());
+            } else {
+                merged.add(new int[] { interval.getStart(), interval.getEnd() });
             }
-            if (interval.getStart() <= end + 1) {
-                end = Math.max(end, interval.getEnd());
-                continue;
-            }
-            fireIntervalEvent(type, start, end);
-            start = interval.getStart();
-            end = interval.getEnd();
         }
-        fireIntervalEvent(type, start, end);
+        if (type == CacheEvent.NODES_REMOVED) {
+            java.util.Collections.reverse(merged);
+        }
+        for (int[] range : merged) {
+            sink.fire(type, range[0], range[1]);
+        }
+    }
+
+    /** Receives each merged interval of a cache event. */
+    @FunctionalInterface
+    interface IntervalSink {
+        void fire(int type, int start, int end);
+    }
+
+    private void fireIntervalEvents(int type, List<CacheInterval> intervals) {
+        fireIntervalEvents(type, intervals, this::fireIntervalEvent);
     }
 
     private void fireIntervalEvent(int type, int start, int end) {
