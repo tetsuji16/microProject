@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6fed696df25e4c1de136b4730873e99469d5b9f1
+          ref: 538a9addefb7a403bf3f110af305950c929b99da
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -151,27 +151,6 @@ jobs:
           $index=$source.IndexOf($anchor,$start)
           $source=$source.Substring(0,$index)+$test+$source.Substring($index+$anchor.Length)
           Set-Content -Encoding utf8 $path $source
-          $gm='modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java'
-          $src=Get-Content -Raw $gm
-          $first='if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)'
-          $firstTrace='System.err.println("INS2758 before-confirm selected="+fileNames+" frameMatch="+(getCurrentFrame()==origin)+" projectMatch="+(origin.getProject()==masterProject));'
-          $confirmStart='if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),'
-          $confirmEnd='JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION'
-          $result='JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION); System.err.println("INS2758 after-confirm result="+insertDecision+" frameMatch="+(getCurrentFrame()==origin)+" projectMatch="+(origin.getProject()==masterProject)); if (insertDecision != JOptionPane.OK_OPTION'
-          $reg='long id = session.registerProjectFile(fileName);'
-          $insert='insertSubproject(masterProject, id, true, readOnly.isSelected(), fileName);'
-          foreach($v in @($first,$confirmStart,$insert)){if(!($src.Contains($v))){throw 'trace anchor missing'}}
-          $i=$src.IndexOf($confirmStart)
-          $j=$src.IndexOf($confirmEnd,$i)
-          if($j -lt 0){throw 'trace confirm end missing'}
-          $src=$src.Substring(0,$j)+$result+$src.Substring($j+$confirmEnd.Length)
-          $src=$src.Replace($confirmStart,$confirmStart.Replace('if (','int insertDecision = ')).Replace($first,$firstTrace+$first)
-          $idx=$src.IndexOf($reg,$i)
-          if($idx -lt 0){throw 'trace registration anchor missing'}
-          $at=$idx+$reg.Length
-          $src=$src.Insert($at,'System.err.println("INS2758 registered id="+id+" path="+fileName);')
-          $src=$src.Replace($insert,$insert+'System.err.println("INS2758 inserted handler="+masterProject.getSubprojectHandler().hasSubprojectReference(fileName)+" taskCount="+masterProject.getTaskList().size());')
-          Set-Content -Encoding utf8 $gm $src
       - shell: pwsh
         run: |
           .\gradlew.bat installDist --console=plain
