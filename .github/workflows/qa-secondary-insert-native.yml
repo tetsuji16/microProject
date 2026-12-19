@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 31c188f224ad2fcea4100410d610d4d9a60fcab7
+          ref: 6fed696df25e4c1de136b4730873e99469d5b9f1
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -134,7 +134,7 @@ jobs:
           					}
           				}
           			});
-          			assertFalse(confirmation.get(), "Cancel must not show a second confirmation");
+          			assertTrue(!confirmation.get(), "Cancel must not show a second confirmation");
           		}
           		SwingUtilities.invokeAndWait(() -> {
           			assertEquals(2, frames.getAllFrames().size());
