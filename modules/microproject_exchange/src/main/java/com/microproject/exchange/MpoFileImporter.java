@@ -98,6 +98,7 @@ public class MpoFileImporter extends FileImporter {
 	private MpoTaskValues committedTaskValues;
 	/** The document-owned task-table layout written to the archive (issue #2405). */
 	private byte[] committedLayout;
+	private byte[] committedProjectSummaryVisibility;
 	// A replacement attempt supersedes old receipts, even for an A -> B -> A edit.
 	private static final class LastReplacement { Object ticket; }
 	private Object ticket;
@@ -131,7 +132,8 @@ public class MpoFileImporter extends FileImporter {
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
 		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
-		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY);
+		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY,
+		MpoProjectSummaryVisibility.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	// This historical MSPDI snapshot contains contradictory calendar definitions.
 	// Identify the payload read from the validated ZIP, not its path or title.
@@ -611,6 +613,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoSidecarJson.restoreSheetTextStyles(project, entries.get(SHEET_TEXT_STYLES_ENTRY));
 		else
 			project.setSheetTextStyles(SheetTextStyles.empty());
+		MpoProjectSummaryVisibility.restore(project, entries.get(MpoProjectSummaryVisibility.ENTRY));
 		if (entries.containsKey(SHEET_COLUMN_WRAPS_ENTRY))
 			MpoSidecarJson.restoreSheetColumnWraps(project, entries.get(SHEET_COLUMN_WRAPS_ENTRY));
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY))
@@ -859,7 +862,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			ready = ProjectMutationState.coordinated(() -> {
 				boolean sameLayout;
 				try {
-					sameLayout = layoutMatches(captured.entries().get(LAYOUT_ENTRY));
+					sameLayout = layoutMatches(captured.entries().get(LAYOUT_ENTRY))
+						&& MpoProjectSummaryVisibility.matches(project, captured.entries().get(MpoProjectSummaryVisibility.ENTRY));
 				} catch (IOException failure) {
 					throw new UncheckedIOException(failure);
 				}
@@ -898,7 +902,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// output. Progress actuals may change without producing a different journal scalar.
 		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project)
 				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false)
-				|| !layoutMatches(captured.entries().get(LAYOUT_ENTRY)))
+				|| !layoutMatches(captured.entries().get(LAYOUT_ENTRY))
+				|| !MpoProjectSummaryVisibility.matches(project, captured.entries().get(MpoProjectSummaryVisibility.ENTRY)))
 			throw new MpoPartialApplyException(target.toPath(),
 					new IOException("The project changed while it was being saved"));
 		if (merge != null) {
@@ -917,6 +922,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		try {
 			committedTaskValues = captured.taskValues().afterReplay(replay);
 			committedLayout = captured.entries().get(LAYOUT_ENTRY);
+			committedProjectSummaryVisibility = captured.entries().get(MpoProjectSummaryVisibility.ENTRY);
 		} catch (IOException | RuntimeException failure) {
 			throw new MpoPartialApplyException(target.toPath(), failure);
 		}
@@ -1106,7 +1112,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				|| !committedHeader.matches(project)) return false;
 		try {
 			return !hasUnjournaledChanges(project) && committedTaskValues.matches(project, false)
-				&& layoutMatches(committedLayout);
+				&& layoutMatches(committedLayout)
+				&& MpoProjectSummaryVisibility.matches(project, committedProjectSummaryVisibility);
 		} catch (RuntimeException | IOException exception) {
 			return false;
 		}
@@ -1254,6 +1261,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (exactTaskValues != null) entries.put(TASK_EXACT_VALUES_ENTRY, exactTaskValues);
 		byte[] sheetTextStyles = MpoSidecarJson.sheetTextStylesJson(project);
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
+		byte[] projectSummary = MpoProjectSummaryVisibility.write(project);
+		if (projectSummary != null) entries.put(MpoProjectSummaryVisibility.ENTRY, projectSummary);
 		byte[] sheetColumnWraps = MpoSidecarJson.sheetColumnWrapsJson(project);
 		if (sheetColumnWraps != null) entries.put(SHEET_COLUMN_WRAPS_ENTRY, sheetColumnWraps);
 		byte[] aggregates = MpoAggregateAssignments.write(project, serialized);
@@ -1302,7 +1311,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoGanttBarFormats.ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
