@@ -130,7 +130,8 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "add-task" -> addTask(Integer.parseInt(args.get(0)), args.get(1), result);
 			case "link" -> link(args.get(0), args.get(1), result);
 			case "backstage" -> backstage(args.get(0), args.get(1), result);
-			case "ccpm" -> ccpm(result);
+			case "ccpm" -> ccpm(result, "read");
+			case "ccpm-task-level" -> ccpm(result, args.get(0));
 			case "dependencies" -> dependencies(result);
 			case "create-project" -> createProject(args.get(0), args.get(1), result);
 			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
@@ -570,7 +571,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	}
 
 	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
-	private void ccpm(Map<String, Object> result) throws Exception {
+	private void ccpm(Map<String, Object> result, String mode) throws Exception {
 		Window main = onEdt(LegacyMpoProbe::findMainWindow);
 		activate(main);
 		click(awaitValue("Project tab", 15, () -> findNamed(main, "microProjectRibbonTab-ProjectRibbonTask")));
@@ -602,11 +603,23 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
 			return null;
 		});
+		if (!"read".equals(mode)) {
+			if (!"preview-only".equals(mode) && !"apply".equals(mode)) throw new IllegalArgumentException(mode);
+			for (String label : List.of("Use Critical Chain Project Management (CCPM)",
+					"Level individual assignments instead of whole tasks",
+					"Allow tasks to be split around unavailable capacity")) {
+				AbstractButton option = ownedCcpmButton(dialog, label);
+				boolean expected = label.startsWith("Use Critical");
+				if (onEdt(option::isSelected) != expected) clickOwnedCcpm(dialog, option);
+				if (onEdt(option::isSelected) != expected) throw new IllegalStateException("Wrong selection: " + label);
+			}
+			clickOwnedCcpm(dialog, ownedCcpmButton(dialog, "Preview"));
+		}
 		String status = awaitValue("CCPM status", 40, () -> {
 			List<JLabel> labels = new ArrayList<>();
 			collect(dialog, JLabel.class, labels);
 			for (JLabel label : labels)
-				if (label.isShowing() && label.getText() != null && label.getText().contains("Critical chain:")) return label.getText();
+				if (label.isShowing() && label.getText() != null && label.getText().contains("Critical chain:") && ("read".equals(mode) || label.getText().contains("1 task(s) will change"))) return label.getText();
 			return null;
 		});
 		java.util.regex.Matcher matcher = java.util.regex.Pattern
@@ -620,13 +633,28 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			result.put("criticalChainTasks", "unparsed");
 			result.put("recommendedProjectBuffer", "unparsed");
 		}
+		if ("apply".equals(mode)) clickOwnedCcpm(dialog, ownedCcpmButton(dialog, "Apply leveling"));
 		List<AbstractButton> buttons = new ArrayList<>();
 		onEdt(() -> { collect(dialog, AbstractButton.class, buttons); return null; });
 		AbstractButton close = null;
 		for (AbstractButton button : buttons) if (button.isShowing() && "Close".equals(button.getText())) close = button;
 		if (close == null) throw new IllegalStateException("CCPM settings dialog has no Close button");
-		click(close);
+		if ("read".equals(mode)) click(close); else clickOwnedCcpm(dialog, close);
 		awaitValue("CCPM settings dialog closed", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+	}
+
+	private AbstractButton ownedCcpmButton(Window dialog, String label) throws Exception {
+		return awaitValue("unique CCPM button " + label, 15, () -> {
+			List<AbstractButton> buttons = new ArrayList<>();
+			collect(dialog, AbstractButton.class, buttons);
+			var matches = buttons.stream().filter(b -> b.isShowing() && b.isEnabled() && label.equals(b.getText())).toList();
+			return matches.size() == 1 ? matches.getFirst() : null;
+		});
+	}
+	private void clickOwnedCcpm(Window dialog, AbstractButton button) throws Exception {
+		if (!onEdt(() -> dialog.isActive() && SwingUtilities.getWindowAncestor(button) == dialog && button.isShowing() && button.isEnabled()))
+			throw new IllegalStateException("CCPM button outside the active owned dialog");
+		click(button);
 	}
 
 	private static boolean isCommand(AbstractButton button, String id) {
