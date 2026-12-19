@@ -4,7 +4,7 @@
   [string]$TestFilter,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
-  [ValidateSet('1.0', '1.25')]
+  [ValidateSet('1.0', '1.25', '1.5')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate,
   # 'functional' runs only Step 1 and 'visual' only Step 2, so the full suite can run

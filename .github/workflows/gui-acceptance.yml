@@ -97,7 +97,7 @@ jobs:
         env:
           GUI_TEST_FILTER: ${{ inputs.gui_test_filter }}
           GUI_TEST_LOCALE: ${{ inputs.gui_test_locale }}
-          GUI_TEST_SCALE: ${{ inputs.gui_test_scale }}
+          GUI_TEST_SCALE: '1.5'
         timeout-minutes: 175
         run: |
           $requestedSuite = '${{ inputs.gui_suite }}'
