@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [close, caption]
+        route: [combined-context]
     env:
       NATIVE_ROUTE: ${{ matrix.route }}
     steps:
@@ -99,24 +99,34 @@ jobs:
           '@
           $src=$src.Replace($anchor,$addition+$anchor)
           $src=$src.Replace('+ nativeInputState(target));','+ nativeInputState(target) + " WIN32 " + passiveWindowsInputSnapshot());')
+          $press='robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);'
+          $hold='if (holdMillis > 0) robot.delay(holdMillis);'
+          $j=$src.IndexOf($hold)
+          if($j -lt 0){throw 'existing physical button hold anchor missing'}
+          $i=$src.LastIndexOf($press,$j)
+          if($i -lt 0){throw 'existing physical press anchor missing'}
+          $pre='if (holdMillis > 0) System.out.println("[GUI_PHYSICAL_PREPRESS] " + passiveWindowsInputSnapshot());'
+          $src=$src.Insert($i,$pre)
           Set-Content -Encoding utf8 -LiteralPath $file -Value $src
-      - name: Execute one genuine physical route
+      - name: Execute both original fixture classes in one bounded GUI invocation
         shell: pwsh
         run: |
           .\gradlew.bat installDist --console=plain
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          if($env:NATIVE_ROUTE -eq 'close'){
-            $test='com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'
-            $report='TEST-*DefaultFrameManagerGuiAcceptanceTest.xml'
-          }else{
-            $test='com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
-            $report='TEST-*WindowShellNativeDecorationGuiAcceptanceTest.xml'
+          $arguments=@(':microproject_ui:guiTest','--max-workers=1','--console=plain','--tests','com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest','--tests','com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest','-PguiTestLocale=ja','-PguiTestUiScale=1.0','-PguiTestSuite=full')
+          .\gradlew.bat @arguments
+          $resultCode=$LASTEXITCODE
+          foreach($expected in @(
+            @('TEST-*DefaultFrameManagerGuiAcceptanceTest.xml','promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'),
+            @('TEST-*WindowShellNativeDecorationGuiAcceptanceTest.xml','physicalCaptionDragUsesNativeWindowShell')
+          )){
+            $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter $expected[0] -Recurse)
+            if($xml.Count -ne 1){throw 'missing or ambiguous physical test XML'}
+            [xml]$result=Get-Content -Raw $xml[0]
+            $case=@($result.testsuite.testcase | Where-Object { $_.name -like ($expected[1]+'*') })
+            if($case.Count -ne 1 -or $null -ne $case[0].skipped -or $null -ne $case[0].failure -or $null -ne $case[0].error){throw ('required physical case skipped or failed: '+$expected[1])}
           }
-          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter $test
-          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter $report -Recurse)
-          if($xml.Count -ne 1){throw 'missing or ambiguous physical test XML'}
-          [xml]$result=Get-Content -Raw $xml[0]
-          if([int]$result.testsuite.tests -ne 1 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'physical route failed or skipped'}
+          if($resultCode){exit $resultCode}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
