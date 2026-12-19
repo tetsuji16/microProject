@@ -1,0 +1,62 @@
+name: QA 2718 independent File Open tests
+on:
+  push:
+    branches: ['qa/predecessor-file-open-regression-1219']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '5e0abc9d536ee43d14bd9fd8acacbd5eca802c65'
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Validate source inventory and replay physical File Open and existing SS journey
+        shell: pwsh
+        env:
+          GUI_LOCALE: ${{ matrix.locale }}
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Tokyo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne '5e0abc9d536ee43d14bd9fd8acacbd5eca802c65') { throw 'Wrong source checkout' }
+          git diff --check HEAD^ HEAD
+          python scripts/test_source_inventory.py --check
+          $suite = 'com.microproject.ui.view.spreadsheet.common'
+          $evidence = Join-Path $env:RUNNER_TEMP '2718-oracle'
+          $null = New-Item -ItemType Directory -Path $evidence
+          foreach ($spec in @(
+            @('TaskPredecessorDiskRoundTripGuiAcceptanceTest', 'fileOpenThenPhysicalPredecessorAndLagRetainDatesAcrossUndoRedoAndMpo'),
+            @('TaskDateDependencyGuiAcceptanceTest', 'physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock')
+          )) {
+            $class = "$suite.$($spec[0])"
+            .\.github\scripts\run-gui-acceptance.ps1 -Locale $env:GUI_LOCALE -Scale 1.0 -TestFilter "$class.$($spec[1])"
+            $path = "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml"
+            $xml = [xml](Get-Content -Raw -LiteralPath $path)
+            if ($xml.testsuite.tests -ne '1' -or $xml.testsuite.failures -ne '0' -or $xml.testsuite.skipped -ne '0') { throw "Expected one actual pass for $class" }
+            Copy-Item -LiteralPath $path -Destination $evidence
+          }
+      - name: Preserve actual GUI results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: physical-predecessors-${{ matrix.locale }}
+          path: |
+            ${{ runner.temp }}/2718-oracle/
+            modules/microproject_ui/build/test-results/guiTest/
+          if-no-files-found: warn
+          retention-days: 4
