@@ -1,0 +1,111 @@
+name: QA 2720 Windows calendar child receipts
+on:
+  push:
+    branches: ['qa/2720-windows-encoding-evidence-1219']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [stock, cp932-revised, cp932-prior]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'be28907f253430280542cef968aa945c781a091c'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Check actual Windows child receipts and original strict decoder control
+        shell: pwsh
+        env:
+          CHECK: ${{ matrix.check }}
+          JAVA_TOOL_OPTIONS: -Djunit.jupiter.tempdir.cleanup.mode.default=NEVER -Duser.timezone=Asia/Tokyo
+          JDK_JAVA_OPTIONS: -Duser.language=ja -Duser.country=JP -Dstdout.encoding=MS932 -Dstderr.encoding=MS932
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne 'be28907f253430280542cef968aa945c781a091c') { throw 'Wrong source' }
+          java -version
+          $p = 'modules/microproject_core/src/test/java/com/microproject/options/CalendarDefaultPreferencesTest.java'
+          if ($env:CHECK -eq 'cp932-prior') {
+            git fetch --no-tags origin '722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f'
+            git checkout FETCH_HEAD -- $p
+          }
+          if ($env:CHECK -ne 'stock') {
+            $source = [IO.File]::ReadAllText((Resolve-Path $p))
+            $from = 'System.out.println("CALENDAR_DEFAULTS_CHILD_OK " + mode);'
+            if ($source.Split($from, [StringSplitOptions]::None).Length -ne 2) { throw 'Ambiguous synthetic control' }
+            $new = 'if (mode.equals("missing")) { System.err.write(new byte[] {(byte)0x82, (byte)0xA0, 10}); System.err.flush(); } ' + $from
+            [IO.File]::WriteAllText((Resolve-Path $p), $source.Replace($from, $new))
+          }
+          git diff --check
+          $class = 'com.microproject.options.CalendarDefaultPreferencesTest'
+          $xmlPath = "modules/microproject_core/build/test-results/test/TEST-$class.xml"
+          $PSNativeCommandUseErrorActionPreference = $false
+          .\gradlew.bat :microproject_core:test --tests "$class" --console=plain '-PtestTimeZone=Asia/Tokyo'
+          $code = $LASTEXITCODE
+          $xml = [xml](Get-Content -LiteralPath $xmlPath -Raw)
+          $outDir = Join-Path $env:RUNNER_TEMP 'calendar-qa'
+          $null = New-Item -ItemType Directory -Path $outDir
+          Copy-Item -LiteralPath $xmlPath -Destination $outDir
+          if ($xml.testsuite.tests -ne '2' -or $xml.testsuite.skipped -ne '0') { throw 'Expected two full test items' }
+          if ($env:CHECK -eq 'cp932-prior') {
+            $case = @($xml.testsuite.testcase | Where-Object {$_.name -like 'emptyLegacyAndMalformedStores*'})[0]
+            if ($code -eq 0 -or $xml.testsuite.failures -ne '1' -or [string]$case.failure -notlike '*expected: <true> but was: <false>*') { throw 'Pre-fix mixed log did not fail its receipt condition' }
+          } elseif ($code -ne 0 -or $xml.testsuite.failures -ne '0') { throw 'Focused positive failed' }
+          $roots = @([IO.Path]::GetTempPath(), $env:RUNNER_TEMP) | Select-Object -Unique
+          $listed = @(foreach ($path in $roots) { Get-ChildItem -LiteralPath $path -Directory -Filter 'junit*' -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File } } )
+          $sep = $env:CHECK -ne 'cp932-prior'
+          $modes = @('write', 'read', 'missing', 'legacy', 'bad')
+          if (!$sep) { $modes = @('write', 'read', 'missing') }
+          foreach ($mode in $modes) {
+            $log = $mode + $(if ($sep) {'.stdout'} else {'.log'})
+            $stdout = @($listed | Where-Object Name -ceq $log | Select-Object -First 1)
+            if ($stdout.Count -ne 1) { throw "Missing mode output $log (JUnit fixture preservation)" }
+            $out = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($stdout[0].FullName))
+            if (($out -split "\r?\n") -cnotcontains "CALENDAR_DEFAULTS_CHILD_OK $mode") { throw "Actual child receipt missing for $mode" }
+            Write-Host "$mode child exit 0; exact stdout receipt emitted"
+            Copy-Item -LiteralPath $stdout[0].FullName -Destination $outDir
+            if ($sep) {
+              $stderr = @($listed | Where-Object Name -ceq "$mode.stderr" | Select-Object -First 1)
+              if ($stderr.Count -ne 1) { throw "Missing stderr for $mode" }
+              Copy-Item -LiteralPath $stderr[0].FullName -Destination $outDir
+            }
+            if ($mode -eq 'missing' -and $env:CHECK -ne 'stock') {
+              $warningFile = if ($sep) { $stderr[0].FullName } else { $stdout[0].FullName }
+              $hex = [Convert]::ToHexString([IO.File]::ReadAllBytes($warningFile))
+              if (-not $hex.Contains('82A00A')) { throw 'Synthetic CP932 bytes not present in actual output' }
+              Write-Host 'Confirmed invalid UTF-8 fixture bytes 82 A0 0A.'
+            }
+          }
+          exit 0
+      - name: Build complete unchanged Windows master and installDist
+        if: matrix.check == 'stock'
+        shell: pwsh
+        env:
+          JDK_JAVA_OPTIONS: -Duser.language=ja -Duser.country=JP -Dstdout.encoding=MS932 -Dstderr.encoding=MS932
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (git diff --name-only) { throw 'Stock branch must be unchanged' }
+          git diff --check
+          .\gradlew.bat clean build installDist --console=plain '-PtestTimeZone=Asia/Tokyo'
+      - name: Preserve only calendar child sample streams and JUnit results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: calendar-qa-${{ matrix.check }}
+          path: |
+            ${{ runner.temp }}/calendar-qa/
+            modules/microproject_core/build/test-results/test/TEST-com.microproject.options.CalendarDefaultPreferencesTest.xml
+          if-no-files-found: warn
+          retention-days: 4
