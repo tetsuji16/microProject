@@ -25,14 +25,16 @@ package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.datatype.Duration;
 import com.microproject.options.CalendarOption;
@@ -42,11 +44,11 @@ import com.microproject.util.DateTime;
 
 class RecurringTaskGeneratorTest {
 	@Test
-	void dailyRecurringUsesOccurrenceCountLimit() {
+	void dailyRecurringHonorsCountAndAddsSixWorkingHoursAcrossNonworkingTime() {
 		RecurringTaskSpec spec = new RecurringTaskSpec(
 			"Daily",
-			start(2026, Calendar.JUNE, 1),
-			Duration.setAsEstimated(CalendarOption.getInstance().getMillisPerDay(), true),
+			instant("2026-06-04T11:00:00Z"),
+			Duration.setAsEstimated(6 * 60 * 60 * 1000L, true),
 			RecurringTaskSpec.PatternType.DAILY,
 			RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
 			0L,
@@ -56,10 +58,18 @@ class RecurringTaskGeneratorTest {
 		List<RecurringTaskGenerator.Occurrence> occurrences =
 			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar());
 
-		assertEquals(3, occurrences.size());
-		assertEquals(start(2026, Calendar.JUNE, 1), occurrences.get(0).getStart());
-		assertEquals(start(2026, Calendar.JUNE, 2), occurrences.get(1).getStart());
-		assertEquals(start(2026, Calendar.JUNE, 3), occurrences.get(2).getStart());
+		assertEquals(List.of(
+			instant("2026-06-04T11:00:00Z"),
+			instant("2026-06-05T11:00:00Z"),
+			instant("2026-06-08T08:00:00Z")),
+			occurrences.stream().map(RecurringTaskGenerator.Occurrence::getStart).toList());
+		// Standard calendar: 08:00–12:00 and 13:00–17:00, Monday through Friday.
+		// Thursday and Friday consume five hours before 17:00; the sixth is on the next workday.
+		assertEquals(List.of(
+			instant("2026-06-05T09:00:00Z"),
+			instant("2026-06-08T09:00:00Z"),
+			instant("2026-06-08T15:00:00Z")),
+			occurrences.stream().map(RecurringTaskGenerator.Occurrence::getFinish).toList());
 	}
 
 	@Test
@@ -100,11 +110,15 @@ class RecurringTaskGeneratorTest {
 		assertEquals(start(2026, Calendar.JUNE, 10), occurrences.get(3).getStart());
 	}
 
-	@Test
-	void monthlyRecurringKeepsSameDayOfMonthWhenAvailable() {
+	@ParameterizedTest
+	@CsvSource({
+		"2021-01-29, 2021-03-29, 2021-04-29", // no February 29 in a common year
+		"2024-01-29, 2024-02-29, 2024-03-29"  // a leap-year February 29 is a normal occurrence
+	})
+	void monthlyRecurringSkipsMissingDayWithoutLosingItsAnchor(String first, String second, String third) {
 		RecurringTaskSpec spec = new RecurringTaskSpec(
 			"Monthly",
-			start(2026, Calendar.JANUARY, 13),
+			morning(first),
 			0L,
 			RecurringTaskSpec.PatternType.MONTHLY,
 			RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
@@ -115,10 +129,9 @@ class RecurringTaskGeneratorTest {
 		List<RecurringTaskGenerator.Occurrence> occurrences =
 			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar());
 
-		assertEquals(3, occurrences.size());
-		assertEquals(start(2026, Calendar.JANUARY, 13), occurrences.get(0).getStart());
-		assertEquals(start(2026, Calendar.FEBRUARY, 13), occurrences.get(1).getStart());
-		assertEquals(start(2026, Calendar.MARCH, 13), occurrences.get(2).getStart());
+		List<Long> expected = List.of(morning(first), morning(second), morning(third));
+		assertEquals(expected, occurrences.stream().map(RecurringTaskGenerator.Occurrence::getStart).toList());
+		assertEquals(expected, occurrences.stream().map(RecurringTaskGenerator.Occurrence::getFinish).toList());
 	}
 
 	@Test
@@ -138,26 +151,6 @@ class RecurringTaskGeneratorTest {
 
 		assertEquals(3, occurrences.size());
 		assertEquals(start(2026, Calendar.JUNE, 3), occurrences.get(2).getStart());
-	}
-
-	@Test
-	void nonZeroDurationProducesLaterFinish() {
-		long oneDay = Duration.setAsEstimated(CalendarOption.getInstance().getMillisPerDay(), true);
-		RecurringTaskSpec spec = new RecurringTaskSpec(
-			"Duration",
-			start(2026, Calendar.JUNE, 1),
-			oneDay,
-			RecurringTaskSpec.PatternType.DAILY,
-			RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES,
-			0L,
-			1,
-			null);
-
-		List<RecurringTaskGenerator.Occurrence> occurrences =
-			RecurringTaskGenerator.generateOccurrences(spec, defaultCalendar());
-
-		assertEquals(1, occurrences.size());
-		assertTrue(occurrences.get(0).getFinish() > occurrences.get(0).getStart());
 	}
 
 	@Test
@@ -230,6 +223,15 @@ class RecurringTaskGeneratorTest {
 		return new RecurringTaskSpec("Interval", start(2030, Calendar.JUNE, 3),
 			Duration.setAsEstimated(CalendarOption.getInstance().getMillisPerDay(), true),
 			type, range, endDate, count, days, null, interval);
+	}
+
+	private static long morning(String date) {
+		return instant(date + "T08:00:00Z");
+	}
+
+	private static long instant(String dateTime) {
+		// The scheduling engine represents local calendar fields as GMT-read millisecond values.
+		return Instant.parse(dateTime).toEpochMilli();
 	}
 
 	private WorkCalendar defaultCalendar() {

@@ -215,7 +215,8 @@ class OfficeChromePanelVisualSmokeTest {
 					ribbonController.setContextualTabTitles(Map.of(tab.getId(), tab.getTitle()));
 				}
 				var tabButton = findButton(panel, tab.getTitle());
-				tabButton.doClick();
+				// Off-screen layout setup: skip the simulated press delay, not the action.
+				tabButton.doClick(0);
 				assertTrue(tabButton.isSelected(), "contact sheet did not select " + tab.getId());
 				panel.setSize(width, rowHeight);
 				panel.doLayout();
