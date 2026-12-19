@@ -81,19 +81,18 @@ class TaskPercentProgressGuiAcceptanceTest {
 				NormalTask task = (NormalTask) node.getImpl();
 				int row = onEdt(() -> sheet.taskNodeToViewRow(node));
 				State original = onEdt(() -> state(task));
-				clickCell(window.robot(), sheet, row, 1);
-				onEdt(() -> {
-					sheet.changeSelection(row, percent, false, false);
-					sheet.scrollRectToVisible(sheet.getCellRect(row, percent, true));
-					assertTrue(sheet.editCellAt(row, percent, null));
-					sheet.getEditorComponent().requestFocusInWindow();
-					return null;
-				});
-				GuiAcceptanceSupport.await(sheet::isEditing, "actual tracking editor did not open");
 				Robot robot = window.robot();
+				clickCell(robot, sheet, row, percent);
+				key(robot, KeyEvent.VK_F2);
+				GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditorComponent() instanceof JTextComponent field
+					&& field.isFocusOwner(), "physical F2 did not focus the progress editor");
 				robot.keyPress(KeyEvent.VK_CONTROL);
 				key(robot, KeyEvent.VK_A);
 				robot.keyRelease(KeyEvent.VK_CONTROL);
+				robot.waitForIdle();
+				assertEquals(onEdt(() -> ((JTextComponent) sheet.getEditorComponent()).getText()),
+					onEdt(() -> ((JTextComponent) sheet.getEditorComponent()).getSelectedText()),
+					"physical Ctrl+A must select the existing percentage before replacement");
 				key(robot, KeyEvent.VK_5);
 				key(robot, KeyEvent.VK_0);
 				robot.waitForIdle();
