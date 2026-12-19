@@ -2,7 +2,7 @@ name: QA secondary document Insert native ownership
 on:
   push:
     branches: [qa/2758-insert-diagnostics]
-    paths: ['.github/workflows/qa-secondary-insert-native.yml']
+    paths: ['.github/workflows/qa-secondary-insert-diagnostics.yml']
 permissions:
   contents: read
 jobs:
