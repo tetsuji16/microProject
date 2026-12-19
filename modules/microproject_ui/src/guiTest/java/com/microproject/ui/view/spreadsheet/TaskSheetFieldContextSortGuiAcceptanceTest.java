@@ -42,7 +42,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.node.Node;
-import com.microproject.node.NodeModel;
+import com.microproject.node.model.NodeModel;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.view.model.cache.GraphicNode;
