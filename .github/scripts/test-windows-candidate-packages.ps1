@@ -282,7 +282,7 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
   if ($env:MP_QA_2719_FULL -ceq '1') {
     $caseOrder += 'canonical2719'
   }
-  if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
+  if ($RequireCanonicalAutoRecovery) { $caseOrder += @('canonical2719','ccpm-control','ccpm-applied') }
   & (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar
   if (-not (Test-Path -LiteralPath $probeJar -PathType Leaf)) { throw 'Legacy MPO probe was not built.' }
   $uiHash = (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash
