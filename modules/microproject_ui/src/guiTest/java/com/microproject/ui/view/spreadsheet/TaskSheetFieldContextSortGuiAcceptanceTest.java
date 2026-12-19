@@ -114,8 +114,12 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		} catch (AssertionError | Exception failure) {
 			// The GUI gate prints tagged lines of a failed test; keep the reason in the job log.
 			System.out.println("[ISSUE2736_FAILURE] " + failure);
-			for (Throwable suppressed : failure.getSuppressed())
+			for (Throwable suppressed : failure.getSuppressed()) {
 				System.out.println("[ISSUE2736_FAILURE] suppressed: " + suppressed);
+				StackTraceElement[] frames = suppressed.getStackTrace();
+				for (int i = 0; i < Math.min(8, frames.length); i++)
+					System.out.println("[ISSUE2736_FAILURE]   at " + frames[i]);
+			}
 			throw failure;
 		}
 	}
