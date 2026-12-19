@@ -1,0 +1,83 @@
+name: QA composed Gantt 2740 and 2753
+on:
+  push:
+    branches: [qa/2740-2753-composed-gantt-controls]
+    paths: [.github/workflows/qa-2740-2753-composed-gantt.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8328dce1826bfd30f8e622e476926539073aed3b
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9d668e42ae9ec0ef377c44abd481ff8edb3e9192
+          path: history-control-reference
+          sparse-checkout: modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-read-only: true
+      - name: Compose exact disjoint test changes, no app source overlay
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 8328dce1826bfd30f8e622e476926539073aed3b
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p = Path('modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java')
+          src = p.read_text(encoding='utf-8')
+          his = (Path('history-control-reference') / p).read_text(encoding='utf-8')
+          start = src.index("\t@Test\n\tvoid robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand")
+          marker = "\tprivate Fixture createFixture(int dependencyType) throws Exception {"
+          end = src.index(marker,start)
+          def blob(text):
+              data = text.encode()
+              return hashlib.sha1(("blob %d\0" % len(data)).encode() + data).hexdigest()
+          assert blob(src[:start] + src[end:]) == '3b3864e0312cd330bb52ce0b962210a39320b303'
+          assert blob(his) == '84053bb0c97cd72cd63571725752a9cd468cef67'
+          assert his.count(marker) == 1
+          p.write_text(his.replace(marker,src[start:end]+marker),encoding='utf-8')
+          PY
+          test "$(git diff --name-only)" = 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java'
+          git diff --check
+      - name: Verify changed rendering plus composed real Windows gestures
+        shell: pwsh
+        run: |
+          ./gradlew.bat installDist :microproject_ui:compileGuiTestJava :microproject_ui:test --tests '*GanttRendererSelectedRowTest' --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'Build / renderer verification failed' }
+          $class = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          $testdir = 'modules/microproject_ui/build/test-results/guiTest'
+          New-Item -ItemType Directory -Path qa-composed -Force | Out-Null
+          function Invoke-Exact($method, $locale, $name, $expected) {
+            ./.github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter "$class.$method" -Locale $locale -Scale '1.0'
+            if ($LASTEXITCODE -ne 0) { throw "GUI check failed: $name" }
+            $cases = @(Get-ChildItem $testdir -Filter TEST-*.xml | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).SelectNodes('//testcase') })
+            if ($cases.Count -ne $expected -or @($cases | Where-Object { $_.classname -cne $class -or $_.SelectSingleNode('skipped|error|failure') }).Count -ne 0) { throw "Unexpected test cases: $name" }
+            if ($name -eq 'history') {
+              foreach ($gesture in @('move','finish','link')) {
+                if (@($cases | Where-Object { $_.name -match ('(?<![A-Za-z])' + $gesture + '(?![A-Za-z])') }).Count -ne 1) { throw "missing history gesture: $gesture" }
+              }
+            }
+            Copy-Item $testdir "qa-composed/$name" -Recurse
+          }
+          Invoke-Exact 'robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing' 'ja' 'history' 3
+          Invoke-Exact 'robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand' 'en' 'insert' 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gantt-composed-confirmation
+          path: |
+            qa-composed
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
