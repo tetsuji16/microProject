@@ -1,7 +1,7 @@
-name: QA 2707 saved MPO exact master
+name: QA 2707 saved MPO v1364 source
 on:
   push:
-    branches: [qa/2707-saved-mpo-exact-master]
+    branches: [qa/2707-saved-mpo-v1364-source]
     paths: [.github/workflows/qa-2707-saved-mpo.yml]
 permissions:
   contents: read
@@ -12,7 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: e697aff9bdebd14c1651753157640ec48101b1a2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           ref: 6db2575ad9baa2c49902f9b0c600d6a4a53e0044
+          path: reference-test
+          sparse-checkout: modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -24,6 +31,9 @@ jobs:
       - name: Add only the temporary test overlay
         shell: bash
         run: |
+          test "$(git rev-parse HEAD)" = e697aff9bdebd14c1651753157640ec48101b1a2
+          p=modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          cp "reference-test/$p" "$p"
           git apply --recount --ignore-space-change <<'PATCH'
           diff --git a/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java b/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
           index 3b3864e0..84053bb0 100644
