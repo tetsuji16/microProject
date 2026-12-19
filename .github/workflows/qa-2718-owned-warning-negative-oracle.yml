@@ -1,0 +1,54 @@
+name: QA 2718 owned pre-fix warning detector
+on:
+  push:
+    branches: ['qa/2718-owned-warning-negative-1219']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5131a44b993d7938094fb1acd7ecee710f96b81d
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Run existing test against only the known-vulnerable pre-fix spreadsheet body
+        shell: pwsh
+        env:
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Tokyo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne '5131a44b993d7938094fb1acd7ecee710f96b81d') { throw 'Wrong fixed test source' }
+          $file = 'modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/CommonSpreadSheet.java'
+          git fetch --no-tags origin '6e5b2b1dd938d710b7d8f7ef7b3cee6acc05568e'
+          if ((git rev-parse "FETCH_HEAD:${file}").Trim() -cne '6399f68175159f58e1758fc2c91964d9fe08d7f1') { throw 'Wrong pre-fix product blob' }
+          git checkout FETCH_HEAD -- $file
+          if ((git rev-parse ":${file}").Trim() -cne '6399f68175159f58e1758fc2c91964d9fe08d7f1') { throw 'Pre-fix source was not applied' }
+          if ((git diff HEAD --name-only).Trim() -cne $file) { throw 'Unexpected source mutation' }
+          $class = 'com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest'
+          $method = 'physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock'
+          $PSNativeCommandUseErrorActionPreference = $false
+          .\gradlew.bat :microproject_ui:guiTest --max-workers=1 --console=plain '-PguiTestLocale=ja' '-PguiTestUiScale=1.0' '-PguiTestSuite=full' --tests "$class.$method"
+          $code = $LASTEXITCODE
+          $xml = [xml](Get-Content -Raw "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml")
+          $case = @($xml.testsuite.testcase)
+          if ($case.Count -ne 1 -or [string]$xml.testsuite.skipped -ne '0' -or $code -eq 0 -or [string]$case[0].failure.message -notlike '*successful FS lag after disk reload produced a warning*collaboration lock is busy*') { throw "Pre-fix warning control did not fail as expected: $($case[0].failure.message)" }
+          exit 0
+      - name: Preserve focused test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2718-owned-warning-control
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/
+          if-no-files-found: warn
+          retention-days: 2
