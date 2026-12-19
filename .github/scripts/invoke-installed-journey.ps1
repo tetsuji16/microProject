@@ -444,11 +444,20 @@ try {
       Invoke-NativeFilePicker -Path $SavedPath -Purpose "Save As $Case"
       $meta = Wait-SavedMpo $SavedPath
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+      Copy-Item -LiteralPath $SavedPath -Destination (Join-Path $evidence "$Case-synthetic-save.mpo")
     }
     Add-Check 'first task after operation' '2030-06-03' (Get-TaskRow $snapshot $names[0]).startDate
     Add-Check 'second task after operation' $expected (Get-TaskRow $snapshot $names[1]).startDate
     $archive = [IO.Compression.ZipFile]::OpenRead($SavedPath)
     try {
+      $contentEntry = $archive.GetEntry('content.xml')
+      if ($null -eq $contentEntry) { throw 'No saved task content.' }
+      $contentReader = [IO.StreamReader]::new($contentEntry.Open())
+      try { [xml]$taskXml = $contentReader.ReadToEnd() } finally { $contentReader.Dispose() }
+      $secondTask = @($taskXml.SelectNodes("//*[local-name()='Tasks']/*[local-name()='Task']") |
+        Where-Object { $_.SelectSingleNode("*[local-name()='Name']").InnerText -ceq 'QA Second' })
+      if ($secondTask.Count -ne 1) { throw 'No unique saved QA Second task.' }
+      Add-Check 'second task saved project-clock finish' ("${expected}T17:00:00") $secondTask[0].SelectSingleNode("*[local-name()='Finish']").InnerText
       $entry = $archive.GetEntry('settings.xml')
       $baseline = $null
       if ($null -ne $entry) {
@@ -458,8 +467,9 @@ try {
       }
       if ($Case -ceq 'ccpm-applied') {
         if ($null -eq $baseline) { throw 'No durable CCPM baseline on applied archive.' }
-        $jstFinish = [DateTimeOffset]::Parse('2030-06-04T17:00:00+09:00').ToUnixTimeMilliseconds()
-        Add-Check 'durable baseline finish (JST millis)' $jstFinish ([long]$baseline.GetAttribute('projectFinishMillis'))
+        # ADR-0003: calendar fields are encoded as GMT-read milliseconds, not a zoned instant.
+        $projectClockFinish = [DateTimeOffset]::Parse('2030-06-04T17:00:00+00:00').ToUnixTimeMilliseconds()
+        Add-Check 'durable baseline finish (GMT-read project clock)' $projectClockFinish ([long]$baseline.GetAttribute('projectFinishMillis'))
         Add-Check 'durable baseline uses all resources' 'true' $baseline.GetAttribute('allResources')
         Add-Check 'durable CCPM leveling type' 'false' $baseline.ParentNode.GetAttribute('levelAssignments')
       } else {
