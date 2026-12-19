@@ -333,6 +333,61 @@ class ViewNodeModelCacheHierarchyDependencyTest {
 		reference.close();
 	}
 
+	@Test
+	void highlightMarksOnlyMatchingTasksWithoutChangingTheProjection() throws Exception {
+		Dictionary.getInstance();
+		Project project = createProject();
+		NormalTask first = createTask(project, "A done");
+		NormalTask second = createTask(project, "B open");
+		NormalTask third = createTask(project, "C done");
+		for (NormalTask task : List.of(first, second, third))
+			task.setDuration(8L * 3_600_000L);
+		first.setPercentComplete(1.0d);
+		third.setPercentComplete(1.0d);
+		ReferenceNodeModelCache reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+		ViewNodeModelCache view = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+			.createFilteredCache(reference, "highlight-test", null);
+		reference.update();
+		try {
+			ViewTransformer transformer = view.getViewTransformer();
+			int[] changes = new int[1];
+			transformer.addViewTransformerListener(event -> changes[0]++);
+			int[] repaints = new int[1];
+			transformer.addHighlightListener(() -> repaints[0]++);
+			List<String> before = visibleNames(view);
+			assertEquals(List.of("A done", "B open", "C done"), before);
+
+			transformer.setHighlightFilterId("Filter.IncompleteTasks");
+			reference.update();
+			assertEquals(before, visibleNames(view), "highlighting keeps every row in order");
+			assertEquals(0, changes[0], "highlighting is not a projection change");
+			assertEquals(1, repaints[0]);
+			assertFalse(transformer.isHighlighted(reference.getGraphicNode((Node) project.getTaskModel().search(first)).getNode()));
+			assertTrue(transformer.isHighlighted(reference.getGraphicNode((Node) project.getTaskModel().search(second)).getNode()));
+			assertFalse(transformer.isHighlighted(reference.getGraphicNode((Node) project.getTaskModel().search(third)).getNode()));
+			assertTrue(transformer.isNoneFilter(), "the highlight is independent of the filter");
+
+			second.setPercentComplete(1.0d);
+			assertFalse(transformer.isHighlighted(reference.getGraphicNode((Node) project.getTaskModel().search(second)).getNode()),
+				"a task that no longer matches loses the highlight");
+			second.setPercentComplete(0.0d);
+
+			transformer.setUserFilterId("Filter.IncompleteTasks");
+			reference.update();
+			assertEquals(List.of("B open"), visibleNames(view), "the ordinary filter still hides rows");
+			transformer.setHighlightFilterId(ViewTransformer.FILTER_NONE_ID);
+			reference.update();
+			assertEquals(List.of("B open"), visibleNames(view), "clearing the highlight keeps the ordinary filter");
+			assertTrue(transformer.isNoneHighlight());
+			transformer.setUserFilterId(ViewTransformer.FILTER_NONE_ID);
+			reference.update();
+			assertEquals(before, visibleNames(view));
+		} finally {
+			view.close();
+			reference.close();
+		}
+	}
+
 	private Project createProject() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("hierarchy-test", undoController);
