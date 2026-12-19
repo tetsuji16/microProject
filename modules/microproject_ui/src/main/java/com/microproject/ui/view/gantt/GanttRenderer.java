@@ -1305,8 +1305,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Color oldColor = g2.getColor();
 		try {
 			g2.setColor(FlatUiSupport.spreadsheetRangeSelectionBackground());
+			var projection = gantt.getCache().getVisibleNodes().getProjectionIndex();
 			for (int row : rows) {
-				if (row < 0)
+				// An insert placeholder can have keyboard focus, but has no task bar to highlight.
+				if (row < 0 || row >= projection.size() || projection.nodeAt(row).isVoid())
 					continue;
 				int y = rowHeights.yOf(row);
 				int rowH = rowHeights.heightOf(row);
