@@ -24,8 +24,13 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Calendar;
+import java.util.Locale;
 import java.util.TimeZone;
 
 import javax.swing.AbstractAction;
@@ -192,7 +197,8 @@ class TaskDateDependencyGuiAcceptanceTest {
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.FNET, editedConstraintKind,
 			"a Finish typed for an automatic task in a forward-scheduled project sets Finish No Earlier Than");
 		assertTrue(!fixture.predecessor.isManuallyScheduled(), "finish edit must preserve automatic scheduling");
-		assertTrue(cellText(fixture.sheet, fixture.predecessorRow, finishColumn).contains("2026/06/10"),
+		assertEquals(expectedShortDate(LocalDate.of(2026, 6, 10)),
+			cellText(fixture.sheet, fixture.predecessorRow, finishColumn),
 			"task table must display the entered Finish");
 		SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
 		assertEquals(oldStart, fixture.predecessor.getStart(), "one Undo must restore the original start");
@@ -406,7 +412,8 @@ class TaskDateDependencyGuiAcceptanceTest {
 		assertEquals(2026, day.get(Calendar.YEAR), description);
 		assertEquals(Calendar.NOVEMBER, day.get(Calendar.MONTH), description);
 		assertEquals(30, day.get(Calendar.DAY_OF_MONTH), description);
-		assertTrue(cellText(sheet, fixture.targetRow, column).contains("2026/11/30"), "the table must show 2026/11/30; " + description);
+		assertEquals(expectedShortDate(LocalDate.of(2026, 11, 30)), cellText(sheet, fixture.targetRow, column),
+			"the table must display the entered date in the selected locale; " + description);
 	}
 
 	private static String describeColumns(SpreadSheet sheet) {
@@ -473,9 +480,20 @@ class TaskDateDependencyGuiAcceptanceTest {
 		throw new IllegalArgumentException("Missing field " + fieldId);
 	}
 
-	private static boolean cellContains(SpreadSheet sheet, int row, String fieldId, String expected) {
+	// The GUI gate selects Japanese/Japan or English/US. Keep an independent exact
+	// rendering oracle: the application field formatter is part of what this test covers.
+	private static String expectedShortDate(LocalDate date) {
+		String pattern = switch (Locale.getDefault(Locale.Category.FORMAT).getLanguage()) {
+			case "ja" -> "uuuu/MM/dd";
+			case "en" -> "M/d/uu";
+			default -> throw new AssertionError("No independent date expectation for " + Locale.getDefault());
+		};
+		return DateTimeFormatter.ofPattern(pattern, Locale.ROOT).format(date);
+	}
+
+	private static boolean cellMatches(SpreadSheet sheet, int row, String fieldId, String expected) {
 		try {
-			return cellText(sheet, row, findColumn(sheet, fieldId)).contains(expected);
+			return expected.equals(cellText(sheet, row, findColumn(sheet, fieldId)));
 		} catch (Exception exception) {
 			throw new AssertionError("Could not read rendered " + fieldId + " cell", exception);
 		}
@@ -716,9 +734,11 @@ class TaskDateDependencyGuiAcceptanceTest {
 		assertEquals(2L * CalendarOption.getInstance().getMillisPerDay(),
 			com.microproject.datatype.Duration.millis(task.getDuration()));
 		assertTrue(task.isManuallyScheduled());
-		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.start")).contains(start));
-		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.finish")).contains(finish));
-		// This class uses a Japanese date fixture and the renderer displays a localized duration.
+		assertEquals(expectedShortDate(LocalDate.parse(start.replace('/', '-'))),
+			cellText(sheet, row, findColumn(sheet, "Field.start")), "task table must render the expected Start");
+		assertEquals(expectedShortDate(LocalDate.parse(finish.replace('/', '-'))),
+			cellText(sheet, row, findColumn(sheet, "Field.finish")), "task table must render the expected Finish");
+		// Duration text is localized; the exact duration in working time is checked above.
 		assertTrue(cellText(sheet, row, findColumn(sheet, "Field.duration")).startsWith("2"));
 	}
 
@@ -803,12 +823,11 @@ class TaskDateDependencyGuiAcceptanceTest {
 			assertNotEquals(Calendar.SUNDAY, moved.get(Calendar.DAY_OF_WEEK),
 				"calendar must not leave a task on Sunday (" + moved.getTime() + ")");
 		}
-		String renderedSuccessorStart = com.microproject.configuration.FieldDictionary.getInstance()
-			.getFieldFromId("Field.start").getFormat(fixture.successor)
-			.format(new java.util.Date(expectedSuccessorStart));
+		String renderedSuccessorStart = expectedShortDate(
+			Instant.ofEpochMilli(expectedSuccessorStart).atOffset(ZoneOffset.UTC).toLocalDate());
 		long resolvedSuccessorStart = expectedSuccessorStart;
 		GuiAcceptanceSupport.await(() -> fixture.successor.getStart() == resolvedSuccessorStart
-			&& cellContains(fixture.sheet, fixture.successorRow, "Field.start", renderedSuccessorStart),
+			&& cellMatches(fixture.sheet, fixture.successorRow, "Field.start", renderedSuccessorStart),
 			"task table must render the recalculated successor start: expected=" + renderedSuccessorStart);
 		assertEquals(expectedSuccessorStart, fixture.successor.getStart(),
 			"successor must honor the link boundary at a valid calendar time after GUI edit; required="
