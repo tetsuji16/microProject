@@ -632,6 +632,45 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** True only for an application-created model or a native document declaring an input. */
 	private transient Long nativeScheduleInput;
+
+	/** Native provenance for a date-only input ending at exact exclusive midnight. */
+	public record CivilFinishDay(java.time.LocalDate day, java.time.ZoneId zone, long anchor) {
+		public CivilFinishDay {
+			java.util.Objects.requireNonNull(day);
+			java.util.Objects.requireNonNull(zone);
+			if (day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() != anchor)
+				throw new IllegalArgumentException("Finish anchor is not the next civil midnight");
+		}
+	}
+
+	/** Date payload retaining native provenance through the usual field undo history. */
+	public static final class FinishFieldValue extends java.util.Date {
+		@java.io.Serial
+		private static final long serialVersionUID = 1L;
+
+		private final transient CivilFinishDay civilDay;
+		public FinishFieldValue(long anchor, CivilFinishDay civilDay) {
+			super(anchor);
+			this.civilDay = civilDay;
+		}
+		public CivilFinishDay civilDay() { return civilDay; }
+
+		/** Keep the historical Date representation; the civil marker is an in-process edit receipt. */
+		@java.io.Serial
+		private Object writeReplace() { return new java.util.Date(getTime()); }
+	}
+
+	private transient CivilFinishDay civilFinishDay;
+
+	public CivilFinishDay getCivilFinishDay() {
+		CivilFinishDay marker = civilFinishDay;
+		return marker != null && !isForward() && getFinishDate() == marker.anchor() ? marker : null;
+	}
+
+	/** Restore optional native provenance only for the same backward scheduling anchor. */
+	public void restoreCivilFinishDay(CivilFinishDay value) {
+		civilFinishDay = value != null && !isForward() && getFinishDate() == value.anchor() ? value : null;
+	}
 	public Long getNativeScheduleInput() { return nativeScheduleInput; }
 	public void recordNativeScheduleInput(long input) { nativeScheduleInput = input; }
 
@@ -1965,6 +2004,56 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (batch.coordinatedPublication()) return;
 		publishEventBatchNow(batch);
 	}
+	@FunctionalInterface
+	public interface ExternalTaskRefresh {
+		boolean finish(List<Node> changes, boolean restoreClean);
+	}
+
+	/** Capture the project-local fact range before applying an external row update. */
+	public ExternalTaskRefresh beginExternalTaskRefresh(TaskDurationBatchService durations) {
+		if (!getMutationState().hasActiveScopeForCurrentThread())
+			throw new IllegalStateException("External refresh requires an atomic model command");
+		int objects = objectEventManager.pendingEventCount();
+		int schedules = scheduleEventManager.pendingEventCount();
+		return (changes, restoreClean) -> {
+			if (!getMutationState().hasActiveScopeForCurrentThread())
+				throw new IllegalStateException("External refresh requires an active model command");
+			Node[] rows = changes.stream().filter(java.util.Objects::nonNull).toArray(Node[]::new);
+			if (!schedulingAlgorithm.tryReconcileExternalRefresh(() -> {
+				if (rows.length > 0)
+					nodesChanged(new HierarchyEvent(getTaskOutline().getHierarchy(), HierarchyEvent.NODES_CHANGED, rows), false);
+				if (durations.finish() == 0 && !changes.isEmpty()) recalculate();
+			})) return false;
+			if (changes.isEmpty()) return true;
+			// The complete WBS/schedule has been reconciled. Only public observers remain.
+			objectEventManager.markReconciledAfter(objects, schedulingAlgorithm);
+			List<Long> ids = java.util.Arrays.stream(rows).map(row -> ((Task) row.getImpl()).getUniqueId()).toList();
+			scheduleEventManager.reconcileAfter(schedules, schedulingAlgorithm, this, ids);
+			if (restoreClean) clearGroupDirtyCoordinated();
+			return true;
+		};
+	}
+
+	private void publishExternalRows(List<Long> ids, long revision) {
+		if (ids.isEmpty() || getMutationState().revision() != revision) return;
+		var outline = getTaskOutline();
+		Node[] rows = ProjectMutationState.coordinated(() -> {
+			Map<Long, Task> local = new java.util.HashMap<>();
+			for (Task task : getTaskList())
+				if (task.getOwningProject() == this) local.put(task.getUniqueId(), task);
+			return ids.stream().map(local::get).filter(java.util.Objects::nonNull)
+				.map(outline::search).filter(java.util.Objects::nonNull).toArray(Node[]::new);
+		});
+		if (rows.length == 0 || getMutationState().revision() != revision) return;
+		var hierarchy = outline.getHierarchy();
+		var event = new HierarchyEvent(hierarchy, HierarchyEvent.NODES_CHANGED, rows);
+		event.consume();
+		for (HierarchyListener listener : hierarchy.getHierarchyListeners()) {
+			if (getMutationState().revision() != revision) break;
+			if (listener != this) listener.nodesChanged(event);
+		}
+	}
+
 	private void publishEventBatchNow(PendingEventBatch batch) {
 		if (batch == null) return;
 		com.microproject.undo.EditSupport support = batch.undoGroup() == null ? null : undoController.getEditSupport();
@@ -1975,7 +2064,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			int schedulingTransaction = 0;
 			boolean schedulingTransactionStarted = false;
 			try {
-				if (batch.objectEvents() != null && batch.objectEvents().hasEvents()) {
+				if (batch.objectEvents() != null && batch.objectEvents().needsScheduling(schedulingAlgorithm)) {
 					schedulingTransaction = fireMultipleTransaction(0, true);
 					schedulingTransactionStarted = true;
 				}
@@ -1992,7 +2081,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				}
 			}
 			try {
-				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision());
+				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision(),
+					ids -> publishExternalRows(ids, batch.revision()));
 			} catch (Throwable current) {
 				if (failure == null) failure = current;
 				else failure.addSuppressed(current);
@@ -2280,6 +2370,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 
 	public void nodesChanged(HierarchyEvent e) {
+		nodesChanged(e, true);
+	}
+
+	private void nodesChanged(HierarchyEvent e, boolean schedule) {
 		Node node, previousParentNode, newParentNode;
 		Task previousParentTask, newParentTask;
 		ArrayList<LeafScheduleTransition> transitionedToLeaf = new ArrayList<>();
@@ -2342,7 +2436,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			}
 			// Assignment-only (or other non-task) nodes leave the task structure unchanged;
 			// their own object events already request the recalculation they need.
-			if (taskNodeChanged)
+			if (taskNodeChanged && schedule)
 				updateScheduling(e.getSource(),this,ObjectEvent.CREATE); // calculate final leaf state before publishing schedule events
 		}
 	}
@@ -2499,6 +2593,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * @param date
 	 */
 	public void setEndConstraint(long date) {
+		if (civilFinishDay != null && civilFinishDay.anchor() != date) civilFinishDay = null;
 		schedulingAlgorithm.setEndConstraint(date);
 	}
 	/**
@@ -2536,6 +2631,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * @param forward The forward to set.
 	 */
 	public void setForward(boolean forward) {
+		if (forward) civilFinishDay = null;
 		if (forward == this.forward)
 			return;
 		this.forward = forward;
@@ -2790,6 +2886,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return !isForward() && schedulingAlgorithm != null ? schedulingAlgorithm.getEndConstraint() : getEnd();
 	}
 	public void setFinishDate(long finish) {
+		setFinishDate(finish, null);
+	}
+
+	public void setFinishDate(long finish, CivilFinishDay marker) {
+		if (marker != null && (isForward() || marker.anchor() != finish))
+			throw new IllegalArgumentException("Civil finish provenance does not match the backward finish");
 		finish = getEffectiveWorkCalendar().adjustInsideCalendar(finish,true);
 		long newFinish = finish;
 		runAtomicModelCommand(markApplied -> {
@@ -2799,6 +2901,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				markApplied.run();
 				setEnd(newFinish);
 				getSchedulingAlgorithm().setEndConstraint(newFinish);
+				restoreCivilFinishDay(marker);
 				recalculate();
 				return null;
 			} catch (RuntimeException | Error failure) {
@@ -2989,15 +3092,18 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return ProjectMutationState.coordinated(() -> {
 			if (!isCurrent.getAsBoolean()) return false;
 			isDirty = false;
-			if (isGroupDirty) {
-				isGroupDirty = false;
-				long publication = dirtyPublicationRevision;
-				ProjectMutationState.publishAfterAllScopes(() -> {
-					if (publication == dirtyPublicationRevision && !isGroupDirty)
-						fireGroupDirtyChanged(this, true);
-				});
-			}
+			clearGroupDirtyCoordinated();
 			return true;
+		});
+	}
+
+	private void clearGroupDirtyCoordinated() {
+		if (!isGroupDirty) return;
+		isGroupDirty = false;
+		long publication = dirtyPublicationRevision;
+		ProjectMutationState.publishAfterAllScopes(() -> {
+			if (publication == dirtyPublicationRevision && !isGroupDirty)
+				fireGroupDirtyChanged(this, true);
 		});
 	}
 
@@ -3429,7 +3535,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 		private final long endConstraint;
 
-		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput) {
+		private final CivilFinishDay civilFinishDay;
+
+		private ProjectBackup(long start, long end, long endConstraint, Long nativeScheduleInput,
+				CivilFinishDay civilFinishDay) {
+			this.civilFinishDay = civilFinishDay;
 			this.endConstraint = endConstraint;
 			this.nativeScheduleInput = nativeScheduleInput;
 			this.start = start;
@@ -4165,7 +4275,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		Object backupDetail() {
-			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput);
+			return new ProjectBackup(start, end, getFinishDate(), nativeScheduleInput, getCivilFinishDay());
 		}
 
 		void restoreDetail(Object source, Object detail, boolean isChild) {
@@ -4177,6 +4287,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				getSchedulingAlgorithm().setStartConstraint(backup.start);
 				getSchedulingAlgorithm().setEndConstraint(backup.endConstraint);
 			}
+			restoreCivilFinishDay(backup.civilFinishDay);
 		}
 
 		RollupSpan calculateRollupSpan() {

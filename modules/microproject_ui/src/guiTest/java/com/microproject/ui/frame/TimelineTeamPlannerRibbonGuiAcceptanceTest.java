@@ -148,6 +148,64 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(target), onEdt(timeline::getSelectedTasks),
 			"refreshing the Timeline after Add to Timeline must keep its selection");
 
+		var history = project.getUndoController();
+		var bystander = onEdt(() -> timeline.allTasks().stream()
+			.filter(task -> task != target && task.getUniqueId() != target.getUniqueId()).findFirst().orElseThrow());
+		var foreignTask = project().getTasks().getFirst();
+		onEdt(() -> {
+			bystander.setDisplayOnTimeline(false);
+			timeline.getSettings().setCallout(bystander.getUniqueId(), false);
+			assertFalse(foreignTask.isDisplayOnTimeline());
+			var steps = history.getUndoNames(100);
+			timeline.setCallouts(java.util.List.of(foreignTask), true);
+			assertFalse(foreignTask.isDisplayOnTimeline(), "a foreign task must not be edited");
+			assertFalse(timeline.getSettings().isCallout(foreignTask.getUniqueId()));
+			assertEquals(steps, history.getUndoNames(100));
+			return null;
+		});
+		for (boolean previouslyVisible : new boolean[] { true, false }) {
+			var before = onEdt(() -> {
+				target.setDisplayOnTimeline(previouslyVisible);
+				timeline.getSettings().setCallout(target.getUniqueId(), false);
+				timeline.settingsChanged();
+				return timelineProperties(timeline);
+			});
+			onEdt(() -> {
+				var steps = history.getUndoNames(100);
+				project.setReadOnly(true);
+				try {
+					timeline.setCallouts(java.util.List.of(target), true);
+					assertEquals(previouslyVisible, target.isDisplayOnTimeline());
+					assertEquals(before, timelineProperties(timeline));
+					assertEquals(steps, history.getUndoNames(100));
+				} finally {
+					project.setReadOnly(false);
+				}
+				return null;
+			});
+			clickCommand(robot, "RibbonTimelineCallout");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> target.isDisplayOnTimeline()
+				&& timeline.getSettings().isCallout(target.getUniqueId())), "selected task was not shown as a callout");
+			onEdt(() -> {
+				var step = history.getUndoNames(100);
+				var applied = timelineProperties(timeline);
+				timeline.setCallouts(java.util.List.of(target, target), true);
+				assertEquals(step, history.getUndoNames(100), "a repeated identical setting must not create a history entry");
+				assertEquals(applied, timelineProperties(timeline), "a no-op must not alter serialized state");
+				assertEquals(java.util.List.of(target), timeline.getSelectedTasks());
+				assertFalse(bystander.isDisplayOnTimeline(), "the unselected task must remain hidden");
+				assertFalse(timeline.getSettings().isCallout(bystander.getUniqueId()));
+				return null;
+			});
+			onEdt(() -> { history.undo(); return null; });
+			assertEquals(previouslyVisible, onEdt(target::isDisplayOnTimeline));
+			assertEquals(before, onEdt(() -> timelineProperties(timeline)),
+				"Undo must restore all serialized Timeline properties, not only task visibility");
+			onEdt(() -> { history.redo(); return null; });
+			assertTrue(onEdt(() -> target.isDisplayOnTimeline() && timeline.getSettings().isCallout(target.getUniqueId())));
+			onEdt(() -> { history.undo(); return null; });
+		}
+
 		click(robot, screenBounds(viewTab));
 		// The View > Team Planner entry is a gallery; its command route is the Team Planner action.
 		onEdt(() -> { manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TEAM_PLANNER).actionPerformed(new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "TeamPlanner")); return null; });
@@ -561,6 +619,11 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			window.toFront();
 			window.requestFocus();
 		});
+	}
+
+	private static java.util.Properties timelineProperties(com.microproject.ui.dialog.TimelineDialogBox timeline) {
+		// Properties.store writes a wall-clock timestamp comment that does not belong to the view state.
+		return com.microproject.ui.dialog.ViewSettingsState.Codec.read(timeline.getSettings().saveSettings());
 	}
 
 	private static Project project() throws Exception {

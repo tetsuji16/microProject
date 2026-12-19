@@ -176,6 +176,7 @@ public class ChartInfo implements Serializable, SelectionNodeListener, ScheduleE
 	}
 	public void setMode(ChartMode mode) {
 		this.mode = mode;
+		histogram = mode.isResourceGraph();
 	}
 	public boolean isResourceGraph() {
 		return mode.isResourceGraph();

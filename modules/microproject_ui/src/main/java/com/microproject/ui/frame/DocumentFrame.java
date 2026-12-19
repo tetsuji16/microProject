@@ -209,6 +209,7 @@ public class DocumentFrame extends NamedFrame implements
 	boolean bottomPaneActive;
 	private java.awt.event.AWTEventListener bottomPaneListener;
 	private CalendarViewDialogBox calendarViewDialog;
+	private CustomReportDialogBox customReportDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
 	RibbonCommandResult lastTaskCommandResult;
 	final ResourceLevelingCommands resourceLeveling = new ResourceLevelingCommands(this);
@@ -595,7 +596,18 @@ public class DocumentFrame extends NamedFrame implements
 
 	void doCustomReportDialog() {
 		finishAnyOperations();
-		getGraphicManager().showReportView();
+		if (project == null) return;
+		if (customReportDialog == null || !customReportDialog.isDisplayable()) {
+			var dialog = new CustomReportDialogBox(getGraphicManager().getFrame(), project);
+			customReportDialog = dialog;
+			dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+				@Override public void windowClosed(java.awt.event.WindowEvent event) {
+					if (customReportDialog == dialog) customReportDialog = null;
+				}
+			});
+		}
+		customReportDialog.setVisible(true);
+		customReportDialog.toFront();
 	}
 
 	/**
@@ -2262,6 +2274,10 @@ public class DocumentFrame extends NamedFrame implements
 		if (calendarViewDialog != null) {
 			calendarViewDialog.dispose();
 			calendarViewDialog = null;
+		}
+		if (customReportDialog != null) {
+			customReportDialog.dispose();
+			customReportDialog = null;
 		}
 		if (project != null) {
 			project.removeProjectListener(this);
