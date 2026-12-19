@@ -760,12 +760,32 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long monday = utc("2026-06-08T08:00:00Z");
 		Fixture f = createFixture(kind.code(), true, false, monday, monday);
 		Robot robot = showLinkedTable(f);
+		SwingUtilities.invokeAndWait(() -> gantt.durationFeedback().bind(f.sheet));
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.start", "2026/06/10");
 		assertLinkedSchedule(f, kind, 10, 12, afterStart);
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.duration", "4");
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(gantt.durationFeedback().highlights(f.predecessor));
+			var cue = gantt.durationFeedback();
+			var metrics = f.sheet.getFontMetrics(f.sheet.getFont());
+			assertEquals("", cue.labelFor(metrics, 1), "no clipped badge on a narrow chart");
+			String label = cue.labelFor(metrics, 2000);
+			if (afterStart != afterDuration) {
+				assertTrue(label.contains("1"), "the cue reports exactly one moved successor");
+				assertEquals(label, f.sheet.getAccessibleContext().getAccessibleDescription());
+				String shorter = cue.labelFor(metrics, metrics.stringWidth(label) - 1);
+				assertFalse(shorter.isEmpty());
+				assertTrue(metrics.stringWidth(shorter) < metrics.stringWidth(label));
+			} else {
+				assertEquals("", label, "an unchanged successor must not produce a cue");
+			}
+			assertEquals(afterStart != afterDuration, gantt.durationFeedback().highlights(f.successor),
+				"Only a successor whose dates actually moved should be marked");
+		});
 		assertLinkedSchedule(f, kind, 10, 15, afterDuration);
 		// A Finish immediately after Duration keeps four working days and moves Start.
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.finish", "2026/06/17");
+		SwingUtilities.invokeAndWait(() -> assertFalse(gantt.durationFeedback().highlights(f.successor)));
 		assertLinkedSchedule(f, kind, 12, 17, afterFinish);
 	}
 
