@@ -1,0 +1,44 @@
+name: QA task table percent and physical history
+on:
+  push:
+    branches: [qa/2707-table-percent-history]
+    paths: ['.github/workflows/qa-2707-table-percent.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ce0a8c44b54f56f45a4a3d676895d7386add86ee
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - shell: pwsh
+        run: |
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Locale ${{ matrix.locale }} -Scale 1.0 -TestFilter com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.robotMatchesTaskSheetAndFixedRibbonWithNamedAndDefaultAssignments
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*TaskPercentProgressGuiAcceptanceTest.xml' -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous raw UI test XML'}
+          [xml]$r=Get-Content -Raw $xml[0]
+          if([int]$r.testsuite.tests -ne 1 -or [int]$r.testsuite.skipped -ne 0 -or [int]$r.testsuite.errors -ne 0 -or [int]$r.testsuite.failures -ne 0){throw 'missing or failing desktop test'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task-percent-history-${{ matrix.locale }}
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
