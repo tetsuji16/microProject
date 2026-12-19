@@ -167,3 +167,4 @@ jobs:
           path: |
             modules/microproject_ui/build/test-results
             modules/microproject_ui/build/reports/guiTest-artifacts
+# Run the corrected confirmation observer
