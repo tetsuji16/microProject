@@ -93,8 +93,8 @@ jobs:
           $msi = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest.msi')).FullName
           $zip = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest-app-image.zip')).FullName
           $expectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
-          $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
-          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-distribution-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
           # Keep the checked ZIP bytes available to Expand-Archive but deny modifications while it reads.
           $zipLock = [IO.File]::Open($zip, 'Open', 'Read', 'Read')
           try {
@@ -119,6 +119,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-candidate-evidence-cfe87d03fc91d20a5dcfc5457a6d6be3cea806b1
-          path: ${{ runner.temp }}/windows-candidate-evidence/
+          path: |
+            ${{ runner.temp }}/windows-candidate-evidence/
+            ${{ runner.temp }}/windows-distribution-evidence/
           if-no-files-found: warn
           retention-days: 7
