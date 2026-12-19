@@ -220,16 +220,6 @@ class RecurringTaskInsertionServiceTest {
 	/** #2687: a series scheduled on a chosen base calendar keeps that calendar and its times on every occurrence. */
 	@Test
 	void seriesOnAChosenCalendarKeepsCalendarAndTimesThroughRecalculationUndoRedoAndMpoReload() throws Exception {
-		com.microproject.model.calendar.WorkingCalendar night =
-			com.microproject.model.calendar.CalendarService.getInstance().getStandardBasedInstance();
-		night.setName("Night series 2687");
-		var evening = new com.microproject.model.calendar.WorkingHours();
-		evening.setInterval(0, 18L * 3_600_000L, 22L * 3_600_000L);
-		for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
-			var workDay = new com.microproject.model.calendar.WorkDay();
-			workDay.setWorkingHours(evening);
-			night.setWeekDay(day - 1, workDay);
-		}
 		long hours2 = 2L * 3_600_000L;
 		long june3 = start(2030, Calendar.JUNE, 3);
 		long june10 = start(2030, Calendar.JUNE, 10);
@@ -237,6 +227,8 @@ class RecurringTaskInsertionServiceTest {
 
 		for (boolean explicit : new boolean[] { false, true }) {
 			Project project = createProject();
+			// Reloading the previous MPO can replace the calendar registry.
+			var night = explicit ? createEveningCalendar() : null;
 			NodeModel nodeModel = project.getTaskModel();
 			NormalTask other = project.createScriptedTask();
 			other.setName("Other task");
@@ -344,6 +336,24 @@ class RecurringTaskInsertionServiceTest {
 		for (NormalTask occurrence : occurrences)
 			reloaded.add((NormalTask) reopened.findByUniqueId(occurrence.getUniqueId()));
 		assertStarts(expected, reloaded, "after MPO reload and recalculation");
+	}
+
+	private static com.microproject.model.calendar.WorkingCalendar createEveningCalendar() throws Exception {
+		com.microproject.model.calendar.WorkingCalendar night =
+			com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		// CalendarService rejects duplicate names, including an existing unnamed calendar.
+		night.setName("Night series 2687");
+		var calendars = com.microproject.model.calendar.CalendarService.getInstance();
+		calendars.add(night);
+		assertSame(night, calendars.findBaseCalendar(night.getUniqueId()));
+		var evening = new com.microproject.model.calendar.WorkingHours();
+		evening.setInterval(0, 18L * 3_600_000L, 22L * 3_600_000L);
+		for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
+			var workDay = new com.microproject.model.calendar.WorkDay();
+			workDay.setWorkingHours(evening);
+			night.setWeekDay(day - 1, workDay);
+		}
+		return night;
 	}
 
 	@Test
