@@ -23,6 +23,19 @@ class BackstageRecentSelectionPhysicalTest {
   var calls=new ArrayList<RecentProjectStore.Entry>();
   JFrame frame=new JFrame("Backstage recent selection QA");
   AtomicReference<JList<?>> listRef=new AtomicReference<>();
+  var keyboard=KeyboardFocusManager.getCurrentKeyboardFocusManager();
+  var trace=new java.util.concurrent.ConcurrentLinkedQueue<String>();
+  java.awt.KeyEventDispatcher recorder=event -> {
+   trace.add("key " + event.getID() + " " + event.getKeyCode() + " mods=" + event.getModifiersEx()
+    + " source=" + describe(event.getSource()) + " focused=" + describe(keyboard.getFocusOwner()));
+   return false;
+  };
+  java.beans.PropertyChangeListener focusRecorder=event -> {
+   if ("focusOwner".equals(event.getPropertyName()) || "activeWindow".equals(event.getPropertyName()))
+    trace.add(event.getPropertyName() + " " + describe(event.getOldValue()) + " -> " + describe(event.getNewValue()));
+  };
+  keyboard.addKeyEventDispatcher(recorder);
+  keyboard.addPropertyChangeListener(focusRecorder);
   try {
    SwingUtilities.invokeAndWait(() -> {
     JPanel page=home ? new BackstageHomePage(new JButton("New"),entries,calls::add,k->k)
@@ -40,7 +53,14 @@ class BackstageRecentSelectionPhysicalTest {
    key(robot,KeyEvent.VK_ENTER);
    SwingUtilities.invokeAndWait(() -> assertEquals(0,calls.size()));
    key(robot,KeyEvent.VK_DOWN);
-   SwingUtilities.invokeAndWait(() -> assertEquals(0,list.getSelectedIndex()));
+   SwingUtilities.invokeAndWait(() -> {
+    var binding=list.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN,0));
+    trace.add("post-DOWN windowActive=" + frame.isActive() + " focusOwner=" + describe(keyboard.getFocusOwner())
+     + " listFocused=" + list.isFocusOwner() + " ui=" + list.getUI().getClass().getName()
+     + " binding=" + binding + " selection=" + list.getSelectedIndex() + " lead=" + list.getLeadSelectionIndex()
+     + " size=" + list.getModel().getSize());
+    assertEquals(0,list.getSelectedIndex());
+   });
    robot.keyPress(KeyEvent.VK_SHIFT); key(robot,KeyEvent.VK_DOWN); robot.keyRelease(KeyEvent.VK_SHIFT);
    robot.waitForIdle();
       SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{1},list.getSelectedIndices()));
@@ -65,7 +85,19 @@ class BackstageRecentSelectionPhysicalTest {
    robot.waitForIdle();
    SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{2},list.getSelectedIndices()));
    SwingUtilities.invokeAndWait(() -> assertEquals(List.of(entries.get(1),entries.get(2)),calls));
-  } finally { SwingUtilities.invokeAndWait(frame::dispose); }
+  } catch (Exception | AssertionError failure) {
+   System.err.println("BACKSTAGE-KEY-TRACE home=" + home + "\n" + String.join("\n",trace));
+   throw failure;
+  } finally {
+   keyboard.removeKeyEventDispatcher(recorder);
+   keyboard.removePropertyChangeListener(focusRecorder);
+   SwingUtilities.invokeAndWait(frame::dispose);
+  }
+ }
+ private static String describe(Object x) {
+  if (x instanceof JFrame f) return "JFrame:" + f.getTitle();
+  if (x instanceof Component c) return c.getClass().getSimpleName() + ":" + c.getName();
+  return String.valueOf(x);
  }
  private static void key(Robot r,int k){r.keyPress(k);r.keyRelease(k);r.waitForIdle();}
  private static void click(Robot r,int x,int y,int b){r.mouseMove(x,y);r.mousePress(b);r.mouseRelease(b);r.waitForIdle();}
