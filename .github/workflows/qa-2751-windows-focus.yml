@@ -1,0 +1,56 @@
+name: QA - Windows CCPM history keyboard focus
+
+on:
+  push:
+    branches:
+      - qa/2751-windows-focus-1220
+
+permissions:
+  contents: read
+
+jobs:
+  focus-cue:
+    name: Windows JA 100% physical Tab, Home and Tab
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Verify composition and prepare desktop distribution
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          git rev-parse HEAD^
+          if ((git rev-parse HEAD^).Trim() -ne '5a877dd7b1e3166ad9074115299959445f397457') { throw 'Wrong source parent' }
+          .\gradlew.bat installDist --console=plain
+      - name: Focus the real chart, verify the rendered cue, select and leave
+        shell: pwsh
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection' -Locale ja -Scale '1.0'
+          $reports = @(Get-ChildItem -Path 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File)
+          if ($reports.Count -ne 1) { throw "Expected one filtered JUnit report, got $($reports.Count)" }
+          [xml]$x = Get-Content -LiteralPath $reports[0].FullName -Raw
+          $suite = $x.DocumentElement
+          $cases = @($suite.SelectNodes('./testcase'))
+          if ($suite.GetAttribute('name') -cne 'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest' -or
+              $suite.GetAttribute('tests') -cne '1' -or $suite.GetAttribute('failures') -cne '0' -or
+              $suite.GetAttribute('errors') -cne '0' -or $suite.GetAttribute('skipped') -cne '0' -or
+              $cases.Count -ne 1 -or $cases[0].GetAttribute('classname') -cne 'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest' -or
+              $cases[0].GetAttribute('name') -cnotmatch '^keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection(?:\(\))?$' -or
+              $null -ne $cases[0].SelectSingleNode('failure|error|skipped')) {
+            throw 'The named physical focus journey did not produce one actual pass.'
+          }
+          Write-Host "Focus journey PASS at $($suite.GetAttribute('timestamp')) for com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection: tests=1 failures=0 errors=0 skipped=0"
+      - name: Upload exact windows focus evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-2751-focus-receipt
+          if-no-files-found: warn
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
