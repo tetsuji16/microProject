@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        owner: [secondary]
+        owner: [primary, secondary]
     env:
       OPEN_OWNER_EXPECTED: ${{ matrix.owner }}
     steps:
@@ -81,6 +81,8 @@ jobs:
           			secondary.set(SwingUtilities.getWindowAncestor(independent));
           			assertTrue(secondary.get() != window && secondary.get() instanceof java.awt.Frame);
           			frames.activateFrame(independent);
+          			window.setBounds(20, 35, 460, 450);
+          			secondary.get().setBounds(510, 35, 460, 450);
           			mainTitle.set(window.getTitle());
           			secondaryTitle.set(((java.awt.Frame)secondary.get()).getTitle());
           			assertTrue(!mainTitle.get().equals(secondaryTitle.get()));
@@ -91,6 +93,11 @@ jobs:
           		GuiAcceptanceSupport.await(() -> secondary.get().isActive(), "Secondary must have real focus before Ctrl+O");
           		System.out.println("OPEN_OWNER_FOCUS primary=" + mainTitle.get() + " secondary=" + secondaryTitle.get());
           		Robot keys = new Robot();
+          		var clickPoint = secondary.get().getLocationOnScreen();
+          		keys.mouseMove(clickPoint.x + 220, clickPoint.y + 175);
+          		keys.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+          		keys.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+          		keys.delay(450);
           		var front = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File", System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()), mainTitle.get(), secondaryTitle.get(), "front").redirectErrorStream(true).start();
           		assertTrue(front.waitFor(20, java.util.concurrent.TimeUnit.SECONDS), "foreground probe timeout");
           		String frontEvidence = new String(front.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -134,7 +141,7 @@ jobs:
             $path='modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java'
             $source=Get-Content -Raw $path
             $old='List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);'
-            $new='DocumentFrame origin = getCurrentFrame(); Frame owner = origin == null ? getFrame() : origin.dialogOwner(); java.awt.Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow(); if (active instanceof Frame focused && getFrameManager().getAllFrames().stream().anyMatch(candidate -> candidate instanceof DocumentFrame d && d.dialogOwner() == focused)) owner = focused; System.out.println("OPEN_OWNER_JAVA active=" + (active instanceof Frame f ? f.getTitle() : active) + " selected=" + owner.getTitle()); List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner);'
+            $new='DocumentFrame origin = getCurrentFrame(); Frame owner = origin == null ? getFrame() : origin.dialogOwner(); System.out.println("OPEN_OWNER_JAVA selected=" + owner.getTitle()); List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner);'
             if([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1){throw 'owner anchor mismatch'}
             Set-Content -Encoding utf8 $path ($source.Replace($old,$new))
           }
