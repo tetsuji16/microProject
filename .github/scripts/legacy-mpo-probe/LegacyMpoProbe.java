@@ -603,6 +603,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
 			return null;
 		});
+		javax.swing.JList<?> scope = null;
 		if (!"read".equals(mode)) {
 			if (!"preview-only".equals(mode) && !"apply".equals(mode)) throw new IllegalArgumentException(mode);
 			for (String label : List.of("Use Critical Chain Project Management (CCPM)",
@@ -613,6 +614,29 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 				if (onEdt(option::isSelected) != expected) clickOwnedCcpm(dialog, option);
 				if (onEdt(option::isSelected) != expected) throw new IllegalStateException("Wrong selection: " + label);
 			}
+			scope = awaitValue("unique one-resource CCPM list", 15, () -> {
+				List<javax.swing.JList> lists = new ArrayList<>();
+				collect(dialog, javax.swing.JList.class, lists);
+				var matches = lists.stream().filter(l -> l.isShowing() && l.isEnabled()
+					&& l.getModel().getSize() == 1
+					&& String.valueOf(l.getModel().getElementAt(0)).contains("QA shared full-time resource")).toList();
+				return matches.size() == 1 ? matches.getFirst() : null;
+			});
+			final javax.swing.JList<?> resourceScope = scope;
+			Point resourcePoint = onEdt(() -> {
+				if (!dialog.isActive() || SwingUtilities.getWindowAncestor(resourceScope) != dialog ||
+					!resourceScope.isSelectedIndex(0) || resourceScope.getSelectedIndices().length != 1)
+					throw new IllegalStateException("Expected one visibly preselected owned resource");
+				Rectangle row = resourceScope.getCellBounds(0, 0);
+				if (row == null || !resourceScope.getVisibleRect().contains(row.x + row.width / 2, row.y + row.height / 2))
+					throw new IllegalStateException("Resource row is not visibly clickable");
+				Point origin = resourceScope.getLocationOnScreen();
+				return new Point(origin.x + row.x + row.width / 2, origin.y + row.y + row.height / 2);
+			});
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			try { clickAt(resourcePoint); } finally { robot.keyRelease(KeyEvent.VK_CONTROL); }
+			if (!onEdt(resourceScope::isSelectionEmpty)) throw new IllegalStateException("Physical Ctrl-click did not clear resource scope");
+			result.put("selectedResourcesBeforePreview", onEdt(() -> resourceScope.getSelectedIndices().length));
 			clickOwnedCcpm(dialog, ownedCcpmButton(dialog, "Preview"));
 		}
 		String status = awaitValue("CCPM status", 40, () -> {
@@ -633,7 +657,13 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			result.put("criticalChainTasks", "unparsed");
 			result.put("recommendedProjectBuffer", "unparsed");
 		}
-		if ("apply".equals(mode)) clickOwnedCcpm(dialog, ownedCcpmButton(dialog, "Apply leveling"));
+		if ("apply".equals(mode)) {
+			final javax.swing.JList<?> resourceScope = scope;
+			if (resourceScope == null || !onEdt(resourceScope::isSelectionEmpty))
+				throw new IllegalStateException("Resource scope changed between Preview and Apply");
+			result.put("selectedResourcesBeforeApply", onEdt(() -> resourceScope.getSelectedIndices().length));
+			clickOwnedCcpm(dialog, ownedCcpmButton(dialog, "Apply leveling"));
+		}
 		List<AbstractButton> buttons = new ArrayList<>();
 		onEdt(() -> { collect(dialog, AbstractButton.class, buttons); return null; });
 		AbstractButton close = null;
