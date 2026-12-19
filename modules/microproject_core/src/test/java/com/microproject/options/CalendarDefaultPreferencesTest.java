@@ -38,6 +38,7 @@ class CalendarDefaultPreferencesTest {
 	private static final LocalTime FINISH = LocalTime.of(17, 15, 45);
 	private static final int WEEKS = com.microproject.datatype.TimeUnit.WEEKS;
 	private static final int MINUTES = com.microproject.datatype.TimeUnit.MINUTES;
+	private static final int EVIDENCE_TAIL_BYTES = 2_000;
 
 	@Test
 	void saveRestartsAcrossTwoFreshProcessesWithoutRewritingSessionOnlyChanges() throws Exception {
@@ -78,11 +79,23 @@ class CalendarDefaultPreferencesTest {
 		}
 	}
 
+	/**
+	 * Describes a child stream in a bounded form: its size and at most the last
+	 * {@value #EVIDENCE_TAIL_BYTES} bytes, with bytes outside printable ASCII
+	 * written as {@code \xNN}. That is enough to see an encoding mismatch without
+	 * copying a whole log into the failure message.
+	 */
 	private static String describe(Path path) {
 		try {
 			byte[] bytes = Files.readAllBytes(path);
-			return new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
-				+ "\nraw(base64)=" + java.util.Base64.getEncoder().encodeToString(bytes);
+			int from = Math.max(0, bytes.length - EVIDENCE_TAIL_BYTES);
+			StringBuilder text = new StringBuilder();
+			for (int i = from; i < bytes.length; i++) {
+				int value = bytes[i] & 0xFF;
+				if (value == '\n' || value == '\t' || (value >= 0x20 && value < 0x7F)) text.append((char) value);
+				else if (value != '\r') text.append(String.format("\\x%02X", value));
+			}
+			return bytes.length + " bytes" + (from > 0 ? ", last " + (bytes.length - from) + " shown" : "") + "\n" + text;
 		}
 		catch (Exception failure) { return failure.toString(); }
 	}
