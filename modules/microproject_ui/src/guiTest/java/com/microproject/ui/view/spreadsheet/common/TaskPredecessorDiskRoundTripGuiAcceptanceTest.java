@@ -152,15 +152,16 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 
 	private static void editPredecessor(Robot robot, SpreadSheet sheet, int row, int column,
 			long id, boolean addLag) throws Exception {
-		edt(() -> { sheet.scrollRectToVisible(sheet.getCellRect(row, column, true)); return null; });
-		robot.waitForIdle();
 		click(robot, edt(() -> {
-			var cell = sheet.getCellRect(row, column, true);
+			var cell = sheet.getCellRect(row, 0, true);
+			sheet.scrollRectToVisible(cell);
 			var visible = cell.intersection(sheet.getVisibleRect());
-			assertTrue(!visible.isEmpty(), "Predecessor cell is outside the visible task table");
+			assertTrue(!visible.isEmpty(), "Task name cell is outside the visible task table");
 			var origin = sheet.getLocationOnScreen();
 			return new Point(origin.x + visible.x + visible.width / 2, origin.y + visible.y + visible.height / 2);
 		}));
+		GuiAcceptanceSupport.await(() -> hasSelectedCellFocus(sheet, row, 0), "Task name cell did not receive focus");
+		for (int index = 0; index < column; index++) key(robot, KeyEvent.VK_RIGHT);
 		GuiAcceptanceSupport.await(() -> hasSelectedCellFocus(sheet, row, column),
 			"Physical predecessor click did not establish the expected cell and focus: " + focusDetails(sheet, row, column));
 		key(robot, KeyEvent.VK_F2);
