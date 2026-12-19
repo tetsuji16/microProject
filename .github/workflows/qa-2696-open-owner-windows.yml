@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: d683263be4ae64087a28cf41a1e125f4fce869cc
+          ref: a9b5f6cb03761f2ea8255a57e068bd50da9483bc
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
