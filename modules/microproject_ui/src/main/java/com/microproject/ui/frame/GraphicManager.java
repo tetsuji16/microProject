@@ -5284,11 +5284,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		java.util.List<String> fileNames = visibleOwner
 			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, masterProject.getFileName(), owner)
 			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, masterProject.getFileName());
-		if (fileNames == null || fileNames.isEmpty())
+		if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		JCheckBox readOnly = new JCheckBox(Messages.getString("Field.subprojectReadOnly"));
 		if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION)
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION
+				|| getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		com.microproject.session.LocalSession session = SessionFactory.getInstance().getLocalSession();
 		for (String fileName : fileNames) {
