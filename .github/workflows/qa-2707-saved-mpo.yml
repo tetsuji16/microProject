@@ -1,0 +1,153 @@
+name: QA 2707 saved MPO exact master
+on:
+  push:
+    branches: [qa/2707-saved-mpo-exact-master]
+    paths: [.github/workflows/qa-2707-saved-mpo.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6db2575ad9baa2c49902f9b0c600d6a4a53e0044
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Add only the temporary test overlay
+        shell: bash
+        run: |
+          git apply --ignore-space-change <<'PATCH'
+          diff --git a/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java b/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          index 3b3864e0..84053bb0 100644
+          --- a/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          +++ b/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
+          @@ -895,7 +895,7 @@ class GanttBarDateDragGuiAcceptanceTest {
+           		} else if (gesture.equals("finish")) {
+           			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
+           			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
+          -			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "before resize");
+          +			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
+           			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
+           			drag(robot, handle, screenPointForTaskDate(fixture, later));
+           		} else {
+          @@ -912,11 +912,18 @@ class GanttBarDateDragGuiAcceptanceTest {
+           		long editedSuccessor = readHistoryState(fixture.successor::getStart);
+           		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+           		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
+          -		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "drag");
+          +		long originalOnly = 0, movedOnly = 0;
+          +		if (gesture.equals("move")) {
+          +			assertTrue(editedStart > initialStart && editedEnd > initialEnd, "fixture must move the task to the right");
+          +			originalOnly = initialStart + (Math.min(initialEnd, editedStart) - initialStart) / 2;
+          +			long movedOnlyStart = Math.max(initialEnd, editedStart);
+          +			movedOnly = movedOnlyStart + (editedEnd - movedOnlyStart) / 2;
+          +			assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "drag");
+          +		}
+           		if (gesture.equals("finish")) {
+           			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
+           			assertTrue(editedEnd > extensionProbeDate, "finish resize must extend past the sampled date");
+          -			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "resize");
+          +			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "resize");
+           		}
+           		sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
+           		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller.canRedo()
+          @@ -927,9 +934,9 @@ class GanttBarDateDragGuiAcceptanceTest {
+           		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+           		assertRenderedBarMatchesTask(fixture, fixture.successor);
+           		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
+          -		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Undo");
+          +		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, false, "Undo");
+           		if (gesture.equals("finish"))
+          -			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "Undo");
+          +			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "Undo");
+           		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
+           		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
+           			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
+          @@ -938,9 +945,9 @@ class GanttBarDateDragGuiAcceptanceTest {
+           		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+           		assertRenderedBarMatchesTask(fixture, fixture.successor);
+           		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
+          -		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Redo");
+          +		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "Redo");
+           		if (gesture.equals("finish"))
+          -			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "Redo");
+          +			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "Redo");
+           		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
+           			"the pointer must remain fixed through both keyboard operations");
+           	}
+          @@ -983,19 +990,15 @@ class GanttBarDateDragGuiAcceptanceTest {
+           				+ " without extra input; rows with connector ink=" + rowsWithInk + " strip=" + probe.strip());
+           	}
+           
+          -	private void assertHistoryBarPaint(Robot robot, Fixture fixture, java.awt.Color fill, String step) throws Exception {
+          -		// Drag auto-scroll can move the viewport independently of Undo. Sample the expected date
+          -		// center in the live viewport, not a fixed desktop pixel captured before dragging.
+          -		Rectangle bounds = barBounds(fixture, fixture.predecessor);
+          -		Point pixel = new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          -		assertScreenPointInGanttViewport(fixture, pixel, step);
+          -		robot.waitForIdle();
+          -		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+          -		assertTrue(matchesHistoryBarFill(fill, observed), step + " must paint the bar at its model date without extra input:"
+          -			+ " expected=" + fill + " observed=" + observed + " at=" + pixel);
+          +	private void assertMovePaint(Robot robot, Fixture fixture, java.awt.Color fill, long originalOnly,
+          +			long movedOnly, boolean moved, String step) throws Exception {
+          +		// Positive ink alone cannot distinguish a correct repaint from two simultaneously visible bars.
+          +		// Track exclusive calendar positions (not fixed desktop pixels) if dragging shifts the viewport.
+          +		assertBarInkAtDate(robot, fixture, fill, originalOnly, !moved, step + " original location");
+          +		assertBarInkAtDate(robot, fixture, fill, movedOnly, moved, step + " moved location");
+           	}
+           
+          -	private void assertFinishExtensionPaint(Robot robot, Fixture fixture, java.awt.Color fill, long date,
+          +	private void assertBarInkAtDate(Robot robot, Fixture fixture, java.awt.Color fill, long date,
+           			boolean expected, String step) throws Exception {
+           		// Probe the same calendar date between the original and requested finish. The bar center can stay
+           		// filled in both states, so it cannot distinguish a stale painted finish after keyboard history.
+          @@ -1004,7 +1007,7 @@ class GanttBarDateDragGuiAcceptanceTest {
+           		robot.waitForIdle();
+           		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+           		assertEquals(expected, matchesHistoryBarFill(fill, observed),
+          -			() -> step + " Gantt finish extension must " + (expected ? "be painted" : "be cleared")
+          +			() -> step + " Gantt bar ink must " + (expected ? "be painted" : "be cleared")
+           				+ " without extra input: fill=" + fill + " observed=" + observed + " at=" + pixel);
+           	}
+          PATCH
+          python - <<'PYTHON'
+          from pathlib import Path
+          p = next(Path('modules').rglob('GanttBarDateDragGuiAcceptanceTest.java'))
+          s = p.read_text(encoding='utf-8')
+          s = s.replace('@ValueSource(strings = { "move", "finish", "link" })', '@ValueSource(strings = { "move" })', 1)
+          a = 'DocumentFrame document = showRibbonFixture(fixture, "Gantt keyboard history");'
+          assert s.count(a) == 1
+          s = s.replace('Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, workingDay.getTimeInMillis());\n\t\t'+a,'Fixture fixture = reopenHistoryFixture(createFixture(DependencyType.FS, true, false, workingDay.getTimeInMillis()));\n\t\tDocumentFrame document = onEdtValue(() -> projectManager.getCurrentFrame());')
+          assert 'Fixture fixture = reopenHistoryFixture' in s
+          s = s.replace('private DocumentFrame showRibbonFixture(',"private Fixture reopenHistoryFixture(Fixture source) throws Exception {\n\t\tvar mpo = java.nio.file.Files.createTempFile(\"gantt-history-\", \".mpo\");\n\t\tmpo.toFile().deleteOnExit();\n\t\ttry (var out = java.nio.file.Files.newOutputStream(mpo)) {\n\t\t\tassertTrue(new MpoFileImporter().saveProject(source.project, out), \"write actual MPO fixture\");\n\t\t}\n\t\tshowRibbonFixture(source, \"Saved MPO keyboard history\");\n\t\tSwingUtilities.invokeAndWait(() -> projectManager.openLocalProjectsSequentially(new String[] { mpo.toString() }));\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> projectManager.findFrameForProjectFile(mpo.toString()) != null\n\t\t\t&& projectManager.findFrameForProjectFile(mpo.toString()) == projectManager.getCurrentFrame()\n\t\t\t&& !projectManager.getJobQueue().hasExecutingJobs()), \"existing MPO must open into active frame\");\n\t\tvar doc = onEdtValue(() -> projectManager.findFrameForProjectFile(mpo.toString()));\n\t\tvar p = doc.getProject();\n\t\tassertNotSame(source.project, p, \"real read must create separate model\");\n\t\tSwingUtilities.invokeAndWait(() -> {\n\t\t\tdoc.activateGanttView();\n\t\t\tgantt = ((GanttView) doc.getActiveTopView()).getGantt();\n\t\t});\n\t\tvar a = p.getTaskList().stream().map(NormalTask.class::cast)\n\t\t\t.filter(t -> \"Drag predecessor\".equals(t.getName())).findFirst().orElseThrow();\n\t\tvar b = p.getTaskList().stream().map(NormalTask.class::cast)\n\t\t\t.filter(t -> \"Drag successor\".equals(t.getName())).findFirst().orElseThrow();\n\t\tassertEquals(1, b.getPredecessorList().size(), \"real read must preserve the FS dependency\");\n\t\tassertEquals(source.predecessor.getStart(), a.getStart());\n\t\tassertEquals(source.successor.getStart(), b.getStart());\n\t\treturn new Fixture(p, a, b, null, null, false, null, null, null, null);\n\t}\n\n\t"+'private DocumentFrame showRibbonFixture(')
+          s = s.replace('long editedSuccessor = readHistoryState(fixture.successor::getStart);','long editedSuccessor = readHistoryState(fixture.successor::getStart);\n\t\tassertTrue(editedSuccessor > initialSuccessor, "FS follower must move");',1)
+          p.write_text(s,encoding='utf-8')
+          PYTHON
+          git diff --check
+          test "$(git diff --name-only | wc -l)" = 1
+      - name: Physically drag after opening an existing MPO and check Undo plus Redo without mouse input
+        shell: pwsh
+        run: |
+          ./gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed' }
+          $suite = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          ./.github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter "$suite.robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing" -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Target GUI failed' }
+          $cases = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter TEST-*.xml | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).SelectNodes('//testcase') })
+          if ($cases.Count -ne 1 -or $cases[0].classname -cne $suite -or $cases[0].name -notmatch 'move' -or $cases[0].SelectSingleNode('skipped|failure|error')) { throw 'Expected exactly one passing non-skipped move test' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: saved-mpo-gantt-history
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
