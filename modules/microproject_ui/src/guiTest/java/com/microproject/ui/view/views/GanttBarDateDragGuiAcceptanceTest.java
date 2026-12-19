@@ -860,9 +860,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@ValueSource(strings = { "move", "finish", "link" })
 	void robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing(String gesture) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		long origin = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8).getTimeInMillis();
-		Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, origin);
+		var workingDay = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);
+		setStandardTime(workingDay, 8);
+		Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, workingDay.getTimeInMillis());
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt keyboard history");
+		// Keep the before and after dates visible even if dragging scrolls the pane at its edge.
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
 		activateGantt(robot);
@@ -879,15 +882,21 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
 		robot.waitForIdle();
 		java.awt.Color fill = robot.getPixelColor(center.x, center.y);
-		if (gesture.equals("move"))
+		if (!gesture.equals("link"))
 			assertFalse(fill.equals(robot.getPixelColor(center.x, center.y + gantt.getRowHeight() * 2)),
 				"the tested bar center must not sample the background");
+		long extensionProbeDate = 0;
+		LinkPaintProbe linkPaint = null;
 		if (gesture.equals("link")) {
 			Rectangle destination = barBounds(fixture, fixture.successor);
+			linkPaint = createLinkPaintProbe(center, destination);
+			assertLinkPaint(robot, linkPaint, false, "before link");
 			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
 		} else if (gesture.equals("finish")) {
-			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
 			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
+			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
+			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "before resize");
+			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
 			drag(robot, handle, screenPointForTaskDate(fixture, later));
 		} else {
 			int delta = (int) Math.round(gantt.getCoord().toW(3L * 86_400_000L));
@@ -902,7 +911,13 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long editedEnd = readHistoryState(fixture.predecessor::getEnd);
 		long editedSuccessor = readHistoryState(fixture.successor::getStart);
 		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "drag");
+		if (gesture.equals("finish")) {
+			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
+			assertTrue(editedEnd > extensionProbeDate, "finish resize must extend past the sampled date");
+			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "resize");
+		}
 		sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller.canRedo()
 			&& fixture.predecessor.getStart() == initialStart && fixture.predecessor.getEnd() == initialEnd
@@ -911,7 +926,10 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(gesture.equals("link") ? 0 : 1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Undo");
+		if (gesture.equals("finish"))
+			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "Undo");
 		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
 			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
@@ -919,9 +937,50 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
 		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Redo");
+		if (gesture.equals("finish"))
+			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "Redo");
 		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
 			"the pointer must remain fixed through both keyboard operations");
+	}
+
+	private record LinkPaintProbe(javax.swing.JViewport viewport, Point viewPosition, Rectangle strip,
+			java.awt.Color color) { }
+
+	private LinkPaintProbe createLinkPaintProbe(Point predecessor, Rectangle successor)
+			throws Exception {
+		var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt);
+		assertTrue(viewport != null, "the Gantt link probe needs the live viewport");
+		Rectangle visible = viewportScreenBounds(viewport);
+		int successorCenter = successor.y + successor.height / 2;
+		assertTrue(successorCenter - predecessor.y >= 16, "the bars must leave room for the connector probe");
+		int middle = (predecessor.y + successorCenter) / 2;
+		// Neither bar, endpoint nor pointer is in this strip. A real connector must cross it
+		// to join the two rows, whether its arrow enters the successor from above or the side.
+		Rectangle strip = new Rectangle(visible.x + 8, middle - 2, visible.width - 16, 5);
+		assertTrue(visible.contains(strip), "the connector strip must be visible");
+		var color = readHistoryState(() -> ((GanttUI) gantt.getUI()).getGanttRenderer().getPalette().getDependencyLinkColor());
+		return new LinkPaintProbe(viewport, viewportViewPosition(viewport), strip, color);
+	}
+
+	private void assertLinkPaint(Robot robot, LinkPaintProbe probe, boolean expected, String step) throws Exception {
+		assertEquals(probe.viewPosition(), viewportViewPosition(probe.viewport()),
+			step + ": the connector probe must sample the same chart coordinates");
+		robot.waitForIdle();
+		BufferedImage image = robot.createScreenCapture(probe.strip());
+		int rowsWithInk = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if (matchesHistoryBarFill(probe.color(), new java.awt.Color(image.getRGB(x, y)))) {
+					rowsWithInk++;
+					break;
+				}
+			}
+		}
+		assertTrue(expected ? rowsWithInk >= 3 : rowsWithInk == 0,
+			step + ": dependency connector pixels must " + (expected ? "be painted" : "be absent")
+				+ " without extra input; rows with connector ink=" + rowsWithInk + " strip=" + probe.strip());
 	}
 
 	private void assertHistoryBarPaint(Robot robot, Fixture fixture, java.awt.Color fill, String step) throws Exception {
@@ -932,10 +991,27 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertScreenPointInGanttViewport(fixture, pixel, step);
 		robot.waitForIdle();
 		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+		assertTrue(matchesHistoryBarFill(fill, observed), step + " must paint the bar at its model date without extra input:"
+			+ " expected=" + fill + " observed=" + observed + " at=" + pixel);
+	}
+
+	private void assertFinishExtensionPaint(Robot robot, Fixture fixture, java.awt.Color fill, long date,
+			boolean expected, String step) throws Exception {
+		// Probe the same calendar date between the original and requested finish. The bar center can stay
+		// filled in both states, so it cannot distinguish a stale painted finish after keyboard history.
+		Point pixel = screenPointForTaskDate(fixture, date);
+		assertScreenPointInGanttViewport(fixture, pixel, step);
+		robot.waitForIdle();
+		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+		assertEquals(expected, matchesHistoryBarFill(fill, observed),
+			() -> step + " Gantt finish extension must " + (expected ? "be painted" : "be cleared")
+				+ " without extra input: fill=" + fill + " observed=" + observed + " at=" + pixel);
+	}
+
+	private static boolean matchesHistoryBarFill(java.awt.Color fill, java.awt.Color observed) {
 		int distance = Math.abs(fill.getRed() - observed.getRed()) + Math.abs(fill.getGreen() - observed.getGreen())
 			+ Math.abs(fill.getBlue() - observed.getBlue());
-		assertTrue(distance <= 18, step + " must paint the bar at its model date without extra input:"
-			+ " expected=" + fill + " observed=" + observed + " at=" + pixel);
+		return distance <= 18;
 	}
 
 	private static <T> T readHistoryState(java.util.function.Supplier<T> supplier) throws Exception {
