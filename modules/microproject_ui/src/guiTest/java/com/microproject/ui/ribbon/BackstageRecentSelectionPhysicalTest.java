@@ -55,6 +55,10 @@ class BackstageRecentSelectionPhysicalTest {
    click(robot,coords[0],coords[1],InputEvent.BUTTON3_DOWN_MASK);
    click(robot,coords[2],coords[3],InputEvent.BUTTON1_DOWN_MASK);
    SwingUtilities.invokeAndWait(() -> assertEquals(1,calls.size()));
+   // A blank click may change Swing's lead row without running the open command.
+   // Establish a different selected row before exercising Ctrl-click (not Ctrl-deselect).
+   key(robot,KeyEvent.VK_HOME);
+   SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{0},list.getSelectedIndices()));
    robot.keyPress(KeyEvent.VK_CONTROL);
    try { click(robot,coords[4],coords[5],InputEvent.BUTTON1_DOWN_MASK); }
    finally { robot.keyRelease(KeyEvent.VK_CONTROL); }
