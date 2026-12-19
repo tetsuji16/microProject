@@ -108,6 +108,18 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 	@Test
 	void sortAndCollapseAfterSwitchingToTrackingTableKeepRowHeaderAligned() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		try {
+			runJourney();
+		} catch (AssertionError | Exception failure) {
+			// The GUI gate prints tagged lines of a failed test; keep the reason in the job log.
+			System.out.println("[ISSUE2736_FAILURE] " + failure);
+			for (Throwable suppressed : failure.getSuppressed())
+				System.out.println("[ISSUE2736_FAILURE] suppressed: " + suppressed);
+			throw failure;
+		}
+	}
+
+	private void runJourney() throws Exception {
 		Project project = createProject();
 		appWindow = GuiProjectWindow.open(project);
 		SpreadSheet sheet = appWindow.manager().getCurrentFrame().getActiveSpreadSheet();
