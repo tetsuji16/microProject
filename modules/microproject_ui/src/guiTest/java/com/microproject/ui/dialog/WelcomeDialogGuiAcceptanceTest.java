@@ -14,6 +14,9 @@ import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.Point;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -160,6 +163,64 @@ class WelcomeDialogGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void removesMultipleSelectedRecentProjects(@TempDir Path directory) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Path first = Files.createFile(directory.resolve("first.mpo"));
+		Path second = Files.createFile(directory.resolve("second.mpo"));
+		Path remaining = Files.createFile(directory.resolve("remaining.mpo"));
+		RecentProjectStore store = new RecentProjectStore();
+		store.recordOpened(first.toString());
+		store.recordOpened(second.toString());
+		store.recordOpened(remaining.toString());
+		try {
+			Point[] points = new Point[3];
+			SwingUtilities.invokeAndWait(() -> {
+				dialog = WelcomeDialog.getRecentProjectsInstance(null, MenuManager.getInstance(MenuActionMapSupport.noopActionMap()));
+				dialog.setModal(false);
+				dialog.pack();
+				dialog.setLocationRelativeTo(null);
+				dialog.setVisible(true);
+				for (int i = 0; i < dialog.recentProjects.getModel().getSize(); i++) {
+					Path path = dialog.recentProjects.getModel().getElementAt(i).path();
+					int target = path.equals(first) ? 0 : path.equals(second) ? 1 : -1;
+					if (target >= 0) {
+						Rectangle cell = dialog.recentProjects.getCellBounds(i, i);
+						Point origin = dialog.recentProjects.getLocationOnScreen();
+						points[target] = new Point(origin.x + cell.x + cell.width / 2, origin.y + cell.y + cell.height / 2);
+					}
+				}
+				JButton button = findButton(dialog, UsabilityStrings.text("welcome.remove"));
+				Point origin = button.getLocationOnScreen();
+				points[2] = new Point(origin.x + button.getWidth() / 2, origin.y + button.getHeight() / 2);
+			});
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.setAutoDelay(80);
+			robot.waitForIdle();
+			click(robot, points[0]);
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			click(robot, points[1]);
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+			SwingUtilities.invokeAndWait(() -> assertEquals(2, dialog.recentProjects.getSelectedValuesList().size()));
+			click(robot, points[2]);
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(1, dialog.recentProjects.getModel().getSize());
+				assertEquals(remaining, dialog.recentProjects.getModel().getElementAt(0).path());
+			});
+			assertEquals(List.of(remaining), new RecentProjectStore().entries().stream().map(RecentProjectStore.Entry::path).toList());
+			assertTrue(Files.exists(first) && Files.exists(second));
+		} finally {
+			store.remove(first);
+			store.remove(second);
+			store.remove(remaining);
+		}
+	}
+	private static void click(Robot robot, Point point) {
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+	}
 	private static JButton findButton(Container root, String text) {
 		for (Component child : root.getComponents()) {
 			if (child instanceof JButton button && text.equals(button.getText())) return button;
