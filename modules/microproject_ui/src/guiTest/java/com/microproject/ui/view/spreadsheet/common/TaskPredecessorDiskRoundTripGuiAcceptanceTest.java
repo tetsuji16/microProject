@@ -152,9 +152,10 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 
 	private static void editPredecessor(Robot robot, SpreadSheet sheet, int row, int column,
 			long id, boolean addLag) throws Exception {
+		edt(() -> { sheet.scrollRectToVisible(sheet.getCellRect(row, column, true)); return null; });
+		robot.waitForIdle();
 		click(robot, edt(() -> {
 			var cell = sheet.getCellRect(row, column, true);
-			sheet.scrollRectToVisible(cell);
 			var visible = cell.intersection(sheet.getVisibleRect());
 			assertTrue(!visible.isEmpty(), "Predecessor cell is outside the visible task table");
 			var origin = sheet.getLocationOnScreen();
