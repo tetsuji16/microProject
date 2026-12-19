@@ -1,0 +1,44 @@
+name: QA 2739 current master
+on:
+  push:
+    branches: [qa/2739-current-master]
+    paths: ['.github/workflows/qa-2739-current-master.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4a943e656ce4d82f2a801622b46ba3abff72f2bf
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - shell: pwsh
+        run: |
+          git diff --check 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35 HEAD
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.dialog.WelcomeDialogGuiAcceptanceTest.removesMultipleSelectedRecentProjects
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*WelcomeDialogGuiAcceptanceTest.xml' -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous raw test XML'}
+          [xml]$result=Get-Content -Raw $xml[0]
+          if([int]$result.testsuite.tests -ne 1 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'physical regression failed or skipped'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-welcome-single-selection-physical
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
