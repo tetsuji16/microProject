@@ -44,6 +44,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -1054,7 +1055,7 @@ public class XlsxSupportTest {
 	void fixedConstructionXlsxCanBeReadSavedAndReadAgain() throws Exception {
 		File fixture = findSample("Commercial construction project plan.xlsx");
 		ProjectFile original = new MicroProjectXlsxReader().read(fixture);
-		assertFalse(original.getTasks().isEmpty());
+		assertConstructionContractTask(original);
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		new MicroProjectXlsxWriter().write(original, output);
 		ProjectFile reopened = new MicroProjectXlsxReader().read(new ByteArrayInputStream(output.toByteArray()));
@@ -1062,6 +1063,21 @@ public class XlsxSupportTest {
 		assertEquals(original.getTasks().stream().map(Task::getName).toList(),
 			reopened.getTasks().stream().map(Task::getName).toList());
 		assertEquals(original.getResources().size(), reopened.getResources().size());
+		assertConstructionContractTask(reopened);
+	}
+
+	private static void assertConstructionContractTask(ProjectFile file) {
+		// Ground truth from the tracked fixture, not a value inferred from either reader.
+		Task contract = file.getTaskByUniqueID(3);
+		assertNotNull(contract, "the file must retain the contract task by its stable UID");
+		assertEquals("Receive notice to proceed and sign contract", contract.getName());
+		assertEquals(LocalDateTime.of(2000, 1, 3, 8, 0), contract.getStart());
+		assertEquals(LocalDateTime.of(2000, 1, 5, 17, 0), contract.getFinish());
+		assertEquals(100.0, contract.getPercentageComplete().doubleValue(), 0.0);
+		assertNotNull(contract.getParentTask());
+		assertEquals(Integer.valueOf(2), contract.getParentTask().getUniqueID());
+		assertEquals(List.of(1), contract.getResourceAssignments().stream()
+			.map(assignment -> assignment.getResourceUniqueID()).toList());
 	}
 
 	@Test
