@@ -107,8 +107,10 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 				var document = window.manager().findFrameForProjectFile(file.toString());
 				Project opened = document.getProject();
 				SpreadSheet sheet = document.getActiveSpreadSheet();
-				GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window.window(), sheet, robot,
-					false, "loaded predecessor task sheet");
+				var viewport = edt(() -> (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, sheet));
+				org.junit.jupiter.api.Assertions.assertNotNull(viewport, "Task sheet is not in its viewport");
+				GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window.window(), viewport, robot,
+					false, "loaded predecessor task-sheet viewport");
 				NormalTask first = task(opened, "Planning");
 				NormalTask second = task(opened, "Implementation");
 				int row = edt(() -> taskRow(sheet, second.getName()));
