@@ -13,7 +13,7 @@ jobs:
         lane: [fixed, baseline]
         include:
           - lane: fixed
-            ref: 4624cb8e31cf9792223bf9da55424bd40bae51bb
+            ref: 0cd77056c75c7adffa1b0f90f94bd900dd667614
           - lane: baseline
             ref: 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
     runs-on: windows-latest
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: matrix.lane == 'baseline'
         with:
-          ref: 4624cb8e31cf9792223bf9da55424bd40bae51bb
+          ref: 0cd77056c75c7adffa1b0f90f94bd900dd667614
           path: fixed-test
           sparse-checkout: modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
           sparse-checkout-cone-mode: false
