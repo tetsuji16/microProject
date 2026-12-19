@@ -103,55 +103,79 @@ class TaskDateDependencyGuiAcceptanceTest {
 	void physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock(
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
-		Fixture fixture = createFixture(DependencyType.FS, 0L);
+		Fixture initial = createFixture(DependencyType.FS, 0L, Calendar.JUNE, 8);
 		Path projectFile = directory.resolve("dependency-edit.mpo");
 		try (var output = Files.newOutputStream(projectFile)) {
-			assertTrue(new MpoFileImporter().saveProject(fixture.project, output));
+			assertTrue(new MpoFileImporter().saveProject(initial.project, output));
 		}
-		CollaborationSession session = new CollaborationSession(fixture.project, projectFile.toString(), "gui editor");
+		Project opened;
+		try (var input = Files.newInputStream(projectFile)) { opened = new MpoFileImporter().loadProject(input); }
+		NormalTask first = taskByName(opened, "GUI predecessor");
+		NormalTask second = taskByName(opened, "GUI successor");
+		Dependency loaded = (Dependency) second.getPredecessorList().get(0);
+
+		long original = second.getStart();
+
+		var zone = java.time.ZoneId.systemDefault();
+		assertEquals(java.time.LocalDate.parse("2026-06-09"), java.time.Instant.ofEpochMilli(original).atZone(zone).toLocalDate());
+		CollaborationSession session = new CollaborationSession(opened, projectFile.toString(), "gui editor");
 		boolean previousClientSide = Environment.isClientSide();
 		AtomicBoolean warningSeen = new AtomicBoolean();
 		Timer closer = scheduleWarningDismissal(warningSeen);
-		try {
-			fixture.project.setCollaborationSession(session);
-			fixture.project.getUndoController().clear();
+		try (var window = com.microproject.ui.testsupport.GuiProjectWindow.open(opened)) {
+			opened.setCollaborationSession(session);
+			opened.getUndoController().clear();
 			Environment.setClientSide(true);
 			Alert.setPresenter(new SwingAlertPresenter());
-			showFixture(fixture);
-			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-			robot.setAutoDelay(45);
-			activate(fixture);
+			SpreadSheet sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
+			int row = findTaskRow(sheet, second.getName());
+			int column = findPredecessorsColumn(sheet);
+			Robot robot = window.robot();
 			closer.start();
-			clickCell(robot, fixture.sheet, fixture.successorRow, fixture.predecessorsColumn);
+			clickCell(robot, sheet, row, column);
 			key(robot, KeyEvent.VK_F2);
-			GuiAcceptanceSupport.await(fixture.sheet::isEditing, "F2 did not start predecessor editing");
+			GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not start predecessor editing");
 			selectAllInEditor(robot);
-			type(robot, Long.toString(fixture.predecessor.getId()));
+			type(robot, Long.toString(first.getId()));
 			robot.keyPress(KeyEvent.VK_SHIFT);
+			key(robot, KeyEvent.VK_F);
 			key(robot, KeyEvent.VK_S);
-			key(robot, KeyEvent.VK_S);
+			key(robot, KeyEvent.VK_EQUALS);
 			robot.keyRelease(KeyEvent.VK_SHIFT);
+			type(robot, "1d");
 			key(robot, KeyEvent.VK_ENTER);
 			robot.waitForIdle();
-			GuiAcceptanceSupport.await(() -> fixture.dependency.getDependencyType() == DependencyType.SS,
-				"predecessor edit did not update the dependency");
-			robot.delay(250);
+			GuiAcceptanceSupport.await(() -> loaded.getLag() != 0L,
+				"predecessor edit did not commit the requested FS lag");
+			GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "predecessor editor remained open after commit");
+			robot.delay(350);
 			robot.waitForIdle();
-			assertFalse(warningSeen.get(), "successful edit must not produce a lock-busy warning");
-			assertTrue(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
-			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().undo());
-			assertEquals(DependencyType.FS, fixture.dependency.getDependencyType());
-			assertFalse(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
-			SwingUtilities.invokeAndWait(() -> fixture.project.getUndoController().redo());
-			assertEquals(DependencyType.SS, fixture.dependency.getDependencyType());
-			assertTrue(cellText(fixture.sheet, fixture.successorRow, fixture.predecessorsColumn).contains("SS"));
-			assertFalse(warningSeen.get(), "undo and redo must not produce a lock-busy warning");
-			Project reloaded = saveAndReloadMpo(fixture.project);
-			NormalTask successor = taskByName(reloaded, "GUI successor");
-			assertEquals(DependencyType.SS, ((Dependency) successor.getPredecessorList().get(0)).getDependencyType());
+			assertFalse(warningSeen.get(), "successful FS lag after disk reload produced a warning");
+			assertEquals(DependencyType.FS, loaded.getDependencyType());
+			long expected = second.getStart();
+			assertEquals(java.time.LocalDate.parse("2026-06-10"), java.time.Instant.ofEpochMilli(expected).atZone(zone).toLocalDate());
+			assertTrue(cellText(sheet, row, column).contains("+1"));
+			pressControl(robot, KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> second.getStart() == original, "physical Undo did not restore the date");
+			assertEquals(original, second.getStart());
+			pressControl(robot, KeyEvent.VK_Y);
+			GuiAcceptanceSupport.await(() -> second.getStart() == expected, "physical Redo did not restore the date");
+			assertEquals(expected, second.getStart());
+			assertFalse(warningSeen.get());
+			Path resultFile = directory.resolve("dependency-edit-after.mpo");
+			try (var output = Files.newOutputStream(resultFile)) {
+				assertTrue(new MpoFileImporter().saveProject(opened, output));
+			}
+			try (var input = Files.newInputStream(resultFile)) {
+				NormalTask reread = taskByName(new MpoFileImporter().loadProject(input), "GUI successor");
+				assertEquals(expected, reread.getStart());
+				Dependency persisted = (Dependency) reread.getPredecessorList().get(0);
+				assertEquals(DependencyType.FS, persisted.getDependencyType());
+				assertEquals(loaded.getLag(), persisted.getLag());
+			}
 		} finally {
 			closer.stop();
-			fixture.project.setCollaborationSession(null);
+			opened.setCollaborationSession(null);
 			session.stop();
 			Environment.setClientSide(previousClientSide);
 		}
