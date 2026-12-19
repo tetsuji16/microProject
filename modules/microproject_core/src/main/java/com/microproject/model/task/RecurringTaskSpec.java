@@ -47,6 +47,7 @@ public final class RecurringTaskSpec {
 	private final long endDate;
 	private final int occurrenceCount;
 	private final Set<Integer> weeklyDays;
+	private final Long calendarId;
 
 	public RecurringTaskSpec(
 		String name,
@@ -57,6 +58,23 @@ public final class RecurringTaskSpec {
 		long endDate,
 		int occurrenceCount,
 		Set<Integer> weeklyDays) {
+		this(name, start, duration, patternType, rangeType, endDate, occurrenceCount, weeklyDays, null);
+	}
+
+	/**
+	 * @param calendarId unique id of the document calendar the series is scheduled on (#2687); {@code null} keeps the
+	 *        project's calendar
+	 */
+	public RecurringTaskSpec(
+		String name,
+		long start,
+		long duration,
+		PatternType patternType,
+		RangeType rangeType,
+		long endDate,
+		int occurrenceCount,
+		Set<Integer> weeklyDays,
+		Long calendarId) {
 		validate(patternType, rangeType, start, endDate, occurrenceCount, weeklyDays);
 		this.name = name;
 		this.start = start;
@@ -69,6 +87,7 @@ public final class RecurringTaskSpec {
 		if (weeklyDays != null)
 			days.addAll(weeklyDays);
 		this.weeklyDays = Collections.unmodifiableSet(days);
+		this.calendarId = calendarId;
 	}
 
 	private static void validate(
@@ -120,5 +139,10 @@ public final class RecurringTaskSpec {
 
 	public Set<Integer> getWeeklyDays() {
 		return weeklyDays;
+	}
+
+	/** @return the unique id of the calendar chosen for the series, or {@code null} for the project's calendar */
+	public Long getCalendarId() {
+		return calendarId;
 	}
 }
