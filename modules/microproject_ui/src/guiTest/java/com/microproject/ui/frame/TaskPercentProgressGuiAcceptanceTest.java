@@ -107,20 +107,24 @@ class TaskPercentProgressGuiAcceptanceTest {
 				// Observe the edited cell on the desktop; do not click a ribbon or transfer focus
 				// between the edit and keyboard history. A correct model alone can hide stale text.
 				Point pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
-				java.util.BitSet half = cellTextInk(robot, sheet, row, percent);
-				assertTrue(!half.isEmpty(), "the rendered percent must contain text");
+				int half = percentTextWidth(robot, sheet, row, percent);
 				historyKey(robot, KeyEvent.VK_Z);
 				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "task-table Ctrl+Z did not restore progress");
 				assertEquals(original, onEdt(() -> state(task)));
-				java.util.BitSet zero = cellTextInk(robot, sheet, row, percent);
-				assertTrue(!zero.isEmpty() && !zero.equals(half), "Ctrl+Z must replace the painted percentage without a click");
+				int zero = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(half >= zero + 3, "Ctrl+Z must remove the extra digit in 50% without a click: 50%="
+					+ half + " px, 0%=" + zero + " px");
 				historyKey(robot, KeyEvent.VK_Y);
 				GuiAcceptanceSupport.await(() -> task.getActualWork(null) == 8L * HOUR, "task-table Ctrl+Y did not restore 50%");
 				assertEquals(fromTable, onEdt(() -> state(task)));
-				assertEquals(half, cellTextInk(robot, sheet, row, percent), "Ctrl+Y must restore the 50% glyphs");
+				int redone = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(Math.abs(redone - half) <= 2 && redone >= zero + 3,
+					"Ctrl+Y must paint the extra digit again: before=" + half + ", zero=" + zero + ", Redo=" + redone);
 				historyKey(robot, KeyEvent.VK_Z);
 				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "one more Ctrl+Z must return to zero");
-				assertEquals(zero, cellTextInk(robot, sheet, row, percent), "repeat Undo must restore the zero glyphs");
+				int undone = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(Math.abs(undone - zero) <= 2 && redone >= undone + 3,
+					"second Undo must remove that digit again: first zero=" + zero + ", second zero=" + undone);
 				assertEquals(pointer, java.awt.MouseInfo.getPointerInfo().getLocation(), "mouse must stay still during keyboard history");
 				clickCell(robot, sheet, row, 1);
 				clickCommand(window, "RibbonPercentComplete50");
@@ -221,7 +225,7 @@ class TaskPercentProgressGuiAcceptanceTest {
 		robot.waitForIdle();
 	}
 
-	private static java.util.BitSet cellTextInk(Robot robot, SpreadSheet sheet, int row, int column) throws Exception {
+	private static int percentTextWidth(Robot robot, SpreadSheet sheet, int row, int column) throws Exception {
 		robot.waitForIdle();
 		Rectangle screen = onEdt(() -> {
 			Rectangle cell = sheet.getCellRect(row, column, false);
@@ -232,13 +236,19 @@ class TaskPercentProgressGuiAcceptanceTest {
 			return cell;
 		});
 		var image = robot.createScreenCapture(screen);
-		java.util.BitSet ink = new java.util.BitSet(screen.width * screen.height);
+		// Font antialiasing and cell focus can move glyphs horizontally by two pixels.
+		// Measure their horizontal extent, not their absolute position or exact subpixel ink.
+		int left = screen.width;
+		int right = -1;
 		for (int y = 0; y < screen.height; y++) for (int x = 0; x < screen.width; x++) {
 			int rgb = image.getRGB(x, y);
-			if (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 384)
-				ink.set(y * screen.width + x);
+			if (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 384) {
+				left = Math.min(left, x);
+				right = Math.max(right, x);
+			}
 		}
-		return ink;
+		assertTrue(right >= left, "the rendered percent must contain text");
+		return right - left + 1;
 	}
 
 	private static void clickCommand(GuiProjectWindow window, String command) throws Exception {
