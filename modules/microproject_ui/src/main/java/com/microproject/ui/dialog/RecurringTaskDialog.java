@@ -56,6 +56,8 @@ import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.ui.dialog.util.ComponentFactory;
 import com.microproject.ui.dialog.util.ExtDateField;
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.task.RecurringTaskSpec;
 import com.microproject.model.task.Project;
@@ -71,6 +73,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	private final ExtDateField startDateField = ComponentFactory.createDateField();
 	private final JTextField durationField = new JTextField();
 	private final JComboBox<PatternOption> patternBox = new JComboBox<PatternOption>();
+	private final JComboBox<CalendarChoice> calendarBox = new JComboBox<CalendarChoice>();
 	private final JCheckBox[] weekdayBoxes = new JCheckBox[7];
 	private final JRadioButton endByDateButton = new JRadioButton(Messages.getString("RecurringTaskDialog.EndByDate"));
 	private final JRadioButton endAfterOccurrencesButton = new JRadioButton(Messages.getString("RecurringTaskDialog.EndAfterOccurrences"));
@@ -99,6 +102,10 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		patternBox.addItem(new PatternOption(RecurringTaskSpec.PatternType.WEEKLY, Messages.getString("RecurringTaskDialog.PatternWeekly")));
 		patternBox.addItem(new PatternOption(RecurringTaskSpec.PatternType.MONTHLY, Messages.getString("RecurringTaskDialog.PatternMonthly")));
 		patternBox.addActionListener(e -> updateEnabledState());
+		// #2687: the project's calendar first, then the document's base calendars, chosen by unique id.
+		calendarBox.addItem(new CalendarChoice(null, Messages.getString("RecurringTaskDialog.CalendarDefault")));
+		for (WorkingCalendar calendar : CalendarService.getInstance().getBaseCalendars())
+			calendarBox.addItem(new CalendarChoice(Long.valueOf(calendar.getUniqueId()), calendar.getName()));
 		ButtonGroup group = new ButtonGroup();
 		group.add(endByDateButton);
 		group.add(endAfterOccurrencesButton);
@@ -126,7 +133,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	public JComponent createContentPanel() {
 		FormLayout layout = new FormLayout(
 			"max(70dlu;pref), 3dlu, 180dlu:grow",
-			FlatUiSupport.preferredFormRows(7));
+			FlatUiSupport.preferredFormRows(8));
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		builder.append(Messages.getString("RecurringTaskDialog.Name"), nameField);
@@ -136,6 +143,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		builder.append(Messages.getString("RecurringTaskDialog.Duration"), durationField);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Pattern"), patternBox);
+		builder.nextLine(2);
+		builder.append(Messages.getString("RecurringTaskDialog.Calendar"), calendarBox);
 		builder.nextLine(2);
 		builder.append(Messages.getString("RecurringTaskDialog.Weekdays"), createWeekdayPanel());
 		builder.nextLine(2);
@@ -154,7 +163,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	protected boolean bind(boolean get) {
 		if (get)
 			return true;
-		ValidationResult result = validateAndBuildSpec(readSpecInput(), durationDefaults);
+		ValidationResult result = validateAndBuildSpec(readSpecInput(), durationDefaults,
+			id -> CalendarService.getInstance().findBaseCalendar(id) != null);
 		if (!result.isValid()) {
 			Alert.error(Messages.getString(result.getErrorKey()), this);
 			return false;
@@ -250,7 +260,13 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			readWeeklyDays(),
 			endByDateButton.isSelected(),
 			endDateField.getDateValue(),
-			((Number) occurrenceSpinner.getValue()).intValue());
+			((Number) occurrenceSpinner.getValue()).intValue(),
+			readCalendarId());
+	}
+
+	private Long readCalendarId() {
+		CalendarChoice choice = (CalendarChoice) calendarBox.getSelectedItem();
+		return choice == null ? null : choice.calendarId;
 	}
 
 	private String readTrimmedName() {
@@ -262,6 +278,14 @@ public final class RecurringTaskDialog extends AbstractDialog {
 	}
 
 	static ValidationResult validateAndBuildSpec(SpecInput input, DurationDefaults durationDefaults) {
+		return validateAndBuildSpec(input, durationDefaults, id -> true);
+	}
+
+	/** @param calendarExists whether a calendar id still names a calendar of the document (#2687) */
+	static ValidationResult validateAndBuildSpec(SpecInput input, DurationDefaults durationDefaults,
+			java.util.function.LongPredicate calendarExists) {
+		if (input.calendarId != null && !calendarExists.test(input.calendarId.longValue()))
+			return ValidationResult.error("RecurringTaskDialog.ErrorCalendar");
 		if (input.name.length() == 0)
 			return ValidationResult.error("RecurringTaskDialog.ErrorName");
 		if (input.startDate == null)
@@ -286,7 +310,8 @@ public final class RecurringTaskDialog extends AbstractDialog {
 				range.getRangeType(),
 				range.getEndDate(),
 				range.getOccurrences(),
-				input.weeklyDays));
+				input.weeklyDays,
+					input.calendarId));
 		} catch (IllegalArgumentException e) {
 			return ValidationResult.error(mapSpecValidationError(e.getMessage()));
 		}
@@ -339,6 +364,21 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		}
 	}
 
+	private static final class CalendarChoice {
+		private final Long calendarId;
+		private final String label;
+
+		private CalendarChoice(Long calendarId, String label) {
+			this.calendarId = calendarId;
+			this.label = label == null ? "" : label;
+		}
+
+		@Override
+		public String toString() {
+			return label;
+		}
+	}
+
 	static final class SpecInput {
 		private final String name;
 		private final Date startDate;
@@ -348,6 +388,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 		private final boolean endByDate;
 		private final Date endDate;
 		private final int occurrences;
+		private final Long calendarId;
 
 		SpecInput(
 			String name,
@@ -358,6 +399,19 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			boolean endByDate,
 			Date endDate,
 			int occurrences) {
+			this(name, startDate, durationText, patternType, weeklyDays, endByDate, endDate, occurrences, null);
+		}
+
+		SpecInput(
+			String name,
+			Date startDate,
+			String durationText,
+			RecurringTaskSpec.PatternType patternType,
+			Set<Integer> weeklyDays,
+			boolean endByDate,
+			Date endDate,
+			int occurrences,
+			Long calendarId) {
 			this.name = name == null ? "" : name;
 			this.startDate = startDate;
 			this.durationText = durationText;
@@ -368,6 +422,7 @@ public final class RecurringTaskDialog extends AbstractDialog {
 			this.endByDate = endByDate;
 			this.endDate = endDate;
 			this.occurrences = occurrences;
+			this.calendarId = calendarId;
 		}
 	}
 
