@@ -5094,7 +5094,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		DocumentFrame origin = getCurrentFrame();
+		Frame owner = origin == null ? null : origin.dialogOwner();
+		// Anchor the modal picker to the originating native document window.
+		// Preserve the startup/no-document fallback used by LocalSession.
+		List<String> fileNames = owner != null && owner.isShowing()
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
 		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
