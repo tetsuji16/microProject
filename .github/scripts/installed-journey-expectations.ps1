@@ -54,6 +54,17 @@ $NewExpected = [ordered]@{
   ccpmBuffer = '16h'
 }
 
+# Compare every named row in display order, not an occurrence of each expected name.
+# The Swing probe already excludes the blank insertion rows; do not filter or sort here.
+function Assert-JourneyTaskRowSequence([object[]] $Rows, [string[]] $ExpectedNames) {
+  [string[]] $actualNames = @($Rows | ForEach-Object { $_.name })
+  $expected = ConvertTo-Json -Compress -InputObject $ExpectedNames
+  $actual = ConvertTo-Json -Compress -InputObject $actualNames
+  if ($actual -cne $expected) {
+    throw "Task sheet row sequence mismatch: expected $expected, observed $actual."
+  }
+}
+
 # Only called for newly saved copies (never to impose the current format on a legacy input).
 function Read-MpoMeta([string] $Path) {
   $zip = [IO.Compression.ZipFile]::OpenRead($Path)

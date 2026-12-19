@@ -499,7 +499,9 @@ try {
       for ($index = 0; $index -lt $names.Count; $index++) {
         $null = Send-ProbeCommand @('add-task', [string]$index, $names[$index])
       }
-      $snapshot = Wait-Snapshot { param($s) @($s.rows).Count -ge 3 }
+      $snapshot = Wait-Snapshot { param($s) @($s.rows).Count -ge $names.Count }
+      $script:extra['observedTaskRows'] = @($snapshot.rows)
+      Assert-JourneyTaskRowSequence $snapshot.rows $names
       Add-Fact 'window title' $snapshot.windowTitle
       Add-Fact 'task sheet columns' ($snapshot.columns -join ', ')
       foreach ($name in $names) { Add-Check "new task sheet: $name start" $NewExpected.initialStart (Get-TaskRow $snapshot $name).startDate }
@@ -564,6 +566,8 @@ try {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
       $snapshot = Send-ProbeCommand (@('await-rows') + $names) 90
+      $script:extra['observedTaskRows'] = @($snapshot.rows)
+      Assert-JourneyTaskRowSequence $snapshot.rows $names
       Add-Fact 'window title' $snapshot.windowTitle
       Add-Check 'after reopen task sheet: Design start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDesign).startDate
       Add-Check 'after reopen task sheet: Design duration' $NewExpected.editedDurationDisplayed (Get-TaskRow $snapshot $NewDesign).duration

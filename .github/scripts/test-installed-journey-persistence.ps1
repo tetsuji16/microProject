@@ -44,5 +44,19 @@ try {
   Assert-JourneyNormalExit $true 0
   Assert-Refusal { Assert-JourneyNormalExit $false 0 } 'did not exit normally'
   Assert-Refusal { Assert-JourneyNormalExit $true 7 } 'did not exit normally'
-  Write-Host 'PASS: independent meta/manifest, missing manifest, cross-process saved hash, substituted file, missing receipt and clean/non-clean exit'
+  $taskNames = @($NewDesign, $NewBuild, $NewDeliver)
+  $rows = @($taskNames | ForEach-Object { [pscustomobject]@{ name = $_ } })
+  Assert-JourneyTaskRowSequence $rows $taskNames
+  $duplicated = @($rows[0], $rows[1], $rows[1], $rows[2])
+  # This duplicate passes the original journey's count and first-match checks.
+  if ($duplicated.Count -lt $taskNames.Count) { throw 'Duplicate control must meet the original row-count threshold.' }
+  foreach ($name in $taskNames) {
+    if (-not ($duplicated | Where-Object { $_.name -ceq $name } | Select-Object -First 1)) {
+      throw "Duplicate control must still include $name."
+    }
+  }
+  Assert-Refusal { Assert-JourneyTaskRowSequence $duplicated $taskNames } 'observed \["Design","Build","Build","Deliver"\]'
+  Assert-Refusal { Assert-JourneyTaskRowSequence @($rows[1], $rows[0], $rows[2]) $taskNames } 'observed \["Build","Design","Deliver"\]'
+  Assert-Refusal { Assert-JourneyTaskRowSequence @($rows[0], $rows[2]) $taskNames } 'observed \["Design","Deliver"\]'
+  Write-Host 'PASS: independent meta/manifest, missing manifest, cross-process saved hash, substituted file, missing receipt, clean/non-clean exit, and exact task row sequence'
 } finally { [IO.Directory]::Delete($root,$true) }
