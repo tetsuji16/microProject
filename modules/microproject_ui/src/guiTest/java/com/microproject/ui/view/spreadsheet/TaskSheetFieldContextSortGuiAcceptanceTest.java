@@ -117,7 +117,7 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		List<String> tableEvents = new CopyOnWriteArrayList<>();
 		SwingUtilities.invokeAndWait(() -> sheet.getModel().addTableModelListener(event -> tableEvents.add(
 			event.getType() + ":" + event.getFirstRow() + ".." + event.getLastRow())));
-		System.out.println("ISSUE2736 opened " + headerState(sheet));
+		System.out.println("[ISSUE2736] opened " + headerState(sheet));
 
 		// 1. Right-click the sheet corner and choose the Tracking table.
 		String tracking = Messages.getString("Spreadsheet.Task.tracking");
@@ -130,7 +130,7 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("switching to the " + tracking + " table");
 		assertRowHeaderAligned(sheet, "the " + tracking + " table");
-		System.out.println("ISSUE2736 tracking " + headerState(sheet));
+		System.out.println("[ISSUE2736] tracking " + headerState(sheet));
 		tableEvents.clear();
 
 		// 2. View > Sort > Priority reverses the summaries around the unchanged middle summary.
@@ -141,7 +141,7 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("the Priority sort");
 		assertRowHeaderAligned(sheet, "the Priority sort");
-		System.out.println("ISSUE2736 priority-sort " + headerState(sheet) + " events=" + tableEvents);
+		System.out.println("[ISSUE2736] priority-sort " + headerState(sheet) + " events=" + tableEvents);
 		tableEvents.clear();
 		assertEquals(summaryName((SUMMARIES + 1) / 2), taskNames(sheet).get(((SUMMARIES - 1) / 2) * (CHILDREN_PER_SUMMARY + 1)),
 			"the middle summary must keep its row, so the sort moves two separate blocks of rows");
@@ -154,7 +154,7 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("collapsing a summary after the sort");
 		assertRowHeaderAligned(sheet, "collapsing a summary after the sort");
-		System.out.println("ISSUE2736 collapse " + headerState(sheet) + " events=" + tableEvents);
+		System.out.println("[ISSUE2736] collapse " + headerState(sheet) + " events=" + tableEvents);
 		tableEvents.clear();
 
 		// 4. Expand it again and sort back by ID: the outline returns to its original order.
@@ -167,7 +167,8 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		settle(robot);
 		assertNoFailures("the ID sort");
 		assertRowHeaderAligned(sheet, "the ID sort");
-		System.out.println("ISSUE2736 id-sort " + headerState(sheet) + " events=" + tableEvents);
+		System.out.println("[ISSUE2736] id-sort " + headerState(sheet) + " events=" + tableEvents);
+		throw new AssertionError("diagnostic run: print the row header state");
 	}
 
 	/**
