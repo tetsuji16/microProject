@@ -152,8 +152,8 @@ RibbonAlignRight,AlignRight,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColu
 RibbonWrapText,WrapText,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Microsoft Learn Application.WrapText
 RibbonColumnSettings,ColumnSettingsMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Hide Column / Wrap Text / Field Settings
 RibbonFormatBarStyles,FormatBarStylesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Bar / Bar Styles
-RibbonCriticalTasks,CriticalTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,
-RibbonSlack,Slack,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,
+RibbonCriticalTasks,CriticalTasks,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Critical Tasks check box (support.microsoft.com show-the-critical-path-of-your-project-in-project)
+RibbonSlack,Slack,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Slack check box (support.microsoft.com how-project-schedules-tasks-behind-the-scenes)
 RibbonLateTasks,LateTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,
 RibbonTaskPath,TaskPath,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Predecessors / Driving Predecessors / Successors / Driven Successors / Remove Highlighting
 RibbonShowBaseline,Baseline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,
