@@ -9,6 +9,7 @@ import javax.swing.*;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.ribbon.backstage.BackstageHomePage;
 import com.microproject.ui.ribbon.backstage.BackstageOpenPage;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,29 +22,46 @@ class BackstageRecentSelectionPhysicalTest {
   var entries= List.of("alpha","beta","gamma").stream().map(name -> new RecentProjectStore.Entry(
    Path.of(name + ".mpo").toAbsolutePath(), 1L, false, true)).toList();
   var calls=new ArrayList<RecentProjectStore.Entry>();
-  JFrame frame=new JFrame("Backstage recent selection QA");
+  AtomicReference<JFrame> frameRef=new AtomicReference<>();
   AtomicReference<JList<?>> listRef=new AtomicReference<>();
   try {
    SwingUtilities.invokeAndWait(() -> {
+    JFrame frame=new JFrame("Backstage recent selection QA");
+    frameRef.set(frame);
     JPanel page=home ? new BackstageHomePage(new JButton("New"),entries,calls::add,k->k)
      : new BackstageOpenPage(entries,new JButton("Recent"),new JButton("Browse"),calls::add,k->k);
     frame.setContentPane(page);
     frame.setSize(900,630); frame.setLocationRelativeTo(null); frame.setAlwaysOnTop(true); frame.setVisible(true);
     listRef.set(find(page)); assertNotNull(listRef.get());
-    listRef.get().requestFocusInWindow();
    });
+   var frame=frameRef.get();
    var list=listRef.get();
    Robot robot=new GuiRobot();
    robot.setAutoDelay(60);
-   robot.waitForIdle();
-   SwingUtilities.invokeAndWait(() -> { assertTrue(list.isFocusOwner()); assertTrue(list.isSelectionEmpty()); });
+   GuiAcceptanceSupport.awaitLaidOut(frame, "Backstage fixture did not lay out", list);
+   Point[] titleBar=new Point[1];
+   SwingUtilities.invokeAndWait(() -> {
+    Point origin=frame.getLocationOnScreen();
+    titleBar[0]=new Point(origin.x + 40, origin.y + Math.max(4, frame.getInsets().top / 2));
+   });
+   // Activate through the real window chrome, not a list click that could select a row.
+   click(robot,titleBar[0].x,titleBar[0].y,InputEvent.BUTTON1_DOWN_MASK);
+   GuiAcceptanceSupport.await(() -> onEdt(frame::isActive), "Backstage fixture did not become the active window");
+   SwingUtilities.invokeAndWait(list::requestFocusInWindow);
+   awaitListFocus(frame,list,"before the no-selection Enter");
+   SwingUtilities.invokeAndWait(() -> assertTrue(list.isSelectionEmpty()));
    key(robot,KeyEvent.VK_ENTER);
    SwingUtilities.invokeAndWait(() -> assertEquals(0,calls.size()));
+   awaitListFocus(frame,list,"after Enter; no row should open");
    key(robot,KeyEvent.VK_DOWN);
-   SwingUtilities.invokeAndWait(() -> assertEquals(0,list.getSelectedIndex()));
-   robot.keyPress(KeyEvent.VK_SHIFT); key(robot,KeyEvent.VK_DOWN); robot.keyRelease(KeyEvent.VK_SHIFT);
+   GuiAcceptanceSupport.await(() -> onEdt(() -> list.getSelectedIndex()==0),
+    "one physical Down in the focused recent list must select its first row");
+   SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{0},list.getSelectedIndices()));
+   robot.keyPress(KeyEvent.VK_SHIFT);
+   try { key(robot,KeyEvent.VK_DOWN); }
+   finally { robot.keyRelease(KeyEvent.VK_SHIFT); }
    robot.waitForIdle();
-      SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{1},list.getSelectedIndices()));
+   SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{1},list.getSelectedIndices()));
    key(robot,KeyEvent.VK_ENTER);
    SwingUtilities.invokeAndWait(() -> assertEquals(List.of(entries.get(1)),calls));
    int[] coords=new int[6];
@@ -65,7 +83,26 @@ class BackstageRecentSelectionPhysicalTest {
    robot.waitForIdle();
    SwingUtilities.invokeAndWait(() -> assertArrayEquals(new int[]{2},list.getSelectedIndices()));
    SwingUtilities.invokeAndWait(() -> assertEquals(List.of(entries.get(1),entries.get(2)),calls));
-  } finally { SwingUtilities.invokeAndWait(frame::dispose); }
+  } finally {
+   if (frameRef.get()!=null) SwingUtilities.invokeAndWait(frameRef.get()::dispose);
+  }
+ }
+ private static boolean onEdt(java.util.function.BooleanSupplier predicate) {
+  if (SwingUtilities.isEventDispatchThread()) return predicate.getAsBoolean();
+  var result=new java.util.concurrent.FutureTask<Boolean>(predicate::getAsBoolean);
+  try {
+   SwingUtilities.invokeAndWait(result);
+   return result.get();
+  } catch (InterruptedException e) {
+   Thread.currentThread().interrupt();
+   throw new AssertionError("Interrupted while reading Backstage focus",e);
+  } catch (java.lang.reflect.InvocationTargetException | java.util.concurrent.ExecutionException e) {
+   throw new AssertionError("Could not read Backstage state on the EDT",e);
+  }
+ }
+ private static void awaitListFocus(JFrame frame,JList<?> list,String stage) throws Exception {
+  GuiAcceptanceSupport.await(() -> onEdt(() -> frame.isActive() && frame.isFocused() && list.isFocusOwner()),
+   "Backstage recent list did not own keyboard focus " + stage);
  }
  private static void key(Robot r,int k){r.keyPress(k);r.keyRelease(k);r.waitForIdle();}
  private static void click(Robot r,int x,int y,int b){r.mouseMove(x,y);r.mousePress(b);r.mouseRelease(b);r.waitForIdle();}
