@@ -432,6 +432,81 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			}
 		});
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-multiple-local-project-open.png");
+		verifyInsertChooserAndConfirmation(frames);
+	}
+
+	private void verifyInsertChooserAndConfirmation(FrameManager frames) throws Exception {
+		Path child = Files.createTempFile("msp-insert-child-", ".mpo");
+		try {
+			writeProject(child, "Insert Child");
+			byte[] firstBytes = Files.readAllBytes(firstFile);
+			byte[] secondBytes = Files.readAllBytes(secondFile);
+			byte[] childBytes = Files.readAllBytes(child);
+			SwingUtilities.invokeAndWait(() -> {
+				DocumentFrame a = manager.findFrameForProjectFile(firstFile.toString());
+				DocumentFrame b = manager.findFrameForProjectFile(secondFile.toString());
+				DocumentFrame primary = SwingUtilities.getWindowAncestor(a) == window ? a : b;
+				DocumentFrame secondary = primary == a ? b : a;
+				Window secondaryOwner = SwingUtilities.getWindowAncestor(secondary);
+				assertTrue(secondaryOwner != null && secondaryOwner != window && secondaryOwner.isShowing());
+				frames.activateFrame(secondary);
+				var chooserBefore = UiServices.getFileChooserProvider();
+				var picked = new AtomicReference<List<String>>(List.of());
+				var pickedOwner = new AtomicReference<Object>();
+				var dialogOwner = new AtomicReference<Window>();
+				var decision = new java.util.concurrent.atomic.AtomicInteger(javax.swing.JOptionPane.CANCEL_OPTION);
+				var timer = new javax.swing.Timer(20, event -> {
+					for (Window owned : Window.getWindows()) {
+						if (owned instanceof javax.swing.JDialog dialog && dialog.isShowing()
+								&& com.microproject.strings.Messages.getString("Text.insertProject").equals(dialog.getTitle())) {
+							dialogOwner.set(dialog.getOwner());
+							if (dialog.getContentPane() instanceof javax.swing.JOptionPane pane) {
+								pane.setValue(decision.get());
+							} else {
+								dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
+							}
+						}
+					}
+				});
+				UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+					@Override public String chooseFileName(boolean save, String hint, Object parent) {
+						throw new AssertionError("Insert should keep multiple file selection");
+					}
+					@Override public List<String> chooseFileNames(boolean save, String hint, Object parent) {
+						assertTrue(!save);
+						assertEquals(secondary.getProject().getFileName(), hint);
+						pickedOwner.set(parent);
+						return picked.get();
+					}
+				});
+				timer.start();
+				try {
+					var action = manager.new InsertProjectAction();
+					var event = new java.awt.event.ActionEvent(secondaryOwner, java.awt.event.ActionEvent.ACTION_PERFORMED, "insertProject");
+					action.actionPerformed(event);
+					assertEquals(secondaryOwner, pickedOwner.get());
+					assertEquals(null, dialogOwner.get(), "no confirmation after empty selection");
+					picked.set(List.of(child.toString()));
+					action.actionPerformed(event);
+					assertEquals(secondaryOwner, dialogOwner.get(), "selected-file confirmation must have the document owner");
+					assertTrue(!secondary.getProject().getSubprojectHandler().hasSubprojectReference(child.toString()), "cancel must not insert");
+					dialogOwner.set(null);
+					decision.set(javax.swing.JOptionPane.OK_OPTION);
+					action.actionPerformed(event);
+					assertEquals(secondaryOwner, dialogOwner.get());
+					assertTrue(secondary.getProject().getSubprojectHandler().hasSubprojectReference(child.toString()), "confirm must insert selected child into its secondary master");
+					assertTrue(!primary.getProject().getSubprojectHandler().hasSubprojectReference(child.toString()), "primary master must not be changed");
+				} finally {
+					timer.stop();
+					UiServices.setFileChooserProvider(chooserBefore);
+				}
+			});
+			assertTrue(java.util.Arrays.equals(firstBytes, Files.readAllBytes(firstFile)));
+			assertTrue(java.util.Arrays.equals(secondBytes, Files.readAllBytes(secondFile)));
+			assertTrue(java.util.Arrays.equals(childBytes, Files.readAllBytes(child)));
+		} finally {
+			Files.deleteIfExists(child);
+		}
 	}
 
 	/** GUI-MSP-OPEN-02: command-line startup must register every supplied project, not just argv[0]. */
