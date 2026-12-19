@@ -1,0 +1,70 @@
+name: QA only - Windows history lock discriminator
+
+on:
+  push:
+    branches: [qa/windows-autorecovery-history-audit-1219]
+    paths: ['.github/workflows/qa-windows-history-lock-discriminator.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [live, drained]
+    name: Windows history lock (${{ matrix.lane }})
+    runs-on: windows-latest
+    timeout-minutes: 28
+    env:
+      MP_AUTORECOVERY_AUDIT: ${{ matrix.lane }}
+      QA_PARENT: 5068620b790d99933e203e6212f123e29f9605f4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify only the test and this wrapper differ from the source
+        shell: pwsh
+        run: |
+          $names = @(git diff --name-only $env:QA_PARENT HEAD)
+          if ($LASTEXITCODE -ne 0 -or $names.Count -ne 2) { throw "Invalid source/diff: $names" }
+          $expected = @(
+            '.github/workflows/qa-windows-history-lock-discriminator.yml',
+            'modules/microproject_ui/src/test/java/com/microproject/ui/frame/AutoRecoveryQueueAdmissionTest.java'
+          )
+          if (Compare-Object $expected $names) { throw "Unexpected diff: $names" }
+          git log -1 --format='%H %P'
+          git diff --check $env:QA_PARENT HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Run existing admission history scenarios once with explicit phases
+        shell: pwsh
+        run: |
+          .\gradlew.bat :microproject_ui:test --console=plain "-PtestTimeZone=Asia/Tokyo" --tests 'com.microproject.ui.frame.AutoRecoveryQueueAdmissionTest.crossDocumentAddHistoryRequiresTheSameLiveOwners'
+          exit $LASTEXITCODE
+      - name: Print raw history phase receipts
+        if: always()
+        shell: pwsh
+        run: |
+          $file = 'modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.AutoRecoveryQueueAdmissionTest.xml'
+          if (!(Test-Path -LiteralPath $file)) { throw "No JUnit history XML" }
+          [xml]$test = Get-Content -LiteralPath $file -Raw -Encoding UTF8
+          $test.testsuite.ChildNodes | Where-Object {$_.Name -eq 'testcase' -and $_.name -match 'history-retry-name-'} | ForEach-Object {
+            Write-Host $_.name
+            if ($_.failure) {
+              ($_.failure.'#text' -split "\r?\n") | Where-Object { $_ -match 'HISTORY_AUDIT|collaboration lock|AssertionFailed|Caused by|AutoRecoveryQueueAdmissionTest\.java' } | Out-Host
+            }
+          }
+          ($test.testsuite.'system-out' -split "\r?\n") | Where-Object { $_ -match 'HISTORY_AUDIT|mode=history-retry-name-' } | Out-Host
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-auto-recovery-history-${{ matrix.lane }}
+          if-no-files-found: error
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.AutoRecoveryQueueAdmissionTest.xml

@@ -79,6 +79,7 @@ final class AutoRecoveryQueueAdmissionTest {
 	@TempDir Path root;
 	private static final long STORED_ID = 24116L;
 	private static final String FIXTURE_RECENTS = "fixture-recent-projects";
+	private static final String HISTORY_AUDIT = System.getenv().getOrDefault("MP_AUTORECOVERY_AUDIT", "");
 
 	@Test
 	void realRecoveryJobsForDetachedSameStoredIdSerializeAndProduceTheirOwnMpo() throws Exception {
@@ -323,6 +324,7 @@ final class AutoRecoveryQueueAdmissionTest {
 			var witnesses = output.lines().filter(line -> line.startsWith(witnessPrefix)).toList();
 			assertEquals(1, witnesses.size(), output);
 			// Retain both hard receipts in the ordinary Gradle JUnit XML even after @TempDir cleanup.
+			output.lines().filter(line -> line.startsWith("HISTORY_AUDIT ")).forEach(System.out::println);
 			System.out.println(witnesses.getFirst());
 			System.out.println(receipt);
 		} catch (InterruptedException interrupted) {
@@ -477,7 +479,7 @@ final class AutoRecoveryQueueAdmissionTest {
 					stopScheduledPolling(secondSession);
 				}
 				if (mode.startsWith("history-")) {
-					exerciseHistory(mode, f, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
+					exerciseHistory(mode, f, ui, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
 						secondSession, source, sink, firstBytes, secondBytes);
 					return;
 				}
@@ -878,7 +880,7 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	// Exercise both live File/Open owners through the actual desktop history handler, not just a model edit.
-	private void exerciseHistory(String mode, Fixture f, ProjectFactory factory, DocumentFrame firstFrame,
+	private void exerciseHistory(String mode, Fixture f, NativeOpenEnvironment ui, ProjectFactory factory, DocumentFrame firstFrame,
 			DocumentFrame secondFrame, Project first, Project second, Task before, Task after,
 			CollaborationSession firstSession, CollaborationSession secondSession, Path source, Path sink,
 			byte[] firstBytes, byte[] secondBytes) throws Exception {
@@ -888,6 +890,14 @@ final class AutoRecoveryQueueAdmissionTest {
 		boolean retry = mode.startsWith("history-retry-");
 		boolean dialog = mode.startsWith("history-retry-dialog-");
 		boolean nameEdit = mode.startsWith("history-retry-name-");
+		boolean drained = nameEdit && HISTORY_AUDIT.equals("drained");
+		historyAudit(mode, "opened-both");
+		if (drained) {
+			assertFalse(SwingUtilities.isEventDispatchThread());
+			stopScheduledPolling(firstSession);
+			stopScheduledPolling(secondSession);
+			historyAudit(mode, "both-automatic-pollers-drained-owners-still-live");
+		}
 		var feedback = SwingUiDispatcher.callAndWait(() -> new javax.swing.JLabel("before dialog"));
 		var left = first.getUndoController();
 		var right = second.getUndoController();
@@ -909,7 +919,9 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertTrue(firstSession.getLocalLocks().isEmpty() && secondSession.getLocalLocks().isEmpty());
 				assertEquals(List.of("older edit"), right.getUndoNames(3));
 			}
+			historyAudit(mode, "before-link-creation");
 			var created = addFromTaskInfo(before, after, false);
+			historyAudit(mode, "after-link-creation");
 			assertSame(created, before.getSuccessorList().findRight(after));
 			assertSame(created, after.getPredecessorList().findLeft(before));
 			assertEquals(Set.of(before.getUniqueId()), firstSession.getLocalLocks());
@@ -967,7 +979,11 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertEquals(blocked.getName(), peerTask.getName());
 				assertFalse(peerTask.isExternal());
 				peer.start();
+				if (drained) stopScheduledPolling(peer);
 				assertTrue(peer.tryAcquireTaskLock(peerTask));
+				historyAudit(mode, "peer-lease-acquired task=" + blocked.getUniqueId());
+				if (drained) assertTrue(historyAuditLeaseOwner(file, blocked.getUniqueId()).startsWith("\"history-peer#"),
+					"temporary MPO sidecar must independently identify the deliberate peer");
 				assertFalse((lockFirst ? firstSession : current).getLocalLocks().contains(blocked.getUniqueId()));
 			}
 			SwingUiDispatcher.callAndWait(() -> {
@@ -1009,8 +1025,10 @@ final class AutoRecoveryQueueAdmissionTest {
 				secondFrame.showStatusMessage("before history");
 				if (close || retry) {
 					// A raw controller replay has no UI owner; the CCPM dialog has its own shortcut and label.
+					historyAudit(mode, "before-raw-refused-history");
 					if (redo) right.redo();
 					else right.undo();
+					historyAudit(mode, "after-raw-refused-history");
 					assertFalse(replayInStatusDialog(second, !redo, feedback));
 					assertEquals(expected, feedback.getText());
 					assertEquals("before history", status(secondFrame));
@@ -1033,6 +1051,8 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertEquals(dirtyFlags, List.of(before.isDirty(), after.isDirty(), edge.isDirty()));
 				assertEquals(cleanFirst, first.captureDirtyState());
 				assertEquals(cleanSecond, second.captureDirtyState());
+				historyAudit(mode, "checking-compensation localFirst=" + firstSession.getLocalLocks()
+					+ " localSecond=" + current.getLocalLocks());
 				assertEquals(locksA, firstSession.getLocalLocks());
 				assertEquals(locksB, current.getLocalLocks());
 				if (peer != null) assertEquals(Set.of(blocked.getUniqueId()), peer.getLocalLocks());
@@ -1060,21 +1080,53 @@ final class AutoRecoveryQueueAdmissionTest {
 				return null;
 			});
 		} finally {
-			if (peer != null) peer.stop();
+			if (peer != null) {
+				historyAudit(mode, "before-peer-stop");
+				peer.stop();
+				historyAudit(mode, "after-peer-stop-return");
+				if (drained) {
+					var wait = CollaborationSession.class.getDeclaredMethod("awaitStopFinalizationForTests");
+					wait.setAccessible(true);
+					wait.invoke(peer);
+					assertEquals("", historyAuditLeaseOwner(file, blocked.getUniqueId()),
+						"peer lease must actually be absent from disk after stop");
+					historyAudit(mode, "peer-finalized-sidecar-lease-absent");
+				}
+			}
 		}
 		if (nameEdit) {
+			if (drained) historyAuditBusyNameEditor(mode, ui, f.desktop, firstFrame, secondFrame, first, second,
+				before, after, left, right, source, sink, firstBytes, secondBytes);
+			historyAudit(mode, "before-positive-name-edit");
+			int beforePositiveAlerts = ui.alerts.errors.size();
 			// A new cell edit discards an outstanding Redo, but does not discard a deeper Undo.
 			SwingUiDispatcher.callAndWait(() -> {
 				commitTaskName(f.desktop, secondFrame, "ordinary edit");
+				historyAudit(mode, "name-commit-succeeded");
+				if (drained) {
+					assertEquals("ordinary edit", historyAuditNameCell(secondFrame).displayed());
+					assertEquals("Exact predecessor", historyAuditNameCell(firstFrame).displayed());
+				}
 				assertFalse(right.canRedo());
 				if (!redo) f.desktop.doUndoRedo(true); // a different step must not resolve the refused Undo
 				assertEquals(!redo, right.getUndoNames(3).contains("DependencyCreation"));
+				if (drained) {
+					assertEquals(redo ? "ordinary edit" : "Exact successor", historyAuditNameCell(secondFrame).displayed());
+					assertEquals(redo ? "ordinary edit" : "Exact successor", after.getName());
+					assertEquals("Exact predecessor", before.getName());
+					assertSame(redo ? null : edge, before.getSuccessorList().findRight(after));
+					assertSame(redo ? null : edge, after.getPredecessorList().findLeft(before));
+					assertFalse(left.canUndo());
+				}
+				historyAudit(mode, "name-history-passed");
 				return null;
 			});
 			SwingUiDispatcher.callAndWait(() -> {
 				String locked = Messages.getString("Message.dependencyHistoryLocked");
 				assertEquals(redo ? "before history" : locked, status(secondFrame));
 				assertEquals(redo ? "before dialog" : locked, feedback.getText());
+				if (drained) assertEquals(beforePositiveAlerts, ui.alerts.errors.size(),
+					"the one positive cell edit/history route must not emit a collaboration warning");
 				return null;
 			});
 		} else if (retry) SwingUiDispatcher.callAndWait(() -> {
@@ -1102,7 +1154,107 @@ final class AutoRecoveryQueueAdmissionTest {
 		assertArrayEquals(firstBytes, Files.readAllBytes(source));
 		assertArrayEquals(secondBytes, Files.readAllBytes(sink));
 		if (move) assertArrayEquals(movedBefore, Files.readAllBytes(moved));
+		historyAudit(mode, "both-original-MPOs-byte-identical");
 		System.out.printf("REGISTERED_PROPERTIES mode=%s refused=true olderIntact=true retryApplied=%b filesUnchanged=true%n", mode, retry && !nameEdit);
+	}
+
+	private static void historyAudit(String mode, String phase) {
+		if (!mode.startsWith("history-retry-name-") || HISTORY_AUDIT.isEmpty()) return;
+		System.out.printf("HISTORY_AUDIT mode=%s lane=%s thread=%s nano=%d phase=%s%n",
+			mode, HISTORY_AUDIT, Thread.currentThread().getName(), System.nanoTime(), phase);
+	}
+
+	private static String historyAuditLeaseOwner(Path file, long taskId) throws IOException {
+		var sidecar = CollaborationMetadataStore.buildSidecarFile(file.toFile()).toPath();
+		var tree = tools.jackson.databind.json.JsonMapper.builder().build().readTree(Files.readAllBytes(sidecar));
+		var owner = tree.path("locks").path(Long.toString(taskId)).path("ownerKey");
+		return owner.isMissingNode() || owner.isNull() ? "" : owner.toString();
+	}
+
+	private record HistoryAuditCell(com.microproject.ui.view.spreadsheet.SpreadSheet sheet, int row, int column) {
+		String displayed() {
+			var cell = sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column);
+			return assertInstanceOf(NameCellComponent.class, cell, "task Name cell renderer").getText();
+		}
+	}
+
+	private static HistoryAuditCell historyAuditNameCell(DocumentFrame frame) {
+		var project = frame.getProject();
+		var task = project.getTaskOutlineIterator().next();
+		var sheet = frame.getTopSpreadSheet();
+		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+		assertTrue(row >= 0, "fixture task must have a displayed row");
+		for (int col = 0; col < sheet.getColumnCount(); col++)
+			if (sheet.isNameFieldColumn(col)) return new HistoryAuditCell(sheet, row, col);
+		return fail("fixture Name column is not displayed");
+	}
+
+	private static void historyAuditBusyNameEditor(String mode, NativeOpenEnvironment ui, GraphicManager desktop,
+			DocumentFrame firstFrame, DocumentFrame secondFrame, Project first, Project second, Task before, Task after,
+			DataFactoryUndoController left, DataFactoryUndoController right, Path source, Path sink,
+			byte[] firstBytes, byte[] secondBytes) throws Exception {
+		assertFalse(SwingUtilities.isEventDispatchThread());
+		var entered = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		var contender = new java.util.concurrent.FutureTask<Void>(() -> {
+			new CollaborationMetadataStore(sink.toFile()).withLockedMetadata(metadata -> {
+				entered.countDown();
+				try {
+					assertTrue(release.await(10, TimeUnit.SECONDS), "negative-control metadata reader must be released");
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw new IllegalStateException(interrupted);
+				}
+				return null; // read-only, no task lease or fixture data mutation
+			});
+			return null;
+		});
+		Thread.ofPlatform().daemon().name("audit-occupied-metadata-read").start(contender);
+		int warningIndex = ui.alerts.errors.size();
+		try {
+			assertTrue(entered.await(10, TimeUnit.SECONDS), "negative-control metadata reader holds the same sidecar");
+			historyAudit(mode, "negative-metadata-monitor-held");
+			SwingUiDispatcher.callAndWait(() -> {
+				assertSame(secondFrame, desktop.getCurrentFrame());
+				assertSame(right, secondFrame.getUndoController());
+				var cell = historyAuditNameCell(secondFrame);
+				assertEquals("Exact successor", cell.displayed());
+				assertEquals("Exact predecessor", historyAuditNameCell(firstFrame).displayed());
+				var prevRightUndo = right.getUndoNames(3);
+				var prevRightRedo = right.getRedoNames(3);
+				var prevLeftUndo = left.getUndoNames(3);
+				var prevLeftRedo = left.getRedoNames(3);
+				var prevFirst = first.captureDirtyState();
+				var prevSecond = second.captureDirtyState();
+				var prevIncoming = after.getPredecessorList().findLeft(before);
+				var prevOutgoing = before.getSuccessorList().findRight(after);
+				assertFalse(cell.sheet().editCellAt(cell.row(), cell.column()), "known occupied metadata must reject once");
+				assertFalse(cell.sheet().isEditing());
+				assertEquals("Exact successor", cell.displayed());
+				assertEquals("Exact successor", after.getName());
+				assertEquals("Exact predecessor", before.getName());
+				assertEquals(prevRightUndo, right.getUndoNames(3));
+				assertEquals(prevRightRedo, right.getRedoNames(3));
+				assertEquals(prevLeftUndo, left.getUndoNames(3));
+				assertEquals(prevLeftRedo, left.getRedoNames(3));
+				assertEquals(prevFirst, first.captureDirtyState());
+				assertEquals(prevSecond, second.captureDirtyState());
+				assertSame(prevIncoming, after.getPredecessorList().findLeft(before));
+				assertSame(prevOutgoing, before.getSuccessorList().findRight(after));
+				return null;
+			});
+		} finally {
+			release.countDown();
+			contender.get(10, TimeUnit.SECONDS);
+		}
+		SwingUiDispatcher.callAndWait(() -> {
+			assertEquals(List.of("Cannot edit because the collaboration lock is busy. Please try again."),
+				ui.alerts.errors.subList(warningIndex, ui.alerts.errors.size()));
+			return null;
+		});
+		assertArrayEquals(firstBytes, Files.readAllBytes(source));
+		assertArrayEquals(secondBytes, Files.readAllBytes(sink));
+		historyAudit(mode, "negative-rejected-exact-warning-no-editor-or-file-change-monitor-joined");
 	}
 
 	private static boolean replayInStatusDialog(Project project, boolean undo, javax.swing.JLabel feedback) throws Exception {
