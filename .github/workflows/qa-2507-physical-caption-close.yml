@@ -113,8 +113,13 @@ jobs:
         run: |
           .\gradlew.bat installDist --console=plain
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          $arguments=@(':microproject_ui:guiTest','--max-workers=1','--console=plain','--tests','com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest','--tests','com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest','-PguiTestLocale=ja','-PguiTestUiScale=1.0','-PguiTestSuite=full')
-          .\gradlew.bat @arguments
+          $wrapper='.github/scripts/run-gui-acceptance.ps1'
+          $original=Get-Content -Raw $wrapper
+          $anchor='''--tests'', $TestFilter'
+          if([regex]::Matches($original,[regex]::Escape($anchor)).Count -ne 1){throw 'expected single official targeted-test anchor'}
+          $updated=$original.Replace($anchor,$anchor+", '--tests', 'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest'")
+          Set-Content -LiteralPath $wrapper -Encoding utf8 -Value $updated
+          pwsh -NoProfile -File $wrapper -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest
           $resultCode=$LASTEXITCODE
           foreach($expected in @(
             @('TEST-*DefaultFrameManagerGuiAcceptanceTest.xml','promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'),
