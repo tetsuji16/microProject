@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 1a6229d410bfdda23118a9ead1a7a76b2e94ea9a
+          ref: bb0f0814f98d45e11cfbbe41ecee1b3f77cba0a6
           path: qa-backward-harness
           sparse-checkout: .github/scripts
           persist-credentials: false
