@@ -398,8 +398,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			DocumentFrame first = manager.findFrameForProjectFile(firstFile.toString());
 			DocumentFrame second = manager.findFrameForProjectFile(secondFile.toString());
 			DocumentFrame primary = SwingUtilities.getWindowAncestor(first) == window ? first : second;
-			DocumentFrame secondary = primary == first ? second : first;
-			Window secondaryOwner = SwingUtilities.getWindowAncestor(secondary);
+			DocumentFrame secondaryDocument = primary == first ? second : first;
+			Window secondaryOwner = SwingUtilities.getWindowAncestor(secondaryDocument);
 			assertTrue(secondaryOwner != null && secondaryOwner != window && secondaryOwner.isShowing());
 			var seenOwners = new java.util.ArrayList<Object>();
 			var oldChooser = UiServices.getFileChooserProvider();
@@ -418,7 +418,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 						return List.of();
 					}
 				});
-				for (DocumentFrame document : List.of(primary, secondary)) {
+				for (DocumentFrame document : List.of(primary, secondaryDocument)) {
 					frames.activateFrame(document);
 					assertEquals(document, manager.getCurrentFrame());
 					manager.openLocalProject();
