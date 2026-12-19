@@ -34,6 +34,7 @@ jobs:
           $invalid=pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -JapaneseImeOnly -Locale en 2>&1 | Out-String
           if($LASTEXITCODE -eq 0 -or $invalid -notmatch 'runs both Japanese IME journeys together at Japanese 100%'){throw 'IME harness accepted invalid locale or rejected for wrong reason'}
           Write-Host 'IME-only policy correctly rejected an incompatible locale before setup.'
+          exit 0
       - name: Build fresh desktop install and check Gradle exclusion policy
         shell: pwsh
         run: |
@@ -49,6 +50,7 @@ jobs:
           $logs='modules/microproject_ui/build/reports/guiTest-artifacts'
           New-Item -ItemType Directory -Force -Path $logs | Out-Null
           "nonpublishing run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$env:EXACT_SOURCE" | Set-Content -Encoding utf8 (Join-Path $logs 'japanese-ime-candidate.txt')
+          exit 0
       - name: Run genuine Japanese IME-only harness
         shell: pwsh
         timeout-minutes: 55
