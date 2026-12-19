@@ -1,0 +1,126 @@
+name: QA 2507 physical native Close and caption drag
+on:
+  push:
+    branches: [qa/2507-physical-caption-close]
+    paths: ['.github/workflows/qa-2507-physical-caption-close.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [close, caption]
+    env:
+      NATIVE_ROUTE: ${{ matrix.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d107066fb8dac1d270997f952236414421ff8e6f
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Restore one actual physical Close and add passive input observation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $file='modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/workspace/DefaultFrameManagerGuiAcceptanceTest.java'
+          $src=Get-Content -Raw $file
+          $anchor='postWindowsCloseToOwnedFrame(window);'
+          if([regex]::Matches($src,[regex]::Escape($anchor)).Count -ne 1){throw 'unexpected physical Close fixture source'}
+          $src=$src.Replace($anchor,'WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");')
+          $src=$src.Replace('Windows owned HWND WM_CLOSE','Windows physical Robot Close')
+          Set-Content -Encoding utf8 -LiteralPath $file -Value $src
+          $file='modules/microproject_ui/src/guiTest/java/com/microproject/ui/testsupport/WindowAcceptanceAssertions.java'
+          $src=Get-Content -Raw $file
+          $anchor='public static void logNativeInputState(String moment, Component target) throws Exception {'
+          if([regex]::Matches($src,[regex]::Escape($anchor)).Count -ne 1){throw 'unexpected input log source'}
+          $addition=@'
+          private static String passiveWindowsInputSnapshot() {
+          		if (!System.getProperty("os.name", "").startsWith("Windows")) return "not Windows";
+          		try (var arena = java.lang.foreign.Arena.ofConfined()) {
+          			var u = java.lang.foreign.SymbolLookup.libraryLookup("user32.dll", arena);
+          			var l = java.lang.foreign.Linker.nativeLinker();
+          			var addr = java.lang.foreign.ValueLayout.ADDRESS;
+          			var i32 = java.lang.foreign.ValueLayout.JAVA_INT;
+          			var i64 = java.lang.foreign.ValueLayout.JAVA_LONG;
+          			var cursor = l.downcallHandle(u.findOrThrow("GetCursorPos"), java.lang.foreign.FunctionDescriptor.of(i32,addr));
+          			var at = l.downcallHandle(u.findOrThrow("WindowFromPoint"), java.lang.foreign.FunctionDescriptor.of(addr,i64));
+          			var root = l.downcallHandle(u.findOrThrow("GetAncestor"), java.lang.foreign.FunctionDescriptor.of(addr,addr,i32));
+          			var foreground = l.downcallHandle(u.findOrThrow("GetForegroundWindow"), java.lang.foreign.FunctionDescriptor.of(addr));
+          			var thread = l.downcallHandle(u.findOrThrow("GetWindowThreadProcessId"), java.lang.foreign.FunctionDescriptor.of(i32,addr,addr));
+          			var state = l.downcallHandle(u.findOrThrow("GetGUIThreadInfo"), java.lang.foreign.FunctionDescriptor.of(i32,i32,addr));
+          			var point = arena.allocate(8,8);
+          			int success = (int)cursor.invokeExact(point);
+          			if (success == 0) return "GetCursorPos failed";
+          			int px = point.get(i32,0), py = point.get(i32,4);
+          			long packed = Integer.toUnsignedLong(px) | ((long)py << 32);
+          			java.lang.foreign.MemorySegment hit = (java.lang.foreign.MemorySegment)at.invokeExact(packed);
+          			java.lang.foreign.MemorySegment hitRoot = (java.lang.foreign.MemorySegment)root.invokeExact(hit,2);
+          			java.lang.foreign.MemorySegment front = (java.lang.foreign.MemorySegment)foreground.invokeExact();
+          			var pid = arena.allocate(i32);
+          			int hitTid = (int)thread.invokeExact(hitRoot,pid);
+          			int hitPid = pid.get(i32,0);
+          			int frontTid = (int)thread.invokeExact(front,pid);
+          			int frontPid = pid.get(i32,0);
+          			var description = new StringBuilder("cursor=").append(px).append(',').append(py)
+          				.append(" hit=").append(hit.address()).append(" root=").append(hitRoot.address())
+          				.append(" foreground=").append(front.address()).append(" hitPid=").append(hitPid)
+          				.append(" frontPid=").append(frontPid);
+          			for (int tid : new int[]{hitTid,frontTid}) {
+          				if (tid == 0) continue;
+          				int size = 8 + 6 * (int)addr.byteSize() + 16;
+          				var info = arena.allocate(size,8);
+          				info.set(i32,0,size);
+          				int read = (int)state.invokeExact(tid,info);
+          				description.append(" tid=").append(tid).append(" read=").append(read);
+          				if (read != 0) {
+          					description.append(" flags=").append(info.get(i32,4));
+          					String[] keys = {"active","focus","capture","menuOwner","moveSize","caret"};
+          					for(int index=0;index<keys.length;index++)
+          						description.append(' ').append(keys[index]).append('=')
+          							.append(info.get(addr,8+index*addr.byteSize()).address());
+          				}
+          			}
+          			return description.toString();
+          		} catch (Throwable failure) {
+          			return "passive input trace unavailable: " + failure;
+          		}
+          	}
+          
+          	
+          '@
+          $src=$src.Replace($anchor,$addition+$anchor)
+          $src=$src.Replace('+ nativeInputState(target));','+ nativeInputState(target) + " WIN32 " + passiveWindowsInputSnapshot());')
+          Set-Content -Encoding utf8 -LiteralPath $file -Value $src
+      - name: Execute one genuine physical route
+        shell: pwsh
+        run: |
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          if($env:NATIVE_ROUTE -eq 'close'){
+            $test='com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.promotedPrimaryWindowFocusTracksTheCurrentDocumentAfterOriginalPrimaryCloses'
+            $report='TEST-*DefaultFrameManagerGuiAcceptanceTest.xml'
+          }else{
+            $test='com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest.physicalCaptionDragUsesNativeWindowShell'
+            $report='TEST-*WindowShellNativeDecorationGuiAcceptanceTest.xml'
+          }
+          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter $test
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter $report -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous physical test XML'}
+          [xml]$result=Get-Content -Raw $xml[0]
+          if([int]$result.testsuite.tests -ne 1 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'physical route failed or skipped'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-route-${{ matrix.route }}
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
