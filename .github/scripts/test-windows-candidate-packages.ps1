@@ -5,6 +5,8 @@ param(
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedMsiSha256,
   [Parameter(ParameterSetName = 'Distribution')][switch] $RequireCanonicalAutoRecovery,
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedZipSha256,
+  [Parameter(ParameterSetName = 'Distribution')][string] $BackwardFixturePath,
+  [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedBackwardFixtureSha256,
   [Parameter(Mandatory, Position = 1)][string] $ZipPath,
   [Parameter(Mandatory, Position = 2)][string] $ExpectedUiJar,
   [Parameter(Mandatory, Position = 3)][string] $EvidenceDirectory
@@ -225,8 +227,12 @@ $mode = $PSCmdlet.ParameterSetName
 if ($mode -eq 'Distribution' -and ($env:MP_QA_2719_FULL -ceq '1' -or $env:MP_QA_2719 -ceq '1')) {
   throw 'Experimental 2719 environment flags cannot alter Distribution verification.'
 }
-if ($RequireCanonicalAutoRecovery -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
-  throw 'The installed AutoRecovery gate requires an independently pinned portable ZIP SHA-256.'
+if (($RequireCanonicalAutoRecovery -or $BackwardFixturePath) -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
+  throw 'The requested distribution journey requires an independently pinned portable ZIP SHA-256.'
+}
+if ([bool]$BackwardFixturePath -ne [bool]$ExpectedBackwardFixtureSha256 -or
+    ($BackwardFixturePath -and $ExpectedBackwardFixtureSha256 -cnotmatch '\A[0-9A-F]{64}\z')) {
+  throw 'The optional backward journey requires both a current MPO fixture and its independent SHA-256.'
 }
 if ($mode -eq 'Distribution' -and @(Get-ChildItem -LiteralPath $evidence -Force).Count -ne 0) {
   throw 'Use a fresh, empty distribution evidence directory; never reuse an earlier journey result.'
@@ -253,9 +259,9 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
   }
 
   $zip = Get-Item -LiteralPath $ZipPath
-  $zipLock = if ($RequireCanonicalAutoRecovery) { [IO.File]::Open($zip.FullName, 'Open', 'Read', 'Read') } else { $null }
+  $zipLock = if ($RequireCanonicalAutoRecovery -or $BackwardFixturePath) { [IO.File]::Open($zip.FullName, 'Open', 'Read', 'Read') } else { $null }
   try {
-  if ($RequireCanonicalAutoRecovery -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock)) -cne $ExpectedZipSha256) {
+  if (($RequireCanonicalAutoRecovery -or $BackwardFixturePath) -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock)) -cne $ExpectedZipSha256) {
     throw 'Portable ZIP bytes do not match the independently pinned SHA-256.'
   }
   $installed = Join-Path $workspace 'msi-installed'
@@ -283,6 +289,20 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     $caseOrder += 'canonical2719'
   }
   if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
+  if ($BackwardFixturePath) {
+    # Add coverage; do not replace any of the selected installed journeys.
+    $backwardSource = (Get-Item -LiteralPath $BackwardFixturePath).FullName
+    $backwardFixture = Join-Path $workspace 'backward-input.mpo'
+    $backwardSha = $ExpectedBackwardFixtureSha256
+    if ((Get-FileHash -LiteralPath $backwardSource -Algorithm SHA256).Hash -cne $backwardSha) {
+      throw 'The source backward fixture hash does not match the independent expectation.'
+    }
+    Copy-Item -LiteralPath $backwardSource -Destination $backwardFixture
+    if ((Get-FileHash -LiteralPath $backwardFixture -Algorithm SHA256).Hash -cne $backwardSha) {
+      throw 'The isolated backward fixture does not match the source.'
+    }
+    $caseOrder += 'backward'
+  }
   & (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar
   if (-not (Test-Path -LiteralPath $probeJar -PathType Leaf)) { throw 'Legacy MPO probe was not built.' }
   $uiHash = (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash
@@ -360,6 +380,10 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
           $journeyArguments.FirstSavedSha256 = $record.details.savedSha256
         }
         if ($case -eq 'legacy') { $journeyArguments.LegacySourcePath = $legacyFixture }
+        if ($case -eq 'backward') {
+          $journeyArguments.BackwardSourcePath = $backwardFixture
+          $journeyArguments.BackwardSourceSha256 = $backwardSha
+        }
         # This parameter is granted only after the exact source, pinned MSI and
         # portable ZIP preflight has succeeded. Built-candidate opt-in stays separate.
         if ($case -eq 'canonical2719' -and $identity.mode -eq 'Distribution' -and $RequireCanonicalAutoRecovery) {

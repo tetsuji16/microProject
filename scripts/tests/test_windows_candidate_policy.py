@@ -73,7 +73,7 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("mpoJourneyCases = $caseOrder", self.smoke)
         self.assertLess(self.smoke.index("if (-not $first.windowExitedBeforeCleanup"), self.smoke.index("journey-$case-restart.json"))
 
-    def test_four_saved_mpo_checks_use_an_independent_current_writer_expectation(self):
+    def test_saved_mpo_checks_use_an_independent_current_writer_expectation(self):
         # Fail when the approved current format changes, even if the obsolete
         # value remains the same before and after reopening the saved file.
         expected = (ROOT / ".github/scripts/installed-journey-expectations.ps1").read_text(encoding="utf-8")
@@ -86,11 +86,13 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertCountEqual(re.findall(
             r"Add-Check '([^']+)' \$ExpectedSavedMpoFormatVersion \$meta\.formatVersion", journey), [
             "saved copy MPO format version", "reopened saved copy MPO format version",
-            "saved new project MPO format version", "reopened saved new project MPO format version"])
+            "saved new project MPO format version", "reopened saved new project MPO format version",
+            "backward copy MPO format version", "reopened backward copy MPO format version"])
 
         manifest_checks = re.findall(r"Add-Check '([^']+)' \$ExpectedSavedMpoFormatVersion \$meta\.manifestFormatVersion", journey)
         self.assertCountEqual(manifest_checks, ["saved copy manifest format version", "reopened saved copy manifest format version",
-                                               "saved new project manifest format version", "reopened saved new project manifest format version"])
+                                               "saved new project manifest format version", "reopened saved new project manifest format version",
+                                               "backward copy manifest format version", "reopened backward copy manifest format version"])
 
     def test_restart_uses_the_first_process_receipt_before_open_and_after_reopen(self):
         journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
@@ -111,7 +113,13 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("$receipt.processId -ne $proofs[$p].windowPid", self.smoke[advance:])
         before = journey.index("Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed")
         self.assertLess(before, journey.index("Invoke-NativeFilePicker -Path $SavedPath"))
-        self.assertEqual(journey.count("SHA-256 after reopen' $FirstSavedSha256"), 2)
+        self.assertLess(before, journey.index('Invoke-NativeFilePicker -Path $openPath -Purpose "Open backward plan ($Phase)"'))
+        self.assertCountEqual(re.findall(
+            r"Add-Check '([^']+ SHA-256 after reopen)' \$FirstSavedSha256", journey), [
+            "saved copy SHA-256 after reopen",
+            "saved new project SHA-256 after reopen",
+            "backward copy SHA-256 after reopen",
+        ])
         self.assertNotIn("$savedBefore", journey)
 
     def test_process_window_requires_owned_exact_binary_ancestry_and_evidence(self):
