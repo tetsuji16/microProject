@@ -49,6 +49,8 @@ public class DocumentStatusBar extends JPanel {
 	private final JLabel zoomLabel = new JLabel();
 	private final JLabel selectionLabel = new JLabel();
 	private final JLabel modeLabel = new JLabel();
+	private final JLabel taskGuide = new JLabel(com.microproject.ui.i18n.UsabilityText.text(
+		"status.taskGuide", "Add tasks → Set dependencies → Check CCPM"));
 
 	public DocumentStatusBar() {
 		setLayout(new FlowLayout(FlowLayout.LEFT, 16, 2));
@@ -56,9 +58,17 @@ public class DocumentStatusBar extends JPanel {
 		add(zoomLabel);
 		add(selectionLabel);
 		add(modeLabel);
+		taskGuide.setName("emptyProjectTaskGuide");
+		taskGuide.setFocusable(false);
+		taskGuide.setVisible(false);
+		add(taskGuide);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	void showTaskGuide(boolean visible) {
+		taskGuide.setVisible(visible);
 	}
 
 	public void setMode(String modeKey) {
