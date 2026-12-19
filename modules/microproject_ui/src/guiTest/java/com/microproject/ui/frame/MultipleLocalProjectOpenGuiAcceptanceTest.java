@@ -435,6 +435,16 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		verifyInsertChooserAndConfirmation(frames);
 	}
 
+	private static javax.swing.JOptionPane findInsertOptionPane(java.awt.Component component) {
+		if (component instanceof javax.swing.JOptionPane pane) return pane;
+		if (component instanceof java.awt.Container container) {
+			for (java.awt.Component child : container.getComponents()) {
+				javax.swing.JOptionPane pane = findInsertOptionPane(child);
+				if (pane != null) return pane;
+			}
+		}
+		return null;
+	}
 	private void verifyInsertChooserAndConfirmation(FrameManager frames) throws Exception {
 		Path child = Files.createTempFile("msp-insert-child-", ".mpo");
 		try {
@@ -460,7 +470,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 						if (owned instanceof javax.swing.JDialog dialog && dialog.isShowing()
 								&& com.microproject.i18n.Messages.getString("Text.insertProject").equals(dialog.getTitle())) {
 							dialogOwner.set(dialog.getOwner());
-							if (dialog.getContentPane() instanceof javax.swing.JOptionPane pane) {
+							javax.swing.JOptionPane pane = findInsertOptionPane(dialog.getContentPane());
+						if (pane != null) {
 								pane.setValue(decision.get());
 							} else {
 								dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
