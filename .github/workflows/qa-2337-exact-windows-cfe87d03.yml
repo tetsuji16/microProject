@@ -81,6 +81,27 @@ jobs:
           Copy-Item -LiteralPath $zip.FullName -Destination 'windows-assets/microProject-latest-app-image.zip'
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Instrument native-picker readiness without changing input guards
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scriptPath = '.github/scripts/invoke-installed-journey.ps1'
+          $source = [IO.File]::ReadAllText($scriptPath)
+          $anchor = '    if (-not $ready) {'
+          if ([regex]::Matches($source,[regex]::Escape($anchor)).Count -ne 1) { throw 'Trace anchor is not unique.' }
+          $trace = @'
+              $traceKey = "native picker $Purpose readiness trace"
+              $fg = [LegacyMpoNativeDialog]::GetForegroundWindow()
+              $script:extra[$traceKey] = @($script:extra[$traceKey]) + @([ordered]@{
+                utc = [DateTime]::UtcNow.ToString('o'); ready = [bool]$ready; stableBefore = $stable
+                foreground = $fg.ToInt64(); chooser = $picker.Handle.ToInt64(); owner = $picker.Owner.ToInt64()
+                chooserEnabled = $matching[0].Enabled; chooserVisible = $matching[0].Visible
+                filenameExpected = $edit.Handle.ToInt64(); filenameParentExpected = $edit.Parent.ToInt64()
+                filenameCandidates = @($confirmed | ForEach-Object { @($_.Handle.ToInt64(), $_.Parent.ToInt64()) })
+              })
+          '@
+          [IO.File]::WriteAllText($scriptPath, $source.Replace($anchor, $trace + [Environment]::NewLine + $anchor))
+
       - name: Verify exact staged Windows distribution
         shell: pwsh
         timeout-minutes: 15
