@@ -895,7 +895,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		} else if (gesture.equals("finish")) {
 			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
 			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
-			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "before resize");
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
 			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
 			drag(robot, handle, screenPointForTaskDate(fixture, later));
 		} else {
@@ -912,11 +912,18 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long editedSuccessor = readHistoryState(fixture.successor::getStart);
 		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
-		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "drag");
+		long originalOnly = 0, movedOnly = 0;
+		if (gesture.equals("move")) {
+			assertTrue(editedStart > initialStart && editedEnd > initialEnd, "fixture must move the task to the right");
+			originalOnly = initialStart + (Math.min(initialEnd, editedStart) - initialStart) / 2;
+			long movedOnlyStart = Math.max(initialEnd, editedStart);
+			movedOnly = movedOnlyStart + (editedEnd - movedOnlyStart) / 2;
+			assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "drag");
+		}
 		if (gesture.equals("finish")) {
 			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
 			assertTrue(editedEnd > extensionProbeDate, "finish resize must extend past the sampled date");
-			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "resize");
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "resize");
 		}
 		sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller.canRedo()
@@ -927,9 +934,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
-		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Undo");
+		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, false, "Undo");
 		if (gesture.equals("finish"))
-			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, false, "Undo");
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "Undo");
 		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
 			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
@@ -938,9 +945,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
-		if (gesture.equals("move")) assertHistoryBarPaint(robot, fixture, fill, "Redo");
+		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "Redo");
 		if (gesture.equals("finish"))
-			assertFinishExtensionPaint(robot, fixture, fill, extensionProbeDate, true, "Redo");
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "Redo");
 		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
 			"the pointer must remain fixed through both keyboard operations");
 	}
@@ -983,19 +990,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 				+ " without extra input; rows with connector ink=" + rowsWithInk + " strip=" + probe.strip());
 	}
 
-	private void assertHistoryBarPaint(Robot robot, Fixture fixture, java.awt.Color fill, String step) throws Exception {
-		// Drag auto-scroll can move the viewport independently of Undo. Sample the expected date
-		// center in the live viewport, not a fixed desktop pixel captured before dragging.
-		Rectangle bounds = barBounds(fixture, fixture.predecessor);
-		Point pixel = new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-		assertScreenPointInGanttViewport(fixture, pixel, step);
-		robot.waitForIdle();
-		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
-		assertTrue(matchesHistoryBarFill(fill, observed), step + " must paint the bar at its model date without extra input:"
-			+ " expected=" + fill + " observed=" + observed + " at=" + pixel);
+	private void assertMovePaint(Robot robot, Fixture fixture, java.awt.Color fill, long originalOnly,
+			long movedOnly, boolean moved, String step) throws Exception {
+		// Positive ink alone cannot distinguish a correct repaint from two simultaneously visible bars.
+		// Track exclusive calendar positions (not fixed desktop pixels) if dragging shifts the viewport.
+		assertBarInkAtDate(robot, fixture, fill, originalOnly, !moved, step + " original location");
+		assertBarInkAtDate(robot, fixture, fill, movedOnly, moved, step + " moved location");
 	}
 
-	private void assertFinishExtensionPaint(Robot robot, Fixture fixture, java.awt.Color fill, long date,
+	private void assertBarInkAtDate(Robot robot, Fixture fixture, java.awt.Color fill, long date,
 			boolean expected, String step) throws Exception {
 		// Probe the same calendar date between the original and requested finish. The bar center can stay
 		// filled in both states, so it cannot distinguish a stale painted finish after keyboard history.
@@ -1004,7 +1007,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.waitForIdle();
 		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
 		assertEquals(expected, matchesHistoryBarFill(fill, observed),
-			() -> step + " Gantt finish extension must " + (expected ? "be painted" : "be cleared")
+			() -> step + " Gantt bar ink must " + (expected ? "be painted" : "be cleared")
 				+ " without extra input: fill=" + fill + " observed=" + observed + " at=" + pixel);
 	}
 
