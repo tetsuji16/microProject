@@ -54,13 +54,18 @@ jobs:
               project.setName("CCPM QA unlevelled");
               project.setForward(true);
               project.initialize(false, false);
-              project.setStart(ZonedDateTime.of(2030,6,3,8,0,0,0,TOKYO).toInstant().toEpochMilli());
-              var first = project.createScriptedTask();
+              project.setStartDate(ZonedDateTime.of(2030,6,3,8,0,0,0,TOKYO).toInstant().toEpochMilli());
+              var first = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
               first.setName("QA First");
               first.setPriority(900);
-              var second = project.createScriptedTask();
+              var second = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
               second.setName("QA Second");
               second.setPriority(100);
+              long oneWorkingDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+              first.getCurrentSchedule().setStart(project.getStart());
+              second.getCurrentSchedule().setStart(project.getStart());
+              first.setDuration(oneWorkingDay);
+              second.setDuration(oneWorkingDay);
               var resource = pool.createScriptedResource();
               resource.setName("QA shared full-time resource");
               Assignment.getInstance(first, resource, 1.0, 0);
@@ -104,6 +109,14 @@ jobs:
           .\gradlew.bat :microproject_ui:test --tests com.microproject.ui.dialog.CcpmSeedQualificationTest --console=plain
           $hash = (Get-FileHash -LiteralPath $env:CCPM_QA_SEED -Algorithm SHA256).Hash
           Write-Host "Qualified untouched QA seed SHA256: $hash"
+      - name: Upload exact seed qualification JUnit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ccpm-seed-qualification-junit
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.dialog.CcpmSeedQualificationTest.xml
+          if-no-files-found: warn
+          retention-days: 2
       - name: Upload qualified seed
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
