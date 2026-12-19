@@ -46,6 +46,7 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.dialog.BaselineDialog;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.common.SpreadSheetRowHeader;
@@ -206,9 +207,11 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 
 	private void saveBaseline(Robot robot) throws Exception {
 		String projectTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ProjectRibbonTask.title");
-		click(robot, GuiAcceptanceSupport.findShowingButtonByText(appWindow.window(), projectTab));
+		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(appWindow.window(), projectTab);
+		if (!onEdt(tab::isSelected)) click(robot, tab);
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "the Project ribbon tab did not become selected");
 		AbstractButton save = RibbonGuiSupport.findVisibleOrExpand(robot, appWindow.window().getRibbonPanel(), "RibbonSaveBaseline");
-		click(robot, save);
+		WindowAcceptanceAssertions.clickComponent(robot, save);
 		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() != null, "Project > Save Baseline did not open its dialog");
 		BaselineDialog dialog = visibleBaselineDialog();
 		String ok = Messages.getString("ButtonText.OK");
@@ -217,7 +220,7 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 				if (component instanceof AbstractButton button && button.isShowing() && ok.equals(button.getText())) return button;
 			return null;
 		});
-		click(robot, okButton);
+		WindowAcceptanceAssertions.clickComponent(robot, okButton);
 		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() == null, "the Save Baseline dialog did not close on OK");
 	}
 
