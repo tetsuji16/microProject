@@ -269,21 +269,13 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
   $probeJar = Join-Path $workspace 'legacy-mpo-probe.jar'
   $probeDirectory = Join-Path $workspace 'legacy-mpo-probe'
   New-Item -ItemType Directory -Path $probeDirectory | Out-Null
-  if ($identity.mode -eq 'Distribution') {
-    # Compatibility is deferred for this release, not passed. Do not even
-    # resolve/copy the old fixture on the release-gating path.
-    [ordered]@{ case = 'legacy'; status = 'deferred-not-run'; passed = $null; releaseGate = $false } |
-      ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'journey-legacy-status.json') -Encoding utf8
-    $caseOrder = @('new')
-  } else {
-    $caseOrder = @('legacy', 'new')
-    $fixtureSource = Join-Path $PSScriptRoot '..\..\modules\microproject_exchange\testdata\mpo\fixed-schedule-previous-writer.mpo'
-    $legacyFixture = Join-Path $workspace 'legacy-input.mpo'
-    Copy-Item -LiteralPath $fixtureSource -Destination $legacyFixture
-    if ((Get-FileHash -LiteralPath $fixtureSource -Algorithm SHA256).Hash -cne
-        (Get-FileHash -LiteralPath $legacyFixture -Algorithm SHA256).Hash) {
-      throw 'The isolated legacy fixture does not match the checked-in source.'
-    }
+  $caseOrder = @('legacy', 'new')
+  $fixtureSource = Join-Path $PSScriptRoot '..\..\modules\microproject_exchange\testdata\mpo\fixed-schedule-previous-writer.mpo'
+  $legacyFixture = Join-Path $workspace 'legacy-input.mpo'
+  Copy-Item -LiteralPath $fixtureSource -Destination $legacyFixture
+  if ((Get-FileHash -LiteralPath $fixtureSource -Algorithm SHA256).Hash -cne
+      (Get-FileHash -LiteralPath $legacyFixture -Algorithm SHA256).Hash) {
+    throw 'The isolated legacy fixture does not match the checked-in source.'
   }
   if ($env:MP_QA_2719_FULL -ceq '1') {
     $caseOrder += 'canonical2719'
