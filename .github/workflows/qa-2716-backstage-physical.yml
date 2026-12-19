@@ -51,7 +51,7 @@ jobs:
            @Test void open() throws Exception { exercise(false); }
            private void exercise(boolean home) throws Exception {
             var entries= List.of("alpha","beta","gamma").stream().map(name -> new RecentProjectStore.Entry(
-             Path.of(name + ".mpo").toAbsolutePath(), RecentProjectStore.Status.OPENED, false, true)).toList();
+             Path.of(name + ".mpo").toAbsolutePath(), 1L, false, true)).toList();
             var calls=new ArrayList<RecentProjectStore.Entry>();
             JFrame frame=new JFrame("Backstage recent selection QA");
             AtomicReference<JList<?>> listRef=new AtomicReference<>();
