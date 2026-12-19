@@ -1,0 +1,123 @@
+name: QA 2337 durable opt-in test on published v0.1.0.1368
+on:
+  push:
+    branches: ['qa/run-2337-installed-backward-durable-1219']
+permissions:
+  contents: read
+jobs:
+  backward-journey:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CANDIDATE_SHA: 53cd5860091226a00f93aa6b7927fdbc4f3ca0ed
+      MSI_SHA256: 2CDC2B7B30E6BA31A9967BEBC6992471626FA19FFD4E240A3658B8B084C7838C
+      ZIP_SHA256: D75727B64738BA94E377FC305B09872F8D19915A4B31C94883EA3C94FA87F7F9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 53cd5860091226a00f93aa6b7927fdbc4f3ca0ed
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1a6229d410bfdda23118a9ead1a7a76b2e94ea9a
+          path: qa-backward-harness
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify exact published MSI and ZIP, then generate a current-format fixture
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -cne $env:CANDIDATE_SHA) { throw 'Published source SHA mismatch.' }
+          $dirs = @('published-v1368', '2337-proof', '2337-proof/journey', '2337-fixture')
+          foreach ($dir in $dirs) { New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP $dir) | Out-Null }
+          $stage = Join-Path $env:RUNNER_TEMP 'published-v1368'
+          $proof = Join-Path $env:RUNNER_TEMP '2337-proof'
+          $msi = Join-Path $stage 'microProject-latest.msi'
+          $zip = Join-Path $stage 'microProject-latest-app-image.zip'
+          $origin = 'https://github.com/tetsuji16/microProject/releases/download/v0.1.0.1368'
+          Invoke-WebRequest -Uri "$origin/microProject-latest.msi" -OutFile $msi
+          Invoke-WebRequest -Uri "$origin/microProject-latest-app-image.zip" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -cne $env:MSI_SHA256 -or
+            (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -cne $env:ZIP_SHA256) {
+            throw 'Published payload mismatch; refusing to unpack, compile against, or install.'
+          }
+          $classpath = Join-Path $stage 'reference-zip'
+          Expand-Archive -LiteralPath $zip -DestinationPath $classpath
+          $referenceUi = @(Get-ChildItem -LiteralPath $classpath -Recurse -File -Filter 'microproject_ui.jar')
+          if ($referenceUi.Count -ne 1) { throw 'Expected exactly one reference UI JAR.' }
+          $expectedUiSha = 'C50589B2B9CB5F1ED444CB171997C51667EECB72C2E178D4D863B7AB8613B64E'
+          if ((Get-FileHash -LiteralPath $referenceUi[0].FullName -Algorithm SHA256).Hash -cne $expectedUiSha) {
+            throw 'Reference UI JAR is not identical to release provenance.'
+          }
+          [ordered]@{version='0.1.0.1368'; sourceSha=$head; msiSha256=$env:MSI_SHA256; zipSha256=$env:ZIP_SHA256;
+            uiSha256=$expectedUiSha; scope='published asset bytes; no rebuild, upload, or publication; no legacy MPO'} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $proof 'published-pins.json') -Encoding utf8
+          $fixtureWork = Join-Path $env:RUNNER_TEMP '2337-fixture'
+          $fixture = Join-Path $fixtureWork 'generated-backward.mpo'
+          $qa = (Get-Item -LiteralPath 'qa-backward-harness/.github/scripts/legacy-mpo-probe').FullName
+          $app = Join-Path $referenceUi[0].Directory.FullName '*'
+          & javac --release 25 -encoding UTF-8 -cp $app -d $fixtureWork (Join-Path $qa 'BackwardAnchorFixture.java')
+          & java '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' '-Duser.timezone=Asia/Tokyo' '-Duser.language=en' '-Duser.country=US' "-Djava.util.prefs.userRoot=$fixtureWork" '-cp' "$fixtureWork;$app" 'BackwardAnchorFixture' $fixture
+          if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'Current-format fixture missing.' }
+          [IO.File]::WriteAllText((Join-Path $proof 'fixture-sha256.txt'), (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash)
+      - name: Exercise real backward-project UI on the published installed executable
+        shell: pwsh
+        timeout-minutes: 22
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $env:RUNNER_TEMP 'published-v1368'
+          $proof = Join-Path $env:RUNNER_TEMP '2337-proof'
+          $msi = Join-Path $stage 'microProject-latest.msi'
+          $zip = Join-Path $stage 'microProject-latest-app-image.zip'
+          $referenceUi = @(Get-ChildItem -LiteralPath (Join-Path $stage 'reference-zip') -Recurse -File -Filter 'microproject_ui.jar')
+          if ($referenceUi.Count -ne 1) { throw 'Unexpected reference UI JAR.' }
+          $qa = (Get-Item -LiteralPath 'qa-backward-harness/.github/scripts/legacy-mpo-probe').FullName
+          $qa = (Get-Item -LiteralPath 'qa-backward-harness/.github/scripts').FullName
+          $files = @{
+            '.github/scripts/invoke-installed-journey.ps1' = 'invoke-installed-journey.ps1'
+            '.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java' = 'legacy-mpo-probe/LegacyMpoProbe.java'
+            '.github/scripts/test-windows-candidate-packages.ps1' = 'test-windows-candidate-packages.ps1'
+          }
+          foreach ($dst in $files.Keys) { Copy-Item -LiteralPath (Join-Path $qa $files[$dst]) -Destination $dst -Force }
+          $actual = @(git diff --name-only)
+          if ($actual.Count -ne $files.Count -or @($actual | Where-Object { $_ -cnotin $files.Keys }).Count -ne 0) {
+            throw 'Harness overlay altered an unexpected path in the runner workspace.'
+          }
+          git diff --check
+          $fixture = Join-Path $env:RUNNER_TEMP '2337-fixture/generated-backward.mpo'
+          $fixtureSha = (Get-Content -Raw -LiteralPath (Join-Path $proof 'fixture-sha256.txt')).Trim()
+          $journey = Join-Path $proof 'journey'
+          .\.github\scripts\test-windows-candidate-packages.ps1 -DistributionMsiPath $msi -ExpectedMsiSha256 $env:MSI_SHA256 -ZipPath $zip -ExpectedZipSha256 $env:ZIP_SHA256 -ExpectedUiJar $referenceUi[0].FullName -EvidenceDirectory $journey -BackwardFixturePath $fixture -ExpectedBackwardFixtureSha256 $fixtureSha
+          $summary = Get-Content -LiteralPath (Join-Path $journey 'journey-summary.json') -Raw | ConvertFrom-Json
+          if ($summary.PSObject.Properties.Name -cnotcontains 'backward' -or $summary.PSObject.Properties.Name -cnotcontains 'new' -or $summary.PSObject.Properties.Name.Count -ne 2) {
+            throw 'The optional backward journey must complete without replacing the new-project journey.'
+          }
+          if (-not $summary.backward.firstProcess.exitedBeforeSecondLaunch -or
+              $summary.backward.firstProcess.windowPid -eq $summary.backward.secondProcess.windowPid) {
+            throw 'A fresh installed process was not observed.'
+          }
+          foreach ($phase in @('first','second')) {
+            $receipt = Get-Content -LiteralPath (Join-Path $journey "journey-backward-$phase.json") -Raw | ConvertFrom-Json
+            if ($receipt.runnerTimeZone -cne 'Tokyo Standard Time' -or $receipt.msiProductVersion -cne '0.1.0.1368' -or
+                @($receipt.steps).Count -eq 0 -or @($receipt.steps | Where-Object passed -ne $true).Count -ne 0) {
+              throw "Invalid backward receipt for phase $phase."
+            }
+          }
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -cne $env:MSI_SHA256 -or
+             (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -cne $env:ZIP_SHA256) {
+            throw 'Published staged payload changed after verification.'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: durable-published-v1368-backward-proof
+          path: ${{ runner.temp }}/2337-proof/
+          retention-days: 14
