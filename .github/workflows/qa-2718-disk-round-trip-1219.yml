@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '1ffae2796b9de5cbfd0baa7e924d524543ce3769'
+          ref: 'c1e9bc7be4f1924030cfc762df254774381d6a0b'
           persist-credentials: false
           fetch-depth: 2
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -33,7 +33,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((git rev-parse HEAD).Trim() -cne '1ffae2796b9de5cbfd0baa7e924d524543ce3769') { throw 'Wrong source checkout' }
+          if ((git rev-parse HEAD).Trim() -cne 'c1e9bc7be4f1924030cfc762df254774381d6a0b') { throw 'Wrong source checkout' }
           git diff --check HEAD^ HEAD
           python scripts/test_source_inventory.py --check
           $suite = 'com.microproject.ui.view.spreadsheet.common'

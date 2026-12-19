@@ -107,6 +107,8 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 				var document = window.manager().findFrameForProjectFile(file.toString());
 				Project opened = document.getProject();
 				SpreadSheet sheet = document.getActiveSpreadSheet();
+				GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window.window(), sheet, robot,
+					false, "loaded predecessor task sheet");
 				NormalTask first = task(opened, "Planning");
 				NormalTask second = task(opened, "Implementation");
 				int row = edt(() -> taskRow(sheet, second.getName()));
@@ -149,11 +151,17 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 			long id, boolean addLag) throws Exception {
 		click(robot, edt(() -> {
 			var cell = sheet.getCellRect(row, column, true);
+			sheet.scrollRectToVisible(cell);
+			var visible = cell.intersection(sheet.getVisibleRect());
+			assertTrue(!visible.isEmpty(), "Predecessor cell is outside the visible task table");
 			var origin = sheet.getLocationOnScreen();
-			return new Point(origin.x + cell.x + cell.width / 2, origin.y + cell.y + cell.height / 2);
+			return new Point(origin.x + visible.x + visible.width / 2, origin.y + visible.y + visible.height / 2);
 		}));
+		GuiAcceptanceSupport.await(() -> hasSelectedCellFocus(sheet, row, column),
+			"Physical predecessor click did not establish the expected cell and focus: " + focusDetails(sheet, row, column));
 		key(robot, KeyEvent.VK_F2);
-		GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not start predecessor editing (add lag: " + addLag + ")");
+		GuiAcceptanceSupport.await(sheet::isEditing,
+			"F2 did not start predecessor editing (add lag: " + addLag + "): " + focusDetails(sheet, row, column));
 		modifiedKey(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_A);
 		for (char digit : Long.toString(id).toCharArray()) key(robot, KeyEvent.VK_0 + digit - '0');
 		if (addLag) {
@@ -171,6 +179,22 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 		key(robot, KeyEvent.VK_ENTER);
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "Enter did not close the predecessor editor");
+	}
+
+	private static boolean hasSelectedCellFocus(SpreadSheet sheet, int row, int column) {
+		try {
+			return edt(() -> sheet.getSelectedRow() == row && sheet.getSelectedColumn() == column
+				&& sheet.isFocusOwner());
+		} catch (Exception error) {
+			throw new IllegalStateException("Could not observe the task table selection", error);
+		}
+	}
+
+	private static String focusDetails(SpreadSheet sheet, int row, int column) throws Exception {
+		return edt(() -> "expected=" + row + "," + column + "; actual="
+			+ sheet.getSelectedRow() + "," + sheet.getSelectedColumn()
+			+ "; focus=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+			+ "; visible=" + sheet.getVisibleRect());
 	}
 
 	private static void assertSchedule(NormalTask first, NormalTask second, long start, long lag) throws Exception {
