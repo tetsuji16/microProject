@@ -1,0 +1,58 @@
+name: QA 2716 current master
+on:
+  push:
+    branches: [qa/2716-durable-backstage]
+    paths: ['.github/workflows/qa-2716-durable.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ["true", "false"]
+    env:
+      RECENT_EXPECT_OLD: ${{ matrix.old }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ca816ecccfc80aa41155f5150850985608ec5b78
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - shell: pwsh
+        run: |
+          if($env:RECENT_EXPECT_OLD -eq 'true'){
+            $file='modules/microproject_ui/src/main/java/com/microproject/ui/ribbon/backstage/BackstageOpenPage.java'
+            $source=Get-Content -Raw $file
+            $old='list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);'
+            if([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1){throw 'unexpected production fix shape'}
+            Set-Content -LiteralPath $file -Encoding utf8 -Value ($source.Replace($old,''))
+          }
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          pwsh -NoProfile -File .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.ribbon.BackstageRecentSelectionPhysicalTest
+          $status=$LASTEXITCODE
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*BackstageRecentSelectionPhysicalTest.xml' -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous raw test XML'}
+          [xml]$result=Get-Content -Raw $xml[0]
+          if([int]$result.testsuite.tests -ne 2 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'physical test missing or skipped'}
+          if($env:RECENT_EXPECT_OLD -eq 'true'){
+            $failures=@($result.testsuite.testcase | ForEach-Object { $_.failure } | Where-Object { $_ -ne $null })
+            if($status -eq 0 -or $failures.Count -ne 2 -or @($failures | Where-Object { $_.message -notmatch 'array lengths differ, expected: <1> but was: <2>' }).Count -ne 0){throw 'baseline must fail both at the duplicate-selection assertion'}
+          } elseif($status -ne 0 -or [int]$result.testsuite.failures -ne 0){throw 'fixed physical selection failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backstage-physical-${{ matrix.old }}
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
