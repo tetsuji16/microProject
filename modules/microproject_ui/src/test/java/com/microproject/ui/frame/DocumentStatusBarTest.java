@@ -184,7 +184,7 @@ class DocumentStatusBarTest {
 			DocumentStatusBar bar = new DocumentStatusBar();
 			bar.setMessage("before history");
 			JLabel notice = bar.historyFeedbackLabel();
-			JLabel indicator = (JLabel) bar.getComponent(3);
+			JLabel indicator = (JLabel) bar.getComponent(4);
 			assertEquals(Messages.getString("StatusBar.ExtendTaskSelection"), indicator.getText());
 			assertTrue(!indicator.isVisible());
 			bar.setSize(1600, 60);

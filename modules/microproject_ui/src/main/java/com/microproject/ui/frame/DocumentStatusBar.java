@@ -64,8 +64,8 @@ public class DocumentStatusBar extends JPanel {
 		taskGuide.setVisible(false);
 		// Keep the document notice in its original slot when F8 toggles.
 		taskCellExtensionLabel.setVisible(false);
-		add(taskCellExtensionLabel);
 		add(taskGuide);
+		add(taskCellExtensionLabel);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
