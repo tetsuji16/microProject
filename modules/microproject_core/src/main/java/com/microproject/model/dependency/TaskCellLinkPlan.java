@@ -114,15 +114,26 @@ public final class TaskCellLinkPlan {
 		}
 
 		public TaskCellLinkPlan parse(String input) throws FieldParseException {
+			return parse(input, false);
+		}
+
+		TaskCellLinkPlan parse(String input, boolean paste) throws FieldParseException {
 			if (!current(before,true) || original.size() != before.size()) throw stale();
 			var tokens = new ArrayList<Token>();
 			var format = DependencyFormat.observing(AssociationFormatParameters.getInstance(row,predecessors,
 				Configuration.getFieldFromId("Field.id"),false,true),
 				(edge, suffix) -> tokens.add(new Token(Arc.read(edge), suffix)));
-			AssociationList parsed = AssociationList.parseValidatedAssociations(input,format);
+			// A replacement may remove the very path that would reject this edge in the live graph.
+			// Batch duplicate, endpoint and cycle checks run together before any writes.
+			AssociationList parsed = paste ? (AssociationList) com.microproject.association.AssociationListFormat
+				.getInstance(format).parseObject(input, new java.text.ParsePosition(0))
+				: AssociationList.parseValidatedAssociations(input,format);
+			if (parsed == null) throw stale();
+			var peers = new IdentityHashMap<Task, Boolean>();
+			for (var token : tokens) if (peers.put(peer(token.value()), true) != null) throw stale();
 			if (parsed.size() != tokens.size()) throw new FieldParseException(Messages.getString("Message.cannotLinkTwice"));
 			var plan = new TaskCellLinkPlan(this, tokens);
-			if (!plan.valid(false,true)) throw stale();
+			if (!plan.valid(false,true,paste)) throw stale();
 			return plan;
 		}
 	}
@@ -195,6 +206,10 @@ public final class TaskCellLinkPlan {
 	boolean removed(Arc arc, boolean undo) { return !(undo ? oldValues : newValues).containsKey(arc.edge()); }
 
 	public boolean valid(boolean undo, boolean firstCommit) {
+		return valid(undo,firstCommit,false);
+	}
+
+	boolean valid(boolean undo, boolean firstCommit, boolean paste) {
 		if (!base.current(source(undo),firstCommit)) return false;
 		var required = new HashMap<Long,Task>();
 		var byNumber = new HashMap<Long,Task>();
@@ -203,7 +218,10 @@ public final class TaskCellLinkPlan {
 			if (firstCommit && byNumber.put(identity.displayId(),identity.task()) != null) return false;
 		}
 		int remaining = required.size();
+		// A scripted row can appear twice by identity. It is not two owners of one ID.
+		var seen = paste ? new IdentityHashMap<Task,Boolean>() : null;
 		for (Task t : project().getTaskList()) {
+			if (seen != null && seen.put(t, Boolean.TRUE) != null) continue;
 			if (required.containsKey(t.getUniqueId())) {
 				if (required.put(t.getUniqueId(), null) != t) return false;
 				remaining--;
@@ -214,16 +232,76 @@ public final class TaskCellLinkPlan {
 		for (Arc arc : destination(undo)) {
 			if (!added(arc,undo)) continue;
 			Dependency d = arc.edge();
-			if (undo && (originalIndex(arc) < 0 || originalIndex(arc) > reciprocal(arc).size())) return false;
+			if (undo && (originalIndex(arc) < 0 || !paste && originalIndex(arc) > reciprocal(arc).size())) return false;
 			if (d.getPredecessor() != arc.from() || d.getSuccessor() != arc.to() || d.getLag() != arc.lag()
 					|| d.getDependencyKind() != arc.type() || d.isDisabled() || d.isCrossProject()
 					|| arc.from().getSuccessorList().findRight(arc.to()) != null
 					|| arc.to().getPredecessorList().findLeft(arc.from()) != null) return false;
 			try {
 				DependencyService.getInstance().validateExplicitLinkEndpoints(arc.from(),arc.to());
-				d.testValid(false);
+				if (paste) {
+					if (d.isLinkToParent() || d.isLinkToChild()) return false;
+				} else d.testValid(false);
 			} catch (InvalidAssociationException denied) { return false; }
 		}
+		return true;
+	}
+
+	/** Each prefix must be legal: legacy field setters validate and commit one cell at a time. */
+	static boolean safeLegacyOrder(List<TaskCellLinkPlan> plans) {
+		var graph = new DependencyGraph.Proposal();
+		var edited = new IdentityHashMap<AssociationList,TaskCellLinkPlan>();
+		var values = new IdentityHashMap<Dependency,Arc>();
+		for (var plan : plans) {
+			if (edited.put(plan.editedList(),plan) != null) return false;
+			var actual = graph.edges(plan.row(),plan.base.predecessors);
+			for (var arc : plan.after) {
+				if (graph.closesCycle(arc.from(),arc.to())
+						&& !graph.hasEdge(arc.from(),arc.to())) return false;
+			}
+			for (var edge : actual) {
+				var arc = Arc.read(edge);
+				if (plan.after.stream().noneMatch(a -> a.from() == arc.from() && a.to() == arc.to()))
+					graph.replace(edge,false);
+			}
+			for (var arc : plan.after) {
+				var edge = graph.findEdge(arc.from(),arc.to());
+				if (edge == null) {
+					edge = arc.edge();
+					graph.replace(edge,true);
+				}
+				values.put(edge,arc);
+			}
+		}
+		for (var plan : plans) {
+			if (graph.edges(plan.row(),plan.base.predecessors).size() != plan.after.size()) return false;
+			for (var arc : plan.after) {
+				var edge = graph.findEdge(arc.from(),arc.to());
+				var finalValue = values.get(edge);
+				if (finalValue == null || arc.type() != finalValue.type() || arc.lag() != finalValue.lag()) return false;
+			}
+		}
+		return true;
+	}
+
+	static boolean finalGraphValid(List<TaskCellLinkPlan> plans, boolean undo) {
+		var proposed = new DependencyGraph.Proposal();
+		var sizes = new IdentityHashMap<AssociationList,Integer>();
+		for (var plan : plans) for (var arc : plan.source(undo))
+			if (plan.removed(arc, undo)) {
+				proposed.replace(arc.edge(), false);
+				var peer = plan.reciprocal(arc);
+				sizes.put(peer, sizes.getOrDefault(peer, peer.size()) - 1);
+			}
+		for (var plan : plans) for (var arc : plan.destination(undo))
+			if (plan.added(arc, undo)) {
+				proposed.replace(arc.edge(), true);
+				var peer = plan.reciprocal(arc);
+				sizes.put(peer, sizes.getOrDefault(peer, peer.size()) + 1);
+			}
+		for (var plan : plans) for (var arc : plan.destination(undo))
+			if (plan.added(arc, undo) && (proposed.closesCycle(arc.from(), arc.to())
+					|| undo && plan.originalIndex(arc) >= sizes.get(plan.reciprocal(arc)))) return false;
 		return true;
 	}
 }

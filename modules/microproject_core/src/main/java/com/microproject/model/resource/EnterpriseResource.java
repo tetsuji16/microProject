@@ -394,8 +394,7 @@ public class EnterpriseResource implements Resource {
 
 
 	public double getRemainingOvertimeCost() {
-		// TODO implement this
-		return -1;
+		return activeAssignments().stream().mapToDouble(Assignment::getRemainingOvertimeCost).sum();
 	}
 	public Date getCreated() {
 		return created;

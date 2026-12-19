@@ -341,7 +341,8 @@ jobs:
             if ($zipHash -cne $env:DISTRIBUTION_ZIP_SHA256) { throw 'Staged portable ZIP differs from the release build.' }
             .\.github\scripts\test-windows-candidate-packages.ps1 `
               -DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
-              -ZipPath $zip -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
+              -ZipPath $zip -ExpectedZipSha256 $env:DISTRIBUTION_ZIP_SHA256 `
+              -RequireCanonicalAutoRecovery -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
           } finally {
             $zipLock.Dispose()
           }
