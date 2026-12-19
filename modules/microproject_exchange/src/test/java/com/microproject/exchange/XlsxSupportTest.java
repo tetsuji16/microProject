@@ -310,14 +310,15 @@ public class XlsxSupportTest {
 		}
 
 		assertEquals(2L * 24L * 60L * 60L * 1000L,
-				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("Succ").getPredecessors().get(0).getLag()));
+				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("Succ").getPredecessors().get(0).getLag(), null));
 		assertEquals(-1L * 60L * 60L * 1000L,
-				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("OtherSucc").getPredecessors().get(0).getLag()));
+				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("OtherSucc").getPredecessors().get(0).getLag(), null));
 		org.mpxj.Duration percentLag = byName.get("PercentSucc").getPredecessors().get(0).getLag();
 		assertEquals(org.mpxj.TimeUnit.PERCENT, percentLag.getUnits());
 		assertEquals(50.0, percentLag.getDuration(), 0.0001);
 		org.mpxj.Duration elapsedLag = byName.get("ElapsedSucc").getPredecessors().get(0).getLag();
-		assertEquals(2L * 24L * 60L * 60L * 1000L, com.microproject.exchange.mpx.converter.MpxUtils.toMillis(elapsedLag));
+		assertEquals(2L * 24L * 60L * 60L * 1000L,
+				com.microproject.datatype.Duration.millis(com.microproject.exchange.mpx.converter.MpxUtils.toMillis(elapsedLag, null)));
 	}
 
 	@Test
