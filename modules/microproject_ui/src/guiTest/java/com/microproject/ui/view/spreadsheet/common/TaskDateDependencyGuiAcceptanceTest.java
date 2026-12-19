@@ -196,6 +196,121 @@ class TaskDateDependencyGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void physicalFileOpenThenNewDependencyUsesRealCollaborationSession(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("actual-file-open", undo);
+		var seed = Project.createProject(pool, undo);
+		seed.initialize(false, false);
+		seed.setName("Predecessor lock issue");
+		long start = utc("2026-12-18T08:00:00Z");
+		seed.setStart(start);
+		seed.setStartConstraint(start);
+		var planning = task(seed, "Planning", 3L);
+		var implementation = task(seed, "Implementation", 1L);
+		seed.recalculate();
+		assertEquals(start, planning.getStart());
+		assertEquals(start, implementation.getStart());
+		assertEquals(0, implementation.getPredecessorList().size());
+		Path file = dir.resolve("sample-lock-warning.mpo");
+		try (var output = Files.newOutputStream(file)) {
+			assertTrue(new MpoFileImporter().saveProject(seed, output));
+		}
+		boolean priorClientSide = Environment.isClientSide();
+		try (var window = com.microproject.ui.testsupport.GuiProjectWindow.open(createFixture(DependencyType.FS).project)) {
+			Environment.setClientSide(true);
+			Alert.setPresenter(new SwingAlertPresenter());
+			com.microproject.util.UiServices.setFileChooserProvider(new com.microproject.util.UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+					return save ? null : file.toString();
+				}
+				@Override public java.util.List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+					return save ? java.util.List.of() : java.util.List.of(file.toString());
+				}
+			});
+			var warning = new java.util.concurrent.atomic.AtomicReference<String>();
+			var watcher = ownedWarningWatcher(window.window(), warning);
+			var toolkit = java.awt.Toolkit.getDefaultToolkit();
+			toolkit.addAWTEventListener(watcher, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+			var robot = window.robot();
+			try {
+				clickFileControl(robot, window.window().getRibbonPanel(), component -> component instanceof javax.swing.AbstractButton button
+					&& ("File".equalsIgnoreCase(button.getText()) || "ファイル".equals(button.getText())), "File");
+				clickFileControl(robot, window.window(), component -> "officeBackstageNav-open".equals(component.getName()), "Open");
+				clickFileControl(robot, window.window(), component -> "officeBackstageCommand-RibbonOpenProject".equals(component.getName()),
+					"Browse");
+				GuiAcceptanceSupport.await(() -> {
+					var frame = window.manager().findFrameForProjectFile(file.toString());
+					return frame != null && frame.getProject().getCollaborationSession() != null
+						&& frame.getActiveSpreadSheet() != null && frame.getActiveSpreadSheet().isShowing();
+				}, "File/Open must create its own project and collaboration session");
+				var frame = window.manager().findFrameForProjectFile(file.toString());
+				Project opened = frame.getProject();
+				var first = taskByName(opened, "Planning");
+				var second = taskByName(opened, "Implementation");
+				assertEquals(0, second.getPredecessorList().size());
+				assertEquals(start, second.getStart());
+				var sheet = frame.getActiveSpreadSheet();
+				int row = findTaskRow(sheet, "Implementation");
+				int column = findPredecessorsColumn(sheet);
+				editPredecessor(robot, sheet, row, column, first.getId(), "", false);
+				var noLag = utc("2026-12-23T08:00:00Z");
+				var oneLag = utc("2026-12-24T08:00:00Z");
+				GuiAcceptanceSupport.await(() -> second.getStart() == noLag, "adding FS advances the successor three workdays");
+				assertEquals(1, second.getPredecessorList().size());
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "File/Open successful predecessor edit displayed warning");
+				editPredecessor(robot, sheet, row, column, first.getId(), "FS", true);
+				GuiAcceptanceSupport.await(() -> second.getStart() == oneLag, "one workday of lag advances the successor");
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "File/Open successful predecessor edit displayed warning");
+				pressControl(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> second.getStart() == noLag, "one Undo restores the no-lag date");
+				pressControl(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> second.getStart() == oneLag, "one Redo restores the lagged date");
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "File/Open successful predecessor edit displayed warning");
+				var copy = saveAndReloadMpo(opened);
+				assertEquals(oneLag, taskByName(copy, "Implementation").getStart());
+			} finally {
+				toolkit.removeAWTEventListener(watcher);
+				Alert.setPresenter(null);
+			}
+		} finally {
+			Environment.setClientSide(priorClientSide);
+		}
+	}
+
+	private static void clickFileControl(Robot robot, Component root, java.util.function.Predicate<Component> target,
+			String label) throws Exception {
+		var found = new java.util.concurrent.atomic.AtomicReference<Component>();
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				SwingUtilities.invokeAndWait(() -> found.set(findFileControl(root, target)));
+				return found.get() != null;
+			} catch (Exception exception) { throw new IllegalStateException(exception); }
+		}, "cannot find enabled Backstage control: " + label);
+		var point = new Point();
+		SwingUtilities.invokeAndWait(() -> {
+			var component = found.get();
+			var location = component.getLocationOnScreen();
+			point.setLocation(location.x + component.getWidth() / 2, location.y + component.getHeight() / 2);
+		});
+		robot.mouseMove(point.x, point.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+	}
+
+	private static Component findFileControl(Component component, java.util.function.Predicate<Component> target) {
+		if (component.isShowing() && component.isEnabled() && target.test(component)) return component;
+		if (component instanceof java.awt.Container container)
+			for (var child : container.getComponents()) {
+				var found = findFileControl(child, target);
+				if (found != null) return found;
+			}
+		return null;
+	}
+
 	private static void editPredecessor(Robot robot, SpreadSheet sheet, int row, int column,
 			long id, String relationship, boolean oneDayLag) throws Exception {
 		clickCell(robot, sheet, row, column);
