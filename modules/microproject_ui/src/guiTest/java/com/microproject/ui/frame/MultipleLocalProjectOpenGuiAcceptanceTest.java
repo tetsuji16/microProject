@@ -394,6 +394,43 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> usesSeparateDesktopWindows(),
 				"two selected projects were not presented as separate desktop windows");
 		SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));
+		SwingUtilities.invokeAndWait(() -> {
+			DocumentFrame first = manager.findFrameForProjectFile(firstFile.toString());
+			DocumentFrame second = manager.findFrameForProjectFile(secondFile.toString());
+			DocumentFrame primary = SwingUtilities.getWindowAncestor(first) == window ? first : second;
+			DocumentFrame secondaryDocument = primary == first ? second : first;
+			Window secondaryOwner = SwingUtilities.getWindowAncestor(secondaryDocument);
+			assertTrue(secondaryOwner != null && secondaryOwner != window && secondaryOwner.isShowing());
+			var seenOwners = new java.util.ArrayList<Object>();
+			var oldChooser = UiServices.getFileChooserProvider();
+			var oldQueueUi = com.microproject.job.JobQueueUiServices.getProvider();
+			boolean oldVisible = Environment.isVisible();
+			try {
+				Environment.setVisible(true);
+				com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+				UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+					@Override public String chooseFileName(boolean save, String hint, Object parent) {
+						throw new AssertionError("Open should use the multi-selection chooser");
+					}
+					@Override public List<String> chooseFileNames(boolean save, String hint, Object parent) {
+						assertTrue(!save);
+						seenOwners.add(parent);
+						return List.of();
+					}
+				});
+				for (DocumentFrame document : List.of(primary, secondaryDocument)) {
+					frames.activateFrame(document);
+					assertEquals(document, manager.getCurrentFrame());
+					manager.openLocalProject();
+				}
+				assertEquals(List.of(window, secondaryOwner), seenOwners);
+				assertEquals(2, frames.getAllFrames().size(), "Cancelling Open must preserve both documents");
+			} finally {
+				UiServices.setFileChooserProvider(oldChooser);
+				com.microproject.job.JobQueueUiServices.setProvider(oldQueueUi);
+				Environment.setVisible(oldVisible);
+			}
+		});
 		capture(new com.microproject.ui.testsupport.GuiRobot(), "msp-multiple-local-project-open.png");
 	}
 
