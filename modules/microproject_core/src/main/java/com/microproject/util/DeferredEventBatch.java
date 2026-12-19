@@ -51,6 +51,13 @@ public final class DeferredEventBatch<E> {
 		deferred.subList(checkpoint, deferred.size()).clear();
 	}
 
+	/** Rewrite only the facts produced by one owner since its checkpoint. No listeners run here. */
+	public synchronized void rewriteAfter(int checkpoint, java.util.function.UnaryOperator<E> rewrite) {
+		if (depth == 0) throw new IllegalStateException(noBatchMessage);
+		if (checkpoint < 0 || checkpoint > deferred.size()) throw new IllegalArgumentException(invalidCheckpointMessage);
+		deferred.subList(checkpoint, deferred.size()).replaceAll(rewrite);
+	}
+
 	/** Whether a deferred fact at or after {@code start} matches. */
 	public synchronized boolean anyFrom(int start, Predicate<? super E> match) {
 		for (int index = Math.max(0, start); index < deferred.size(); index++)

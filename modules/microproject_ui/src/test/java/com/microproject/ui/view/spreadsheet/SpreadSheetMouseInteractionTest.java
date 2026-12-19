@@ -932,6 +932,73 @@ class SpreadSheetMouseInteractionTest {
 		});
 	}
 
+	@Test
+	void doubleClickingTheSummaryDisclosureTogglesOnceWithoutEditing() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("mouse-summary", undo), undo);
+			project.initialize(false, false);
+			var parentNode = project.createLocalTaskNode(null);
+			var parent = (NormalTask) parentNode.getImpl();
+			parent.setName("A summary");
+			var child = (NormalTask) project.createLocalTaskNode(parentNode).getImpl();
+			child.setName("A nested child");
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "mouse-test", null);
+			RecordingSpreadSheet sheet = new RecordingSpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			sheet.setSize(1000, 360);
+			sheet.getCache().update();
+			int row = findRow(sheet, parent), col = findNameColumn(sheet);
+			var bounds = sheet.getCellRect(row, col, false);
+			assertTrue(findRow(sheet, child) >= 0);
+			int hit = -1;
+			long time = System.currentTimeMillis();
+			for (int x = bounds.x; x < bounds.x + bounds.width; x++) {
+				if (sheet.isOnIcon(new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time,
+						MouseEvent.BUTTON1_DOWN_MASK, x, bounds.y + bounds.height / 2, 1, false, MouseEvent.BUTTON1))) {
+					hit = x;
+					break;
+				}
+			}
+			assertTrue(hit >= 0, "fixture summary disclosure must be hittable");
+			var beforeUndo = undo.canUndo();
+			project.markSaved();
+			long beforeStart = child.getStart();
+			long beforeFinish = child.getEnd();
+			for (int count : new int[] {1, 2}) {
+				var click = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + (count-1)*100L,
+					MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, count, false, MouseEvent.BUTTON1);
+				sheet.handleTableMousePressed(click);
+				boolean visible = false;
+				for (int iRow = 0; iRow < sheet.getRowCount(); iRow++)
+					if (sheet.getTaskAtRow(iRow) == child) visible = true;
+				assertTrue(click.isConsumed(), "both presses belong to the disclosure, not Task Information");
+				assertFalse(visible, "the second press must not undo the first collapse");
+				assertEquals(0, sheet.informationOpenCount);
+				assertFalse(sheet.isEditing());
+			}
+			var nextClick = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + 1000L,
+				MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, 1, false, MouseEvent.BUTTON1);
+			sheet.handleTableMousePressed(nextClick);
+			assertTrue(findRow(sheet, child) >= 0, "a later single click must still expand the summary");
+			var secondExpandPress = new MouseEvent(sheet, MouseEvent.MOUSE_PRESSED, time + 1100L,
+				MouseEvent.BUTTON1_DOWN_MASK, hit, bounds.y + bounds.height / 2, 2, false, MouseEvent.BUTTON1);
+			sheet.handleTableMousePressed(secondExpandPress);
+			assertTrue(secondExpandPress.isConsumed());
+			assertTrue(findRow(sheet, child) >= 0, "the second press must not undo the first expansion");
+			assertEquals(0, sheet.informationOpenCount);
+			assertFalse(sheet.isEditing());
+			assertEquals(parent, child.getWbsParentTask());
+			assertEquals(beforeStart, child.getStart());
+			assertEquals(beforeFinish, child.getEnd());
+			assertEquals(beforeUndo, undo.canUndo());
+			assertFalse(project.needsSaving(), "disclosure is not a schedule edit");
+		});
+	}
+
 	private Fixture createFixture() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("mouse-test", undoController);
