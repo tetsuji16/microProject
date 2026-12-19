@@ -56,6 +56,9 @@ import com.microproject.undo.DataFactoryUndoController;
 /**
  * Issue #2736: after the task table is switched to the Tracking table, a sort or a collapse that
  * removes rows must not throw inside Swing, and the row header must keep one row per task-table row.
+ * The failure needs a row header that keeps a height per row; saving a baseline gives it one, as the
+ * Tracking Gantt then makes room for baseline bars. Without that step the switch and the sort alone
+ * did not fail on Windows.
  * Every step is the input a person uses: the right-click table menu on the sheet corner, Project >
  * Save Baseline, the View ribbon's Sort gallery and the outline triangle in the Name cell.
  */
@@ -113,12 +116,12 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 			runJourney();
 		} catch (AssertionError | Exception failure) {
 			// The GUI gate prints tagged lines of a failed test; keep the reason in the job log.
-			System.out.println("[ISSUE2736_FAILURE] " + failure);
+			System.out.println("[TASK_SHEET_SORT_FAILURE] " + failure);
 			for (Throwable suppressed : failure.getSuppressed()) {
-				System.out.println("[ISSUE2736_FAILURE] suppressed: " + suppressed);
+				System.out.println("[TASK_SHEET_SORT_FAILURE] suppressed: " + suppressed);
 				StackTraceElement[] frames = suppressed.getStackTrace();
 				for (int i = 0; i < Math.min(8, frames.length); i++)
-					System.out.println("[ISSUE2736_FAILURE]   at " + frames[i]);
+					System.out.println("[TASK_SHEET_SORT_FAILURE]   at " + frames[i]);
 			}
 			throw failure;
 		}
