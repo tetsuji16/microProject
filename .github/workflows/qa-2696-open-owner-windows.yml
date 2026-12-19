@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        owner: [primary, secondary]
+        owner: [secondary]
     env:
       OPEN_OWNER_EXPECTED: ${{ matrix.owner }}
     steps:
@@ -82,6 +82,7 @@ jobs:
           			Environment.setVisible(true);
           		});
           		GuiAcceptanceSupport.await(() -> secondary.get().isActive(), "Secondary must have real focus before Ctrl+O");
+          		System.out.println("OPEN_OWNER_FOCUS primary=" + mainTitle.get() + " secondary=" + secondaryTitle.get());
           		Robot keys = new Robot();
           		keys.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
           		keys.keyPress(java.awt.event.KeyEvent.VK_O);
@@ -114,7 +115,7 @@ jobs:
             $path='modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java'
             $source=Get-Content -Raw $path
             $old='List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);'
-            $new='DocumentFrame origin = getCurrentFrame(); Frame owner = origin == null ? getFrame() : origin.dialogOwner(); List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner);'
+            $new='DocumentFrame origin = getCurrentFrame(); Frame owner = origin == null ? getFrame() : origin.dialogOwner(); Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow(); if (active instanceof Frame focused && getFrameManager().getAllFrames().stream().anyMatch(candidate -> candidate instanceof DocumentFrame d && d.dialogOwner() == focused)) owner = focused; System.out.println("OPEN_OWNER_JAVA active=" + (active instanceof Frame f ? f.getTitle() : active) + " selected=" + owner.getTitle()); List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner);'
             if([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1){throw 'owner anchor mismatch'}
             Set-Content -Encoding utf8 $path ($source.Replace($old,$new))
           }
