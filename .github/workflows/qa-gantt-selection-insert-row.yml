@@ -1,0 +1,56 @@
+name: QA physical blank-insert row Gantt selection
+on:
+  push:
+    branches: [qa/gantt-selection-blank-insert-row]
+    paths: [.github/workflows/qa-gantt-selection-insert-row.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Add visual diagnostic to the test class only
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          p = next(Path('modules').rglob('GanttBarDateDragGuiAcceptanceTest.java'))
+          s = p.read_text(encoding='utf-8')
+          where = 'private Fixture createFixture(int dependencyType) throws Exception {'
+          assert s.count(where) == 1
+          p.write_text(s.replace(where, "@Test\n\tvoid robotProbeBlankTaskInsertionSelection() throws Exception {\n\t\tAssumptions.assumeFalse(GraphicsEnvironment.isHeadless(), \"desktop required\");\n\t\tvar date = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);\n\t\tsetStandardTime(date, 8);\n\t\tFixture f = createFixture(DependencyType.FS, true, false, date.getTimeInMillis());\n\t\tDocumentFrame doc = showRibbonFixture(f, \"Task Table and Gantt physical selection colors\");\n\t\tSwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));\n\t\tRobot robot = new com.microproject.ui.testsupport.GuiRobot();\n\t\trobot.setAutoDelay(50);\n\t\tactivateGantt(robot);\n\t\tSpreadSheet sheet = readHistoryState(() -> ((GanttView) doc.getActiveTopView()).getSpreadSheet());\n\t\tint row = readHistoryState(() -> findTaskRow(sheet, f.predecessor.getName()));\n\t\tint other = readHistoryState(() -> findTaskRow(sheet, f.successor.getName()));\n\t\tint col = readHistoryState(() -> findColumn(sheet, \"Field.name\"));\n\t\tclickCell(robot, sheet, row, col);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(row, col) && !sheet.isEditing()), \"physical cell selection\");\n\t\tint duration = readHistoryState(() -> findColumn(sheet, \"Field.duration\"));\n\t\tlogInsertFocusPixels(robot, sheet, row, col, duration, \"01-existing-selected\");\n\t\tclickCell(robot, sheet, other, col);\n\t\tqaPress(robot, KeyEvent.VK_F2);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), \"last task must edit before the real Enter\");\n\t\trobot.keyPress(KeyEvent.VK_CONTROL); qaPress(robot,KeyEvent.VK_A); robot.keyRelease(KeyEvent.VK_CONTROL);\n\t\tfor (int key : new int[] {68,79,67,85,77,69,78,84,65,84,73,79,78}) qaPress(robot,key);\n\t\tqaPress(robot,KeyEvent.VK_ENTER);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing()\n\t\t\t&& f.successor.getName().equalsIgnoreCase(\"documentation\")), \"actual Enter must store Documentation\");\n\t\tlogInsertFocusPixels(robot, sheet, other + 1, col, duration, \"02-after-Enter-no-click\");\n\t\tint blank = other + 1;\n\t\tassertTrue(readHistoryState(() -> blank < sheet.getRowCount()), \"first insert row must be physically present\");\n\t\tif (!readHistoryState(() -> sheet.isCellSelected(blank, col)))\n\t\t\tclickCell(robot,sheet,blank,col);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank,col)), \"insert Name cell must be physically selected\");\n\t\tlogInsertFocusPixels(robot, sheet, blank, col, duration, \"03-empty-insert-selected\");\n\t\tqaPress(robot, KeyEvent.VK_F2);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), \"empty Name cell must edit\");\n\t\tfor (int key : new int[] {78,69,87,84,65,83,75}) qaPress(robot,key);\n\t\tqaPress(robot,KeyEvent.VK_ENTER);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing() && f.project.getTaskList().stream()\n\t\t\t.anyMatch(task -> task.getName().equalsIgnoreCase(\"newtask\"))), \"editing placeholder must create actual task\");\n\t\tlogInsertFocusPixels(robot, sheet, blank, col, duration, \"04-new-task-after-Enter\");\n\t\tclickCell(robot,sheet,blank,col);\n\t\tlogInsertFocusPixels(robot, sheet, blank, col, duration, \"05-new-task-selected\");\n\t}\n\n\tprivate void qaPress(Robot robot,int key) {\n\t\trobot.keyPress(key);robot.keyRelease(key);robot.waitForIdle();\n\t}\n\n\tprivate void logInsertFocusPixels(Robot robot, SpreadSheet sheet, int row, int col, int next, String stage) throws Exception {\n\t\trobot.waitForIdle();\n\t\tassertTrue(readHistoryState(() -> row >= 0 && row < sheet.getRowCount()), \"screen row must exist \" + row);\n\t\tPoint a = physicalSheetProbe(sheet,row,col), b = physicalSheetProbe(sheet,row,next), c = physicalChartProbe(sheet,row,col);\n\t\tPoint header = readHistoryState(() -> {\n\t\t\tvar container = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class,sheet);\n\t\t\tvar vp = container == null ? null : container.getRowHeader();\n\t\t\tif (vp == null || !vp.isShowing()) return null;\n\t\t\tPoint p=vp.getLocationOnScreen(); return new Point(p.x+3,a.y);\n\t\t});\n\t\tvar cache = readHistoryState(() -> gantt.getModel().getCache().getVisibleNodes().getProjectionIndex());\n\t\tString node = readHistoryState(() -> row < cache.size()\n\t\t\t? String.valueOf(cache.nodeAt(row).getNode().getImpl()) : \"outside projection\");\n\t\tSystem.out.println(\"INSERT-PIXELS \" + stage + \" name=\" + robot.getPixelColor(a.x,a.y)\n\t\t\t+ \" duration=\" + robot.getPixelColor(b.x,b.y) + \" chart=\" + robot.getPixelColor(c.x,c.y)\n\t\t\t+ \" rowHeader=\" + (header == null ? \"unavailable\" : robot.getPixelColor(header.x,header.y))\n\t\t\t+ \" points=\" + a + \"/\" + b + \"/\" + c + \"/\" + header + \" row=\" + row + \" projection=\" + node\n\t\t\t+ \" selection=\" + readHistoryState(() -> java.util.Arrays.toString(sheet.getSelectedRows()) + \"/\"\n\t\t\t\t+ java.util.Arrays.toString(sheet.getSelectedColumns()) + \" leadCol=\" + sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex()));\n\t\tcapture(robot,\"insert-\" + stage + \".png\");\n\t}\n\n\tprivate void clickSelectionProbeComponent(Robot robot, java.awt.Component component) throws Exception {\n\t\tPoint p = readHistoryState(() -> {\n\t\t\tPoint origin = component.getLocationOnScreen();\n\t\t\torigin.translate(component.getWidth()/2, component.getHeight()/2);\n\t\t\treturn origin;\n\t\t});\n\t\trobot.mouseMove(p.x,p.y);\n\t\trobot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);\n\t\trobot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);\n\t\trobot.waitForIdle();\n\t}\n\n\tprivate Point physicalSheetProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\treturn readHistoryState(() -> {\n\t\t\tRectangle r = sheet.getCellRect(row, col, false);\n\t\t\tPoint p = sheet.getLocationOnScreen();\n\t\t\tp.translate(r.x + r.width - 10, r.y + r.height / 2);\n\t\t\treturn p;\n\t\t});\n\t}\n\n\tprivate Point physicalChartProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\tPoint table = physicalSheetProbe(sheet, row, col);\n\t\tjavax.swing.JViewport vp = readHistoryState(() -> (javax.swing.JViewport)\n\t\t\tSwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));\n\t\tRectangle r = viewportScreenBounds(vp);\n\t\tPoint p = new Point(r.x + r.width - 26, table.y);\n\t\tassertTrue(r.contains(p), \"chart sample must be physically inside viewport \" + r + \" \" + p);\n\t\treturn p;\n\t}\n\n\tprivate void logPhysicalSelectionColors(Robot robot, SpreadSheet sheet, int row, int neighbor,\n\t\t\tint col, String stage) throws Exception {\n\t\trobot.waitForIdle();\n\t\tPoint a = physicalSheetProbe(sheet, row, col), b = physicalChartProbe(sheet, row, col);\n\t\tPoint c = physicalSheetProbe(sheet, neighbor, col), d = physicalChartProbe(sheet, neighbor, col);\n\t\tRectangle shape = taskBarScreenBoundsForProbe(sheet, row, col);\n\t\tassertFalse(shape.contains(b), \"chart band sample must not touch semantic task bar\");\n\t\tSystem.out.println(\"SELECTION-PIXELS \" + stage + \" left=\" + robot.getPixelColor(a.x,a.y)\n\t\t\t+ \" right=\" + robot.getPixelColor(b.x,b.y) + \" leftNeighbor=\" + robot.getPixelColor(c.x,c.y)\n\t\t\t+ \" rightNeighbor=\" + robot.getPixelColor(d.x,d.y) + \" coordinates=\" + a + \"/\" + b\n\t\t\t+ \" selected=\" + readHistoryState(() -> java.util.Arrays.toString(sheet.getSelectedRows())\n\t\t\t\t+ \"/\" + java.util.Arrays.toString(sheet.getSelectedColumns()))\n\t\t\t+ \" focus=\" + readHistoryState(() -> String.valueOf(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()).split(\"\\\\[\")[0]));\n\t\tcapture(robot, \"selection-\" + stage + \".png\");\n\t}\n\n\tprivate Rectangle taskBarScreenBoundsForProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\treturn readHistoryState(() -> {\n\t\t\tvar cache = gantt.getModel().getCache();\n\t\t\tvar task = (NormalTask) cache.getVisibleNodes().getProjectionIndex().nodeAt(row).getNode().getImpl();\n\t\t\tPoint location = gantt.getLocationOnScreen();\n\t\t\tint left = (int) Math.floor(gantt.getCoord().toX(task.getStart()));\n\t\t\tint end = (int) Math.ceil(gantt.getCoord().toX(task.getEnd()));\n\t\t\tRectangle cell = sheet.getCellRect(row, col, false);\n\t\t\treturn new Rectangle(location.x + left, sheet.getLocationOnScreen().y + cell.y,\n\t\t\t\tMath.max(1, end - left), cell.height);\n\t\t});\n\t}\n\n\t" + where), encoding='utf-8')
+          PYTHON
+          git diff --check
+          test "$(git diff --name-only | wc -l)" = 1
+      - name: Compile the exact test overlay before GUI execution
+        shell: pwsh
+        run: ./gradlew.bat :microproject_ui:compileGuiTestJava --console=plain
+      - name: Physically drag after opening an existing MPO and check Undo plus Redo without mouse input
+        shell: pwsh
+        run: |
+          ./gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed' }
+          $suite = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          ./.github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter "$suite.robotProbeBlankTaskInsertionSelection" -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Target GUI failed' }
+          $cases = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter TEST-*.xml | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).SelectNodes('//testcase') })
+          if ($cases.Count -ne 1 -or $cases[0].classname -cne $suite -or $cases[0].SelectSingleNode('skipped|failure|error')) { throw 'Expected exactly one passing non-skipped move test' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gantt-selection-blank-insert-row
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
