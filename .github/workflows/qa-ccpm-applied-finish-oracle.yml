@@ -1,0 +1,59 @@
+name: QA CCPM physical Apply calendar oracle
+on:
+  push:
+    branches: ['qa/ccpm-applied-finish-oracle-1219']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        control: [normal, shifted-baseline]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '99122772fe40c04a09f49183e33f9bf22a4a0555'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Physically Preview, Apply, reopen MPO and Clear; require the intended result
+        shell: pwsh
+        env:
+          CONTROL: ${{ matrix.control }}
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Tokyo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:CONTROL -eq 'shifted-baseline') {
+            $file = 'modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainService.java'
+            $s = [IO.File]::ReadAllText((Resolve-Path $file))
+            $from = 'Baseline baseline = new Baseline(currentProjectFinish(project),'
+            if ($s.Split($from, [StringSplitOptions]::None).Length -ne 2) { throw 'ambiguous mutation' }
+            [IO.File]::WriteAllText((Resolve-Path $file), $s.Replace($from, 'Baseline baseline = new Baseline(currentProjectFinish(project) + 3600000L,'))
+          }
+          $class = 'com.microproject.ui.dialog.ResourceLevelingDialogGuiAcceptanceTest'
+          $method = 'physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments'
+          .\gradlew.bat :microproject_ui:guiTest --max-workers=1 --console=plain '-PguiTestLocale=ja' '-PguiTestUiScale=1.0' '-PguiTestSuite=full' --tests "$class.$method"
+          $code = $LASTEXITCODE
+          $xml = [xml](Get-Content -Raw "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml")
+          $case = @($xml.testsuite.testcase)
+          if ($case.Count -ne 1 -or [string]$xml.testsuite.tests -ne '1' -or [string]$xml.testsuite.skipped -ne '0') { throw 'missing exact test' }
+          if ($env:CONTROL -eq 'normal' -and ($code -ne 0 -or $xml.testsuite.failures -ne '0')) { throw 'positive regression failed' }
+          if ($env:CONTROL -eq 'shifted-baseline' -and ($code -eq 0 -or [string]$case[0].failure.message -notlike '*CCPM baseline must record Tuesday finish*')) { throw "control did not fail on intended baseline: $($case[0].failure.message)" }
+          exit 0
+      - name: Preserve targeted raw evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ccpm-physical-oracle-${{ matrix.control }}
+          path: modules/microproject_ui/build/test-results/guiTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3
