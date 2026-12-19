@@ -12,10 +12,6 @@ concurrency:
   group: qa-msi-ccpm-sole-latest
   cancel-in-progress: true
 
-concurrency:
-  group: windows-candidate-38ffc9b5d4f75871d9effd3dc608520fa73dab03
-  cancel-in-progress: true
-
 jobs:
   installed-launch-smoke:
     name: Install and launch Windows candidate
