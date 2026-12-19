@@ -290,8 +290,12 @@ class RecurringTaskInsertionServiceTest {
 
 	private static com.microproject.model.calendar.WorkingCalendar createEveningCalendar() throws Exception {
 		com.microproject.model.calendar.WorkingCalendar night =
-			com.microproject.model.calendar.CalendarService.getInstance().getStandardBasedInstance();
+			com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		// CalendarService rejects duplicate names, including an existing unnamed calendar.
 		night.setName("Night series 2687");
+		var calendars = com.microproject.model.calendar.CalendarService.getInstance();
+		calendars.add(night);
+		assertSame(night, calendars.findBaseCalendar(night.getUniqueId()));
 		var evening = new com.microproject.model.calendar.WorkingHours();
 		evening.setInterval(0, 18L * 3_600_000L, 22L * 3_600_000L);
 		for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
