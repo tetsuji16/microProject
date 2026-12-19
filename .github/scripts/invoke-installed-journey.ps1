@@ -1,6 +1,6 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('legacy', 'new')][string] $Case,
-  [Parameter(Mandatory)][ValidateSet('first', 'second')][string] $Phase,
+  [Parameter(Mandatory)][ValidateSet('legacy', 'new', 'canonical2719')][string] $Case,
+  [Parameter(Mandatory)][ValidateSet('first', 'second', 'third', 'fourth')][string] $Phase,
   [Parameter(Mandatory)][int] $ProcessId,
   [Parameter(Mandatory)][long] $WindowHandle,
   [Parameter(Mandatory)][string] $ProbeDirectory,
@@ -9,7 +9,8 @@ param(
   [string] $LegacySourcePath = '',
   [string] $MsiProductVersion = '',
   [int] $CommandTimeoutSeconds = 60,
-  [string] $FirstSavedSha256 = ''
+  [string] $FirstSavedSha256 = '',
+  [switch] $VerifiedDistributionCanonicalAutoRecovery
 )
 
 Set-StrictMode -Version Latest
@@ -242,10 +243,34 @@ function Invoke-NativeFilePicker {
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
   $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
   $clicked = $false
+  $stable = 0
   do {
-    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)) {
-      throw "The owned '$Purpose' filename control is no longer ready; refusing keyboard input."
+    # Revalidate the exact chooser and the exact control marker during
+    # initialization, before any click or keystroke. Never adopt replacements.
+    $dialogs = @([LegacyMpoNativeDialog]::Dialogs($ProcessId))
+    $script:extra["native picker $Purpose dialogs"] = @($dialogs | ForEach-Object {
+      [ordered]@{ handle = $_.Handle.ToInt64(); owner = $_.Owner.ToInt64()
+        visible = $_.Visible; enabled = $_.Enabled; title = $_.Title }
+    })
+    $matching = @($dialogs | Where-Object {
+      $_.Handle -eq $picker.Handle -and $_.Owner -eq $picker.Owner -and $_.OwnerPid -eq $ProcessId
+    })
+    $others = @($dialogs | Where-Object { $_.Handle -ne $picker.Handle -and $_.Visible })
+    if ($matching.Count -ne 1 -or $others.Count -gt 0) {
+      throw "The '$Purpose' chooser identity changed or another visible native dialog appeared; refusing input."
     }
+    $script:children = @([LegacyMpoNativeDialog]::Children($picker.Handle))
+    $confirmed = @(Select-LegacyFilenameEdit $script:children)
+    $ready = $matching[0].Visible -and $matching[0].Enabled -and $confirmed.Count -eq 1 -and
+      $confirmed[0].Handle -eq $edit.Handle -and $confirmed[0].Parent -eq $edit.Parent -and
+      [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)
+    if (-not $ready) {
+      $stable = 0
+      Start-Sleep -Milliseconds 75
+      continue
+    }
+    $stable++
+    if ($stable -lt 2) { Start-Sleep -Milliseconds 75; continue }
     if ([LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { break }
     if (-not $clicked) {
       $clicked = [LegacyMpoNativeDialog]::TryClickPickerEdit($picker.Handle, $edit.Handle, $ProcessId)
@@ -258,6 +283,7 @@ function Invoke-NativeFilePicker {
       throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
     }
   }
+  if ($stable -lt 2) { throw "The '$Purpose' chooser and filename marker did not stabilize; refusing input." }
   & $requireFilenameFocus
   Set-Clipboard -Value $Path
   & $requireFilenameFocus
@@ -383,13 +409,19 @@ try {
   if ($ready.zoneId -cne 'Asia/Tokyo') { throw "Installed JVM default zone must be Asia/Tokyo; found '$($ready.zoneId)'." }
   Add-Fact 'target JVM' "PID $ProcessId, zone $($ready.zoneId), Windows zone $((Get-TimeZone).Id), $($process.Path)"
 
-  if ($Phase -eq 'second') {
-    # The first process's successful Save As is the baseline, never what we find at restart.
+  if ($Phase -ne 'first') {
+    # The preceding process's successful Save As is the baseline, never what we find at restart.
     $observed = Get-JourneySavedDigest -Path $SavedPath -FirstSavedSha256 $FirstSavedSha256
     Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
   }
 
-  if ($Case -eq 'legacy') {
+  if ($Case -eq 'canonical2719') {
+    if (-not $VerifiedDistributionCanonicalAutoRecovery -and $env:MP_QA_2719_FULL -cne '1') {
+      throw 'Canonical QA route must be opted into.'
+    }
+    . (Join-Path $PSScriptRoot 'canonical-2719-journey.ps1')
+    Invoke-Canonical2719
+  } elseif ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
     if ($Phase -eq 'first') {
@@ -503,6 +535,31 @@ try {
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        $before = $script:extra['savedSha256']
+        $link2 = Send-ProbeCommand @('link', $NewBuild, $NewDeliver) 90
+        Add-Check 'ordinary save: new predecessor before save' $NewBuild $link2.dependencyPredecessor
+        $null = Wait-Snapshot { param($s) (Get-TaskRow $s $NewDeliver).startDate -ceq '2030-06-07' }
+        Test-PendingFailures
+        $hwnd = [IntPtr]::new($WindowHandle)
+        $process.Refresh()
+        if ($process.HasExited -or $process.MainWindowHandle -ne $hwnd -or
+          [LegacyMpoNativeDialog]::WindowPid($hwnd) -ne $ProcessId -or
+          [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $hwnd) { throw 'Refusing Ctrl+S outside the verified foreground application.' }
+        [System.Windows.Forms.SendKeys]::SendWait('^s')
+        $deadline = [DateTime]::UtcNow.AddSeconds(45)
+        $after = $before
+        do {
+          Start-Sleep -Milliseconds 200
+          try {
+            $null = Read-MpoMeta $SavedPath
+            $after = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+          } catch [IO.IOException] { continue }
+        } while ($after -ceq $before -and [DateTime]::UtcNow -lt $deadline)
+        if ($after -ceq $before) { throw 'Ctrl+S did not replace the same saved MPO before deadline.' }
+        Add-Fact 'ordinary save: before SHA-256' $before
+        $script:extra['savedSha256'] = $after
+      }
     } else {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
@@ -513,11 +570,16 @@ try {
       Add-Check 'after reopen task sheet: Design finish' $NewExpected.editedDesignFinish (Get-TaskRow $snapshot $NewDesign).finishDate
       Add-Check 'after reopen task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
       Add-Check 'after reopen task sheet: Build predecessors' $NewExpected.buildPredecessorsDisplayed (Get-TaskRow $snapshot $NewBuild).predecessors
-      Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        Add-Check 'ordinary save independent reopen: Deliver start' '2030-06-07' (Get-TaskRow $snapshot $NewDeliver).startDate
+        Test-GanttDependency (Send-ProbeCommand @('dependencies')) 'ordinary save independent reopen,' $NewDeliver $NewBuild 'FS' '0'
+      } else {
+        Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      }
       $dependencies = Send-ProbeCommand @('dependencies')
       Test-GanttDependency $dependencies 'after reopen,' $NewBuild $NewExpected.ganttDependencyPredecessor $NewExpected.ganttDependencyKind $NewExpected.ganttDependencyLag
       $ccpm = Send-ProbeCommand @('ccpm') 120
-      Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer
+      if ($env:MP_QA_2719 -ceq '1') { Test-Ccpm $ccpm 'after linked-chain reopen,' '3' '20h' } else { Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer }
       $meta = Read-MpoMeta $SavedPath
       Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
       Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
@@ -530,7 +592,18 @@ try {
 } catch {
   $script:steps.Add([ordered]@{ step = 'journey failure'; observed = $_.Exception.Message; passed = $false })
   try { $null = Send-ProbeCommand @('dump', 'failure') 15 } catch { }
-  Save-FailureEvidence $_.Exception.Message
+  $reason = $_.Exception.Message
+  if ($Case -eq 'canonical2719') {
+    # Preserve only this synthetic test's canonical, conflict and sidecar files.
+    try {
+      $dest = Join-Path $evidence "2719-$Phase-failure-files"
+      $null = New-Item -ItemType Directory -Force -Path $dest
+      Get-ChildItem -LiteralPath (Split-Path -Parent $SavedPath) -File -Force |
+        Where-Object { $_.Name.StartsWith('canonical2719-saved-copy',[StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dest }
+    } catch { Write-Warning "Could not retain all fixture files: $_" }
+  }
+  Save-FailureEvidence $reason
   throw
 } finally {
   [ordered]@{
