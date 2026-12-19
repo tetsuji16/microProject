@@ -98,6 +98,42 @@ class TaskSheetOrdinaryFilterGuiAcceptanceTest {
         GuiAcceptanceSupport.await(() -> frame.getGanttView().isTaskSheet(),"Task Sheet route must activate");
         tab(robot,"ViewRibbonTask");
         var taskSheet = frame.getActiveSpreadSheet();
+        assertEquals(-1, row(taskSheet,a), "filter must hide A in Task Sheet before F3");
+        assertEquals(-1, row(taskSheet,c), "filter must hide C in Task Sheet before F3");
+        int visible = row(taskSheet,b);
+        org.junit.jupiter.api.Assertions.assertTrue(visible >= 0, "B is the visible task");
+        var box = taskSheet.getCellRect(visible, 1, false);
+        var origin = taskSheet.getLocationOnScreen();
+        robot.mouseMove(origin.x + box.x + box.width/2, origin.y + box.y + box.height/2);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); robot.waitForIdle();
+        GuiAcceptanceSupport.await(() -> taskSheet.isFocusOwner() && !taskSheet.isEditing(), "physical cell focus without editing");
+        robot.keyPress(KeyEvent.VK_F3); robot.keyRelease(KeyEvent.VK_F3); robot.waitForIdle();
+        // Observations are taken before any further mouse input.
+        Thread.sleep(400);
+        final boolean[] allRows = new boolean[1];
+        final String[] post = new String[1];
+        SwingUtilities.invokeAndWait(() -> {
+            allRows[0] = row(taskSheet,a)>=0 && row(taskSheet,b)>=0 && row(taskSheet,c)>=0;
+            post[0] = String.valueOf(transform.getUserFilterId());
+            System.out.println("F3-OUTCOME rows=" + row(taskSheet,a) + "," + row(taskSheet,b) + "," + row(taskSheet,c)
+                + " effectiveFilter=" + post[0] + " noFilterCaption=" + com.microproject.i18n.Messages.getString("Filter.None")
+                + " ribbon=" + UiComponentWalker.flatten(window.getRibbonPanel()).stream().filter(AbstractButton.class::isInstance)
+                    .map(AbstractButton.class::cast).filter(AbstractButton::isShowing)
+                    .map(but -> but.getText() + ":" + but.getToolTipText()).toList());
+        });
+        org.junit.jupiter.api.Assertions.assertTrue(allRows[0], "F3 must restore all rows without any extra click");
+        assertEquals(com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID, post[0], "F3 must set the active task filter to None");
+        var afterF3 = openMenu(robot);
+        var noFilterLabel = com.microproject.i18n.Messages.getString("Filter.None");
+        var noFilterItem = UiComponentWalker.flatten(afterF3).stream()
+            .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+            .filter(button -> button.isShowing() && noFilterLabel.equals(button.getText())).findFirst().orElseThrow();
+        System.out.println("F3-RIBBON-NONE label=" + noFilterItem.getText() + " selected=" + noFilterItem.isSelected()
+            + " type=" + noFilterItem.getClass().getName());
+        escape(robot);
+        choose(robot, "RibbonChooseFilter", incomplete);
+        GuiAcceptanceSupport.await(() -> row(taskSheet,b)>=0 && row(taskSheet,a)<0 && row(taskSheet,c)<0,
+            "ordinary mouse filter can still restore only B");
         var taskPopup = openMenu(robot);
         var taskChoices = labels(taskPopup);
         String more = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("RibbonMoreFilters.text");

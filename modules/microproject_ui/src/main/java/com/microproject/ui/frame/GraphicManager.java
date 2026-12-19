@@ -4783,7 +4783,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
