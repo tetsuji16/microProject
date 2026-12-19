@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('legacy', 'new', 'canonical2719')][string] $Case,
+  [Parameter(Mandatory)][ValidateSet('legacy', 'new', 'canonical2719', 'ccpm-control', 'ccpm-applied')][string] $Case,
   [Parameter(Mandatory)][ValidateSet('first', 'second', 'third', 'fourth')][string] $Phase,
   [Parameter(Mandatory)][int] $ProcessId,
   [Parameter(Mandatory)][long] $WindowHandle,
@@ -421,6 +421,55 @@ try {
     }
     . (Join-Path $PSScriptRoot 'canonical-2719-journey.ps1')
     Invoke-Canonical2719
+  } elseif ($Case -cin @('ccpm-control','ccpm-applied')) {
+    $seed = $env:MP_QA_CCPM_SEED
+    $seedSha = '320513137B09A9201A967317486F3F3B842B47493AC2A9C33E3A724E0F2A2515'
+    Add-Check 'untouched fixture digest' $seedSha (Get-FileHash -LiteralPath $seed -Algorithm SHA256).Hash
+    $names = @('QA First','QA Second')
+    $null = Send-ProbeCommand @('welcome','open')
+    $inputFile = if ($Phase -ceq 'first') { $seed } else { $SavedPath }
+    Invoke-NativeFilePicker -Path $inputFile -Purpose "Open $Case $Phase"
+    $snapshot = Send-ProbeCommand (@('await-rows') + $names) 90
+    Add-Check 'first task before operation' '2030-06-03' (Get-TaskRow $snapshot $names[0]).startDate
+    $expected = if ($Case -ceq 'ccpm-applied') { '2030-06-04' } else { '2030-06-03' }
+    if ($Phase -ceq 'first') {
+      Add-Check 'second task before operation' '2030-06-03' (Get-TaskRow $snapshot $names[1]).startDate
+      $mode = if ($Case -ceq 'ccpm-applied') { 'apply' } else { 'preview-only' }
+      $preview = Send-ProbeCommand @('ccpm-task-level', $mode) 120
+      if ($preview.status -cnotmatch '1 task\(s\) will change') { throw "No one-task preview: $($preview.status)" }
+      Add-Fact 'preview with one change' $preview.status
+      $snapshot = Wait-Snapshot { param($s) (Get-TaskRow $s $names[1]).startDate -ceq $expected }
+      $null = Send-ProbeCommand @('backstage','saveAs','RibbonSaveProjectAs')
+      if (Test-Path -LiteralPath $SavedPath) { throw 'Unexpected prior output.' }
+      Invoke-NativeFilePicker -Path $SavedPath -Purpose "Save As $Case"
+      $meta = Wait-SavedMpo $SavedPath
+      $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+    }
+    Add-Check 'first task after operation' '2030-06-03' (Get-TaskRow $snapshot $names[0]).startDate
+    Add-Check 'second task after operation' $expected (Get-TaskRow $snapshot $names[1]).startDate
+    $archive = [IO.Compression.ZipFile]::OpenRead($SavedPath)
+    try {
+      $entry = $archive.GetEntry('settings.xml')
+      $baseline = $null
+      if ($null -ne $entry) {
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try { [xml]$settingsXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        $baseline = $settingsXml.SelectSingleNode('/settings/ccpm/baseline')
+      }
+      if ($Case -ceq 'ccpm-applied') {
+        if ($null -eq $baseline) { throw 'No durable CCPM baseline on applied archive.' }
+        $jstFinish = [DateTimeOffset]::Parse('2030-06-04T17:00:00+09:00').ToUnixTimeMilliseconds()
+        Add-Check 'durable baseline finish (JST millis)' $jstFinish ([long]$baseline.GetAttribute('projectFinishMillis'))
+        Add-Check 'durable baseline uses all resources' 'true' $baseline.GetAttribute('allResources')
+        Add-Check 'durable CCPM leveling type' 'false' $baseline.ParentNode.GetAttribute('levelAssignments')
+      } else {
+        Add-Check 'preview-only leaves no durable baseline' $true ($null -eq $baseline)
+      }
+    } finally { $archive.Dispose() }
+    Add-Check 'fixture digest after experiment' $seedSha (Get-FileHash -LiteralPath $seed -Algorithm SHA256).Hash
+    if ($Phase -ceq 'second') {
+      Add-Check 'unchanged archive bytes after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+    }
   } elseif ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
