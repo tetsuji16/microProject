@@ -12,13 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        owner: [primary, secondary]
+        owner: [secondary]
     env:
       OPEN_OWNER_EXPECTED: ${{ matrix.owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6db2575ad9baa2c49902f9b0c600d6a4a53e0044
+          ref: 15f00e6b5d69debf924281dfaa73a5e2546ad2fb
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -137,14 +137,6 @@ jobs:
           $index=$source.IndexOf($anchor,$start)
           $source=$source.Substring(0,$index)+$test+$source.Substring($index+$anchor.Length)
           Set-Content -Encoding utf8 $path $source
-          if($env:OPEN_OWNER_EXPECTED -eq 'secondary'){
-            $path='modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java'
-            $source=Get-Content -Raw $path
-            $old='List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);'
-            $new='DocumentFrame origin = getCurrentFrame(); Frame owner = origin == null ? getFrame() : origin.dialogOwner(); System.out.println("OPEN_OWNER_JAVA selected=" + owner.getTitle()); List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner);'
-            if([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1){throw 'owner anchor mismatch'}
-            Set-Content -Encoding utf8 $path ($source.Replace($old,$new))
-          }
       - shell: pwsh
         run: |
           .\gradlew.bat installDist --console=plain
