@@ -124,6 +124,7 @@ import com.microproject.model.time.MutableInterval;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
+import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 /**
  * Class representing resource assignments
@@ -1374,6 +1375,26 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return changed;
 	}
 
+	/** Copies scheduling inputs while reserving split mutations for the detached projection. */
+	public Assignment copyForLevelingProjection() {
+		Assignment projection = (Assignment) clone();
+		projection.levelingProjection = true;
+		return projection;
+	}
+
+	private transient boolean levelingProjection;
+
+	/** Splits only the projection's contour and never recalculates its live owning task. */
+	public boolean splitLevelingProjection(long from, long to) {
+		if (!levelingProjection)
+			throw new IllegalStateException("Not a detached leveling projection");
+		if (isReadOnly()) return false; // preserve ScheduleService's assignment preflight
+		AssignmentDetail before = cloneDetail();
+		boolean changed = detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+		if (!changed) detail = before;
+		return changed;
+	}
+
 	public AssignmentLevelingSplitState getLevelingSplitState() {
 		return detail.getLevelingSplitState();
 	}
@@ -2208,6 +2229,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			a.importedBaselineValues = importedBaselineValues == null
 				? null : new HashMap<>(importedBaselineValues);
 			a.detail=a.cloneDetail();
+			a.levelingProjection = false;
 			return a;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();

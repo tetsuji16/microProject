@@ -38,6 +38,8 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | 契約 | 回帰の配置 |
 | --- | --- |
 | 先行セル確定中の editor 再開と共同編集ロック | TaskTableDependencyCellEditorTest、TaskDateDependencyGuiAcceptanceTest: 同期更新中の再開を防ぎ、物理入力・Undo/Redo・MPO再読込を確認 |
+| 最近使ったファイルの複数選択削除 | WelcomeDialogGuiAcceptanceTest: 複数行を選択して削除し、表示と履歴再読込を確認 |
+| 最近使ったファイルを開く・ピン留め | WelcomeDialogGuiAcceptanceTest: 単一選択専用。複数選択のときEnterとダブルクリックでも開かず、履歴削除は複数行に適用する |
 | タスク追加→物理名前入力→MPO reload、削除→Undo/Redo | TaskInformationRibbonGuiAcceptanceTest の既存 Insert/Delete 旅程 |
 | Spreadsheet view cleanup→選択モデル listener / editor tracker detach | SpreadSheetCornerLifecycleTest: cleanup後の選択変更でCorner listenerがcallbackされない。SpreadSheetEditorTableTrackingTest: cleanup済みの編集テーブルが共有trackerから解除され、別テーブルの編集開始で選択が変更されない |
 | Gantt UI replacement→GraphInteractor detach | GraphInteractorLifecycleTest: `updateUI()` 反復後も現行 interactor のみが mouse/motion listener として残り、cleanup後は0件 |
