@@ -458,7 +458,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 				var timer = new javax.swing.Timer(20, event -> {
 					for (Window owned : Window.getWindows()) {
 						if (owned instanceof javax.swing.JDialog dialog && dialog.isShowing()
-								&& com.microproject.strings.Messages.getString("Text.insertProject").equals(dialog.getTitle())) {
+								&& com.microproject.i18n.Messages.getString("Text.insertProject").equals(dialog.getTitle())) {
 							dialogOwner.set(dialog.getOwner());
 							if (dialog.getContentPane() instanceof javax.swing.JOptionPane pane) {
 								pane.setValue(decision.get());
