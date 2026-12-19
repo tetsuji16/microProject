@@ -2916,7 +2916,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 	private void logInsertFocusPixels(Robot robot, SpreadSheet sheet, int row, int col, int next, String stage) throws Exception {
 		robot.waitForIdle();
 		assertTrue(readHistoryState(() -> row >= 0 && row < sheet.getRowCount()), "screen row must exist " + row);
-		Point a = physicalSheetProbe(sheet,row,col), b = physicalSheetProbe(sheet,row,next), c = physicalChartProbe(sheet,row,col);
+		Point a = physicalSheetProbe(sheet,row,col), c = physicalChartProbe(sheet,row,col);
+		// Duration text is right-aligned ("3 days" in English). Use its blank leading inset.
+		Point b = readHistoryState(() -> {
+			Rectangle r = sheet.getCellRect(row,next,false);
+			assertTrue(r.width > 16, "Duration needs space for a blank leading probe");
+			Point p = sheet.getLocationOnScreen();
+			p.translate(r.x + 8, r.y + r.height / 2);
+			return p;
+		});
 		Point header = readHistoryState(() -> {
 			var container = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class,sheet);
 			var vp = container == null ? null : container.getRowHeader();
