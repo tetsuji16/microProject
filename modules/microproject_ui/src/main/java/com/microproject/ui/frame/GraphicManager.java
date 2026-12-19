@@ -4600,7 +4600,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, type);
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -4783,7 +4783,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
@@ -5095,11 +5095,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public void openLocalProject(){
 		DocumentFrame origin = getCurrentFrame();
-		// Match Save As: the native picker must be owned by the document's
-		// window, not the legacy JobQueue's primary frame.
-		Frame owner = origin == null ? getFrame() : origin.dialogOwner();
-		List<String> fileNames = com.microproject.util.UiServices.getFileChooserProvider()
-			.chooseFileNames(false, null, owner);
+		Frame owner = origin == null ? null : origin.dialogOwner();
+		// Anchor the modal picker to the originating native document window.
+		// Preserve the startup/no-document fallback used by LocalSession.
+		List<String> fileNames = owner != null && owner.isShowing()
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
 		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
@@ -5644,11 +5645,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getCurrentFrame().getGanttView();
 	}
 
+	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
+		if (frame == null) return null;
+		String viewId = frame.getTopViewId();
+		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
+		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
+				&& frame.getActiveTopView() instanceof GanttView gantt)
+			viewId = gantt.getViewName();
+		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+	}
+
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
 		if (!isDocumentActive())
 			return;
 		TransformComboBox combo = new TransformComboBox(getMenuManager(), actionId, type);
-		combo.setView(com.microproject.node.transform.ViewConfiguration.getView(getTopViewId()));
+		combo.setView(transformConfiguration(getCurrentFrame(), type));
 		if (combo.getItemCount() == 0)
 			return;
 		if (combo.getSelectedIndex() < 0)
