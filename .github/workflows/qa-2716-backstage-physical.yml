@@ -1,0 +1,124 @@
+name: QA 2716 current master
+on:
+  push:
+    branches: [qa/2716-backstage-physical]
+    paths: ['.github/workflows/qa-2716-backstage-physical.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ["true", "false"]
+    env:
+      RECENT_EXPECT_OLD: ${{ matrix.old }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 36e7cf09b70786df4401a0740dea17c63b7fc875
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - shell: pwsh
+        run: |
+          $code=@'
+          package com.microproject.ui.ribbon;
+          import java.awt.*;
+          import java.awt.event.*;
+          import java.nio.file.Path;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.concurrent.atomic.AtomicReference;
+          import javax.swing.*;
+          import com.microproject.application.RecentProjectStore;
+          import com.microproject.ui.ribbon.backstage.BackstageHomePage;
+          import com.microproject.ui.ribbon.backstage.BackstageOpenPage;
+          import com.microproject.ui.testsupport.GuiRobot;
+          import org.junit.jupiter.api.Test;
+          import static org.junit.jupiter.api.Assertions.*;
+          
+          class BackstageRecentSelectionPhysicalTest {
+           @Test void home() throws Exception { exercise(true); }
+           @Test void open() throws Exception { exercise(false); }
+           private void exercise(boolean home) throws Exception {
+            var entries= List.of("alpha","beta","gamma").stream().map(name -> new RecentProjectStore.Entry(
+             Path.of(name + ".mpo").toAbsolutePath(), RecentProjectStore.Status.OPENED, false, true)).toList();
+            var calls=new ArrayList<RecentProjectStore.Entry>();
+            JFrame frame=new JFrame("Backstage recent selection QA");
+            AtomicReference<JList<?>> listRef=new AtomicReference<>();
+            try {
+             SwingUtilities.invokeAndWait(() -> {
+              JPanel page=home ? new BackstageHomePage(new JButton("New"),entries,calls::add,k->k)
+               : new BackstageOpenPage(entries,new JButton("Recent"),new JButton("Browse"),calls::add,k->k);
+              frame.setContentPane(page);
+              frame.setSize(900,630); frame.setLocationRelativeTo(null); frame.setAlwaysOnTop(true); frame.setVisible(true);
+              listRef.set(find(page)); assertNotNull(listRef.get());
+              listRef.get().requestFocusInWindow();
+             });
+             var list=listRef.get();
+             Robot robot=new GuiRobot();
+             robot.setAutoDelay(60);
+             robot.waitForIdle();
+             SwingUtilities.invokeAndWait(() -> { assertTrue(list.isFocusOwner()); assertTrue(list.isSelectionEmpty()); });
+             key(robot,KeyEvent.VK_ENTER);
+             SwingUtilities.invokeAndWait(() -> assertEquals(0,calls.size()));
+             key(robot,KeyEvent.VK_DOWN);
+             SwingUtilities.invokeAndWait(() -> assertEquals(0,list.getSelectedIndex()));
+             robot.keyPress(KeyEvent.VK_SHIFT); key(robot,KeyEvent.VK_DOWN); robot.keyRelease(KeyEvent.VK_SHIFT);
+             robot.waitForIdle();
+             boolean old=Boolean.parseBoolean(System.getenv("RECENT_EXPECT_OLD"));
+             SwingUtilities.invokeAndWait(() -> assertArrayEquals(old ? new int[]{0,1} : new int[]{1},list.getSelectedIndices()));
+             key(robot,KeyEvent.VK_ENTER);
+             SwingUtilities.invokeAndWait(() -> assertEquals(List.of(entries.get(old ? 0 : 1)),calls));
+             int[] coords=new int[6];
+             SwingUtilities.invokeAndWait(() -> {
+              Point p=list.getLocationOnScreen(); Rectangle a=list.getCellBounds(0,0); Rectangle c=list.getCellBounds(2,2);
+              assertTrue(list.getHeight() > c.y + c.height + 5, "visible blank region required");
+              coords[0]=p.x+20; coords[1]=p.y+a.y+10; coords[2]=p.x+20; coords[3]=p.y+c.y+c.height+5; coords[4]=p.x+20; coords[5]=p.y+c.y+10;
+             });
+             click(robot,coords[0],coords[1],InputEvent.BUTTON3_DOWN_MASK);
+             click(robot,coords[2],coords[3],InputEvent.BUTTON1_DOWN_MASK);
+             SwingUtilities.invokeAndWait(() -> assertEquals(1,calls.size()));
+             click(robot,coords[4],coords[5],InputEvent.BUTTON1_DOWN_MASK);
+             SwingUtilities.invokeAndWait(() -> assertEquals(List.of(entries.get(old ? 0 : 1),entries.get(2)),calls));
+            } finally { SwingUtilities.invokeAndWait(frame::dispose); }
+           }
+           private static void key(Robot r,int k){r.keyPress(k);r.keyRelease(k);r.waitForIdle();}
+           private static void click(Robot r,int x,int y,int b){r.mouseMove(x,y);r.mousePress(b);r.mouseRelease(b);r.waitForIdle();}
+           private static JList<?> find(Container p){
+            for(Component c:p.getComponents()){ if(c instanceof JList<?> l)return l; if(c instanceof Container q){var l=find(q); if(l!=null)return l;} }
+            return null;
+           }
+          }
+          '@
+          Set-Content -LiteralPath 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/ribbon/BackstageRecentSelectionPhysicalTest.java' -Encoding utf8 -Value $code
+          if($env:RECENT_EXPECT_OLD -eq 'false'){
+            $file='modules/microproject_ui/src/main/java/com/microproject/ui/ribbon/backstage/BackstageOpenPage.java'
+            $source=Get-Content -Raw $file
+            $old='list.setFixedCellHeight(52);'
+            if([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1){throw 'unexpected draft patch shape'}
+            Set-Content -LiteralPath $file -Encoding utf8 -Value ($source.Replace($old,$old+'list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);'))
+          }
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.ribbon.BackstageRecentSelectionPhysicalTest
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*BackstageRecentSelectionPhysicalTest.xml' -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous raw test XML'}
+          [xml]$result=Get-Content -Raw $xml[0]
+          if([int]$result.testsuite.tests -ne 2 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'physical regression failed or skipped'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backstage-physical-${{ matrix.old }}
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
