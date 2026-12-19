@@ -1,0 +1,45 @@
+name: QA 2718 durable physical history regression
+on:
+  push:
+    branches: ['qa/2718-durable-fs-36e7cf09']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 20c658a3c500da0e4d23da4252939ad7497697ad
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build exact source and run genuine lock contention unit controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne '20c658a3c500da0e4d23da4252939ad7497697ad') { throw 'Wrong source' }
+          .\gradlew.bat :microproject_ui:installDist :microproject_ui:test --tests com.microproject.ui.view.collaboration.CollaborationHelperTest --console=plain
+      - name: Physically edit FS lag after disk MPO reopen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest.physicalDependencyEditDoesNotReopenEditorInsideCollaborationLock
+      - name: Preserve focused test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2718-disk-reopened-fs
+          path: |
+            modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.view.collaboration.CollaborationHelperTest.xml
+            modules/microproject_ui/build/test-results/guiTest/
+          if-no-files-found: warn
+          retention-days: 2
