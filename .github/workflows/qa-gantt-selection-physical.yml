@@ -1,0 +1,56 @@
+name: QA physical Gantt selection colors
+on:
+  push:
+    branches: [qa/gantt-selection-physical-colors]
+    paths: [.github/workflows/qa-gantt-selection-physical.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: cfe87d03fc91d20a5dcfc5457a6d6be3cea806b1
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Add visual diagnostic to the test class only
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          p = next(Path('modules').rglob('GanttBarDateDragGuiAcceptanceTest.java'))
+          s = p.read_text(encoding='utf-8')
+          where = 'private Fixture createFixture(int dependencyType) throws Exception {'
+          assert s.count(where) == 1
+          p.write_text(s.replace(where, "@Test\n\tvoid robotProbeSelectionPixelsAcrossBothGanttPanes() throws Exception {\n\t\tAssumptions.assumeFalse(GraphicsEnvironment.isHeadless(), \"desktop required\");\n\t\tvar date = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);\n\t\tsetStandardTime(date, 8);\n\t\tFixture f = createFixture(DependencyType.FS, true, false, date.getTimeInMillis());\n\t\tDocumentFrame doc = showRibbonFixture(f, \"Task Table and Gantt physical selection colors\");\n\t\tSwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));\n\t\tRobot robot = new com.microproject.ui.testsupport.GuiRobot();\n\t\trobot.setAutoDelay(50);\n\t\tactivateGantt(robot);\n\t\tSpreadSheet sheet = readHistoryState(() -> ((GanttView) doc.getActiveTopView()).getSpreadSheet());\n\t\tint row = readHistoryState(() -> findTaskRow(sheet, f.predecessor.getName()));\n\t\tint other = readHistoryState(() -> findTaskRow(sheet, f.successor.getName()));\n\t\tint col = readHistoryState(() -> findColumn(sheet, \"Field.name\"));\n\t\tclickCell(robot, sheet, row, col);\n\t\tGuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(row, col) && !sheet.isEditing()), \"physical cell selection\");\n\t\tlogPhysicalSelectionColors(robot, sheet, row, other, col, \"01-single-cell\");\n\t\trobot.keyPress(KeyEvent.VK_SHIFT);\n\t\trobot.keyPress(KeyEvent.VK_SPACE);\n\t\trobot.keyRelease(KeyEvent.VK_SPACE);\n\t\trobot.keyRelease(KeyEvent.VK_SHIFT);\n\t\tlogPhysicalSelectionColors(robot, sheet, row, other, col, \"02-shift-space\");\n\t\trobot.keyPress(KeyEvent.VK_ALT);\n\t\trobot.keyRelease(KeyEvent.VK_ALT);\n\t\tlogPhysicalSelectionColors(robot, sheet, row, other, col, \"03-alt-ribbon-focus\");\n\t\trobot.keyPress(KeyEvent.VK_ESCAPE);\n\t\trobot.keyRelease(KeyEvent.VK_ESCAPE);\n\t\tPoint band = physicalChartProbe(sheet, row, col);\n\t\trobot.mouseMove(band.x, band.y);\n\t\trobot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);\n\t\trobot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);\n\t\tlogPhysicalSelectionColors(robot, sheet, row, other, col, \"04-chart-click\");\n\t}\n\n\tprivate Point physicalSheetProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\treturn readHistoryState(() -> {\n\t\t\tRectangle r = sheet.getCellRect(row, col, false);\n\t\t\tPoint p = sheet.getLocationOnScreen();\n\t\t\tp.translate(r.x + r.width - 10, r.y + r.height / 2);\n\t\t\treturn p;\n\t\t});\n\t}\n\n\tprivate Point physicalChartProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\tPoint table = physicalSheetProbe(sheet, row, col);\n\t\tjavax.swing.JViewport vp = readHistoryState(() -> (javax.swing.JViewport)\n\t\t\tSwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));\n\t\tRectangle r = viewportScreenBounds(vp);\n\t\tPoint p = new Point(r.x + r.width - 26, table.y);\n\t\tassertTrue(r.contains(p), \"chart sample must be physically inside viewport \" + r + \" \" + p);\n\t\treturn p;\n\t}\n\n\tprivate void logPhysicalSelectionColors(Robot robot, SpreadSheet sheet, int row, int neighbor,\n\t\t\tint col, String stage) throws Exception {\n\t\trobot.waitForIdle();\n\t\tPoint a = physicalSheetProbe(sheet, row, col), b = physicalChartProbe(sheet, row, col);\n\t\tPoint c = physicalSheetProbe(sheet, neighbor, col), d = physicalChartProbe(sheet, neighbor, col);\n\t\tRectangle shape = taskBarScreenBoundsForProbe(sheet, row, col);\n\t\tassertFalse(shape.contains(b), \"chart band sample must not touch semantic task bar\");\n\t\tSystem.out.println(\"SELECTION-PIXELS \" + stage + \" left=\" + robot.getPixelColor(a.x,a.y)\n\t\t\t+ \" right=\" + robot.getPixelColor(b.x,b.y) + \" leftNeighbor=\" + robot.getPixelColor(c.x,c.y)\n\t\t\t+ \" rightNeighbor=\" + robot.getPixelColor(d.x,d.y) + \" coordinates=\" + a + \"/\" + b\n\t\t\t+ \" selected=\" + readHistoryState(() -> java.util.Arrays.toString(sheet.getSelectedRows())\n\t\t\t\t+ \"/\" + java.util.Arrays.toString(sheet.getSelectedColumns()))\n\t\t\t+ \" focus=\" + readHistoryState(() -> String.valueOf(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()).split(\"\\\\[\")[0]));\n\t\tcapture(robot, \"selection-\" + stage + \".png\");\n\t}\n\n\tprivate Rectangle taskBarScreenBoundsForProbe(SpreadSheet sheet, int row, int col) throws Exception {\n\t\treturn readHistoryState(() -> {\n\t\t\tvar cache = gantt.getModel().getCache();\n\t\t\tvar task = (NormalTask) cache.getVisibleNodes().getProjectionIndex().nodeAt(row).getNode().getImpl();\n\t\t\tPoint location = gantt.getLocationOnScreen();\n\t\t\tint left = (int) Math.floor(gantt.getCoord().toX(task.getStart()));\n\t\t\tint end = (int) Math.ceil(gantt.getCoord().toX(task.getEnd()));\n\t\t\tRectangle cell = sheet.getCellRect(row, col, false);\n\t\t\treturn new Rectangle(location.x + left, sheet.getLocationOnScreen().y + cell.y,\n\t\t\t\tMath.max(1, end - left), cell.height);\n\t\t});\n\t}\n\n\t" + where), encoding='utf-8')
+          PYTHON
+          git diff --check
+          test "$(git diff --name-only | wc -l)" = 1
+      - name: Compile the exact test overlay before GUI execution
+        shell: pwsh
+        run: ./gradlew.bat :microproject_ui:compileGuiTestJava --console=plain
+      - name: Physically drag after opening an existing MPO and check Undo plus Redo without mouse input
+        shell: pwsh
+        run: |
+          ./gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed' }
+          $suite = 'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest'
+          ./.github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter "$suite.robotProbeSelectionPixelsAcrossBothGanttPanes" -Locale ja -Scale '1.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Target GUI failed' }
+          $cases = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter TEST-*.xml | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).SelectNodes('//testcase') })
+          if ($cases.Count -ne 1 -or $cases[0].classname -cne $suite -or $cases[0].SelectSingleNode('skipped|failure|error')) { throw 'Expected exactly one passing non-skipped move test' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gantt-selection-physical-colors
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
