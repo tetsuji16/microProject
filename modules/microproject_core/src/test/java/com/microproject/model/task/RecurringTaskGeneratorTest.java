@@ -181,6 +181,16 @@ class RecurringTaskGeneratorTest {
 	}
 
 	@Test
+	void weeklyIntervalBeyondEndDateStopsAtTheRangeBoundary() {
+		List<RecurringTaskGenerator.Occurrence> occurrences = RecurringTaskGenerator.generateOccurrences(
+			intervalSpec(RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_BY_DATE,
+				end(2030, Calendar.JUNE, 17), 0, Integer.MAX_VALUE, Calendar.MONDAY), defaultCalendar());
+
+		assertEquals(1, occurrences.size());
+		assertEquals(start(2030, Calendar.JUNE, 3), occurrences.getFirst().getStart());
+	}
+
+	@Test
 	void biweeklyEndDateIncludesBoundaryOccurrence() {
 		List<RecurringTaskGenerator.Occurrence> occurrences = RecurringTaskGenerator.generateOccurrences(
 			intervalSpec(RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_BY_DATE,
