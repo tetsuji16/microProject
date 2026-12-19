@@ -18,11 +18,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 38
     env:
-      CANDIDATE_SHA: 38ffc9b5d4f75871d9effd3dc608520fa73dab03
+      CANDIDATE_SHA: 722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 38ffc9b5d4f75871d9effd3dc608520fa73dab03
+          ref: 722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f
           persist-credentials: false
       - name: Test candidate process ownership checks
         shell: pwsh
@@ -91,7 +91,7 @@ jobs:
           path: ${{ runner.temp }}/ccpm-seed
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 53b039154289dcc3899bc698f523c028a645a76d
+          ref: 7ff974264d7fd2064c867bf51d8130519e2ade58
           path: qa-ccpm-harness
           persist-credentials: false
       - name: Overlay only QA drivers after exact package build
@@ -108,7 +108,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         env:
-          CANDIDATE_SHA: 38ffc9b5d4f75871d9effd3dc608520fa73dab03
+          CANDIDATE_SHA: 722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f
           DISTRIBUTION_MSI_SHA256: ${{ steps.package.outputs.msi_sha256 }}
           DISTRIBUTION_ZIP_SHA256: ${{ steps.package.outputs.zip_sha256 }}
         run: |
@@ -141,7 +141,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-candidate-evidence-38ffc9b5d4f75871d9effd3dc608520fa73dab03
+          name: windows-candidate-evidence-722dcd8b9fb8eee13b2630056fe7d07a8d47ea9f
           path: |
             ${{ runner.temp }}/windows-candidate-evidence/
             ${{ runner.temp }}/windows-distribution-evidence/
