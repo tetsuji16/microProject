@@ -1,0 +1,63 @@
+name: QA 2718 real File Open controls
+on:
+  push:
+    branches: ['qa/2718-real-file-open-controls-1219']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [fixed, old-blob]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 68d419407a2d5ddd8a6064108c23066ccacd9179
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Replay initial dependency and FS lag in the actual application File Open route
+        shell: pwsh
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Tokyo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne '68d419407a2d5ddd8a6064108c23066ccacd9179') { throw 'Wrong fixed test source' }
+          if ($env:FIXTURE -eq 'old-blob') {
+            $file = 'modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/CommonSpreadSheet.java'
+          git fetch --no-tags origin '6e5b2b1dd938d710b7d8f7ef7b3cee6acc05568e'
+          if ((git rev-parse "FETCH_HEAD:${file}").Trim() -cne '6399f68175159f58e1758fc2c91964d9fe08d7f1') { throw 'Wrong pre-fix product blob' }
+          git checkout FETCH_HEAD -- $file
+          if ((git rev-parse ":${file}").Trim() -cne '6399f68175159f58e1758fc2c91964d9fe08d7f1') { throw 'Pre-fix source was not applied' }
+          if ((git diff HEAD --name-only).Trim() -cne $file) { throw 'Unexpected source mutation' }
+          }
+          $class = 'com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest'
+          $method = 'physicalFileOpenThenNewDependencyUsesRealCollaborationSession'
+          $PSNativeCommandUseErrorActionPreference = $false
+          .\gradlew.bat :microproject_ui:guiTest --max-workers=1 --console=plain '-PguiTestLocale=ja' '-PguiTestUiScale=1.0' '-PguiTestSuite=full' --tests "$class.$method"
+          $code = $LASTEXITCODE
+          $xml = [xml](Get-Content -Raw "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml")
+          $case = @($xml.testsuite.testcase)
+          if ($case.Count -ne 1 -or [string]$xml.testsuite.skipped -ne '0') { throw 'Missing exact case' }
+          if ($env:FIXTURE -eq 'fixed' -and ($code -ne 0 -or [string]$xml.testsuite.failures -ne '0')) { throw 'positive File Open replay failed' }
+          if ($env:FIXTURE -eq 'old-blob' -and ($code -eq 0 -or [string]$case[0].failure.message -notlike '*File/Open successful predecessor edit displayed warning*collaboration lock is busy*')) { throw "Historical warning not proven: $($case[0].failure.message)" }
+          exit 0
+      - name: Preserve focused test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-2718-real-file-open-${{ matrix.fixture }}
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/
+          if-no-files-found: warn
+          retention-days: 2
