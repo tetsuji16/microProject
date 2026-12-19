@@ -105,9 +105,24 @@ class TaskPercentProgressGuiAcceptanceTest {
 				assertEquals(8L * HOUR, fromTable.remaining());
 				assertEquals(16L * HOUR, fromTable.work());
 
-				clickCommand(window, "RibbonTopBarUndo");
-				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "task-table Undo did not restore progress");
+				// Observe the edited cell on the desktop; do not click a ribbon or transfer focus
+				// between the edit and keyboard history. A correct model alone can hide stale text.
+				Point pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+				java.util.BitSet half = cellTextInk(robot, sheet, row, percent);
+				assertTrue(!half.isEmpty(), "the rendered percent must contain text");
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "task-table Ctrl+Z did not restore progress");
 				assertEquals(original, onEdt(() -> state(task)));
+				java.util.BitSet zero = cellTextInk(robot, sheet, row, percent);
+				assertTrue(!zero.isEmpty() && !zero.equals(half), "Ctrl+Z must replace the painted percentage without a click");
+				historyKey(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> task.getActualWork(null) == 8L * HOUR, "task-table Ctrl+Y did not restore 50%");
+				assertEquals(fromTable, onEdt(() -> state(task)));
+				assertEquals(half, cellTextInk(robot, sheet, row, percent), "Ctrl+Y must restore the 50% glyphs");
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "one more Ctrl+Z must return to zero");
+				assertEquals(zero, cellTextInk(robot, sheet, row, percent), "repeat Undo must restore the zero glyphs");
+				assertEquals(pointer, java.awt.MouseInfo.getPointerInfo().getLocation(), "mouse must stay still during keyboard history");
 				clickCell(robot, sheet, row, 1);
 				clickCommand(window, "RibbonPercentComplete50");
 				GuiAcceptanceSupport.await(() -> task.getActualWork(null) == 8L * HOUR, "physical fixed Ribbon command did not commit");
@@ -198,6 +213,33 @@ class TaskPercentProgressGuiAcceptanceTest {
 		});
 		window.activate();
 		GuiAcceptanceSupport.awaitLaidOut(window.window(), "main project window did not finish layout");
+	}
+
+	private static void historyKey(Robot robot, int keyCode) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		try { key(robot, keyCode); }
+		finally { robot.keyRelease(KeyEvent.VK_CONTROL); }
+		robot.waitForIdle();
+	}
+
+	private static java.util.BitSet cellTextInk(Robot robot, SpreadSheet sheet, int row, int column) throws Exception {
+		robot.waitForIdle();
+		Rectangle screen = onEdt(() -> {
+			Rectangle cell = sheet.getCellRect(row, column, false);
+			cell.grow(-3, -2); // exclude both borders and the keyboard focus outline
+			assertTrue(sheet.getVisibleRect().contains(cell), "progress text must be fully visible");
+			Point origin = sheet.getLocationOnScreen();
+			cell.translate(origin.x, origin.y);
+			return cell;
+		});
+		var image = robot.createScreenCapture(screen);
+		java.util.BitSet ink = new java.util.BitSet(screen.width * screen.height);
+		for (int y = 0; y < screen.height; y++) for (int x = 0; x < screen.width; x++) {
+			int rgb = image.getRGB(x, y);
+			if (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 384)
+				ink.set(y * screen.width + x);
+		}
+		return ink;
 	}
 
 	private static void clickCommand(GuiProjectWindow window, String command) throws Exception {
