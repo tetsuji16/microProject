@@ -6,298 +6,163 @@
 package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Robot;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.awt.Window;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
-import javax.swing.AbstractAction;
-import javax.swing.Action;
 import javax.swing.AbstractButton;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.microproject.application.RecentProjectStore;
-import com.microproject.ui.dialog.PreferencesDialogBox;
-import com.microproject.ui.menu.ExtToolBarFactory;
-import com.microproject.ui.menu.MenuActionMapSupport;
-import com.microproject.ui.menu.MenuManager;
-import com.microproject.ui.menu.ProjectMenuActionMap;
-import com.microproject.ui.ribbon.ModernRibbonPanel;
-import com.microproject.ui.ribbon.RibbonDisplayMode;
-import com.microproject.ui.ribbon.RibbonDisplayPreferences;
-import com.microproject.ui.ribbon.RibbonKeyTipSession;
+import com.microproject.model.task.Project;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
-import com.microproject.ui.testsupport.GuiPhysicalRouteAdapter;
+import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiEnvironment;
-import com.microproject.ui.shell.MicroProjectShell;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 
-/**
- * Physical GUI acceptance test for KeyTip (Alt-key) sequences in Task and Format tabs.
- */
+/** Compare physical KeyTip and pointer routes against the live project and Gantt. */
 class RibbonKeyTipGuiAcceptanceTest {
+    private MainRibbonFrame frame;
+    private GraphicManager manager;
+    private Project project;
+    private DataFactoryUndoController undo;
+    private Robot robot;
+    private ModernRibbonPanel ribbon;
+    private RibbonDisplayMode previousMode;
+    private GuiProjectWindow projectWindow;
 
-    private JFrame frame;
-    private boolean previousRibbonUi;
-    private boolean previousNewLook;
-    private RibbonDisplayMode previousShellDisplayMode;
-    private java.nio.file.Path recentProjectFixture;
-
-    @BeforeEach
-    void configureRibbonEnvironment() {
-        previousRibbonUi = Environment.isRibbonUI();
-        previousNewLook = Environment.isNewLook();
-        RibbonGuiEnvironment.initialize();
+    private void openProject() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop session required");
+        undo = new DataFactoryUndoController();
+        project = Project.createProject(ResourcePool.createRourcePool("keytip-acceptance", undo), undo);
+        project.initialize(false, false);
+        project.createScriptedTask().setName("KeyTip task");
+        project.recalculate();
+        undo.clear();
+        projectWindow = GuiProjectWindow.open(project);
+        frame = projectWindow.window();
+        manager = projectWindow.manager();
+        robot = projectWindow.robot();
+        ribbon = (ModernRibbonPanel) frame.getRibbonPanel().getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+        projectWindow.activate();
     }
 
     @AfterEach
-    void closeWindow() throws Exception {
-        try {
-            if (frame != null) {
-                SwingUtilities.invokeAndWait(() -> {
-                    frame.dispose();
-                    frame = null;
-                });
-            }
-        } finally {
-            try {
-                if (recentProjectFixture != null) {
-                    java.nio.file.Path fixture = recentProjectFixture;
-                    try {
-                        new RecentProjectStore().remove(fixture);
-                    } finally {
-                        try {
-                            java.nio.file.Files.deleteIfExists(fixture);
-                        } finally {
-                            recentProjectFixture = null;
-                        }
-                    }
-                }
-            } finally {
-                try {
-                    if (previousShellDisplayMode != null) {
-                        RibbonDisplayPreferences.save(previousShellDisplayMode);
-                        previousShellDisplayMode = null;
-                    }
-                } finally {
-                    Environment.setRibbonUI(previousRibbonUi);
-                    Environment.setNewLook(previousNewLook);
-                }
-            }
-        }
+    void closeProject() throws Exception {
+        if (projectWindow != null) projectWindow.close();
     }
 
     @Test
-    void altHTaskInsertKeyTipInsertsOneRow() throws Exception {
-        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-        RecordingActionMap actions = new RecordingActionMap();
-        MenuManager manager = MenuManager.getInstance(actions);
-        MainRibbonFrame applicationFrame = new MainRibbonFrame("KeyTip GUI acceptance", "");
-        MicroProjectShell.installRibbonShell(applicationFrame, manager, null);
-        frame = applicationFrame;
-        JPanel host = applicationFrame.getRibbonPanel();
-        com.microproject.ui.ribbon.ModernRibbonPanel ribbon = (com.microproject.ui.ribbon.ModernRibbonPanel) host.getClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-        previousShellDisplayMode = ribbon.getRibbonDisplayMode();
-        ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
-        assertTrue(ribbon.isCommandSurfaceVisible(), "the production shell fixture must expose command bands for direct physical routing");
-        ribbon.setVisibleContextualTabs(java.util.Set.of("FormatRibbonTask"));
-
-        SwingUtilities.invokeAndWait(() -> {
-            java.awt.Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-            frame.setSize(usable.width, Math.min(700, usable.height));
-            frame.setLocation(usable.x, usable.y);
-            frame.setAlwaysOnTop(true);
-            frame.setVisible(true);
-            frame.toFront();
-            frame.requestFocus();
+    void altHTaskInsertMatchesMouseAndUndo() throws Exception {
+        openProject();
+        onEdt(() -> {
+            var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+            sheet.setRowSelectionInterval(0, 0);
+            sheet.setColumnSelectionInterval(0, 0);
+            return null;
         });
-        Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-        robot.setAutoDelay(35);
-        GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, host, robot, true, "KeyTip ribbon");
-
-        // Alt -> H (Task tab) -> IN (Insert)
-        String actionId = manager.getToolBarFactory().getActionStringFromId("RibbonInsert");
-        assertNotNull(actionId, "RibbonInsert has no mapped action");
-        int before = actions.count(actionId);
-
-        pressAltKeyTip(robot, ribbon);
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.TABS);
-        pressKeyTip(robot, ribbon, 'H'); // Task tab
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.CONTROLS);
-
-        // Press I then N for Insert (IN)
-        pressKeyTip(robot, ribbon, 'I');
-        pressKeyTip(robot, ribbon, 'N');
-
-        GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
-            "Alt+H+IN did not dispatch RibbonInsert");
-        assertEquals(before + 1, actions.count(actionId), "Insert action must fire exactly once");
+        int count = onEdt(() -> project.getTaskList().size());
+        assertFalse(onEdt(undo::canUndo));
+        keys("HIN");
+        GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "KeyTip must insert one task");
+        assertTrue(onEdt(undo::canUndo));
+        onEdt(() -> { undo.undo(); return null; });
+        assertEquals(count, onEdt(() -> project.getTaskList().size()));
+        assertFalse(onEdt(undo::canUndo), "KeyTip must post one Undo edit");
+        clickCommand("RibbonInsert");
+        GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "Mouse must insert one task");
+        assertTrue(onEdt(undo::canUndo));
+        onEdt(() -> { undo.undo(); return null; });
+        assertEquals(count, onEdt(() -> project.getTaskList().size()));
+        assertFalse(onEdt(undo::canUndo), "Mouse must post one Undo edit");
     }
 
     @Test
-    void altGFormatCriticalTasksKeyTipTogglesCheckAndGantt() throws Exception {
-        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-        RecordingActionMap actions = new RecordingActionMap();
-        MenuManager manager = MenuManager.getInstance(actions);
-        MainRibbonFrame applicationFrame = new MainRibbonFrame("KeyTip GUI acceptance", "");
-        MicroProjectShell.installRibbonShell(applicationFrame, manager, null);
-        frame = applicationFrame;
-        JPanel host = applicationFrame.getRibbonPanel();
-        com.microproject.ui.ribbon.ModernRibbonPanel ribbon = (com.microproject.ui.ribbon.ModernRibbonPanel) host.getClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-        previousShellDisplayMode = ribbon.getRibbonDisplayMode();
-        ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
-        assertTrue(ribbon.isCommandSurfaceVisible(), "the production shell fixture must expose command bands for direct physical routing");
-        ribbon.setVisibleContextualTabs(java.util.Set.of("FormatRibbonTask"));
-
-        SwingUtilities.invokeAndWait(() -> {
-            java.awt.Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-            frame.setSize(usable.width, Math.min(700, usable.height));
-            frame.setLocation(usable.x, usable.y);
-            frame.setAlwaysOnTop(true);
-            frame.setVisible(true);
-            frame.toFront();
-            frame.requestFocus();
-        });
-        Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-        robot.setAutoDelay(35);
-        GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, host, robot, true, "KeyTip ribbon");
-
-        // Alt -> G (Format tab) -> CT (Critical Tasks)
-        String actionId = manager.getToolBarFactory().getActionStringFromId("RibbonCriticalTasks");
-        assertNotNull(actionId, "RibbonCriticalTasks has no mapped action");
-        int before = actions.count(actionId);
-
-        pressAltKeyTip(robot, ribbon);
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.TABS);
-        pressKeyTip(robot, ribbon, 'G'); // Format tab
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.CONTROLS);
-
-        // Press C then T for Critical Tasks (CT)
-        pressKeyTip(robot, ribbon, 'C');
-        pressKeyTip(robot, ribbon, 'T');
-
-        GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
-            "Alt+G+CT did not dispatch RibbonCriticalTasks");
-        assertEquals(before + 1, actions.count(actionId), "Critical Tasks action must fire exactly once");
+    void altGFormatCriticalTasksMatchesMouse() throws Exception {
+        compareGanttToggle("CT", "RibbonCriticalTasks", true);
     }
 
     @Test
-    void altGFormatSlackKeyTipTogglesCheckAndGantt() throws Exception {
-        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-        RecordingActionMap actions = new RecordingActionMap();
-        MenuManager manager = MenuManager.getInstance(actions);
-        MainRibbonFrame applicationFrame = new MainRibbonFrame("KeyTip GUI acceptance", "");
-        MicroProjectShell.installRibbonShell(applicationFrame, manager, null);
-        frame = applicationFrame;
-        JPanel host = applicationFrame.getRibbonPanel();
-        com.microproject.ui.ribbon.ModernRibbonPanel ribbon = (com.microproject.ui.ribbon.ModernRibbonPanel) host.getClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-        previousShellDisplayMode = ribbon.getRibbonDisplayMode();
-        ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
-        assertTrue(ribbon.isCommandSurfaceVisible(), "the production shell fixture must expose command bands for direct physical routing");
-        ribbon.setVisibleContextualTabs(java.util.Set.of("FormatRibbonTask"));
-
-        SwingUtilities.invokeAndWait(() -> {
-            java.awt.Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-            frame.setSize(usable.width, Math.min(700, usable.height));
-            frame.setLocation(usable.x, usable.y);
-            frame.setAlwaysOnTop(true);
-            frame.setVisible(true);
-            frame.toFront();
-            frame.requestFocus();
-        });
-        Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-        robot.setAutoDelay(35);
-        GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, host, robot, true, "KeyTip ribbon");
-
-        // Alt -> G (Format tab) -> SK (Slack)
-        String actionId = manager.getToolBarFactory().getActionStringFromId("RibbonSlack");
-        assertNotNull(actionId, "RibbonSlack has no mapped action");
-        int before = actions.count(actionId);
-
-        pressAltKeyTip(robot, ribbon);
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.TABS);
-        pressKeyTip(robot, ribbon, 'G'); // Format tab
-        waitForKeyTipLevel(ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level.CONTROLS);
-
-        // Press S then K for Slack (SK)
-        pressKeyTip(robot, ribbon, 'S');
-        pressKeyTip(robot, ribbon, 'K');
-
-        GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
-            "Alt+G+SK did not dispatch RibbonSlack");
-        assertEquals(before + 1, actions.count(actionId), "Slack action must fire exactly once");
+    void altGFormatSlackMatchesMouse() throws Exception {
+        compareGanttToggle("SK", "RibbonSlack", false);
     }
 
-    private void pressAltKeyTip(Robot robot, ModernRibbonPanel ribbon) throws Exception {
+    private void compareGanttToggle(String tip, String command, boolean critical) throws Exception {
+        openProject();
+        boolean original = ganttToggle(critical);
+        assertFalse(onEdt(undo::canUndo));
+        keys("G" + tip);
+        GuiAcceptanceSupport.await(() -> {
+            try { return ganttToggle(critical) != original; }
+            catch (Exception ex) { throw new AssertionError(ex); }
+        }, "KeyTip must toggle Gantt display");
+        assertFalse(onEdt(undo::canUndo), "Display toggle must not edit the project");
+        clickCommand(command);
+        GuiAcceptanceSupport.await(() -> {
+            try { return ganttToggle(critical) == original; }
+            catch (Exception ex) { throw new AssertionError(ex); }
+        }, "Mouse must restore Gantt display");
+        assertFalse(onEdt(undo::canUndo), "Mouse display toggle must not edit the project");
+    }
+
+    private boolean ganttToggle(boolean critical) throws Exception {
+        return onEdt(() -> critical ? manager.getCurrentFrame().getGanttView().isCriticalTasksVisible()
+            : manager.getCurrentFrame().getGanttView().isSlackVisible());
+    }
+
+    private void keys(String sequence) throws Exception {
         GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "KeyTip activation");
-        if (ribbon.keyTipSession().getLevel() != RibbonKeyTipSession.Level.INACTIVE) {
-            robot.keyPress(KeyEvent.VK_ESCAPE);
-            robot.keyRelease(KeyEvent.VK_ESCAPE);
-            GuiAcceptanceSupport.await(() -> ribbon.keyTipSession().getLevel() == RibbonKeyTipSession.Level.INACTIVE,
-                "caption activation must leave the KeyTip session inactive");
-        }
-        robot.keyPress(KeyEvent.VK_ALT);
-        robot.keyRelease(KeyEvent.VK_ALT);
-        robot.waitForIdle();
+        if (onEdt(() -> ribbon.keyTipSession().isActive())) press(KeyEvent.VK_ESCAPE);
+        press(KeyEvent.VK_ALT);
+        awaitLevel(RibbonKeyTipSession.Level.TABS);
+        press(KeyEvent.getExtendedKeyCodeForChar(sequence.charAt(0)));
+        awaitLevel(RibbonKeyTipSession.Level.CONTROLS);
+        for (int i = 1; i < sequence.length(); i++) press(KeyEvent.getExtendedKeyCodeForChar(sequence.charAt(i)));
     }
 
-    private void waitForKeyTipLevel(com.microproject.ui.ribbon.ModernRibbonPanel ribbon, com.microproject.ui.ribbon.RibbonKeyTipSession.Level expectedLevel) throws Exception {
-        GuiAcceptanceSupport.await(() -> ribbon.keyTipSession().getLevel() == expectedLevel,
-            "KeyTip session did not reach level " + expectedLevel);
+    private void awaitLevel(RibbonKeyTipSession.Level level) throws Exception {
+        GuiAcceptanceSupport.await(() -> {
+            try { return onEdt(() -> ribbon.keyTipSession().getLevel() == level); }
+            catch (Exception ex) { throw new AssertionError(ex); }
+        }, "KeyTip must reach " + level);
     }
 
-    private void pressKeyTip(Robot robot, com.microproject.ui.ribbon.ModernRibbonPanel ribbon, char key) throws Exception {
-        robot.keyPress(KeyEvent.getExtendedKeyCodeForChar(key));
-        robot.keyRelease(KeyEvent.getExtendedKeyCodeForChar(key));
-        robot.waitForIdle();
+    private void press(int key) throws Exception {
+        robot.keyPress(key);
+        robot.keyRelease(key);
+        GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "KeyTip key");
     }
 
-    /**
-     * Records action invocations for GUI acceptance verification.
-     */
-    private static final class RecordingActionMap implements ProjectMenuActionMap {
-        private final Map<String, Integer> counts = new HashMap<>();
-        private final Map<String, Action> actions = new HashMap<>();
+    private void clickCommand(String command) throws Exception {
+        AbstractButton button = RibbonGuiSupport.findVisibleOrExpand(robot, frame.getRibbonPanel(), command);
+        Point point = onEdt(() -> {
+            Point p = button.getLocationOnScreen();
+            return new Point(p.x + button.getWidth() / 2, p.y + button.getHeight() / 2);
+        });
+        robot.mouseMove(point.x, point.y);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "ribbon mouse click");
+    }
 
-        @Override
-        public Action getAction(String key) {
-            return actions.computeIfAbsent(key, actionId -> new AbstractAction(actionId) {
-                @Override
-                public void actionPerformed(java.awt.event.ActionEvent event) {
-                    counts.merge(actionId, 1, Integer::sum);
-                }
-            });
-        }
-
-        @Override
-        public String getStringFromAction(Action action) {
-            Object value = action.getValue(Action.NAME);
-            return value == null ? "" : value.toString();
-        }
-
-        int count(String actionId) {
-            return counts.getOrDefault(actionId, 0);
-        }
+    private static <T> T onEdt(Callable<T> operation) throws Exception {
+        FutureTask<T> task = new FutureTask<>(operation);
+        SwingUtilities.invokeAndWait(task);
+        return task.get();
     }
 }
