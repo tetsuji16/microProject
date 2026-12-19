@@ -94,7 +94,7 @@ jobs:
           $zip = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest-app-image.zip')).FullName
           $expectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
           $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
-          New-Item -ItemType Directory -Path $evidence | Out-Null
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
           # Keep the checked ZIP bytes available to Expand-Archive but deny modifications while it reads.
           $zipLock = [IO.File]::Open($zip, 'Open', 'Read', 'Read')
           try {
