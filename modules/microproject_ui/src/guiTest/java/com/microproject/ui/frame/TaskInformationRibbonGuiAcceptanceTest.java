@@ -6920,20 +6920,17 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		javax.swing.JTree resourceTree = UiComponentWalker.flatten(graph).stream()
 			.filter(javax.swing.JTree.class::isInstance).map(javax.swing.JTree.class::cast).findFirst()
 			.orElseThrow(() -> new AssertionError("Resource Graph legend tree is missing"));
-		int resourceRow = -1;
-		for (int row = 0; row < resourceTree.getRowCount(); row++) {
-			Object value = resourceTree.getPathForRow(row).getLastPathComponent();
-			if (value instanceof com.microproject.ui.view.model.cache.GraphicNode graphicNode
-				&& graphicNode.getNode().getImpl() == resource) {
-				resourceRow = row;
-				break;
+		int resourceRow = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			for (int row = 0; row < resourceTree.getRowCount(); row++) {
+				Object value = resourceTree.getPathForRow(row).getLastPathComponent();
+				if (value instanceof com.microproject.ui.view.model.cache.GraphicNode graphicNode
+					&& graphicNode.getNode().getImpl() == resource)
+					return row;
 			}
-		}
+			return -1;
+		});
 		assertTrue(resourceRow >= 0, "the Resource Graph legend must contain the allocated resource");
-		java.awt.Rectangle rowBounds = resourceTree.getRowBounds(resourceRow);
-		java.awt.Point treeLocation = resourceTree.getLocationOnScreen();
-		java.awt.Rectangle resourceCellBounds = new java.awt.Rectangle(treeLocation.x + rowBounds.x,
-			treeLocation.y + rowBounds.y, rowBounds.width, rowBounds.height);
+		java.awt.Rectangle resourceCellBounds = awaitStableVisibleTreeRow(resourceTree, resourceRow);
 		java.awt.Point robotTarget = WindowAcceptanceAssertions.robotPointFor(resourceCellBounds);
 		robot.mouseMove(robotTarget.x, robotTarget.y);
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
@@ -10448,6 +10445,34 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				return item;
 		}
 		throw new AssertionError("Task popup item is absent: " + name);
+	}
+
+	// The window was just resized: read the row geometry on the EDT and wait until the row is
+	// scrolled into view and its screen bounds stop moving, so the physical click hits the row.
+	private static Rectangle awaitStableVisibleTreeRow(javax.swing.JTree tree, int row) throws Exception {
+		AtomicReference<Rectangle> previous = new AtomicReference<>();
+		AtomicInteger stableSamples = new AtomicInteger();
+		GuiAcceptanceSupport.await(() -> {
+			Rectangle current = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+				if (!tree.isShowing() || row >= tree.getRowCount()) return null;
+				tree.scrollRowToVisible(row);
+				Rectangle rowBounds = tree.getRowBounds(row);
+				if (rowBounds == null || rowBounds.isEmpty()) return null;
+				Rectangle visible = rowBounds.intersection(tree.getVisibleRect());
+				if (visible.isEmpty() || visible.height < rowBounds.height) return null;
+				Point location = tree.getLocationOnScreen();
+				return new Rectangle(location.x + visible.x, location.y + visible.y, visible.width, visible.height);
+			});
+			if (current != null && current.equals(previous.get())) stableSamples.incrementAndGet();
+			else {
+				previous.set(current);
+				stableSamples.set(0);
+			}
+			return current != null && stableSamples.get() >= 3;
+		}, "Resource Graph legend row " + row + " did not settle at a visible screen position");
+		// Cross an EDT barrier so validation queued behind the last sample runs before the click.
+		SwingUtilities.invokeAndWait(() -> { });
+		return previous.get();
 	}
 
 	private static void activateWindow(Robot robot, java.awt.Window window) throws Exception {

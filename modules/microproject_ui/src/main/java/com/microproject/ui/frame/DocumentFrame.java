@@ -165,6 +165,11 @@ public class DocumentFrame extends NamedFrame implements
 	protected final DocumentStatusBar statusBar = new DocumentStatusBar();
 	private final javax.swing.event.TableModelListener taskGuideListener = event -> refreshTaskGuide();
 	private javax.swing.table.TableModel taskGuideModel;
+
+	/** Displays the active sheet’s keyboard selection mode without replacing document warnings. */
+	public void setTaskCellExtensionVisible(boolean visible) {
+		statusBar.setTaskCellExtensionVisible(visible);
+	}
 	protected GanttView ganttView;
 	protected UsageDetailView taskUsageDetailView;
 	protected UsageDetailView resourceUsageDetailView;

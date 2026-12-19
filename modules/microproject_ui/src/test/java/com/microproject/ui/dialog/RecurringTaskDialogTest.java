@@ -111,6 +111,21 @@ class RecurringTaskDialogTest {
 		assertEquals("RecurringTaskDialog.ErrorWeekdays", result.getErrorKey());
 	}
 
+	@Test
+	void carriesTheChosenCalendarIdAndRejectsAnUnavailableOne() {
+		RecurringTaskDialog.SpecInput input = new RecurringTaskDialog.SpecInput("Night", date(2030, Calendar.JUNE, 3), "2h",
+			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), false, null, 2, Long.valueOf(42L));
+
+		RecurringTaskDialog.ValidationResult found = RecurringTaskDialog.validateAndBuildSpec(input,
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> id == 42L);
+		assertTrue(found.isValid());
+		assertEquals(Long.valueOf(42L), found.getSpec().getCalendarId());
+
+		RecurringTaskDialog.ValidationResult missing = RecurringTaskDialog.validateAndBuildSpec(input,
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> false);
+		assertEquals("RecurringTaskDialog.ErrorCalendar", missing.getErrorKey());
+	}
+
 	private Date date(int year, int month, int dayOfMonth) {
 		long value = CalendarOption.getInstance().makeValidStart(
 			DateTime.calendarInstance(year, month, dayOfMonth).getTimeInMillis(),
