@@ -24,7 +24,7 @@ jobs:
       - name: Add only the temporary test overlay
         shell: bash
         run: |
-          git apply --ignore-space-change <<'PATCH'
+          git apply --recount --ignore-space-change <<'PATCH'
           diff --git a/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java b/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
           index 3b3864e0..84053bb0 100644
           --- a/modules/microproject_ui/src/guiTest/java/com/microproject/ui/view/views/GanttBarDateDragGuiAcceptanceTest.java
