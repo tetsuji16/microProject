@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.util;
 
+import java.awt.Toolkit;
+import java.util.concurrent.Semaphore;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -42,6 +44,30 @@ public final class SwingUiDispatcher implements UiDispatcher {
 	@Override
 	public boolean isDispatchThread() {
 		return SwingUtilities.isEventDispatchThread();
+	}
+
+	@Override
+	public void invokeAndWait(Runnable task) throws InterruptedException, InvocationTargetException {
+		if (isDispatchThread()) {
+			task.run();
+		} else {
+			SwingUtilities.invokeAndWait(task);
+		}
+	}
+
+	@Override
+	public void awaitPermit(Semaphore semaphore) throws InterruptedException {
+		if (!isDispatchThread()) {
+			semaphore.acquire();
+			return;
+		}
+		if (semaphore.tryAcquire()) return;
+		var loop = Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+		Thread.ofPlatform().daemon().name("mpo-save-guard-wait").start(() -> {
+			semaphore.acquireUninterruptibly();
+			SwingUtilities.invokeLater(loop::exit);
+		});
+		loop.enter();
 	}
 
 	/** Runs {@code task} on the EDT and waits; see {@link #callAndWait(Callable)}. */
