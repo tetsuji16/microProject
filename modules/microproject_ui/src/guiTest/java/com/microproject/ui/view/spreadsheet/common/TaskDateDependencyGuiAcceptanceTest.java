@@ -116,70 +116,133 @@ class TaskDateDependencyGuiAcceptanceTest {
 
 		long original = second.getStart();
 
-		var zone = java.time.ZoneId.systemDefault();
-		assertEquals(java.time.LocalDate.parse("2026-06-09"), java.time.Instant.ofEpochMilli(original).atZone(zone).toLocalDate());
+		assertEquals(utc("2026-06-09T08:00:00Z"), original);
 		CollaborationSession session = new CollaborationSession(opened, projectFile.toString(), "gui editor");
 		boolean previousClientSide = Environment.isClientSide();
-		AtomicBoolean warningSeen = new AtomicBoolean();
-		Timer closer = scheduleWarningDismissal(warningSeen);
 		try (var window = com.microproject.ui.testsupport.GuiProjectWindow.open(opened)) {
 			opened.setCollaborationSession(session);
 			opened.getUndoController().clear();
 			Environment.setClientSide(true);
 			Alert.setPresenter(new SwingAlertPresenter());
-			SpreadSheet sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
-			int row = findTaskRow(sheet, second.getName());
-			int column = findPredecessorsColumn(sheet);
-			Robot robot = window.robot();
-			closer.start();
-			clickCell(robot, sheet, row, column);
-			key(robot, KeyEvent.VK_F2);
-			GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not start predecessor editing");
-			selectAllInEditor(robot);
-			type(robot, Long.toString(first.getId()));
-			robot.keyPress(KeyEvent.VK_SHIFT);
-			key(robot, KeyEvent.VK_F);
-			key(robot, KeyEvent.VK_S);
-			key(robot, KeyEvent.VK_EQUALS);
-			robot.keyRelease(KeyEvent.VK_SHIFT);
-			type(robot, "1d");
-			key(robot, KeyEvent.VK_ENTER);
-			robot.waitForIdle();
-			GuiAcceptanceSupport.await(() -> loaded.getLag() != 0L,
-				"predecessor edit did not commit the requested FS lag");
-			GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "predecessor editor remained open after commit");
-			robot.delay(350);
-			robot.waitForIdle();
-			assertFalse(warningSeen.get(), "successful FS lag after disk reload produced a warning");
-			assertEquals(DependencyType.FS, loaded.getDependencyType());
-			long expected = second.getStart();
-			assertEquals(java.time.LocalDate.parse("2026-06-10"), java.time.Instant.ofEpochMilli(expected).atZone(zone).toLocalDate());
-			assertTrue(cellText(sheet, row, column).contains("+1"));
-			pressControl(robot, KeyEvent.VK_Z);
-			GuiAcceptanceSupport.await(() -> second.getStart() == original, "physical Undo did not restore the date");
-			assertEquals(original, second.getStart());
-			pressControl(robot, KeyEvent.VK_Y);
-			GuiAcceptanceSupport.await(() -> second.getStart() == expected, "physical Redo did not restore the date");
-			assertEquals(expected, second.getStart());
-			assertFalse(warningSeen.get());
-			Path resultFile = directory.resolve("dependency-edit-after.mpo");
-			try (var output = Files.newOutputStream(resultFile)) {
-				assertTrue(new MpoFileImporter().saveProject(opened, output));
-			}
-			try (var input = Files.newInputStream(resultFile)) {
-				NormalTask reread = taskByName(new MpoFileImporter().loadProject(input), "GUI successor");
-				assertEquals(expected, reread.getStart());
-				Dependency persisted = (Dependency) reread.getPredecessorList().get(0);
-				assertEquals(DependencyType.FS, persisted.getDependencyType());
-				assertEquals(loaded.getLag(), persisted.getLag());
+			var warning = new java.util.concurrent.atomic.AtomicReference<String>();
+			var toolkit = java.awt.Toolkit.getDefaultToolkit();
+			var watcher = ownedWarningWatcher(window.window(), warning);
+			try {
+				toolkit.addAWTEventListener(watcher, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+				SpreadSheet sheet = window.manager().getCurrentFrame().getActiveSpreadSheet();
+				int row = findTaskRow(sheet, second.getName());
+				int column = findPredecessorsColumn(sheet);
+				Robot robot = window.robot();
+				editPredecessor(robot, sheet, row, column, first.getId(), "FS", true);
+				GuiAcceptanceSupport.await(() -> loaded.getLag() != 0L,
+					"predecessor edit did not commit the requested FS lag");
+				assertEquals(8L * 60 * 60 * 1000, com.microproject.datatype.Duration.millis(loaded.getLag()));
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "successful FS lag after disk reload produced a warning");
+				assertEquals(DependencyType.FS, loaded.getDependencyType());
+				long expected = utc("2026-06-10T08:00:00Z");
+				assertEquals(expected, second.getStart());
+				assertTrue(cellText(sheet, row, column).contains("+1"));
+				pressControl(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> second.getStart() == original, "physical Undo did not restore the date");
+				assertEquals(original, second.getStart());
+				assertEquals(0L, loaded.getLag());
+				assertFalse(cellText(sheet, row, column).contains("+1"));
+				pressControl(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> second.getStart() == expected, "physical Redo did not restore the date");
+				assertEquals(expected, second.getStart());
+				assertTrue(cellText(sheet, row, column).contains("+1"));
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "physical FS history produced a warning");
+				Path resultFile = directory.resolve("dependency-edit-after.mpo");
+				try (var output = Files.newOutputStream(resultFile)) {
+					assertTrue(new MpoFileImporter().saveProject(opened, output));
+				}
+				try (var input = Files.newInputStream(resultFile)) {
+					NormalTask reread = taskByName(new MpoFileImporter().loadProject(input), "GUI successor");
+					assertEquals(expected, reread.getStart());
+					Dependency persisted = (Dependency) reread.getPredecessorList().get(0);
+					assertEquals(DependencyType.FS, persisted.getDependencyType());
+					assertEquals(loaded.getLag(), persisted.getLag());
+				}
+				// Changing the relationship type is a different typed edit from changing its lag.
+				editPredecessor(robot, sheet, row, column, first.getId(), "SS", false);
+				GuiAcceptanceSupport.await(() -> loaded.getDependencyType() == DependencyType.SS,
+					"physical predecessor edit did not commit the requested SS type");
+				assertEquals(utc("2026-06-08T08:00:00Z"), second.getStart());
+				assertEquals(0L, loaded.getLag());
+				assertTrue(cellText(sheet, row, column).contains("SS"));
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "changing predecessor type to SS produced a warning");
+				pressControl(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> second.getStart() == expected, "physical Undo did not restore FS lag");
+				assertEquals(DependencyType.FS, loaded.getDependencyType());
+				assertTrue(cellText(sheet, row, column).contains("+1"));
+				pressControl(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> second.getStart() == utc("2026-06-08T08:00:00Z"),
+					"physical Redo did not restore SS");
+				assertEquals(DependencyType.SS, loaded.getDependencyType());
+				assertTrue(cellText(sheet, row, column).contains("SS"));
+				org.junit.jupiter.api.Assertions.assertNull(warning.get(), "physical SS history produced a warning");
+				Project ss = saveAndReloadMpo(opened);
+				NormalTask ssSuccessor = taskByName(ss, "GUI successor");
+				assertEquals(utc("2026-06-08T08:00:00Z"), ssSuccessor.getStart());
+				assertEquals(DependencyType.SS, ((Dependency) ssSuccessor.getPredecessorList().get(0)).getDependencyType());
+			} finally {
+				toolkit.removeAWTEventListener(watcher);
+				Alert.setPresenter(null);
 			}
 		} finally {
-			closer.stop();
 			opened.setCollaborationSession(null);
 			session.stop();
 			Environment.setClientSide(previousClientSide);
 		}
 	}
+
+	private static void editPredecessor(Robot robot, SpreadSheet sheet, int row, int column,
+			long id, String relationship, boolean oneDayLag) throws Exception {
+		clickCell(robot, sheet, row, column);
+		key(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(sheet::isEditing, "F2 did not start predecessor editing");
+		selectAllInEditor(robot);
+		type(robot, Long.toString(id));
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			type(robot, relationship);
+			if (oneDayLag) key(robot, KeyEvent.VK_EQUALS);
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		if (oneDayLag) type(robot, "1d");
+		key(robot, KeyEvent.VK_ENTER);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "predecessor editor remained open after commit");
+	}
+
+	private static java.awt.event.AWTEventListener ownedWarningWatcher(Window owner,
+			java.util.concurrent.atomic.AtomicReference<String> warning) {
+		return event -> {
+			if (event.getID() != java.awt.event.WindowEvent.WINDOW_OPENED
+					|| !(event.getSource() instanceof Dialog dialog) || !isAlertDialog(dialog)) return;
+			for (Window parent = dialog.getOwner(); parent != null; parent = parent.getOwner()) {
+				if (parent == owner) {
+					warning.compareAndSet(null, alertText(dialog));
+					// Unblock Enter/Undo/Redo without dismissing unrelated windows.
+					SwingUtilities.invokeLater(dialog::dispose);
+					return;
+				}
+			}
+		};
+	}
+
+	private static String alertText(java.awt.Container container) {
+		if (container instanceof javax.swing.JOptionPane pane) return String.valueOf(pane.getMessage());
+		for (java.awt.Component component : container.getComponents()) {
+			if (component instanceof java.awt.Container child) {
+				String message = alertText(child);
+				if (!message.isEmpty()) return message;
+			}
+		}
+		return "";
+	}
+
 	@Test
 	void robotAutomaticFinishEditKeepsModeAndUsesOneUndoEntry() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
