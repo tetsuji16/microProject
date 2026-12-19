@@ -202,6 +202,35 @@ class WelcomeDialogGuiAcceptanceTest {
 			click(robot, points[1]);
 			robot.keyRelease(KeyEvent.VK_CONTROL);
 			SwingUtilities.invokeAndWait(() -> assertEquals(2, dialog.recentProjects.getSelectedValuesList().size()));
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(!findButton(dialog, UsabilityStrings.text("welcome.openSelected")).isEnabled());
+				assertTrue(!findButton(dialog, UsabilityStrings.text("welcome.pin")).isEnabled());
+			});
+			robot.keyPress(KeyEvent.VK_ENTER);
+			robot.keyRelease(KeyEvent.VK_ENTER);
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(dialog.isShowing(), "Enter must not open the first of multiple selected files");
+				assertTrue(dialog.getForm().getRecentPath() == null);
+			});
+			// Let the previous click age out so the next two clicks form a new double-click gesture.
+			robot.delay(800);
+			click(robot, points[1]);
+			click(robot, points[1]);
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(dialog.isShowing(), "double-click must not open from a multi-selection");
+				assertTrue(dialog.getForm().getRecentPath() == null);
+			});
+			assertEquals(3, new RecentProjectStore().entries().size());
+			assertTrue(new RecentProjectStore().entries().stream().noneMatch(RecentProjectStore.Entry::pinned));
+			robot.delay(800);
+			click(robot, points[0]);
+			robot.keyPress(KeyEvent.VK_CONTROL);
+			click(robot, points[1]);
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> assertEquals(2, dialog.recentProjects.getSelectedIndices().length));
 			click(robot, points[2]);
 			robot.waitForIdle();
 			SwingUtilities.invokeAndWait(() -> {
@@ -210,12 +239,54 @@ class WelcomeDialogGuiAcceptanceTest {
 			});
 			assertEquals(List.of(remaining), new RecentProjectStore().entries().stream().map(RecentProjectStore.Entry::path).toList());
 			assertTrue(Files.exists(first) && Files.exists(second));
+			// Rebuilding the list leaves it unselected. Neither direct commands nor Enter can open it.
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(0, dialog.recentProjects.getSelectedIndices().length);
+				assertTrue(!findButton(dialog, UsabilityStrings.text("welcome.openSelected")).isEnabled());
+				assertTrue(!findButton(dialog, UsabilityStrings.text("welcome.pin")).isEnabled());
+			});
+			robot.delay(800);
+			Point[] single = new Point[1];
+			SwingUtilities.invokeAndWait(() -> {
+				var list = dialog.recentProjects;
+				Rectangle cell = list.getCellBounds(0, 0);
+				Point origin = list.getLocationOnScreen();
+				single[0] = new Point(origin.x + cell.x + cell.width / 2, origin.y + cell.y + cell.height / 2);
+			});
+			click(robot, single[0]);
+			robot.waitForIdle();
+			clickButton(robot, "welcome.pin");
+			assertTrue(new RecentProjectStore().entries().getFirst().pinned());
+			SwingUtilities.invokeAndWait(() -> assertEquals(remaining, dialog.recentProjects.getSelectedValue().path()));
+			clickButton(robot, "welcome.unpin");
+			assertTrue(!new RecentProjectStore().entries().getFirst().pinned());
+			SwingUtilities.invokeAndWait(() -> assertEquals(remaining, dialog.recentProjects.getSelectedValue().path()));
+			robot.delay(800);
+			click(robot, single[0]);
+			click(robot, single[0]);
+			robot.waitForIdle();
+			SwingUtilities.invokeAndWait(() -> {
+				assertEquals(remaining, Path.of(dialog.getForm().getRecentPath()));
+				assertTrue(!dialog.isShowing(), "single-selection double-click must open the selected file");
+			});
 		} finally {
 			store.remove(first);
 			store.remove(second);
 			store.remove(remaining);
 		}
 	}
+	private void clickButton(Robot robot, String key) throws Exception {
+		Point[] point = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			JButton button = findButton(dialog, UsabilityStrings.text(key));
+			assertTrue(button.isEnabled());
+			Point origin = button.getLocationOnScreen();
+			point[0] = new Point(origin.x + button.getWidth() / 2, origin.y + button.getHeight() / 2);
+		});
+		click(robot, point[0]);
+		robot.waitForIdle();
+	}
+
 	private static void click(Robot robot, Point point) {
 		robot.mouseMove(point.x, point.y);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
