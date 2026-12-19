@@ -1,0 +1,149 @@
+name: QA CCPM reopened conflict and untouched file controls
+on:
+  push:
+    branches: ['qa/ccpm-reopened-oracle-1219']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 747499b0050516d1a0a6cf31391236d9527b0454
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Qualify unlevelled MPO seed and fixed date oracles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne '747499b0050516d1a0a6cf31391236d9527b0454') { throw 'Wrong source'; }
+          $env:JAVA_TOOL_OPTIONS = '-Duser.timezone=Asia/Tokyo'
+          $env:CCPM_QA_SEED = Join-Path $env:RUNNER_TEMP 'ccpm-unlevelled-seed.mpo'
+          @'
+          package com.microproject.ui.dialog;
+
+          import static org.junit.jupiter.api.Assertions.*;
+          import java.io.*;
+          import java.nio.file.*;
+          import java.time.*;
+          import org.junit.jupiter.api.Test;
+          import com.microproject.model.assignment.AssignmentService;
+          import com.microproject.model.resource.ResourcePool;
+          import com.microproject.model.task.Project;
+          import com.microproject.model.task.Task;
+          import com.microproject.schedule.ccpm.CriticalChainService;
+          import com.microproject.exchange.MpoFileImporter;
+          import com.microproject.undo.DataFactoryUndoController;
+
+          class CcpmSeedQualificationTest {
+            private static final ZoneId TOKYO = ZoneId.of("Asia/Tokyo");
+            @Test void overlappingSeedAndAppliedCopyHaveDistinctKnownDates() throws Exception {
+              var undo = new DataFactoryUndoController();
+              var pool = ResourcePool.createRourcePool("qa-ccpm-two-tasks", undo);
+              pool.setLocal(true);
+              var project = Project.createProject(pool, undo);
+              project.setName("CCPM QA unlevelled");
+              project.setForward(true);
+              project.initialize(false, false);
+              long monday = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+              project.setStart(monday);
+              project.setStartConstraint(monday);
+              var first = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+              first.setName("QA First");
+              first.setPriority(900);
+              var second = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+              second.setName("QA Second");
+              second.setPriority(100);
+              long oneWorkingDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+              first.getCurrentSchedule().setStart(project.getStart());
+              second.getCurrentSchedule().setStart(project.getStart());
+              first.setDuration(oneWorkingDay);
+              second.setDuration(oneWorkingDay);
+              first.setManuallyScheduled(false);
+              second.setManuallyScheduled(false);
+              var resource = (com.microproject.model.resource.ResourceImpl) pool.createScriptedResource();
+              resource.setBookingTypeKind(com.microproject.model.resource.BookingType.Kind.COMMITTED);
+              resource.setName("QA shared full-time resource");
+              AssignmentService.getInstance().newAssignment(first, resource, 1D, 0L, this);
+              AssignmentService.getInstance().newAssignment(second, resource, 1D, 0L, this);
+              project.recalculate();
+              var mpo = new MpoFileImporter();
+              var bytes = new ByteArrayOutputStream();
+              var service = new CriticalChainService();
+              assertNull(service.findBaseline(project));
+              assertTrue(mpo.saveProject(project, bytes));
+              var source = bytes.toByteArray();
+              var control = mpo.loadProject(new ByteArrayInputStream(source));
+              assertDates(control, "2030-06-03", "2030-06-03");
+              assertNull(service.findBaseline(control));
+              var candidate = mpo.loadProject(new ByteArrayInputStream(source));
+              for (var i = candidate.getTaskOutlineIterator(); i.hasNext();) {
+                Task t = i.next();
+                if (!t.getName().startsWith("QA ")) continue;
+                assertFalse(t.isManuallyScheduled(), t.getName());
+                assertEquals(1, ((com.microproject.model.task.NormalTask)t).getAssignments().size(), "exactly one assignment for " + t.getName());
+                var a = (com.microproject.model.assignment.Assignment)((com.microproject.model.task.NormalTask)t).getAssignments().iterator().next();
+                assertEquals("QA shared full-time resource", a.getResource().getName());
+                assertEquals(1D, a.getLaborUnits(), 0.000001, "full allocation after import");
+              }
+              var settings = service.settings(candidate);
+              settings.setEnabled(true);
+              settings.setLevelAssignments(false);
+              settings.setAllowTaskSplits(false);
+              var preview = service.preview(candidate, null, settings);
+              assertEquals(1, preview.levelingPlan().changes().size(), "reopened seed must contain exactly one task-level conflict");
+              assertTrue(preview.levelingPlan().isComplete(), "all conflicts resolvable");
+              assertDates(candidate, "2030-06-03", "2030-06-03");
+              assertNull(service.findBaseline(candidate), "preview cannot create a baseline");
+              service.apply(candidate, null, settings);
+              assertEquals(Instant.parse("2030-06-04T17:00:00Z").toEpochMilli(), service.findBaseline(candidate).projectFinishMillis(), "post-Apply project finish");
+              assertNotNull(service.findBaseline(candidate));
+              assertDates(candidate, "2030-06-03", "2030-06-04");
+              var saved = new ByteArrayOutputStream();
+              assertTrue(mpo.saveProject(candidate, saved));
+              var reopened = mpo.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+              assertDates(reopened, "2030-06-03", "2030-06-04");
+              assertNotNull(service.findBaseline(reopened));
+              assertEquals(Instant.parse("2030-06-04T17:00:00Z").toEpochMilli(), service.findBaseline(reopened).projectFinishMillis(), "reopened baseline");
+              assertNull(service.findBaseline(control));
+              assertDates(control, "2030-06-03", "2030-06-03");
+              Files.write(Path.of(System.getenv("CCPM_QA_SEED")), source);
+            }
+            private static void assertDates(Project p, String first, String second) {
+              var dates = new java.util.HashMap<String,String>();
+              for (var i = p.getTaskOutlineIterator(); i.hasNext();) {
+                Task t = i.next();
+                dates.put(t.getName(), Instant.ofEpochMilli(t.getStart()).atZone(ZoneOffset.UTC).toLocalDate().toString());
+              }
+              assertEquals(first, dates.get("QA First"), dates.toString());
+              assertEquals(second, dates.get("QA Second"), dates.toString());
+            }
+          }
+          '@ | Set-Content -Encoding utf8 'modules/microproject_ui/src/test/java/com/microproject/ui/dialog/CcpmSeedQualificationTest.java'
+          .\gradlew.bat :microproject_ui:test --tests com.microproject.ui.dialog.CcpmSeedQualificationTest --console=plain
+          $hash = (Get-FileHash -LiteralPath $env:CCPM_QA_SEED -Algorithm SHA256).Hash
+          Write-Host "Qualified untouched QA seed SHA256: $hash"
+      - name: Upload exact seed qualification JUnit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ccpm-seed-qualification-junit
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.dialog.CcpmSeedQualificationTest.xml
+          if-no-files-found: warn
+          retention-days: 2
+      - name: Upload qualified seed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ccpm-source-qualified-seed-747499b0
+          path: ${{ runner.temp }}/ccpm-unlevelled-seed.mpo
+          if-no-files-found: error
+          retention-days: 2
