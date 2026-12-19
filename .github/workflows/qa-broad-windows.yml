@@ -1,0 +1,100 @@
+name: QA broad Windows exact-source coverage
+on:
+  push:
+    branches: ['qa/quality-matrix-38ffc9b5']
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: QA Windows ${{ matrix.lane }}
+    runs-on: windows-latest
+    timeout-minutes: 115
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: full-ja-1, mode: shard, shard: 1, locale: ja, zone: 'Tokyo Standard Time'}
+          - {lane: full-ja-2, mode: shard, shard: 2, locale: ja, zone: 'Tokyo Standard Time'}
+          - {lane: full-ja-3, mode: shard, shard: 3, locale: ja, zone: 'Tokyo Standard Time'}
+          - {lane: full-ja-4, mode: shard, shard: 4, locale: ja, zone: 'Tokyo Standard Time'}
+          - {lane: visuals, mode: visual, shard: 0, locale: en, zone: 'UTC'}
+          - {lane: en-core-routes, mode: en, shard: 0, locale: en, zone: 'UTC'}
+          - {lane: ja-responsiveness, mode: soak, shard: 0, locale: ja, zone: 'Tokyo Standard Time'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 38ffc9b5d4f75871d9effd3dc608520fa73dab03
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Validate exact source and Windows display test environment
+        shell: pwsh
+        env:
+          QA_ZONE: ${{ matrix.zone }}
+          QA_LOCALE: ${{ matrix.locale }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -cne '38ffc9b5d4f75871d9effd3dc608520fa73dab03') { throw "Wrong source: $head" }
+          Set-TimeZone -Id $env:QA_ZONE
+          if ((Get-TimeZone).Id -cne $env:QA_ZONE) { throw 'Windows timezone did not change' }
+          [ordered]@{ sourceSha=$head; windowsZone=(Get-TimeZone).Id; locale=$env:QA_LOCALE; scale='1.0 baseline'; java=(java --version | Select-Object -First 1); scope='source GUI only; no release/MSI proof' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'qa-inputs.json')
+      - name: Build fresh desktop installDist and check gate helpers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\gradlew.bat installDist --console=plain
+          .\.github\scripts\test-gui-gate-exit-code.ps1
+          .\.github\scripts\test-gui-desktop-monitor-lifecycle.ps1
+          .\.github\scripts\test-native-chooser-probe-trigger-retry.ps1
+          .\.github\scripts\test-hosted-warning-watcher-startup.ps1
+      - name: Execute existing GUI suite or focused lane
+        shell: pwsh
+        env:
+          QA_MODE: ${{ matrix.mode }}
+          QA_SHARD: ${{ matrix.shard }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = '.\.github\scripts\run-gui-acceptance.ps1'
+          switch ($env:QA_MODE) {
+            'shard' { & $script -Suite full -Part functional -Shard ([int]$env:QA_SHARD) -ShardCount 4 }
+            'visual' { & $script -Suite full -Part visual }
+            'soak' { & $script -TestFilter 'com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest' -Locale ja -Scale '1.0' }
+            'en' {
+              & $script -TestFilter 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest' -Locale en -Scale '1.0'
+              & $script -TestFilter 'com.microproject.ui.view.spreadsheet.common.TaskDateDependencyGuiAcceptanceTest' -Locale en -Scale '1.0'
+              & $script -TestFilter 'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest' -Locale en -Scale '1.0'
+            }
+            default { throw 'Unknown QA mode.' }
+          }
+      - name: Summarize every captured JUnit invocation and class
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          $summary = foreach ($file in @(Get-ChildItem -LiteralPath $base -Recurse -Filter 'TEST-*.xml' -ErrorAction SilentlyContinue)) {
+            [xml]$j = Get-Content -LiteralPath $file.FullName -Raw
+            [pscustomobject]@{ Invocation=(Resolve-Path -LiteralPath $file.DirectoryName -Relative); Class=[string]$j.testsuite.name; Tests=[int]$j.testsuite.tests; Failures=[int]$j.testsuite.failures; Errors=[int]$j.testsuite.errors; Skips=[int]$j.testsuite.skipped; Seconds=[double]$j.testsuite.time }
+          }
+          if ($null -eq $summary) { Write-Warning 'No JUnit XML was produced in this leg.' }
+          else { $summary | Export-Csv -Path (Join-Path $env:RUNNER_TEMP 'qa-per-class.csv') -NoTypeInformation }
+      - name: Upload exact source, JUnit, timings and GUI evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-38ffc9b5-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/qa-inputs.json
+            ${{ runner.temp }}/qa-per-class.csv
+            modules/microproject_ui/build/reports/guiTest-artifacts/
+            modules/microproject_ui/build/test-results/guiTest/
+          retention-days: 5
+          if-no-files-found: warn
