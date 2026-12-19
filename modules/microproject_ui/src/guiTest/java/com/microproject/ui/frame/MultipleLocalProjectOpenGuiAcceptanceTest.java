@@ -460,8 +460,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 						if (owned instanceof javax.swing.JDialog dialog && dialog.isShowing()
 								&& com.microproject.i18n.Messages.getString("Text.insertProject").equals(dialog.getTitle())) {
 							dialogOwner.set(dialog.getOwner());
-							if (dialog.getContentPane() instanceof javax.swing.JOptionPane pane) {
-								pane.setValue(decision.get());
+							javax.swing.JOptionPane pane = insertConfirmationPane(dialog.getRootPane());
+							if (pane != null) {
+								pane.setValue(Integer.valueOf(decision.get()));
 							} else {
 								dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
 							}
@@ -507,6 +508,17 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		} finally {
 			Files.deleteIfExists(child);
 		}
+	}
+
+	private static javax.swing.JOptionPane insertConfirmationPane(java.awt.Container container) {
+		if (container instanceof javax.swing.JOptionPane pane) return pane;
+		for (java.awt.Component child : container.getComponents()) {
+			if (child instanceof java.awt.Container nested) {
+				javax.swing.JOptionPane pane = insertConfirmationPane(nested);
+				if (pane != null) return pane;
+			}
+		}
+		return null;
 	}
 
 	/** GUI-MSP-OPEN-02: command-line startup must register every supplied project, not just argv[0]. */
