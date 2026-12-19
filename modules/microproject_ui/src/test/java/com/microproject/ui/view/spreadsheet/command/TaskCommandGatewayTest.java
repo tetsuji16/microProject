@@ -39,6 +39,7 @@ import com.microproject.field.FieldParseException;
 import com.microproject.schedule.SchedulingType;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
 import com.microproject.node.event.HierarchyEvent;
 import com.microproject.node.event.HierarchyListener;
 import com.microproject.node.model.NodeModel;
@@ -74,6 +75,148 @@ import com.microproject.schedule.ScheduleService;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TaskCommandGatewayTest {
+	@Test
+	void afterCommitObserverFailureKeepsRevisionOutlineAndUndo() throws Exception {
+		assertAfterCommitObserverFailure(false);
+	}
+
+	@Test
+	void undoObserverFailureDoesNotSkipOutlineOrDependencyFinalization() throws Exception {
+		assertAfterCommitObserverFailure(true);
+	}
+
+	private void assertAfterCommitObserverFailure(boolean failUndo) throws Exception {
+		Fixture f = createFixture();
+		var h = f.project().getTaskModel().getHierarchy();
+		var index = f.cache().getVisibleNodes().getProjectionIndex();
+		var sentinels = new java.util.concurrent.atomic.AtomicInteger();
+		var pasted = new NormalTask(f.project()) {
+			@Override public void updateEndSentinel() {
+				sentinels.incrementAndGet();
+				super.updateEndSentinel();
+			}
+		};
+		var dependency = com.microproject.model.dependency.Dependency.getInstance(pasted, f.task());
+		dependency.updateDependencyLists();
+		var facts = new java.util.concurrent.atomic.AtomicInteger();
+		com.microproject.document.ObjectEvent.Listener factListener = e -> {
+			if (e.isCreate() && e.getObject() == dependency) facts.incrementAndGet();
+		};
+		boolean oldKeep = com.microproject.util.Environment.isKeepExternalLinks();
+		com.microproject.util.Environment.setKeepExternalLinks(true);
+		f.project().getObjectEventManager().addListener(factListener);
+		pasted.setName("Committed despite observer");
+		var node = NodeFactory.getInstance().createNode(pasted);
+		long revision = f.project().getMutationState().revision();
+		var undo = List.copyOf(f.project().getUndoController().getEditNames());
+		var inserted = new java.util.concurrent.atomic.AtomicInteger();
+		var observer = new HierarchyListener() {
+			public void nodesChanged(HierarchyEvent e) { }
+			public void nodesInserted(HierarchyEvent e) {
+				inserted.incrementAndGet();
+				if (!failUndo) throw new IllegalStateException("after paste commit");
+			}
+			public void nodesRemoved(HierarchyEvent e) { }
+			public void structureChanged(HierarchyEvent e) { }
+		};
+		h.addHierarchyListener(observer);
+		com.microproject.undo.EditListener undoObserver = e -> {
+			throw new IllegalStateException("after undo committed");
+		};
+		if (failUndo) f.project().getUndoController().getEditSupport().addEditListener(undoObserver);
+		var failure = new AtomicReference<Throwable>();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				try {
+					TaskCommandGateway.execute(f.sheet(), new TaskPasteIntent(List.of(node),
+						List.of(taskRowFor(index,f.task())), index.topologyRevision(), TaskPasteIntent.PASTE_INSERT));
+				} catch (RuntimeException e) { failure.set(e); }
+			});
+		} finally {
+			h.removeHierarchyListener(observer);
+			if (failUndo) f.project().getUndoController().getEditSupport().removeEditListener(undoObserver);
+			f.project().getObjectEventManager().removeListener(factListener);
+			com.microproject.util.Environment.setKeepExternalLinks(oldKeep);
+		}
+		assertNotNull(failure.get());
+		assertEquals(failUndo ? "after undo committed" : "after paste commit", failure.get().getMessage());
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(revision + 1, f.project().getMutationState().revision()),
+			() -> assertTrue(f.project().getTaskList().contains(pasted)),
+			() -> assertEquals(h.getRoot(), node.getParent()),
+			() -> assertEquals(node, f.project().getTaskModel().search(pasted)),
+			() -> assertEquals(undo.size() + 1, f.project().getUndoController().getEditNames().size()),
+			() -> assertEquals(1, inserted.get(), "hierarchy delivery"),
+			() -> assertTrue(sentinels.get() > 0, "dependency sentinel update did not run"),
+			() -> assertEquals(1, facts.get(), "dependency create fact was not published"));
+	}
+
+	@Test
+	void invalidNonTaskPasteDoesNotAdvanceRevision() throws Exception {
+		Fixture f = createFixture();
+		var index = f.cache().getVisibleNodes().getProjectionIndex();
+		var nonTask = NodeFactory.getInstance().createNode(new Object());
+		long revision = f.project().getMutationState().revision();
+		boolean dirty = f.project().isDirty();
+		var undo = List.copyOf(f.project().getUndoController().getEditNames());
+		assertEquals(TaskCommandResult.Status.INVALID_INTENT, TaskCommandGateway.execute(f.sheet(),
+			new TaskPasteIntent(List.of(nonTask), List.of(taskRowFor(index,f.task())), index.topologyRevision(),
+				TaskPasteIntent.PASTE_INSERT)).status());
+		f.project().getTaskModel().paste(null,List.of(nonTask),0,NodeModel.NORMAL);
+		assertEquals(revision, f.project().getMutationState().revision());
+		assertEquals(dirty, f.project().isDirty());
+		assertEquals(undo, f.project().getUndoController().getEditNames());
+	}
+
+	@Test
+	void pasteFailureBeforeCommitLeavesRevisionAndOutlineUnchanged() throws Exception {
+		Fixture f = createFixture();
+		NormalTask first = new NormalTask(f.project());
+		first.setName("First paste");
+		NormalTask second = new NormalTask(f.project()) {
+			private boolean armed = true;
+			@Override public void markTaskAsNeedingRecalculation() {
+				if (armed) { armed = false; throw new IllegalStateException("before paste commit"); }
+				super.markTaskAsNeedingRecalculation();
+			}
+		};
+		var index = f.cache().getVisibleNodes().getProjectionIndex();
+		var anchor = taskRowFor(index, f.task());
+		var root = (Node) f.project().getTaskModel().getHierarchy().getRoot();
+		var tasks = List.copyOf(f.project().getTaskList());
+		var children = root.getChildCount();
+		var revision = f.project().getMutationState().revision();
+		var dirty = f.project().isDirty();
+		var undo = f.project().getUndoController().getEditNames();
+		var error = new AtomicReference<Throwable>();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				TaskCommandGateway.execute(f.sheet(), new TaskPasteIntent(
+					List.of(NodeFactory.getInstance().createNode(first), NodeFactory.getInstance().createNode(second)),
+					List.of(anchor), index.topologyRevision(), TaskPasteIntent.PASTE_INSERT));
+			} catch (RuntimeException e) { error.set(e); }
+		});
+		assertNotNull(error.get());
+		assertEquals("before paste commit", error.get().getMessage());
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(tasks, f.project().getTaskList()),
+			() -> assertEquals(children, root.getChildCount()),
+			() -> assertEquals(undo, f.project().getUndoController().getEditNames()),
+			() -> assertEquals(dirty, f.project().isDirty()),
+			() -> assertEquals(revision, f.project().getMutationState().revision()));
+	}
+
+	@Test
+	void emptyPasteLeavesRevisionAndUndoUnchanged() throws Exception {
+		Fixture f = createFixture();
+		var index = f.cache().getVisibleNodes().getProjectionIndex();
+		long revision = f.project().getMutationState().revision();
+		var undo = f.project().getUndoController().getEditNames();
+		f.project().getTaskModel().paste(null, List.of(), 0, NodeModel.NORMAL);
+		assertEquals(revision, f.project().getMutationState().revision());
+		assertEquals(undo, f.project().getUndoController().getEditNames());
+	}
+
 	@Test
 	void restoringTaskSelectionConvertsCacheModelRowToSortedViewRow() throws Exception {
 		Fixture fixture = createDependencyFixture();
@@ -621,6 +764,57 @@ class TaskCommandGatewayTest {
 				assertEquals(72 * hour, task.getRemainingWork(null));
 			}
 		});
+	}
+
+	@Test
+	void readOnlyAfterCaptureBlocksBothTaskFieldRoutesWithoutPublishing() throws Exception {
+		Fixture f = createFixture();
+		var projection = f.cache().getVisibleNodes().getProjectionIndex();
+		var field = FieldDictionary.getInstance().getFieldFromId("Field.name");
+		var intent = new TaskFieldEditIntent(f.taskKey(), 0, projection.topologyRevision(), field, "Before", "After");
+		var node = f.cache().getModel().search(f.task());
+		var run = new java.util.concurrent.FutureTask<Void>(() -> {
+			f.project().setReadOnly(true);
+			var undo = f.project().getUndoController();
+			var before = undo.getUndoPresentationName();
+			var revision = f.project().getMutationState().revision();
+			boolean dirty = f.project().isDirty();
+			var notifications = new AtomicInteger();
+			ObjectEvent.Listener listener = event -> notifications.incrementAndGet();
+			f.project().addObjectListener(listener);
+			try {
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "Before", this).status());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Before", "Before"), this).status());
+				assertEquals(TaskCommandResult.Status.STALE_VALUE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Outdated", "After"), this).status());
+				var stableKeyRejection = TaskCommandGateway.execute(f.model(), intent, this);
+				assertEquals(TaskCommandResult.Status.REJECTED, stableKeyRejection.status());
+				assertEquals("document-read-only", stableKeyRejection.reason());
+				var resolvedRejection = TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this);
+				assertEquals(TaskCommandResult.Status.REJECTED, resolvedRejection.status());
+				assertEquals("document-read-only", resolvedRejection.reason());
+			} finally {
+				f.project().removeObjectListener(listener);
+			}
+			assertEquals(0, notifications.get());
+			assertEquals("Before", f.task().getName());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertEquals(before, undo.getUndoPresentationName());
+			assertEquals(dirty, f.project().isDirty());
+
+			f.project().setReadOnly(false);
+			assertEquals(TaskCommandResult.Status.CHANGED,
+				TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this).status());
+			assertEquals("After", f.task().getName());
+			assertEquals(revision + 1, f.project().getMutationState().revision());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(run);
+		run.get();
 	}
 
 	@Test

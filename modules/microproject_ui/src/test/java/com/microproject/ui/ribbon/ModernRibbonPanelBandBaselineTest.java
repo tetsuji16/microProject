@@ -16,6 +16,7 @@ import java.util.Locale;
 
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
@@ -27,6 +28,7 @@ import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuRibbonCommandSource;
 import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.util.FlatUiSupport;
 
 /** Band captions must share one baseline across every tab at every responsive width. */
 class ModernRibbonPanelBandBaselineTest {
@@ -60,6 +62,31 @@ class ModernRibbonPanelBandBaselineTest {
 						"tab " + tab.getText() + " at width " + width
 							+ " has a band caption baseline different from the first tab");
 				}
+			}
+		});
+	}
+
+	@Test
+	void roundedSurfaceSharesTheTabGutterAtWideAndNarrowWidths() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JPanel host = createRibbonHost();
+			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(
+				ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+			assertNotNull(ribbon);
+			ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+			int gutter = FlatUiSupport.ribbonHorizontalInset();
+			for (int width : new int[] { 320, 768, 1440 }) {
+				host.setSize(width, 400);
+				layoutTree(host);
+				JComponent shell = UiComponentWalker.flatten(ribbon).stream()
+					.filter(JComponent.class::isInstance).map(JComponent.class::cast)
+					.filter(component -> "microProjectRibbonTabBody".equals(component.getName()))
+					.findFirst().orElseThrow();
+				var bounds = SwingUtilities.convertRectangle(shell.getParent(), shell.getBounds(), ribbon);
+				assertEquals(gutter, bounds.x, "left ribbon gutter at " + width);
+				assertEquals(gutter, ribbon.getWidth() - bounds.x - bounds.width,
+					"right ribbon gutter at " + width);
+				assertEquals("arc: 18", shell.getClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE));
 			}
 		});
 	}

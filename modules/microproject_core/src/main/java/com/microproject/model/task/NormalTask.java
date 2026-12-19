@@ -58,8 +58,7 @@ import com.microproject.schedule.IntervalConsumer;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.IntervalRole;
-import com.microproject.view.configuration.HasIndicators;
-import com.microproject.view.configuration.HasTaskIndicators;
+import com.microproject.field.IndicatorSource;
 import com.microproject.node.Node;
 import com.microproject.node.summaries.DeepChildWalker;
 import com.microproject.options.CalculationOption;
@@ -115,7 +114,7 @@ import com.microproject.util.Environment;
 public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		SchedulingFields, HasAssignments, EarnedValueValues,
 		EarnedValueFields, TimeDistributedFields, UsageDetailFields, BaselineScheduleFields,
-		HasTaskIndicators {
+		IndicatorSource {
 	private static final Logger logger = Logger.getLogger(NormalTask.class.getName());
 	static final long serialVersionUID = 273898992929L;
 
@@ -2715,7 +2714,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return false;
 	}
 
-	public HasIndicators getIndicators() {
+	@Override
+	public IndicatorSource getIndicators() {
 		return this;
 	}
 
@@ -2822,6 +2822,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskSnapshotBackup snapshotBackup=TaskSnapshotBackup.backup(snapshot,/*snapshotId!=null*/true);
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
+		backup.estimated = estimated;
+		backup.durationDisplayUnit = durationDisplayUnit;
+		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
 		initializeSplitProvenance();
 		backup.manualTaskSplitIntervals = new ArrayList<>(manualTaskSplitIntervals);
@@ -2858,6 +2861,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			estimated = b.estimated;
+			durationDisplayUnit = b.durationDisplayUnit;
+			snapshot.setDurationDisplayUnit(b.snapshotDurationDisplayUnit);
 			importedPercentComplete = b.importedPercentComplete;
 			importedPercentWorkComplete = b.importedPercentWorkComplete;
 			percentWorkCompleteOverride = b.percentWorkCompleteOverride;

@@ -1067,10 +1067,10 @@ class CollaborationConflictTest {
 		com.microproject.model.task.Task second = (com.microproject.model.task.Task) target.getTasks().get(1);
 		target.getUndoController().discardAllEdits();
 		List<String> undoHistory = List.copyOf(target.getUndoController().getEditNames());
-		AtomicInteger publications = new AtomicInteger();
+		List<Long> revisions = new java.util.ArrayList<>();
 		AtomicBoolean observerSawCompleteState = new AtomicBoolean(true);
 		target.addScheduleListener(event -> {
-			publications.incrementAndGet();
+			revisions.add(event.getPublicationRevision());
 			observerSawCompleteState.compareAndSet(true,
 				"Renamed Task".equals(first.getName()) && "Externally Changed Task".equals(second.getName()));
 		});
@@ -1084,9 +1084,348 @@ class CollaborationConflictTest {
 		assertEquals(revision + 1, target.getMutationState().revision());
 		assertEquals(undoHistory, target.getUndoController().getEditNames(),
 			"a background refresh is one atomic collaboration update, not a user Undo edit");
-		assertTrue(publications.get() > 0);
+		assertEquals(List.of(revision + 1), revisions);
 		assertTrue(observerSawCompleteState.get(), "Observers must see all matched tasks after the single commit");
 	}
+
+	@Test
+	void externalRefreshPreservesUnrelatedNestedAndImmediateScheduleEvents() throws Exception {
+		ProjectMergeService service = new ProjectMergeService();
+		Project target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		File changed = createWorkbookWithDurations("A1", "B1", 4.0, 5.0);
+		target.setGroupDirty(true);
+		long revision = target.getMutationState().revision() + 1;
+		List<Long> revisions = new ArrayList<>();
+		List<Object> sources = new ArrayList<>();
+		Object before = new Object();
+		Object after = new Object();
+		target.addScheduleListener(event -> {
+			revisions.add(event.getPublicationRevision());
+			sources.add(event.getSource());
+		});
+		target.runAtomicModelCommand(mark -> {
+			target.fireScheduleChanged(before, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+			assertEquals(2, service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of()).getUpdatedTaskCount());
+			target.fireScheduleChanged(after, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+			assertTrue(revisions.isEmpty());
+			return true;
+		}, Boolean.TRUE::equals, updated -> true);
+		assertEquals(List.of(before, target, after), sources);
+		assertEquals(List.of(revision, revision, revision), revisions);
+		assertTrue(target.isGroupDirty());
+		target.fireScheduleChanged(before, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+		assertEquals(-1L, revisions.getLast());
+	}
+
+	@Test
+	void externalRefreshPublishesFinalWbsAndSuccessorDatesBeforeAnyObserver() throws Exception {
+		Project project = newProject();
+		project.setLocal(true);
+		project.setMaster(true);
+		project.initialize(false, false);
+		project.setStartDate(java.time.Instant.parse("2026-10-19T08:00:00Z").toEpochMilli());
+		var root = project.createLocalTaskNode(null);
+		var summary = (NormalTask) root.getImpl();
+		var a = project.createLocalTaskNode(root);
+		var b = project.createLocalTaskNode(root);
+		var predecessor = (NormalTask) a.getImpl();
+		var successor = (NormalTask) b.getImpl();
+		predecessor.setDuration(7_200_000L);
+		successor.setDuration(3_600_000L);
+		DependencyService.getInstance().newDependency(predecessor, successor, Kind.FS, 0L, this);
+		project.recalculate();
+		long oldStart = successor.getStart();
+		long expected = project.getMutationState().revision() + 1;
+		List<Integer> states = new ArrayList<>();
+		Runnable observe = () -> {
+			assertEquals(expected, project.getMutationState().revision());
+			assertSame(summary, predecessor.getWbsParentTask());
+			assertSame(summary, successor.getWbsParentTask());
+			assertSame(predecessor, firstPredecessor(successor).getPredecessor());
+			assertTrue(successor.getStart() > oldStart);
+			assertTrue(successor.getStart() >= predecessor.getEnd());
+			assertEquals(predecessor.getStart(), summary.getStart());
+			assertEquals(successor.getEnd(), summary.getEnd());
+			states.add(project.getSchedulingAlgorithm().getCalculationStateCount());
+		};
+		project.addObjectListener(event -> observe.run());
+		project.addScheduleListener(event -> observe.run());
+		project.runAtomicModelCommand(mark -> {
+			var batch = new com.microproject.model.task.TaskDurationBatchService(project,
+				com.microproject.model.task.ProjectTaskSnapshot.capture(project));
+			var refresh = project.beginExternalTaskRefresh(batch);
+			batch.apply(predecessor, 14_400_000L);
+			project.getObjectEventManager().fireUpdateEvent(this, predecessor);
+			refresh.finish(List.of(a), false);
+			assertTrue(states.isEmpty());
+			return true;
+		}, Boolean.TRUE::equals, updated -> true);
+		assertTrue(states.size() >= 2);
+		assertEquals(Set.of(project.getSchedulingAlgorithm().getCalculationStateCount()), Set.copyOf(states));
+	}
+
+	@Test
+	void coordinatedExternalRefreshResolvesRowsOnlyOnTheirOwnProject() throws Exception {
+		var service = new ProjectMergeService();
+		var left = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		var right = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		var changedLeft = createWorkbookWithDurations("L1", "L2", 2, 4);
+		var changedRight = createWorkbookWithDurations("R1", "R2", 3, 5);
+		assertEquals(left.getTaskList().getFirst().getUniqueId(), right.getTaskList().getFirst().getUniqueId());
+		List<Project> publications = new ArrayList<>();
+		List<Project> schedules = new ArrayList<>();
+		for (Project target : List.of(left, right)) {
+			long expected = target.getMutationState().revision() + 1;
+			var outline = target.getTaskOutline();
+			target.addScheduleListener(event -> {
+				assertSame(target, event.getSource());
+				assertEquals(expected, event.getPublicationRevision());
+				assertFalse(left.getMutationState().isHeldByCurrentThread());
+				assertFalse(right.getMutationState().isHeldByCurrentThread());
+				schedules.add(target);
+			});
+			outline.getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+				@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) {
+					assertEquals(expected, target.getMutationState().revision());
+					assertArrayEquals(new Object[]{outline.search(target.getTaskList().get(0)),
+						outline.search(target.getTaskList().get(1))}, event.getNodes());
+					publications.add(target);
+				}
+				@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+				@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+				@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+			});
+		}
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			assertEquals(2, service.applyExternalTaskUpdates(left, changedLeft.getAbsolutePath(), Set.of()).getUpdatedTaskCount());
+			assertEquals(2, service.applyExternalTaskUpdates(right, changedRight.getAbsolutePath(), Set.of()).getUpdatedTaskCount());
+			assertTrue(publications.isEmpty());
+			assertTrue(schedules.isEmpty());
+		});
+		assertEquals(List.of(left, right), publications);
+		assertEquals(List.of(left, right), schedules);
+	}
+
+	@Test
+	void newerObserverEditKeepsDirtyStateAndInvalidatesOldRowDelivery() throws Exception {
+		var service = new ProjectMergeService();
+		var target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		File changed = createWorkbookWithDurations("A1", "B1", 2, 4);
+		target.setGroupDirty(false);
+		AtomicInteger rowUpdates = new AtomicInteger();
+		target.getTaskOutline().getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+			@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) { rowUpdates.incrementAndGet(); }
+			@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+		});
+		long expected = target.getMutationState().revision() + 1;
+		target.addScheduleListener(event -> {
+			if (event.getPublicationRevision() != expected) return;
+			assertFalse(target.isGroupDirty());
+			target.runAtomicModelCommand(mark -> {
+				target.setGroupDirty(true);
+				target.fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+				return true;
+			}, Boolean.TRUE::equals, updated -> true);
+		});
+		service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertEquals(expected + 1, target.getMutationState().revision());
+		assertEquals(0, rowUpdates.get());
+		assertTrue(target.isGroupDirty());
+	}
+
+	@Test
+	void externalRefreshMustNotPublishThroughLegacyScheduleBeginAfterEntry() throws Exception {
+		var service = new ProjectMergeService();
+		File original = createWorkbook("A", "B", 1.0, 1.0, true);
+		var target = service.loadExternalProject(original.getAbsolutePath());
+		File changed = createWorkbook("A1", "B1", 2.0, 1.0, true);
+		var first = target.getTaskList().getFirst();
+		long before = target.getMutationState().revision();
+		var second = target.getTaskList().get(1);
+		target.recalculate();
+		assertSame(first, firstPredecessor(second).getPredecessor());
+		long oldEnd = first.getEnd();
+		long oldSuccessor = second.getStart();
+		var control = service.loadExternalProject(original.getAbsolutePath());
+		control.recalculate();
+		assertFalse(service.applyExternalTaskUpdates(control, changed.getAbsolutePath(), Set.of()).hasLoadFailure());
+		long expectedSuccessor = control.getTaskList().get(1).getStart();
+		assertTrue(expectedSuccessor > oldSuccessor);
+		target.setGroupDirty(false);
+		var changedRow = new java.util.concurrent.CountDownLatch(1);
+		var transactionOpen = new java.util.concurrent.CountDownLatch(1);
+		var endTransaction = new java.util.concurrent.CountDownLatch(1);
+		var start = new java.util.concurrent.FutureTask<Void>(() -> {
+			assertTrue(changedRow.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			int tx = target.fireMultipleTransaction(0, true);
+			try {
+				transactionOpen.countDown();
+				assertTrue(endTransaction.await(5, java.util.concurrent.TimeUnit.SECONDS));
+			} finally {
+				target.fireMultipleTransaction(tx, false);
+			}
+			return null;
+		});
+		var starter = Thread.ofPlatform().daemon().start(start);
+		List<String> observed = new ArrayList<>();
+		target.addScheduleListener(event -> observed.add(event.getPublicationRevision() + ":" + first.getName()
+			+ ":" + first.getEnd() + ":" + second.getStart()));
+		try {
+			var refresh = new ProjectMergeService() {
+				@Override void afterExternalTaskUpdateApplied(int count) {
+					if (count != 1) return;
+					changedRow.countDown();
+					try { assertTrue(transactionOpen.await(5, java.util.concurrent.TimeUnit.SECONDS)); }
+					catch (InterruptedException failure) { throw new AssertionError(failure); }
+				}
+			};
+			var result = refresh.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+			String evidence = "oldEnd=" + oldEnd + ", liveEnd=" + first.getEnd() + ", revision=" + before
+				+ " to " + target.getMutationState().revision() + ", observer=" + observed
+				+ ", oldSuccessor=" + oldSuccessor + ", normalCompletedSuccessor=" + expectedSuccessor;
+			System.out.println(evidence);
+			assertTrue(result.hasLoadFailure(), evidence);
+			assertEquals(ProjectMergeService.LoadStatus.TRANSIENT_FAILURE, result.getLoadStatus());
+			assertEquals(0, result.getUpdatedTaskCount());
+			assertEquals("A", first.getName());
+			assertEquals(oldEnd, first.getEnd());
+			assertEquals(oldSuccessor, second.getStart());
+			assertEquals(before, target.getMutationState().revision());
+			assertFalse(target.isGroupDirty());
+			assertTrue(observed.isEmpty());
+		} finally {
+			endTransaction.countDown();
+			start.get(5, java.util.concurrent.TimeUnit.SECONDS);
+			starter.join();
+		}
+		observed.clear();
+		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertFalse(retry.hasLoadFailure());
+		assertEquals(2, retry.getUpdatedTaskCount());
+		assertTrue(observed.getFirst().startsWith((before + 1) + ":A1:"));
+		assertTrue(first.getEnd() > oldEnd);
+		assertEquals(expectedSuccessor, second.getStart());
+	}
+
+	@Test
+	void externalRefreshDefersWithoutPublicationWhileLegacyScheduleBatchIsOpen() throws Exception {
+		var service = new ProjectMergeService();
+		var target = service.loadExternalProject(createWorkbook("A", "B").getAbsolutePath());
+		File changed = createWorkbookWithDurations("A1", "B1", 2, 4);
+		target.setGroupDirty(false);
+		long before = target.getMutationState().revision();
+		List<Long> revisions = new ArrayList<>();
+		target.addScheduleListener(event -> revisions.add(event.getPublicationRevision()));
+		int legacy = target.fireMultipleTransaction(0, true);
+		try {
+			var deferred = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+			assertTrue(deferred.hasLoadFailure());
+			assertEquals(ProjectMergeService.LoadStatus.TRANSIENT_FAILURE, deferred.getLoadStatus());
+			assertEquals(0, deferred.getUpdatedTaskCount());
+			assertEquals("A", target.getTaskList().getFirst().getName());
+			assertEquals(before, target.getMutationState().revision());
+			assertFalse(target.isGroupDirty());
+			assertTrue(revisions.isEmpty());
+		} finally {
+			target.fireMultipleTransaction(legacy, false);
+		}
+		revisions.clear();
+		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
+		assertFalse(retry.hasLoadFailure());
+		assertEquals(2, retry.getUpdatedTaskCount());
+		assertEquals("A1", target.getTaskList().getFirst().getName());
+		assertEquals(List.of(before + 1), revisions);
+		assertFalse(target.isGroupDirty());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void refreshUsesEntryDirtyAndRollbackStateOnlyAfterItsFinalOwnershipCheck(boolean fail) throws Exception {
+		File file = createLinkedShortMpo();
+		Project target = openMpoThroughLocalSession(file);
+		Project publisher = openMpoThroughLocalSession(file);
+		namedTask(publisher, "Predecessor").setNotes("Updated remotely");
+		saveNativeMpo(publisher, file);
+		var task = namedTask(target, "Successor");
+		var source = target.getOpenedFileIdentity();
+		target.setGroupDirty(false);
+		long revision = target.getMutationState().revision();
+		var gateChecks = new AtomicInteger();
+		var injected = new IllegalStateException("refresh failed after writing its first row");
+		var service = new ProjectMergeService() {
+			@Override void afterExternalTaskUpdateApplied(int count) {
+				if (fail) throw injected;
+			}
+		};
+		java.util.function.Supplier<ProjectMergeService.ApplyResult> refresh = () -> service.refreshOpenedMpo(
+			target, file.getAbsolutePath(), Set.of(task.getUniqueId()), source, () -> true, () -> {
+				if (gateChecks.incrementAndGet() == 3) {
+					assertTrue(target.getMutationState().hasActiveScopeForCurrentThread());
+					task.setNotes("Newer local note");
+					target.setGroupDirty(true);
+				}
+				return true;
+			});
+		if (fail) {
+			assertSame(injected, assertThrows(IllegalStateException.class, refresh::get));
+			assertEquals(revision, target.getMutationState().revision());
+			assertNotEquals("Updated remotely", namedTask(target, "Predecessor").getNotes());
+		} else {
+			assertEquals(1, refresh.get().getUpdatedTaskCount());
+			assertEquals(revision + 1, target.getMutationState().revision());
+			assertEquals("Updated remotely", namedTask(target, "Predecessor").getNotes());
+		}
+		assertEquals(3, gateChecks.get());
+		assertEquals("Newer local note", task.getNotes());
+		assertTrue(target.isGroupDirty());
+	}
+
+	@Test
+	void externalRefreshHierarchyObserverFailureCannotRollBackCommittedTaskFacts() throws Exception {
+		File original = createProjectFile("xlsx", "Baseline Task", "Unchanged Task");
+		File changed = createWorkbookWithDurations("Renamed Task", "Externally Changed Task", 4.0, 5.0);
+		ProjectMergeService mergeService = new ProjectMergeService();
+		Project target = mergeService.loadExternalProject(original.getAbsolutePath());
+		var first = target.getTaskList().get(0);
+		var second = target.getTaskList().get(1);
+		var outline = target.getTaskOutline();
+		long expectedRevision = target.getMutationState().revision() + 1;
+		List<String> undoHistory = List.copyOf(target.getUndoController().getEditNames());
+		target.setGroupDirty(false);
+		boolean importingBefore = com.microproject.util.Environment.isImporting();
+		var injected = new IllegalStateException("post-commit hierarchy observer failure");
+		AtomicInteger observed = new AtomicInteger();
+		outline.getHierarchy().addHierarchyListener(new com.microproject.node.event.HierarchyListener() {
+			@Override public void nodesChanged(com.microproject.node.event.HierarchyEvent event) {
+				assertEquals(expectedRevision, target.getMutationState().revision());
+				assertFalse(target.isGroupDirty());
+				assertEquals(importingBefore, com.microproject.util.Environment.isImporting());
+				assertFalse(target.getMutationState().isHeldByCurrentThread());
+				assertArrayEquals(new Object[]{outline.search(first), outline.search(second)}, event.getNodes());
+				assertEquals("Renamed Task", first.getName());
+				assertEquals("Externally Changed Task", second.getName());
+				observed.incrementAndGet();
+				throw injected;
+			}
+
+			@Override public void nodesInserted(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void nodesRemoved(com.microproject.node.event.HierarchyEvent event) { }
+			@Override public void structureChanged(com.microproject.node.event.HierarchyEvent event) { }
+		});
+
+		assertSame(injected, assertThrows(IllegalStateException.class,
+			() -> mergeService.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of())));
+		assertEquals(1, observed.get());
+		assertEquals(4L * day(), first.getDuration());
+		assertEquals(5L * day(), second.getDuration());
+		assertEquals(expectedRevision, target.getMutationState().revision());
+		assertEquals(undoHistory, target.getUndoController().getEditNames());
+		assertFalse(target.getMutationState().isHeldByCurrentThread());
+	}
+
+
 
 	@Test
 	void externalRefreshHierarchyObserverFailureCannotRollBackCommittedTaskFacts() throws Exception {
@@ -1379,6 +1718,11 @@ class CollaborationConflictTest {
 
 	private File createWorkbook(String firstTaskName, String secondTaskName,
 			Double firstDurationDays, Double secondDurationDays) throws Exception {
+		return createWorkbook(firstTaskName, secondTaskName, firstDurationDays, secondDurationDays, false);
+	}
+
+	private File createWorkbook(String firstTaskName, String secondTaskName,
+			Double firstDurationDays, Double secondDurationDays, boolean link) throws Exception {
 		File file = Files.createTempFile(tempDir, "collaboration", ".xlsx").toFile();
 
 		ProjectFile project = new ProjectFile();
@@ -1402,6 +1746,8 @@ class CollaborationConflictTest {
 		second.setStart(com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(monday));
 		if (secondDurationDays != null)
 			second.setDuration(org.mpxj.Duration.getInstance(secondDurationDays.doubleValue(), org.mpxj.TimeUnit.DAYS));
+		if (link) second.addPredecessor(new org.mpxj.Relation.Builder().predecessorTask(first)
+			.successorTask(second).type(org.mpxj.RelationType.FINISH_START));
 
 		ProjectWriter writer = ProjectWriterFactory.forFile(file.getAbsolutePath());
 		writer.write(project, file);

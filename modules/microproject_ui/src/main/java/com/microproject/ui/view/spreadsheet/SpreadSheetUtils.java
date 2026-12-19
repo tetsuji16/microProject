@@ -32,6 +32,7 @@ import javax.swing.JScrollPane;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -233,7 +234,7 @@ public class SpreadSheetUtils {
 			return FieldDictionary.getInstance().getResourceAndAssignmentFields();
 		} else if (category.equals(SpreadSheetCategories.timesheetSpreadsheetCategory)) {
 			return FieldDictionary.getInstance().getAssignmentFields();
-		} else if (category.equals("assignmentEntrySpreadsheet")) {
+		} else if (category.equals(SpreadsheetCategoryIds.ASSIGNMENT_ENTRY)) {
 			return FieldDictionary.getInstance().getAssignmentFields();
 		} else if (category.equals(SpreadSheetCategories.dependencySpreadsheetCategory)) {
 			return FieldDictionary.getInstance().getDependencyFields();

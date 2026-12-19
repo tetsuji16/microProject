@@ -369,9 +369,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		nodes.addAll(newNodes);
 	}
 	public boolean pasteNodes(Node parent,List<Node> nodes,int position){
+		return pasteNodes(parent,nodes,position, () -> { });
+	}
+	@Override
+	public boolean pasteNodes(Node parent,List<Node> nodes,int position,Runnable committed){
 		if (getModel().getDataFactory() instanceof Project project && project.isReadOnly()) return false;
 		if (!isAllowedAction(parent,true)) return false;
-		getModel().paste(parent,nodes,position,NodeModel.NORMAL);
+		getModel().paste(parent,nodes,position,NodeModel.NORMAL,committed);
 		return true;
 	}
 

@@ -21,12 +21,13 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.view.configuration;
+package com.microproject.formula;
 
+import java.util.function.Function;
 
-/**
- *
- */
-public interface ActionList {
-	public String getList(Object nodeModel);
+/** Reifiable target for compiled expressions returning text for a context object. */
+@FunctionalInterface
+public interface TextFormula extends Function<Object, String> {
+    @Override
+    String apply(Object context);
 }

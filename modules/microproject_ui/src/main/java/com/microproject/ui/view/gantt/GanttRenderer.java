@@ -397,6 +397,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return transform instanceof CommonTransform && ((CommonTransform) transform).isShowAssignments();
 	}
 
+	void paintTaskCapsuleTrack(Graphics2D g2, Rectangle2D bounds, Color taskColor, Color accentColor,
+			double progressRatio, boolean hasIndividualColor) {
+		// A chosen middle color styles the task bar, not the progress overlay.
+		Color track = progressRatio < 1.0d && !hasIndividualColor
+				? palette.getProgressTrackColor(taskColor) : taskColor;
+		paintCapsuleBar(g2, bounds, track, accentColor, true);
+	}
+
 	private void paintCapsuleBar(Graphics2D g2, Rectangle2D bounds, Color fillColor, Color accentColor, boolean backgroundLayer) {
 		if (g2 == null || bounds == null)
 			return;
@@ -554,6 +562,62 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 
 
+	/** Height and offset of one main bar, in this view's local geometry. */
+	public record BarShape(double offset, double height, boolean rendered) {}
+
+	private transient java.util.IdentityHashMap<GraphicNode, BarShape> barShapes;
+	private transient RevisionedProjectionIndex barsProjection;
+	private transient BarStyles barsStyles;
+	private transient CoordinatesConverter barsCoord;
+	private transient double barsScale;
+	private transient long barsOrigin;
+
+	private void prepareBarShapes() {
+		GanttParams params = (GanttParams) graphInfo;
+		CoordinatesConverter coord = params.getCoord();
+		var projection = currentProjection();
+		var style = params.getBarStyles();
+		double scale = coord == null ? 0 : coord.toDuration(100);
+		long origin = coord == null ? 0 : coord.getOrigin();
+		if (barShapes == null) barShapes = new java.util.IdentityHashMap<>();
+		if (barsProjection != projection || barsStyles != style || barsCoord != coord
+				|| barsScale != scale || barsOrigin != origin) {
+			barShapes.clear();
+			barsProjection = projection;
+			barsStyles = style;
+			barsCoord = coord;
+			barsScale = scale;
+			barsOrigin = origin;
+		}
+	}
+
+	public BarShape barShapeFor(GraphicNode node) {
+		prepareBarShapes();
+		BarShape cached = barShapes.get(node);
+		if (cached != null) return cached;
+		int row = barsProjection.rowForNode(node);
+		if (row >= 0) {
+			cached = computeBarShape(node,row);
+			barShapes.put(node,cached);
+		}
+		return cached == null ? defaultBarShape() : cached;
+	}
+
+		private transient BarShape defaultBarShape;
+	private BarShape defaultBarShape() {
+		if (defaultBarShape == null) defaultBarShape = new BarShape(0, config.getGanttBarHeight(), false);
+		return defaultBarShape;
+	}
+
+	boolean isBarProjectionCurrent() {
+		var cache = graphInfo.getCache();
+		if (cache == null) return false;
+		var factory = cache.getModel().getDataFactory();
+		var projection = cache.getVisibleNodes().getProjectionIndex();
+		return !(factory instanceof Project project) || projection.modelRevision() < 0
+			|| projection.modelRevision() == project.getMutationState().revision();
+	}
+
 	private class NodeRenderer implements Consumer<Object>, IntervalConsumer, Serializable {
 		private static final long serialVersionUID = -1348039741030744803L;
 		GraphicNode node;
@@ -565,10 +629,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		protected int maxLayer=Integer.MAX_VALUE;
 		protected int minLayer=0;
 		protected double intervalProgressRatio;
+		private transient BarShape calculatedBarShape;
 
 		public void initialize(Graphics2D g2, GraphicNode node, int row) {
 			this.g2 = g2;
 			this.node = node;
+			calculatedBarShape = g2 == null ? defaultBarShape() : null;
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 			yrow = rowHeights.contentYOf(row);
 			setLayers(BarFormat.MIN_FOREGROUND_LAYER,BarFormat.MAX_FOREGROUND_LAYER);
@@ -690,11 +756,9 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 				if (g2==null&&format.isMain()){
 					if (format != null && "Bar.summary".equals(format.getId())) {
-						node.setGanttShapeOffset(summaryBounds.getY()-y+height/2);
-						node.setGanttShapeHeight(Math.max(height, summaryBounds.getHeight()));
+						calculatedBarShape = new BarShape(summaryBounds.getY()-y+height/2, Math.max(height, summaryBounds.getHeight()), true);
 					} else if (GanttBarSupport.shouldUseModernCapsuleBar(format)) {
-						node.setGanttShapeOffset(0.0d);
-						node.setGanttShapeHeight(barBounds.getHeight());
+						calculatedBarShape = new BarShape(0.0d, barBounds.getHeight(), true);
 					} else {
 						Shape shape=format.getMiddle().toGeneralPath(
 								width,
@@ -703,19 +767,16 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 								y,
 								null);
 						Rectangle2D bounds=shape.getBounds2D();
-						node.setGanttShapeOffset(bounds.getY()-y+height/2);
-						node.setGanttShapeHeight(bounds.getHeight());
+						calculatedBarShape = new BarShape(bounds.getY()-y+height/2, bounds.getHeight(), true);
 					}
 				}else if (g2 != null){
 					double progressRatio = intervalProgressRatio;
 					Color progressFillColor = resolveProgressFillColor(node);
-					Color progressTrackColor = (GanttBarSupport.shouldUseModernCapsuleBar(format) && progressRatio < 1.0d)
-							? palette.getProgressTrackColor(statusColor)
-							: statusColor;
-					if (format != null && "Bar.summary".equals(format.getId()))
+					if ("Bar.summary".equals(format.getId()))
 						paintSummaryBar(g2, summaryBounds, statusColor, progressFillColor, accentColor, progressRatio);
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
-						paintCapsuleBar(g2, barBounds, progressTrackColor, accentColor, true);
+						paintTaskCapsuleTrack(g2, barBounds, statusColor, accentColor, progressRatio,
+								getIndividualBarFormat(node, format).getMiddleRgb() != null);
 					else
 						drawConfiguredShape(format.getMiddle(), g2, width, height, x, y, statusColor, accentColor, barBounds, true);
 
@@ -909,10 +970,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				// A milestone has zero scheduled width but is painted as a diamond.
 				// Route links from/to that painted edge, rather than its centre, so the
 				// subsequent bar paint cannot hide the first segment of the connector.
-				double fx0=GanttSelectionGeometrySupport.getSelectionStartForNode(from,coord,config);
-				double fx1=GanttSelectionGeometrySupport.getSelectionEndForNode(from,coord,config);
-				double tx0=GanttSelectionGeometrySupport.getSelectionStartForNode(to,coord,config);
-				double tx1=GanttSelectionGeometrySupport.getSelectionEndForNode(to,coord,config);
+				double fromHeight = GanttSelectionGeometrySupport.isMilestoneNode(from) ? barShapeFor(from).height() : 0;
+				double toHeight = barShapeFor(to).height();
+				double fx0=GanttSelectionGeometrySupport.getSelectionStartForNode(from,coord,config,fromHeight);
+				double fx1=GanttSelectionGeometrySupport.getSelectionEndForNode(from,coord,config,fromHeight);
+				double tx0=GanttSelectionGeometrySupport.getSelectionStartForNode(to,coord,config,toHeight);
+				double tx1=GanttSelectionGeometrySupport.getSelectionEndForNode(to,coord,config,toHeight);
 				double x0=fromSign<0?fx0:fx1;
 				double x1=toSign<0?tx0:tx1;
 				RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
@@ -923,8 +986,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				y0+=yOffset;
 				y1+=yOffset;
 
-				GeneralPath path=dependency.getPath();
-				(routing).routePath(path,x0,y0,x1,y1,y2,y1+to.getGanttShapeHeight()/2,y1-to.getGanttShapeHeight()/2,type);
+				GeneralPath path = linkPaths.get(dependency);
+				if (path == null) {
+					path = new GeneralPath();
+					linkPaths.put(dependency, path);
+				}
+				(routing).routePath(path,x0,y0,x1,y1,y2,y1+toHeight/2,y1-toHeight/2,type);
 
 
 
@@ -1026,11 +1093,19 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	private void updateShape(GraphicNode node, int row){
 		if (row < 0) return;
-    	if (((GanttParams)graphInfo).getCoord()==null) return; //not initialized
-    	BarStyles barStyles = graphInfo.getBarStyles();
-		if (barStyles == null) return;
+		prepareBarShapes();
+		var shape = computeBarShape(node, row);
+		BarShape previous = barShapes.put(node, shape);
+		if (previous != null && !previous.equals(shape)) linkEpoch = null;
+	}
+
+	private BarShape computeBarShape(GraphicNode node, int row) {
+		if (((GanttParams)graphInfo).getCoord()==null) return defaultBarShape();
+		BarStyles barStyles = graphInfo.getBarStyles();
+		if (barStyles == null) return defaultBarShape();
 		nodeRenderer.initialize(null,node,row);
 		barStyles.apply(node.getNode().getImpl(),nodeRenderer);
+		return nodeRenderer.calculatedBarShape;
 
 	}
 
@@ -1094,8 +1169,51 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 	}
 
+	// The dependency cache can share edge elements with another view or with print.
+	// Only this renderer owns these coordinates. A clip does not define a new
+	// geometry epoch: paths outside a narrow repaint remain valid.
+	private record LinkEpoch(RevisionedProjectionIndex projection, BarStyles styles,
+			CoordinatesConverter coord, long origin, double scale, RowHeights rows,
+			long rowRevision, GanttLinkRouting routing, boolean verticalArrow) { }
+
+	private transient LinkEpoch linkEpoch;
+	private transient java.util.IdentityHashMap<GraphicDependency, GeneralPath> linkPaths;
+
+	private void prepareLinkPaths(RevisionedProjectionIndex projection) {
+		GanttParams params = (GanttParams) graphInfo;
+		var coord = params.getCoord();
+		var rows = params.getRowHeights();
+		var routing = (GanttLinkRouting) params.getRouting();
+		var current = new LinkEpoch(projection, params.getBarStyles(), coord,
+			coord == null ? 0 : coord.getOrigin(), coord == null ? 0 : coord.toDuration(100),
+			rows, rows.geometryRevision(), routing, routing != null && routing.isVerticalArrow());
+		if (linkPaths == null) linkPaths = new java.util.IdentityHashMap<>();
+		if (!current.equals(linkEpoch)) {
+			linkPaths.clear();
+			linkEpoch = current;
+		}
+	}
+
+	boolean prepareLinkHitTest() {
+		if (!isBarProjectionCurrent()) return false;
+		prepareLinkPaths(currentProjection());
+		return !linkPaths.isEmpty();
+	}
+
+	GeneralPath paintedLinkPath(GraphicDependency dependency) {
+		return linkPaths.get(dependency);
+	}
+
+	/** Returns a detached copy of the path actually painted in this view, if still current. */
+	public GeneralPath copyPaintedLinkPath(GraphicDependency dependency) {
+		GeneralPath path = prepareLinkHitTest() ? paintedLinkPath(dependency) : null;
+		return path == null ? new GeneralPath() : (GeneralPath) path.clone();
+	}
+
 	public void paintLink(Graphics2D g2, GraphicDependency dependency){
-		paintLink(g2, dependency, currentProjection());
+		var projection = currentProjection();
+		prepareLinkPaths(projection);
+		paintLink(g2, dependency, projection);
 	}
 
 	private void paintLink(Graphics2D g2, GraphicDependency dependency,
@@ -1107,6 +1225,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GraphicNode successor = dependency.getSuccessor();
 		int predecessorRow = predecessor == null ? -1 : projection.rowForNode(predecessor);
 		int successorRow = successor == null ? -1 : projection.rowForNode(successor);
+		if (predecessorRow < 0 || successorRow < 0) {
+			linkPaths.remove(dependency);
+			return;
+		}
+		var oldPath = linkPaths.get(dependency);
+		if (oldPath != null) oldPath.reset();
 		linkRenderer.initialize(g2,dependency,predecessorRow,successorRow);
 		barStyles.apply(dependency,linkRenderer,true,false,false, false);
 	}
@@ -1181,8 +1305,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Color oldColor = g2.getColor();
 		try {
 			g2.setColor(FlatUiSupport.spreadsheetRangeSelectionBackground());
+			var projection = gantt.getCache().getVisibleNodes().getProjectionIndex();
 			for (int row : rows) {
-				if (row < 0)
+				// An insert placeholder can have keyboard focus, but has no task bar to highlight.
+				if (row < 0 || row >= projection.size() || projection.nodeAt(row).isVoid())
 					continue;
 				int y = rowHeights.yOf(row);
 				int rowH = rowHeights.heightOf(row);
@@ -1581,6 +1707,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GraphicDependency dependency;
 		@SuppressWarnings("unchecked")
 		Iterator<GraphicDependency> dependencyIterator = cache.getVisibleDependencies().getIterator();
+		prepareLinkPaths(projection);
 		for (;dependencyIterator.hasNext();){
 			dependency=dependencyIterator.next();
 			GraphicNode predecessor = dependency.getPredecessor();

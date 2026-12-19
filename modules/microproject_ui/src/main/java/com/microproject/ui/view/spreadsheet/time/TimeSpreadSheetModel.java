@@ -22,6 +22,7 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
+import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.EventListener;
 
@@ -35,7 +36,6 @@ import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -55,7 +55,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	//timescale
 	protected CoordinatesConverter coord;
 	protected ArrayList<HasStartAndEnd> timeIntervals; // cache: data filled by 
-	FieldContext fieldContext = new FieldContext(); // this is re-used like a renderer
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
 	public ArrayList<Field> getFieldArray() {
@@ -63,13 +62,13 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	}
 
 
-	public TimeSpreadSheetModel(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public TimeSpreadSheetModel(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList) {
 		super(cache,null,cellStyle,actionList);
 		this.fieldArray = fieldArray;
 		selectedFieldArray=new ArrayList<>();
 		timeIntervals=new ArrayList<>();
 		resetSelectedFieldArray();
-		setFieldContext(fieldContext);
+		setFieldContext(new FieldContext());
 	}
 
 	

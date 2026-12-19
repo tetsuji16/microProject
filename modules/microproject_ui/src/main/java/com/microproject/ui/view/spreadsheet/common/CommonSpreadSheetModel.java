@@ -22,12 +22,12 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
+import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.StringTokenizer;
 
 import javax.swing.table.AbstractTableModel;
 import javax.swing.event.TreeModelListener;
@@ -50,7 +50,6 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellFormat;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.node.Node;
@@ -65,7 +64,7 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	protected NodeModelCache cache = null;
 	protected FieldContext fieldContext = null; // only used if a field context is set
 	protected CellStyle cellStyle;
-	protected ActionList actionList;
+	private final ActionList actionList;
 	protected SpreadSheetColumnModel colModel;
 	private transient OutlineModel outlineDelegate;
 
@@ -73,11 +72,11 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	/**
 	 *  
 	 */
-	public CommonSpreadSheetModel(NodeModelCache cache,SpreadSheetColumnModel colModel, CellStyle cellStyle, ActionList actionList) {
+	public CommonSpreadSheetModel(NodeModelCache cache,SpreadSheetColumnModel colModel, CellStyle cellStyle, Function<Object, String> actionList) {
 		super();
 		this.colModel = colModel;
 		this.cellStyle=cellStyle;
-		this.actionList=actionList;
+		this.actionList = new ActionList(actionList);
 		setCache(cache);
 	}
 	
@@ -100,29 +99,46 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
         }
     }
 
-    private void fireIntervalEvents(int type, List<CacheInterval> intervals) {
+    /**
+     * Fires one table event per merged interval.  A removal's intervals are row numbers
+     * of the list before the removal, so they are fired from the bottom up: each
+     * deletion then leaves the rows of the intervals above it where they were.  Fired
+     * top-down, a later interval would name rows that have already moved up, and a
+     * listener that keeps per-row state (the row header's row heights) would delete
+     * the wrong rows or read past its end (#2736).
+     */
+    static void fireIntervalEvents(int type, List<CacheInterval> intervals, IntervalSink sink) {
         if (intervals == null || intervals.isEmpty()) {
             return;
         }
-        intervals.sort(Comparator.comparingInt(CacheInterval::getStart).thenComparingInt(CacheInterval::getEnd));
+        List<CacheInterval> sorted = new ArrayList<>(intervals);
+        sorted.sort(Comparator.comparingInt(CacheInterval::getStart).thenComparingInt(CacheInterval::getEnd));
 
-        int start = -1;
-        int end = -1;
-        for (CacheInterval interval : intervals) {
-            if (start == -1) {
-                start = interval.getStart();
-                end = interval.getEnd();
-                continue;
+        List<int[]> merged = new ArrayList<>();
+        for (CacheInterval interval : sorted) {
+            int[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            if (last != null && interval.getStart() <= last[1] + 1) {
+                last[1] = Math.max(last[1], interval.getEnd());
+            } else {
+                merged.add(new int[] { interval.getStart(), interval.getEnd() });
             }
-            if (interval.getStart() <= end + 1) {
-                end = Math.max(end, interval.getEnd());
-                continue;
-            }
-            fireIntervalEvent(type, start, end);
-            start = interval.getStart();
-            end = interval.getEnd();
         }
-        fireIntervalEvent(type, start, end);
+        if (type == CacheEvent.NODES_REMOVED) {
+            java.util.Collections.reverse(merged);
+        }
+        for (int[] range : merged) {
+            sink.fire(type, range[0], range[1]);
+        }
+    }
+
+    /** Receives each merged interval of a cache event. */
+    @FunctionalInterface
+    interface IntervalSink {
+        void fire(int type, int start, int end);
+    }
+
+    private void fireIntervalEvents(int type, List<CacheInterval> intervals) {
+        fireIntervalEvents(type, intervals, this::fireIntervalEvent);
     }
 
     private void fireIntervalEvent(int type, int start, int end) {
@@ -256,19 +272,15 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	private String[] actions=null;
 	public String[] getActionList(){
 		if (actions==null){
-			actions=convertActions(actionList.getList(getCache().getModel()));
+			actions=actionList.commands(getCache().getModel());
 		}
 		return actions;
 	}
 	public void clearActions(){
 		actions=null;
 	}
-	public static String[] convertActions(String actionList){
-		if (actionList==null) return null;
-		StringTokenizer st=new StringTokenizer(actionList,",;:|");
-		String[] actions=new String[st.countTokens()];
-		for (int i=0;i<actions.length;i++) actions[i]=st.nextToken();
-		return actions;
+	public static String[] convertActions(String actionList) {
+		return ActionList.parse(actionList);
 	}
 	
 	

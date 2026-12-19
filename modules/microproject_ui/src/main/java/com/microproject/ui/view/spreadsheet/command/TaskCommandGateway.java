@@ -887,6 +887,9 @@ public final class TaskCommandGateway {
 
 	private static TaskCommandResult applyTaskField(SpreadSheetModel model, Node node, Field field,
 			Object value, Object source, MutationProgress progress) throws FieldParseException {
+		// A document can become read-only after the editor or multi-cell target was resolved.
+		if (model.getCache().getModel().getDataFactory() instanceof Project project && project.isReadOnly())
+			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
 		validateResourceNames(node, field, value);
 		progress.markApplied();
 		model.getCache().getModel().setFieldValue(field, node, source, value, model.getFieldContext(), NodeModel.NORMAL);
@@ -1032,7 +1035,11 @@ public final class TaskCommandGateway {
 		if (!(sheet.getModel() instanceof SpreadSheetModel sheetModel) || sheetModel.getCache() == null
 				|| !(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-paste-requires-project-model");
-		return withProjectMutation(project, progress -> executePasteInProject(sheet, intent, sheetModel, project, progress));
+		return project.runPasteModelCommand(markApplied ->
+			executePasteInProject(sheet, intent, sheetModel, project, new MutationProgress(markApplied)),
+			result -> result.status() == TaskCommandResult.Status.CHANGED,
+			result -> result.status() == TaskCommandResult.Status.CHANGED ? result
+				: TaskCommandResult.of(TaskCommandResult.Status.CHANGED));
 	}
 
 	private static TaskCommandResult executePasteInProject(SpreadSheet sheet, TaskPasteIntent intent,
@@ -1073,8 +1080,7 @@ public final class TaskCommandGateway {
 		Node anchor = selectedNodes.isEmpty() ? null : selectedNodes.getFirst();
 		Node parent = anchor == null ? null : (Node) anchor.getParent();
 		int position = anchor == null || parent == null ? 0 : ((com.microproject.node.NodeBridge) parent).getIndex(anchor);
-		progress.markApplied();
-		boolean pasted = sheetModel.getCache().pasteNodes(parent, new ArrayList<>(intent.copiedRoots()), position);
+		boolean pasted = sheetModel.getCache().pasteNodes(parent, new ArrayList<>(intent.copiedRoots()), position, progress::markApplied);
 		List<Long> affectedTaskIds = pasted ? project.getTaskList().stream()
 			.filter(task -> !tasksBeforePaste.contains(task)).map(Task::getUniqueId).distinct().toList() : List.of();
 		return new TaskCommandResult(pasted ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.REJECTED,

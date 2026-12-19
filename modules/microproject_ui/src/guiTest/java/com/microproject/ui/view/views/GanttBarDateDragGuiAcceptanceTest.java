@@ -856,6 +856,182 @@ class GanttBarDateDragGuiAcceptanceTest {
 			task.getEnd(), "Finish: " + task.getName());
 	}
 
+	@ParameterizedTest(name = "physical {0} then keyboard history without another click")
+	@ValueSource(strings = { "move", "finish", "link" })
+	void robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing(String gesture) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		var workingDay = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);
+		setStandardTime(workingDay, 8);
+		Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, workingDay.getTimeInMillis());
+		DocumentFrame document = showRibbonFixture(fixture, "Gantt keyboard history");
+		// Keep the before and after dates visible even if dragging scrolls the pane at its edge.
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		activateGantt(robot);
+		long initialStart = readHistoryState(fixture.predecessor::getStart);
+		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
+		long initialSuccessor = readHistoryState(fixture.successor::getStart);
+		long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		SwingUtilities.invokeAndWait(() -> {
+			var view = (GanttView) document.getActiveTopView();
+			if (view.canZoomOut()) view.zoomOut();
+		});
+		showTaskBarInViewport(fixture, initialStart, initialEnd + 3L * 86_400_000L);
+		Rectangle bar = barBounds(fixture, fixture.predecessor);
+		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
+		robot.waitForIdle();
+		java.awt.Color fill = robot.getPixelColor(center.x, center.y);
+		if (!gesture.equals("link"))
+			assertFalse(fill.equals(robot.getPixelColor(center.x, center.y + gantt.getRowHeight() * 2)),
+				"the tested bar center must not sample the background");
+		long extensionProbeDate = 0;
+		LinkPaintProbe linkPaint = null;
+		if (gesture.equals("link")) {
+			Rectangle destination = barBounds(fixture, fixture.successor);
+			linkPaint = createLinkPaintProbe(center, destination);
+			assertLinkPaint(robot, linkPaint, false, "before link");
+			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
+		} else if (gesture.equals("finish")) {
+			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
+			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
+			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
+			drag(robot, handle, screenPointForTaskDate(fixture, later));
+		} else {
+			int delta = (int) Math.round(gantt.getCoord().toW(3L * 86_400_000L));
+			dragWholeBar(robot, fixture.predecessor, center, new Point(center.x + delta, center.y));
+		}
+
+		var controller = document.getUndoController();
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller != null && controller.canUndo()
+			&& (gesture.equals("link") ? !fixture.successor.getPredecessorList().isEmpty()
+				: fixture.predecessor.getEnd() > initialEnd)), "gesture did not commit an undoable edit: " + gesture);
+		long editedStart = readHistoryState(fixture.predecessor::getStart);
+		long editedEnd = readHistoryState(fixture.predecessor::getEnd);
+		long editedSuccessor = readHistoryState(fixture.successor::getStart);
+		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
+		long originalOnly = 0, movedOnly = 0;
+		if (gesture.equals("move")) {
+			assertTrue(editedStart > initialStart && editedEnd > initialEnd, "fixture must move the task to the right");
+			originalOnly = initialStart + (Math.min(initialEnd, editedStart) - initialStart) / 2;
+			long movedOnlyStart = Math.max(initialEnd, editedStart);
+			movedOnly = movedOnlyStart + (editedEnd - movedOnlyStart) / 2;
+			assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "drag");
+		}
+		if (gesture.equals("finish")) {
+			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
+			assertTrue(editedEnd > extensionProbeDate, "finish resize must extend past the sampled date");
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "resize");
+		}
+		sendPhysicalHistoryKey(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> controller.canRedo()
+			&& fixture.predecessor.getStart() == initialStart && fixture.predecessor.getEnd() == initialEnd
+			&& fixture.successor.getStart() == initialSuccessor), "one Ctrl+Z must work without a mouse click: "
+				+ gesture + " focus=" + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+		assertEquals(gesture.equals("link") ? 0 : 1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
+		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
+		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, false, "Undo");
+		if (gesture.equals("finish"))
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "Undo");
+		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
+			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
+			&& fixture.successor.getStart() == editedSuccessor), "one Ctrl+Y must work without a mouse click: " + gesture);
+		assertEquals(1, readHistoryState(() -> fixture.successor.getPredecessorList().size()));
+		assertRenderedBarMatchesTask(fixture, fixture.predecessor);
+		assertRenderedBarMatchesTask(fixture, fixture.successor);
+		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
+		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "Redo");
+		if (gesture.equals("finish"))
+			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "Redo");
+		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
+			"the pointer must remain fixed through both keyboard operations");
+	}
+
+	private record LinkPaintProbe(javax.swing.JViewport viewport, Point viewPosition, Rectangle strip,
+			java.awt.Color color) { }
+
+	private LinkPaintProbe createLinkPaintProbe(Point predecessor, Rectangle successor)
+			throws Exception {
+		var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt);
+		assertTrue(viewport != null, "the Gantt link probe needs the live viewport");
+		Rectangle visible = viewportScreenBounds(viewport);
+		int successorCenter = successor.y + successor.height / 2;
+		assertTrue(successorCenter - predecessor.y >= 16, "the bars must leave room for the connector probe");
+		int middle = (predecessor.y + successorCenter) / 2;
+		// Neither bar, endpoint nor pointer is in this strip. A real connector must cross it
+		// to join the two rows, whether its arrow enters the successor from above or the side.
+		Rectangle strip = new Rectangle(visible.x + 8, middle - 2, visible.width - 16, 5);
+		assertTrue(visible.contains(strip), "the connector strip must be visible");
+		var color = readHistoryState(() -> ((GanttUI) gantt.getUI()).getGanttRenderer().getPalette().getDependencyLinkColor());
+		return new LinkPaintProbe(viewport, viewportViewPosition(viewport), strip, color);
+	}
+
+	private void assertLinkPaint(Robot robot, LinkPaintProbe probe, boolean expected, String step) throws Exception {
+		assertEquals(probe.viewPosition(), viewportViewPosition(probe.viewport()),
+			step + ": the connector probe must sample the same chart coordinates");
+		robot.waitForIdle();
+		BufferedImage image = robot.createScreenCapture(probe.strip());
+		int rowsWithInk = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if (matchesHistoryBarFill(probe.color(), new java.awt.Color(image.getRGB(x, y)))) {
+					rowsWithInk++;
+					break;
+				}
+			}
+		}
+		assertTrue(expected ? rowsWithInk >= 3 : rowsWithInk == 0,
+			step + ": dependency connector pixels must " + (expected ? "be painted" : "be absent")
+				+ " without extra input; rows with connector ink=" + rowsWithInk + " strip=" + probe.strip());
+	}
+
+	private void assertMovePaint(Robot robot, Fixture fixture, java.awt.Color fill, long originalOnly,
+			long movedOnly, boolean moved, String step) throws Exception {
+		// Positive ink alone cannot distinguish a correct repaint from two simultaneously visible bars.
+		// Track exclusive calendar positions (not fixed desktop pixels) if dragging shifts the viewport.
+		assertBarInkAtDate(robot, fixture, fill, originalOnly, !moved, step + " original location");
+		assertBarInkAtDate(robot, fixture, fill, movedOnly, moved, step + " moved location");
+	}
+
+	private void assertBarInkAtDate(Robot robot, Fixture fixture, java.awt.Color fill, long date,
+			boolean expected, String step) throws Exception {
+		// Probe the same calendar date between the original and requested finish. The bar center can stay
+		// filled in both states, so it cannot distinguish a stale painted finish after keyboard history.
+		Point pixel = screenPointForTaskDate(fixture, date);
+		assertScreenPointInGanttViewport(fixture, pixel, step);
+		robot.waitForIdle();
+		java.awt.Color observed = robot.getPixelColor(pixel.x, pixel.y);
+		assertEquals(expected, matchesHistoryBarFill(fill, observed),
+			() -> step + " Gantt bar ink must " + (expected ? "be painted" : "be cleared")
+				+ " without extra input: fill=" + fill + " observed=" + observed + " at=" + pixel);
+	}
+
+	private static boolean matchesHistoryBarFill(java.awt.Color fill, java.awt.Color observed) {
+		int distance = Math.abs(fill.getRed() - observed.getRed()) + Math.abs(fill.getGreen() - observed.getGreen())
+			+ Math.abs(fill.getBlue() - observed.getBlue());
+		return distance <= 18;
+	}
+
+	private static <T> T readHistoryState(java.util.function.Supplier<T> supplier) throws Exception {
+		var result = new AtomicReference<T>();
+		SwingUtilities.invokeAndWait(() -> result.set(supplier.get()));
+		return result.get();
+	}
+
+	private static void sendPhysicalHistoryKey(Robot robot, int key) {
+		int modifier = com.microproject.util.Environment.isMac() ? KeyEvent.VK_META : KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.keyRelease(modifier);
+		robot.waitForIdle();
+	}
+
 	@Test
 	void robotDragMovesBarAndRecalculatesFsSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -2289,8 +2465,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 				int left = (int)Math.round(gantt.getCoord().toX(task.getStart()));
 				int right = (int)Math.round(gantt.getCoord().toX(task.getEnd()));
 				int top = (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-					+ node.getGanttShapeOffset());
-				int height = (int)Math.ceil(node.getGanttShapeHeight());
+					+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset());
+				int height = (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height());
 				Point location = gantt.getLocationOnScreen();
 				result[0] = new Rectangle(location.x + left, location.y + top,
 					Math.max(1, right - left), Math.max(1, height));
@@ -2452,7 +2628,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				throw new AssertionError("Gantt task is absent from its projection");
 			int x = (int)Math.round(gantt.getCoord().toX(date));
 			int y = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-				+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 			Point local = new Point(x, y);
 			Point screen = new Point(local);
 			SwingUtilities.convertPointToScreen(screen, gantt);
@@ -2492,8 +2668,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			int left = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getStart()));
 			int right = target == null ? -1 : (int)Math.round(gantt.getCoord().toX(expectedTask.getEnd()));
 			int top = target == null ? -1 : (int)Math.floor(((GanttUI)gantt.getUI()).getBarY(row)
-				+ target.getGanttShapeOffset());
-			int height = target == null ? 0 : (int)Math.ceil(target.getGanttShapeHeight());
+				+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).offset());
+			int height = target == null ? 0 : (int)Math.ceil(((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(target).height());
 			Rectangle renderedBounds = target == null ? new Rectangle() : new Rectangle(left, top,
 				Math.max(1, right - left), Math.max(1, height));
 			boolean taskHit = hitNode != null && hitNode.getNode().getImpl() == expectedTask;
@@ -2565,7 +2741,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 				if (node.getNode().getImpl() == fixture.predecessor) {
 					barRowAndY[0] = row;
 					barRowAndY[1] = (int)Math.round(((GanttUI)gantt.getUI()).getBarY(row)
-						+ node.getGanttShapeOffset() + 1);
+						+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + 1);
 					location[0] = gantt.getLocationOnScreen();
 					for (int x = 0; x < gantt.getWidth(); x++) {
 						GraphZone zone = gantt.getUI().getNodeAt(x, barRowAndY[1]);
@@ -2652,7 +2828,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 							&& node.getNode().getImpl() == task) {
 						int row = gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
 						int barY = (int) Math.round(((GanttUI) gantt.getUI()).getBarY(row)
-							+ node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d);
+							+ ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2.0d);
 						int barCenter = (int) Math.round((gantt.getCoord().toX(task.getStart())
 							+ gantt.getCoord().toX(task.getEnd())) / 2.0d);
 						result[0] = new Rectangle(location.x + barCenter - 4,
@@ -2682,6 +2858,143 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Path directory = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
 		Files.createDirectories(directory);
 		javax.imageio.ImageIO.write(image, "png", directory.resolve(fileName).toFile());
+	}
+
+	@Test
+	void robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "desktop required");
+		var date = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);
+		setStandardTime(date, 8);
+		Fixture f = createFixture(DependencyType.FS, true, false, date.getTimeInMillis());
+		DocumentFrame doc = showRibbonFixture(f, "Task Table and Gantt physical selection colors");
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(50);
+		activateGantt(robot);
+		SpreadSheet sheet = readHistoryState(() -> ((GanttView) doc.getActiveTopView()).getSpreadSheet());
+		int row = readHistoryState(() -> findTaskRow(sheet, f.predecessor.getName()));
+		int other = readHistoryState(() -> findTaskRow(sheet, f.successor.getName()));
+		int col = readHistoryState(() -> findColumn(sheet, "Field.name"));
+		clickCell(robot, sheet, row, col);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(row, col) && !sheet.isEditing()), "physical cell selection");
+		int duration = readHistoryState(() -> findColumn(sheet, "Field.duration"));
+		logInsertFocusPixels(robot, sheet, row, col, duration, "01-existing-selected");
+		clickCell(robot, sheet, other, col);
+		qaPress(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), "last task must edit before the real Enter");
+		robot.keyPress(KeyEvent.VK_CONTROL); qaPress(robot,KeyEvent.VK_A); robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (int key : new int[] {68,79,67,85,77,69,78,84,65,84,73,79,78}) qaPress(robot,key);
+		qaPress(robot,KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing()
+			&& f.successor.getName().equalsIgnoreCase("documentation")), "actual Enter must store Documentation");
+		logInsertFocusPixels(robot, sheet, other + 1, col, duration, "02-after-Enter-no-click");
+		int blank = other + 1;
+		assertTrue(readHistoryState(() -> blank < sheet.getRowCount()), "first insert row must be physically present");
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank,col)
+			&& sheet.getSelectedColumnCount() == 1), "Enter must select the first insert Name cell without a click");
+		qaPress(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), "empty Name cell must edit");
+		for (int key : new int[] {78,69,87,84,65,83,75}) qaPress(robot,key);
+		qaPress(robot,KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing() && f.project.getTaskList().stream()
+			.anyMatch(task -> task.getName().equalsIgnoreCase("newtask"))), "editing placeholder must create actual task");
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "04-new-task-after-Enter");
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank + 1,col)
+			&& sheet.getSelectedColumnCount() == 1), "committing the inserted task must advance to the next blank Name");
+		logInsertFocusPixels(robot, sheet, blank + 1, col, duration, "05-next-empty-no-click");
+		clickCell(robot,sheet,blank + 1,col);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isRowSelected(blank + 1)
+			&& sheet.getSelectedColumnCount() == sheet.getColumnCount()), "mouse selects the full table row even for a placeholder");
+		logInsertFocusPixels(robot, sheet, blank + 1, col, duration, "05b-next-empty-mouse");
+		clickCell(robot,sheet,blank,col);
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "06-new-task-selected");
+		Point chart = physicalChartProbe(sheet,blank,col);
+		robot.mouseMove(chart.x,chart.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> gantt.isFocusOwner() && sheet.isRowSelected(blank)),
+			"chart focus should preserve selected real task");
+		logInsertFocusPixels(robot, sheet, blank, col, duration, "07-chart-focused-real-task");
+	}
+
+	private void qaPress(Robot robot,int key) {
+		robot.keyPress(key);robot.keyRelease(key);robot.waitForIdle();
+	}
+
+	private void logInsertFocusPixels(Robot robot, SpreadSheet sheet, int row, int col, int next, String stage) throws Exception {
+		robot.waitForIdle();
+		assertTrue(readHistoryState(() -> row >= 0 && row < sheet.getRowCount()), "screen row must exist " + row);
+		Point a = physicalSheetProbe(sheet,row,col), c = physicalChartProbe(sheet,row,col);
+		// Duration text is right-aligned ("3 days" in English). Use its blank leading inset.
+		Point b = readHistoryState(() -> {
+			Rectangle r = sheet.getCellRect(row,next,false);
+			assertTrue(r.width > 16, "Duration needs space for a blank leading probe");
+			Point p = sheet.getLocationOnScreen();
+			p.translate(r.x + 8, r.y + r.height / 2);
+			return p;
+		});
+		Point header = readHistoryState(() -> {
+			var container = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class,sheet);
+			var vp = container == null ? null : container.getRowHeader();
+			if (vp == null || !vp.isShowing()) return null;
+			Point p=vp.getLocationOnScreen(); return new Point(p.x+3,a.y);
+		});
+		var cache = readHistoryState(() -> gantt.getModel().getCache().getVisibleNodes().getProjectionIndex());
+		String node = readHistoryState(() -> row < cache.size()
+			? String.valueOf(cache.nodeAt(row).getNode().getImpl()) : "outside projection");
+		System.out.println("INSERT-PIXELS " + stage + " name=" + robot.getPixelColor(a.x,a.y)
+			+ " duration=" + robot.getPixelColor(b.x,b.y) + " chart=" + robot.getPixelColor(c.x,c.y)
+			+ " rowHeader=" + (header == null ? "unavailable" : robot.getPixelColor(header.x,header.y))
+			+ " points=" + a + "/" + b + "/" + c + "/" + header + " row=" + row + " projection=" + node
+			+ " selection=" + readHistoryState(() -> java.util.Arrays.toString(sheet.getSelectedRows()) + "/"
+				+ java.util.Arrays.toString(sheet.getSelectedColumns()) + " leadCol=" + sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex()));
+		capture(robot,"insert-" + stage + ".png");
+		var highlight = com.microproject.ui.util.FlatUiSupport.spreadsheetRangeSelectionBackground();
+		var name = robot.getPixelColor(a.x,a.y);
+		var duration = robot.getPixelColor(b.x,b.y);
+		var chart = robot.getPixelColor(c.x,c.y);
+		if (stage.equals("04-new-task-after-Enter")) {
+			assertFalse(highlight.equals(name), "Enter must advance beyond the newly committed task");
+			assertFalse(highlight.equals(chart), "the no-longer-selected task must lose its band");
+			return;
+		}
+		assertEquals(highlight, name, "left Name selection must remain visible");
+		if (stage.equals("02-after-Enter-no-click") || stage.equals("05-next-empty-no-click")
+				|| stage.equals("05b-next-empty-mouse")) {
+			boolean mouse = stage.equals("05b-next-empty-mouse");
+			assertTrue(readHistoryState(() -> cache.nodeAt(row).isVoid() && sheet.isCellSelected(row,col)
+				&& sheet.getSelectedColumnCount() == (mouse ? sheet.getColumnCount() : 1)),
+				"keyboard should select Name only; mouse should select the full empty table row: " + stage);
+			assertEquals(mouse, highlight.equals(duration), "only mouse row selection also highlights Duration: " + stage);
+			Point control = physicalChartProbe(sheet,row - 1,col);
+			assertEquals(robot.getPixelColor(control.x,control.y), chart,
+				"blank insert row must not paint a calendar selection band");
+		} else {
+			assertTrue(readHistoryState(() -> !cache.nodeAt(row).isVoid() && sheet.isRowSelected(row)),
+				"the selected row must contain a real task");
+			assertEquals(highlight, duration, "real-task selection still spans the task table row");
+			assertEquals(highlight, chart, "real-task selection still spans the calendar row");
+		}
+
+	}
+
+	private Point physicalSheetProbe(SpreadSheet sheet, int row, int col) throws Exception {
+		return readHistoryState(() -> {
+			Rectangle r = sheet.getCellRect(row, col, false);
+			Point p = sheet.getLocationOnScreen();
+			p.translate(r.x + r.width - 10, r.y + r.height / 2);
+			return p;
+		});
+	}
+
+	private Point physicalChartProbe(SpreadSheet sheet, int row, int col) throws Exception {
+		Point table = physicalSheetProbe(sheet, row, col);
+		javax.swing.JViewport vp = readHistoryState(() -> (javax.swing.JViewport)
+			SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));
+		Rectangle r = viewportScreenBounds(vp);
+		Point p = new Point(r.x + r.width - 26, table.y);
+		assertTrue(r.contains(p), "chart sample must be physically inside viewport " + r + " " + p);
+		return p;
 	}
 
 	private Fixture createFixture(int dependencyType) throws Exception {

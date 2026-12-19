@@ -48,6 +48,7 @@ public final class RowHeights {
     private final Map<Integer, Integer> prefixDeltas = new HashMap<>();
     private int rowCount = 0;
     private boolean cacheValid = false;
+    private long geometryRevision;
 
     public RowHeights(int defaultHeight) {
         if (defaultHeight <= 0) {
@@ -321,9 +322,15 @@ public final class RowHeights {
         return overrides.size();
     }
 
+    /** Revision of the row coordinates, independent of the current paint clip. */
+    public long geometryRevision() {
+        return geometryRevision;
+    }
+
     /** Invalidates the cumulative height cache. */
     private void invalidateCache() {
         cacheValid = false;
+        geometryRevision++;
     }
 
     /** Builds the cumulative height array if needed. */

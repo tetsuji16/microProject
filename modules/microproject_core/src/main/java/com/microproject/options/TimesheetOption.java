@@ -23,7 +23,7 @@
  *******************************************************************************/
 package com.microproject.options;
 
-import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.i18n.Messages;
 
@@ -103,18 +103,18 @@ public class TimesheetOption {
 
 	/**
 	 * Returns the timesheet field array by looking it up in the {@link Dictionary}
-	 * using the category {@link SpreadSheetCategories#timesheetSpreadsheetCategory}
+	 * using the category {@link SpreadsheetCategoryIds#TIMESHEET}
 	 * and the current {@link #timesheetFieldArrayName}.
 	 *
 	 * @return the configured {@link SpreadSheetFieldArray}, falling back to the completion columns
 	 */
 	public SpreadSheetFieldArray getTimesheetFieldArray() {
 		SpreadSheetFieldArray fieldArray = SpreadSheetFieldArray.getFromId(
-			SpreadSheetCategories.timesheetSpreadsheetCategory, getTimesheetFieldArrayName());
+			SpreadsheetCategoryIds.TIMESHEET, getTimesheetFieldArrayName());
 		if (fieldArray != null)
 			return fieldArray;
 		return SpreadSheetFieldArray.getFromId(
-			SpreadSheetCategories.timesheetSpreadsheetCategory, "Spreadsheet.Timesheet.completion");
+			SpreadsheetCategoryIds.TIMESHEET, "Spreadsheet.Timesheet.completion");
 	}
 
 }

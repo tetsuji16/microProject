@@ -16,6 +16,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -34,6 +35,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -189,6 +191,66 @@ class BackstageOpenPageTest {
 					0, 5, 10, 1, false, MouseEvent.BUTTON3));
 
 			assertTrue(opened.isEmpty(), "clicks outside a row and right-clicks do not open the selection");
+		});
+	}
+
+	@Test
+	void listUsesSingleSelectionMode() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			RecentProjectStore.Entry e1 = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			RecentProjectStore.Entry e2 = entry("Budget.mpo", "C:/work/projects/Budget.mpo");
+			BackstageOpenPage page = new BackstageOpenPage(List.of(e1, e2), new JButton(), new JButton(), value -> { },
+					LABELS::get);
+			JList<RecentProjectStore.Entry> list = page.getRecentList();
+			assertEquals(ListSelectionModel.SINGLE_SELECTION, list.getSelectionMode(),
+					"recent list must use single selection mode");
+		});
+	}
+
+	@Test
+	void ctrlAndShiftDoNotEnableMultiSelection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			RecentProjectStore.Entry e1 = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			RecentProjectStore.Entry e2 = entry("Budget.mpo", "C:/work/projects/Budget.mpo");
+			RecentProjectStore.Entry e3 = entry("Plan.mpo", "C:/work/projects/Plan.mpo");
+			BackstageOpenPage page = new BackstageOpenPage(List.of(e1, e2, e3), new JButton(), new JButton(), value -> { },
+					LABELS::get);
+			JList<RecentProjectStore.Entry> list = page.getRecentList();
+			list.setSize(240, 156);
+
+			// Simulate Shift+Click to extend selection - should not work in single selection mode
+			list.setSelectedIndex(0);
+			list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					InputEvent.SHIFT_DOWN_MASK, 5, 60, 1, false, MouseEvent.BUTTON1));
+			assertEquals(1, list.getSelectedIndices().length, "Shift+Click must not extend selection");
+
+			// Simulate Ctrl+Click to toggle selection - should not work in single selection mode
+			list.setSelectedIndex(0);
+			list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					InputEvent.CTRL_DOWN_MASK, 5, 110, 1, false, MouseEvent.BUTTON1));
+			assertEquals(1, list.getSelectedIndices().length, "Ctrl+Click must not toggle selection");
+		});
+	}
+
+	@Test
+	void enterWithEmptySelectionDoesNotOpen() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			RecentProjectStore.Entry e1 = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+			RecentProjectStore.Entry e2 = entry("Budget.mpo", "C:/work/projects/Budget.mpo");
+			List<RecentProjectStore.Entry> opened = new ArrayList<>();
+			BackstageOpenPage page = new BackstageOpenPage(List.of(e1, e2), new JButton(), new JButton(), opened::add,
+					LABELS::get);
+			JList<RecentProjectStore.Entry> list = page.getRecentList();
+			list.setSize(240, 104);
+			list.clearSelection();
+
+			Object binding = list.getInputMap(JComponent.WHEN_FOCUSED).get(
+					KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
+			assertNotNull(binding);
+			list.getActionMap().get(binding).actionPerformed(
+					new ActionEvent(list, ActionEvent.ACTION_PERFORMED, "enter"));
+
+			assertTrue(opened.isEmpty(), "Enter with empty selection must not open any project");
 		});
 	}
 

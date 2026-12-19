@@ -238,7 +238,7 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 
 			chart.getXYPlot().getRenderer().setDefaultToolTipGenerator(new CustomXYToolTipGenerator() {
 				public String generateToolTip(XYDataset data, int series, int item) {
-					return traces[0] + " ";
+					return data.getSeriesKey(series) + " ";
 				}
 
 			});

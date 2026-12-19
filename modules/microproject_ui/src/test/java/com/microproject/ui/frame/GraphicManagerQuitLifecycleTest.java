@@ -437,8 +437,9 @@ class GraphicManagerQuitLifecycleTest {
       var response=new Replies();
       boolean kept=!decision.equals("cancel");
       switch(route) {
-        case "window"->{
-          SwingUtilities.invokeAndWait(desktop::closeApplication);
+        case "window", "menu"->{
+          if(route.equals("menu")) SwingUtilities.invokeAndWait(() -> desktop.new ExitAction().actionPerformed(null));
+          else SwingUtilities.invokeAndWait(desktop::closeApplication);
           if(kept) latch(f.terminated);
           else latch(f.queue.terminal);
         }
@@ -453,7 +454,7 @@ class GraphicManagerQuitLifecycleTest {
       flush();
       check(f.alerts.prompts.get()==1,"not exactly one real save prompt: "+f.alerts.prompts.get());
       check(f.finalizations.get()==(kept?1:0),"wrong recovery finalization count: "+f.finalizations.get());
-      check(f.terminations.get()==(route.equals("window")&&kept?1:0),"unexpected process termination hook");
+      check(f.terminations.get()==((route.equals("window")||route.equals("menu"))&&kept?1:0),"unexpected process termination hook");
       check((f.factory.findFromId(f.model.getUniqueId())==f.model)==!kept,"exact model should remain only on cancel");
       check(receipts(f.ownedStore)==(kept?0:1),"subsequent store scan keeps only actual canceled recovery");
       check(savedTask(f.original).equals(decision.equals("save")?"accepted exact edit":"owned"),"native content did not follow save vs discard/cancel");
@@ -563,6 +564,7 @@ class GraphicManagerQuitLifecycleTest {
 
   @ParameterizedTest
   @CsvSource({
+    "menu,save","menu,discard","menu,cancel",
     "window,save","window,discard","window,cancel",
     "blocking,save","blocking,discard","blocking,cancel",
     "async,save","async,discard","async,cancel"
