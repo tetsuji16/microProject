@@ -1,0 +1,169 @@
+name: QA secondary document Insert native ownership
+on:
+  push:
+    branches: [qa/2758-insert-diagnostics]
+    paths: ['.github/workflows/qa-secondary-insert-native.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: [secondary]
+    env:
+      OPEN_OWNER_EXPECTED: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Set up exact fixture and bounded Win32 observation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $probe=@'
+          param([int]$AppPid,[string]$Main,[string]$Secondary,[string]$Mode)
+          $ErrorActionPreference='Stop'
+          [Console]::OutputEncoding = [text.encoding]::UTF8
+          $raw=Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/invoke-installed-journey.ps1')
+          $match=[regex]::Match($raw,"(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@")
+          if(!$match.Success){throw 'cannot load existing native dialog helper'}
+          $source=$match.Groups[1].Value.Replace('private static string Text(IntPtr h)', 'public static string Text(IntPtr h)')
+          Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing
+          if($Mode -eq 'front') {
+            $handle=[LegacyMpoNativeDialog]::GetForegroundWindow()
+            $title=[LegacyMpoNativeDialog]::Text($handle)
+            Write-Output ('PREKEY hwnd={0}; title={1}' -f $handle,$title)
+            if([LegacyMpoNativeDialog]::WindowPid($handle) -ne $AppPid -or $title -cne $Secondary){exit 2}
+            exit 0
+          }
+          $deadline=[DateTime]::UtcNow.AddSeconds(15)
+          do {
+            $front=[LegacyMpoNativeDialog]::GetForegroundWindow()
+            $seen=@([LegacyMpoNativeDialog]::Dialogs($AppPid) | Where-Object { $_.Handle -eq $front -and $_.Visible -and $_.Enabled })
+            if($seen.Count -eq 1) {
+              $dialog=$seen[0]
+              if($dialog.OwnerPid -ne $AppPid){throw 'Unexpected native owner process'}
+              $title=[LegacyMpoNativeDialog]::Text($dialog.Owner)
+              Write-Output ('dialog={0}; owner={1}; title={2}' -f $dialog.Handle,$dialog.Owner,$title)
+              if($title -ceq $Main) { Write-Output 'OWNER=primary'; exit 0 }
+              if($title -ceq $Secondary) { Write-Output 'OWNER=secondary'; exit 0 }
+              throw 'Unknown owner title'
+            }
+            Start-Sleep -Milliseconds 200
+          } while([DateTime]::UtcNow -lt $deadline)
+          throw 'No foreground native Open dialog for the same JVM PID'
+          '@
+          $probePath=Join-Path $env:RUNNER_TEMP 'open-owner-probe.ps1'
+          Set-Content -Encoding utf8 -Path $probePath -Value $probe
+          "OPEN_OWNER_PROBE=$probePath" >> $env:GITHUB_ENV
+          $test=@'
+          
+          		var secondary = new AtomicReference<Window>();
+          		var mainTitle = new AtomicReference<String>();
+          		var secondaryTitle = new AtomicReference<String>();
+          		SwingUtilities.invokeAndWait(() -> {
+          			window.setAlwaysOnTop(false);
+          			frames.arrangeAll(WindowArrangement.TILE);
+          			var alpha = manager.findFrameForProjectFile(firstFile.toString());
+          			var beta = manager.findFrameForProjectFile(secondFile.toString());
+          			var independent = SwingUtilities.getWindowAncestor(alpha) == window ? beta : alpha;
+          			secondary.set(SwingUtilities.getWindowAncestor(independent));
+          			assertTrue(secondary.get() != window && secondary.get() instanceof java.awt.Frame);
+          			frames.activateFrame(independent);
+          			window.setBounds(20, 35, 460, 450);
+          			secondary.get().setBounds(510, 35, 460, 450);
+          			mainTitle.set(window.getTitle());
+          			secondaryTitle.set(((java.awt.Frame)secondary.get()).getTitle());
+          			assertTrue(!mainTitle.get().equals(secondaryTitle.get()));
+          			UiServices.setFileChooserProvider(new com.microproject.ui.util.SwingFileChooserProvider());
+          			com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+          			Environment.setVisible(true);
+          		});
+          		GuiAcceptanceSupport.await(() -> secondary.get().isActive(), "Secondary must have real focus before Ctrl+O");
+          		System.out.println("OPEN_OWNER_FOCUS primary=" + mainTitle.get() + " secondary=" + secondaryTitle.get());
+          		Robot keys = new Robot();
+          		var clickPoint = secondary.get().getLocationOnScreen();
+          		keys.mouseMove(clickPoint.x + 220, clickPoint.y + 175);
+          		keys.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+          		keys.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+          		keys.delay(450);
+          		var front = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File", System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()), mainTitle.get(), secondaryTitle.get(), "front").redirectErrorStream(true).start();
+          		assertTrue(front.waitFor(20, java.util.concurrent.TimeUnit.SECONDS), "foreground probe timeout");
+          		String frontEvidence = new String(front.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+          		System.out.println(frontEvidence);
+          		assertEquals(0, front.exitValue(), frontEvidence);
+          		byte[] alphaBytes = Files.readAllBytes(firstFile);
+          		byte[] betaBytes = Files.readAllBytes(secondFile);
+          		var taskCount = new java.util.concurrent.atomic.AtomicInteger();
+          		SwingUtilities.invokeAndWait(() -> taskCount.set(manager.getCurrentFrame().getProject().getTaskList().size()));
+          		SwingUtilities.invokeLater(() -> manager.new InsertProjectAction().actionPerformed(
+          			new java.awt.event.ActionEvent(secondary.get(), java.awt.event.ActionEvent.ACTION_PERFORMED, "insertProject")));
+          		keys.delay(500);
+          		var probe = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File",
+          			System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()),
+          			mainTitle.get(), secondaryTitle.get()).redirectErrorStream(true).start();
+          		try {
+          			assertTrue(probe.waitFor(30, java.util.concurrent.TimeUnit.SECONDS), "Native HWND probe timeout");
+          			String evidence = new String(probe.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+          			System.out.println(evidence);
+          			assertEquals(0, probe.exitValue(), evidence);
+          			assertTrue(evidence.contains("OWNER=" + System.getenv("OPEN_OWNER_EXPECTED")), evidence);
+          		} finally {
+          			probe.destroyForcibly();
+          			keys.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+          			keys.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+          			keys.delay(1000);
+          			var confirmation = new java.util.concurrent.atomic.AtomicBoolean();
+          			SwingUtilities.invokeAndWait(() -> {
+          				for (java.awt.Window candidate : java.awt.Window.getWindows()) {
+          					if (candidate instanceof javax.swing.JDialog dialog && dialog.isShowing()) {
+          						confirmation.set(true);
+          						System.out.println("POST_CANCEL_DIALOG owner=" + dialog.getOwner() + " title=" + dialog.getTitle());
+          						dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
+          					}
+          				}
+          			});
+          			assertTrue(!confirmation.get(), "Cancel must not show a second confirmation");
+          		}
+          		SwingUtilities.invokeAndWait(() -> {
+          			assertEquals(2, frames.getAllFrames().size());
+          			assertEquals(taskCount.get(), manager.getCurrentFrame().getProject().getTaskList().size());
+          		});
+          		assertTrue(java.util.Arrays.equals(alphaBytes, Files.readAllBytes(firstFile)));
+          		assertTrue(java.util.Arrays.equals(betaBytes, Files.readAllBytes(secondFile)));
+          '@
+          $path='modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/MultipleLocalProjectOpenGuiAcceptanceTest.java'
+          $source=Get-Content -Raw $path
+          $anchor='SwingUtilities.invokeAndWait(() -> frames.arrangeAll(WindowArrangement.TILE));'
+          if([regex]::Matches($source,[regex]::Escape($anchor)).Count -lt 1){throw 'fixture anchor missing'}
+          $start=$source.IndexOf('void oneGuiOpenSelectionCreatesTwoIndependentMpoDocuments()')
+          $index=$source.IndexOf($anchor,$start)
+          $source=$source.Substring(0,$index)+$test+$source.Substring($index+$anchor.Length)
+          Set-Content -Encoding utf8 $path $source
+      - shell: pwsh
+        run: |
+          .\gradlew.bat installDist --console=plain
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          .\.github\scripts\run-gui-acceptance.ps1 -Locale ja -Scale 1.0 -TestFilter com.microproject.ui.frame.MultipleLocalProjectOpenGuiAcceptanceTest.oneGuiOpenSelectionCreatesTwoIndependentMpoDocuments
+          $xml=@(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*MultipleLocalProjectOpenGuiAcceptanceTest.xml' -Recurse)
+          if($xml.Count -ne 1){throw 'missing or ambiguous raw test XML'}
+          [xml]$result=Get-Content -Raw $xml[0]
+          if([int]$result.testsuite.tests -ne 1 -or [int]$result.testsuite.skipped -ne 0 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0){throw 'native owner verification failed or skipped'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-${{ matrix.owner }}
+          path: |
+            modules/microproject_ui/build/test-results
+            modules/microproject_ui/build/reports/guiTest-artifacts
