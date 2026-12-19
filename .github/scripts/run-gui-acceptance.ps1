@@ -2,6 +2,7 @@
   [ValidateSet('smoke', 'journeys', 'full', 'visual')]
   [string]$Suite = 'smoke',
   [string]$TestFilter,
+  [switch]$JapaneseImeOnly,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
   [ValidateSet('1.0', '1.25')]
@@ -20,6 +21,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
   throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
+}
+if ($JapaneseImeOnly -and ($StableReleaseGate -or $Part -ne 'all' -or $Locale -ne 'ja' -or $Scale -ne '1.0' -or
+    -not [string]::IsNullOrWhiteSpace($TestFilter))) {
+  throw '-JapaneseImeOnly runs both Japanese IME journeys together at Japanese 100%.'
 }
 if ($Part -ne 'all') {
   if ($Suite -ne 'full') { throw "-Part $Part applies only to -Suite full." }
@@ -571,6 +576,17 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
       throw
     }
   }
+  if ($JapaneseImeOnly) {
+    $reconversion = Join-Path $guiArtifacts 'ime-reconversion.txt'
+    $newInput = Join-Path $guiArtifacts 'ime-new-input.txt'
+    if (-not (Test-Path -LiteralPath $reconversion -PathType Leaf) -or
+        (Get-Content -LiteralPath $reconversion -Raw) -cnotmatch '\Areconverted: \S' -or
+        -not (Test-Path -LiteralPath $newInput -PathType Leaf) -or
+        [string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $newInput -Raw))) {
+      Save-GuiFailureScreenshot $label
+      throw 'The stable Japanese IME gate requires physical input and successful reconversion evidence.'
+    }
+  }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
     [xml]$resultXml = Get-Content -LiteralPath $resultFile.FullName -Raw
@@ -692,10 +708,13 @@ foreach ($testSelector in $visualTests) {
 try {
   Start-HostedPolicies
   Test-HostedQuickSettingsDisabled
-  $japaneseImeJourney = 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload'
-  $requiresJapaneseIme = ($Suite -eq 'full' -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
-    (@($japaneseImeJourney, 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest',
-      'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes') -contains $TestFilter -and $Locale -eq 'ja')
+  $japaneseImeTests = @(
+    'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload',
+    'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes'
+  )
+  $requiresJapaneseIme = $JapaneseImeOnly -or
+    ($Suite -eq 'full' -and $Part -ne 'visual' -and -not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
+    (($japaneseImeTests + 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest') -contains $TestFilter -and $Locale -eq 'ja')
   if ($requiresJapaneseIme) {
     $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -709,6 +728,13 @@ try {
       throw "Japanese IME setup tests failed with exit code $($testProcess.ExitCode)."
     }
     Initialize-JapaneseIme
+  }
+  if ($JapaneseImeOnly) {
+    $imeArgs = @(':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+      '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full')
+    foreach ($required in $japaneseImeTests) { $imeArgs += @('--tests', $required) }
+    Invoke-GuiGate 'japanese-ime-ja-100' $imeArgs 1200 -requiredTests $japaneseImeTests
+    return
   }
   if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
     $safeFilter = ($TestFilter -replace '[^A-Za-z0-9_.-]', '_')
@@ -737,7 +763,7 @@ try {
         $functionalArgs += "-PguiTestSuite=$Suite"
       }
       if ($StableReleaseGate) {
-        $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'
+        $functionalArgs += @('-PguiTestExcludeResponsivenessSoak=true', '-PguiTestExcludeJapaneseIme=true')
       }
       $functionalLabel = "functional-$Suite-ja-100"
       if ($ShardCount -gt 0) {
