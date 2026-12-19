@@ -264,6 +264,33 @@ class GanttRendererProgressTest {
 	}
 
 	@Test
+	void individualMiddleColorPaintsAtEveryProgressWithoutChangingAutomaticTrack() {
+		GanttRenderer renderer = new GanttRenderer();
+		Color defaultColor = new Color(0x185ABD);
+		Color individual = new Color(0xFFCC66);
+		Color track = renderer.getPalette().getProgressTrackColor(defaultColor);
+		assertFalse(defaultColor.equals(track), "test requires a visually distinct automatic track");
+		for (double progress : new double[] { 0.0d, 0.50d, 1.0d }) {
+			assertEquals(individual.getRGB(), taskTrackPixel(renderer, individual, progress, true),
+					"individual middle color at " + progress);
+			assertEquals(progress == 1.0d ? defaultColor.getRGB() : track.getRGB(),
+					taskTrackPixel(renderer, defaultColor, progress, false), "automatic task track at " + progress);
+		}
+	}
+
+	private static int taskTrackPixel(GanttRenderer renderer, Color color, double progress, boolean individual) {
+		BufferedImage image = new BufferedImage(64, 24, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = image.createGraphics();
+		try {
+			renderer.paintTaskCapsuleTrack(graphics, new Rectangle2D.Double(4, 4, 56, 16), color, Color.BLACK,
+					progress, individual);
+			return image.getRGB(32, 12);
+		} finally {
+			graphics.dispose();
+		}
+	}
+
+	@Test
 	void progressOverlayIncludesDarkMicrosoftProjectStyleIndicator() {
 		BufferedImage image = new BufferedImage(60, 20, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();

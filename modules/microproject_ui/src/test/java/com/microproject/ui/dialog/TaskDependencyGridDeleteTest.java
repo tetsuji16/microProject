@@ -64,7 +64,10 @@ class TaskDependencyGridDeleteTest {
 					assertEquals(before + 1, f.revision());
 					assertEquals(List.of(new Fact(f.first, true, before + 1), new Fact(f.second, true, before + 1)), f.facts);
 					assertSame(survivor, f.row(f.keep), "keyboard-compatible refresh keeps the other row object");
-					assertEquals(List.of(f.keep), f.grid.getSelectedNodesImpl());
+					// Both selected links are gone, so no link stays selected. Before #2736 the second
+					// removal was published with a stale row number and the selection slid onto the
+					// unselected link.
+					assertEquals(List.of(), f.grid.getSelectedNodesImpl());
 					assertEquals(List.of(f.keep), f.gridEdges());
 					assertTrue(f.undo.canUndo());
 

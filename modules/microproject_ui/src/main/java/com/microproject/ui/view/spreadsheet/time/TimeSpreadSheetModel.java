@@ -55,7 +55,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	//timescale
 	protected CoordinatesConverter coord;
 	protected ArrayList<HasStartAndEnd> timeIntervals; // cache: data filled by 
-	FieldContext fieldContext = new FieldContext(); // this is re-used like a renderer
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
 	public ArrayList<Field> getFieldArray() {
@@ -69,7 +68,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		selectedFieldArray=new ArrayList<>();
 		timeIntervals=new ArrayList<>();
 		resetSelectedFieldArray();
-		setFieldContext(fieldContext);
+		setFieldContext(new FieldContext());
 	}
 
 	

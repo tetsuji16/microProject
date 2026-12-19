@@ -54,6 +54,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 
 import com.microproject.application.RecentProjectStore;
@@ -180,6 +181,7 @@ public final class BackstageOpenPage extends JPanel {
 			list.setVisibleRowCount(12);
 			list.setFixedCellHeight(52);
 			list.setOpaque(false);
+			list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 			list.addMouseListener(new MouseAdapter() {
 				@Override public void mouseClicked(MouseEvent event) {
 					if (event.getButton() != MouseEvent.BUTTON1) return;

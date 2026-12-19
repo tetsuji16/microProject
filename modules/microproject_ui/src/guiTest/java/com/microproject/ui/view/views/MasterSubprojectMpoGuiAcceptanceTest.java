@@ -242,7 +242,7 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasTaskNamed(runtimeMaster, writableTask.getName()),
 				"the normal local-file route did not materialize the writable embedded child after dismissing the read-only notice: "
 						+ "states=" + subprojectStates(runtimeMaster));
-		assertExpandCollapseKeepsMasterRowsStable(writablePlaceholder.getName(), writableTask.getName());
+		assertExpandCollapseKeepsMasterRowsStable(robot, writablePlaceholder.getName(), writableTask.getName());
 		capture(robot, "master-subproject-consolidated-gantt.png");
 		capture(robot, "master-subproject-cross-project-gantt.png");
 
@@ -260,7 +260,7 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 				"writable child MPO must be embedded and extracted on reopen");
 	}
 
-	private void assertExpandCollapseKeepsMasterRowsStable(String parentName, String childName) throws Exception {
+	private void assertExpandCollapseKeepsMasterRowsStable(Robot robot, String parentName, String childName) throws Exception {
 		final int[] counts = new int[2];
 		SpreadSheet[] visibleSheet = new SpreadSheet[1];
 		int[] outlineCell = new int[2];
@@ -298,6 +298,8 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 			counts[1] = model.getRowCount();
 			assertTrue(counts[1] < counts[0], "collapsing the embedded child must hide its projected task rows");
 		});
+		// A double-click on the glyph toggles only once; expansion needs a distinct press.
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 		clickOutlineGlyph(visibleSheet[0], outlineCell[0], outlineCell[1]);
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheetModel model = (SpreadSheetModel) visibleSheet[0].getModel();
