@@ -1,0 +1,42 @@
+name: QA Windows shard 3 Backstage focus candidate
+on:
+  push:
+    branches: ['qa/run-backstage-focus-shard3-1219']
+permissions:
+  contents: read
+jobs:
+  reproduction:
+    name: Full stable Windows GUI shard 3 with Backstage focus candidate
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d20f74f1590f8473d3bd77a45e1da005611fa001
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Build fresh desktop install
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'd20f74f1590f8473d3bd77a45e1da005611fa001') { throw 'Wrong source' }
+          .\gradlew.bat installDist --console=plain
+      - name: Run the full Japanese GUI shard instead of an isolated retry
+        shell: pwsh
+        timeout-minutes: 21
+        run: .\.github\scripts\run-gui-acceptance.ps1 -Suite full -Part functional -Shard 3 -ShardCount 4 -StableReleaseGate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: backstage-shard3-focus-candidate
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+          retention-days: 7
