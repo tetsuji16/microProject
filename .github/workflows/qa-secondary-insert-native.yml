@@ -12,13 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        owner: [primary]
+        owner: [secondary]
     env:
       OPEN_OWNER_EXPECTED: ${{ matrix.owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 38ffc9b5d4f75871d9effd3dc608520fa73dab03
+          ref: 31c188f224ad2fcea4100410d610d4d9a60fcab7
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -124,14 +124,17 @@ jobs:
           			keys.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
           			keys.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
           			keys.delay(1000);
+          			var confirmation = new java.util.concurrent.atomic.AtomicBoolean();
           			SwingUtilities.invokeAndWait(() -> {
           				for (java.awt.Window candidate : java.awt.Window.getWindows()) {
           					if (candidate instanceof javax.swing.JDialog dialog && dialog.isShowing()) {
+          						confirmation.set(true);
           						System.out.println("POST_CANCEL_DIALOG owner=" + dialog.getOwner() + " title=" + dialog.getTitle());
           						dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
           					}
           				}
           			});
+          			assertFalse(confirmation.get(), "Cancel must not show a second confirmation");
           		}
           		SwingUtilities.invokeAndWait(() -> {
           			assertEquals(2, frames.getAllFrames().size());
