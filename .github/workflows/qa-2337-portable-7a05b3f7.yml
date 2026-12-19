@@ -1,0 +1,179 @@
+name: QA 2337 portable new-save-reopen
+
+on:
+  push:
+    branches: ['qa/2337-portable-7a05b3f7']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-candidate-7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+  cancel-in-progress: true
+
+jobs:
+  installed-launch-smoke:
+    name: Install and launch Windows candidate
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CANDIDATE_SHA: 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+          persist-credentials: false
+      - name: Test candidate process ownership checks
+        shell: pwsh
+        run: |
+          .\.github\scripts\test-windows-candidate-msi-identity.ps1
+          .\.github\scripts\test-installed-journey-persistence.ps1
+          .\.github\scripts\test-windows-candidate-window-ownership.ps1
+          .\.github\scripts\test-legacy-mpo-controls.ps1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Install the release WiX toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          "$($env:USERPROFILE)\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          wix --version
+
+      - name: Build candidate using the release packaging tasks
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($env:CANDIDATE_SHA -notmatch '^[0-9a-f]{40}$' -or $head -cne $env:CANDIDATE_SHA) {
+            throw "Expected candidate source $env:CANDIDATE_SHA, got $head."
+          }
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $head | Set-Content -LiteralPath (Join-Path $evidence 'source-sha.txt')
+          $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
+          if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
+          $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Candidate packaging failed ($LASTEXITCODE)." }
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw 'Expected one MSI.' }
+          $zip = Get-Item -LiteralPath "docs/downloads/microProject-$version-app-image.zip"
+          $msiHash = (Get-FileHash -LiteralPath $msi[0].FullName -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+          "msi_sha256=$msiHash" >> $env:GITHUB_OUTPUT
+          "zip_sha256=$zipHash" >> $env:GITHUB_OUTPUT
+          [ordered]@{sourceSha=$head;msiSha256=$msiHash;zipSha256=$zipHash} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'build-pins.json')
+          New-Item -ItemType Directory -Path windows-assets | Out-Null
+          Copy-Item -LiteralPath $msi[0].FullName -Destination 'windows-assets/microProject-latest.msi'
+          Copy-Item -LiteralPath $zip.FullName -Destination 'windows-assets/microProject-latest-app-image.zip'
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Add isolated portable new-save-reopen QA journey
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scriptPath = '.github/scripts/test-windows-candidate-packages.ps1'
+          $source = [IO.File]::ReadAllText($scriptPath)
+          $anchor = "  Invoke-PackagedLaunch 'portable-zip' "+'$portable $uiHash $workspace $evidence'
+          if ([regex]::Matches($source,[regex]::Escape($anchor)).Count -ne 1) { throw 'Portable anchor not unique.' }
+          $added = @'
+            $portableEvidence = Join-Path $evidence 'portable-new-save-reopen'
+            New-Item -ItemType Directory -Path $portableEvidence | Out-Null
+            $portableSaved = Join-Path $journeyRoot 'portable-new-saved-copy.mpo'
+            $portableProofs = @{}
+            foreach ($portablePhase in @('first','second')) {
+              $portableRoute = "portable-new-$portablePhase"
+              $portableProbe = Join-Path $probeDirectory $portableRoute
+              New-Item -ItemType Directory -Path $portableProbe | Out-Null
+              $portableArgs = @{ Case = 'new'; Phase = $portablePhase; ProbeDirectory = $portableProbe
+                EvidenceDirectory = $portableEvidence; SavedPath = $portableSaved; MsiProductVersion = $msiVersion }
+              if ($portablePhase -ceq 'second') {
+                $firstReceipt = Get-Content -Raw -LiteralPath (Join-Path $portableEvidence 'journey-new-first.json') | ConvertFrom-Json
+                if ($firstReceipt.case -cne 'new' -or $firstReceipt.phase -cne 'first' -or
+                    $firstReceipt.savedPath -cne $portableSaved -or $firstReceipt.processId -ne $portableProofs.first.windowPid -or
+                    -not $portableProofs.first.windowExitedBeforeCleanup) { throw 'Portable first-process receipt mismatch.' }
+                $portableArgs.FirstSavedSha256 = $firstReceipt.details.savedSha256
+              }
+              $portableJourney = {
+                param($candidate, $handle)
+                $null = & $journeyScript -ProcessId $candidate.Id -WindowHandle $handle.ToInt64() @portableArgs
+              }.GetNewClosure()
+              $portableProofs[$portablePhase] = @(Invoke-PackagedLaunch $portableRoute $portable $uiHash $workspace $portableEvidence $probeJar $portableProbe $portableJourney 'portable-new')[-1]
+              $receipt = Get-Content -Raw -LiteralPath (Join-Path $portableEvidence "journey-new-$portablePhase.json") | ConvertFrom-Json
+              if ($receipt.case -cne 'new' -or $receipt.phase -cne $portablePhase -or $receipt.savedPath -cne $portableSaved -or
+                  $receipt.processId -ne $portableProofs[$portablePhase].windowPid -or
+                  $receipt.executablePath -ine $portableProofs[$portablePhase].actualExecutable -or
+                  @($receipt.steps).Count -eq 0 -or @($receipt.steps | Where-Object { $_.passed -ne $true }).Count -ne 0) {
+                throw 'Portable phase receipt mismatch.'
+              }
+            }
+            if ($portableProofs.first.actualExecutable -ine $portableProofs.second.actualExecutable -or
+                ($portableProofs.first.windowPid -eq $portableProofs.second.windowPid -and
+                 $portableProofs.first.windowStartUtc -eq $portableProofs.second.windowStartUtc) -or
+                -not $portableProofs.second.windowExitedBeforeCleanup -or
+                (Get-FileHash -LiteralPath $portableSaved -Algorithm SHA256).Hash -cne $firstReceipt.details.savedSha256) {
+              throw 'Portable restart or unchanged saved copy was not proved.'
+            }
+            [ordered]@{sourceSha=$env:CANDIDATE_SHA;zipSha256=$ExpectedZipSha256;firstPid=$portableProofs.first.windowPid;
+              secondPid=$portableProofs.second.windowPid;savedSha256=$firstReceipt.details.savedSha256;
+              scope='QA only: portable new project, task edit and Gantt dependency, Save As, distinct process reopen'} |
+              ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portableEvidence 'portable-proof.json')
+          '@
+          [IO.File]::WriteAllText($scriptPath, $source.Replace($anchor, $anchor + [Environment]::NewLine + $added))
+
+      - name: Verify exact staged Windows distribution
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          CANDIDATE_SHA: 7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+          DISTRIBUTION_MSI_SHA256: ${{ steps.package.outputs.msi_sha256 }}
+          DISTRIBUTION_ZIP_SHA256: ${{ steps.package.outputs.zip_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest.msi')).FullName
+          $zip = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest-app-image.zip')).FullName
+          $expectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-distribution-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          # Keep the checked ZIP bytes available to Expand-Archive but deny modifications while it reads.
+          $zipLock = [IO.File]::Open($zip, 'Open', 'Read', 'Read')
+          try {
+            $zipHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock))
+            if ($zipHash -cne $env:DISTRIBUTION_ZIP_SHA256) { throw 'Staged portable ZIP differs from the release build.' }
+            .\.github\scripts\test-windows-candidate-packages.ps1 `
+              -DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
+              -ZipPath $zip -ExpectedZipSha256 $env:DISTRIBUTION_ZIP_SHA256 `
+              -RequireCanonicalAutoRecovery -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
+          } finally {
+            $zipLock.Dispose()
+          }
+          # Distribution mode installed a pinned copy. Recheck the actual files still staged for upload.
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -cne $env:DISTRIBUTION_MSI_SHA256 -or
+              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -cne $env:DISTRIBUTION_ZIP_SHA256) {
+            throw 'Staged packages no longer match the verified release build.'
+          }
+
+
+      - name: Upload candidate evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-candidate-evidence-7a05b3f7dfe25bba3fb596eb643a61f4ec2e4c35
+          path: |
+            ${{ runner.temp }}/windows-candidate-evidence/
+            ${{ runner.temp }}/windows-distribution-evidence/
+          if-no-files-found: warn
+          retention-days: 7
